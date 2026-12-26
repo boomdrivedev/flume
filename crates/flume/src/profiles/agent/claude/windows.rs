@@ -4,9 +4,9 @@
 //! reports, in its `session.measure` event, and flume's plugin module
 //! (`hooks/usage.ts`) passes each report whose `rateLimits` moved and
 //! holds a window to `flume hook usage` as `{"rateLimits": […]}`. The hook
-//! reads the report here, keeps it beside the start's record with the
-//! time it ran ([`Record::keep_windows`]), and has the core take it as the
-//! account's reading; the profile's `windows` reads it back. Every field
+//! reads the report here and leaves it for flume host with the time it ran.
+//! flume host keeps it beside the start's record
+//! ([`Record::keep_windows`]) and takes it as the account's reading; the profile's `windows` reads it back. Every field
 //! is checked against the engine types the pinned Claude Code 2.1.322
 //! writes, `plugins/claude/engine-types/claude-code/index.d.ts`:
 //! `SessionRateLimit`'s `kind`, `percentUsed`, from 0 to 100 and past it
@@ -45,32 +45,6 @@ pub fn keep(record: &Record, windows: Vec<UsageWindow>, taken_at: u64) -> bool {
     record
         .keep_windows(&KeptWindows { taken_at, windows })
         .unwrap_or(false)
-}
-
-/// `flume hook usage` in the start `agent` names with its `secret`: the
-/// report `input` read, kept beside the start's record with the time the
-/// hook ran, `now`, and the core built by `build` asked to take it as the
-/// account's reading. A report in no form [`report`] reads keeps nothing
-/// and asks nothing; what it cannot do it leaves undone.
-pub fn hook(
-    input: &str,
-    agent: &str,
-    secret: &str,
-    now: u64,
-    build: &dyn Fn() -> Result<flume_core::Engine, String>,
-) {
-    let Some(windows) = report(input) else {
-        return;
-    };
-    let Ok(core) = build() else {
-        return;
-    };
-    let Ok(folder) = core.agent_folder(agent, secret) else {
-        return;
-    };
-    if keep(&Record::named(&folder, agent), windows, now) {
-        let _ = core.take_reading(agent, secret);
-    }
 }
 
 /// One window of the engine's report, none where it is in no form

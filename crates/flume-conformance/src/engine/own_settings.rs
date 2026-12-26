@@ -1140,6 +1140,8 @@ fn every_log_line(world: &World) -> Vec<String> {
         world.agent.log.calls(),
         world.terminal.log.calls(),
         world.store.log.calls(),
+        world.drive.log.calls(),
+        world.drives.host().log.calls(),
         world.host.log.calls(),
         world.kinds.log.calls(),
         world.place.log.calls(),

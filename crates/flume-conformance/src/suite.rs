@@ -124,6 +124,21 @@ pub fn every() -> Vec<Cited> {
             .map(Scenario::cited),
     );
     every.extend(
+        crate::engine::launch_ids::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
+        crate::engine::launch_ends::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
+        crate::engine::offered_launches::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
         crate::engine::default_branch::scenarios()
             .iter()
             .map(Scenario::cited),
@@ -150,6 +165,10 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 struct LaxPlace(FakePlaceHarness);
 
 impl Place for LaxPlace {
+    fn stands(&self, location: &str) -> bool {
+        self.0.place.stands(location)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         self.0.place.location(repository, place)
     }
@@ -191,6 +210,10 @@ impl Place for LaxPlace {
         self.0
             .place
             .remove_branch(repository, branch, base, ended_at)
+    }
+
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.0.place.unmerged_head(repository, branch, base)
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {

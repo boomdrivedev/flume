@@ -37,6 +37,11 @@ pub trait History: Send + Sync {
     /// The branch's head, if the branch exists.
     fn head(&self, repository: &str, branch: &str) -> Option<Revision>;
 
+    /// The branch's head: none where the repository holds no such branch, or
+    /// why it could not be read. So a branch that is gone is told from one
+    /// that cannot be read now, which [`History::head`] gives alike.
+    fn branch_held(&self, repository: &str, branch: &str) -> Result<Option<Revision>, String>;
+
     /// The branch at the repository's `origin` as the host's copy holds
     /// it, `refs/remotes/origin/<branch>` as the last fetch left it, with
     /// no call to the remote: `Lacks` where the copy holds no such ref,

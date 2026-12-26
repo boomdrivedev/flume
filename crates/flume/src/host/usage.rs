@@ -8,7 +8,7 @@
 //! (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 
 use chrono::DateTime;
-use flume_seams::{HostUsage, Seconds, UsageWindow};
+use flume_seams::{doors, HostUsage, Seconds, UsageWindow};
 use serde_json::{Map, Value};
 use std::io::ErrorKind;
 use std::path::Path;
@@ -54,7 +54,7 @@ pub fn parse(bytes: &[u8]) -> Result<HostUsage, String> {
 fn window_of(window: &Map<String, Value>, at: &str) -> Result<UsageWindow, String> {
     let name = match window.get("name") {
         None => return Err(format!("{at} names no name")),
-        Some(Value::String(name)) => name.clone(),
+        Some(Value::String(name)) => doors::window(name),
         Some(_) => return Err(format!("{at} name is not a string")),
     };
     let used = match window.get("used") {
@@ -124,6 +124,19 @@ mod tests {
                 ],
             })
         );
+    }
+
+    /// Each window gets a name that an event holds, whatever the file says.
+    #[test]
+    fn a_window_of_a_name_that_no_event_holds() {
+        for name in ["n".repeat(201), String::new(), "/a".into(), "a\nb".into()] {
+            let window = serde_json::json!({"name": name, "used": 100});
+            let file = serde_json::json!({"read_at": "2026-11-05T14:02:11Z", "windows": [window]});
+            let read = parse(file.to_string().as_bytes()).expect("the reading");
+            let read = &read.windows[0].name;
+            let held = flume_seams::limits::Name::asked("the window", read);
+            assert!(held.is_ok(), "{name:?} is read as {read:?}: {held:?}");
+        }
     }
 
     /// A host's reading as a reader writes it: a window full at a reset

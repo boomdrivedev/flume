@@ -25,7 +25,7 @@ pub fn line(
     agent: Option<&str>,
     build: &dyn Fn() -> Result<Engine, String>,
 ) -> String {
-    let (Some(place), Some(identity)) = (place, agent.and_then(identity)) else {
+    let (Some(place), Some(identity)) = (place, agent.and_then(Identity::read)) else {
         return String::new();
     };
     let Ok(core) = build() else {
@@ -34,29 +34,6 @@ pub fn line(
     core.line(&PlaceId::new(place), Some(&identity))
         .map(|line| line.full)
         .unwrap_or_default()
-}
-
-/// The identity `word` gives as flume spells one,
-/// `flume:<repository>:<place>:<stage>:<start>` for a start and
-/// `flume:<repository>:<place>:<stage>:<start>.<resume>` for a resume of
-/// it, read back only where it spells the same again
-/// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
-fn identity(word: &str) -> Option<Identity> {
-    let (repository, rest) = word.strip_prefix("flume:")?.split_once(':')?;
-    let (rest, start) = rest.rsplit_once(':')?;
-    let (place, stage) = rest.rsplit_once(':')?;
-    let (start, resume) = match start.split_once('.') {
-        Some((start, resume)) => (start, resume.parse().ok()?),
-        None => (start, 0),
-    };
-    let identity = Identity {
-        repository: repository.into(),
-        place: place.into(),
-        stage: stage.into(),
-        start: start.parse().ok()?,
-        resume,
-    };
-    (identity.to_string() == word).then_some(identity)
 }
 
 #[cfg(test)]
@@ -73,7 +50,7 @@ mod tests {
             resume: 0,
         };
         assert_eq!(
-            super::identity(&identity.to_string()),
+            Identity::read(&identity.to_string()),
             Some(identity.clone())
         );
         // A resume's identity, its start's number with its resume's after
@@ -83,7 +60,7 @@ mod tests {
             ..identity
         };
         assert_eq!(resumed.to_string(), "flume:b3e4c15d5ebe:fix--one:code:2.3");
-        assert_eq!(super::identity(&resumed.to_string()), Some(resumed));
+        assert_eq!(Identity::read(&resumed.to_string()), Some(resumed));
         for word in [
             "",
             "fix--one",
@@ -97,7 +74,7 @@ mod tests {
             "flume:b3e4c15d5ebe:fix--one:code:1.2.3",
             "flume:b3e4c15d5ebe:fix--one:code:.2",
         ] {
-            assert_eq!(super::identity(word), None, "{word}");
+            assert_eq!(Identity::read(word), None, "{word}");
         }
     }
 

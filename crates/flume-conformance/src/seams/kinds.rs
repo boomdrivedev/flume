@@ -100,7 +100,7 @@ pub fn bump(agents: usize) -> Kind {
         stages: vec![Stage {
             name: "code".into(),
             prompt: "{{brief}}\n\n{{needs}}".into(),
-            conversation: false,
+            policy: Policy::Auto,
             deliverables: vec![Deliverable::Commits],
             agents: vec![
                 Settings {
@@ -109,14 +109,12 @@ pub fn bump(agents: usize) -> Kind {
                 };
                 agents
             ],
-            waits: false,
             quiet_limit: Some(45 * 60),
             send_back_to: Some("code".into()),
             send_back_limit: Some(3),
             makes: vec![],
             repeats: false,
             hibernates: false,
-            proposes: vec![],
         }],
         fix: None,
         fix_limit: None,

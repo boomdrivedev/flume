@@ -59,17 +59,6 @@ over (49, 50).
 - **WHEN** a retry names a stage of a place whose work landed
 - **THEN** it is refused naming the place (S21)
 
-### Requirement: The caller's hold
-
-A stage or a submission its launch holds SHALL start only on a retry
-that names it, and flume SHALL start nothing on hold of its own accord
-(47, 70).
-
-#### Scenario: Two held places
-
-- **WHEN** a caller launches two places with every stage after construct and each submission on hold, and later retries one place's code stage, then its submission
-- **THEN** only that place's code stage starts, then its submission is made, and no third place is made (S7)
-
 ### Requirement: Stop
 
 A stop SHALL end the place's agent and nothing else: the stage neither
@@ -139,7 +128,7 @@ to end, naming each process, where one runs it (49, 50, 77, 207).
 
 ### Requirement: An answer reaches the agent kept open
 
-A retry with words naming a stage ended short needing an answer, or a message to its place, while its agent is kept open, SHALL be its answer: the core SHALL type the question and the answer at that agent's prompt by its terminal, as a prompt is sent, record the answer on that stop-short with its act and when it was sent and received, end each hold on the stage, and carry it on as begun under the same start, starting and ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
+A retry with words naming a stage ended short needing an answer, or a message to its place, while its agent is kept open, SHALL be its answer: the core SHALL type the question and the answer at that agent's prompt by its terminal, as a prompt is sent, record the answer on that stop-short with its act and when it was sent and received, and carry the stage on as begun under the same start, starting and ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
 
 #### Scenario: A retry's answer
 
@@ -333,7 +322,7 @@ waiting on no bound (53, 132, 193, 214, C.7).
 #### Scenario: A message to a role with no run live
 
 - **WHEN** the pane `ops` messages `east/planner`, whose source gives it a run and none is live, "the nightly job failed"
-- **THEN** the answer gives a key `message/east/planner/<token>`, the address and its run woken; the host's deliveries hold one delivery under that key whose one reader is `east/planner` and whose message begins `ops messages east/planner:` with the words after it; and one run of the address is launched (132, 214)
+- **THEN** the answer gives a key `message/east/planner/<token>`, the address and its run woken; the host's deliveries hold one delivery under that key whose one reader is `east/planner` and whose message begins `ops messages:` with the words after it; and one run of the address is launched (132, 214)
 
 ### Requirement: A message no address can take is refused
 
@@ -461,7 +450,7 @@ A retry naming the submission SHALL answer done only where the merge queue took 
 
 ### Requirement: A retry's words are kept until an agent has read them
 
-Where a retry's start never began, or waited for room, on a hold or on readiness, the stage SHALL keep the retry's words and the question before them. A later retry with words SHALL replace the words and keep the question. One with none SHALL give both (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+Where a retry's start never began, or waited for room or on readiness, the stage SHALL keep the retry's words and the question before them. A later retry with words SHALL replace the words and keep the question. One with none SHALL give both (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
 
 #### Scenario: Two retries with words
 
@@ -484,8 +473,8 @@ A retry with words SHALL be refused, saying why, before it ends or changes anyth
 
 #### Scenario: The submission
 
-- **WHEN** the engine scenario "retry: words for the submission are refused" retries a fix's submission on hold with words, then a base place's
-- **THEN** each is refused saying that a submission runs no agent, the hold stands, and the fake merge queue logs no submit
+- **WHEN** the engine scenario "retry: words for the submission are refused" retries a fix's submission that the merge queue refused with words, then a base place's
+- **THEN** each is refused saying that a submission runs no agent, the place waits as before, and the fake merge queue logs no submit
 
 #### Scenario: A prompt that asks for no words
 
@@ -496,3 +485,69 @@ A retry with words SHALL be refused, saying why, before it ends or changes anyth
 
 - **WHEN** the engine scenario "retry: words beside a readiness that fails again are refused and kept" retries a change's construct with words while readiness fails, then with none once it passes
 - **THEN** the first is refused with the failed step and says that the words are kept, and the second's agent gets them
+
+### Requirement: Each command is asked whole of flume host
+
+Each command of flume SHALL send flume host its words, folder, environment and the files that it names, with an id that it makes, and SHALL print the output and take the exit that flume host answers. It SHALL act on nothing itself. Where no flume host answers, it SHALL be refused, naming the socket. `flume host`, the hooks, and `relay` and `open`, which are the person's screen and keys and write no event, alone SHALL run in their own process (`each-command-of-flume-asks-flume-host`).
+
+#### Scenario: A command
+
+- **WHEN** the test `a_commands_output_and_exit_are_those_of_its_code` runs commands through flume host
+- **THEN** each prints and exits as its code does
+
+#### Scenario: No flume host
+
+- **WHEN** the test `a_command_with_no_flume_host_is_refused_and_writes_nothing` runs a command with no socket served
+- **THEN** it is refused naming the socket, and nothing is written
+
+#### Scenario: Words that do not parse
+
+- **WHEN** the test `words_that_do_not_parse_ask_nothing` gives a command words that it does not take
+- **THEN** it is refused in its own process, and flume host is asked nothing
+
+#### Scenario: The caller's variables
+
+- **WHEN** the test `a_commands_variables_are_its_callers` runs a command under variables that flume host lacks
+- **THEN** the command reads its caller's variables
+
+### Requirement: One command runs once for its id
+
+flume host SHALL run a command once for its id. A second ask with that id SHALL get the answer of the first, waiting for it where it still runs. flume host SHALL keep its newest 256 answers in memory (`every-act-of-flume-is-safe-to-repeat`).
+
+#### Scenario: A command asked twice
+
+- **WHEN** the test `a_command_asked_twice_with_one_id_is_done_once` sends one command two times
+- **THEN** it runs once, and both answers are the same
+
+### Requirement: A command that waits says so
+
+While a command runs, flume host SHALL send its client a line every ten seconds, and the command SHALL show it on its error stream, `flume wait` the first alone. A client that goes away SHALL end a `flume wait` alone: every other command SHALL run to its end. A client that gets no answer SHALL say that it is not known yet whether the command was done, never that it was not.
+
+#### Scenario: A long submit
+
+- **WHEN** the test `a_long_submit_sends_its_client_a_line_every_ten_seconds` asks a submit that the merge queue holds up
+- **THEN** the client gets a line every ten seconds and then the answer
+
+#### Scenario: The line beside the answer
+
+- **WHEN** the test `a_command_that_waits_says_so_beside_its_answer` runs commands that flume host sends the line for
+- **THEN** each shows the line on its error stream, `flume wait` once, and its output is its answer alone
+
+#### Scenario: A client that goes away
+
+- **WHEN** the test `a_retry_whose_client_left_runs_to_its_end` kills a retry's client while the merge queue holds the submit
+- **THEN** the submit is made once, and recorded
+
+#### Scenario: No answer
+
+- **WHEN** the test `a_client_with_no_answer_says_it_is_not_known_yet` ends the connection before the answer
+- **THEN** the command says that it is not known yet, and exits non-zero
+
+### Requirement: A request is recorded before its act
+
+A caller's retry, stop, drop and done SHALL be events of the place, with who asked and when, committed before the act that they ask for begins (`an-act-is-done-only-after-its-event-is-committed`).
+
+#### Scenario: A drop
+
+- **WHEN** the engine scenario "drive store: a drop commits PlaceEnded dropped before its agent is closed, and a drop repeated holds one PlaceEnded" drops a place two times
+- **THEN** the store holds the drop before the close of the agent, and holds it once, its words `its caller dropped it`

@@ -18,8 +18,8 @@
 //! brief when the entry gives one, the address as its role and as its
 //! agents' session name, and no recipient of its own. So at most one run
 //! of an address stands at once
-//! (one-live-place-for-each-repository-kind-and-name). A run that an
-//! earlier flume named by the role alone is found by its role. A settle
+//! (one-live-place-for-each-repository-kind-and-name). A run that stands is
+//! found by its role, whatever name its entry gives now. A settle
 //! that finds an end pending for an address with no run standing
 //! launches the run inside that settle, and `flume wake <address>` does
 //! the same for another tool's carrier. A wake of an address whose run is
@@ -45,13 +45,15 @@
 //! them, as `standing_role.rs` says.
 
 use crate::joined::SharedState;
+use crate::machine::asks::requests::RolesUnwoken;
 use crate::message::is_message_key;
 use crate::standing::Standing;
 use crate::start::Starts;
 use crate::{
     what_ended, AddressStatus, Answer, Engine, MessageState, PendingEnd, RoleStatus,
-    StandingRoleStatus, Step, Woke,
+    StandingRoleStatus, Woke,
 };
+use flume_seams::limits::PlaceName;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -139,10 +141,10 @@ impl Engine {
             (None, Some(base)) => base.clone(),
             (None, None) => self
                 .launch_default_branch(&run.repository)
-                .map_err(|reason| {
+                .map_err(|unmade| {
                     format!(
-                        "the role {address} names no base, and git names no default branch of {}: {reason}",
-                        run.repository
+                        "the role {address} names no base, and git names no default branch of {}: {}",
+                        run.repository, unmade.words
                     )
                 })?,
         };
@@ -162,16 +164,19 @@ impl Engine {
         };
         match self.make_place(&launch, Some(address), None, None, checkouts.as_deref()) {
             Ok(held) => Ok((Woke::Launched, held)),
-            Err(reason) => match self.run_of(address, &run) {
+            Err(unmade) => match self.run_of(address, &run) {
                 Some(held) => Ok((standing(&held), held)),
-                None => Err(format!("the run of {address} was not launched: {reason}")),
+                None => Err(format!(
+                    "the run of {address} was not launched: {}",
+                    unmade.words
+                )),
             },
         }
     }
 
     /// The run of the address that stands, a tidied document of an
-    /// earlier run aside: the place serving it, read first, so a run an
-    /// earlier flume named by the role alone is found; else a place of no
+    /// earlier run aside: the place serving it, read first, so a run made
+    /// under another name than its entry gives now is found; else a place of no
     /// role's of the repository, kind and name its run would be made as,
     /// the kind's name as the kinds seam reads the role's `kind`, wherever
     /// it was made.
@@ -255,10 +260,7 @@ impl Engine {
             }
         }
         if unwoken != held.unwoken {
-            self.update(id, |held| {
-                held.unwoken = unwoken.clone();
-                Step::Write(())
-            });
+            self.ask(id, RolesUnwoken { unwoken });
         }
     }
 
@@ -469,11 +471,13 @@ impl AddressStatus {
 }
 
 /// The name a role's run is made under: its entry's `name`, else
-/// `<stream>-<role>`, so two streams' runs of one role are two places.
+/// `<stream>-<role>`, so two streams' runs of one role are two places,
+/// shortened where a place's name could not hold it.
 fn run_name(address: &str, run: &RoleRun) -> String {
-    run.name
-        .clone()
-        .unwrap_or_else(|| format!("{}-{}", stream_of(address), role_of(address)))
+    run.name.clone().unwrap_or_else(|| {
+        let whole = format!("{}-{}", stream_of(address), role_of(address));
+        PlaceName::made(&run.kind, &whole).map_or(whole, |name| name.as_str().to_string())
+    })
 }
 
 /// The kind a role's run is launched as: its source's own, by the

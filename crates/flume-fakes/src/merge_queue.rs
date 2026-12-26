@@ -1,12 +1,12 @@
 use crate::{lock, FakeGit, FakeHost, Gate, Log};
 use flume_seams::{
     BaseLives, BaseRevision, BranchClosed, BranchHold, BranchOpened, Confirmed, Contester,
-    CopiesRead, Forecast, Halted, Host, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver,
-    PlaceRef, ReadAcross, RepositoryRead, RequestRead, Revision, Seconds, Stepped, Submission,
-    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
-    WorktreeReleased,
+    CopiesRead, Forecast, Halted, Host, Inbox, LandsOn, LastRead, LaunchedBy, MergeQueue, Owed,
+    PassedOver, PlaceRef, ReadAcross, RepositoryRead, RequestRead, Revision, Seconds, Stepped,
+    Submission, SubmissionOf, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead,
+    Submitted, WorktreeClaimed, WorktreeReleased,
 };
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -16,6 +16,16 @@ pub const HELD_WITHOUT_WORDS: &str =
 
 /// The words a submit whose answer is lost is refused with.
 pub const ANSWER_LOST: &str = "the merge queue's answer to the submit could not be read";
+
+/// The first submission of a place that a caller launched with no id, for a
+/// test in which it is of no matter whose submission it is.
+pub fn a_submission() -> SubmissionOf {
+    SubmissionOf {
+        place: "01jh0000000000000000000000".into(),
+        launch: LaunchedBy::Caller { launch: None },
+        number: 1,
+    }
+}
 
 /// What the fake merge queue does with a submission: refused or decided
 /// at submit, or held and decided by the round that next reaches it.
@@ -252,10 +262,20 @@ struct Whole {
 
 #[derive(Default)]
 struct QueueState {
+    /// How many reads of an inbox from now on give no outcome yet.
+    late_inboxes: usize,
     bases: BTreeMap<(String, String), BaseRevision>,
+    /// The bases that the host's copy lacks, wherever they live.
+    copy_lacks: BTreeSet<(String, String)>,
     submits: VecDeque<Plan>,
     /// The place each submit was given, in order, its drive among it.
     given: Vec<PlaceRef>,
+    /// Whose submission each submit was asked as, in order, those among them
+    /// that had no answer.
+    asked_as: Vec<SubmissionOf>,
+    /// The entry that each submission was given, by the queue's reading of
+    /// whose it is; none where it reads none.
+    numbered: Option<Vec<(SubmissionOf, Submission)>>,
     submissions: BTreeMap<(String, String), Vec<Submission>>,
     /// Each submission's plan and the place it came from, by id.
     plans: BTreeMap<String, (Plan, Option<String>)>,
@@ -348,6 +368,26 @@ impl FakeMergeQueue {
         }
     }
 
+    /// The host's copy still holds `base` at `revision`, which its remote
+    /// [`QUEUE_REMOTE`] no longer does.
+    pub fn copy_lags(&self, repository: &str, base: &str, revision: &Revision) {
+        self.git.add_remote(repository, QUEUE_REMOTE);
+        let held = BaseRevision::At {
+            revision: revision.clone(),
+        };
+        lock(&self.state)
+            .bases
+            .insert((repository.into(), base.into()), held);
+    }
+
+    /// The host's copy holds no `base` of its remote's, which the remote may
+    /// still hold. Where the repository has no branch `base` of its own
+    /// either, no ref of it is left, and it is unlanded.
+    pub fn copy_lacks(&self, repository: &str, base: &str) {
+        let key = (repository.into(), base.into());
+        lock(&self.state).copy_lacks.insert(key);
+    }
+
     /// Where `base` lives, as `base_lives` and `base_held` answer it: at
     /// a revision, held by its remote [`QUEUE_REMOTE`] of the fake git
     /// there; unlanded; or refused.
@@ -381,6 +421,18 @@ impl FakeMergeQueue {
         lock(&self.state).given.clone()
     }
 
+    /// A submission asked again is the one that it made at first from now
+    /// on, whatever its head, as a merge queue that reads whose each is.
+    pub fn reads_numbers(&self) {
+        lock(&self.state).numbered = Some(vec![]);
+    }
+
+    /// Whose submission each submit was asked as, in order, those among them
+    /// that had no answer.
+    pub fn asked_as(&self) -> Vec<SubmissionOf> {
+        lock(&self.state).asked_as.clone()
+    }
+
     /// What the next submissions come to, in order; each one not planned
     /// lands.
     pub fn plan_submits(&self, plans: Vec<Plan>) {
@@ -388,7 +440,7 @@ impl FakeMergeQueue {
     }
 
     /// What the next takes come to, in order; each one not planned lands
-    /// at once.
+    /// at once. One planned as a request is never taken in.
     pub fn plan_takes(&self, plans: Vec<Plan>) {
         lock(&self.state).takes.extend(plans);
     }
@@ -1002,6 +1054,12 @@ impl FakeMergeQueue {
             .unwrap_or_default()
     }
 
+    /// The next `reads` of an inbox give no outcome, as reads made just
+    /// before the merge queue decided.
+    pub fn late_outcomes(&self, reads: usize) {
+        lock(&self.state).late_inboxes = reads;
+    }
+
     /// The outcomes pending for the place at `location`, unconfirmed.
     pub fn pending(&self, location: &str) -> Vec<SubmissionOutcome> {
         lock(&self.state)
@@ -1125,8 +1183,25 @@ impl FakeMergeQueue {
         }
     }
 
+    /// Whether no ref of `base` is left, so that no policy names it: where a
+    /// merge queue lands a branch is read from the branch's own refs.
+    fn no_ref_left(&self, repository: &str, base: &str) -> bool {
+        let key = (repository.to_string(), base.to_string());
+        let lacks = lock(&self.state).copy_lacks.contains(&key);
+        lacks && !self.git.branch_exists(repository, base)
+    }
+
     /// Where `base`'s revision is, as `base_held` answers it, unlogged.
     fn where_base(&self, repository: &str, base: &str) -> BaseRevision {
+        if self.no_ref_left(repository, base) {
+            return BaseRevision::Unlanded;
+        }
+        let key = (repository.to_string(), base.to_string());
+        if lock(&self.state).copy_lacks.contains(&key) {
+            return BaseRevision::Refused {
+                reason: format!("the host's copy of {repository} holds no {base}"),
+            };
+        }
         if let Some(answer) = lock(&self.state)
             .bases
             .get(&(repository.to_string(), base.to_string()))
@@ -1353,7 +1428,13 @@ impl FakeMergeQueue {
     }
 
     /// A submit past its gate.
-    fn submit_now(&self, place: &PlaceRef, head: &SubmitHead, priority: i64) -> Submitted {
+    fn submit_now(
+        &self,
+        place: &PlaceRef,
+        of: &SubmissionOf,
+        head: &SubmitHead,
+        priority: i64,
+    ) -> Submitted {
         // A submission by name comes from no worktree, so its outcome is
         // left in no place's inbox.
         let (branch, location) = match head {
@@ -1386,6 +1467,14 @@ impl FakeMergeQueue {
             SubmitHead::Worktree { head } => head,
             SubmitHead::Branch { revision, .. } => revision,
         };
+        let numbered = queue.numbered.iter().flatten();
+        let mut numbered = numbered.filter(|(made_as, _)| made_as == of);
+        if let Some((_, submission)) = numbered.next().cloned() {
+            return match submission.head.as_ref() == Some(at) {
+                true => Submitted::Submitted { submission },
+                false => Submitted::Another { submission },
+            };
+        }
         let open = queue
             .submissions
             .get(&(place.repository.clone(), branch.clone()))
@@ -1408,6 +1497,10 @@ impl FakeMergeQueue {
             planned.made().clone(),
             (at, priority),
         );
+        if let (Some(numbered), Submitted::Submitted { submission }) = (&mut queue.numbered, &made)
+        {
+            numbered.push((of.clone(), submission.clone()));
+        }
         match planned {
             Plan::AnswerLost(_) => Submitted::Refused {
                 reason: ANSWER_LOST.into(),
@@ -1439,9 +1532,12 @@ impl FakeMergeQueue {
                         reason: reason.clone(),
                     }
                 }
-                Plan::Land | Plan::Hold | Plan::Request { .. } | Plan::AnswerLost(_) => {
-                    SubmissionState::UnderTest
+                Plan::Request { .. } => {
+                    queue.next_request += 1;
+                    let request = queue.next_request.to_string();
+                    return Submitted::Requested { request };
                 }
+                Plan::Land | Plan::Hold | Plan::AnswerLost(_) => SubmissionState::UnderTest,
                 Plan::Fail(words) => SubmissionState::Failed {
                     words: words.clone(),
                 },
@@ -1478,10 +1574,10 @@ impl FakeMergeQueue {
                 (Some(revision.clone()), priority),
             );
             queue.taken.insert(submission.id.clone(), revision.clone());
-            // A take held, or one a request carries, stays under test until
-            // a test decides it; a held landing lands once decided.
+            // A take held stays under test until a test decides it; a held
+            // landing lands once decided.
             let rounds = match plan {
-                Plan::Hold | Plan::Request { .. } => Plan::Hold,
+                Plan::Hold => Plan::Hold,
                 _ => Plan::Land,
             };
             queue.plans.insert(submission.id.clone(), (rounds, None));
@@ -1501,25 +1597,39 @@ impl FakeMergeQueue {
 }
 
 impl MergeQueue for FakeMergeQueue {
-    fn submit(&self, place: &PlaceRef, head: &SubmitHead, priority: i64) -> Submitted {
+    fn submit(
+        &self,
+        place: &PlaceRef,
+        of: &SubmissionOf,
+        head: &SubmitHead,
+        priority: i64,
+    ) -> Submitted {
+        lock(&self.state).asked_as.push(of.clone());
         let halted = lock(&self.submit_gate)
             .clone()
             .and_then(|gate| gate.wait().err());
         if let Some(words) = halted {
             if lock(&self.state).halted_makes {
-                self.submit_now(place, head, priority);
+                self.submit_now(place, of, head, priority);
             }
             Halted::end(words);
         }
-        self.submit_now(place, head, priority)
+        self.submit_now(place, of, head, priority)
     }
 
     fn inbox(&self, place: &PlaceRef) -> Inbox {
         self.log.push(format!("inbox {}", place.location));
-        let queue = lock(&self.state);
+        let mut queue = lock(&self.state);
         if let Some(reason) = &queue.unreadable {
             return Inbox::CouldNotRead {
                 reason: reason.clone(),
+            };
+        }
+        if queue.late_inboxes > 0 {
+            queue.late_inboxes -= 1;
+            return Inbox::Outcomes {
+                outcomes: vec![],
+                passed_over: vec![],
             };
         }
         let passed_over = Self::passed_over(&queue, &place.repository);
@@ -1726,9 +1836,13 @@ impl MergeQueue for FakeMergeQueue {
 
     /// Where the base lives, as [`FakeMergeQueue::set_base`] scripted it:
     /// on [`QUEUE_REMOTE`] where it was scripted at a revision, and in the
-    /// host's own branch where it was not scripted.
+    /// host's own branch where it was not scripted. Unlanded where no ref of
+    /// it is left.
     fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
         self.log.push(format!("base_lives {repository} {base}"));
+        if self.no_ref_left(repository, base) {
+            return BaseLives::Unlanded;
+        }
         match lock(&self.state)
             .bases
             .get(&(repository.to_string(), base.to_string()))

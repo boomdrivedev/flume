@@ -1115,9 +1115,9 @@ fn the_terminals_states_follow_the_fake_clock() {
     assert_eq!(terminal.state(&who), AgentState::Stopped);
     terminal.cannot_send();
     assert!(matches!(terminal.send(&who, "x"), Sent::Refused { .. }));
-    assert_eq!(terminal.session(), None);
+    assert_eq!(terminal.session(), Ok(None));
     terminal.set_session(Some("pane-3"));
-    assert_eq!(terminal.session().as_deref(), Some("pane-3"));
+    assert_eq!(terminal.session(), Ok(Some("pane-3".into())));
 }
 
 /// What a place submits from its worktree at `head`.
@@ -1200,7 +1200,7 @@ fn submit_holds_no_wait_and_a_step_decides() {
     let at = place_ref();
     git.set_branch("/r", "fix/one", &base);
     let head = worktree(git.commit("/r", "fix/one", &["a"]));
-    let submission = submitted(queue.submit(&at, &head, 0));
+    let submission = submitted(queue.submit(&at, &a_submission(), &head, 0));
     assert!(submission.state.open());
     assert_eq!(outcomes(queue.inbox(&at)), vec![]);
     assert_eq!(queue.step("/r", "main"), Stepped::Stepped);
@@ -1374,7 +1374,7 @@ fn the_fake_merge_queue_names_a_conflicts_entries_and_reads_one_by_its_id() {
         format!("conflict on main: README.md with #{}", ahead.id),
         vec![entry.clone()],
     )]);
-    submitted(queue.submit(&at, &head, 0));
+    submitted(queue.submit(&at, &a_submission(), &head, 0));
     queue.run_round("/r", "main");
     let SubmissionRead::Found { submission } = queue.read_submission("/r", "bolt/b").read else {
         panic!("bolt/b's record");
@@ -1441,7 +1441,7 @@ fn the_merge_queues_outcomes_are_planned() {
         Plan::Hold,
     ]);
     for _ in 0..3 {
-        submitted(queue.submit(&at, &head, 0));
+        submitted(queue.submit(&at, &a_submission(), &head, 0));
         queue.step("/r", "main");
     }
     assert_eq!(
@@ -1469,7 +1469,7 @@ fn the_merge_queues_outcomes_are_planned() {
         }
     ));
     assert_eq!(
-        queue.submit(&at, &head, 0),
+        queue.submit(&at, &a_submission(), &head, 0),
         Submitted::Refused {
             reason: "no such base".into()
         }
@@ -1477,7 +1477,7 @@ fn the_merge_queues_outcomes_are_planned() {
     for given in handed(queue.inbox(&at)) {
         queue.confirm(&at, &given.key.expect("a key"));
     }
-    submitted(queue.submit(&at, &head, 0));
+    submitted(queue.submit(&at, &a_submission(), &head, 0));
     queue.step("/r", "main");
     assert_eq!(outcomes(queue.inbox(&at)), vec![], "a held submission");
     queue.decide("/r", "fix/one", Plan::Land);
@@ -1698,6 +1698,21 @@ fn a_base_the_fake_merge_queue_scripts_lives_on_its_remote() {
             "base_lives /r trial"
         ]
     );
+    git.set_branch("/r", "train", &Revision::new("d00d"));
+    let at = Revision::new("d00d");
+    queue.set_base("/r", "train", BaseRevision::At { revision: at });
+    queue.copy_lacks("/r", "train");
+    let lives = |lives| assert_eq!(queue.base_lives("/r", "train"), lives);
+    lives(BaseLives::Remote {
+        remote: QUEUE_REMOTE.into(),
+    });
+    git.delete_branch("/r", "train");
+    lives(BaseLives::Unlanded);
+    assert_eq!(
+        queue.base_held("/r", "train"),
+        BaseRevision::Unlanded,
+        "a base with no ref left"
+    );
 }
 
 /// seam-contracts' "A repository's read with no branch": the seam's own
@@ -1738,7 +1753,7 @@ fn a_conflict_at_submit_is_answered_and_owed_until_confirmed() {
         submission,
         outcome,
         key,
-    } = queue.submit(&at, &head, 0)
+    } = queue.submit(&at, &a_submission(), &head, 0)
     else {
         panic!("a conflict at submit was not answered decided");
     };
@@ -1997,6 +2012,7 @@ fn a_submission_by_name_is_decided_in_the_record() {
     queue.plan_submits(vec![Plan::Land]);
     let submission = submitted(queue.submit(
         &base_place,
+        &a_submission(),
         &SubmitHead::Branch {
             branch: "train/z".into(),
             revision: work.clone(),
@@ -2039,7 +2055,7 @@ fn a_request_is_an_entry_only_once_taken_in_and_its_outcome_goes_to_the_request(
         request(Plan::Land, false),
     ]);
     assert_eq!(
-        queue.submit(&at, &head, 0),
+        queue.submit(&at, &a_submission(), &head, 0),
         Submitted::Requested {
             request: "1".into()
         }
@@ -2073,7 +2089,7 @@ fn a_request_is_an_entry_only_once_taken_in_and_its_outcome_goes_to_the_request(
     );
     queue.confirm(&at, left[0].key.as_deref().expect("a key"));
     assert_eq!(
-        queue.submit(&at, &head, 0),
+        queue.submit(&at, &a_submission(), &head, 0),
         Submitted::Requested {
             request: "1".into()
         },
@@ -2174,30 +2190,19 @@ fn the_kinds_and_change_are_set() {
 }
 
 #[test]
-fn the_store_keeps_the_hosts_watch_and_the_clock_lets_it_lapse() {
-    // A watch the clock lets lapse: the fake store holds the host's watch
-    // as any host document, by compare-and-set, the command running its
-    // settle and when that settle ended among it, so a watch written at
-    // the fake clock's time is kept while its settle runs, lapses once the
-    // clock passes twice its bound after it ended, and is kept again by
-    // the next one written; the fake terminal answers nothing of a watch
-    // (no-terminal-settles-a-place).
+fn the_clock_lets_the_hosts_watch_lapse() {
+    // A watch the clock lets lapse, which names the command running its
+    // settle and when that settle ended: written at the fake clock's time it
+    // is kept while its settle runs, lapses once the clock passes twice its
+    // bound after it ended, and is kept again by the next one; the fake
+    // terminal answers nothing of a watch (no-terminal-settles-a-place).
     let host = Arc::new(FakeHost::default());
-    let store = FakeStore::default();
-    assert!(store.read_host(&HostKey::Watch).is_none());
     let alive = |by: &str| host.alive(by);
     let first = Watched {
         began: host.now(),
         bound: 30,
         by: Some(host.command()),
         ended: None,
-    };
-    let Written::Written { version } = store.write_host(
-        &HostKey::Watch,
-        None,
-        Some(&HostDocument::Watch(first.clone())),
-    ) else {
-        panic!("the first watch was not written");
     };
     host.advance(90);
     assert!(
@@ -2206,19 +2211,8 @@ fn the_store_keeps_the_hosts_watch_and_the_clock_lets_it_lapse() {
     );
     let ended = Watched {
         ended: Some(host.now()),
-        ..first.clone()
+        ..first
     };
-    let Written::Written { version } = store.write_host(
-        &HostKey::Watch,
-        Some(version),
-        Some(&HostDocument::Watch(ended.clone())),
-    ) else {
-        panic!("the watch's end was not written");
-    };
-    assert_eq!(
-        store.host_document(&HostKey::Watch),
-        Some(HostDocument::Watch(ended.clone()))
-    );
     host.advance(59);
     assert!(
         ended.kept(host.now(), alive),
@@ -2230,43 +2224,21 @@ fn the_store_keeps_the_hosts_watch_and_the_clock_lets_it_lapse() {
         "a watch kept twice its bound after its settle ended"
     );
     assert_eq!(ended.lapses(alive), Some(host.now()));
-    assert_eq!(
-        store.write_host(&HostKey::Watch, None, Some(&HostDocument::Watch(first))),
-        Written::Moved,
-        "a second first write"
-    );
     let next = Watched {
         began: host.now(),
         bound: 30,
         by: Some(host.command()),
         ended: Some(host.now()),
     };
-    assert!(matches!(
-        store.write_host(
-            &HostKey::Watch,
-            Some(version),
-            Some(&HostDocument::Watch(next.clone()))
-        ),
-        Written::Written { .. }
-    ));
     assert!(next.kept(host.now(), alive));
-    assert_eq!(
-        store.host_document(&HostKey::Watch),
-        Some(HostDocument::Watch(next))
-    );
 }
 
 #[test]
-fn the_store_runs_an_interleaved_act_before_the_next_write() {
-    let store = Arc::new(FakeStore::default());
+fn the_store_gives_each_place_a_folder_of_flumes_state() {
     let id = PlaceId::new("/r/places/fix--one");
-    let other = store.clone();
-    let moved = id.clone();
-    store.before_next_write(move || {
-        assert!(other.read(&moved).is_none());
-    });
-    assert_eq!(store.read_every().len(), 0);
-    assert!(store.folder(&id).starts_with("/host/state/flume/"));
+    assert!(FakeStore::default()
+        .folder(&id)
+        .starts_with("/host/state/flume/"));
 }
 
 #[test]
@@ -4024,7 +3996,8 @@ fn the_fake_kinds_reads_a_held_statechart() {
         statechart: Some(statechart.clone()),
     };
     kinds.set_kinds("/r", vec![review.clone()]);
-    let KindsRead::Read { kinds: read, .. } = kinds.read_kinds("/r", &Revision::new("c1")) else {
+    let KindsRead::Read { kinds: read, .. } = kinds.read_kinds("/r", &flume_fakes::commit(1))
+    else {
         panic!("the scripted kinds did not read");
     };
     assert_eq!(read, vec![review]);
@@ -4295,20 +4268,26 @@ fn the_fake_store_of_the_host_is_no_drive() {
             "format": "weir-delivery/3",
             "key": "message/east/planner/0a1b2c3d",
             "readers": ["east/planner"],
-            "message": "ops messages east/planner:\nthe nightly job failed",
+            "message": "ops messages:\nthe nightly job failed",
             "recorded_at": "2026-12-13T09:20:00Z",
             "expires_at": "2026-12-20T09:20:00Z"
         }),
     )
     .expect("a delivery");
     assert_eq!(host.commit(std::slice::from_ref(&delivery)), Ok(1));
-    let given = host.deliveries(0).expect("the store of the host reads");
+    let given = host
+        .deliveries(0)
+        .expect("the store of the host reads")
+        .events;
     assert_eq!(given.len(), 1);
     let weir_delivery::Event::Delivery(message) = &given[0].event else {
         panic!("the store of the host gives no delivery")
     };
     assert_eq!(message.key().as_str(), "message/east/planner/0a1b2c3d");
-    assert_eq!(stores.store(LOCAL_DRIVE).deliveries(0), Ok(vec![]));
+    assert_eq!(
+        stores.store(LOCAL_DRIVE).deliveries(0),
+        Ok(CommittedDeliveries::default())
+    );
     assert_eq!(stores.drives(), Ok(vec!["local".to_string()]));
     assert_eq!(stores.host().events(), vec![delivery]);
     let open: Vec<String> = stores
@@ -5159,7 +5138,7 @@ fn a_gate_halts_the_calls_held_at_it() {
         let gate = queue.hold_submits();
         let (asked, head) = (queue.clone(), head.clone());
         let held = halted(move || {
-            asked.submit(&place_ref(), &head, 0);
+            asked.submit(&place_ref(), &a_submission(), &head, 0);
         });
         while gate.waiting() == 0 {
             std::thread::yield_now();
@@ -5211,7 +5190,7 @@ fn the_fake_merge_queue_gives_an_open_entry_back() {
     git.set_branch("/r", "fix/one", &base);
     let queue = FakeMergeQueue::new(git.clone());
     queue.give_open_entries_back();
-    let submit = |head: &SubmitHead| match queue.submit(&place_ref(), head, 0) {
+    let submit = |head: &SubmitHead| match queue.submit(&place_ref(), &a_submission(), head, 0) {
         Submitted::Submitted { submission } => submission.id,
         other => panic!("the submit answered {other:?}"),
     };
@@ -5232,7 +5211,12 @@ fn the_fake_merge_queue_keeps_each_priority() {
     let queue = FakeMergeQueue::new(git.clone());
     queue.give_open_entries_back();
     let head = git.commit("/r", "fix/one", &["a"]);
-    let submit = |priority| match queue.submit(&place_ref(), &worktree(head.clone()), priority) {
+    let submit = |priority| match queue.submit(
+        &place_ref(),
+        &a_submission(),
+        &worktree(head.clone()),
+        priority,
+    ) {
         Submitted::Submitted { submission } => submission,
         other => panic!("the submit answered {other:?}"),
     };
@@ -5279,9 +5263,15 @@ fn the_fake_merge_queue_holds_a_branch() {
         branch: "train/x".into(),
         ..place_ref()
     };
-    let one = submitted(queue.submit(&at, &worktree(git.commit("/r", "fix/one", &["a"])), 0));
+    let one = submitted(queue.submit(
+        &at,
+        &a_submission(),
+        &worktree(git.commit("/r", "fix/one", &["a"])),
+        0,
+    ));
     let by_name = submitted(queue.submit(
         &named,
+        &a_submission(),
         &SubmitHead::Branch {
             branch: "train/x".into(),
             revision: git.commit("/r", "train/x", &["b"]),
@@ -5385,7 +5375,7 @@ fn the_fake_merge_queue_scripts_how_an_entry_ends() {
     git.set_branch("/r", "fix/one", &base);
     let queue = FakeMergeQueue::new(git.clone());
     let head = worktree(git.commit("/r", "fix/one", &["a"]));
-    let submit = || match queue.submit(&place_ref(), &head, 0) {
+    let submit = || match queue.submit(&place_ref(), &a_submission(), &head, 0) {
         Submitted::Submitted { submission } => submission.id,
         other => panic!("the submit answered {other:?}"),
     };
@@ -5434,7 +5424,7 @@ fn the_fake_merge_queue_scripts_how_an_entry_ends() {
 
     queue.plan_submits(vec![Plan::AnswerLost(Box::new(Plan::Land))]);
     assert!(matches!(
-        queue.submit(&place_ref(), &head, 0),
+        queue.submit(&place_ref(), &a_submission(), &head, 0),
         Submitted::Refused { .. }
     ));
     let made = queue.submissions("/r", "fix/one").pop().expect("an entry");

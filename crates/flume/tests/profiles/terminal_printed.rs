@@ -17,6 +17,7 @@ use flume_conformance::engine::world::{launch, launched, World};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::terminal::{self, TerminalHarness};
 use flume_core::{Answer, Engine, StandingFound, StreamListed};
+use flume_fakes::FakeTerminalRecords;
 use flume_seams::*;
 use std::sync::Arc;
 
@@ -558,7 +559,7 @@ fn printed(world: &World, scratch: &Scratch) -> Engine {
 #[test]
 fn the_printed_command_prints_the_launchers_line() {
     let scratch = Scratch::new("printed-launcher");
-    let records = scratch.path("state/terminal/printed");
+    let records = Arc::new(FakeTerminalRecords::default());
     let harness = Harness {
         scratch,
         seam: Printed::new("/opt/flume/bin/flume", records),
@@ -895,7 +896,7 @@ fn the_printed_commands_watch_reads_its_lease() {
     let scratch = Scratch::new("printed-lease");
     let clock = Arc::new(AtomicU64::new(1_000));
     let reading = clock.clone();
-    let records = scratch.path("state/terminal/printed");
+    let records = Arc::new(FakeTerminalRecords::default());
     let harness = Harness {
         scratch,
         seam: Printed::new("/opt/flume/bin/flume", records)

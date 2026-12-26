@@ -349,6 +349,8 @@ fn the_schema_takes_each_range_and_refuses_beyond_it() {
     }
 }
 
+/// The type reads past a field that its schema does not name, which the
+/// schema alone refuses (a-reader-ignores-properties-its-pinned-set-lacks).
 #[test]
 fn the_capacity_is_closed() {
     let mut host = full();
@@ -369,9 +371,10 @@ fn the_capacity_is_closed() {
             !fails("Capacity", &instance).is_empty(),
             "the schema takes {case}: {instance}"
         );
-        assert!(
-            serde_json::from_value::<v1::Capacity>(instance).is_err(),
-            "v1.Capacity takes {case}"
+        assert_eq!(
+            serde_json::from_value::<v1::Capacity>(instance).is_ok(),
+            case.contains(" beside "),
+            "how v1.Capacity reads {case}"
         );
     }
 }
@@ -528,6 +531,8 @@ fn a_drives_repositories_are_names_each_once() {
     }
 }
 
+/// The type reads past a field that its schema does not name, which the
+/// schema alone refuses (a-reader-ignores-properties-its-pinned-set-lacks).
 #[test]
 fn version_two_is_closed() {
     let mut account = drives(2);
@@ -547,9 +552,10 @@ fn version_two_is_closed() {
             !fails_in("v2", "Drives", &instance).is_empty(),
             "the schema takes {case}: {instance}"
         );
-        assert!(
-            serde_json::from_value::<v2::Drives>(instance).is_err(),
-            "v2.Drives takes {case}"
+        assert_eq!(
+            serde_json::from_value::<v2::Drives>(instance).is_ok(),
+            case.contains(" beside "),
+            "how v2.Drives reads {case}"
         );
     }
 
@@ -564,9 +570,10 @@ fn version_two_is_closed() {
             !fails_in("v2", "Repositories", &instance).is_empty(),
             "the schema takes {case}: {instance}"
         );
-        assert!(
-            serde_json::from_value::<v2::Repositories>(instance).is_err(),
-            "v2.Repositories takes {case}"
+        assert_eq!(
+            serde_json::from_value::<v2::Repositories>(instance).is_ok(),
+            case.contains(" beside "),
+            "how v2.Repositories reads {case}"
         );
     }
 }
@@ -687,6 +694,8 @@ fn version_three_takes_version_twos_forms() {
 
 /// host-socket-schema's "A field beside the message's": version 3's message
 /// is closed, and refuses a message that lacks a field it requires.
+/// The type reads past a field that its schema does not name, which the
+/// schema alone refuses (a-reader-ignores-properties-its-pinned-set-lacks).
 #[test]
 fn version_three_is_closed() {
     let mut account = registered("drv-a", &["a/b".to_string()]);
@@ -702,9 +711,10 @@ fn version_three_is_closed() {
             !fails_in("v3", "DriveRepositories", &instance).is_empty(),
             "the schema takes {case}: {instance}"
         );
-        assert!(
-            serde_json::from_value::<v3::DriveRepositories>(instance).is_err(),
-            "v3.DriveRepositories takes {case}"
+        assert_eq!(
+            serde_json::from_value::<v3::DriveRepositories>(instance).is_ok(),
+            case.contains(" beside "),
+            "how v3.DriveRepositories reads {case}"
         );
     }
 }
@@ -973,6 +983,8 @@ fn the_spoken_versions_take_their_forms() {
 /// host-socket-schema's "A field beside a message's, a stream's or a
 /// stage's": version 4's messages, their streams and their waiting stages
 /// are closed, and refuse one that lacks a field it requires.
+/// The type reads past a field that its schema does not name, which the
+/// schema alone refuses (a-reader-ignores-properties-its-pinned-set-lacks).
 #[test]
 fn version_four_is_closed() {
     let one = waiting(vec![stage(1, "host")]);
@@ -1003,9 +1015,10 @@ fn version_four_is_closed() {
             !fails_in("v4", "Capacity", &instance).is_empty(),
             "the schema takes {case}: {instance}"
         );
-        assert!(
-            serde_json::from_value::<v4::Capacity>(instance).is_err(),
-            "v4.Capacity takes {case}"
+        assert_eq!(
+            serde_json::from_value::<v4::Capacity>(instance).is_ok(),
+            case.contains(" beside "),
+            "how v4.Capacity reads {case}"
         );
     }
 
@@ -1019,9 +1032,10 @@ fn version_four_is_closed() {
             !fails_in("v4", "Spoken", &instance).is_empty(),
             "the schema takes {case}: {instance}"
         );
-        assert!(
-            serde_json::from_value::<v4::Spoken>(instance).is_err(),
-            "v4.Spoken takes {case}"
+        assert_eq!(
+            serde_json::from_value::<v4::Spoken>(instance).is_ok(),
+            case.contains(" beside "),
+            "how v4.Spoken reads {case}"
         );
     }
 }

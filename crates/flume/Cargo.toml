@@ -180,6 +180,11 @@ weir-resident = { workspace = true, features = ["kit"] }
 # (tests/profiles/tools/claims_boom.rs). Both are the versions weir-attach
 # already locks.
 ed25519-dalek = "2"
+# The tables of the pinned sluice's store, in which a test of the merge
+# queue's profile damages one branch's document
+# (tests/profiles/tools/merge_queue_sluice.rs), at the version
+# livestore-sqlite takes.
+rusqlite = "0.37.0"
 base64 = "0.22"
 # The main checkouts' tests, as the runner's took them: a property test of
 # every view's facts, and a scratch folder of a test's own.

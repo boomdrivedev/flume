@@ -1228,14 +1228,6 @@ pub fn finish(child: Child) -> Ran {
     }
 }
 
-/// The seconds since the epoch now.
-pub fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("a clock past the epoch")
-        .as_secs()
-}
-
 /// The prompt of the talk of `desk@1`: the inbox read once, then a wait
 /// for what comes later, each read whole and confirmed.
 pub const DESK_PROMPT: &str = "You are w's ops desk. Read what is pending for you with `flume inbox`, say in one line what it holds, and then wait: when a line from flume says that something waits for you, read it with the command the line gives, answer each in one line, and confirm each with the command the inbox gives.\n";
@@ -1254,7 +1246,7 @@ pub fn desk_source(walk: &Walk) {
         dir.join("kind.toml"),
         "[kinds.desk]\nversion = 1\nbranch = \"desk\"\nstarts_unready = true\nlands = false\n\n\
          [[kinds.desk.stages]]\nname = \"talk\"\nprompt = \"prompts/talk.md\"\n\
-         conversation = true\nhibernate = true\nagents = [{}]\n",
+         policy = \"manual\"\nhibernate = true\nagents = [{}]\n",
     )
     .expect("the package's declaration");
     std::fs::write(dir.join("prompts/talk.md"), DESK_PROMPT).expect("the package's prompt");
@@ -1900,8 +1892,8 @@ impl UnderRex {
 
 impl Drop for UnderRex {
     fn drop(&mut self) {
-        let records = self.home().join("state/flume/terminal/rex");
-        for entry in std::fs::read_dir(&records).into_iter().flatten().flatten() {
+        let sockets = self.home().join("state/flume/terminal/rex");
+        for entry in std::fs::read_dir(&sockets).into_iter().flatten().flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|ext| ext == "sock") {
                 let name = path

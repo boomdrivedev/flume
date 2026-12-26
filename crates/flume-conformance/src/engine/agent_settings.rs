@@ -188,11 +188,24 @@ pub(super) fn beside_the_agents(command: &AgentCommand) -> BTreeMap<String, Stri
 }
 
 /// `pairs` as an environment.
-pub(super) fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .collect()
+}
+
+/// `pairs` with the address of the place `id`, as status gives it, in
+/// `FLUME_RECIPIENT`: what every agent of the place is given beside its
+/// program's own.
+pub(super) fn env_in(
+    world: &World,
+    id: &PlaceId,
+    pairs: &[(&str, &str)],
+) -> Result<BTreeMap<String, String>, String> {
+    let address = world.address(id)?;
+    let recipient = (flume_core::RECIPIENT_VARIABLE, address.as_str());
+    Ok(env_of(&[pairs, &[recipient]].concat()))
 }
 
 /// A fix named `name` naming the drive `drive`, launched and settled once.
@@ -1251,8 +1264,8 @@ fn drive_variables_read_at_each_start(_: &()) -> Outcome {
     ensure_eq!(
         (beside_the_agents(&code), beside_the_agents(&verify)),
         (
-            env_of(&[("TOOL_DRIVE", "local")]),
-            env_of(&[("OTHER_DRIVE", "local")])
+            env_in(&world, &id, &[("TOOL_DRIVE", "local")])?,
+            env_in(&world, &id, &[("OTHER_DRIVE", "local")])?
         ),
         "code's agent keeps TOOL_DRIVE and verify's opens with OTHER_DRIVE alone"
     );
@@ -1275,11 +1288,15 @@ fn drive_variables_of_an_attached_drive(_: &()) -> Outcome {
     let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
     ensure_eq!(
         beside_the_agents(&command),
-        env_of(&[
-            ("ACCOUNT_HOME", "/home/user/.account"),
-            ("OTHER_DRIVE", "drv-a"),
-            ("TOOL_DRIVE", "drv-a"),
-        ]),
+        env_in(
+            &world,
+            &id,
+            &[
+                ("ACCOUNT_HOME", "/home/user/.account"),
+                ("OTHER_DRIVE", "drv-a"),
+                ("TOOL_DRIVE", "drv-a"),
+            ]
+        )?,
         "code's environment, each drive variable the place's drive beside the account's"
     );
     Ok(())
@@ -1289,11 +1306,11 @@ fn drive_variables_of_an_attached_drive(_: &()) -> Outcome {
 fn drive_variables_of_local(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_every_agent(drive_variables(&["TOOL_DRIVE"]));
-    fix_naming(&world, "one", None)?;
+    let id = fix_naming(&world, "one", None)?;
     let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
     ensure_eq!(
         beside_the_agents(&command),
-        env_of(&[("TOOL_DRIVE", "local")]),
+        env_in(&world, &id, &[("TOOL_DRIVE", "local")])?,
         "code's environment for a place of local"
     );
     Ok(())
@@ -1308,7 +1325,7 @@ fn drive_variables_under_no_pool(_: &()) -> Outcome {
     let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
     ensure_eq!(
         beside_the_agents(&command),
-        env_of(&[("TOOL_DRIVE", "drv-a")]),
+        env_in(&world, &id, &[("TOOL_DRIVE", "drv-a")])?,
         "code's environment under no pool"
     );
     Ok(())
@@ -1322,7 +1339,7 @@ fn drive_variables_from_no_layer(_: &()) -> Outcome {
     let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
     ensure_eq!(
         beside_the_agents(&command),
-        env_of(&[("ACCOUNT_HOME", "/home/user/.account")]),
+        env_in(&world, &id, &[("ACCOUNT_HOME", "/home/user/.account")])?,
         "code's environment beside the fake agent's own, its account's alone"
     );
     ensure!(
@@ -1352,7 +1369,7 @@ fn drive_variables_an_empty_list(_: &()) -> Outcome {
     let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
     ensure_eq!(
         beside_the_agents(&command),
-        BTreeMap::new(),
+        env_in(&world, &one, &[])?,
         "code's environment where its repository's drive variables are []"
     );
     world.host.set_every_kind(REPOSITORY, Settings::default());
@@ -1371,7 +1388,7 @@ fn drive_variables_an_empty_list(_: &()) -> Outcome {
     let command = opened(&world, &World::identity("fix", "two", "code", 1))?;
     ensure_eq!(
         beside_the_agents(&command),
-        env_of(&[("TOOL_DRIVE", "local")]),
+        env_in(&world, &two, &[("TOOL_DRIVE", "local")])?,
         "code's environment where another repository's drive variables are []"
     );
     Ok(())
@@ -1419,7 +1436,7 @@ fn drive_variables_an_account_gives(_: &()) -> Outcome {
     let code = opened(&world, &World::identity("fix", "one", "code", 1))?;
     ensure_eq!(
         beside_the_agents(&code),
-        env_of(&[("TOOL_DRIVE", "drv-b")]),
+        env_in(&world, &id, &[("TOOL_DRIVE", "drv-b")])?,
         "code's environment, the account's alone"
     );
     Ok(())

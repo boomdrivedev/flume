@@ -65,17 +65,15 @@ pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
         name: name.into(),
         prompt: prompt.into(),
-        conversation: false,
+        policy: Policy::Auto,
         deliverables: vec![deliverable],
         agents: vec![Settings::default()],
-        waits: false,
         quiet_limit: None,
         send_back_to: None,
         send_back_limit: None,
         makes: vec![],
         repeats: false,
         hibernates: false,
-        proposes: vec![],
     };
     let mut code = stage(
         "code",

@@ -41,25 +41,17 @@
 //! begin. Its agent is sent nothing more, and its stage starts afresh
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 
+use crate::machine::asks::runs::{
+    AgentStarted, BegunAfter, DialogKept, EndedQuiet, FailureAdded, OpenSeen, OutlivesBegun,
+    OutlivesReported, PromptReceived, SendingClaimed, SendingTaken, StartEnds,
+};
 use crate::observe::room_words;
 use crate::reading::shown;
 use crate::start::Starts;
 use crate::uncarried::{carries, uncarried, ENDED_FIRST, NOT_BY_THE_LIMIT, NOT_RECEIVED};
-use crate::{Engine, Step, POLL, QUIET_LIMIT, RECEIVED_WITHIN};
+use crate::{Engine, POLL, QUIET_LIMIT, RECEIVED_WITHIN};
 use flume_seams::*;
 use std::time::Duration;
-
-/// The start's prompt read received at `now`, in the agent's `record`
-/// where its profile names one, and the start begun then, any dialog it
-/// showed gone.
-pub(crate) fn received_now(start: &mut StartHeld, record: Option<&str>, now: Seconds) {
-    start.prompt.received_at = Some(now);
-    if let Some(record) = record {
-        start.record = Some(record.to_string());
-    }
-    start.begun_at = Some(now);
-    start.dialog = None;
-}
 
 impl Engine {
     /// Moves the prompt of the start of the stage at `at`, else of the
@@ -100,7 +92,7 @@ impl Engine {
             if !matches!(stage.state, StageState::Starting | StageState::Started) {
                 return sent;
             }
-            if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
+            if self.opens(&start) {
                 return sent;
             }
             let Some(agent) = self.agent(&start.program) else {
@@ -130,12 +122,12 @@ impl Engine {
                 if unsettled.is_none() && self.started(agent.as_ref(), id, &start) == Reading::Yes {
                     // Another settle may have ended the start since it was
                     // read: the word is taken only while it still starts.
-                    self.with_start(id, identity, |start, state| {
-                        if !start.exited() && *state == StageState::Starting {
-                            start.dialog = None;
-                            *state = StageState::Started;
-                        }
-                    });
+                    self.ask(
+                        id,
+                        AgentStarted {
+                            identity: identity.clone(),
+                        },
+                    );
                     sent = true;
                     continue;
                 }
@@ -193,19 +185,17 @@ impl Engine {
                 return sent;
             }
             if let Some(record) = self.prompt_received(agent.as_ref(), id, &start) {
-                let now = self.host.now();
                 // Another settle may have ended the start since it was
                 // read, its agent read stopped or lost: the receipt is
                 // recorded only while the start still runs, so it never
                 // writes the stage begun over that end.
-                self.with_start(id, identity, |start, state| {
-                    if !start.exited()
-                        && matches!(*state, StageState::Starting | StageState::Started)
-                    {
-                        received_now(start, record.as_deref(), now);
-                        *state = StageState::Begun;
-                    }
-                });
+                self.ask(
+                    id,
+                    PromptReceived {
+                        identity: identity.clone(),
+                        record,
+                    },
+                );
                 return true;
             }
             // A start whose agent exits before its prompt's receipt is
@@ -249,7 +239,7 @@ impl Engine {
                 }
             }
             if prompt.carried {
-                self.claim_sending(id, identity, prompt.sendings.len(), now);
+                self.claim_sending(id, identity, prompt.sendings.len());
                 continue;
             }
             if dialog
@@ -258,7 +248,7 @@ impl Engine {
             {
                 return sent;
             }
-            if !self.claim_sending(id, identity, prompt.sendings.len(), now) {
+            if !self.claim_sending(id, identity, prompt.sendings.len()) {
                 continue;
             }
             // A profile that does not build received has its prompt sent by
@@ -271,7 +261,7 @@ impl Engine {
                 // taken: its receipt is read over the same 60 seconds as
                 // a taken one's, from when flume stopped waiting on it.
                 if matches!(answer, Sent::Sent | Sent::Unknown { .. }) {
-                    self.taken_at(id, identity, prompt.sendings.len(), self.host.now());
+                    self.taken(id, identity, prompt.sendings.len());
                 }
                 answer
             } else {
@@ -280,15 +270,13 @@ impl Engine {
                     .send_watching(&prompt.text, Duration::from_secs(RECEIVED_WITHIN))
                 {
                     SentWatching::Began => {
-                        let now = self.host.now();
-                        self.with_start(id, identity, |start, state| {
-                            if !start.exited()
-                                && matches!(*state, StageState::Starting | StageState::Started)
-                            {
-                                received_now(start, None, now);
-                                *state = StageState::Begun;
-                            }
-                        });
+                        self.ask(
+                            id,
+                            PromptReceived {
+                                identity: identity.clone(),
+                                record: None,
+                            },
+                        );
                         return true;
                     }
                     SentWatching::NotSeen { .. } => Sent::Sent,
@@ -301,10 +289,7 @@ impl Engine {
                     let failure =
                         format!("the terminal did not send {identity} its prompt: {reason}");
                     self.never_begun(id, &held, &start);
-                    self.update(id, |held| {
-                        held.failures.push(failure.clone());
-                        Step::Write(())
-                    });
+                    self.ask(id, FailureAdded { failure });
                     return true;
                 }
             }
@@ -325,15 +310,8 @@ impl Engine {
             .iter()
             .find(|read| read.stage == start.identity.stage && read.start == start.n)
             .map(|read| Box::new(read.unsettled.clone()));
-        self.end_start(
-            id,
-            &start.identity,
-            |start, state| {
-                start.dialog = None;
-                *state = StageState::NeverBegun;
-            },
-            Some(end),
-        );
+        let ended = StartEnds::NeverBegun(OpenSeen::of(start));
+        self.end_start(id, &start.identity, ended, Some(end));
     }
 
     /// Reads whether the agent's program shows a person a dialog before
@@ -371,9 +349,13 @@ impl Engine {
                 .map_or_else(|| self.host.now(), |dialog| dialog.since),
         });
         if dialog != start.dialog {
-            self.with_start(id, &start.identity, |start, _| {
-                start.dialog.clone_from(&dialog);
-            });
+            self.ask(
+                id,
+                DialogKept {
+                    identity: start.identity.clone(),
+                    dialog: dialog.clone(),
+                },
+            );
         }
         dialog.is_some()
     }
@@ -407,7 +389,7 @@ impl Engine {
         else {
             return false;
         };
-        if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
+        if self.opens(&start) {
             return false;
         }
         let Some(agent) = self.agent(&start.program) else {
@@ -424,29 +406,13 @@ impl Engine {
         {
             return false;
         }
-        let now = self.host.now();
-        self.update(id, |held| {
-            let Some(index) = held.index_of(identity) else {
-                return Step::Keep(false);
-            };
-            let stage = &mut held.stages[index];
-            if stage.state != StageState::NeverBegun {
-                return Step::Keep(false);
-            }
-            let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) else {
-                return Step::Keep(false);
-            };
-            start.dialog = None;
-            stage.end = None;
-            match &received {
-                Some(record) => {
-                    received_now(start, record.as_deref(), now);
-                    stage.begun();
-                }
-                None => stage.state = StageState::Started,
-            }
-            Step::Write(true)
-        })
+        self.ask(
+            id,
+            BegunAfter {
+                identity: identity.clone(),
+                received,
+            },
+        )
         .unwrap_or(false)
     }
 
@@ -488,16 +454,17 @@ impl Engine {
             return false;
         }
         let identity = &start.identity;
-        let now = self.host.now();
         let reading = self.read_agent(id, &start);
         if self.quiet_or_bare(&start, &reading) {
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
-                self.failed_end(id, identity, &reason);
-                return true;
+            if self.close_agent(id, &start).is_err() {
+                return false;
             }
-            self.with_start(id, identity, |start, _| {
-                start.ended_quiet_at.get_or_insert(now);
-            });
+            self.ask(
+                id,
+                EndedQuiet {
+                    identity: identity.clone(),
+                },
+            );
             return true;
         }
         self.outlives(id, &start)
@@ -528,7 +495,6 @@ impl Engine {
     /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     pub(crate) fn outlives(&self, id: &PlaceId, start: &StartHeld) -> bool {
         let identity = &start.identity;
-        let now = self.host.now();
         let Some(read) = self.store.read(id) else {
             return false;
         };
@@ -543,41 +509,28 @@ impl Engine {
                 start: start.n,
                 since,
             };
-            if now.saturating_sub(since) < limit || held.ends.iter().any(|end| end.same(&of)) {
+            if self.host.now().saturating_sub(since) < limit
+                || held.ends.iter().any(|end| end.same(&of))
+            {
                 return false;
             }
             return self
-                .update(id, |held| {
-                    let stands = held
-                        .index_of(identity)
-                        .and_then(|index| held.stages[index].start.as_ref())
-                        .is_some_and(|start| !start.exited() && start.ended_quiet_at.is_none());
-                    if !stands || held.ends.iter().any(|end| end.same(&of)) {
-                        return Step::Keep(false);
-                    }
-                    held.ends.push(EndHeld {
-                        of: of.clone(),
-                        read_at: now,
-                        delivery_recorded: false,
-                        answer: None,
-                        claim: None,
-                    });
-                    Step::Write(true)
-                })
+                .ask(
+                    id,
+                    OutlivesReported {
+                        identity: identity.clone(),
+                        of,
+                    },
+                )
                 .unwrap_or(false);
         }
         let wrote = self
-            .update(id, |held| {
-                let Some(start) = held
-                    .index_of(identity)
-                    .and_then(|index| held.stages[index].start.as_mut())
-                    .filter(|start| !start.exited() && start.outlives_since.is_none())
-                else {
-                    return Step::Keep(false);
-                };
-                start.outlives_since = Some(now);
-                Step::Write(true)
-            })
+            .ask(
+                id,
+                OutlivesBegun {
+                    identity: identity.clone(),
+                },
+            )
             .unwrap_or(false);
         if wrote {
             self.log(&format!(
@@ -604,15 +557,8 @@ impl Engine {
         };
         let mut end = self.read_out(&held, &start, false);
         end.screen = Some(screen);
-        self.end_start(
-            id,
-            identity,
-            |start, state| {
-                start.dialog = None;
-                *state = StageState::NeverBegun;
-            },
-            Some(end),
-        );
+        let ended = StartEnds::NeverBegun(OpenSeen::of(&start));
+        self.end_start(id, identity, ended, Some(end));
     }
 
     /// Whether the start's prompt was received, with the record its agent
@@ -645,49 +591,32 @@ impl Engine {
         .then_some(None)
     }
 
-    /// Records a sending at `now`, if the start has made `made` so far;
-    /// false when another act made it first.
-    fn claim_sending(&self, id: &PlaceId, identity: &Identity, made: usize, now: Seconds) -> bool {
-        self.update(id, |held| {
-            let Some(index) = held.index_of(identity) else {
-                return Step::Keep(false);
-            };
-            let Some(start) = held.stages[index].start.as_mut() else {
-                return Step::Keep(false);
-            };
-            if start.prompt.sendings.len() != made {
-                return Step::Keep(false);
-            }
-            start.prompt.sendings.push(now);
-            // A sending starts the agent's waiting afresh.
-            start.waiting_read = None;
-            Step::Write(true)
-        })
+    /// Records a sending now, if the start has made `made` so far; false when
+    /// another act made it first.
+    fn claim_sending(&self, id: &PlaceId, identity: &Identity, made: usize) -> bool {
+        self.ask(
+            id,
+            SendingClaimed {
+                identity: identity.clone(),
+                made,
+            },
+        )
         .unwrap_or(false)
     }
 
     /// Records the sending made after the start's first `made` as taken by
-    /// the terminal at `now`, where it is still the start's last: a plain
-    /// send answers once the terminal took the text, which it may have
-    /// handed off again while the agent was not ready to take it, or once
-    /// its bound passed with no answer, the text perhaps taken, and its
-    /// receipt is read within 60 seconds of then.
-    fn taken_at(&self, id: &PlaceId, identity: &Identity, made: usize, now: Seconds) {
-        self.update(id, |held| {
-            let Some(start) = held
-                .index_of(identity)
-                .and_then(|index| held.stages[index].start.as_mut())
-            else {
-                return Step::Keep(());
-            };
-            let sendings = &mut start.prompt.sendings;
-            if sendings.len() != made + 1 {
-                return Step::Keep(());
-            }
-            if let Some(last) = sendings.last_mut() {
-                *last = now;
-            }
-            Step::Write(())
-        });
+    /// the terminal now, where it is still the start's last: a plain send
+    /// answers once the terminal took the text, which it may have handed off
+    /// again while the agent was not ready to take it, or once its bound
+    /// passed with no answer, the text perhaps taken, and its receipt is read
+    /// within 60 seconds of then.
+    fn taken(&self, id: &PlaceId, identity: &Identity, made: usize) {
+        self.ask(
+            id,
+            SendingTaken {
+                identity: identity.clone(),
+                made,
+            },
+        );
     }
 }

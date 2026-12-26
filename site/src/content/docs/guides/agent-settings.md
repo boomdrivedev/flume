@@ -321,7 +321,7 @@ the field. A launch's declaration is not read for it.
 
 `keep_open` is how long an agent that stops short needing an answer is
 kept open for it ([the agent kept
-open](/guides/callers-and-holds/#the-agent-kept-open)). An answer
+open](/guides/callers-and-waits/#the-agent-kept-open)). An answer
 within that time goes into the session of the agent that asked, which
 keeps what it had read and its prompt cache, and its stage carries on
 there. Past it, flume ends the agent, freeing its room and its account,
@@ -909,7 +909,9 @@ layer and its file and never its value, that:
 - holds a private key's opening, `-----BEGIN` and `PRIVATE KEY-----`;
 - is a JSON web token;
 - holds, outside any `$VAR` or `${VAR}`, a run of 32 or more letters,
-  digits, `_` and `-` that mixes upper case, lower case and digits;
+  digits, `_` and `-` that mixes upper case, lower case and digits, where
+  a whole `sha256-`, `sha384-` or `sha512-` hash and the date and time that
+  opens a name, `20261225T070447Z-`, are not counted;
 - is the value of a key named as a secret, such as `token`, `secret`,
   `password`, `apiKey` or `Authorization`, and is not empty and names
   no variable.
@@ -1443,8 +1445,8 @@ of it is used and when it resets. Claude Code reports its windows to its
 plugins as each response comes back, and in every session flume starts,
 flume's plugin passes each report to `flume hook usage` ([Claude
 Code](/guides/claude-code/#the-plugin-flume-hands-its-agents)). flume keeps it as the reading
-of the account that session runs under, in the account's own document
-beside its spent time ([state](/reference/state/#the-hosts-own-documents)),
+of the account that session runs under, in its own store of the host
+beside the account's spent time ([state](/reference/state/#what-flume-host-keeps-of-the-host)),
 with when flume took it and from which agent's session. Where your host
 reads its accounts itself, an account may name that reading too ([the
 host's reading](#the-hosts-reading)); otherwise it names nothing for
@@ -1466,7 +1468,7 @@ accounts = [
 - A reading is **fresh** for fifteen minutes from when flume took it, by
   the host's clock. A window whose reset has passed reads as nothing
   used.
-- A report taken no later than the reading the document holds changes
+- A report taken no later than the reading flume holds changes
   nothing, so two sessions on one account never turn its reading back.
 - flume fetches nothing, asks no agent program or its maker what an
   account has left, and reads no account's sign-in. The one file of
@@ -1537,7 +1539,7 @@ The file is one JSON object, which your host writes whole:
 - flume takes the host's reading as the account's reading where its
   `read_at` is later than the reading the account's sessions reported,
   and the session's reading otherwise. It writes nothing of the file,
-  and keeps nothing of it in the account's document.
+  and keeps nothing of it in the account's record.
 - The older of the two still holds the account past its threshold
   ([a threshold](#a-threshold)) until the newer gives a window that
   resets within an hour of the same reset, under the threshold. So a
@@ -1715,8 +1717,8 @@ year's. Under some hosts' ICU the date and the time are joined by a
 comma, as in `resets Dec 22, 7am (America/New_York)`, and flume reads
 that too. A limit on a budget names its plan limit's reset, `your
 weekly limit resets Nov 8 at 12am (America/New_York)`. Each is read in
-the zone the words name. The record is a document of the host's own, so
-every flume process on the host skips the account until then: no start
+the zone the words name. The record stands in flume's store of the host, so
+every start on the host skips the account until then: no start
 takes it sooner, an hour on or a day on.
 
 A limit can reset before the time its words name, as when you reset a
@@ -1880,12 +1882,6 @@ that account is spent, past its threshold or at its bound, records the
 stage's move, and status says that the agents after it start without
 the earlier account's cache.
 
-A place that an earlier version started gives what that version
-recorded, as written: its stream from `intent`, an agent's account
-`from the affinity for <program>`, and each move of its intent, `the
-intent moved for <program>`. Nothing reads an `intents/` folder that an
-earlier version wrote ([state](/reference/state/#the-hosts-own-documents)).
-
 ## The start check
 
 At each start flume records what the agent is to run under: its
@@ -2028,8 +2024,8 @@ come the stream's stages that wait to start: each waiting for room as
 `waiting for room:`, in the order they would start, then each stage of
 its live places that waits on its caller's word as `waiting on its
 caller:`, the earliest first. Each gives `waits:` and the one reason
-that holds it, the first of these: a hold, on its caller's word, with
-the hold's words; its place's readiness, which failed and waits on its
+that holds it, the first of these: its caller's retry, as its kind says;
+its place's readiness, which failed and waits on its
 caller's retry, with the step; its conversation, which a process still
 runs; a pause of the stream for its drive; room, under the stream's
 bound, past its other labels' reserved share or under the host's
@@ -2054,7 +2050,7 @@ key it may not set or its fault:
     no label: 1 agents running
       research--caching talk on work/work-1: lives, working
     waiting for room: /home/you/.local/share/flume/places/f5f5e14159a8/deploy--rollout's code in work as operation, priority 0, waits: room, the stream work at its bound of 5
-    waiting on its caller: /home/you/.local/share/flume/places/f5f5e14159a8/fix--date-format's code in work, priority 0, waits: a hold, on its caller's word: wait for the schema change
+    waiting on its caller: /home/you/.local/share/flume/places/f5f5e14159a8/fix--date-format's code in work, priority 0, waits: its caller's retry, as its kind says
   the host's local layer is taken, setting:
     streams.work.kinds.release.stages.review.session = "work-review"
     streams.work.priority = 30

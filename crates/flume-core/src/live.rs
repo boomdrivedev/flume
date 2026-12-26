@@ -9,8 +9,10 @@
 //! cannot read whether one does, so a place never has two agents at once
 //! (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
 
+use crate::machine::asks::runs::SessionReadAgain;
+use crate::machine::words::{clean, Known};
 use crate::room::{Queue, Waiting};
-use crate::{Engine, Step};
+use crate::Engine;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,7 +40,8 @@ impl LiveRead {
         match live {
             Live::None => None,
             Live::Runs(processes) => Some(LiveRead {
-                processes,
+                // They only tell, so the first ones are kept.
+                processes: crate::doors::processes(processes),
                 unread: None,
             }),
             Live::Unknown { what } => Some(LiveRead {
@@ -48,10 +51,15 @@ impl LiveRead {
         }
     }
 
-    /// `room` holding it as last read.
+    /// `room` holding it as last read. What could not be read can name a path
+    /// of the computer, which no store takes in an event's words, so it is
+    /// held cleaned, as the event says it.
     pub fn hold(&self, room: &mut RoomWait) {
         room.live.clone_from(&self.processes);
-        room.live_unread.clone_from(&self.unread);
+        room.live_unread = self
+            .unread
+            .as_ref()
+            .map(|what| clean(what, &Known::default()).words);
     }
 }
 
@@ -189,17 +197,13 @@ impl Engine {
     /// Keeps `session`, what holds `waiting` as read again, in its stage's
     /// wait, none read where it holds no more.
     fn hold_again(&self, waiting: &Waiting, session: Option<&LiveRead>) {
-        self.update(&waiting.place, |held| {
-            if held.phase != Phase::Live
-                || held.stages[waiting.index].state != StageState::WaitingForRoom
-            {
-                return Step::Keep(());
-            }
-            if let Some(room) = held.stages[waiting.index].room.as_mut() {
-                session.cloned().unwrap_or_default().hold(room);
-            }
-            Step::Write(())
-        });
+        self.ask(
+            &waiting.place,
+            SessionReadAgain {
+                index: waiting.index,
+                session: session.cloned(),
+            },
+        );
     }
 
     /// Whether a process runs the conversation of `start`, a start of
@@ -224,5 +228,23 @@ impl Engine {
             },
         };
         LiveRead::of(live)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_could_not_be_read_is_held_with_no_path() {
+        let read = LiveRead {
+            processes: vec![],
+            unread: Some("the sessions under /Users/ada/sessions cannot be read".into()),
+        };
+        let mut room = RoomWait::default();
+        read.hold(&mut room);
+        let held = room.live_unread.expect("what it could not read");
+        assert!(held.starts_with("the sessions under "), "{held}");
+        assert!(!held.contains("/Users"), "{held}");
     }
 }

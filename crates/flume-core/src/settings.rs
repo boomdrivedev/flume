@@ -240,6 +240,7 @@ pub(crate) fn program_name(program: &str) -> &str {
 /// A deliverable as a refusal names it.
 fn deliverable_words(deliverable: &Deliverable) -> String {
     match deliverable {
+        Deliverable::Claims => "claims".into(),
         Deliverable::Commits => "commits".into(),
         Deliverable::ChangeWritten => "a change written".into(),
         Deliverable::TasksTicked => "a change's tasks ticked".into(),
@@ -277,7 +278,7 @@ fn mode_for(
     let plan = ModeEntry::Flume(Mode::Plan);
     let planning = entry == plan
         || matches!(&entry, ModeEntry::Own(value) if agent.mode(&plan).as_ref() == Ok(value));
-    if planning && !stage.conversation {
+    if planning && !stage.talk() {
         let delivers = stage
             .deliverables
             .iter()
@@ -915,7 +916,7 @@ mod tests {
         let mut stage: Stage = serde_json::from_value(json!({
             "name": "review",
             "prompt": "Review the work.",
-            "conversation": false,
+            "policy": "auto",
             "deliverables": ["commits"],
             "agents": [],
             "waits": false,

@@ -765,12 +765,18 @@ fn hibernated_at_its_time_not_quiet(_: &()) -> Outcome {
     let hibernated = |world: &World| -> Result<Option<(Seconds, HibernatedBy)>, String> {
         Ok(super::hibernation::hibernation(world, &id, "code")?.map(|held| (held.since, held.why)))
     };
+    let recorded = |world: &World| {
+        let events = world.drive.events();
+        events
+            .iter()
+            .any(|event| event.name() == "v10.StageHibernated")
+    };
     ensure_eq!(
         (
             end_of(&world, &id, "code")?.closed,
             closed(&world),
             live(&world, &id, &who)?,
-            hibernated(&world)?
+            recorded(&world)
         ),
         (
             Some(SessionClosed {
@@ -781,9 +787,9 @@ fn hibernated_at_its_time_not_quiet(_: &()) -> Outcome {
             }),
             vec![],
             true,
-            None
+            false
         ),
-        "the agent's close, the agents closed, whether code's start is live and its hibernation while it works"
+        "the agent's close, the agents closed, whether code's start is live and whether its hibernation is recorded while it works"
     );
     world.host.advance(60);
     world.terminal.set_state(&who, AgentState::Waiting);

@@ -1,25 +1,17 @@
-//! The store seam's answers, and the host's own documents it keeps
-//! beside the places' held state.
+//! The store seam, which keeps the files of each place's folder, and the
+//! computer's own documents, each built from the events of its own store
+//! (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 
-use crate::{HeldDocument, HeldState, PlaceId, Revision, Seconds, SentNote};
+use crate::{HeldState, PlaceId, Revision, Seconds, SentNote};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// A place's held state, joined with flume's store, with the version its
-/// document was read at.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A place's held state, built from its events, with its version: the
+/// count of the place's events in its drive's store and the host's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Versioned {
     pub version: u64,
     pub state: HeldState,
-}
-
-/// A place's held document as the store seam reads it, with the version
-/// it was read at: no held state until it is joined with flume's store
-/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HeldRead {
-    pub version: u64,
-    pub document: HeldDocument,
 }
 
 /// write: done at a new version, or refused because the place's version
@@ -31,23 +23,15 @@ pub enum Written {
     Moved,
 }
 
-/// The store seam, kept once for the host. It holds nothing in a
+/// The store seam, kept once for the host: the folder of each place, and
+/// one of the computer's own records. It holds nothing in a
 /// repository's content, and every flume process on the host reaches the
 /// same store
 /// (flume-keeps-its-held-state-on-its-host-outside-every-repository).
 pub trait Store: Send + Sync {
-    /// The place's held document and the version it was read at.
-    fn read(&self, place: &crate::PlaceId) -> Option<HeldRead>;
-
-    /// Every place's held document.
-    fn read_every(&self) -> Vec<HeldRead>;
-
-    /// The place's next held state, kept as its document, all or nothing,
-    /// only if its held state is still at `at`; `at` none is a new place's
-    /// first write, which succeeds only if it has none. `next` none removes
-    /// the held state and the place's folder
+    /// Removes the place's folder with all that it holds
     /// (flume-keeps-only-the-live-state-of-its-places).
-    fn write(&self, place: &crate::PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written;
+    fn remove(&self, place: &crate::PlaceId);
 
     /// The place's own folder beside its held state, for what its stages
     /// write for flume
@@ -89,28 +73,19 @@ pub trait Store: Send + Sync {
     /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
     fn read_file(&self, place: &crate::PlaceId, path: &str) -> Option<String>;
 
-    /// The host's own document under `key` and the version it was read
-    /// at; none when there is none.
-    fn read_host(&self, key: &HostKey) -> Option<HostVersioned>;
-
-    /// The version the host's own document under `key` stands at, none
-    /// when there is none, read without the document, so a reader that
-    /// holds the document at that version need not read it again.
-    fn host_version(&self, key: &HostKey) -> Option<u64> {
-        self.read_host(key).map(|read| read.version)
-    }
-
-    /// The host's next document under `key`, whole, only if it is still
-    /// at `at`; `at` none is a first write, which succeeds only if there
-    /// is none. `next` none removes it.
-    fn write_host(&self, key: &HostKey, at: Option<u64>, next: Option<&HostDocument>) -> Written;
+    /// Whether anything stands at `path`, an absolute path under the
+    /// place's own folder, readable or not, so that a file `read_file`
+    /// cannot read is not taken as absent
+    /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+    fn file_stands(&self, place: &crate::PlaceId, path: &str) -> bool;
 }
 
 /// A document of the host's own, by what it is of: an account of a pool,
 /// the host's watch, one for the host, the notes or the live controls of a
 /// drive, one of each for each drive, a kept branch by its repository
-/// and branch, or the times of a recipient's notices by the recipient. The host keeps no document of deliveries: each is an event
-/// of the store of its drive
+/// and branch, or the times of a recipient's notices by the recipient. The
+/// host keeps no document of deliveries: an end's is an event of the store
+/// of its place's drive, and a message's one of flume's store of the host
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
 /// and none of a place's intent, since no record of an earlier agent picks
 /// a later agent's account
@@ -204,7 +179,7 @@ pub struct NoticeTimes {
 }
 
 /// The record of a branch that a place's tidy kept, because it holds a
-/// change its base lacks: the place's kind and name, the place, the
+/// change its base lacks: the place's kind and name, the
 /// branch's head when it was kept, and when, by the host's clock. A later
 /// launch of the same repository, kind and name takes the branch up by
 /// naming its head, and the record goes with the take-up or with a tidy
@@ -216,7 +191,6 @@ pub struct NoticeTimes {
 pub struct KeptBranch {
     pub kind: String,
     pub name: String,
-    pub place: PlaceId,
     pub head: Revision,
     pub kept_at: Seconds,
 }
@@ -289,7 +263,7 @@ pub struct ControlMark {
     pub at: Seconds,
 }
 
-/// A live control that flume host did, by its id, with the words of what
+/// A live control of a stream that flume host did, by its id, with the words of what
 /// it did. The act writes it in the write that changes what the control
 /// asks; it is answered done with these words, and never done again
 /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
@@ -325,8 +299,6 @@ pub struct DriveNotes {
 /// It keeps no stream: the place launched for notes takes its own by the
 /// host's order
 /// (flume-keeps-each-origin-on-its-host-and-reads-the-sends-at-each-watch).
-/// A document an earlier release wrote, whose origin holds `stream`, reads
-/// with that field dropped, and the next write of the notes holds none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OriginKept {
     /// The claims profile that named the origin, as the repository's
@@ -403,18 +375,16 @@ pub struct NotesLaunch {
 /// host's clock, the bound it stated, the command running it and when it
 /// ended. A caller keeps watch while that settle runs, and until twice
 /// its bound after it ended, or after it began where its command died
-/// with no end or a document written before names no command. A host that
-/// holds none has no watch.
+/// with no end or none is named. A host that holds none has no watch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Watched {
     pub began: Seconds,
     pub bound: Seconds,
     /// The command running the watch's settle, as held state names a
-    /// launch's making; none in a document written before.
+    /// launch's making; none where none is named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
-    /// When the watch's settle ended, none while it runs and in a
-    /// document written before.
+    /// When the watch's settle ended, none while it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Seconds>,
 }
@@ -441,12 +411,10 @@ impl Watched {
 }
 
 /// An account's own document: the time it is spent until, none when it
-/// is not spent, its keys at the document's top as an earlier release
-/// wrote them; and its reading under `reading`, none when no session
+/// is not spent, its keys at the document's top; and its reading under `reading`, none when no session
 /// flume started has reported its windows
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
-/// A document an earlier release wrote reads as spent with no reading;
-/// one with a reading and no spent time reads with none.
+/// One with a reading and no spent time reads as not spent.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountDocument {
     #[serde(flatten)]
@@ -461,8 +429,7 @@ pub struct AccountDocument {
 /// after flume recorded it, whether an agent that started while an
 /// earlier pause stood marked it again, so no reading ends it before its
 /// time, and the window of the account's reading whose reset the time is,
-/// where flume read none in the words; each false or none in a document
-/// written before
+/// where flume read none in the words
 /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
 /// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

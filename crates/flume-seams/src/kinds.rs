@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 /// A named list of stages in order, at a version
 /// (a-kind-is-a-simple-kind-or-a-statechart-kind).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kind {
     pub name: String,
     pub version: u32,
@@ -27,8 +27,8 @@ pub struct Kind {
     pub agents: KindSettings,
     pub stages: Vec<Stage>,
     /// The label its declaration gives its places, which the host's
-    /// configuration may replace. None when it gives none, and in a kind
-    /// read before (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+    /// configuration may replace. None when it gives none
+    /// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// For a kind that lands with no stages, its landing fix: the kind its
@@ -36,7 +36,7 @@ pub struct Kind {
     /// as that kind's identity with its version
     /// (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats).
     /// Its place's launch resolves it as a launch's name resolves. None
-    /// when it names none, and in a kind read before.
+    /// when it names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
     /// How many landing fixes such a kind runs before its place waits on
@@ -48,7 +48,7 @@ pub struct Kind {
     pub fix_limit: Option<u32>,
     /// For a statechart kind, its statechart. Its `stages` are then empty,
     /// and its own fields are the statechart kind's. None for a simple
-    /// kind, and in a kind read before
+    /// kind
     /// (flume-reads-and-runs-both-kind-formats-side-by-side).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statechart: Option<KindStatechart>,
@@ -113,7 +113,7 @@ pub struct ChartStage {
     pub send_back_limit: Option<u32>,
     /// For a command stage, the command it runs in place of an agent, as
     /// the kinds profile found its program, its words unfilled. None when
-    /// the state names none, and in a kind read before.
+    /// the state names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<StageCommand>,
 }
@@ -219,19 +219,17 @@ impl std::fmt::Display for Join {
 /// One step of a kind, as declared. Every agent and every deliverable it
 /// names is kept, so the core can refuse a stage that asks for more than
 /// flume runs (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stage {
     pub name: String,
     /// The prompt's text, with its parts unfilled.
     pub prompt: String,
-    /// A conversation has no deliverable and ends on its caller's finish
-    /// (a-conversation-ends-only-on-its-callers-finish).
-    pub conversation: bool,
+    /// Who ends it: `auto`, once its deliverable exists, or `manual`, which
+    /// also waits for a person's word
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    pub policy: Policy,
     pub deliverables: Vec<Deliverable>,
     pub agents: Vec<Settings>,
-    /// Whether the stage waits on its caller's word
-    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-    pub waits: bool,
     /// How long its agent may be quiet before the stage is stuck.
     pub quiet_limit: Option<u64>,
     /// On a kind's last stage, the stage a failed submission sends its
@@ -249,7 +247,7 @@ pub struct Stage {
     /// Whether the stage repeats per task group: a fresh agent for each
     /// group of its change's tasks in turn, in the same place
     /// (a-repeating-stage-works-one-task-group-at-a-time). False when it
-    /// declares nothing, and in a held state written before.
+    /// declares nothing.
     #[serde(default)]
     pub repeats: bool,
     /// Whether its kind hibernates the stage. A conversation's agent is
@@ -259,27 +257,46 @@ pub struct Stage {
     /// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     /// Read from weir's `Stage` alone, never from its sections
     /// (flume-defines-no-field-of-the-kind-format). False when the kind
-    /// declares nothing, and in a held state written before.
+    /// declares nothing.
     #[serde(default)]
     pub hibernates: bool,
-    /// The kinds of claims the stage proposes, in the order written. A
-    /// stage that proposes waits on the person's round where it would end
-    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). Read
-    /// from weir's `Stage` alone (flume-defines-no-field-of-the-kind-format).
-    /// Empty when the kind declares none, and in a held state written
-    /// before.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub proposes: Vec<String>,
+}
+
+/// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Policy {
+    /// The stage ends once its deliverable exists and its agent is quiet.
+    #[default]
+    Auto,
+    /// The stage also waits for a person's word.
+    Manual,
 }
 
 impl Stage {
-    /// Whether the stage proposes claims.
+    /// Whether the stage is a talk: a manual stage with no deliverable, which
+    /// ends on its caller's finish alone
+    /// (a-conversation-ends-only-on-its-callers-finish).
+    pub fn talk(&self) -> bool {
+        self.policy == Policy::Manual && self.deliverables.is_empty()
+    }
+
+    /// Whether the stage delivers claims, whose word at its end is the
+    /// person's round on them
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     pub fn proposes(&self) -> bool {
-        !self.proposes.is_empty()
+        self.deliverables.contains(&Deliverable::Claims)
+    }
+
+    /// Whether the place waits, once the stage delivered, on its caller's
+    /// word before it goes on: a manual stage whose deliverable a person
+    /// reads. Claims have their round for that word.
+    pub fn waits_for_word(&self) -> bool {
+        self.policy == Policy::Manual && !self.talk() && !self.proposes()
     }
 }
 
-/// What must exist for a stage to end, in one of the six forms below, or
+/// What must exist for a stage to end, in one of the seven forms below, or
 /// a form flume cannot read, which refuses the kind
 /// (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -301,6 +318,8 @@ pub enum Deliverable {
     CommittedReport {
         path: String,
     },
+    /// Claims proposed under the place's origin.
+    Claims,
     Unreadable {
         spelled: String,
     },
@@ -316,13 +335,12 @@ pub struct Settings {
     /// as its layer wrote it, the agent's entry its program's, which its
     /// profile takes or refuses
     /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
-    /// A held state written before reads its name as one value.
     pub model: Option<PerProgram>,
     /// How hard the agent's model works on each turn, its program's own
     /// word or a table of programs as its layer wrote it, the agent's
     /// entry its program's, which its profile takes or refuses
     /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
-    /// None when the layer gives none, and in settings written before.
+    /// None when the layer gives none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<PerProgram>,
     pub instructions: Option<String>,
@@ -330,33 +348,33 @@ pub struct Settings {
     pub beside: Option<String>,
     /// How far the agent may act without asking a person, as its layer
     /// gave it (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
-    /// None when the layer gives none, and in settings written before.
+    /// None when the layer gives none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<ModeSetting>,
     /// The terminal session the agent opens in, named by the launch's
     /// settings alone
     /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
-    /// None when they name none, and in settings written before.
+    /// None when they name none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     /// Each program's own settings as the layer gave them, by the
     /// program's name. The agent takes only its own program's
     /// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
-    /// None when the layer gives none, and in settings written before.
+    /// None when the layer gives none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub programs: BTreeMap<String, ProgramSettings>,
     /// How long the agent is kept open for an answer once it stops short,
     /// as its layer wrote it: `<n>`, `<n>s`, `<n>m` or `<n>h`. It is
     /// flume's own time, passed to no program
     /// (an-agent-that-needs-an-answer-is-kept-open-for-a-time). None when
-    /// the layer gives none, and in settings written before.
+    /// the layer gives none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_open: Option<String>,
     /// How long a conversation of a stage whose kind hibernates it may be
     /// quiet before it is hibernated, as its layer wrote it, in the forms
     /// `keep_open` takes. It is flume's own time, passed to no program, and
     /// only the launch's settings and the host's give it. None when the
-    /// layer gives none, and in settings written before
+    /// layer gives none
     /// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hibernate_after: Option<String>,
@@ -366,7 +384,7 @@ pub struct Settings {
     /// them. Only the host's agents tables give them, and an empty list
     /// gives none over a farther layer's
     /// (an-agents-settings-give-it-its-places-drive). None when the layer
-    /// gives none, and in settings written before.
+    /// gives none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive_variables: Option<Vec<String>>,
 }
@@ -561,9 +579,8 @@ impl std::fmt::Display for ModeEntry {
 /// A setting as a layer gives it: one value for every program, or a
 /// table of programs, each entry as written, the agent's taken by its
 /// program's name. It is written as the string or the object it was
-/// written as, and read through [`PerProgram::from_programs`], so a held
-/// state written before reads its value unchanged and a table naming no
-/// program is refused where it is read.
+/// written as, and read through [`PerProgram::from_programs`], so a table
+/// naming no program is refused where it is read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "WrittenPerProgram", into = "WrittenPerProgram")]
 pub enum PerProgram {
@@ -789,7 +806,7 @@ pub struct Given {
     pub layer: Layer,
     pub value: String,
     /// For an own setting a layer's named file gave, the file as it was
-    /// read. None for every other setting, and in a start written before.
+    /// read. None for every other setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
 }
@@ -975,9 +992,8 @@ pub enum KindsRead {
         #[serde(default)]
         settings: BTreeMap<String, KindSettings>,
         /// The settings the repository gives every kind run in it, its
-        /// own among them, by its `[agents]`. None when it gives none, and
-        /// in a read written before. Boxed, so a read stays small beside a
-        /// refusal.
+        /// own among them, by its `[agents]`. None when it gives none.
+        /// Boxed, so a read stays small beside a refusal.
         #[serde(default)]
         agents: Box<Settings>,
     },
@@ -995,7 +1011,7 @@ pub struct Binding {
     pub change: Option<String>,
     pub merge_queue: Option<String>,
     /// The claims profile its stages that propose propose through, none
-    /// where it names none and in a held state written before
+    /// where it names none
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims: Option<String>,
@@ -1096,10 +1112,8 @@ pub trait Kinds: Send + Sync {
     /// binds read back into the engine's statechart and templates, each
     /// statechart kind of the templates' text a template by its name, the
     /// same texts always giving the same statechart and templates; refused
-    /// naming why where either cannot be read. A place held before flume
-    /// bound `command` holds the stage template's text alone, which gives
-    /// the template `stage` alone. A profile that reads no statechart kind
-    /// refuses every one, naming it
+    /// naming why where either cannot be read. A profile that reads no
+    /// statechart kind refuses every one, naming it
     /// (the-kinds-seam-gives-the-same-kinds-for-the-same-revision-and-changes-nothing).
     fn read_statechart(&self, kind: &KindStatechart, _template: &str) -> Result<Charts, String> {
         Err(format!(

@@ -10,14 +10,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::Seconds;
 
+pub use flume_events::host as host_store;
 pub use flume_events::{
-    launch_declined_event, lease_taken_event, name_of, unanswered_of, unclassed, v1, v2, v3, v4,
-    v5, v7, v8, v9, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
+    launch_declined_event, lease_taken_event, name_of, unanswered_of, unclassed, v1, v10, v2, v3,
+    v4, v5, v7, v8, v9, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
     DeclineFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
     MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts,
     RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts, TakeFacts, DECLINES, DELIVERIES, NAMES,
     VERSIONS,
 };
+
+/// The delivery events that a computer's own copy of a store committed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommittedDeliveries {
+    /// In their order, each with its number.
+    pub events: Vec<weir_delivery::Numbered>,
+    /// The number up to which the store's order is settled. An event past it
+    /// waits for the cloud, and gets a higher number where the cloud puts
+    /// another computer's events before it. So no reader keeps the number of
+    /// such an event (a-reader-keeps-its-own-position).
+    pub settled: u64,
+}
 
 /// The drive store seam. Like the store seam, it belongs to the host and to
 /// no repository. Every host binds one profile, and only flume host opens it
@@ -44,6 +57,18 @@ pub trait DriveStore: Send + Sync {
     /// be read.
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String>;
 
+    /// Every event of the place whose id is `place` that a place's state is
+    /// built from, in the store's order
+    /// (each-place-is-a-state-machine-built-from-its-events). It answers why
+    /// when the store cannot be read. flume host alone decides a place, so by
+    /// default, and for the socket's client, it refuses, naming the store.
+    fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
+        Err(format!(
+            "the store {} gives no events of the place {place}: flume host alone reads them",
+            self.id()
+        ))
+    }
+
     /// Each move that the store holds with no answer, in order of id. It
     /// answers why when the store cannot be read
     /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
@@ -57,16 +82,17 @@ pub trait DriveStore: Send + Sync {
     fn controls(&self) -> Result<Vec<ControlFacts>, String>;
 
     /// The events of version 4, a delivery's, that the host's own copy of
-    /// the store committed after the number `after`, in the store's
-    /// settled order, each read through weir-delivery's JSON with its
-    /// number in that order, the numbers rising
+    /// the store committed after the number `after`, in the order in which
+    /// it committed them, each read through weir-delivery's JSON with its
+    /// number, the numbers rising. Those that the cloud has not confirmed
+    /// are among them, so an end reaches its recipient with the cloud away
     /// (a-reader-keeps-its-own-position,
     /// a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
     /// No event of another version, and none that another host's copy
     /// committed, is among them. It answers why when the store cannot be
     /// read. A store that wraps another forwards it, and the socket's
     /// client asks flume host for it (each-command-of-flume-asks-flume-host).
-    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String>;
+    fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String>;
 
     /// The events of [`LAUNCH_AND_END_EVENTS`], a place's launch and its
     /// end, that the store's settled order holds after the number `after`,
@@ -131,14 +157,64 @@ pub trait DriveStore: Send + Sync {
     fn sync(&self) -> Result<StoreSync, String>;
 }
 
+/// The computer's own store of what is so on it alone, such as a path, a
+/// pane or a process. Nothing of it leaves the computer
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+pub trait HostRecords: Send + Sync {
+    /// The id of each place that this computer holds, in order.
+    fn registered(&self) -> Result<Vec<String>, String>;
+
+    /// The id of the place that this computer holds at `path`.
+    fn registered_at(&self, path: &str) -> Result<Option<String>, String>;
+
+    /// Every event of the place whose id is `place`, in the store's order.
+    fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String>;
+
+    /// Each event of no place whose number is past `after`, with its number,
+    /// in the store's order. The numbers only grow.
+    fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String>;
+
+    /// Commits `events` in order, all or none.
+    fn record(&self, events: &[flume_events::host::Event]) -> Result<(), String>;
+}
+
+/// The computer's own store where it is not open: each call answers why.
+pub struct NoHostRecords(pub String);
+
+impl HostRecords for NoHostRecords {
+    fn registered(&self) -> Result<Vec<String>, String> {
+        Err(self.0.clone())
+    }
+
+    fn registered_at(&self, _: &str) -> Result<Option<String>, String> {
+        Err(self.0.clone())
+    }
+
+    fn records_of(&self, _: &str) -> Result<Vec<flume_events::host::Event>, String> {
+        Err(self.0.clone())
+    }
+
+    fn own_records(&self, _: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String> {
+        Err(self.0.clone())
+    }
+
+    fn record(&self, _: &[flume_events::host::Event]) -> Result<(), String> {
+        Err(self.0.clone())
+    }
+}
+
 /// The names of the events that [`DriveStore::launches`] gives: a place's
-/// launch and its end. flume makes a launch of version 3 alone, and a
-/// store's log can still hold launches of version 1
+/// launch and its end. A place that flume makes is launched and ended in
+/// version 10. An offer refused before its place is made has a launch of
+/// version 3 and an end of version 10, and a store's log can also hold
+/// launches and ends of version 1
 /// (a-places-launch-and-end-are-facts-of-flumes-store-alone).
-pub const LAUNCH_AND_END_EVENTS: [&str; 3] = [
+pub const LAUNCH_AND_END_EVENTS: [&str; 5] = [
     name_of::<v1::PlaceLaunched>(),
     name_of::<v3::PlaceLaunched>(),
+    name_of::<v10::PlaceLaunched>(),
     name_of::<v1::PlaceEnded>(),
+    name_of::<v10::PlaceEnded>(),
 ];
 
 /// One event of flume's store with its number in the store's settled
@@ -179,6 +255,12 @@ pub fn event_of_delivery(event: &weir_delivery::Event) -> Result<Event, String> 
 /// commits a place through the store of the place's drive
 /// (a-places-drive-is-the-one-its-launch-names). It names no tool.
 pub trait DriveStores: Send + Sync {
+    /// Whether each write of a place is held against the state that the
+    /// place's events alone give, as the fakes ask.
+    fn proves(&self) -> bool {
+        false
+    }
+
     /// The store of the drive `drive`, `flume_<drive>`. When no store is
     /// open for the drive, it gives a store that refuses each read and
     /// commit. Each refusal names the drive and why. `store(HOST_STORE)`
@@ -189,6 +271,14 @@ pub trait DriveStores: Send + Sync {
     /// and another from then on, since a reader keeps its position in one
     /// opening of a store (a-reader-keeps-its-own-position).
     fn store(&self, drive: &str) -> Arc<dyn DriveStore>;
+
+    /// The computer's own records, in its store `flume_host`. flume host
+    /// alone holds that store, so by default each call of them is refused.
+    fn host_records(&self) -> Arc<dyn HostRecords> {
+        Arc::new(NoHostRecords(
+            "flume host alone reads this computer's own store".into(),
+        ))
+    }
 
     /// Each drive whose store is open, in order of id. It never answers
     /// `host`, since the store of the host is no drive's
@@ -271,8 +361,8 @@ mod tests {
         fn controls(&self) -> Result<Vec<ControlFacts>, String> {
             Ok(vec![])
         }
-        fn deliveries(&self, _after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
-            Ok(vec![])
+        fn deliveries(&self, _after: u64) -> Result<CommittedDeliveries, String> {
+            Ok(CommittedDeliveries::default())
         }
         fn launches(&self, _after: u64) -> Result<Vec<NumberedEvent>, String> {
             Ok(vec![])
@@ -286,16 +376,29 @@ mod tests {
     }
 
     /// seam-contracts' "The launch and end events held to the definition":
-    /// a place's launch of each version and its end, and the check of them
-    /// as read answers nothing
+    /// a place's launch and its end of each version that flume writes or a
+    /// log can hold, and the check of them as read answers nothing, version
+    /// 9's launch and end passed over, which flume does not write
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
     fn the_launch_and_end_events_are_held_to_the_definition() {
         assert_eq!(
             LAUNCH_AND_END_EVENTS,
-            ["v1.PlaceLaunched", "v3.PlaceLaunched", "v1.PlaceEnded"]
+            [
+                "v1.PlaceLaunched",
+                "v3.PlaceLaunched",
+                "v10.PlaceLaunched",
+                "v1.PlaceEnded",
+                "v10.PlaceEnded",
+            ]
         );
-        assert_eq!(unclassed(&LAUNCH_AND_END_EVENTS, &[]), Vec::<&str>::new());
+        assert_eq!(
+            unclassed(
+                &LAUNCH_AND_END_EVENTS,
+                &["v9.PlaceLaunched", "v9.PlaceEnded"]
+            ),
+            Vec::<&str>::new()
+        );
     }
 
     /// A store that gives no offers of its own refuses them, naming the

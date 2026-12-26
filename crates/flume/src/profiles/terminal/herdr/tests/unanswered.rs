@@ -152,7 +152,7 @@ impl Bench {
             answer: Box::new(move |call| asked.answer(call)),
         });
         let mut bench = Bench {
-            herdr: Herdr::new(Server::Socket(socket.clone()), scratch.join("records")),
+            herdr: herdr_at(socket.clone(), &scratch.join("herdr")),
             stand,
             answers,
             scratch,
@@ -166,7 +166,8 @@ impl Bench {
     fn another(&self) -> Herdr {
         Herdr::new(
             Server::Socket(self.socket.clone()),
-            self.scratch.join("records"),
+            self.scratch.join("herdr"),
+            self.herdr.records.0.clone(),
         )
         .with_runs(self.answers.clone())
         .with_login(&[("SHELL".into(), "/bin/zsh".into())])
@@ -212,7 +213,7 @@ impl Bench {
     }
 
     fn record(&self, who: &Identity) -> Option<Value> {
-        read_json(&self.herdr.agent_record(who))
+        self.herdr.agent_record(who).expect("the records")
     }
 
     fn heard(&self) -> Heard {
@@ -222,12 +223,12 @@ impl Bench {
     /// The first empty look put a bound earlier, as the clock passing it
     /// would.
     fn a_bound_later(&self) {
-        let path = self.herdr.agent_record(&identity());
-        let mut record = read_json(&path).expect("the record");
+        let mut record = self.record(&identity()).expect("the record");
         let since = record["nothing_since"].as_u64().expect("a first look");
         let bound = record["bound"].as_u64().expect("the open's bound");
         record["nothing_since"] = json!(since - bound);
-        write_json(&path, &record).expect("the record");
+        let key = self.herdr.agent_key(&identity());
+        super::record(&self.herdr, &key, record);
     }
 }
 
@@ -451,23 +452,11 @@ fn an_unanswered_opens_record_is_found_by_another_profile() {
         second.pane(&identity()).map(|pane| pane.id),
         Some("w1:p1".to_string())
     );
-    let mut folders = vec![bench.scratch.join("records")];
-    let mut read = 0;
-    while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(folder).expect("the records").flatten() {
-            if entry.path().is_dir() {
-                folders.push(entry.path());
-                continue;
-            }
-            let text = fs::read_to_string(entry.path()).expect("a record");
-            assert!(
-                !text.contains(SECRET),
-                "{} holds it",
-                entry.path().display()
-            );
-            read += 1;
-        }
+    let records = bench.herdr.records.every("").expect("the records");
+    for (key, text) in &records {
+        assert!(!text.contains(SECRET), "{key} holds it");
     }
+    let read = records.len();
     assert!(
         read >= 3,
         "the start's, its tab's and its workspace's: {read}"

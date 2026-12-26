@@ -61,7 +61,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_repeating_stages_repetitions,
         },
         Scenario {
-            name: "telemetry: a place waiting on its caller under no hold's words past its bound stalls, its stall a record under its wait and its wait's span naming that it stalled",
+            name: "telemetry: a place waiting on its caller past its bound stalls, its stall a record under its wait and its wait's span naming that it stalled",
             cites: &["217", "130"],
             run: a_wait_that_stalls,
         },
@@ -79,11 +79,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "telemetry: a stage running an hour has its start's record under its span, the span not yet handed on",
             cites: &["217"],
             run: a_stage_running_now,
-        },
-        Scenario {
-            name: "telemetry: a caller's hold on the submission goes as a record under the place's span naming the move held, and no record holds the hold's words",
-            cites: &["217", "218", "47"],
-            run: a_hold_put,
         },
         Scenario {
             name: "telemetry: a line of flume's log goes as a warning in flume's own words",
@@ -124,11 +119,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "held state: a launch names, in the place's first document, its trace, its place's span and the launch's time, and every later write keeps them",
             cites: &["217", "73"],
             run: a_launch_names_the_trace,
-        },
-        Scenario {
-            name: "held state: a document written before traces, with a stage running, reads as no place, and a settle writes nothing of it",
-            cites: &["217", "77"],
-            run: a_document_written_before,
         },
         Scenario {
             name: "held state: a start's span is held before its agent's command is built, the command's TRACEPARENT naming it",
@@ -734,35 +724,9 @@ fn a_stage_running_now(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_hold_put(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_begun(&world, "one")?;
-    let trace = trace_of(&world, &id)?;
-    let words = format!("until the {PHRASE} is signed off");
-    let answer = world
-        .engine
-        .hold(&id, HoldOn::Submission, &words, None, None);
-    ensure!(answer.refusal().is_none(), "the hold: {answer:?}");
-    let held = records(&world, "hold");
-    ensure_eq!(held.len(), 1, "the hold's records");
-    ensure_eq!(&held[0].0, &trace.span, "under the place's span");
-    ensure_eq!(
-        at(&held[0].1, keys::WAIT_MOVE),
-        Some(&text("submission")),
-        "the move held"
-    );
-    for signal in world.telemetry.signals() {
-        ensure!(
-            !format!("{signal:?}").contains("heron"),
-            "a signal holds the hold's words: {signal:?}"
-        );
-    }
-    Ok(())
-}
-
 fn a_warning_in_flumes_words(_: &()) -> Outcome {
     let world = World::new();
-    world.store.refuse_host_writes(true);
+    world.drives.host().refuse_next_record("the disk is full");
     world.engine().settle_every(60);
     let logged = world.host.logged.calls();
     ensure!(!logged.is_empty(), "nothing was logged");
@@ -1028,38 +992,6 @@ fn a_launch_names_the_trace(_: &()) -> Outcome {
     world.host.advance(600);
     world.settle(&id);
     ensure_eq!(trace_of(&world, &id)?, trace, "a later write keeps it");
-    Ok(())
-}
-
-fn a_document_written_before(_: &()) -> Outcome {
-    let world = World::new();
-    world.queue.plan_submits(vec![Plan::Hold]);
-    let id = fix_begun(&world, "one")?;
-    let mut before = world.held(&id).ok_or("the place")?;
-    before.trace = None;
-    before.waits.clear();
-    before.stages[0]
-        .start
-        .as_mut()
-        .map(|start| start.span = None)
-        .ok_or("no start")?;
-    world.store.put(&id, before.clone());
-    world.telemetry.clear();
-    world.host.advance(HOUR);
-    deliver_fix(&world, &id);
-    world.settle(&id);
-    let flume_core::Answer::Status { places, .. } = world.engine().status(None) else {
-        return Err("status answered otherwise".into());
-    };
-    ensure!(
-        places.iter().all(|place| place.place != id),
-        "status gives the document written before"
-    );
-    ensure_eq!(
-        world.store.held(&id),
-        Some(before),
-        "the document once the host is settled"
-    );
     Ok(())
 }
 

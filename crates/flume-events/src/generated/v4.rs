@@ -9,7 +9,6 @@
     Debug
 )]
 #[event(name = "v4.Confirmation")]
-#[serde(deny_unknown_fields)]
 pub struct Confirmation {
     ///When the reader confirmed it.
     pub at: Time,
@@ -33,7 +32,6 @@ pub enum ConfirmationFormat {
     Debug
 )]
 #[event(name = "v4.Delivery")]
-#[serde(deny_unknown_fields)]
 pub struct Delivery {
     ///When it expires, fixed when it was recorded.
     pub expires_at: Time,
@@ -62,7 +60,6 @@ pub enum DeliveryFormat {
     Debug
 )]
 #[event(name = "v4.Handover")]
-#[serde(deny_unknown_fields)]
 pub struct Handover {
     ///When it was handed over.
     pub at: Time,
@@ -108,7 +105,6 @@ impl ::std::convert::From<::std::string::String> for Key {
     Debug
 )]
 #[event(name = "v4.Known")]
-#[serde(deny_unknown_fields)]
 pub struct Known {
     ///The known name's format and major.
     pub format: KnownFormat,

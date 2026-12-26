@@ -88,6 +88,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_code_stage_kept_open_its_hour,
         },
         Scenario {
+            name: "hibernation: Stopped once let go: the same code agent still works when its hour is over, and its caller's stop ends it before its exit is heard; flume host starts anew, and a later answer resumes nothing, also where the store refused once how the close ended",
+            cites: &["39", "212", "213"],
+            run: a_stop_of_an_agent_let_go,
+        },
+        Scenario {
+            name: "hibernation: Stopped while it hibernates: a forced stop of talk, whose agent is closed for its hibernation and whose exit is not heard yet, is taken; talk reads stopped once flume host starts anew, and nothing of it is resumed",
+            cites: &["39", "212", "213"],
+            run: a_stop_of_a_stage_that_hibernates,
+        },
+        Scenario {
             name: "hibernation: Let go otherwise first: the same code agent's account spent within its hour lets it go by its account spent, not hibernated",
             cites: &["146", "198", "212"],
             run: let_go_otherwise_first,
@@ -669,7 +679,16 @@ fn two_settles_at_once(_: &()) -> Outcome {
 /// The patch place `name` whose code stopped short needing an answer at
 /// the time given, settled, its agent kept open.
 pub(super) fn patch_asking(world: &World, name: &str) -> Result<(PlaceId, Seconds), String> {
-    let id = world.patching(name)?;
+    patch_asking_unstalled(world, name, None)
+}
+
+/// The same, the place stalled only `stall_after` where it is given.
+pub(super) fn patch_asking_unstalled(
+    world: &World,
+    name: &str,
+    stall_after: Option<Seconds>,
+) -> Result<(PlaceId, Seconds), String> {
+    let id = world.patching_unstalled(name, stall_after)?;
     let at = stops_short(
         world,
         &id,
@@ -749,6 +768,108 @@ fn a_code_stage_kept_open_its_hour(_: &()) -> Outcome {
         "code's state, whether its start is live, and its hibernation"
     );
     waits_on_its_answer(&world, &id, "code", at)
+}
+
+fn a_stop_of_an_agent_let_go(_: &()) -> Outcome {
+    // The store takes all of the stop, or refuses once what became of the
+    // close that it asked for.
+    stops_an_agent_let_go(None)?;
+    stops_an_agent_let_go(Some("the store's disk is full"))
+}
+
+/// Stops the agent of a stage that was let go to hibernate, whose close's end
+/// the store refuses once in `full` where it is given, and answers the stage
+/// after its exit and a restart.
+fn stops_an_agent_let_go(full: Option<&'static str>) -> Outcome {
+    let world = World::new();
+    let who = patch_code("one", 1);
+    world.agent.set_session(&who, "s-1");
+    let carried = Carry::Yes {
+        session: "s-1".into(),
+    };
+    world.agent.carry_to(FakeAgent::LOGIN, carried);
+    let (id, _) = patch_asking(&world, "one")?;
+    world.terminal.set_state(&who, AgentState::Working);
+    world.host.advance(KEEP_OPEN);
+    world.settle(&id);
+    let closed_by = |when: &str| -> Result<(ClosedBy, bool), String> {
+        let end = stage_of(&world, &id, "code")?.end;
+        let closed = end.and_then(|end| end.closed);
+        let closed = closed.ok_or(format!("code has no close {when}"))?;
+        Ok((closed.by, hibernation(&world, &id, "code")?.is_some()))
+    };
+    ensure_eq!(
+        closed_by("once let go")?,
+        (ClosedBy::Hibernated, true),
+        "code's close and whether it hibernates, once let go"
+    );
+    world.terminal.hold_exit(&who);
+    if let Some(full) = full {
+        let drive = world.drive.clone();
+        world
+            .terminal
+            .during_next_close(move || drive.refuse_next(full));
+        let reason = refused(&world.engine().stop(&id, true))?;
+        ensure!(reason.contains(full), "{reason}");
+    } else {
+        taken(&world.engine().stop(&id, true))?;
+    }
+    let stopped = (ClosedBy::Stopped, false);
+    ensure_eq!(closed_by("once stopped")?, stopped, "once stopped");
+    world.terminal.send_exit(&who, Exit::Gone);
+    world.settle(&id);
+    ensure_eq!(closed_by("after the exit")?, stopped, "after its exit");
+    world.restart();
+    world.settle(&id);
+    ensure_eq!(closed_by("after a restart")?, stopped, "after a restart");
+    let answering = Answering {
+        key: Some(code_key()),
+        ..Answering::default()
+    };
+    let reason = refused(&world.engine().message_answering(&id, "yes", &answering))?;
+    ensure!(reason.contains("give the answer as a retry"), "{reason}");
+    taken(&world.engine().message(&id, "yes"))?;
+    world.settle(&id);
+    ensure_eq!(
+        (
+            start_now(&world, &id, "code")?.identity,
+            world.terminal.log.count("open")
+        ),
+        (who, 1),
+        "code's start and the agents opened, once it was answered"
+    );
+    Ok(())
+}
+
+fn a_stop_of_a_stage_that_hibernates(_: &()) -> Outcome {
+    let world = World::new();
+    let id = research(&world, "one")?;
+    let talk = talk_of("one", 1);
+    world.terminal.hold_exit(&talk);
+    taken(&world.engine().hibernate(&id, false))?;
+    let stands = || -> Result<(Option<StageState>, bool), String> {
+        let hibernates = hibernation(&world, &id, "talk")?.is_some();
+        Ok((world.stage_state(&id, "talk"), hibernates))
+    };
+    ensure_eq!(
+        stands()?,
+        (Some(StageState::Begun), true),
+        "talk before its agent's exit is heard, and whether it hibernates"
+    );
+    // Its terminal closed it, and flume reads it as running until its exit
+    // is heard, so the stop is a forced one.
+    taken(&world.engine().stop(&id, true))?;
+    let stopped = (Some(StageState::Stopped), false);
+    ensure_eq!(stands()?, stopped, "talk once stopped");
+    world.terminal.send_exit(&talk, Exit::Gone);
+    world.settle(&id);
+    world.restart();
+    world.settle(&id);
+    ensure_eq!(stands()?, stopped, "talk after its exit and a restart");
+    let reason = refused(&world.engine().resume(&id))?;
+    ensure!(reason.contains("nothing to resume"), "{reason}");
+    ensure_eq!(world.terminal.log.count("open"), 1, "the agents opened");
+    Ok(())
 }
 
 fn let_go_otherwise_first(_: &()) -> Outcome {

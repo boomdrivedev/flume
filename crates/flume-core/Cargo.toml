@@ -5,13 +5,18 @@ license.workspace = true
 description = "flume's one core: the engine that launches a place, runs its kind's stages one fresh agent at a time, settles, submits and tidies it, over the seams alone (core.1, core.2)."
 
 [dependencies]
+flume-events = { path = "../flume-events" }
 flume-seams = { path = "../flume-seams" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 hmac.workspace = true
+weir-decide.workspace = true
 weir-delivery.workspace = true
 weir-engine.workspace = true
+# weir's one set of patterns of a secret and of a path of the computer, by
+# which each store checks an event, so what flume cleans passes that check.
+weir-words.workspace = true
 time.workspace = true
 toml.workspace = true
 chrono.workspace = true

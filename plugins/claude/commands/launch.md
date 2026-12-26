@@ -23,7 +23,7 @@ $ARGUMENTS
    in the repository, the brief whole. Pass `--base <branch>` only where the
    operator names a base other than the repository's default branch.
 4. Report what the answer says: the place's location and branch, its first
-   stage and whether that stage started, waits for room or is held, and,
+   stage and whether that stage started or waits, and for what, and,
    where the answer is a refusal, its reason in its own words.
 5. Say how to follow the place: `flume status <kind>--<name>`, and that
    flume submits the place once its last stage delivers. Do not submit,

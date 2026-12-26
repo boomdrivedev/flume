@@ -22,8 +22,7 @@ pub struct Identity {
     pub stage: String,
     pub start: u32,
     /// Which resume of the start this agent is, `0` for the start
-    /// itself; left out of the JSON when it is zero, so an identity
-    /// written before reads as a start's.
+    /// itself; left out of the JSON when it is zero.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub resume: u32,
 }
@@ -49,9 +48,34 @@ impl fmt::Display for Identity {
     }
 }
 
+impl Identity {
+    /// The identity that `word` gives, as flume writes one:
+    /// `flume:<repository>:<place>:<stage>:<start>` for a start and
+    /// `flume:<repository>:<place>:<stage>:<start>.<resume>` for a resume of
+    /// it. None where flume writes the identity it gives in another way
+    /// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
+    pub fn read(word: &str) -> Option<Identity> {
+        let (repository, rest) = word.strip_prefix("flume:")?.split_once(':')?;
+        let (rest, start) = rest.rsplit_once(':')?;
+        let (place, stage) = rest.rsplit_once(':')?;
+        let (start, resume) = match start.split_once('.') {
+            Some((start, resume)) => (start, resume.parse().ok()?),
+            None => (start, 0),
+        };
+        let identity = Identity {
+            repository: repository.into(),
+            place: place.into(),
+            stage: stage.into(),
+            start: start.parse().ok()?,
+            resume,
+        };
+        (identity.to_string() == word).then_some(identity)
+    }
+}
+
 /// A secret flume gives one start alone, which a stop-short carries
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Secret(pub String);
 
@@ -62,8 +86,8 @@ pub struct Secret(pub String);
 /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderTrust {
-    /// The forms of the question flume answers, none in a record written
-    /// before the question had forms, which is answered nothing.
+    /// The forms of the question flume answers. With none, it answers
+    /// nothing.
     #[serde(default)]
     pub forms: Vec<TrustForm>,
     /// The paths the question may name: the place, and the repository it
@@ -115,20 +139,20 @@ pub struct AgentCommand {
     /// Each file the agent is started with, by its absolute path under
     /// the place's own folder the command was given, with its text, which
     /// the core writes before the terminal opens the agent; none when the
-    /// command needs none, and in a command written before.
+    /// command needs none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, String>,
     /// The words that run the program through flume's launcher, its
     /// program by its absolute path and then its arguments, after which a
     /// terminal puts the program and its arguments; none where the core
-    /// starts the program itself, and in a command written before
+    /// starts the program itself
     /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub launcher: Vec<String>,
     /// The words of the start's hold, which a terminal puts before the
     /// launcher's words and the program, so what holds the start's
     /// processes holds the program from its first instruction; none
-    /// where the host has no scope, and in a command written before
+    /// where the host has no scope
     /// (every-process-of-a-stages-agent-ends-with-the-agent).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hold: Vec<String>,
@@ -276,10 +300,9 @@ pub const READS_NO_SESSION: &str = "its agent profile reads no running session";
 /// names that its environment lacks, each it holds with another value,
 /// both by name alone, whether it runs another program, whether it came
 /// up in another conversation than the one its start resumes, and the
-/// mode it began in when it is not the one its start asked, none in a
-/// word written before, and whether its program runs in another process
-/// than the one its start's launcher became, false in a word written
-/// before
+/// mode it began in when it is not the one its start asked, and whether
+/// its program runs in another process than the one its start's launcher
+/// became
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word,
 /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

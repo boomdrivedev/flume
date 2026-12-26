@@ -12,7 +12,7 @@ use flume::host::process::listed;
 use flume::host::RealHost;
 use flume::profiles::agent::claude::trust_forms;
 use flume::profiles::store::state_dir::StateDir;
-use flume::profiles::terminal::common::quoted;
+use flume::profiles::terminal::common::{addressed, quoted, Addressed};
 use flume::profiles::terminal::rex::{
     caller, pasted_text, rex_key, rex_name, Block, Rex, RexKey, NAME, PASTE_END, PASTE_START,
     PIECE, RUNTIME_ROOT, SEND_KEY_REFUSES,
@@ -21,6 +21,7 @@ use flume_conformance::engine::world::{kind, stage, World};
 use flume_conformance::scenario::pass_all_side_by_side;
 use flume_conformance::seams::terminal::{self, TerminalHarness};
 use flume_core::{Answer, Engine};
+use flume_fakes::FakeTerminalRecords;
 use flume_seams::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -96,10 +97,12 @@ fn state_folder(named: &str) -> PathBuf {
 }
 
 /// A state folder of the test's own, as flume's is, its Rex profile's
-/// records and sockets under `terminal/rex`; every Rex server listening
-/// under it stopped, and the folder removed, when it is dropped.
+/// sockets under `terminal/rex`, and the records the profile keeps; every
+/// Rex server listening under it stopped, and the folder removed, when it
+/// is dropped.
 struct RexState {
     root: PathBuf,
+    records: Arc<FakeTerminalRecords>,
 }
 
 impl RexState {
@@ -109,11 +112,12 @@ impl RexState {
             std::process::id(),
             FOLDERS.fetch_add(1, Ordering::Relaxed)
         ));
-        RexState { root }
+        let records = Arc::default();
+        RexState { root, records }
     }
 
-    /// Where the profile keeps its records and its sessions' sockets.
-    fn records(&self) -> PathBuf {
+    /// Where the profile keeps its sessions' sockets.
+    fn folder(&self) -> PathBuf {
         self.root.join("terminal/rex")
     }
 
@@ -124,12 +128,12 @@ impl RexState {
 
     /// The socket of the session `name`, as the profile names it.
     fn socket(&self, name: &str) -> PathBuf {
-        self.records().join(format!("{name}.sock"))
+        self.folder().join(format!("{name}.sock"))
     }
 
     /// The state folder of the session `name`'s server, beside its socket.
     fn server_state(&self, name: &str) -> PathBuf {
-        self.records().join(format!("{name}.state"))
+        self.folder().join(format!("{name}.state"))
     }
 
     /// Starts the session `name`'s server as the profile does, restoring
@@ -596,7 +600,7 @@ impl Fixture {
     /// state's, the host user's login environment a scratch home, a UTF-8
     /// locale and `/bin/sh`.
     fn profile(&self) -> Rex {
-        Rex::new(self.state.records())
+        Rex::new(self.state.folder(), self.state.records.clone())
             .with_program(rex_program())
             .with_runtime_root(self.state.runtime())
             .with_bound(BOUND)
@@ -803,7 +807,7 @@ impl Fixture {
         let (block, _) = self.own_block(name, label, &[&script.to_string_lossy()]);
         let profile = self.profile();
         within("the test's stand-in did not come up waiting", || {
-            profile.session_state(&block.session()) == Some(AgentState::Waiting)
+            profile.session_state(&block.shown()) == Some(AgentState::Waiting)
         });
         block
     }
@@ -1312,8 +1316,9 @@ fn two_opens_of_one_identity_leave_one_block() {
             .count();
         assert_eq!(count, 1, "blocks labelled {label}: {view}");
     }
-    for entry in fs::read_dir(fixture.state.records().join("agents")).expect("the records") {
-        let text = fs::read_to_string(entry.expect("a record").path()).expect("a record");
+    let kept = fixture.state.records.every("agent/").expect("the records");
+    assert!(!kept.is_empty(), "no agent's record");
+    for (_, text) in kept {
         assert!(!text.contains("a-value-no-record-holds"), "{text}");
     }
 }
@@ -1419,7 +1424,7 @@ fn an_agent_opens_beside_a_named_block() {
         &identity(1),
         &fixture.command(&[]),
         &OpenIn::Beside {
-            pane: named.session(),
+            pane: named.shown(),
         },
         None,
     );
@@ -2474,7 +2479,7 @@ fn a_recipient_block_is_sent_to_and_read_by_its_name() {
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let block = fixture.stand_in_block("w", "recipient", &[("STAND_IN_WORK", "3")]);
-    let name = block.session();
+    let name = block.shown();
     assert_eq!(profile.session_state(&name), Some(AgentState::Waiting));
     rex(&block.socket, &["send", "-b", &block.id, "--", "held "]);
     std::thread::sleep(Duration::from_millis(300));
@@ -2539,7 +2544,7 @@ fn a_recipient_block_at_work_is_typed_nothing() {
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let block = fixture.stand_in_block("w", "recipient", &[("STAND_IN_WORK", "30")]);
-    let name = block.session();
+    let name = block.shown();
     assert_eq!(profile.send_to(&name, "begin"), ToSession::Sent);
     within("the recipient did not work", || {
         profile.session_state(&name) == Some(AgentState::Working)
@@ -2599,7 +2604,7 @@ fn a_role_runs_address_reaches_its_block() {
 fn a_standing_agent_is_given_by_its_label() {
     // A block labelled ops runs a program that reports idle in the server
     // of the session east: the agents of east give ops waiting at
-    // rex:<block>@<socket>, which send_to reaches; a part whose server
+    // rex:<block>@<8 hex>, which send_to reaches; a part whose server
     // does not run gives none and starts nothing.
     let fixture = Fixture::new();
     let profile = fixture.profile();
@@ -2611,7 +2616,7 @@ fn a_standing_agent_is_given_by_its_label() {
         agents,
         vec![NamedAgent {
             name: "ops".into(),
-            at: block.session(),
+            at: block.address(),
             state: AgentState::Waiting,
         }]
     );
@@ -2637,9 +2642,11 @@ fn rex_session_child() {
     let Some(out) = std::env::var_os("FLUME_REX_SESSION_OUT") else {
         return;
     };
-    let session = Rex::new(PathBuf::from(&out).with_extension("records"))
+    let folder = PathBuf::from(&out).with_extension("rex");
+    let session = Rex::new(folder, Arc::new(FakeTerminalRecords::default()))
         .with_caller(caller())
         .session()
+        .expect("its socket kept")
         .unwrap_or_default();
     fs::write(out, session).expect("the session written");
 }
@@ -2746,17 +2753,8 @@ fn clues(who: &Identity, line: &str) -> Clues {
 
 /// Each record the profile keeps of its agents, its bases' Rex sessions
 /// and its places' windows, with what it holds.
-fn records(fixture: &Fixture) -> BTreeMap<PathBuf, Vec<u8>> {
-    ["agents", "bases", "windows"]
-        .iter()
-        .flat_map(|kind| {
-            fs::read_dir(fixture.state.records().join(kind))
-                .into_iter()
-                .flatten()
-        })
-        .flatten()
-        .map(|entry| (entry.path(), fs::read(entry.path()).unwrap_or_default()))
-        .collect()
+fn records(fixture: &Fixture) -> Vec<(String, String)> {
+    fixture.state.records.every("").expect("the records")
 }
 
 /// The label of each block of the Rex session `session` on the session
@@ -2985,7 +2983,7 @@ impl Agent for StandIn {
     }
 
     fn received(&self, _folder: &str, agent: &Identity, text: &str) -> Received {
-        let record = format!("stand-in:{agent}");
+        let record = format!("/stand-in/{agent}");
         match self.kept(agent, "got") {
             Some(got) if got.lines().any(|line| line == text) => Received::Received { record },
             _ => Received::NotReceived { record },
@@ -3051,6 +3049,8 @@ fn engine(fixture: &Fixture, world: &World) -> Engine {
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),
     )
+    // One flume host runs the test's every step.
+    .with_held_states(world.store.states())
     .with_fetcher(world.fetcher.clone())
 }
 
@@ -3250,7 +3250,7 @@ impl TerminalHarness for Harness {
     }
 
     fn session(&self) -> Option<String> {
-        Some(self.caller.session())
+        Some(self.caller.address())
     }
 
     fn shows(&self) -> bool {
@@ -3361,7 +3361,7 @@ impl TerminalHarness for Harness {
     }
 
     fn recipient(&self) -> Option<String> {
-        Some(self.fixture.stand_in_block("w", "recipient", &[]).session())
+        Some(self.fixture.stand_in_block("w", "recipient", &[]).shown())
     }
 
     /// A stand-in block given a first input, at which it works for a
@@ -3370,7 +3370,7 @@ impl TerminalHarness for Harness {
         let block = self
             .fixture
             .stand_in_block("w", "busy", &[("STAND_IN_WORK", "60")]);
-        let name = block.session();
+        let name = block.shown();
         let profile = self.fixture.profile();
         assert_eq!(profile.send_to(&name, "begin"), ToSession::Sent);
         within("the busy recipient did not work", || {
@@ -3380,7 +3380,11 @@ impl TerminalHarness for Harness {
     }
 
     fn received(&self, session: &str, awaited: usize) -> Vec<String> {
-        let block = Block::named(session).expect("a session the profile named");
+        let read = addressed(&*self.fixture.state.records, "rex", session);
+        let Ok(Addressed::At { id, socket }) = read else {
+            panic!("{session} names no block: {read:?}");
+        };
+        let block = Block { id, socket };
         self.fixture.got_at_least(&block.id, awaited)
     }
 
@@ -3389,7 +3393,7 @@ impl TerminalHarness for Harness {
             id: "block:01a1d7f4-0000-7000-8000-000000000000".into(),
             socket: self.fixture.state.socket("flume"),
         }
-        .session()
+        .shown()
     }
 
     /// The pinned Rex has no terminal client, and no app runs on a gate's

@@ -20,8 +20,7 @@
 //! flume's launcher and its terminal.
 
 use super::walk::*;
-use flume::profiles::store::state_dir::StateDir;
-use flume_seams::{PlaceId, Store};
+use flume::profiles::terminal::common::address_of;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -422,7 +421,7 @@ const READ: &str = "read what waits";
 /// host's herdr, as a person keeps one: the session's server started
 /// headless, a workspace of its own whose shell reads no startup file and
 /// finds [`STANDING`] as `claude`, and `herdr agent start <name>` there;
-/// its pane, `herdr:<pane>@<socket>`, once herdr lists it, and the file it
+/// its pane, `herdr:<pane>@<8 hex>`, once herdr lists it, and the file it
 /// keeps what it takes in.
 fn standing_under_herdr(host: &UnderHerdr, session: &str, name: &str) -> (String, PathBuf) {
     standing_under_herdr_running(host, session, name, STANDING, &[])
@@ -502,7 +501,7 @@ fn standing_under_herdr_running(
         Some(name),
         "herdr agent start {name}: {started}"
     );
-    (format!("herdr:{pane}@{socket}"), log)
+    (address_of("herdr", &pane, Path::new(&socket)), log)
 }
 
 /// The session `session` of the host's herdr started headless in `dir`,
@@ -562,6 +561,8 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
     )
     .expect("acme's source file");
     let (at, took) = standing_under_herdr(&host, "w", "w-planner");
+    // The check is held, so the one end told is code's, no landing's.
+    host.walk.hold();
     let took = || -> Vec<String> {
         std::fs::read_to_string(&took)
             .map(|text| text.lines().map(str::to_string).collect())
@@ -577,7 +578,6 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
             "t",
             "--recipient",
             "w/planner",
-            "--hold-submission",
         ],
     );
     host.walk
@@ -792,12 +792,41 @@ fn a_notice_reaches_a_fixs_agent_at_work() {
     // A fix's agent works, its first act not done, when it is messaged, on
     // a host whose settings name nothing of an inbox. It takes the notice
     // between that act and the next, reads the message by `flume inbox
-    // --confirm`, which names no recipient, and the fix lands
+    // --confirm`, which names no recipient, and the fix lands. Its session
+    // stands in a terminal whose own environment names `ops` as the
+    // recipient. The outcome that another place owes `ops` still waits once
+    // the agent confirmed what it read
     // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
     let walk = Walk::new("walk-notice-fix");
     let (go, read) = (walk.signal("go"), walk.signal("inbox.json"));
     let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
-    let agent = walk.start_agent(
+    let owes = walk.launch(
+        "fix",
+        "two",
+        &["--brief", "fix the lexer", "--recipient", "ops"],
+    );
+    // Its agent ends with nothing delivered, since the printed command ends
+    // none and a drop waits for no other's.
+    walk.agent(&owes, json!([]));
+    walk.until(&owes, "its wait on its caller", |status| {
+        !status["waiting_on"].is_null()
+    });
+    walk.flume(&["drop", "fix--two", "--force"]);
+    // The tidied place stays while it owes, under its name and the time of
+    // its tidy.
+    let owed = || {
+        let everything = walk.everything();
+        let places = everything["places"].as_array().into_iter().flatten();
+        let tidied = format!("{owes}@");
+        let named = |status: &&Value| {
+            let place = status["place"].as_str();
+            place.is_some_and(|place| place.starts_with(&tidied))
+        };
+        let status = places.clone().find(named).cloned();
+        status.unwrap_or_default()["ends"][0]["pending_for"].clone()
+    };
+    assert_eq!(owed(), json!(["ops"]));
+    let agent = walk.start_agent_with(
         &place,
         json!([
             { "wait_for": go },
@@ -805,6 +834,7 @@ fn a_notice_reaches_a_fixs_agent_at_work() {
             { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
             { "bash": "git add -A && git commit --quiet -m 'fix the parser'" },
         ]),
+        &[("FLUME_RECIPIENT", "ops")],
     );
     walk.until(&place, "its agent at work", |status| {
         stage(status, "code")["state"] == "begun"
@@ -838,6 +868,9 @@ fn a_notice_reaches_a_fixs_agent_at_work() {
         LOOK,
         "{given}"
     );
+    let messages = given["inbox"]["messages"].as_array().map(Vec::len);
+    assert_eq!(messages, Some(1), "its own message alone: {given}");
+    assert_eq!(owed(), json!(["ops"]), "ops' outcome");
     until_landed(&walk, &place);
     assert_eq!(
         walk.on_remote("parser.rs").as_deref(),
@@ -990,8 +1023,7 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
     // (the-answerer-behind-a-stream-gets-each-stall-of-its-places). Its
     // construct stops short naming `ops`, so the end goes to `east/ops`
     // alone, whose run is woken in east. The run collects the question with
-    // its key, holds the waiting move and retries naming the key, which
-    // reaches construct's stand-in, kept open for its answer, in its session.
+    // its key and retries naming the key, which reaches construct's stand-in, kept open for its answer, in its session.
     // A second retry naming the key is refused. No run of `east/operator` is
     // launched, and the run of `east/ops` delivers and is tidied with no
     // caller's word.
@@ -999,9 +1031,8 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
     east_with_its_roles(&host);
     let out = host.walk.repository.scratch.path("ops");
     std::fs::create_dir_all(&out).expect("the run's folder");
-    let (inbox, hold, retry, confirm) = (
+    let (inbox, retry, confirm) = (
         out.join("inbox.json"),
-        out.join("hold.json"),
         out.join("retry.json"),
         out.join("confirm.json"),
     );
@@ -1020,10 +1051,8 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
             { "bash": format!("flume inbox --json > '{}'", inbox.display()) },
             { "bash": format!(
                 "key=$(grep -o '\"key\":\"stage/construct/[^\"]*\"' '{}' | head -n 1 | cut -d '\"' -f 4) \
-                 && flume hold change--s93 'east/ops has it' --waiting --for 1h --json > '{}' \
                  && flume retry change--s93 --stage construct --answers \"$key\" --words '{OPS_READ}' --json > '{}'",
                 inbox.display(),
-                hold.display(),
                 retry.display()
             ) },
             { "bash": format!(
@@ -1111,19 +1140,6 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
             );
         }
     }
-
-    let hold = json_in(&hold);
-    let held = hold["acted"]["status"]["holds"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|held| held["on"] == "waiting")
-        .unwrap_or_else(|| panic!("the run held no waiting move: {hold}"));
-    assert_eq!(
-        (&held["words"], &held["bound"]),
-        (&json!("east/ops has it"), &json!(3600)),
-        "{hold}"
-    );
 
     let retry = json_in(&retry);
     assert_eq!(retry["acted"]["act"], "retry", "{retry}");
@@ -1383,7 +1399,7 @@ fn a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr(
     // prompt read not received fails here naming the state, never hangs.
     let before = [
         "not_reached",
-        "on_hold",
+        "waiting_on_caller",
         "waiting_on_readiness",
         "waiting_for_room",
         "starting",
@@ -1448,9 +1464,14 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
     host.flume_host();
-    let store = StateDir::at(host.home().join("state/flume"));
-    let id = PlaceId::new(place);
-    let before = store.read(&id).expect("the place's held state").version;
+    let state = host.home().join("state");
+    let stores =
+        crate::common::held::stores_of(&state, &crate::common::resident::user_scratch_of(&state));
+    let held = || {
+        let held = crate::common::held::held_in(&state.join("flume"), stores.clone(), place);
+        held.expect("the place")
+    };
+    let before = held();
 
     let mut relay = host
         .command(env!("CARGO_BIN_EXE_flume"), &host.repository.dir)
@@ -1507,11 +1528,7 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
         "the last line"
     );
     assert!(exit.success(), "{exit:?}");
-    assert_eq!(
-        store.read(&id).expect("the place's held state").version,
-        before,
-        "the relay wrote the held state"
-    );
+    assert_eq!(held(), before, "the relay wrote the held state");
     let state = host.home().join("state/flume");
     assert_eq!(
         files_holding(&state, "relay-marker"),
@@ -1542,7 +1559,6 @@ fn store_and_status(walk: &Walk) -> (DrivePlaces, DrivePlaces) {
     use flume_conformance::engine::drive_store::{
         agreeing, agreeing_with, facts_of_status, status_agreeing_with,
     };
-    use flume_core::drive::held_places;
     let store = |walk: &Walk| -> DrivePlaces {
         let document = walk.flume(&["store"]);
         let stores = document["stores"]
@@ -1575,19 +1591,7 @@ fn store_and_status(walk: &Walk) -> (DrivePlaces, DrivePlaces) {
         let flume_core::Answer::Status { places, .. } = answer else {
             panic!("status answered otherwise: {answer:?}");
         };
-        let read: Vec<_> = places
-            .iter()
-            .filter_map(|place| Some((&place.phase, facts_of_status(place)?)))
-            .collect();
-        let drives: std::collections::BTreeMap<String, String> = read
-            .iter()
-            .map(|(_, (drive, facts))| (facts.id.clone(), drive.clone()))
-            .collect();
-        let given_read: DrivePlaces =
-            held_places(read.into_iter().map(|(phase, (_, facts))| (phase, facts)))
-                .into_values()
-                .map(|facts| (drives[&facts.id].clone(), facts))
-                .collect();
+        let given_read: DrivePlaces = places.iter().filter_map(facts_of_status).collect();
         let mut given: DrivePlaces = given_read
             .iter()
             .map(|(drive, held)| {
@@ -1628,20 +1632,16 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     // Through a fix's life on a real host: after each step of a fix until it
     // lands, `flume store --json` and `flume status --json` give the same
     // places by their store_id with the same facts, each stage's runs and
-    // their ends among them, and each question, the wait on its held
-    // submission's among them (a-place-is-named-in-flumes-store-by-its-trace,
+    // their ends among them, and each question, its agent's stop-short's
+    // among them (a-place-is-named-in-flumes-store-by-its-trace,
     // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone,
     // each-wait-of-a-place-on-its-caller-is-one-question).
     let walk = Walk::new("walk-store");
-    let place = walk.launch(
-        "fix",
-        "one",
-        &["--brief", "fix the parser", "--hold-submission"],
-    );
+    let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
     agree(&walk, "after the launch");
     // flume host claimed the fix's worktree at its launch, so the pinned
     // sluice names it the submitter of `fix/one`; flume host submits the
-    // place at the retry below, and releases the claim at its tidy
+    // place once code delivers, and releases the claim at its tidy
     // (a-worktree-names-its-one-submitter).
     let listed = walk
         .command("sluice", Path::new(&place))
@@ -1667,6 +1667,18 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
         "the stores' places"
     );
 
+    walk.agent(&place, json!([{ "bash": "flume needs 'Which parser?'" }]));
+    walk.settle(&place);
+    agree(&walk, "once code stopped short");
+    let (store, _) = store_and_status(&walk);
+    let asked: Vec<&str> = store
+        .iter()
+        .flat_map(|(_, stored)| &stored.questions)
+        .map(|question| question.key.as_str())
+        .collect();
+    assert_eq!(asked, vec!["stage/code/1/ended-short"], "{store:?}");
+    walk.flume(&["retry", &place, "--words", "The root's."]);
+
     let midway = walk.signal("midway");
     let started = walk.signal("started");
     let agent = walk.start_agent(
@@ -1688,19 +1700,7 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     let ran = finish(agent);
     assert_eq!(ran.code, 0, "the stand-in: {}", ran.out);
     walk.settle(&place);
-    agree(&walk, "once code delivered and its submission was held");
-    let (store, _) = store_and_status(&walk);
-    let waits: Vec<&str> = store
-        .iter()
-        .flat_map(|(_, stored)| &stored.questions)
-        .map(|question| question.key.as_str())
-        .filter(|key| key.starts_with("wait/on_hold/submission/"))
-        .collect();
-    assert_eq!(waits.len(), 1, "the held submission's question: {store:?}");
-
-    walk.flume(&["retry", &place, "--submission"]);
-    walk.settle(&place);
-    agree(&walk, "once its submission was retried");
+    agree(&walk, "once code delivered and its submission was made");
 
     until_landed(&walk, &place);
     agree(&walk, "once it landed and was tidied");
@@ -1712,8 +1712,8 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     let ended = landed.ended.as_ref().expect("the landed place's end");
     assert_eq!(ended.outcome, "landed", "{landed:?}");
     assert!(ended.commit.is_some(), "{landed:?}");
-    // The code stage's one run, with its one end, delivered, as status
-    // gives its starts and its ends.
+    // The code stage's two runs, each with its one end, as status gives its
+    // starts and its ends.
     let code = landed.stage("code").expect("the code stage's runs");
     let runs: Vec<(i64, Vec<&str>)> = code
         .runs
@@ -1723,7 +1723,11 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
             (run.run, ends)
         })
         .collect();
-    assert_eq!(runs, vec![(1, vec!["delivered"])], "{landed:?}");
+    assert_eq!(
+        runs,
+        vec![(1, vec!["ended-short"]), (2, vec!["delivered"])],
+        "{landed:?}"
+    );
 }
 
 /// amp as `a_fix_runs_through_on_amp` runs it: a stand-in that tells herdr

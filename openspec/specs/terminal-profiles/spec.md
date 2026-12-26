@@ -317,19 +317,28 @@ SHALL give `screen` from the pane's visible lines (38, 95, 136; record
 
 Each terminal profile SHALL name the session a command of flume's runs
 in, for a launch's default recipient: under herdr the pane it runs in,
-under Rex the block it runs in, `rex:<block>@<socket>` from the
-command's `REX_BLOCK` and `REX_SERVER`, both set, with no call made, and
-under the printed command none (7).
+under Rex the block it runs in, from the command's `REX_BLOCK` and
+`REX_SERVER`, both set, with no call made, and under the printed command
+none (7).
 
 #### Scenario: A launch from a herdr pane
 
 - **WHEN** a launch names no recipient and `FLUME_RECIPIENT` is unset, run from a herdr pane
-- **THEN** the place's recipient is `herdr:<pane>@<socket>`, that pane on its server
+- **THEN** the place's recipient is `herdr:<pane>@<8 hex>`, that pane on its server
 
 #### Scenario: A launch from a Rex block
 
 - **WHEN** a launch names no recipient and `FLUME_RECIPIENT` is unset, run with `REX_BLOCK` and `REX_SERVER` set on a host that declares a stream under Rex, no Rex server running
-- **THEN** the place's recipient is `rex:<block>@<socket>`, and no Rex server is started
+- **THEN** the place's recipient is `rex:<block>@<8 hex>`, and no Rex server is started
+
+### Requirement: A session's address holds no path
+
+A session's address SHALL be `<terminal>:<id>@<8 hex>`, the first eight hex digits of the SHA-256 of its server's socket's path, and hold no path. Flume SHALL keep the socket that an address stands for on the computer before it first uses the address, and take an address with no such record as a session that is gone. A recipient, or a pane to open beside, given as `<terminal>:<id>@<socket>` SHALL be made into that address where it enters.
+
+#### Scenario: An address and its socket
+
+- **WHEN** the test `an_address_holds_no_path_and_its_socket_is_kept_under_it` gives a session by its id and its server's socket
+- **THEN** its address holds eight hex digits and no path, and the computer's record under that address gives the socket
 
 ### Requirement: The printed command
 
@@ -364,7 +373,7 @@ it (32, C.5; record 0017).
 
 ### Requirement: herdr reaches a recipient by pane and socket
 
-The herdr terminal profile SHALL name a session `herdr:<pane>@<socket>`
+The herdr terminal profile SHALL name a session `herdr:<pane>@<8 hex>`
 and send to, and read the state of, a recipient by that pane on that
 server; a role run's session SHALL be the pane its live start holds,
 found again by that start's herdr name where the id no longer answers
@@ -387,24 +396,6 @@ core.29).
 
 - **WHEN** a role run's pane is moved into another workspace, so its id no longer answers, and an end is delivered to the role
 - **THEN** the profile finds the pane by the run's herdr name, records its new id, and the notice reaches it there
-
-### Requirement: herdr tidies a place in every session
-
-The herdr profile SHALL close a place's tab in every session it made
-one in when the place goes, and each of its base's workspaces once it
-holds no tab of a live place and no pane flume did not open; and SHALL
-read and tidy where they stand the workspaces and tabs it recorded
-before it kept them by server (137, 138, C.5; record 0031).
-
-#### Scenario: A place whose agents opened in two sessions
-
-- **WHEN** a place's first stage opened in flume's own session, its stream then names `work`, its next stage opens in `work`, and the place lands and is tidied
-- **THEN** its tab in each session is closed, and each base's workspace it was the last place of (137, 138)
-
-#### Scenario: Records written before
-
-- **WHEN** a place whose workspace and tab were recorded before they were kept by server is tidied
-- **THEN** its tab and its base's workspace in flume's own session are closed as before (138)
 
 ### Requirement: The base's count on each of its workspaces
 
@@ -527,13 +518,13 @@ The herdr profile SHALL find the session's socket by one bounded
 `session list --json`, starting none, a session not running holding no
 agent; then read `agent list` there, each agent with a string `name` by
 its `pane_id` and `agent_status`, the status read as state reads it, at
-`herdr:<pane_id>@<socket>`; and answer a call refused or unanswered as
+`herdr:<pane_id>@<8 hex>`; and answer a call refused or unanswered as
 not read, in herdr's words (132, C.5; core.29).
 
 #### Scenario: A standing agent found and reached
 
 - **WHEN** under the pinned herdr on a scratch server, a stand-in is started in the session `w` by `herdr agent start w-planner`, and the profile is asked for `w`'s agents
-- **THEN** it lists `w-planner` waiting at `herdr:<pane>@<socket>`, and `send_to` that name delivers a notice the stand-in receives (95, 132, C.5)
+- **THEN** it lists `w-planner` waiting at `herdr:<pane>@<8 hex>`, and `send_to` that name delivers a notice the stand-in receives (95, 132, C.5)
 
 #### Scenario: A session that does not run
 
@@ -737,12 +728,7 @@ begun with the screen (35, C.5).
 
 ### Requirement: Rex claims the identity before it makes a block
 
-The Rex profile SHALL write the agent's record in the host's state only
-where none stands before it makes the block, and SHALL refuse an open
-whose identity's record names an agent that does not read stopped, or
-whose session name a live agent carries; a failed open SHALL close the
-block it made and remove the record and the start's folder (98, 132,
-C.5).
+The Rex profile SHALL write the agent's record only where none stands before it makes the block, and SHALL refuse an open whose identity's record names an agent that does not read stopped, or whose session name a live agent carries; a failed open SHALL close the block it made and remove the record and the start's folder (98, 132, C.5).
 
 #### Scenario: Two opens of one identity
 
@@ -871,7 +857,7 @@ session, named by `kept`, and nothing it did not make SHALL be closed
 
 ### Requirement: Rex reaches a session by its name
 
-The Rex profile SHALL name a recipient's session `rex:<block>@<socket>`
+The Rex profile SHALL name a recipient's session `rex:<block>@<8 hex>`
 and reach that block on that server: a block that waits has its held
 input cleared first, one working, asking or unread is refused with
 nothing typed, and one gone is not found. A role run's address given to
@@ -1082,14 +1068,14 @@ core.11).
 A terminal profile that gives a part's agents by name SHALL name the
 session a command of flume's runs in in the form its `agents_in` gives
 an agent's session name, so a command in an agent's pane names that
-agent's: `herdr:<pane>@<socket>` under herdr and `rex:<block>@<socket>`
-under Rex, each with the socket its `agents_in` gives the part's agents
+agent's: `herdr:<pane>@<8 hex>` under herdr and `rex:<block>@<8 hex>`
+under Rex, each by the socket its `agents_in` gives the part's agents
 at, checked against the pinned release (7, 132, C.5; core.29).
 
 #### Scenario: A command in a herdr session's pane
 
 - **WHEN** under the pinned herdr, the session `w` runs the agent `w-planner`, and a command of the test's own runs in another pane of `w`'s server
-- **THEN** the session the profile names for that command is `herdr:<that pane>@<socket>`, the socket the profile's `agents_in` of `w` gives `w-planner` at (132, C.5)
+- **THEN** the session the profile names for that command is `herdr:<that pane>@<8 hex>`, by the socket the profile's `agents_in` of `w` gives `w-planner` at (132, C.5)
 
 #### Scenario: A command in a labelled Rex block
 
@@ -1402,7 +1388,7 @@ Where an agent's command carries the launcher's words, the herdr profile SHALL l
 
 ### Requirement: herdr reads the process its agent's program runs in
 
-The herdr profile SHALL read, by `pane process-info` within its bound, the process in the agent's pane's foreground that runs the program its open checked, by its id. It SHALL read nothing where no foreground process runs it or the pane is gone, and unknown, in herdr's words, where herdr does not answer or where the agent's record, written before, names no program (`the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound`).
+The herdr profile SHALL read, by `pane process-info` within its bound, the process in the agent's pane's foreground that runs the program its open checked, by its id. It SHALL read nothing where no foreground process runs it or the pane is gone, and unknown, in herdr's words, where herdr does not answer or where the agent's record names no program (`the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound`).
 
 #### Scenario: The launcher's process, then one started by hand
 
@@ -1631,11 +1617,11 @@ The herdr profile's open SHALL keep in its record the process it checked running
 
 ### Requirement: herdr's watch hears its pane where it reads no process
 
-Where the herdr profile's record of an agent keeps no process, as one written before with no program or after an open that read no start time, its watch SHALL be herdr 0.9.5's `pane.exited` and `pane.closed` for the agent's pane, by one subscription to each server's socket, reading and keeping no process; a pane gone when armed SHALL be heard gone, and a subscription that does not answer within its bound or ends, its sender out of reach (`an-agent-lives-until-its-machine-sends-its-exit`).
+Where the herdr profile's record of an agent keeps no process, as after an open that read no start time, its watch SHALL be herdr 0.9.5's `pane.exited` and `pane.closed` for the agent's pane, by one subscription to each server's socket, reading and keeping no process; a pane gone when armed SHALL be heard gone, and a subscription that does not answer within its bound or ends, its sender out of reach (`an-agent-lives-until-its-machine-sends-its-exit`).
 
 #### Scenario: A pane closed
 
-- **WHEN** the tools test `herdrs_watch_hears_its_pane_where_it_reads_no_process` opens an agent under the pinned herdr, writes its record as one written before with no program, arms its watch, and closes its pane
+- **WHEN** the tools test `herdrs_watch_hears_its_pane_where_it_reads_no_process` opens an agent under the pinned herdr, writes its record with no program, arms its watch, and closes its pane
 - **THEN** the watch calls its wake and answers the agent ended
 
 #### Scenario: A pane already gone
@@ -1870,3 +1856,31 @@ Rex's send to a recipient's session SHALL answer unknown, in words naming the ca
 
 - **WHEN** the unit test `a_line_rex_does_not_answer_for_a_session_is_unknown_and_its_clearing_a_refusal` sends `go` to a waiting session, with bracketed paste on and then off, over Rex's recorded answers that give in turn the text, the Enter and the clearing no answer, and then cannot be run for the text
 - **THEN** the first two are unknown in the call's words, with no Enter after the text not answered, and the last two are refused, the clearing's with no text typed
+
+### Requirement: A terminal profile's records are events of the store of the host
+
+What a terminal profile records of an agent, a tab, a workspace or a window SHALL be events of the store of the host, committed by `flume host` alone, and SHALL read as they were after a start. A record that the store refuses SHALL stand as it was before, and the profile SHALL say why (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`).
+
+#### Scenario: A record after a restart
+
+- **WHEN** the unit test `a_record_reads_back_here_and_after_a_restart` writes a record and reads it through a core built anew
+- **THEN** it reads as written
+
+#### Scenario: The same record again
+
+- **WHEN** the unit test `a_text_that_stands_is_written_no_second_time` writes a record as it stands
+- **THEN** the store holds no new event
+
+#### Scenario: A write the store refuses
+
+- **WHEN** the unit test `a_write_that_the_store_refuses_leaves_the_record_as_it_was` writes while the store refuses
+- **THEN** the record reads as before
+
+### Requirement: herdr tidies a place in each session that it opened in
+
+The herdr profile SHALL close a place's tab in every session it made one in when the place goes, and each of its base's workspaces once it holds no tab of a live place and no pane flume did not open (137, 138, C.5).
+
+#### Scenario: A place whose agents opened in two sessions
+
+- **WHEN** a place's first stage opened in flume's own session, its stream then names `work`, its next stage opens in `work`, and the place lands and is tidied
+- **THEN** its tab in each session is closed, and each base's workspace it was the last place of (137, 138)

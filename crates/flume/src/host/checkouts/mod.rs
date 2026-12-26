@@ -146,7 +146,7 @@ pub fn keeper(tasks: &Tasks, read: ReadKeeping, lines: Say) {
                 stopping.clone(),
                 say.clone(),
             );
-            let kept = on.core_caught(move || {
+            let kept = on.core_caught(move |_| {
                 let keeping = reading();
                 let mut said = unsaid.lock().unwrap_or_else(PoisonError::into_inner);
                 let keeping = match keeping {

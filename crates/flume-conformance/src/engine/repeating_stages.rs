@@ -74,7 +74,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_full_host_between_repetitions,
         },
         Scenario {
-            name: "repeating stages: a caller stopping code's agent on group 4 leaves the stage waiting for a retry, status naming group 4, and the place stalls five minutes from the stop, not from the stage's first start",
+            name: "repeating stages: a caller stopping code's agent on group 4 leaves the stage waiting for a retry, status naming group 4, and the place does not stall, since its caller knows of the stop",
             cites: &["51", "142", "130", "S51"],
             run: a_stop_names_the_group,
         },
@@ -700,13 +700,11 @@ fn a_stop_names_the_group(_: &()) -> Outcome {
         (Some("code"), Some(stopped_at)),
         "the retry it waits for, since the stop"
     );
-    world.host.advance(4 * 60);
+    // Past the bound of a wait on a person.
+    world.host.advance(6 * 60);
     world.settle(&id);
     let status = world.status(&id)?;
-    ensure!(
-        !status.stalled,
-        "stalled four minutes after the stop, the stage having run an hour"
-    );
+    ensure!(!status.stalled, "stalled after a stop");
     ensure_eq!(
         status.stages[1]
             .group
@@ -714,12 +712,6 @@ fn a_stop_names_the_group(_: &()) -> Outcome {
             .and_then(|group| group.number.clone()),
         Some("4".to_string()),
         "the group status names"
-    );
-    world.host.advance(2 * 60);
-    world.settle(&id);
-    ensure!(
-        world.status(&id)?.stalled,
-        "not stalled six minutes after the stop"
     );
     Ok(())
 }

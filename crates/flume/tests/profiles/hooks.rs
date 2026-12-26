@@ -16,6 +16,7 @@ use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::printed::Printed;
 use flume_conformance::engine::account_pools::{account, pool};
 use flume_conformance::engine::world::{kind, launch, launched, stage, World, REPOSITORY};
+use flume_core::machine::materials;
 use flume_core::{Defaults, Engine};
 use flume_seams::*;
 use serde_json::{json, Value};
@@ -45,6 +46,9 @@ pub struct Agent {
     /// one, and the guard acts only where it is named
     /// (a-worktree-names-its-one-submitter).
     pub branch: Option<String>,
+    /// The place's own address, which the agent's commands act as
+    /// (`FLUME_RECIPIENT`).
+    pub recipient: String,
     /// The file of the start's record (`FLUME_RECORD`).
     pub record_file: String,
     pub plugin: PathBuf,
@@ -123,6 +127,8 @@ impl Host {
             },
         )
         .with_fetcher(self.world.fetcher.clone())
+        // One memory for every core, as flume host gives its own.
+        .with_held_states(self.world.store.states())
     }
 
     /// The place's own folder in the state directory.
@@ -202,6 +208,7 @@ impl Host {
             secret: word("FLUME_SECRET"),
             stage,
             branch,
+            recipient: word("FLUME_RECIPIENT"),
             record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
@@ -273,12 +280,20 @@ impl Host {
         build: &dyn Fn() -> Result<Engine, String>,
     ) -> String {
         let env: BTreeMap<String, String> = env.iter().cloned().collect();
-        hook::hook(
+        let answer = hook::hook(
             event,
             input,
             &Start::of(env, Some(self.path("bin/claude"))),
             build,
-        )
+        );
+        self.take_in();
+        answer
+    }
+
+    /// Takes in what the hooks left, as flume host does.
+    fn take_in(&self) {
+        let say: flume::resident::Say = Arc::new(|_: &str| {});
+        flume::messages::take_in_every(&self.engine(), None, &say);
     }
 
     /// The start under `agent` run as its printed line runs it, under
@@ -286,14 +301,25 @@ impl Host {
     /// it before its command starts, so its watch hears it living
     /// (an-agent-lives-until-its-machine-sends-its-exit).
     pub fn hold_lease(&self, agent: &Agent) {
-        hold_lease(&lease_of(&self.store, &agent.place, &agent.identity));
+        hold_lease(&self.lease(agent));
     }
 
     /// The start's command ended with 0 where its session ends, as
     /// `flume ack leased` writes its lease ended at its command's exit, so
     /// its watch hears it exited.
     pub fn end_lease(&self, agent: &Agent) {
-        end_lease(&lease_of(&self.store, &agent.place, &agent.identity));
+        end_lease(&self.lease(agent));
+    }
+
+    /// Where `flume ack leased` keeps the start's lease.
+    fn lease(&self, agent: &Agent) -> PathBuf {
+        let drives = self.world.drives.clone();
+        lease_of(
+            &self.path("state/flume"),
+            drives,
+            &agent.place,
+            &agent.identity,
+        )
     }
 
     /// Every file under the state directory and its text.
@@ -319,8 +345,8 @@ impl Host {
 impl Agent {
     /// The environment Claude Code gives the agent's hooks, as the agent's
     /// command gives it: the four FLUME_* words, the plugin's root, its
-    /// `PATH`, `FLUME_RECORD`, and `FLUME_BRANCH` where the command names
-    /// the place's branch.
+    /// `PATH`, `FLUME_RECORD`, `FLUME_RECIPIENT`, and `FLUME_BRANCH` where
+    /// the command names the place's branch.
     pub fn env(&self) -> Vec<(String, String)> {
         let mut env = vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
@@ -333,6 +359,7 @@ impl Agent {
             ),
             ("PATH".into(), self.path.clone()),
             ("FLUME_RECORD".into(), self.record_file.clone()),
+            ("FLUME_RECIPIENT".into(), self.recipient.clone()),
         ];
         if let Some(branch) = &self.branch {
             env.push(("FLUME_BRANCH".into(), branch.clone()));
@@ -342,9 +369,14 @@ impl Agent {
 }
 
 /// Where `flume ack leased` keeps the lease of the start of `place` whose
-/// identity is written `identity`, in the place's own folder in `store`:
-/// the identity read from the place's held state.
-pub fn lease_of(store: &StateDir, place: &str, identity: &str) -> PathBuf {
+/// identity is written `identity`, in the place's own folder under flume's
+/// state folder `state`: the identity as the stores of `drives` hold it.
+pub fn lease_of(
+    state: &Path,
+    drives: Arc<dyn DriveStores>,
+    place: &str,
+    identity: &str,
+) -> PathBuf {
     fn find(value: &Value, written: &str) -> Option<Identity> {
         match value {
             Value::Object(fields) => fields
@@ -356,12 +388,14 @@ pub fn lease_of(store: &StateDir, place: &str, identity: &str) -> PathBuf {
             _ => None,
         }
     }
-    let id = PlaceId::new(place);
-    let read = store.read(&id).expect("the place's held state");
-    let document = serde_json::to_value(&read.document).expect("the held state as JSON");
+    let held = crate::common::held::held_in(state, drives, place).expect("the place");
+    let document = serde_json::to_value(&held).expect("the held state as JSON");
     let start = find(&document, identity)
         .unwrap_or_else(|| panic!("no start under {identity} in {document}"));
-    flume::profiles::terminal::printed::lease_path(&store.folder(&id), &start)
+    flume::profiles::terminal::printed::lease_path(
+        &StateDir::at(state).folder(&PlaceId::new(place)),
+        &start,
+    )
 }
 
 /// The lease at `path` written renewed now, lasting the holder's sixty
@@ -1153,27 +1187,72 @@ fn the_hooks_keep_the_inbox_the_session_last_reported() {
 }
 
 #[test]
-fn an_agent_with_no_record_file_acks_through_the_core() {
-    // An agent an earlier flume started has no FLUME_RECORD: each ack
-    // takes the start's record from the core, as it did
-    // (each-command-of-flume-asks-flume-host).
-    let host = Host::new("ack-by-core");
+fn a_message_is_written_once_and_the_next_hook_reads_it_before_it_is() {
+    // What a hook left counts for the next hook of its start before flume
+    // host takes it in, and a message that stands again after it was taken
+    // in, as where flume host stopped before it removed the file, changes
+    // nothing.
+    let host = Host::new("messages-twice");
+    let agent = host.launch_with("fix", &["mode=edits"]);
+    let ran = |event: &str, mut input: Value| {
+        input["session_id"] = json!("4e3c05c8-51c4-4449-8577-4f7038e394bf");
+        input["transcript_path"] = json!(agent.transcript);
+        hook::hook(
+            event,
+            &input.to_string(),
+            &Start::of(
+                agent.env().into_iter().collect(),
+                Some(host.path("bin/claude")),
+            ),
+            &|| Ok(host.engine()),
+        )
+    };
+    let prompt = |mode: &str| json!({ "prompt": agent.prompt, "permission_mode": mode });
+    assert_eq!(ran("user-prompt-submit", prompt("acceptEdits")), "");
+    assert_eq!(
+        ran("user-prompt-submit", prompt("default")),
+        "",
+        "the second prompt read as the first"
+    );
+    let push = json!({ "tool_name": "Bash", "tool_input": { "command": "git push" } });
+    assert_ne!(ran("pre-tool-use", push), "", "a push let through");
+    let messages = PathBuf::from(host.folder(&agent.place)).join(flume::messages::MESSAGES);
+    let stand = || -> Vec<(PathBuf, Vec<u8>)> {
+        std::fs::read_dir(&messages)
+            .expect("the messages")
+            .map(|entry| entry.expect("a message").path())
+            .map(|path| (path.clone(), std::fs::read(&path).expect("its text")))
+            .collect()
+    };
+    let left = stand();
+    assert_eq!(left.len(), 3, "{left:?}");
+    host.take_in();
+    assert!(stand().is_empty(), "a message stands");
+    let record = host.record(&agent);
+    assert!(record.received_any(), "no received ack");
+    let refused = record.refused();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    let (path, text) = left.iter().max().expect("the last message");
+    std::fs::write(path, text).expect("the message again");
+    host.take_in();
+    assert!(stand().is_empty(), "a message stands");
+    assert_eq!(record.refused(), refused, "the refusal was written twice");
+}
+
+#[test]
+fn an_agent_with_no_record_file_leaves_nothing() {
+    // The place's folder is found by FLUME_RECORD alone, so with none each
+    // ack writes nothing and builds no core.
+    let host = Host::new("ack-no-file");
     let agent = host.launch("fix");
     let mut env = agent.env();
     env.retain(|(name, _)| name != "FLUME_RECORD");
-    let built = std::cell::Cell::new(0);
+    let before = host.state();
     for (event, input) in ack_inputs(&agent) {
-        let ran = host.hook_over(event, &input, &env, &|| {
-            built.set(built.get() + 1);
-            Ok(host.engine())
-        });
+        let ran = host.hook_over(event, &input, &env, &|| panic!("{event} built a core"));
         assert_eq!(decision(&ran), None, "{event}");
     }
-    assert_eq!(built.get(), 2, "the cores the two acks built");
-    let record = host.record(&agent);
-    assert!(record.started().is_some(), "no started ack");
-    assert!(record.received_any(), "no received ack");
-    assert_eq!(host.agent_status(&agent.place)["started"], "yes");
+    assert_eq!(host.state(), before, "an ack wrote");
 }
 
 #[test]
@@ -1320,7 +1399,10 @@ fn a_credential_the_program_keeps_from_its_hooks() {
     }
     let mut found = vec![];
     for (_, text) in host.state() {
-        if let Ok(document) = serde_json::from_slice::<Value>(&text) {
+        // The file of the start is a material that hides its text behind a
+        // line of random bytes.
+        let text = materials::shown(String::from_utf8_lossy(&text).into_owned());
+        if let Ok(document) = serde_json::from_str::<Value>(&text) {
             records(&document, &mut found);
         }
     }
@@ -1336,6 +1418,7 @@ fn a_credential_the_program_keeps_from_its_hooks() {
             "CLAUDE_CONFIG_DIR",
             "FLUME_AGENT",
             "FLUME_PLACE",
+            "FLUME_RECIPIENT",
             "FLUME_STAGE"
         ]
     );
@@ -1549,8 +1632,9 @@ fn an_ack_by_hand_with_no_mode() {
             agent.env().into_iter().collect(),
             Some(host.path("bin/claude")),
         );
-        let acked = hook::ack_received(&start, "a1b2c3", mode, "", "", &|| Ok(host.engine()))
-            .map_err(hook::Unacked::words);
+        let acked =
+            hook::ack_received(&start, "a1b2c3", mode, "", "").map_err(hook::Unacked::words);
+        host.take_in();
         (acked, host.record(&agent), host)
     };
 
@@ -1615,12 +1699,20 @@ impl Host {
         assert_eq!(out, "", "hook usage printed");
     }
 
-    /// work-1's document in the state directory, none where there is none.
+    /// work-1's document in the computer's own store, none where no event
+    /// tells of the account
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     fn work_1_document(&self) -> Option<Value> {
-        let text =
-            std::fs::read_to_string(self.path("state/flume/accounts/work/work-1.json")).ok()?;
-        let read: Value = serde_json::from_str(&text).expect("the document as JSON");
-        Some(read["document"].clone())
+        let key = HostKey::Account {
+            pool: "work".into(),
+            account: "work-1".into(),
+        };
+        match self.world.store.host_document(&key)? {
+            HostDocument::Account(document) => {
+                Some(serde_json::to_value(document).expect("the document as JSON"))
+            }
+            other => panic!("{key} is no account's document: {other:?}"),
+        }
     }
 }
 
@@ -2089,10 +2181,19 @@ fn a_report_under_no_account_writes_no_accounts_document() {
         host.record(&agent).dir().join("windows.json").is_file(),
         "the report kept beside the start's record"
     );
-    assert!(
-        !host.path("state/flume/accounts").exists(),
-        "an account's document written"
-    );
+    let records = host.world.drives.host_records();
+    let of_an_account: Vec<_> = records
+        .own_records(0)
+        .expect("the computer's own events")
+        .into_iter()
+        .filter(|(_, event)| {
+            matches!(
+                event,
+                host_store::Event::AccountRead(_) | host_store::Event::AccountSpent(_)
+            )
+        })
+        .collect();
+    assert!(of_an_account.is_empty(), "{of_an_account:?}");
 }
 
 #[test]

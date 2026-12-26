@@ -25,9 +25,9 @@ use std::collections::BTreeMap;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "list: a fix whose code agent works and a change whose construct is on hold give `change--two · construct · held · waits on its caller` and `fix--one · code · working` under their repository",
+            name: "list: a fix whose code agent works and a change whose kind has code wait give `change--two · construct · waiting for a retry · waits on its caller` and `fix--one · code · working` under their repository",
             cites: &["47", "56", "130", "200"],
-            run: a_working_fix_and_a_construct_on_hold,
+            run: a_working_fix_and_a_change_that_waits,
         },
         Scenario {
             name: "list: a change@2 place at its code stage's second group names its stage with no group, run or tasks, and a place being made names no stage",
@@ -85,7 +85,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s108_the_list_of_fifty_places,
         },
         Scenario {
-            name: "list: no stop-short's, hold's, readiness step's, failed submission's or agent's last words are in the list's JSON, and status gives each",
+            name: "list: no stop-short's, readiness step's, failed submission's or agent's last words are in the list's JSON, and status gives each",
             cites: &["12", "42", "47", "112", "200"],
             run: every_long_word_left_to_status,
         },
@@ -139,8 +139,8 @@ fn line_of(places: &[Listed], repository: &str, name: &str) -> Result<String, St
 }
 
 /// A copy of `from`'s held state written as the place `<kind>--<name>`
-/// of `repository`, where the fake place would make it, as a store holds
-/// a host's documents.
+/// of `repository`, where the fake place would make it, its starts and
+/// their holds under the copy's own identity.
 fn copied(world: &World, from: &PlaceId, repository: &str, name: &str) -> Result<PlaceId, String> {
     let mut held = world.held(from).ok_or("no place to copy")?;
     held.place.repository = repository.into();
@@ -148,14 +148,57 @@ fn copied(world: &World, from: &PlaceId, repository: &str, name: &str) -> Result
     held.place.branch = format!("{}/{name}", held.place.kind.branch_prefix);
     held.place.location = place_location(repository, &held.place.short());
     held.place.id = PlaceId::new(held.place.location.clone());
+    let short = held.place.short();
+    let starts = held.stages.iter_mut().filter_map(|of| of.start.as_mut());
+    let starts = starts.map(|start| &mut start.identity);
+    let holds = held.start_holds.iter_mut().map(|hold| &mut hold.identity);
+    for identity in starts.chain(holds) {
+        identity.repository = flume_core::repository_id(&format!("{repository}/.git"));
+        identity.place.clone_from(&short);
+    }
     let id = held.place.id.clone();
     world.seed(&id, held);
     Ok(id)
 }
 
-/// The place's held state set to `phase`, as the core would leave it.
+/// The place's held state set to `phase`, its work over, as the core would
+/// leave it: with the end that the work came to, and no hold of a start once
+/// it is tidied.
 fn phased(world: &World, id: &PlaceId, phase: Phase) -> Outcome {
     let mut held = world.held(id).ok_or("no place")?;
+    let (over, read_at) = match &phase {
+        Phase::Over { over, .. } => (over, world.host.now()),
+        Phase::Gone { over, at } => (over, at.ok_or("no time at which the place went")?),
+        Phase::Tidied { over, at, .. } => (over, *at),
+        other => return Err(format!("the work of the place is not over: {other:?}")),
+    };
+    // No run of a tidied place goes on.
+    if let Phase::Tidied { .. } = &phase {
+        for stage in held.stages.iter_mut().filter(|of| of.state.running()) {
+            stage.state = StageState::Stopped;
+            stage.since = Some(read_at);
+        }
+    }
+    let of = match over {
+        Over::Landed { commit } => EndOf::Submission {
+            submit: held.submission.submits,
+            verdict: Verdict::Landed {
+                commit: commit.clone(),
+                place_removed: false,
+                branch_removed: false,
+            },
+            earlier: false,
+        },
+        over => EndOf::Over {
+            over: over.clone(),
+            words: None,
+            head: None,
+        },
+    };
+    held.ends.push(end_read(of, read_at));
+    if matches!(phase, Phase::Tidied { .. }) {
+        held.start_holds.clear();
+    }
     held.phase = phase;
     world.seed(id, held);
     Ok(())
@@ -232,19 +275,36 @@ fn submitted(world: &World, name: &str) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-fn a_working_fix_and_a_construct_on_hold(_: &()) -> Outcome {
+/// A change named `name` whose construct delivered, its code waiting for
+/// its caller.
+fn code_of_change_waits(world: &World, name: &str) -> Outcome {
+    world.has_wait("change", &["code"]);
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", name, Some("plan it"))),
+    )?;
+    let id = World::id("change", name);
+    world.settle(&id);
+    super::settling::write_change(world, name);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::WaitingOnCaller),
+        "code"
+    );
+    Ok(())
+}
+
+fn a_working_fix_and_a_change_that_waits(_: &()) -> Outcome {
     let world = World::new();
     begun_fix(&world, "one")?;
-    launched(&world.engine.launch(&Launch {
-        hold: vec!["construct".into()],
-        ..launch("change", "two", Some("plan it"))
-    }))?;
-    world.settle(&World::id("change", "two"));
+    code_of_change_waits(&world, "two")?;
     let (places, _) = list(&world)?;
     ensure_eq!(
         lines(&places),
         vec![
-            "change--two · construct · held · waits on its caller".to_string(),
+            "change--two · construct · waiting for a retry · waits on its caller".to_string(),
             "fix--one · code · working".to_string(),
         ],
         "the places' lines"
@@ -264,7 +324,7 @@ fn a_working_fix_and_a_construct_on_hold(_: &()) -> Outcome {
     ensure_eq!(
         places[0].waits_on,
         Some(WaitsOn::Caller),
-        "whom the construct waits on"
+        "whom the change waits on"
     );
     Ok(())
 }
@@ -282,13 +342,7 @@ fn a_repeating_stage_and_a_place_being_made(_: &()) -> Outcome {
     );
     launched(&world.engine.launch(&launch("fix", "made", Some("x"))))?;
     let made = World::id("fix", "made");
-    phased(
-        &world,
-        &made,
-        Phase::Making {
-            by: "flume launch".into(),
-        },
-    )?;
+    world.making(&made, "flume launch".into());
     let (places, _) = list(&world)?;
     ensure_eq!(
         line_of(&places, REPOSITORY, "change--parser")?,
@@ -450,7 +504,7 @@ fn landed_and_dropped_places_left_out_unless_every_place_is_asked(_: &()) -> Out
     let world = World::new();
     let live = begun_fix(&world, "live")?;
     let landed = || Over::Landed {
-        commit: Revision::new("c1"),
+        commit: flume_fakes::commit(1),
     };
     for (name, phase) in [
         (
@@ -476,7 +530,7 @@ fn landed_and_dropped_places_left_out_unless_every_place_is_asked(_: &()) -> Out
             "going",
             Phase::Gone {
                 over: landed(),
-                at: None,
+                at: Some(world.host.now()),
             },
         ),
         (
@@ -757,11 +811,7 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
     world
         .agent
         .set_asking(&World::identity("fix", "ask", "code", 1), Reading::Yes);
-    launched(&world.engine.launch(&Launch {
-        hold: vec!["code".into()],
-        ..launch("fix", "held", Some("x"))
-    }))?;
-    world.settle(&World::id("fix", "held"));
+    code_of_change_waits(&world, "waits")?;
     world.host.set_bound(Some(1));
     waiting_for_room(&world, "room")?;
     let repositories = [REPOSITORY, "/r/boats", "/r/docks"];
@@ -778,13 +828,14 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
             .collect()
     };
     let before = versions(&world);
+    let events = world.store.events();
     for log in [
         &world.change.log,
         &world.queue.log,
         &world.history.log,
         &world.place.log,
         &world.terminal.log,
-        &world.store.log,
+        &world.drives.host().log,
     ] {
         log.clear();
     }
@@ -813,7 +864,10 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         ),
         ("fix--work", "fix--work · code · working"),
         ("fix--ask", "fix--ask · code · asking"),
-        ("fix--held", "fix--held · code · held · waits on its caller"),
+        (
+            "change--waits",
+            "change--waits · construct · waiting for a retry · waits on its caller",
+        ),
         (
             "fix--room",
             "fix--room · code · waiting for room · waits on the host",
@@ -868,12 +922,13 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         "the terminal's calls: three runs and nothing else, no session started"
     );
     ensure_eq!(
-        world.store.log.calls(),
-        vec!["read_every".to_string()],
-        "the store's calls: one read and no write"
+        world.drives.host().log.count("registered"),
+        1,
+        "the reads of the places"
     );
+    ensure_eq!(world.store.events(), events, "the events of the stores");
     ensure_eq!(versions(&world), before, "every document's version");
-    world.store.log.clear();
+    world.drives.host().log.clear();
     let (places, _) = every(&world)?;
     ensure_eq!(places.len(), 50, "every place listed");
     for (name, line) in [
@@ -883,10 +938,11 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         ensure_eq!(line_of(&places, REPOSITORY, name)?, line, "{name}'s line");
     }
     ensure_eq!(
-        world.store.log.calls(),
-        vec!["read_every".to_string()],
-        "the store's calls for every place: one read and no write"
+        world.drives.host().log.count("registered"),
+        1,
+        "the reads of the places, every one asked"
     );
+    ensure_eq!(world.store.events(), events, "the events of the stores");
     ensure_eq!(versions(&world), before, "every document's version");
     Ok(())
 }
@@ -894,13 +950,6 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
 fn every_long_word_left_to_status(_: &()) -> Outcome {
     let world = World::new();
     let (asked, _) = construct_asks(&world, "plan", &[], None)?;
-    launched(&world.engine.launch(&Launch {
-        hold: vec!["code".into()],
-        hold_words: [("code".to_string(), "after review".to_string())].into(),
-        ..launch("fix", "held", Some("x"))
-    }))?;
-    let held = World::id("fix", "held");
-    world.settle(&held);
     let unready = world.begun("notes", Some(Deliverable::Commits), "unready")?;
     let mut state = world.held(&unready).ok_or("no notes place")?;
     state.readiness.steps.push(ReadyStep {
@@ -911,9 +960,18 @@ fn every_long_word_left_to_status(_: &()) -> Outcome {
     world.seed(&unready, state);
     let failed = begun_fix(&world, "failed")?;
     let mut state = world.held(&failed).ok_or("no fix")?;
-    state.submission.verdict = Some(Verdict::Failed {
+    let verdict = Verdict::Failed {
         words: "check failed".into(),
-    });
+    };
+    let of = EndOf::Submission {
+        submit: state.submission.submits,
+        verdict: verdict.clone(),
+        earlier: false,
+    };
+    state.submission.verdict = Some(verdict);
+    // The stage of the fix round keeps the failure's words.
+    state.stages[0].sent_back = Some("check failed".into());
+    state.ends.push(end_read(of, world.host.now()));
     world.seed(&failed, state);
     let worded = begun_fix(&world, "worded")?;
     world
@@ -922,7 +980,6 @@ fn every_long_word_left_to_status(_: &()) -> Outcome {
     let json = world.engine().list(false).to_json();
     let words = [
         (&asked, "Which design does the brief mean?"),
-        (&held, "after review"),
         (&unready, "no toolchain"),
         (&failed, "check failed"),
         (&worded, "done for now"),

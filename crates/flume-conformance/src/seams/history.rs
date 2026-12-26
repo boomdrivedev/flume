@@ -111,6 +111,11 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             run: a_branch_at_origin_held::<H>,
         },
         Scenario {
+            name: "history: a branch's head where the repository holds the branch, and none where it holds no such branch",
+            cites: &["124"],
+            run: a_branch_held::<H>,
+        },
+        Scenario {
             name: "history: the newest commit that a branch and its base both hold is the base's commit that the branch last merged, though the base moved on",
             cites: &["25", "111"],
             run: the_newest_commit_both_hold::<H>,
@@ -172,6 +177,25 @@ fn a_branch_at_origin_held<H: HistoryHarness>(harness: &H) -> Outcome {
         harness.seam().origin_held(&repository, "trial"),
         OriginBranch::Lacks,
         "a branch the copy holds none of"
+    );
+    Ok(())
+}
+
+/// A branch the repository holds, and one it does not
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+fn a_branch_held<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, branch, _) = harness.branch();
+    let head = harness.commit(&repository, &branch, "held.rs");
+    let seam = harness.seam();
+    ensure_eq!(
+        seam.branch_held(&repository, &branch),
+        Ok(Some(head)),
+        "the branch's head"
+    );
+    ensure_eq!(
+        seam.branch_held(&repository, "trial"),
+        Ok(None),
+        "a branch the repository does not hold"
     );
     Ok(())
 }

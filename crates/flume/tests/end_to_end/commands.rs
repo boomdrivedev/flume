@@ -12,8 +12,15 @@
 //! submission and recording each step for a caller's watch. Every answer
 //! read back is read through flume's own binary where the scenario allows.
 
+#[path = "../profiles/long_names.rs"]
+mod long_names;
+#[path = "../profiles/session_addresses.rs"]
+mod session_addresses;
 #[path = "../profiles/silent_queue.rs"]
 mod silent_queue;
+
+#[path = "cut_off.rs"]
+mod cut_off;
 
 use crate::common::{self, git, Repository, Scratch};
 use flume::commands;
@@ -79,6 +86,8 @@ const UNSTARTED: &str = "stand-in-unstarted";
 /// `--effort <word>`.
 struct StandInAgent {
     says_started: bool,
+    /// The kind of agent that a terminal starts it as, where it knows one.
+    kind: Option<&'static str>,
 }
 
 impl Agent for StandInAgent {
@@ -111,7 +120,7 @@ impl Agent for StandInAgent {
             env: env.clone(),
             prompt_args: vec![prompt.to_string()],
             folder_trust: None,
-            kind: None,
+            kind: self.kind.map(str::to_string),
             files: BTreeMap::new(),
             launcher: vec![],
             hold: vec![],
@@ -124,9 +133,11 @@ impl Agent for StandInAgent {
             Reading::No
         }
     }
-    fn received(&self, _folder: &str, _agent: &Identity, _text: &str) -> Received {
+    /// Its record is a path of the place's own folder, since the event that
+    /// tells of an agent's record takes an absolute path alone.
+    fn received(&self, folder: &str, _agent: &Identity, _text: &str) -> Received {
         Received::Received {
-            record: STAND_IN.into(),
+            record: format!("{folder}/{STAND_IN}"),
         }
     }
     fn asking(&self, _folder: &str, _agent: &Identity) -> Reading {
@@ -181,7 +192,13 @@ impl Agent for StandInAgent {
 struct StandInQueue;
 
 impl MergeQueue for StandInQueue {
-    fn submit(&self, _place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
+    fn submit(
+        &self,
+        _place: &PlaceRef,
+        _of: &SubmissionOf,
+        _head: &SubmitHead,
+        _priority: i64,
+    ) -> Submitted {
         Submitted::Refused {
             reason: "the stand-in queue takes nothing".into(),
         }
@@ -244,12 +261,18 @@ impl MergeQueue for StandInQueue {
 /// The holding stand-in merge queue: each submission held open through
 /// every round, each submit and each step a line of the file
 /// `$FLUME_TEST_QUEUE_LOG`, `submit <branch>` and `step <base>`; a step
-/// runs its round, deciding nothing.
+/// runs its round, deciding nothing. A submit is not answered while the file
+/// [`HoldingQueue::gate`] stands.
 struct HoldingQueue;
 
 impl HoldingQueue {
     fn log() -> PathBuf {
         PathBuf::from(std::env::var(QUEUE_LOG).expect("the holding queue's record"))
+    }
+
+    /// The file beside the record `log` that keeps each submit unanswered.
+    fn gate(log: &Path) -> PathBuf {
+        log.with_extension("gate")
     }
 
     fn record(line: &str) {
@@ -276,8 +299,17 @@ impl HoldingQueue {
 }
 
 impl MergeQueue for HoldingQueue {
-    fn submit(&self, place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
+    fn submit(
+        &self,
+        place: &PlaceRef,
+        _of: &SubmissionOf,
+        _head: &SubmitHead,
+        _priority: i64,
+    ) -> Submitted {
         Self::record(&format!("submit {}", place.branch));
+        while Self::gate(&Self::log()).exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         Submitted::Submitted {
             submission: Self::submission(&place.branch),
         }
@@ -351,6 +383,10 @@ const PLACES_INSIDE: &str = "FLUME_TEST_PLACES_INSIDE";
 struct Inside(Arc<dyn Place>);
 
 impl Place for Inside {
+    fn stands(&self, location: &str) -> bool {
+        self.0.stands(location)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         Ok(format!("{repository}/places/{place}"))
     }
@@ -383,6 +419,9 @@ impl Place for Inside {
         ended_at: Option<&Revision>,
     ) -> BranchRemoved {
         self.0.remove_branch(repository, branch, base, ended_at)
+    }
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.0.unmerged_head(repository, branch, base)
     }
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
         self.0.make_checkouts(location, checkouts)
@@ -428,11 +467,12 @@ impl Resolver for StandIn {
     }
     fn agent(&self, program: &str) -> Option<Arc<dyn Agent>> {
         let says_started = match program {
-            STAND_IN => true,
+            STAND_IN | session_addresses::OF_A_KIND => true,
             UNSTARTED => false,
             _ => return None,
         };
-        Some(Arc::new(StandInAgent { says_started }))
+        let kind = (program == session_addresses::OF_A_KIND).then_some(session_addresses::KIND);
+        Some(Arc::new(StandInAgent { says_started, kind }))
     }
     fn terminal(&self, profile: &str) -> Option<Arc<dyn Terminal>> {
         self.0.terminal(profile)
@@ -457,16 +497,18 @@ fn stand_in_flume() {
         return;
     };
     let words: Vec<String> = serde_json::from_str(&words).expect("the command's words");
-    let build: commands::BuildOver = std::sync::Arc::new(|calls, _| {
+    let build: commands::BuildOver = std::sync::Arc::new(|calls, _, records| {
         let home = std::env::var("HOME").unwrap_or_default();
         let state = config::flume_state()?;
+        let mut profiles = BuiltIn::with_login(calls.clone(), &[("HOME", &home)]);
+        if let Some(records) = records {
+            profiles = profiles.with_terminal_records(records);
+        }
         core_with(
             &state,
             HostConfig::of_host()?,
             flume::host::recipient(),
-            Arc::new(StandIn(
-                BuiltIn::with_login(calls.clone(), &[("HOME", &home)]).over(&state),
-            )),
+            Arc::new(StandIn(profiles.over(&state))),
             calls,
             Some(vec![("HOME".into(), home)]),
         )
@@ -482,16 +524,30 @@ fn stand_in_flume() {
     std::process::exit(i32::from(outcome.code));
 }
 
+/// The program a scratch host's service manager runs flume host by.
+#[derive(Clone, Copy)]
+enum Serves {
+    /// None: the host has no flume host.
+    Nothing,
+    /// The stand-in flume, whose agent programs are the stand-ins alone.
+    StandIn,
+    /// flume's own binary over the profiles built in, which runs each agent
+    /// program an entry names and is itself the launcher its lines name.
+    Flume,
+}
+
 /// One host's scratch: flume's state, its configuration, a home, and
-/// its flume host, run as the stand-in flume and served through
-/// weir-resident's kit before the host's first command, where the host
-/// has one (flume-host-serves-status-and-its-subscription-on-its-socket,
+/// its flume host, served through weir-resident's kit before the host's
+/// first command, where the host has one
+/// (flume-host-serves-status-and-its-subscription-on-its-socket,
 /// each-command-of-flume-asks-flume-host).
 struct Host {
     /// Ends first, before its state is taken away.
     flume_host: std::cell::RefCell<Option<common::flume_host::FlumeHost>>,
-    /// Whether the host's service manager runs flume host.
-    serves: bool,
+    /// What the host's service manager runs flume host by.
+    serves: Serves,
+    /// The bound of flume host's own watch.
+    every: &'static str,
     scratch: Scratch,
     user: PathBuf,
 }
@@ -522,19 +578,28 @@ impl Ran {
 }
 
 impl Host {
-    /// A host whose flume host is served before its first command.
+    /// A host whose flume host, the stand-in flume, is served before its
+    /// first command.
     fn new(label: &str) -> Host {
-        Host::serving(label, true, common::resident::user_scratch())
+        Host::serving(label, Serves::StandIn, common::resident::user_scratch())
+    }
+
+    /// A host whose flume host is flume's own binary, for a scenario of a
+    /// built-in agent program or of the launcher: flume host makes each
+    /// start, so its profiles bind the program and its binary is the one
+    /// the start's line runs (each-command-of-flume-asks-flume-host).
+    fn of_flume(label: &str) -> Host {
+        Host::serving(label, Serves::Flume, common::resident::user_scratch())
     }
 
     /// A host whose service manager runs no flume host, the folder of
     /// flume host's socket `user`: a kit's state folder, which goes at the
     /// kit's end.
     fn with_no_flume_host(label: &str, user: &Path) -> Host {
-        Host::serving(label, false, user.to_path_buf())
+        Host::serving(label, Serves::Nothing, user.to_path_buf())
     }
 
-    fn serving(label: &str, serves: bool, user: PathBuf) -> Host {
+    fn serving(label: &str, serves: Serves, user: PathBuf) -> Host {
         let scratch = Scratch::new(label);
         for dir in ["state", "config/flume", "home"] {
             std::fs::create_dir_all(scratch.path(dir)).expect("the host's directory");
@@ -542,6 +607,7 @@ impl Host {
         Host {
             scratch,
             serves,
+            every: common::flume_host::EVERY,
             user,
             flume_host: std::cell::RefCell::new(None),
         }
@@ -550,21 +616,33 @@ impl Host {
     /// The host's flume host, served where the host has one and none is
     /// served yet, with `env` over the host's own.
     fn flume_host(&self, env: &[(&str, &str)]) {
-        if !self.serves || self.flume_host.borrow().is_some() {
+        if self.flume_host.borrow().is_some() {
             return;
         }
-        let me = std::env::current_exe().expect("the test binary");
-        let words = ["host", "--every", common::flume_host::EVERY];
-        let mut command = self.command(&me, &self.scratch.root, env);
-        command
-            .env(AS_FLUME, serde_json::to_string(&words).expect("words"))
-            .args([
-                "--exact",
-                "commands::stand_in_flume",
-                "--nocapture",
-                "--test-threads=1",
-                "-q",
-            ]);
+        let words = ["host", "--every", self.every];
+        let command = match self.serves {
+            Serves::Nothing => return,
+            Serves::StandIn => {
+                let me = std::env::current_exe().expect("the test binary");
+                let mut command = self.command(&me, &self.scratch.root, env);
+                command
+                    .env(AS_FLUME, serde_json::to_string(&words).expect("words"))
+                    .args([
+                        "--exact",
+                        "commands::stand_in_flume",
+                        "--nocapture",
+                        "--test-threads=1",
+                        "-q",
+                    ]);
+                command
+            }
+            Serves::Flume => {
+                let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
+                let mut command = self.command(flume, &self.scratch.root, env);
+                command.args(words);
+                command
+            }
+        };
         *self.flume_host.borrow_mut() = Some(common::flume_host::FlumeHost::serve(
             command,
             self.user.clone(),
@@ -753,6 +831,26 @@ impl Host {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+
+    /// Waits, at most `within`, until the host's flume host has said no
+    /// settle of `place` ended for twice the time that it gathers changes
+    /// in, so no pass that an earlier settle asked for is still to come.
+    fn until_flume_host_rests(&self, place: &str, within: Duration) {
+        let until = std::time::Instant::now() + within;
+        let (mut settles, mut since) = (0, std::time::Instant::now());
+        while since.elapsed() < flume::resident::GATHER * 2 {
+            assert!(
+                std::time::Instant::now() < until,
+                "flume host settled {place} on past {within:?}: {}",
+                self.flume_host_said()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+            let now = self.flume_host_settles_of(place);
+            if now != settles {
+                (settles, since) = (now, std::time::Instant::now());
+            }
+        }
+    }
 }
 
 /// A scratch repository bound to `git-worktree` and the merge queue
@@ -824,8 +922,12 @@ fn commit_in(place: &str, file: &str) {
 
 #[test]
 fn the_same_answer_through_the_command_line_and_the_core() {
-    // Status through flume's binary is the core's own answer
-    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+    // Status through flume's binary is the answer of the one core that
+    // holds the place, flume host's, as its socket gives it to any surface.
+    // A core of another process has no such answer: that an agent said it
+    // started, and when the watch settled, are in flume host's memory alone
+    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields,
+    // reads-go-through-the-resident).
     let host = Host::new("same-answer");
     let repository = repository("same-answer", None);
     let kinds = kinds_file(&host, false);
@@ -838,25 +940,38 @@ fn the_same_answer_through_the_command_line_and_the_core() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
-    let ran = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
-    assert_eq!(ran.code, 0, "{}", ran.text);
-    // The host's resident answers status, over the profiles the stand-in
-    // flume builds its core with.
-    let home = host.home().to_string_lossy().into_owned();
-    let calls = common::direct(&host.state());
-    let core = core_with(
-        &host.state(),
-        HostConfig::default(),
-        flume::host::recipient(),
-        Arc::new(StandIn(
-            BuiltIn::with_login(calls.clone(), &[("HOME", &home)]).over(&host.state()),
-        )),
-        calls,
-        Some(vec![("HOME".into(), home.clone())]),
-    )
-    .expect("the core over the same state")
-    .with_drives(host.drives());
-    assert_eq!(ran.answer(), core.status(Some(&PlaceId::new(&place))));
+    let state = host.scratch.path("state");
+    let socket = flume::served::socket_from(|name| match name {
+        "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
+        common::resident::USER_SCRATCH => Some(host.user.clone().into_os_string()),
+        _ => None,
+    })
+    .expect("flume host's socket");
+    let asked = flume::served::Asked {
+        place: Some(place.clone()),
+        ..flume::served::Asked::default()
+    };
+    let core = || -> Answer {
+        let document = flume::served::status_at(&socket, &asked).expect("flume host's answer");
+        serde_json::from_str(&document).expect("an answer's JSON")
+    };
+    // The place can move on between two reads, so the command's answer is
+    // read between two of the core's that are the same.
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    let (ran, own) = loop {
+        let before = core();
+        let ran = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
+        assert_eq!(ran.code, 0, "{}", ran.text);
+        if core() == before {
+            break (ran, before);
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "the place never stood still"
+        );
+    };
+    assert_eq!(the_place(&own).place, PlaceId::new(&place));
+    assert_eq!(ran.answer(), own);
     let person = host.flume(&repository.dir, &["status", &place], &[]);
     assert_eq!(person.code, 0);
     assert!(
@@ -869,19 +984,22 @@ fn the_same_answer_through_the_command_line_and_the_core() {
 #[test]
 fn a_watch_over_a_scratch_repository() {
     // Over a scratch repository, a caller's settle with a bound steps the
-    // submitted place's base once, and status gives the host's watch with
-    // its bound, when that settle began and when it ended, and says the
+    // submitted place's base, and status gives the host's watch with its
+    // bound, when its newest settle began and when it ended, and says the
     // places where something is pending settle
     // (a-settle-reads-only-the-places-where-something-is-pending). flume
     // host hears the code agent's exit and settles the place by itself,
-    // submitting it and stepping the base, so the test runs no settle of
-    // the place while that settle runs, as flume host passes over a place
-    // whose settle another command runs (settling's "flume host settles
-    // each pending place in its own task"). The steps are counted, and the
-    // caller's watch begins, only once flume host says that settle ended
-    // and the place is submitted
-    // (an-agent-lives-until-its-machine-sends-its-exit).
-    let host = Host::new("settle-every");
+    // submitting it and stepping the base, so the caller's settle begins
+    // only once that settle ended, as flume host passes over a place whose
+    // settle another command runs (settling's "flume host settles each
+    // pending place in its own task"). flume host follows the submitted
+    // place's repository, so it can settle again at any moment, before or
+    // after the caller: the bound of its own watch is the caller's, the
+    // steps are counted at least, and status is read once it rests. That
+    // one settle steps each base once is the engine's scenario "one settle
+    // of a caller's watch".
+    let mut host = Host::new("settle-every");
+    host.every = "2m";
     let repository = repository("settle-every", Some(HOLDING_QUEUE));
     let kinds = kinds_file(&host, true);
     let log = host.scratch.path("queue.log");
@@ -923,8 +1041,9 @@ fn a_watch_over_a_scratch_repository() {
         &env,
     );
     assert_eq!(watched.code, 0, "{}", watched.text);
-    assert_eq!(steps(), before + 1, "the watch's steps: {}", record());
+    assert!(steps() > before, "the watch's steps: {}", record());
     assert!(record().ends_with("step main\n"), "{}", record());
+    host.until_flume_host_rests(&place, Duration::from_secs(30));
     let status = host.stand_in(&repository.dir, &["status", "--json"], &env);
     assert_eq!(status.code, 0, "{}", status.text);
     let watch = &status.json()["status"]["host"];
@@ -955,11 +1074,11 @@ fn a_watch_over_a_scratch_repository() {
 }
 
 #[test]
-fn a_hold_after_the_launch_and_a_stall_bound() {
-    // `flume hold` with its words, refused naming why; a launch's stall
-    // bound kept on the place.
-    let host = Host::new("hold");
-    let repository = repository("hold", None);
+fn a_launchs_stall_bound() {
+    // A launch's stall bound kept on the place, and one in a wrong form
+    // refused.
+    let host = Host::new("stall-bound");
+    let repository = repository("stall-bound", None);
     let kinds = kinds_file(&host, false);
     let launched = host.stand_in(
         &repository.dir,
@@ -980,55 +1099,6 @@ fn a_hold_after_the_launch_and_a_stall_bound() {
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "change--one");
     assert_eq!(held_of(&host, &place)["stall_after"], 30 * 60);
-    let held = answered(
-        &host.flume(
-            &repository.dir,
-            &[
-                "hold",
-                "change--one",
-                "--stage",
-                "code",
-                "waiting on the schema card",
-                "--json",
-            ],
-            &[],
-        ),
-        0,
-    );
-    let hold = &held["acted"]["status"]["holds"][0];
-    assert_eq!(held["acted"]["act"], "hold", "{held}");
-    assert_eq!(hold["on"], "stage", "{held}");
-    assert_eq!(hold["stage"], "code", "{held}");
-    assert_eq!(hold["words"], "waiting on the schema card", "{held}");
-    let running = answered(
-        &host.flume(
-            &repository.dir,
-            &["hold", "change--one", "--stage", "construct", "x", "--json"],
-            &[],
-        ),
-        1,
-    );
-    let reason = running["refused"]["refusal"]["reason"].to_string();
-    assert!(reason.contains("construct"), "{reason}");
-    let submission = answered(
-        &host.flume(
-            &repository.dir,
-            &["hold", "change--one", "--submission", "x", "--json"],
-            &[],
-        ),
-        1,
-    );
-    let reason = submission["refused"]["refusal"]["reason"].to_string();
-    assert!(reason.contains("does not land"), "{reason}");
-    let neither = host.flume(&repository.dir, &["hold", "change--one", "x"], &[]);
-    assert_eq!(neither.code, 2, "{}", neither.text);
-    let person = host.flume(&repository.dir, &["status", "change--one"], &[]);
-    assert!(
-        person.text.contains("code on hold since ")
-            && person.text.contains(": waiting on the schema card"),
-        "{}",
-        person.text
-    );
     let no_time = host.stand_in(
         &repository.dir,
         &[
@@ -1262,12 +1332,15 @@ struct HostEnded {
 
 /// `command` run to its end through weir-resident's kit.
 fn host_ended(command: Command) -> HostEnded {
-    use weir_resident::children::Call;
+    use weir_resident::children::{Call, Halt};
     use weir_resident::kit::{self, Setup};
     kit::run(Setup::default(), |kit| async move {
         let children = kit.children().await;
         let ended = children
-            .output(Call::new("flume host", command).with_limit(kit::LIMIT))
+            .output(
+                Call::new("flume host", command, kit::LIMIT),
+                &Halt::default(),
+            )
             .await
             .expect("flume host runs");
         assert!(ended.stopped.is_none(), "flume host ran to its limit");
@@ -1611,12 +1684,10 @@ fn the_clone_through_the_command_line_and_the_core() {
     );
 }
 
-/// The place's document as the store holds it, as JSON.
+/// The place's state as flume's stores hold it, as JSON.
 fn held_of(host: &Host, place: &str) -> Value {
-    let read = StateDir::at(host.state())
-        .read(&PlaceId::new(place))
-        .expect("the place's held state");
-    serde_json::to_value(read.document).expect("the document as JSON")
+    let held = common::held::held_in(&host.state(), host.drives(), place);
+    serde_json::to_value(held.expect("the place")).expect("the state as JSON")
 }
 
 /// A wait's or an inbox's answer, its exit and its JSON as one value.
@@ -2281,7 +2352,7 @@ fn a_launch_naming_amp_is_taken_and_refused_a_model() {
     // stage's program is amp from the launch. Then "The same program given
     // a model": refused naming amp, the stage, the launch and that its
     // entry names no way to give a model, and nothing is made.
-    let host = Host::new("amp-taken");
+    let host = Host::of_flume("amp-taken");
     let repository = repository("amp-taken", None);
     let ran = launched_with(&host, &repository, "one", &["program=amp"]);
     assert_eq!(ran.code, 0, "{}", ran.text);
@@ -2634,6 +2705,7 @@ fn a_read_of_launches_and_ends_through_the_binary() {
                     "outcome": "dropped",
                     "commit": null,
                     "ended_at": facts.ended.as_ref().expect("the fix's end").ended_at,
+                    "reason": "its caller dropped it",
                 },
             },
         ]),
@@ -3209,7 +3281,7 @@ fn two_drives_places_go_to_their_own_stores() {
 fn a_place_launches_and_ends_from_its_own_events() {
     // A launch and a drop through flume host: the place's launch, its end, its
     // code stage's run and the run's end are flume's store's, committed
-    // through flume host, and its document holds none of them while it stands
+    // through flume host, and no file of the place's state is written
     // (each-event-of-a-place-holds-its-own-facts,
     // each-command-of-flume-asks-flume-host,
     // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
@@ -3226,20 +3298,14 @@ fn a_place_launches_and_ends_from_its_own_events() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
-    let file = StateDir::at(host.state()).places().join(format!(
-        "{}.json",
-        place.trim_start_matches('/').replace('/', "%")
-    ));
-    let text = std::fs::read_to_string(&file).expect("the place's document");
-    let document: Value = serde_json::from_str(&text).expect("the document's JSON");
-    for gone in [
-        "/state/place/name",
-        "/state/place/branch",
-        "/state/place/base",
-    ] {
-        assert!(document.pointer(gone).is_none(), "{gone} in {text}");
-    }
-    assert!(!text.contains("fix/one"), "the branch in {text}");
+    let files = || -> Vec<PathBuf> {
+        std::fs::read_dir(StateDir::at(host.state()).places())
+            .expect("the places' folder")
+            .map(|entry| entry.expect("an entry").path())
+            .filter(|path| !path.is_dir())
+            .collect()
+    };
+    assert_eq!(files(), Vec::<PathBuf>::new(), "a file of a place's state");
     // The code stage started: its run 1 under an id of version 7.
     let stored = host.flume(dir, &["store", "--json"], &[]);
     assert_eq!(stored.code, 0, "{}", stored.text);
@@ -3273,12 +3339,7 @@ fn a_place_launches_and_ends_from_its_own_events() {
         (&json!(1), &json!(state), &Value::Null),
         "{stored}"
     );
-    let text = std::fs::read_to_string(&file).expect("the place's document");
-    let document: Value = serde_json::from_str(&text).expect("the document's JSON");
-    assert!(
-        document.pointer("/state/stages/0/starts").is_none(),
-        "the count of code's starts in {text}"
-    );
+    assert_eq!(files(), Vec::<PathBuf>::new(), "a file of a place's state");
     let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
     assert_eq!(dropped.code, 0, "{}", dropped.text);
     let store = host.flume(dir, &["store", "--json"], &[]);
@@ -3320,7 +3381,7 @@ fn store_with_no_flume_host_is_refused() {
     weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
         let user = kit.state().to_path_buf();
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 let host = Host::with_no_flume_host("store-alone", &user);
                 std::fs::create_dir_all(host.state()).expect("flume's state folder");
                 let output = host
@@ -3360,7 +3421,7 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
     weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
         let user = kit.state().to_path_buf();
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 let host = Host::with_no_flume_host("launch-alone", &user);
                 std::fs::create_dir_all(host.state()).expect("flume's state folder");
                 let repository = repository("launch-alone", None);
@@ -3403,17 +3464,12 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
     });
 }
 
-#[test]
-fn a_members_answer_moves_a_stop_short_through_flume_host() {
-    // End to end, a member's answer that flume's store holds reaches the
-    // stop-short it answers through flume host alone, with no command of
-    // flume's asked
-    // (flume-host-does-a-members-move-once-while-its-question-takes-it,
-    // a-members-move-on-a-places-question-is-an-event-in-flumes-store).
-    let host = Host::new("member-moves");
-    let repository = repository("member-moves", None);
+/// A fix `one` launched under flume host, whose code stopped short with a
+/// question and whose agent ended: its place, the store as `flume store`
+/// gives it, and the question of the stop-short in it.
+fn a_fix_asking(host: &Host, repository: &Repository) -> (String, Value, Value) {
     let dir = &repository.dir;
-    let kinds = kinds_file(&host, false);
+    let kinds = kinds_file(host, false);
     let launched = host.stand_in(
         dir,
         &[
@@ -3422,8 +3478,8 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         &[],
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
-    let place = host.place_of(&repository, "fix--one");
-    let held = held_of(&host, &place);
+    let place = host.place_of(repository, "fix--one");
+    let held = held_of(host, &place);
     let start: StartHeld =
         serde_json::from_value(held["stages"][0]["start"].clone()).expect("code's start");
     let needs = host.stand_in(
@@ -3451,6 +3507,22 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         .iter()
         .find(|question| question["key"] == key)
         .unwrap_or_else(|| panic!("the store holds no question {key}: {stored}"));
+    let question = question.clone();
+    (place, stored, question)
+}
+
+#[test]
+fn a_members_answer_moves_a_stop_short_through_flume_host() {
+    // End to end, a member's answer that flume's store holds reaches the
+    // stop-short it answers through flume host alone, with no command of
+    // flume's asked
+    // (flume-host-does-a-members-move-once-while-its-question-takes-it,
+    // a-members-move-on-a-places-question-is-an-event-in-flumes-store).
+    let host = Host::new("member-moves");
+    let repository = repository("member-moves", None);
+    let dir = &repository.dir;
+    let (place, stored, question) = a_fix_asking(&host, &repository);
+    let key = "stage/code/1/ended-short";
     assert!(
         question["moves"]
             .as_array()
@@ -3492,6 +3564,8 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         (&json!(true), &Value::Null),
         "{answered}"
     );
+    // The question holds its answer, beside the moves that it took as it
+    // was asked.
     let question = answered["places"][0]["questions"]
         .as_array()
         .and_then(|questions| questions.iter().find(|question| question["key"] == key))
@@ -3506,7 +3580,7 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         (
             &json!("main, as the brief names it."),
             &json!("member-7f3a"),
-            &json!([])
+            &json!(["answer", "retry", "drop"])
         ),
         "{question}"
     );
@@ -3516,6 +3590,60 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
     assert!(
         waiting.is_null() || waiting["why"] != "answer",
         "the place still waits on an answer: {waiting}"
+    );
+}
+
+#[test]
+fn a_members_hold_is_answered_not_done() {
+    // Work has no hold, so no question offers the move, and a member's
+    // `hold` in flume's store is answered not done by flume host, with words
+    // that say so, the question as it was (each-wait-names-whom-or-what-it-waits-on).
+    let host = Host::new("member-holds");
+    let repository = repository("member-holds", None);
+    let dir = &repository.dir;
+    let (place, stored, question) = a_fix_asking(&host, &repository);
+    assert_eq!(question["moves"], json!(["answer", "retry", "drop"]));
+    let made = Event::read(
+        "v1.MoveMade",
+        json!({
+            "id": "019ad3b0-1a00-7b11-8c22-3d44e55f6072",
+            "place": stored["places"][0]["id"],
+            "lease": null,
+            "question": question["id"],
+            "move": "hold",
+            "words": "It is on the person's desk.",
+            "by": "member-7f3a",
+            "made_at": "2026-11-30T09:30:00Z",
+        }),
+    )
+    .expect("a member's move");
+    host.drives()
+        .store("local")
+        .commit(&[made])
+        .expect("flume host takes the move");
+    let answered = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+    let place_now = &answered["places"][0];
+    let answer = &place_now["moves"][0]["answer"];
+    assert_eq!(answer["done"], json!(false), "{answered}");
+    assert!(
+        answer["words"]
+            .as_str()
+            .is_some_and(|words| words.contains("work has no hold")),
+        "{answered}"
+    );
+    let now = place_now["questions"]
+        .as_array()
+        .and_then(|questions| questions.iter().find(|now| now["id"] == question["id"]))
+        .cloned()
+        .expect("the question");
+    assert_eq!(now, question, "the question once the hold was answered");
+    let status = host.flume(dir, &["status", &place, "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    assert_eq!(
+        status.json()["status"]["places"][0]["waiting_on"]["why"],
+        "answer",
+        "{}",
+        status.text
     );
 }
 
@@ -3755,9 +3883,7 @@ fn a_launch_keeps_its_params_file_whole() {
     );
     let other = host.place_of(&repository, "update--b");
     assert!(
-        StateDir::at(host.state())
-            .read(&PlaceId::new(&other))
-            .is_none(),
+        common::held::held_in(&host.state(), host.drives(), &other).is_none(),
         "a place was held"
     );
     assert!(!Path::new(&other).exists(), "a worktree was made");
@@ -3864,7 +3990,7 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
     // The launcher becomes the command once its start matches, and a
     // start that differs runs no program
     // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
-    let host = Host::new("launcher");
+    let host = Host::of_flume("launcher");
     let repository = repository("launcher", None);
     let seen = host.scratch.path("seen");
     std::fs::create_dir_all(&seen).expect("the seen folder");
@@ -4111,7 +4237,7 @@ fn amp_runs_in_the_launchers_process() {
     // second launcher under one start": the line run again runs nothing,
     // exits non-zero naming the process the first became, and the word is
     // still the first's.
-    let host = Host::new("amp-launched");
+    let host = Host::of_flume("amp-launched");
     let repository = repository("amp-launched", None);
     let (bin, seen) = (host.scratch.path("bin"), host.scratch.path("seen"));
     scratch_amp(&bin, &seen);
@@ -4163,7 +4289,7 @@ fn a_launcher_that_finds_its_start_otherwise_runs_nothing() {
     // The agent-launcher spec's "A variable with another value", "Another
     // program" and "No start under its identity and secret", each over a
     // fix on amp under an account that gives AMP_HOME.
-    let host = Host::new("amp-otherwise");
+    let host = Host::of_flume("amp-otherwise");
     let repository = repository("amp-otherwise", None);
     let (bin, seen) = (host.scratch.path("bin"), host.scratch.path("seen"));
     scratch_amp(&bin, &seen);
@@ -4260,7 +4386,8 @@ fn a_launcher_that_finds_its_start_otherwise_runs_nothing() {
         &repository.dir,
         &bin,
         &format!(
-            "FLUME_AGENT='{identity}' FLUME_SECRET=not-its-secret {} ack launched -- amp",
+            "FLUME_AGENT='{identity}' FLUME_SECRET=not-its-secret FLUME_RECORD='{}' {} ack launched -- amp",
+            flume_core::record_path(&host.folder(&three), &identity),
             env!("CARGO_BIN_EXE_flume")
         ),
     );
@@ -4294,29 +4421,28 @@ fn launched_outside_a_start_runs_nothing() {
     assert!(!ran.text.contains("hello\n"), "{}", ran.text);
 }
 
-/// A listener in front of the host's flume host, on the socket a command
-/// reaches whose own directory is the listener's: every connection carried
-/// whole to flume host and back, each line a command writes kept.
+/// A listener in front of the host's flume host, on the socket that every
+/// client of it reaches, flume host itself among them: every connection
+/// carried whole to flume host and back, each line a client writes kept.
 struct Relay {
-    user: PathBuf,
     asks: Arc<std::sync::Mutex<Vec<Value>>>,
 }
 
 impl Relay {
     fn before(host: &Host) -> Relay {
-        let user = common::resident::user_scratch();
         let state = host.scratch.path("state");
-        let socket_in = |user: &Path| {
-            flume::served::socket_from(|name| match name {
-                "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
-                common::resident::USER_SCRATCH => Some(user.as_os_str().to_owned()),
-                _ => None,
-            })
-            .expect("flume host's socket")
-        };
-        let served = socket_in(&host.user);
-        let listener = std::os::unix::net::UnixListener::bind(socket_in(&user))
-            .expect("the listener's socket");
+        let socket = flume::served::socket_from(|name| match name {
+            "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
+            common::resident::USER_SCRATCH => Some(host.user.clone().into_os_string()),
+            _ => None,
+        })
+        .expect("flume host's socket");
+        // A socket is reached by the file it is bound to, whatever its name
+        // is now.
+        let served = host.user.join("served.sock");
+        std::fs::rename(&socket, &served).expect("flume host's socket moved");
+        let listener =
+            std::os::unix::net::UnixListener::bind(&socket).expect("the listener's socket");
         let asks = Arc::new(std::sync::Mutex::new(vec![]));
         let logged = asks.clone();
         std::thread::spawn(move || {
@@ -4348,10 +4474,10 @@ impl Relay {
                 });
             }
         });
-        Relay { user, asks }
+        Relay { asks }
     }
 
-    /// The asks to settle a place that the commands wrote, in order.
+    /// The asks to settle a place that flume host was sent, in order.
     fn settles(&self) -> Vec<Value> {
         let asks = self.asks.lock().expect("the asks");
         asks.iter()
@@ -4365,9 +4491,10 @@ impl Relay {
 #[test]
 fn a_message_asks_flume_host_to_settle_its_place() {
     // flume host keeps a watch over the host, so a message to a place
-    // settles nothing itself: recorded, it waits, and flume host is asked
-    // once to settle the place
-    // (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
+    // settles nothing itself: recorded, it waits, and flume host, which runs
+    // the command, is asked once to settle the place
+    // (each-command-of-flume-asks-flume-host,
+    // a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
     let host = Host::new("message-settles");
     let repository = repository("message-settles", None);
     let kinds = kinds_file(&host, false);
@@ -4394,10 +4521,7 @@ fn a_message_asks_flume_host_to_settle_its_place() {
     let messaged = host.stand_in(
         &repository.dir,
         &["message", &place, "look at the nightly job", "--json"],
-        &[(
-            common::resident::USER_SCRATCH,
-            &relay.user.to_string_lossy(),
-        )],
+        &[],
     );
     assert_eq!(messaged.code, 0, "{}", messaged.text);
     let answer = messaged.json();
@@ -4419,7 +4543,7 @@ fn an_exit_is_recorded_and_the_place_settled() {
     // records its exit, and flume host, asked to settle the place, reads
     // the run delivered; an exit told with another secret is refused and
     // writes nothing.
-    let host = Host::new("exited");
+    let host = Host::of_flume("exited");
     let repository = repository("exited", None);
     let kinds = moving_kinds(
         &host,
@@ -4455,6 +4579,15 @@ fn an_exit_is_recorded_and_the_place_settled() {
             .contains("the move committed"),
         "the output was not kept whole"
     );
+    // The exit is a message, which flume host takes in before it settles.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !ran_in.join("exit.json").exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the exit was not taken in"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     let exit = std::fs::read_to_string(ran_in.join("exit.json")).expect("the exit recorded");
     assert_eq!(
         serde_json::from_str::<Value>(&exit).expect("the exit's JSON"),
@@ -4534,6 +4667,23 @@ fn printed_start(host: &Host, place: &str) -> (String, String, PathBuf) {
     (value("FLUME_AGENT"), value("FLUME_SECRET"), env_file)
 }
 
+/// The variables beside its identity and secret that a printed start's
+/// environment file gives and `flume ack leased` reads: its record's file
+/// and its place.
+fn start_variables(env_file: &Path) -> Vec<(&'static str, String)> {
+    let text = std::fs::read_to_string(env_file).expect("the environment");
+    ["FLUME_RECORD", "FLUME_PLACE"]
+        .into_iter()
+        .map(|name| {
+            let value = text
+                .lines()
+                .find_map(|line| line.strip_prefix(&format!("{name}=")))
+                .unwrap_or_else(|| panic!("no {name} in the start's environment"));
+            (name, value.trim_matches('\'').to_string())
+        })
+        .collect()
+}
+
 /// The lease beside the printed start's environment file.
 fn lease_beside(env_file: &Path) -> PathBuf {
     let text = env_file.to_string_lossy();
@@ -4550,7 +4700,7 @@ fn a_leased_command_holds_and_ends_its_lease() {
     // the copy holds the lease renewed with sixty seconds to run, the lease
     // then holds its end with code 4, flume host settled the place, and
     // `ack leased` exits 4.
-    let host = Host::new("leased");
+    let host = Host::of_flume("leased");
     let repository = repository("leased", None);
     let launched = launched_with(&host, &repository, "one", &["program=amp"]);
     assert_eq!(launched.code, 0, "{}", launched.text);
@@ -4559,10 +4709,16 @@ fn a_leased_command_holds_and_ends_its_lease() {
     let lease = lease_beside(&env_file);
     let copy = host.scratch.path("lease-copy");
     let script = format!("cp '{}' '{}'; exit 4", lease.display(), copy.display());
+    let more = start_variables(&env_file);
+    let mut env = vec![
+        ("FLUME_AGENT", agent.as_str()),
+        ("FLUME_SECRET", secret.as_str()),
+    ];
+    env.extend(more.iter().map(|(name, value)| (*name, value.as_str())));
     let ran = host.flume(
         &repository.dir,
         &["ack", "leased", "--", "/bin/sh", "-c", &script],
-        &[("FLUME_AGENT", &agent), ("FLUME_SECRET", &secret)],
+        &env,
     );
     assert_eq!(ran.code, 4, "{}", ran.text);
     assert!(!ran.text.contains("not settled"), "{}", ran.text);
@@ -4586,7 +4742,7 @@ fn a_leased_command_holds_its_lease_through_an_interrupt() {
     // and `ack leased` holds the lease on until the agent exits, then ends
     // it with the agent's code (an-agent-lives-until-its-machine-sends-its-exit).
     use std::os::unix::process::CommandExt;
-    let host = Host::new("leased-interrupt");
+    let host = Host::of_flume("leased-interrupt");
     let repository = repository("leased-interrupt", None);
     let launched = launched_with(&host, &repository, "one", &["program=amp"]);
     assert_eq!(launched.code, 0, "{}", launched.text);
@@ -4601,10 +4757,12 @@ fn a_leased_command_holds_its_lease_through_an_interrupt() {
         go = go.display(),
     );
     let words = ["ack", "leased", "--", "/bin/sh", "-c", &script];
-    let env = [
+    let more = start_variables(&env_file);
+    let mut env = vec![
         ("FLUME_AGENT", agent.as_str()),
         ("FLUME_SECRET", secret.as_str()),
     ];
+    env.extend(more.iter().map(|(name, value)| (*name, value.as_str())));
     let env = launch_env(&words, &env);
     let mut command = host.command(
         Path::new(env!("CARGO_BIN_EXE_flume")),
@@ -4653,17 +4811,23 @@ fn a_leased_command_holds_its_lease_through_an_interrupt() {
 fn a_leased_command_with_another_secret_runs_nothing() {
     // The command-line spec's "Another start's secret": refused, naming the
     // secret, no lease written and `ran` not made.
-    let host = Host::new("leased-refused");
+    let host = Host::of_flume("leased-refused");
     let repository = repository("leased-refused", None);
     let launched = launched_with(&host, &repository, "one", &["program=amp"]);
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
     let (agent, _, env_file) = printed_start(&host, &place);
     let made = host.scratch.path("ran");
+    let more = start_variables(&env_file);
+    let mut env = vec![
+        ("FLUME_AGENT", agent.as_str()),
+        ("FLUME_SECRET", "another secret"),
+    ];
+    env.extend(more.iter().map(|(name, value)| (*name, value.as_str())));
     let ran = host.flume(
         &repository.dir,
         &["ack", "leased", "--", "touch", &made.to_string_lossy()],
-        &[("FLUME_AGENT", &agent), ("FLUME_SECRET", "another secret")],
+        &env,
     );
     assert_ne!(ran.code, 0, "{}", ran.text);
     assert!(ran.text.contains("secret"), "{}", ran.text);
@@ -4671,8 +4835,9 @@ fn a_leased_command_with_another_secret_runs_nothing() {
     assert!(!made.exists(), "the command ran");
 }
 
-/// caller-acts' "A refused retry's exit": a fix's submission, on hold since
-/// its launch, retried over a merge queue that refuses each submit
+/// caller-acts' "A refused retry's exit": a fix's submission, which
+/// its merge queue refused, retried over a merge queue that refuses each
+/// submit
 /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
 #[test]
 fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
@@ -4682,15 +4847,7 @@ fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
     let launched = host.stand_in(
         &repository.dir,
         &[
-            "launch",
-            "--kind",
-            "fix",
-            "--name",
-            "one",
-            "--kinds",
-            &kinds,
-            "--hold-submission",
-            "--json",
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
         ],
         &[],
     );
@@ -4702,7 +4859,7 @@ fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
     host.until_flume_host_settled(
         &place,
         settles,
-        || held_of(&host, &place)["submission"]["due"] == json!(true),
+        || !held_of(&host, &place)["submission"]["waiting"].is_null(),
         Duration::from_secs(30),
     );
     let retried = host.stand_in(&repository.dir, &["retry", &place, "--submission"], &[]);
@@ -4712,4 +4869,151 @@ fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
         "{}",
         retried.text
     );
+}
+
+/// A launch from a terminal's pane that names no recipient goes through the store
+/// that flume host opens, and its end reaches that pane, after flume host
+/// started anew too. The pane's address holds no path of the computer, which
+/// no event takes, and flume host's own store says which server it is on.
+#[test]
+fn a_launch_from_a_pane_reports_to_that_pane() {
+    use crate::profiles::pane_stand_in;
+    let host = Host::new("from-a-pane");
+    // The pane's terminal stands behind one stream; the place's own is
+    // printed.
+    host.configure(pane_stand_in::STREAM);
+    let (bin, calls) = (host.scratch.path("bin"), host.scratch.path("terminal.log"));
+    std::fs::create_dir_all(&bin).expect("a folder");
+    pane_stand_in::stand_in(&bin, &calls);
+    let path = std::env::var("PATH").expect("a path");
+    let path = format!("{}:{path}", bin.display());
+    let own = [("PATH", path.as_str())];
+    host.flume_host(&own);
+
+    let repository = repository("from-a-pane", None);
+    let kinds = kinds_file(&host, false);
+    let socket = host.home().join(pane_stand_in::SOCKET);
+    let socket = socket.to_str().expect("a path");
+    let [id, server] = pane_stand_in::variables(socket);
+    let pane = [("PATH", path.as_str()), ("FLUME_RECIPIENT", ""), id, server];
+    // The third names the pane by its server's socket, as a person types it.
+    let typed = format!("{}{socket}", pane_stand_in::ADDRESS);
+    let mut addresses = std::collections::BTreeSet::new();
+    for name in ["one", "two", "three"] {
+        let mut launch = vec![
+            "launch", "--kind", "fix", "--name", name, "--kinds", &kinds, "--json",
+        ];
+        if name == "three" {
+            launch.extend(["--recipient", &typed]);
+        }
+        let env = if name == "three" { &own[..] } else { &pane[..] };
+        let launched = host.stand_in(&repository.dir, &launch, env);
+        assert_eq!(launched.code, 0, "{}", launched.text);
+        let place = host.place_of(&repository, &format!("fix--{name}"));
+        let recipients = held_of(&host, &place)["place"]["recipients"].clone();
+        let recipient = recipients[0].as_str().expect("a recipient").to_string();
+        assert!(
+            recipient.starts_with(pane_stand_in::ADDRESS),
+            "{recipients}"
+        );
+        assert!(!recipient.contains('/'), "{recipients}");
+        addresses.insert(recipient);
+        if name == "two" {
+            *host.flume_host.borrow_mut() = None;
+            host.flume_host(&own);
+        }
+        // Its agent stops short, an end that a notice carries.
+        let held = held_of(&host, &place);
+        let start: StartHeld =
+            serde_json::from_value(held["stages"][0]["start"].clone()).expect("code's start");
+        let agent = start.identity.to_string();
+        let needs = ["needs", "Which base does this fix land on?", "--json"];
+        let of_agent = [
+            ("PATH", path.as_str()),
+            ("FLUME_AGENT", agent.as_str()),
+            ("FLUME_SECRET", start.secret.0.as_str()),
+        ];
+        let short = host.stand_in(&repository.dir, &needs, &of_agent);
+        assert_eq!(short.code, 0, "{}", short.text);
+        host.end_agent(&place, "code", 1);
+        let told = format!("{socket} {}", pane_stand_in::PROMPTS);
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let calls = std::fs::read_to_string(&calls).unwrap_or_default();
+            let mut lines = calls.lines();
+            if lines.any(|line| line.starts_with(&told) && line.contains(&format!("fix--{name}"))) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "the pane never heard of fix--{name}: {calls}\n{}",
+                host.flume_host_said()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        // Read, so that the next end is told by a notice of its own.
+        let inbox = ["inbox", "--recipient", &typed, "--json"];
+        let read = host.stand_in(&repository.dir, &inbox, &own);
+        assert_eq!(read.code, 0, "{}", read.text);
+        assert!(read.text.contains(&format!("fix--{name}")), "{}", read.text);
+    }
+    assert_eq!(addresses.len(), 1, "one pane by several: {addresses:?}");
+}
+
+/// caller-acts' "A client that goes away", of a retry against flume host: its
+/// client is killed while the merge queue holds the submit, and flume host
+/// makes the act to its end and records it
+/// (each-command-of-flume-asks-flume-host).
+#[test]
+fn a_retry_whose_client_left_runs_to_its_end() {
+    let host = Host::new("retry-left");
+    let log = host.scratch.path("queue.log");
+    let env = [(QUEUE_LOG, log.to_str().expect("the record's path"))];
+    let repository = repository("retry-left", Some(HOLDING_QUEUE));
+    let kinds = kinds_file(&host, true);
+    let launch = [
+        "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+    ];
+    let launched = host.stand_in(&repository.dir, &launch, &env);
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let submits = || held_of(&host, &place)["submission"]["submits"].as_u64();
+    let until = |what: &str, holds: &dyn Fn() -> bool| {
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        while !holds() {
+            assert!(
+                std::time::Instant::now() < until,
+                "{what} never came: {}",
+                host.flume_host_said()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    commit_in(&place, "code.txt");
+    host.end_agent(&place, "code", 1);
+    until("the first submit", &|| submits() == Some(1));
+
+    let gate = HoldingQueue::gate(&log);
+    std::fs::write(&gate, "").expect("the gate");
+    let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
+    let mut client = host
+        .command(flume, &repository.dir, &env)
+        .args(["retry", &place, "--submission"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("the client");
+    let asked = || {
+        let record = std::fs::read_to_string(&log).unwrap_or_default();
+        record
+            .lines()
+            .filter(|line| line.starts_with("submit "))
+            .count()
+    };
+    until("the retry's submit", &|| asked() == 2);
+    client.kill().expect("the client killed");
+    client.wait().expect("the client's end");
+    assert_eq!(submits(), Some(1), "the merge queue has not answered");
+    std::fs::remove_file(&gate).expect("the gate opened");
+    until("the retry's end", &|| submits() == Some(2));
+    assert_eq!(asked(), 2, "the submit was made once");
 }

@@ -206,8 +206,6 @@ pub const AGENT_EXIT: &str = "flume.agent.exit";
 pub const WAIT_ON: &str = "flume.wait.on";
 /// The move a wait is for.
 pub const WAIT_MOVE: &str = "flume.wait.move";
-/// Whether a hold stood over a wait.
-pub const WAIT_HELD: &str = "flume.wait.held";
 /// Whether a wait stalled.
 pub const WAIT_STALLED: &str = "flume.wait.stalled";
 /// How a wait on the merge queue ended: `landed`, `failed`, `conflict`,

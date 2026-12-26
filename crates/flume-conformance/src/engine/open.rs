@@ -435,6 +435,7 @@ fn two_askings(_: &()) -> Outcome {
     world.host.log.clear();
     world.store.log.clear();
     world.terminal.log.clear();
+    let written = world.written();
     for _ in 0..2 {
         opened(&world.engine.open_session(Some("work")))?;
     }
@@ -442,6 +443,7 @@ fn two_askings(_: &()) -> Outcome {
     ensure_eq!(world.window.windows().len(), 2, "the windows opened");
     ensure_eq!(world.held(&id), before, "the place's held state");
     ensure_eq!(world.store.places(), places, "the places the store holds");
+    ensure_eq!(world.written(), written, "what the windows wrote");
     ensure_eq!(
         world.store.log.calls(),
         Vec::<String>::new(),

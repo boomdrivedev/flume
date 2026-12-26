@@ -4,6 +4,7 @@
 use flume_conformance::fake_harness::*;
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::*;
+use flume_fakes::a_submission;
 use flume_seams::Part;
 
 #[test]
@@ -201,9 +202,12 @@ fn the_fake_merge_queue_holds_a_landing_the_forge_refused() {
         recorded,
     };
     let submit = || {
-        let Submitted::Submitted { submission } =
-            queue.submit(&place, &SubmitHead::Worktree { head: head.clone() }, 0)
-        else {
+        let Submitted::Submitted { submission } = queue.submit(
+            &place,
+            &a_submission(),
+            &SubmitHead::Worktree { head: head.clone() },
+            0,
+        ) else {
             panic!("submitted")
         };
         submission

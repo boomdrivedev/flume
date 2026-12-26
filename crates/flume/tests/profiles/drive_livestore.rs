@@ -19,8 +19,9 @@
 //! store that a test shuts is opened on tasks of its own, as flume host
 //! opens it on its own, and ends with their stop, as flume host's does.
 
+use crate::common::{stopped, KeyRead};
 use flume::profiles::drive::livestore::LiveStoreDrive;
-use flume::profiles::drive_store;
+use flume::profiles::{drive_store, host_store as open_host};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, launch_of, runs_of, DriveStoreHarness, RUN};
 use flume_seams::*;
@@ -76,9 +77,15 @@ fn the_logs_searches_are_held_to_the_definition() {
             "v1.LiveControlAnswered",
         ]
     );
-    // The tests that search for a launch commit version 3's launch, so
-    // version 1's is never in their log.
-    let passed_over = [name_of::<v1::PlaceLaunched>()];
+    // The tests that search for a launch or for a run's end commit version
+    // 3's launch and the ends of versions 1 and 2, so no other version's is
+    // ever in their log.
+    let passed_over = [
+        name_of::<v1::PlaceLaunched>(),
+        name_of::<v9::PlaceLaunched>(),
+        name_of::<v10::PlaceLaunched>(),
+        name_of::<v10::StageEnded>(),
+    ];
     assert_eq!(unclassed(&SEARCHED, &passed_over), Vec::<&str>::new());
 }
 
@@ -103,7 +110,7 @@ impl Opened {
     /// opens it.
     async fn at(state: &Path) -> Opened {
         let tasks = Tasks::new();
-        let drive = drive_store(&folders(state), LOCAL_DRIVE, None, &tasks)
+        let drive = drive_store(&folders(state), LOCAL_DRIVE, None, &tasks, Arc::default())
             .await
             .expect("the store opens");
         Opened {
@@ -115,7 +122,7 @@ impl Opened {
     /// The store's end, as flume host's stop ends it: its tasks stopped,
     /// and returned once each has ended, the store's end among them.
     async fn stop(self) {
-        self.tasks.stop().await;
+        stopped(&self.tasks).await;
     }
 }
 
@@ -181,7 +188,7 @@ fn the_drive_store_profile_passes_the_drive_store_scenarios() {
         let state = kit.state().to_path_buf();
         let made = AtomicUsize::new(0);
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 pass_all("drive store", &drive::scenarios(), || {
                     let state =
                         state.join(format!("harness-{}", made.fetch_add(1, Ordering::Relaxed)));
@@ -212,6 +219,7 @@ fn launched_on(id: &str, branch: &str) -> PlaceFacts {
             launched_at: "2026-11-30T09:15:00Z".into(),
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
+            launch_id: None,
         },
     )
 }
@@ -222,6 +230,9 @@ fn a_place(id: &str) -> PlaceFacts {
 }
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
+
+/// A place that version 10's events launch and end.
+const DECIDED_PLACE: &str = "7c1d9be2a4f04c6fb0e35d28916a7f43";
 
 /// A delivery event of version 4 holding `event`.
 fn delivery_event(event: weir_delivery::Event) -> Event {
@@ -255,6 +266,7 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
         let weir_delivery::Confirmed::Add(confirmed) = weir_delivery::confirm(
             &[weir_delivery::Numbered {
                 number: weir_delivery::Number::new(1).expect("a number"),
+                writer: "here".into(),
                 event: delivery.clone().into(),
             }],
             key,
@@ -269,6 +281,9 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
             outcome: "dropped".into(),
             commit: None,
             ended_at: "2026-11-30T09:25:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let events = vec![
             launch_of(&place),
@@ -279,7 +294,7 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
         let drive = opened.drive.clone();
         let (first, after) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &events {
                     drive
                         .commit(std::slice::from_ref(event))
@@ -287,17 +302,22 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
                 }
                 let first = drive.deliveries(0).expect("read after 0");
                 let after = drive
-                    .deliveries(first[0].number.get())
+                    .deliveries(first.events[0].number.get())
                     .expect("read after the delivery");
                 (first, after)
             })
             .await;
-        let read: Vec<&str> = first.iter().map(|numbered| numbered.event.name()).collect();
+        let events = &first.events;
+        let read: Vec<&str> = events
+            .iter()
+            .map(|numbered| numbered.event.name())
+            .collect();
         assert_eq!(read, ["Delivery", "Confirmation"]);
-        assert!(first[0].number < first[1].number, "{first:?}");
+        assert!(events[0].number < events[1].number, "{first:?}");
+        assert_eq!(first.settled, events[1].number.get(), "the settled order");
         assert_eq!(
-            after,
-            first[1..].to_vec(),
+            (after.events, after.settled),
+            (events[1..].to_vec(), first.settled),
             "read after the delivery's number"
         );
         opened.stop().await;
@@ -305,7 +325,7 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
         let drive = again.drive.clone();
         let reread = kit
             .tasks()
-            .core(move || drive.deliveries(0).expect("read after 0 again"))
+            .core(move |_| drive.deliveries(0).expect("read after 0 again"))
             .await;
         assert_eq!(reread, first, "read again after an opening");
         again.stop().await;
@@ -316,9 +336,10 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
 /// "Read again after an opening": a store of `local`
 /// gives the launch and end events of every writer after a number,
 /// each with its number in the store's settled order, the numbers rising,
-/// and no delivery; read after the end's number, the second place's launch
-/// alone; and once shut and opened again, the same three with the same
-/// numbers (a-reader-keeps-its-own-position).
+/// and no delivery; read after the first end's number, the second place's
+/// launch and then the launch and the end of a place of version 10, which
+/// the store gives with both; and once shut and opened again, the same five
+/// with the same numbers (a-reader-keeps-its-own-position).
 #[test]
 fn the_profile_reads_its_launch_and_end_events_after_a_number() {
     kit::run(Setup::default(), |kit| async move {
@@ -339,6 +360,9 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
             outcome: "dropped".into(),
             commit: None,
             ended_at: "2026-11-30T09:25:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let mut second = launched_on("4bf92f3577b34da6a3ce929d0e0e4736", "fix/other-drives");
         second.launch.stream = Some("work".into());
@@ -348,16 +372,26 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
             place.ended_event().expect("its end"),
             launch_of(&second),
         ];
-        let events = vec![
-            launches[0].clone(),
-            delivery_event(delivery.into()),
-            launches[1].clone(),
-            launches[2].clone(),
-        ];
+        // A place of version 10, by its launch and its end as the schema's
+        // examples give them.
+        let of_version_ten = |event: &str| {
+            let mut example = examples_in(10, event).remove(0);
+            example["place_id"] = DECIDED_PLACE.into();
+            Event::read(&format!("v10.{event}"), example).expect("an event of version 10")
+        };
+        let launches: Vec<Event> = launches
+            .into_iter()
+            .chain([
+                of_version_ten("PlaceLaunched"),
+                of_version_ten("PlaceEnded"),
+            ])
+            .collect();
+        let mut events = launches.clone();
+        events.insert(1, delivery_event(delivery.into()));
         let drive = opened.drive.clone();
-        let (first, after) = kit
+        let (first, after, decided) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &events {
                     drive
                         .commit(std::slice::from_ref(event))
@@ -365,7 +399,8 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
                 }
                 let first = drive.launches(0).expect("read after 0");
                 let after = drive.launches(first[1].number).expect("read after the end");
-                (first, after)
+                let decided = drive.place(DECIDED_PLACE).expect("the place's read");
+                (first, after, decided)
             })
             .await;
         let read: Vec<Event> = first
@@ -373,6 +408,9 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
             .map(|numbered| numbered.event.clone())
             .collect();
         assert_eq!(read, launches, "read after 0");
+        let decided = decided.expect("the store holds the place of version 10");
+        assert_eq!(Some(decided.launch), launches[3].launch(), "its launch");
+        assert_eq!(decided.ended, launches[4].end(), "its end");
         assert!(
             first.windows(2).all(|pair| pair[0].number < pair[1].number),
             "{first:?}"
@@ -383,7 +421,7 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
         let drive = again.drive.clone();
         let reread = kit
             .tasks()
-            .core(move || drive.launches(0).expect("read after 0 again"))
+            .core(move |_| drive.launches(0).expect("read after 0 again"))
             .await;
         assert_eq!(reread, first, "read again after an opening");
         again.stop().await;
@@ -444,7 +482,7 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
         let drive = opened.drive.clone();
         let offers = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &brought {
                     drive
                         .commit(std::slice::from_ref(event))
@@ -490,7 +528,7 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
         let drive = again.drive.clone();
         let reread = kit
             .tasks()
-            .core(move || drive.offers().expect("the offers again"))
+            .core(move |_| drive.offers().expect("the offers again"))
             .await;
         assert_eq!(reread, offers, "read again after an opening");
         again.stop().await;
@@ -529,7 +567,7 @@ fn the_leases_table_keeps_the_first_take_of_each_lease() {
         let drive = opened.drive.clone();
         let taken = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &brought {
                     drive
                         .commit(std::slice::from_ref(event))
@@ -565,7 +603,7 @@ fn a_drives_store_is_a_folder_with_no_backend() {
         assert_eq!(opened.drive.backend(), &Backend::None);
         let committing = opened.drive.clone();
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 committing
                     .commit(&[launch_of(&a_place(PLACE))])
                     .expect("the commit")
@@ -616,11 +654,8 @@ impl weir_attach::KeyStore for NoKeys {
         Ok(())
     }
 
-    fn read(
-        &self,
-        _: &weir_attach::KeyName,
-    ) -> Result<Option<weir_attach::HostKey>, weir_attach::KeyError> {
-        Ok(None)
+    fn read<'a>(&'a self, _: &'a weir_attach::KeyName, _: &'a weir_bounded::Halt) -> KeyRead<'a> {
+        Box::pin(std::future::ready(Ok(None)))
     }
 }
 
@@ -679,9 +714,15 @@ async fn attached_store(kit: &kit::Kit) -> (Arc<LiveStoreDrive>, Tasks, weir_att
     let (origin, attached) = attached_by_a_scratch_host_toml(kit.state(), ATTACHED);
     let tasks = Tasks::new();
     let drive = Arc::new(
-        drive_store(&folders(kit.state()), ATTACHED, Some(attached), &tasks)
-            .await
-            .expect("the store opens"),
+        drive_store(
+            &folders(kit.state()),
+            ATTACHED,
+            Some(attached),
+            &tasks,
+            Arc::default(),
+        )
+        .await
+        .expect("the store opens"),
     );
     (drive, tasks, origin)
 }
@@ -707,11 +748,11 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
         let committing = drive.clone();
         let taken = kit
             .tasks()
-            .core(move || committing.commit(&[launch_of(&a_place(PLACE))]))
+            .core(move |_| committing.commit(&[launch_of(&a_place(PLACE))]))
             .await;
         assert_eq!(taken, Ok(1), "the commit returns with no network");
         drop(drive);
-        tasks.stop().await;
+        stopped(&tasks).await;
         let log = std::fs::read(
             kit.state()
                 .join(STORES)
@@ -768,7 +809,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
         let committing = drive.clone();
         let (asked, refused, unanswered) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 (
                     committing.commit(&[launch_of(&place), place.asked_event(&question)]),
                     committing.commit(&[place.made_event(&made)]),
@@ -784,7 +825,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
         );
         assert_eq!(unanswered, Ok(vec![]), "the store holds a move");
         drop(drive);
-        tasks.stop().await;
+        stopped(&tasks).await;
     });
 }
 
@@ -803,12 +844,12 @@ fn an_attached_drives_store_gives_its_sync() {
         let committing = drive.clone();
         let taken = kit
             .tasks()
-            .core(move || committing.commit(&[launch_of(&a_place(PLACE))]))
+            .core(move |_| committing.commit(&[launch_of(&a_place(PLACE))]))
             .await;
         assert_eq!(taken, Ok(1), "the commit returns with no network");
         let read = || {
             let reading = drive.clone();
-            kit.tasks().core(move || reading.sync())
+            kit.tasks().core(move |_| reading.sync())
         };
         let mut seen = read().await;
         let errs = tokio::time::timeout(WAITS, async {
@@ -838,7 +879,7 @@ fn an_attached_drives_store_gives_its_sync() {
         assert!(!failure.words.trim().is_empty(), "{seen:?}");
         assert_eq!(cloud.token_refusal, None, "{seen:?}");
         drop(drive);
-        tasks.stop().await;
+        stopped(&tasks).await;
     });
 }
 
@@ -851,6 +892,9 @@ fn a_store_opened_again_keeps_its_places() {
             outcome: "dropped".into(),
             commit: None,
             ended_at: "2026-11-30T09:55:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let mut events = vec![launch_of(&place)];
         events.extend(runs_of(&place));
@@ -858,7 +902,7 @@ fn a_store_opened_again_keeps_its_places() {
         let asked = opened.drive.clone();
         let before = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 asked.commit(&events).expect("the commit");
                 asked.places().expect("the places")
             })
@@ -866,15 +910,80 @@ fn a_store_opened_again_keeps_its_places() {
         assert_eq!(before, vec![place]);
         opened.stop().await;
         let again = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
-                .await
-                .expect("the store opens again"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens again"),
         );
         let after = kit
             .tasks()
-            .core(move || again.places().expect("the places again"))
+            .core(move |_| again.places().expect("the places again"))
             .await;
         assert_eq!(after, before);
+    });
+}
+
+#[test]
+fn the_store_of_the_host_gives_the_computers_own_records_after_a_number() {
+    // Each event of the computer's own, never a place's, in the order
+    // recorded and under a number that stands once the store opens again,
+    // so a read after a number gives those that came since
+    // (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    kit::run(Setup::default(), |kit| async move {
+        let kept = |head: char| {
+            host_store::Event::from(host_store::v1::BranchKept {
+                at: "2026-11-30T09:55:00Z".to_string().into(),
+                branch: "fix/one".to_string().into(),
+                cause: "test".to_string().into(),
+                head: head.to_string().repeat(40).into(),
+                kind: "fix".to_string().into(),
+                name: "one".to_string().into(),
+                repository_path: "/r".to_string().into(),
+            })
+        };
+        let gone = host_store::Event::from(host_store::v1::PlaceUnregistered {
+            at: "2026-11-30T09:55:00Z".to_string().into(),
+            cause: "test".to_string().into(),
+            place: "0".repeat(32).into(),
+        });
+        let args = |read: Vec<(u64, host_store::Event)>| -> Vec<(u64, String)> {
+            let read = read.into_iter();
+            read.map(|(number, event)| (number, event.args().to_string()))
+                .collect()
+        };
+        let tasks = Tasks::new();
+        let folders = folders(kit.state());
+        let store = open_host(&folders, &tasks, Arc::default()).await;
+        let store = Arc::new(store.expect("the store of the host opens"));
+        let (first, later) = (kept('a'), kept('b'));
+        let before = kit
+            .tasks()
+            .core(move |_| {
+                store.record(&[first, gone]).expect("the first records");
+                let first = store.own_records(0).expect("the records");
+                assert_eq!(first.len(), 1, "the place's record is among them");
+                let last = first[0].0;
+                store.record(&[later]).expect("the later record");
+                let since = store.own_records(last).expect("the records since");
+                assert_eq!(since.len(), 1);
+                assert!(since[0].0 > last);
+                store.own_records(0).expect("every record")
+            })
+            .await;
+        assert_eq!(before.len(), 2);
+        stopped(&tasks).await;
+        let store = open_host(&folders, kit.tasks(), Arc::default()).await;
+        let store = store.expect("the store of the host opens again");
+        let after = kit
+            .tasks()
+            .core(move |_| store.own_records(0).expect("the records again"))
+            .await;
+        assert_eq!(args(after), args(before));
     });
 }
 
@@ -882,20 +991,32 @@ fn a_store_opened_again_keeps_its_places() {
 fn a_second_leader_is_refused() {
     kit::run(Setup::default(), |kit| async move {
         let first = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
-                .await
-                .expect("the store opens"),
-        );
-        let refused = drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
             .await
-            .err()
-            .expect("a second leader is refused");
+            .expect("the store opens"),
+        );
+        let refused = drive_store(
+            &folders(kit.state()),
+            LOCAL_DRIVE,
+            None,
+            kit.tasks(),
+            Arc::default(),
+        )
+        .await
+        .err()
+        .expect("a second leader is refused");
         let folder = kit.data().join(STORES).join("flume_local");
         assert!(refused.contains(&folder.display().to_string()), "{refused}");
         let asked = first.clone();
         let places = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 asked
                     .commit(&[launch_of(&a_place(PLACE))])
                     .expect("the first still commits");
@@ -913,7 +1034,7 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         let drive = opened.drive.clone();
         let asked = drive.clone();
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 asked
                     .commit(&[launch_of(&a_place(PLACE))])
                     .expect("the commit")
@@ -923,7 +1044,7 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         // on cancelled, and each of their tasks waited on, while a handle
         // to the store is still held.
         opened.stop().await;
-        let shut = kit.tasks().core(move || drive.places()).await;
+        let shut = kit.tasks().core(move |_| drive.places()).await;
         assert!(
             shut.as_ref().is_err_and(|why| why.contains("is shut")),
             "{shut:?}"
@@ -931,13 +1052,19 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         // Its lock went with it, and the store opened again holds the
         // place.
         let again = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
-                .await
-                .expect("the store opens again once its end ran"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens again once its end ran"),
         );
         let places = kit
             .tasks()
-            .core(move || again.places().expect("the places"))
+            .core(move |_| again.places().expect("the places"))
             .await;
         assert_eq!(places.len(), 1);
     });
@@ -972,15 +1099,22 @@ fn examples_in(version: u32, event: &str) -> Vec<Value> {
 /// (each-event-of-a-place-holds-its-own-facts,
 /// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
 /// Then drive-store-profile's "Events that change no table": the store takes
-/// each example of versions 6, 7 and 9, and gives the places, offers and
-/// moves it gave before them.
+/// each example of versions 6, 7 and 9 that a host writes, and gives the
+/// places, offers and moves it gave before them. A `v9.MoveSigned` is the
+/// cloud's alone to write, so [`a_signed_move_that_the_sync_brings`] holds it.
 #[test]
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         // The examples of each event, in an order the fold reads: the
         // places launched first, then what changes them, and their ends.
@@ -1130,7 +1264,7 @@ fn the_tables_give_what_the_events_mean() {
         let asked = drive.clone();
         let (read_back, places, refused) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let mut read_back = vec![];
                 for (at, event) in each.iter().enumerate() {
                     asked
@@ -1238,14 +1372,13 @@ fn the_tables_give_what_the_events_mean() {
             (9, "Handover"),
             (9, "Confirmation"),
             (9, "Known"),
-            (9, "MoveSigned"),
         ] {
             for example in examples_in(version, event) {
                 idle.push(read(&format!("v{version}.{event}"), example));
             }
         }
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 let given = || {
                     (
                         drive.places().expect("the places"),
@@ -1264,6 +1397,110 @@ fn the_tables_give_what_the_events_mean() {
     });
 }
 
+/// drive-store-profile's "Events that change no table", of `v9.MoveSigned`:
+/// the store's object writes it, after the `v1.MoveMade` that it names, and
+/// no host does, so it reaches the store by its sync and by no commit. The
+/// store of a drive that syncs with weir's fake cloud takes each signed move,
+/// and gives the places, offers and moves of the events before them. The
+/// launch written after them says that the store took them, since a sync
+/// takes its events in their order. The fake cloud answers over a real
+/// socket, so the test runs on the system's clock.
+#[test]
+fn a_signed_move_that_the_sync_brings() {
+    const WAITS: std::time::Duration = std::time::Duration::from_secs(60);
+    let scratch = crate::common::Scratch::new("signed-moves");
+    let folders = folders(&scratch.root);
+    std::fs::create_dir_all(&folders.data).expect("the data folder");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        let cloud = kit::Cloud::serve().await;
+        let attached = cloud.attached(&scratch.root, "acct-1");
+        let mut file = weir_attach::read_attachment(&attached.host_toml)
+            .expect("the file reads")
+            .expect("the fake cloud's host.toml");
+        file.drives.push(weir_attach::Drive {
+            id: ATTACHED.into(),
+            name: None,
+            stores: vec!["flume".into()],
+        });
+        weir_attach::write_attachment(&attached.host_toml, &file).expect("host.toml");
+        let tasks = Tasks::new();
+        let drive = Arc::new(
+            drive_store(&folders, ATTACHED, Some(attached), &tasks, Arc::default())
+                .await
+                .expect("the store opens"),
+        );
+
+        let given = || {
+            let reading = drive.clone();
+            tasks.core(move |_| {
+                (
+                    reading.places().expect("the places"),
+                    reading.offers().expect("the offers"),
+                    reading.unanswered().expect("the moves with no answer"),
+                )
+            })
+        };
+        let holds = |count: usize| async move {
+            let read = async {
+                loop {
+                    let held = given().await;
+                    if held.0.len() == count {
+                        return held;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            };
+            tokio::time::timeout(WAITS, read)
+                .await
+                .unwrap_or_else(|_| panic!("the store held no {count} places within {WAITS:?}"))
+        };
+        let write = |name: &str, example: Value| {
+            Event::read(name, example.clone()).expect("an event");
+            cloud.write(name, example);
+        };
+
+        // The last launch of each part is what the test waits for.
+        let launches = examples_in(1, "PlaceLaunched");
+        let (last, first) = launches.split_last().expect("the launches");
+        write("v1.PlaceLaunched", first[0].clone());
+        for event in ["QuestionAsked", "MoveMade"] {
+            for example in examples_in(1, event) {
+                if example["place"] == first[0]["place"] {
+                    write(&format!("v1.{event}"), example);
+                }
+            }
+        }
+        write("v1.PlaceLaunched", last.clone());
+        let before = holds(2).await;
+        assert!(!before.2.is_empty(), "no move waits: {before:?}");
+
+        let signed = examples_in(9, "MoveSigned");
+        assert!(
+            signed.iter().any(|signed| before
+                .2
+                .iter()
+                .any(|made| signed["move"] == made.id.as_str())),
+            "no signed move is of a move that waits"
+        );
+        for example in signed {
+            write("v9.MoveSigned", example);
+        }
+        let mut after = examples_in(3, "PlaceLaunched").remove(0);
+        after["place"] = STREAMED[0].into();
+        write("v3.PlaceLaunched", after);
+        let mut then = holds(3).await;
+        then.0.retain(|place| place.id != STREAMED[0]);
+        assert_eq!(then, before, "what the store gives after them");
+        drop(drive);
+        stopped(&tasks).await;
+    });
+}
+
 /// drive-store-profile's "A place of the older forms through its next acts":
 /// a place whose launch is `v1.PlaceLaunched` and whose run 1 is
 /// `v1.StageStarted` takes that run's end, a change of its priority, a wait
@@ -1274,15 +1511,24 @@ fn the_tables_give_what_the_events_mean() {
 fn a_place_of_the_older_forms_takes_its_next_acts() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         let mut place = drive::run(a_place(PLACE), RUN, &["delivered"]);
         place.ended = Some(EndedFacts {
             outcome: "dropped".into(),
             commit: None,
             ended_at: "2026-11-30T11:00:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let first = place.stages[0].runs[0].clone();
         let second = RunFacts {
@@ -1319,7 +1565,7 @@ fn a_place_of_the_older_forms_takes_its_next_acts() {
         ];
         let given = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for upto in 1..=events.len() {
                     let event = &events[upto - 1];
                     let taken = drive.commit(std::slice::from_ref(event));
@@ -1353,6 +1599,111 @@ fn a_place_of_the_older_forms_takes_its_next_acts() {
     });
 }
 
+/// The events of version 10 that the fold reads of a place, in an order that
+/// it reads them in, between its launch and its end.
+const FOLDED: [&str; 8] = [
+    "PlacePriorityChanged",
+    "PlaceStreamChanged",
+    "RoomWaitBegan",
+    "RoomWaitEnded",
+    "StageStarted",
+    "StageEnded",
+    "QuestionAsked",
+    "QuestionAnswered",
+];
+
+/// The places of version 10's examples: the first takes each event, the
+/// second is launched and ends, and the third is launched alone.
+const DECIDED: [&str; 3] = [
+    PLACE,
+    "4bf92f3577b34da6a3ce929d0e0e4736",
+    "7d3e1f5a92b84c06a1d9e4f7c2b85036",
+];
+
+/// Every example of version 10, as one history of [`DECIDED`] in parts: the
+/// launches, each event that the fold reads, every other event, and the
+/// ends. Examples that name one run or one question name two here, and the
+/// ends of the first run are numbered in turn.
+fn of_version_10() -> Vec<Vec<Event>> {
+    let pinned = std::env::var_os("FLUME_PUBLISHED_SCHEMAS")
+        .expect("FLUME_PUBLISHED_SCHEMAS names the pinned schemas: run this in the devenv shell");
+    let files = std::fs::read_dir(PathBuf::from(pinned).join("stores/flume/v10"));
+    let read_apart = ["shared", "PlaceLaunched", "PlaceEnded"];
+    let mut others: Vec<String> = files
+        .expect("version 10's schemas")
+        .filter_map(|file| {
+            let file = file.expect("a file").file_name();
+            let name = file.to_string_lossy();
+            name.strip_suffix(".schema.json").map(str::to_string)
+        })
+        .filter(|name| !read_apart.contains(&&**name) && !FOLDED.contains(&&**name))
+        .collect();
+    others.sort();
+    let read = |name: &str| {
+        let mut examples = examples_in(10, name);
+        assert!(!examples.is_empty(), "{name} has no example");
+        match name {
+            "StageStarted" => examples[1]["run_id"] = "019b5405-0011-7a3c-9e21-4f0d6b7c8a91".into(),
+            "StageEnded" => {
+                for (end, example) in (1..).zip(&mut examples) {
+                    example["end_number"] = end.into();
+                }
+            }
+            "QuestionAsked" | "QuestionAnswered" => {
+                examples[1]["question_id"] = "019b5404-0011-7a3c-9e21-4f0d6b7c8a91".into();
+            }
+            "PlaceEnded" => examples[1]["place_id"] = DECIDED[1].into(),
+            _ => {}
+        }
+        let read = examples.into_iter().map(|example| {
+            Event::read(&format!("v10.{name}"), example)
+                .unwrap_or_else(|why| panic!("the example of {name} does not read: {why:?}"))
+        });
+        read.collect::<Vec<_>>()
+    };
+    let mut parts = vec![read("PlaceLaunched")];
+    parts.extend(FOLDED.map(read));
+    parts.push(others.iter().flat_map(|name| read(name)).collect());
+    parts.push(read("PlaceEnded"));
+    parts
+}
+
+/// drive-store-profile's events of version 10: after each part of their
+/// history the tables give the places that the fold gives, and in the end
+/// each event stands whole under its place.
+#[test]
+fn the_tables_give_what_the_events_mean_in_version_10() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        kit.tasks()
+            .core(move |_| {
+                let mut events = vec![];
+                for part in of_version_10() {
+                    let name = part[0].name();
+                    let taken = drive.commit(&part);
+                    assert_eq!(taken, Ok(part.len() as u64), "{name}");
+                    events.extend(part);
+                    assert_eq!(
+                        drive.places().expect("the places"),
+                        Places::of(&events).places(),
+                        "the tables and the fold after {name}"
+                    );
+                }
+                for place in DECIDED {
+                    let of_place = events.iter().filter(|event| event.place() == Some(place));
+                    assert_eq!(
+                        drive.events_of(place).expect("the place's events"),
+                        of_place.cloned().collect::<Vec<_>>(),
+                        "the events of {place}"
+                    );
+                }
+            })
+            .await;
+        opened.stop().await;
+    });
+}
+
 /// The places that version 3's examples launch, in place of the examples'
 /// own, which version 1's examples launch.
 const STREAMED: [&str; 2] = [
@@ -1364,9 +1715,15 @@ const STREAMED: [&str; 2] = [
 fn a_place_reads_as_places_gives_it() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         let first = a_place(PLACE);
         let mut second = drive::run(
@@ -1378,6 +1735,9 @@ fn a_place_reads_as_places_gives_it() {
             outcome: "landed".into(),
             commit: Some("3213e81e".into()),
             ended_at: "2026-11-30T09:50:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let mut events = vec![launch_of(&first), launch_of(&second)];
         events.extend(runs_of(&second));
@@ -1385,7 +1745,7 @@ fn a_place_reads_as_places_gives_it() {
         let asked = drive.clone();
         let (places, read, none) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 asked.commit(&events).expect("the commit");
                 let places = asked.places().expect("the places");
                 let read: Vec<Option<PlaceFacts>> = places
@@ -1404,6 +1764,87 @@ fn a_place_reads_as_places_gives_it() {
     });
 }
 
+/// The same of version 10: its launch, stream, priority, waits, runs,
+/// questions and end.
+#[test]
+fn a_place_reads_as_places_gives_it_in_version_10() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        let events = of_version_10().concat();
+        let folded = Places::of(&events).places();
+        let read = kit
+            .tasks()
+            .core(move |_| {
+                drive.commit(&events).expect("the commit");
+                DECIDED.map(|place| drive.place(place).expect("the place").expect("it stands"))
+            })
+            .await;
+        assert_eq!(read.to_vec(), folded, "the places read and the fold");
+        let [first, second, third] = read;
+        assert_eq!(
+            (first.launch.stream.as_deref(), first.stream.as_deref()),
+            (Some("default"), Some("work")),
+            "its launch's stream and its own"
+        );
+        assert_eq!(
+            (first.launch.priority, first.priority),
+            (Some(0), Some(-5)),
+            "its launch's priority and its own"
+        );
+        let waits: Vec<_> = first
+            .waits
+            .iter()
+            .map(|wait| (wait.stage.as_str(), wait.ended_at.is_some()))
+            .collect();
+        assert_eq!(
+            waits,
+            [("code", true), ("propose", true)],
+            "its waits, each with its end"
+        );
+        let runs: Vec<_> = first
+            .stages
+            .iter()
+            .flat_map(|stage| &stage.runs)
+            .map(|run| (run.run, run.ends.len()))
+            .collect();
+        assert_eq!(runs, [(1, 4), (2, 0)], "its runs, each with its ends");
+        let questions: Vec<_> = first
+            .questions
+            .iter()
+            .map(|question| {
+                let answer = question.answer.as_ref();
+                (
+                    question.key.as_str(),
+                    question.words.as_deref(),
+                    answer.map(|answer| answer.words.as_str()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            questions,
+            [
+                (
+                    "code/1/ended-short",
+                    Some("Which of the two forms do you want?"),
+                    Some("Use the second form.")
+                ),
+                (
+                    "code/1/lost",
+                    None,
+                    Some("Yes, once these three are there.")
+                ),
+                ("main#1", Some("Does the work go on?"), None),
+            ],
+            "its questions and their answers"
+        );
+        let ends = [&first, &second, &third]
+            .map(|place| place.ended.as_ref().map(|ended| ended.outcome.as_str()));
+        assert_eq!(ends, [Some("landed"), Some("dropped"), None], "the ends");
+        opened.stop().await;
+    });
+}
+
 #[test]
 fn a_repeated_launch_commits_nothing() {
     kit::run(Setup::default(), |kit| async move {
@@ -1411,7 +1852,7 @@ fn a_repeated_launch_commits_nothing() {
         let asked = opened.drive.clone();
         let (taken, refused) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let launch = launch_of(&a_place(PLACE));
                 let taken = [
                     asked.commit(std::slice::from_ref(&launch)),
@@ -1443,7 +1884,7 @@ fn a_repeated_end_of_a_run_commits_nothing() {
         let place = drive::run(a_place(PLACE), RUN, &["delivered"]);
         let (started, ended, third, place_read) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let run = &place.stages[0].runs[0];
                 let started = asked.commit(&[
                     launch_of(&place),
@@ -1512,7 +1953,7 @@ fn a_failed_runs_end_of_version_two_is_kept() {
         let place = drive::run(a_place(PLACE), RUN, &["failed"]);
         let (started, ended, again, place_read) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let run = &place.stages[0].runs[0];
                 let started = asked.commit(&[
                     launch_of(&place),
@@ -1571,7 +2012,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
         let place = a_place(PLACE);
         let (taken, unanswered, read) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let taken = [
                     asked.commit(&[launch_of(&place), place.made_event(&made)]),
                     asked.commit(&[place.move_answered_event(&id, &answer(true, None))]),
@@ -1612,9 +2053,15 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
 fn a_move_committed_wakes_the_wait_on_the_moves() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         let stop = tokio_util::sync::CancellationToken::new();
         let mut wait = drive.follow_moves().expect("the wait on the moves");
@@ -1632,7 +2079,7 @@ fn a_move_committed_wakes_the_wait_on_the_moves() {
         };
         let commit = |events: Vec<Event>| {
             let asked = drive.clone();
-            kit.tasks().core(move || {
+            kit.tasks().core(move |_| {
                 asked.commit(&events).expect("the commit");
                 asked.unanswered().expect("the moves with no answer")
             })
@@ -1713,7 +2160,7 @@ fn the_profile_gives_the_live_controls_in_settled_order() {
         ];
         let controls = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &events {
                     asked
                         .commit(std::slice::from_ref(event))
@@ -1766,7 +2213,7 @@ fn a_repeated_answer_of_a_control_commits_nothing() {
         );
         let (taken, controls) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let taken = [
                     asked.commit(&[pause.asked_event()]),
                     asked.commit(&[pause.answered_event(&answer(true, "hst-a"))]),
@@ -1815,9 +2262,15 @@ fn a_repeated_answer_of_a_control_commits_nothing() {
 fn a_control_committed_wakes_the_wait_on_the_controls() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         let stop = tokio_util::sync::CancellationToken::new();
         let mut wait = drive
@@ -1840,7 +2293,7 @@ fn a_control_committed_wakes_the_wait_on_the_controls() {
         };
         let commit = |events: Vec<Event>| {
             let asked = drive.clone();
-            kit.tasks().core(move || {
+            kit.tasks().core(move |_| {
                 asked.commit(&events).expect("the commit");
             })
         };

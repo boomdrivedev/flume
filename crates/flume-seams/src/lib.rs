@@ -11,11 +11,13 @@ mod agent;
 mod change;
 mod claim_store;
 mod claims;
+pub mod doors;
 mod drive;
 mod fetcher;
 mod halted;
 mod held;
 mod history;
+pub mod homes;
 mod host;
 // The host's inbox, named through its module, `inbox::Inbox` and
 // `inbox::Kept`: the merge queue's `Inbox` and a place's `Kept` hold those
@@ -23,6 +25,7 @@ mod host;
 pub mod inbox;
 mod kinds;
 mod launch;
+pub mod limits;
 mod merge_queue;
 mod place;
 mod prompt;
@@ -31,6 +34,7 @@ mod store;
 mod submitter;
 pub mod telemetry;
 mod terminal;
+mod terminal_records;
 mod window;
 
 pub use agent::*;
@@ -56,6 +60,7 @@ pub use telemetry::{
     Attributes, HostReading, PlacesStanding, Sends, Signal, StreamAgents, Telemetry,
 };
 pub use terminal::*;
+pub use terminal_records::*;
 pub use window::*;
 
 use serde::{Deserialize, Serialize};
@@ -69,6 +74,16 @@ pub struct Revision(pub String);
 impl Revision {
     pub fn new(id: impl Into<String>) -> Self {
         Revision(id.into())
+    }
+
+    /// What stands for the head of a branch that could not be read, or of a
+    /// place that has no branch.
+    pub fn unread() -> Self {
+        Revision(String::new())
+    }
+
+    pub fn is_unread(&self) -> bool {
+        self.0.is_empty()
     }
 }
 
@@ -110,13 +125,13 @@ pub const LOCAL_DRIVE: &str = "local";
 /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub const HOST_STORE: &str = "host";
 
-/// The drive `local`, which a place's document that names no drive reads
-/// as (a-places-drive-is-the-one-its-launch-names).
+/// The drive `local`, which the held state of a place that names no drive
+/// reads as (a-places-drive-is-the-one-its-launch-names).
 pub fn local_drive() -> String {
     LOCAL_DRIVE.to_string()
 }
 
-/// Whether `drive` is `local`, which a place's document does not write.
+/// Whether `drive` is `local`, which a place's held state leaves out as JSON.
 pub fn is_local_drive(drive: &str) -> bool {
     drive == LOCAL_DRIVE
 }
@@ -124,7 +139,8 @@ pub fn is_local_drive(drive: &str) -> bool {
 /// A span of time as a person writes it, `<n>`, `<n>s`, `<n>m` or `<n>h`,
 /// `<n>` digits, in seconds: a launch's stall bound and an agent's time
 /// kept open for an answer are written so. Any other form is refused in
-/// words naming the four.
+/// words naming the four, and one of more than
+/// [`limits::LONGEST_SPAN`] in words naming that, so no time that is counted from it passes what a store holds.
 pub fn read_span(given: &str) -> Result<Seconds, String> {
     let (number, scale) = match given.as_bytes().last() {
         Some(b's') => (&given[..given.len() - 1], 1),
@@ -137,6 +153,10 @@ pub fn read_span(given: &str) -> Result<Seconds, String> {
         .and_then(|number| number.parse::<Seconds>().ok())
         .and_then(|number| number.checked_mul(scale))
         .ok_or_else(|| format!("{given} is no time: it is <n>, <n>s, <n>m or <n>h"))
+        .and_then(|span| match span <= limits::LONGEST_SPAN {
+            true => Ok(span),
+            false => Err(format!("{given} is more than 365 days, the longest time")),
+        })
 }
 
 #[cfg(test)]
@@ -153,6 +173,8 @@ mod tests {
         assert_eq!(read_span("10m"), Ok(600));
         assert_eq!(read_span("1h"), Ok(3600));
         assert_eq!(read_span("0"), Ok(0), "no time at all");
+        assert_eq!(read_span("8760h"), Ok(limits::LONGEST_SPAN), "365 days");
+        assert!(read_span("8761h").unwrap_err().contains("365 days"));
     }
 
     #[test]
@@ -169,11 +191,11 @@ mod tests {
         assert!(read_span(&format!("{}h", u64::MAX)).is_err(), "past a u64");
     }
 
-    /// A stage and its start held before stages kept their count read as
-    /// counting nothing earlier: the stage has no count, so its next start
-    /// begins one, and the start counts from its own point.
+    /// A stage and its start with no count count nothing earlier: the
+    /// stage's next start begins one, and the start counts from its own
+    /// point.
     #[test]
-    fn a_start_written_before_counts_from_itself() {
+    fn a_start_with_no_count_counts_from_itself() {
         let stage: StageHeld = serde_json::from_value(serde_json::json!({
             "name": "code",
             "state": "ended_short",
@@ -194,6 +216,7 @@ mod tests {
                 },
                 "secret": "s3cret",
                 "program": "agent",
+                "from": {},
                 "settings": {
                     "program": "agent",
                     "model": null,
@@ -211,7 +234,7 @@ mod tests {
                 "past_limit": false
             }
         }))
-        .expect("a stage written before reads");
+        .expect("a stage reads");
         assert_eq!(stage.counts, None, "the stage counts from its next start");
         let start = stage.start.expect("its start");
         assert_eq!(start.counts, None, "the start began no count earlier");

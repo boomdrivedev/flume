@@ -18,7 +18,9 @@
 //! held with its words and never launched again.
 
 use crate::joined::Read;
+use crate::machine::words;
 use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
+use flume_seams::limits::PlaceName;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,7 +42,7 @@ fn notes_key(drive: &str) -> HostKey {
 /// none where it names no origin, its
 /// repository binds no claims profile, or it holds no kind's source.
 /// `now` is when it was launched where its trace gives no time.
-fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
+pub(crate) fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
     let place = &held.place;
     let origin = place.claims_origin.clone()?;
     let profile = place.binding.claims.clone()?;
@@ -64,12 +66,20 @@ fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
         priority: held.priority,
         recipients: place.recipients.clone(),
         intent: match &place.intent {
-            IntentKey::Launch { name, .. } => Some(name.clone()),
+            IntentKey::Launch { name, .. } => Some(words::name(name)),
             IntentKey::Base { .. } => None,
         },
         launched_at: held.trace.as_ref().map_or(now, |trace| trace.from),
     };
     Some((origin, kept))
+}
+
+/// The name of the place launched for the notes of the send `entry` on what
+/// `kept` holds, made once here and found by it. A kind that leaves no room
+/// for one keeps the whole, and its launch is refused by the name.
+fn notes_name(kept: &OriginKept, entry: u64) -> String {
+    let whole = format!("{}-notes-{entry}", kept.stem);
+    PlaceName::made(&kept.kind, &whole).map_or(whole, |name| name.as_str().to_string())
 }
 
 /// Each launch a read of the sends owes on a drive whose notes are
@@ -78,7 +88,12 @@ fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
 /// the notes keep under `profile`, with that origin's notes in the order
 /// written, and none already owed or refused. A note on a version of no
 /// origin, or of one not kept, launches nothing.
-fn owed_by(notes: &DriveNotes, profile: &str, sends: &[NotesSent], from: u64) -> Vec<NotesLaunch> {
+pub(crate) fn owed_by(
+    notes: &DriveNotes,
+    profile: &str,
+    sends: &[NotesSent],
+    from: u64,
+) -> Vec<NotesLaunch> {
     let mut owed: Vec<NotesLaunch> = vec![];
     for sent in sends.iter().filter(|sent| sent.entry > from) {
         let mut groups: Vec<(&str, Vec<SentNote>)> = vec![];
@@ -108,7 +123,7 @@ fn owed_by(notes: &DriveNotes, profile: &str, sends: &[NotesSent], from: u64) ->
                 person: sent.person.clone(),
                 at: sent.at,
                 origin: origin.to_string(),
-                name: format!("{}-notes-{}", kept.stem, sent.entry),
+                name: notes_name(kept, sent.entry),
                 notes: noted,
                 refused: None,
             });
@@ -195,15 +210,25 @@ impl Engine {
 
     /// Reads `drive`'s notes, none read as empty, lets `decide` change
     /// them, and writes them whole by compare-and-set at the version read,
-    /// reading them again where it moved. None where it moved each time.
+    /// reading them again where it moved. None where they could not be read
+    /// or written, or moved each time, which flume's log says.
     fn update_notes<T>(
         &self,
         drive: &str,
         mut decide: impl FnMut(&mut DriveNotes) -> Step<T>,
     ) -> Option<T> {
         let key = notes_key(drive);
+        let unwritten = |why: String| {
+            self.log(&format!(
+                "the notes of the drive {drive} were not written: {why}"
+            ));
+            None
+        };
         for _ in 0..TRIES {
-            let read = self.store.read_host(&key);
+            let read = match self.store.read_host_or_why(&key) {
+                Ok(read) => read,
+                Err(why) => return unwritten(why),
+            };
             let at = read.as_ref().map(|read| read.version);
             let mut notes = match read.map(|read| read.document) {
                 Some(HostDocument::Notes(notes)) => notes,
@@ -213,16 +238,15 @@ impl Engine {
                 Step::Keep(answer) => return Some(answer),
                 Step::Write(answer) => {
                     let next = HostDocument::Notes(notes);
-                    if let Written::Written { .. } = self.store.write_host(&key, at, Some(&next)) {
-                        return Some(answer);
+                    match self.store.write_host_or_why(&key, at, Some(&next)) {
+                        Ok(Written::Written { .. }) => return Some(answer),
+                        Ok(Written::Moved) => {}
+                        Err(why) => return unwritten(why),
                     }
                 }
             }
         }
-        self.log(&format!(
-            "the notes of the drive {drive} were not written: their version moved {TRIES} times"
-        ));
-        None
+        unwritten(format!("their version moved {TRIES} times"))
     }
 
     /// Keeps the origin `held`'s place names in its drive's notes, with
@@ -241,10 +265,9 @@ impl Engine {
 
     /// Keeps the origin of each of `documents`' places that names one and
     /// has none kept in its drive's notes, as its launch keeps it: a place
-    /// launched before flume kept origins, or one whose command died
-    /// between its make and its keep. Of two places of one origin, the
-    /// later launched is kept. A drive whose notes keep each is not
-    /// written.
+    /// whose command died between its make and its keep. Of two places of
+    /// one origin, the later launched is kept. A drive whose notes keep
+    /// each is not written.
     fn keep_held_origins(&self, documents: &[Read]) {
         let now = self.host.now();
         let mut by_drive: BTreeMap<String, BTreeMap<String, OriginKept>> = BTreeMap::new();
@@ -283,7 +306,7 @@ impl Engine {
     }
 
     /// The drives flume host serves: each its attachments name, each of
-    /// `held`, those a held place's document names, and `local`
+    /// `held`, those the held places name, and `local`
     /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
     fn served_drives(&self, held: &BTreeSet<String>) -> BTreeSet<String> {
         let mut drives: BTreeSet<String> = self
@@ -418,7 +441,11 @@ impl Engine {
     /// launched already, an earlier settle's, is taken out of the notes in
     /// one write, so each owed launch makes one place
     /// (every-act-of-flume-is-safe-to-repeat,
-    /// a-launch-makes-one-place-whole-or-leaves-nothing). One refused
+    /// a-launch-makes-one-place-whole-or-leaves-nothing). While a store
+    /// cannot be read for whether it was made, the launch stays owed, and
+    /// flume's log says so; so too while the merge queue, the
+    /// base's head on a remote or the default branch cannot be read,
+    /// which the log says once. One refused
     /// otherwise is held refused with its words and never launched again,
     /// and flume's log names the new place and the entry and none of the
     /// words, which may hold a path
@@ -453,10 +480,20 @@ impl Engine {
         };
         let id = self.notes_place(&kept, &owed.name);
         let on = self.drive_named(&launch);
-        let made = || self.launch_made(&on, id.as_ref(), &kept, &owed.name);
-        if made() {
-            self.owed_taken(drive, entry, origin, None);
-            return;
+        let made = || {
+            let made = self.launch_made(&on, id.as_ref(), &kept, &owed.name).ok();
+            if made.is_none() {
+                self.log(&format!(
+                    "the launch of {}--{} for the notes sent in entry {entry} stays owed: whether it was made cannot be read from flume's store of the drive {on}",
+                    kept.kind, owed.name
+                ));
+            }
+            made
+        };
+        match made() {
+            None => return,
+            Some(true) => return self.owed_taken(drive, entry, origin, None),
+            Some(false) => {}
         }
         let Some(brief) = self.notes_brief(drive, origin, &kept, &owed) else {
             return;
@@ -472,11 +509,26 @@ impl Engine {
             brief: Some(brief),
             ..launch
         };
-        match self.make_place(&launch, None, None, Some(&notes_of), None) {
-            Ok(_) => self.owed_taken(drive, entry, origin, None),
-            Err(_) if made() => self.owed_taken(drive, entry, origin, None),
-            Err(reason) => {
-                self.owed_taken(drive, entry, origin, Some(reason));
+        let Err(unmade) = self.make_place(&launch, None, None, Some(&notes_of), None) else {
+            return self.owed_taken(drive, entry, origin, None);
+        };
+        if unmade.passes {
+            let what = format!(
+                "the launch of {}--{} for the notes sent in entry {entry}",
+                kept.kind, owed.name
+            );
+            if self.store.newly_waits(&what) {
+                self.log(&format!(
+                    "{what} waits, and stays owed, until the merge queue, its base and the default branch can be read"
+                ));
+            }
+            return;
+        }
+        match made() {
+            None => {}
+            Some(true) => self.owed_taken(drive, entry, origin, None),
+            Some(false) => {
+                self.owed_taken(drive, entry, origin, Some(unmade.words));
                 self.log(&format!(
                     "the launch of {}--{} for the notes sent in entry {entry} was refused",
                     kept.kind, owed.name
@@ -502,30 +554,34 @@ impl Engine {
     }
 
     /// Whether the launch of the place for notes named `name` of the
-    /// earlier place `kept` was made: its document stands at `id`, or
+    /// earlier place `kept` was made: a place stands at `id`, or
     /// flume's store of `drive` holds a place launched by that name on
     /// `kept`'s base in its repository with no refused end. flume's store
     /// holds a place by its trace, so it is found by its launch
-    /// (flumes-store-keeps-each-place-after-its-document-goes).
+    /// (flumes-store-keeps-each-place-after-its-document-goes). Or why a
+    /// store cannot be read, which says nothing of whether it was made.
     fn launch_made(
         &self,
         drive: &str,
         id: Option<&PlaceId>,
         kept: &OriginKept,
         name: &str,
-    ) -> bool {
-        id.is_some_and(|id| self.store.read(id).is_some())
-            || self.drives.store(drive).places().is_ok_and(|places| {
-                places.iter().any(|facts| {
-                    facts.launch.name == name
-                        && facts.launch.base == kept.base
-                        && facts.launch.repository == kept.address
-                        && facts
-                            .ended
-                            .as_ref()
-                            .is_none_or(|ended| ended.outcome != "refused")
-                })
-            })
+    ) -> Result<bool, String> {
+        if let Some(id) = id {
+            if self.store.read_or_why(id)?.is_some() {
+                return Ok(true);
+            }
+        }
+        let places = self.drives.store(drive).places()?;
+        Ok(places.iter().any(|facts| {
+            facts.launch.name == name
+                && facts.launch.base == kept.base
+                && facts.launch.repository == kept.address
+                && facts
+                    .ended
+                    .as_ref()
+                    .is_none_or(|ended| ended.outcome != "refused")
+        }))
     }
 
     /// Takes the launch owed on `drive` for `entry` and `origin` out of
@@ -616,3 +672,7 @@ impl Engine {
         Some(brief_of(&earlier, origin, owed, &proposed))
     }
 }
+
+#[cfg(test)]
+#[path = "tests/notes.rs"]
+mod tests;

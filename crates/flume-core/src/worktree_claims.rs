@@ -130,7 +130,7 @@ impl Engine {
     pub fn act_as_submitter(&self, act: &SubmitterAct) -> Result<(), String> {
         let place = act.place();
         if self.store.read(place).is_none() {
-            return Err(format!("no place {place} stands on this host"));
+            return Err(self.no_place(place));
         }
         match act {
             SubmitterAct::Claim { place } => match self.claim_here(place) {

@@ -17,10 +17,10 @@ use super::settling::{
     archive, change_at_verify, construct_begun, deliver_fix, fix_begun, write_change, FORGE,
 };
 use super::world::*;
+use crate::kept::Kept;
 use crate::seams::kinds::entry;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Retry, Waits};
-use flume_fakes::FakeStore;
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -35,7 +35,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_fix_runs_unattended,
         },
         Scenario {
-            name: "run through: a change launched with nothing on hold runs construct, code and verify to its landing on its agents' going quiet alone",
+            name: "run through: a change launched runs construct, code and verify to its landing on its agents' going quiet alone",
             cites: &["S35", "S2", "40", "111", "121", "131"],
             run: s35_a_change_runs_through,
         },
@@ -135,7 +135,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_6s_conflicting_submission_goes_back_to_apply,
         },
         Scenario {
-            name: "fix round: change@6's run over again after a conflict, its submission on hold, waits on no word of the earlier conflict, and the caller's retry naming the submission submits it again",
+            name: "fix round: change@6's run over again after a conflict waits on no word of the earlier conflict, and is submitted again with no caller's word",
             cites: &["112", "130", "176"],
             run: change_6s_run_over_again_holds_no_earlier_conflict,
         },
@@ -225,7 +225,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_finding_then_a_failure_past_the_bound,
         },
         Scenario {
-            name: "fix round: a conflict two settles read at once, of a change whose held submission a retry released, starts code once with the merge queue's words and counts once toward the kind's bound, the change sent back never or once before; one sent back to its bound waits on its caller saying so",
+            name: "fix round: a conflict two settles read at once, of a change, starts code once with the merge queue's words and counts once toward the kind's bound, the change sent back never or once before; one sent back to its bound waits on its caller saying so",
             cites: &["47", "49", "111", "112", "131", "74", "75"],
             run: a_released_conflict_read_at_once,
         },
@@ -922,10 +922,6 @@ fn change_6s_run_over_again_holds_no_earlier_conflict(_: &()) -> Outcome {
     change_6_to_verify(&world, &id, 1)?;
     archive(&world, "plan");
     settled_to(&world, &id, "main.apply#2/1")?;
-    let held = world
-        .engine
-        .hold(&id, HoldOn::Submission, "until the review", None, None);
-    ensure!(held.refusal().is_none(), "the hold was refused: {held:?}");
     change_6_to_verify(&world, &id, 2)?;
     archive(&world, "plan");
     super::statecharts::settles(&world, &id, 3);
@@ -934,11 +930,7 @@ fn change_6s_run_over_again_holds_no_earlier_conflict(_: &()) -> Outcome {
         Some("landing".to_string()),
         "the region main"
     );
-    ensure_eq!(
-        world.queue.log.count("submit"),
-        1,
-        "submissions while the submission is on hold"
-    );
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
     let status = world.status(&id)?;
     let waiting = status.submission.and_then(|submission| submission.waiting);
     ensure!(
@@ -952,12 +944,6 @@ fn change_6s_run_over_again_holds_no_earlier_conflict(_: &()) -> Outcome {
             .is_none_or(|said| !said.contains(words)),
         "the place waits on its caller with the earlier conflict's words"
     );
-    let answer = world.engine.retry(&id, Retry::Submission, None, false);
-    ensure!(
-        answer.refusal().is_none(),
-        "the retry was refused: {answer:?}"
-    );
-    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
     Ok(())
 }
 
@@ -1430,7 +1416,7 @@ fn owed_once_begun_again(
     location: &str,
 ) -> Arc<Mutex<Vec<SubmissionOutcome>>> {
     fn arm(
-        store: Arc<FakeStore>,
+        store: Arc<Kept>,
         queue: Arc<flume_fakes::FakeMergeQueue>,
         id: PlaceId,
         location: String,
@@ -1470,7 +1456,7 @@ fn request(then: Plan, to_place: bool) -> Plan {
 /// store: read just before each write, as another command reading the
 /// place at that moment reads it.
 fn read_between_writes(world: &World, id: &PlaceId) -> Arc<Mutex<Vec<SubmissionHeld>>> {
-    fn arm(store: Arc<FakeStore>, id: PlaceId, seen: Arc<Mutex<Vec<SubmissionHeld>>>) {
+    fn arm(store: Arc<Kept>, id: PlaceId, seen: Arc<Mutex<Vec<SubmissionHeld>>>) {
         let hook = store.clone();
         hook.before_next_write(move || {
             if let Some(read) = store.versioned(&id) {
@@ -2031,20 +2017,33 @@ fn a_finding_then_a_failure_past_the_bound(_: &()) -> Outcome {
         "the merge queue's words are not given: {:?}",
         waiting.words
     );
+    // Past the bound nothing goes back, and code keeps the newest words.
+    ensure_eq!(
+        world.sent_backs(),
+        vec![(Some("code".into()), "found_work".into(), 1)],
+        "the work sent back, as the events say it"
+    );
+    world.store.restart();
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure_eq!(
+        held.stages[0].sent_back.as_deref(),
+        Some("check test-y failed"),
+        "the words that code keeps, read from the events"
+    );
     Ok(())
 }
 
 /// The words the merge queue gives the released change's conflict.
 const CONFLICT: &str = "conflict on main: workers/control-plane/moon.yml";
 
-/// A change@2 launched with its submission held, sent back `findings`
-/// times by verify's finding work, its last verify delivered, and the
-/// hold released by a retry naming the submission; the request that
-/// opened is taken in and found in conflict with its base, unsettled.
-fn released_in_conflict(world: &World, findings: u32) -> Result<PlaceId, String> {
-    let mut change = launch("change@2", "plan", Some("plan it"));
-    change.hold_submission = true;
-    launched(&world.engine.launch(&change))?;
+/// A change@2 sent back `findings` times by verify's finding work, its
+/// last verify delivered and the change submitted; the request that opened is taken in and found in conflict with its base, unsettled.
+fn submitted_in_conflict(world: &World, findings: u32) -> Result<PlaceId, String> {
+    launched(
+        &world
+            .engine
+            .launch(&launch("change@2", "plan", Some("plan it"))),
+    )?;
     let id = World::id("change", "plan");
     world.settle(&id);
     write_change(world, "plan");
@@ -2074,12 +2073,6 @@ fn released_in_conflict(world: &World, findings: u32) -> Result<PlaceId, String>
         "verify did not run"
     );
     archive(world, "plan");
-    world.settle(&id);
-    ensure_eq!(
-        world.queue.log.count("submit"),
-        0,
-        "a held submission was made"
-    );
     world.queue.plan_submits(vec![request(
         Plan::Conflict(
             vec!["workers/control-plane/moon.yml".into()],
@@ -2088,8 +2081,7 @@ fn released_in_conflict(world: &World, findings: u32) -> Result<PlaceId, String>
         false,
     )]);
     world.queue.moves_on_its_own();
-    let retried = world.engine.retry(&id, Retry::Submission, None, false);
-    ensure!(retried.refusal().is_none(), "the retry was refused");
+    world.settle(&id);
     world
         .queue
         .take_in(REPOSITORY, "change/plan")
@@ -2102,21 +2094,23 @@ fn released_in_conflict(world: &World, findings: u32) -> Result<PlaceId, String>
 /// going quiet settle it together: the second runs whole just
 /// before the first's first write, which then reads again.
 fn two_settles_at_once(world: &World, id: &PlaceId) -> Outcome {
-    let other = world.engine();
-    let at = id.clone();
+    let (other, store, at) = (world.engine(), world.store.clone(), id.clone());
+    let met = Arc::new(Mutex::new(None));
+    let seen = met.clone();
     world.store.before_next_write(move || {
+        let version = || store.versioned(&at).map(|read| read.version);
+        let before = version();
         let _ = other.settle(Some(&at));
+        *seen.lock().unwrap() = Some((before, version()));
     });
-    world.store.log.clear();
     world.settle(id);
+    let met = met
+        .lock()
+        .unwrap()
+        .ok_or("the first settle wrote nothing")?;
     ensure!(
-        world
-            .store
-            .log
-            .calls()
-            .iter()
-            .any(|call| call.ends_with("moved")),
-        "the two settles did not meet at one write"
+        met.0 != met.1,
+        "the second settle wrote nothing beside the first's write: {met:?}"
     );
     Ok(())
 }
@@ -2191,7 +2185,7 @@ fn a_refused_start_read_late(_: &()) -> Outcome {
 fn a_released_conflict_read_at_once(_: &()) -> Outcome {
     for findings in [0, 1] {
         let world = World::new();
-        let id = released_in_conflict(&world, findings)?;
+        let id = submitted_in_conflict(&world, findings)?;
         let opened = world.terminal.log.count("open");
         two_settles_at_once(&world, &id)?;
         let code = World::identity("change", "plan", "code", findings + 2);
@@ -2231,7 +2225,7 @@ fn a_released_conflict_read_at_once(_: &()) -> Outcome {
         );
     }
     let world = World::new();
-    let id = released_in_conflict(&world, 2)?;
+    let id = submitted_in_conflict(&world, 2)?;
     let opened = world.terminal.log.count("open");
     two_settles_at_once(&world, &id)?;
     ensure_eq!(
@@ -2326,7 +2320,7 @@ fn a_fix_runs_unattended(_: &()) -> Outcome {
         world.host.advance(30);
         world.engine().settle_every(30);
     }
-    ensure!(world.held(&id).is_none(), "the place's document stands");
+    ensure!(world.held(&id).is_none(), "the place's held state stands");
     ensure!(!world.place.exists(&id.0), "the place's worktree stands");
     ensure!(
         world.queue.log.count("submit") == 1,

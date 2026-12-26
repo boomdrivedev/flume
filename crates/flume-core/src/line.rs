@@ -32,7 +32,7 @@ pub(crate) const SEPARATOR: &str = " · ";
 /// (each-wait-of-a-place-on-its-caller-is-one-question).
 pub fn wait_word(why: Waits) -> &'static str {
     match why {
-        Waits::OnHold => "held",
+        Waits::KindWaits => "waiting for a retry",
         Waits::Answer => "waiting on an answer",
         Waits::Dialog => "asking",
         Waits::Lost => "lost",
@@ -61,7 +61,7 @@ impl Engine {
             Some(id) => {
                 let held = self.held_for_line(id);
                 if held.is_empty() {
-                    return Answer::refused(format!("no place {id} stands on this host"));
+                    return Answer::refused(self.no_place(id));
                 }
                 held
             }
@@ -134,7 +134,7 @@ impl Engine {
         })
     }
 
-    /// The place's documents as status reads them: its own, else each
+    /// The place's held states as status reads them: its own, else each
     /// tidied one kept for its pending ends.
     fn held_for_line(&self, place: &PlaceId) -> Vec<SharedState> {
         match self.store.read(place) {
@@ -347,7 +347,7 @@ pub(crate) fn state_words(
     if crate::answer_takes::answer_take(held).is_some() {
         return "answer being taken".into();
     }
-    // A hibernating stage, after a stall and before a hold: its agent is
+    // A hibernating stage, after a stall: its agent is
     // ended and its session kept for a resume
     // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     // One that hibernates by the person's round says so
@@ -382,7 +382,7 @@ pub(crate) fn state_words(
             "asking"
         } else if state == StageState::Stuck {
             "stuck"
-        } else if held.declared(index).conversation {
+        } else if held.declared(index).talk() {
             "in conversation"
         } else if start.unread_since.is_some() {
             // The last settle could not read the agent, which is then not
@@ -415,6 +415,8 @@ mod tests {
         let place = PlaceRecord {
             params: None,
             claims_origin: None,
+            launch_id: None,
+            take_up: None,
             notes_of: None,
             id: PlaceId::new("/d/places/1/train--spring"),
             repository: "/r".into(),
@@ -437,7 +439,7 @@ mod tests {
             name: "spring".into(),
             branch: "train/spring".into(),
             base: "main".into(),
-            base_revision: Revision::new("c1"),
+            base_revision: flume_fakes::commit(1),
             base_from: None,
             location: "/d/places/1/train--spring".into(),
             binding: Binding::default(),
@@ -447,9 +449,6 @@ mod tests {
             every_stage: Settings::default(),
             repository_settings: KindSettings::default(),
             repository_agents: Settings::default(),
-            hold: vec![],
-            hold_submission: false,
-            hold_words: BTreeMap::new(),
             recipients: vec![],
             recipients_from: None,
             stream: StreamHeld {
@@ -556,7 +555,7 @@ mod tests {
         assert_eq!(line(&refused, 0).short, "landing refused");
         held.phase = Phase::Over {
             over: Over::Landed {
-                commit: Revision::new("c9"),
+                commit: flume_fakes::commit(9),
             },
             kept: None,
         };

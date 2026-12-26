@@ -28,7 +28,7 @@ The stream says where a role's run runs and how much of the host it
 takes. It never bounds whom a place may ask: a launch may name any
 stream's role as its recipient, and a stage's agent may put its
 question to any stream's role ([who answers a
-place](/guides/callers-and-holds/#who-answers-a-place)). A
+place](/guides/callers-and-waits/#who-answers-a-place)). A
 launch, a wake and a recipient write an address whole:
 
 ```sh
@@ -127,8 +127,7 @@ launch would be:
   name. It has no recipient of its own.
 
 Since one address makes one place, at most one run of an address stands
-at a time. A run an earlier flume named by its role alone is found by
-its role.
+at a time.
 
 A role's run lands nothing. Once its last stage delivers, the settle
 that reads it declares the run done, with no caller's word, and tidies
@@ -241,7 +240,7 @@ that.
 
 ## How a role reads its ends
 
-[A notice](/guides/callers-and-holds/#ends) tells the address's live
+[A notice](/guides/callers-and-waits/#ends) tells the address's live
 run that ends or messages wait, by the program's own channel, or typed
 into its pane, found again by its agent's herdr name when the pane
 moved. When no run is live the end stays pending, and the wake launches
@@ -265,8 +264,8 @@ it, or it collects with `--confirm` where
 taking an end is acting on it. An end the run leaves unconfirmed stays
 pending for the address, shown expired in status once the host's span
 passes. Its `waiting` gives every place that waits on the address,
-delivered or not, with the question, its key and any hold on it
-([flume inbox](/guides/callers-and-holds/#flume-inbox)).
+delivered or not, with the question and its key
+([flume inbox](/guides/callers-and-waits/#flume-inbox)).
 A run woken after another sees every question still waiting on its
 role, whichever stream asked it.
 
@@ -281,7 +280,7 @@ behind `east`. The answerer is the stream's last word on its places:
   as its recipient;
 - every stall of a place in the stream reaches the answerer, besides
   the place's recipients and the role its question named
-  ([stalls](/guides/callers-and-holds/#stalls));
+  ([stalls](/guides/callers-and-waits/#stalls));
 - a role's run that stalls has its stall delivered to the answerer, and
   never to its own address.
 
@@ -325,35 +324,29 @@ declares it carried, its run on another host. Status says so:
 
 A role whose entry gives `answers` is offered every question a stage's
 agent addresses to it, and every stall of a place it stands behind. flume
-reaches the role, gives it the question with its key, takes the hold
-that says the role is on it, and takes the answer once. What the role
+reaches the role, gives it the question with its key, and takes the
+answer once. What the role
 does is its kind's. A kind that answers can follow this way:
 
 1. **Collect.** Run `flume inbox --json` for its address and read
    `ends` and `waiting`. Confirm each end once acted on, by
    `flume confirm` with its `delivery` key.
-2. **Hold what it takes**, before anything else, so a long turn does
-   not stall the place:
-   `flume hold <place> "east-ops has it" --waiting --for 1h`.
-3. **Answer what is its own**, naming the key, so the answer is taken
+2. **Answer what is its own**, naming the key, so the answer is taken
    once: `flume retry <place> --stage <stage> --answers <key> --words
    "<answer>"`. While the asking agent is kept open, the answer reaches
    its session; otherwise a fresh agent carries it.
-4. **Pass what is another role's**, of its own stream or another's,
-   by its source's own means, and hold the move naming the address:
-   `flume hold <place> "passed to west/ops" --waiting --for 1h`.
-5. **Say what is a person's.** Hold first, then hand the question to
-   its source's own code, which puts it to the person once, keyed by the
+3. **Pass what is another role's**, of its own stream or another's,
+   by its source's own means.
+4. **Say what is a person's.** Hand the question to its source's own code, which puts it to the person once, keyed by the
    place and the end's key, so a second asker finds it already put.
-   Hold again naming where it waits, with a bound of a day or more. Once
+   Once
    the person answers, that code carries their words back as the
    place's retry naming the key. No agent rewords the question or
    carries the answer.
 
-The answerer, on a stall, reads the stall's words and any hold that
-lapsed. Where nobody had the question, it passes it once to the role
-whose it is. Where the person has it, it holds again and puts nothing
-to them a second time.
+The answerer, on a stall, reads the stall's words. Where nobody had the
+question, it passes it once to the role whose it is. Where the person
+has it, it puts nothing to them a second time.
 
 A retry refused for its key means another answered first: the refusal
 names who and when. A stage's agent never asks a person itself; it
@@ -401,7 +394,7 @@ entry's name. Where it finds exactly one, waiting, a notice of one line
 goes into its pane, as into any recipient's, for everything pending at
 the address, and each stays pending until the agent confirms it. A
 notice it does not act on is posted again on the same times as any
-other ([ends](/guides/callers-and-holds/#ends)). flume keeps nothing of
+other ([ends](/guides/callers-and-waits/#ends)). flume keeps nothing of
 where the agent was. It finds the agent again at each delivery, so an
 agent started again under the same name in the session takes the next
 notice.

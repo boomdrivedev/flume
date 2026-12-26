@@ -123,7 +123,7 @@ impl Bench {
         let stand = Arc::new(Stand::default());
         let asked = stand.clone();
         let answers = RexAnswers::new(move |call, _| asked.answer(call));
-        let rex = Rex::new(scratch.join("terminal/rex"))
+        let rex = rex_at(&scratch)
             .with_program(scratch.join("no-rex"))
             .with_runs(answers.clone())
             .with_login(&[]);
@@ -186,7 +186,7 @@ impl Bench {
     }
 
     fn record(&self) -> Option<Value> {
-        read_json(&self.rex.agent_record(&identity()))
+        self.rex.agent_record(&identity()).expect("the records")
     }
 
     fn heard(&self) -> Heard {
@@ -208,7 +208,8 @@ impl Bench {
         let since = record["nothing_since"].as_u64().expect("a first look");
         let bound = record["bound"].as_u64().expect("the open's bound");
         record["nothing_since"] = json!(since - bound);
-        write_json(&self.rex.agent_record(&identity()), &record).expect("the record");
+        let key = self.rex.agent_key(&identity());
+        write_record(&*self.rex.records, &key, &record).expect("the record");
     }
 }
 

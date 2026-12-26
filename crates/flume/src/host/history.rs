@@ -37,6 +37,11 @@ impl History for GitHistory {
             .map(Revision::new)
     }
 
+    fn branch_held(&self, repository: &str, branch: &str) -> Result<Option<Revision>, String> {
+        let held = Reader::at(repository).reference(&format!("refs/heads/{branch}"))?;
+        Ok(held.map(Revision::new))
+    }
+
     /// `refs/remotes/origin/<branch>` as the host's copy holds it, read in
     /// flume's own process with no call to the remote.
     fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch {

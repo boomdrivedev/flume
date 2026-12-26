@@ -34,11 +34,15 @@
 
 use crate::acts::{asked, waited_key, Answering, Taking};
 use crate::deliveries::{read_by, unconfirmed};
+use crate::machine::asks::runs::{
+    HibernatedAnswer, HibernationClaimed, HibernationEnded, HibernationLetGo, ResumeWaits,
+    Resuming, RoundWaited, TurnEnded,
+};
+use crate::machine::closing::not_ended;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
-use crate::question_moves::take_move;
 use crate::start::{Start, StartReason};
-use crate::{Answer, Engine, Step, ANSWER_BOUND};
+use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 
 /// What a hibernate of a place's current stage finds: the stage's index
@@ -60,7 +64,7 @@ impl Engine {
     pub fn hibernate(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         if held.phase != Phase::Live {
@@ -96,18 +100,26 @@ impl Engine {
     pub fn resume(&self, place: &PlaceId) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
+        let nothing = || {
+            Answer::refused(format!(
+                "nothing of the place {place} hibernates, so there is nothing to resume (213)"
+            ))
+        };
         let index = held.current.unwrap_or(0);
-        let stage = &held.stages[index];
+        // A base place has no stage.
+        let Some(stage) = held.stages.get(index) else {
+            return nothing();
+        };
         if held.phase == Phase::Live && stage.state == StageState::Hibernating {
             return match self.resume_stage(
                 place,
                 index,
                 ResumedBy::Caller,
                 Some(StartReason::Woken.words()),
-                &|_| true,
+                Resuming::Any,
             ) {
                 Ok(()) => self.acted(Act::Resume, place),
                 Err(reason) => Answer::refused(reason),
@@ -125,9 +137,7 @@ impl Engine {
                 stage.name
             ));
         }
-        Answer::refused(format!(
-            "nothing of the place {place} hibernates, so there is nothing to resume (213)"
-        ))
+        nothing()
     }
 
     /// The answer `words` to the stop-short the place's stage at `index`
@@ -136,8 +146,7 @@ impl Engine {
     /// one write that puts the stage waiting to resume its session with
     /// the question then the answer as its words, recorded on the
     /// stop-short with `act`, who gave it, its key and when, the start's
-    /// count of answers raised, its last ask moved to the answer's and
-    /// each hold on the stage ended.
+    /// count of answers raised and its last ask moved to the answer's.
     pub(crate) fn answer_hibernated(
         &self,
         place: &PlaceId,
@@ -147,7 +156,7 @@ impl Engine {
         answering: &Answering,
     ) -> Answer {
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         let Some(key) = waited_key(&held) else {
@@ -159,7 +168,6 @@ impl Engine {
             .as_ref()
             .and_then(|end| end.words.clone())
             .unwrap_or_default();
-        let name = stage.name.clone();
         let taking = Taking {
             words,
             act,
@@ -184,38 +192,19 @@ impl Engine {
             by: answering.by.clone(),
             key: answering.key.clone(),
         };
-        let record = |held: &mut HeldState| -> bool {
-            let Some(end) = held
-                .ends
-                .iter_mut()
-                .find(|end| end.answer.is_none() && end.of.end_key() == key)
-            else {
-                return false;
-            };
-            end.answer = Some(answer.clone());
-            end.claim = None;
-            take_move(held, answering.made.as_ref());
-            if let Some(start) = held.stages[index].start.as_mut() {
-                start.answered += 1;
-                start.asked = Some(ask.clone());
-            }
-            let on = HoldOn::Stage {
-                stage: name.clone(),
-            };
-            held.holds.retain(|hold| hold.on != on);
-            // Kept until an agent has read it, as any retry's words are.
-            held.stages[index].untaken = Some(Untaken {
-                question: Some(question.clone()),
-                words: Some(words.to_string()),
-            });
-            true
+        let recorded = HibernatedAnswer {
+            key,
+            answer,
+            made: answering.made.clone(),
+            ask,
+            question: question.clone(),
         };
         match self.resume_stage(
             place,
             index,
             ResumedBy::Answer,
             Some(asked(&question, words)),
-            &record,
+            Resuming::Answered(Box::new(recorded)),
         ) {
             Ok(()) => self.acted(act, place),
             Err(reason) => Answer::refused(reason),
@@ -228,16 +217,17 @@ impl Engine {
     /// delivery, whose prompt is what is unread at its agent's address as
     /// its start claims it, and starts
     /// it; why not where the terminal did not open it or its prompt or
-    /// settings refused it. What `record` writes, an answer on the
-    /// stop-short it answers, is written in the same write, which is not
-    /// made where it records nothing.
+    /// settings refused it. What `with` records, an answer on the
+    /// stop-short it answers or the round that sent the stage back, is
+    /// written in the same write, which is not made where it records
+    /// nothing.
     pub(crate) fn resume_stage(
         &self,
         place: &PlaceId,
         index: usize,
         by: ResumedBy,
         words: Option<String>,
-        record: &dyn Fn(&mut HeldState) -> bool,
+        with: Resuming,
     ) -> Result<(), String> {
         // The hibernated agent's exit its watch heard is written first: a
         // stage resumes only once its agent's exit is recorded
@@ -245,44 +235,18 @@ impl Engine {
         self.record(place);
         let room = self.host.room();
         let order = self.queue().next_order();
-        let woken = self
-            .update(place, |held| {
-                if held.phase != Phase::Live
-                    || held.current != Some(index)
-                    || !matches!(
-                        held.stages[index].state,
-                        StageState::Hibernating | StageState::EndedShort
-                    )
-                {
-                    return Step::Keep(false);
-                }
-                if !record(held) {
-                    return Step::Keep(false);
-                }
-                let stage = &mut held.stages[index];
-                let Some(start) = stage.start.as_ref().filter(|start| start.exited()) else {
-                    return Step::Keep(false);
-                };
-                let carry = CarryFrom {
-                    start: start.identity.clone(),
-                    cause: CarryCause::Hibernated,
-                    carry: true,
-                    why: None,
-                    resumed_by: Some(by),
-                };
-                stage.state = StageState::WaitingForRoom;
-                stage.room = Some(RoomWait {
-                    order,
-                    words: words.clone(),
-                    carry: Some(carry),
-                    ..RoomWait::default()
-                });
-                held.current = Some(index);
-                Step::Write(true)
-            })
-            .unwrap_or(false);
+        let woken = self.ask_or_why(
+            place,
+            ResumeWaits {
+                index,
+                by,
+                order,
+                words: words.clone(),
+                with,
+            },
+        );
         drop(room);
-        if !woken {
+        if !woken?.unwrap_or(false) {
             return Err(format!(
                 "the place {place} moved before its hibernating stage was resumed"
             ));
@@ -302,7 +266,7 @@ impl Engine {
             Start::Unanswered(words) => Err(words),
             Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => Err(reason),
             Start::Unresolved(reason) => Err(reason),
-            Start::NoPlace => Err(format!("no place {place} stands on this host")),
+            Start::NoPlace => Err(self.no_place(place)),
         }
     }
 
@@ -324,9 +288,7 @@ impl Engine {
             (Self::address_of(&held).as_deref() == Some(address))
                 .then(|| (held.place.id.clone(), index))
         })?;
-        match self.resume_stage(&id, index, ResumedBy::Delivery, None, &|held| {
-            held.stages[index].state == StageState::Hibernating
-        }) {
+        match self.resume_stage(&id, index, ResumedBy::Delivery, None, Resuming::Hibernating) {
             Ok(()) => Some(id),
             Err(why) => {
                 self.log(&format!(
@@ -341,8 +303,9 @@ impl Engine {
     /// its agent ended once quiet, or working where `force`; true where
     /// this call recorded the hibernation, false where another had or the
     /// place moved on; refused where the agent is not quiet and not
-    /// forced, a message is being handed to it, or the terminal did not
-    /// end it
+    /// forced, a message is being handed to it, the terminal did not end
+    /// it, or the store refused a write of it, whose words flume's log holds
+    /// too, since a settle waits on no answer
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     pub(crate) fn hibernate_stage(
         &self,
@@ -369,22 +332,7 @@ impl Engine {
         if let Some((address, _)) = self.address_here(Some(place)) {
             self.turn_ended(&address);
         }
-        self.update(place, |held| {
-            let Some(index) = held.current else {
-                return Step::Keep(());
-            };
-            let declared = held.declared(index);
-            if !(declared.conversation && declared.hibernates) {
-                return Step::Keep(());
-            }
-            match held.stages[index].start.as_mut() {
-                Some(start) if !start.exited() && start.first_quiet.is_some() => {
-                    start.first_quiet = None;
-                    Step::Write(())
-                }
-                _ => Step::Keep(()),
-            }
-        });
+        self.ask(place, TurnEnded);
         self.settle(Some(place))
     }
 
@@ -440,31 +388,15 @@ impl Engine {
             ));
         }
         let claimed = self
-            .update(id, |held| {
-                let Some(start) = current_start(held, due.index, &identity) else {
-                    return Step::Keep(false);
-                };
-                if start.exited() || start.hibernated.is_some() {
-                    return Step::Keep(false);
-                }
-                start.hibernated = Some(HibernationHeld {
-                    since: now,
+            .ask_or_why(
+                id,
+                HibernationClaimed {
+                    index: due.index,
+                    identity,
                     why,
-                    account: start.account.as_ref().map(|account| account.name.clone()),
-                });
-                let stage = &mut held.stages[due.index];
-                if stage.state == StageState::EndedShort {
-                    if let Some(end) = stage.end.as_mut().filter(|end| end.closed.is_none()) {
-                        end.closed = Some(SessionClosed {
-                            at: now,
-                            by: ClosedBy::Hibernated,
-                            ended_at: None,
-                            left_in_pane: false,
-                        });
-                    }
-                }
-                Step::Write(true)
-            })
+                },
+            )
+            .inspect_err(|why| self.log(why))?
             .unwrap_or(false);
         if !claimed {
             return Ok(false);
@@ -486,74 +418,48 @@ impl Engine {
     /// session, `since` now, and the round it last took is kept
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
     /// a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
-    /// True when it changed something.
+    /// True when it changed something; or why the agent did not end or the
+    /// store refused a write of it, the store's words in flume's log too.
     pub(crate) fn wait_on_round(
         &self,
         id: &PlaceId,
         index: usize,
         start: &StartHeld,
         close: bool,
-    ) -> bool {
+    ) -> Result<bool, String> {
         let identity = start.identity.clone();
         let observation = self.observe(id, start, crate::Look::Life);
         let live = !observation.exited();
-        let now = self.host.now();
         let began = start
             .resumes
             .last()
             .map_or(start.started_at, |resume| resume.at);
         let claimed = self
-            .update(id, |held| {
-                let Some(start) = current_start(held, index, &identity) else {
-                    return Step::Keep(false);
-                };
-                let by_round = start
-                    .hibernated
-                    .as_ref()
-                    .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round);
-                if (live && start.exited()) || by_round || (live && start.hibernated.is_some()) {
-                    return Step::Keep(false);
-                }
-                if !live && !start.exited() {
-                    start.observed = Some(Observed {
-                        observation: observation.clone(),
-                        at: now,
-                    });
-                }
-                start.hibernated = Some(HibernationHeld {
-                    since: now,
-                    why: HibernatedBy::Round,
-                    account: start.account.as_ref().map(|account| account.name.clone()),
-                });
-                let stage = &mut held.stages[index];
-                let taken = stage.round.as_ref().and_then(|round| round.taken);
-                stage.round = Some(RoundHeld {
+            .ask_or_why(
+                id,
+                RoundWaited {
+                    index,
+                    identity: identity.clone(),
+                    observation,
                     began,
-                    since: now,
-                    taken,
-                    ..RoundHeld::default()
-                });
-                if !live {
-                    stage.state = StageState::Hibernating;
-                    stage.end = None;
-                }
-                Step::Write(true)
-            })
+                },
+            )
+            .inspect_err(|why| self.log(why))?
             .unwrap_or(false);
         if !claimed {
-            return false;
+            return Ok(false);
         }
         // The exit written with the round drops the start's watch, as every
         // write of an exit does.
         if !live {
             self.forget_watch(&identity);
-            return true;
+            return Ok(true);
         }
         let due = Due {
             index,
             start: start.clone(),
         };
-        self.end_hibernated(id, &due, close).unwrap_or(false)
+        self.end_hibernated(id, &due, close)
     }
 
     /// Ends the agent of the start `due` holds, whose hibernation is
@@ -565,22 +471,14 @@ impl Engine {
         let identity = &due.start.identity;
         if close {
             if let Closed::Refused { reason } = self.agent_on(&due.start).close() {
-                self.failed_end(id, identity, &reason);
-                self.update(id, |held| match current_start(held, due.index, identity) {
-                    Some(start) if !start.exited() => {
-                        start.hibernated = None;
-                        if let Some(end) = held.stages[due.index].end.as_mut() {
-                            if end
-                                .closed
-                                .is_some_and(|closed| closed.by == ClosedBy::Hibernated)
-                            {
-                                end.closed = None;
-                            }
-                        }
-                        Step::Write(())
-                    }
-                    _ => Step::Keep(()),
-                });
+                self.ask(
+                    id,
+                    HibernationLetGo {
+                        index: due.index,
+                        identity: identity.clone(),
+                        failure: not_ended(identity, &reason),
+                    },
+                );
                 return Err(format!("the agent {identity} did not end: {reason}"));
             }
         }
@@ -588,38 +486,17 @@ impl Engine {
         if !observation.exited() {
             return Ok(false);
         }
-        let now = self.host.now();
         let recorded = self
-            .update(id, |held| {
-                if !hibernation_ending(&held.stages[due.index]) {
-                    return Step::Keep(false);
-                }
-                let Some(start) = current_start(held, due.index, identity) else {
-                    return Step::Keep(false);
-                };
-                if start.hibernated.is_none() {
-                    return Step::Keep(false);
-                }
-                if !start.exited() {
-                    start.observed = Some(Observed {
-                        observation: observation.clone(),
-                        at: now,
-                    });
-                }
-                start.first_quiet = None;
-                start.past_limit = false;
-                start.handing = None;
-                let stage = &mut held.stages[due.index];
-                if stage.state == StageState::EndedShort {
-                    if let Some(closed) = stage.end.as_mut().and_then(|end| end.closed.as_mut()) {
-                        closed.ended_at.get_or_insert(now);
-                    }
-                } else {
-                    stage.state = StageState::Hibernating;
-                    stage.end = None;
-                }
-                Step::Write(true)
-            })
+            .ask_or_why(
+                id,
+                HibernationEnded {
+                    index: due.index,
+                    identity: identity.clone(),
+                    observation,
+                },
+            )
+            .map_err(|why| format!("the agent {identity} ended, which was not recorded: {why}"))
+            .inspect_err(|why| self.log(why))?
             .unwrap_or(false);
         if recorded {
             self.forget_watch(identity);
@@ -689,7 +566,7 @@ pub(crate) fn hibernation_claimed(held: &HeldState) -> bool {
 /// Whether the stage's hibernation, claimed, is still to be recorded
 /// ended: the stage still runs, or, kept open for its answer, its close
 /// records no end yet.
-fn hibernation_ending(stage: &StageHeld) -> bool {
+pub(crate) fn hibernation_ending(stage: &StageHeld) -> bool {
     stage.state.running()
         || (stage.state == StageState::EndedShort
             && stage
@@ -697,22 +574,6 @@ fn hibernation_ending(stage: &StageHeld) -> bool {
                 .as_ref()
                 .and_then(|end| end.closed)
                 .is_some_and(|closed| closed.ended_at.is_none()))
-}
-
-/// The current stage at `index` and its live start under `identity`, as a
-/// write decides it: none where the place moved on.
-fn current_start<'a>(
-    held: &'a mut HeldState,
-    index: usize,
-    identity: &Identity,
-) -> Option<&'a mut StartHeld> {
-    if held.phase != Phase::Live || held.current != Some(index) {
-        return None;
-    }
-    held.stages[index]
-        .start
-        .as_mut()
-        .filter(|start| &start.identity == identity)
 }
 
 /// The place's current stage and its live start where a hibernate takes

@@ -263,10 +263,11 @@ impl Engine {
     /// command's pane holds the address when that one agent is found at
     /// the session the terminal names for the command. An address none or
     /// several of whose agents are found, or whose part is not read, holds
-    /// nothing, and nothing is kept.
-    pub(crate) fn standing_here(&self, mut standing: Standing) -> StandingHere {
+    /// nothing. Or why a terminal could not keep what the command's session
+    /// stands for.
+    pub(crate) fn standing_here(&self, mut standing: Standing) -> Result<StandingHere, String> {
         if standing.entries.is_empty() {
-            return StandingHere::None;
+            return Ok(StandingHere::None);
         }
         let mut held: Vec<(String, StandingAgent)> = vec![];
         for (address, entry) in standing.entries.clone() {
@@ -278,11 +279,10 @@ impl Engine {
             {
                 continue;
             }
-            let Some(session) = self
-                .stream_terminal(stream)
-                .ok()
-                .and_then(|(terminal, _)| terminal.session())
-            else {
+            let Ok((terminal, _)) = self.stream_terminal(stream) else {
+                continue;
+            };
+            let Some(session) = terminal.session()? else {
                 continue;
             };
             if let Some(Reach {
@@ -299,7 +299,7 @@ impl Engine {
                 }
             }
         }
-        match held.as_slice() {
+        Ok(match held.as_slice() {
             [] => StandingHere::None,
             [(address, entry)] => StandingHere::One {
                 address: address.clone(),
@@ -310,7 +310,7 @@ impl Engine {
                 agent: entry.agent.clone(),
                 addresses: held.iter().map(|(address, _)| address.clone()).collect(),
             },
-        }
+        })
     }
 
     /// Where a notice for the standing address `address` goes: the one agent

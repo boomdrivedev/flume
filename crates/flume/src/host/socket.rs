@@ -75,9 +75,9 @@
 //! (a-drive-follows-releases-by-one-choice-and-one-yes,
 //! a-drives-follows-are-one-source-of-its-settings). A `v6.DriveFollows`,
 //! which the cloud sends no more, and a `v8.DrivePhases`, which flume host
-//! has no use for, are left unread as any other frame. Any other frame is left unread and said in one line, and the socket stays
-//! open. Once the cloud has
-//! sent a `v2.Drives` on a connection, and only then, the connection sends
+//! has no use for, are left unread as any other frame. Any other frame is
+//! left unread and said in one line, a message that flume host does not take
+//! once on a connection, and the socket stays open. Once the cloud has sent a `v2.Drives` on a connection, and only then, the connection sends
 //! each drive that the account's `host.toml` names the repositories a
 //! client gave it ([`super::repositories`]), when it reads the drives and
 //! again for each drive whose repositories differ from those it last sent
@@ -159,6 +159,7 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 use weir_attach::{AttachmentError, CallLabels, KeyStore};
+use weir_bounded::Halt;
 use weir_bounded::TRY_FOR;
 use weir_resident::tasks::{Clock, Tasks};
 
@@ -295,7 +296,11 @@ pub fn lacks(wants: &RoomWanted) -> v4::WaitingStageLacks {
         // A stream a live control paused for the stage's drive lacks its
         // resume, a want of its stream's that the socket's version 4 names
         // as the stream's.
-        RoomWanted::Paused { .. } => v4::WaitingStageLacks::Stream,
+        // Neither is known to be free where the drive's live controls could
+        // not be read.
+        RoomWanted::Paused { .. } | RoomWanted::ControlsUnread { .. } => {
+            v4::WaitingStageLacks::Stream
+        }
     }
 }
 
@@ -493,14 +498,17 @@ pub enum Told {
     /// `v7.DriveFollows`: one drive's follows that stand, whole, in the
     /// cloud's order, each with each repository it reads and its packages.
     Follows { drive: String, follows: Vec<Follow> },
+    /// A message that flume host does not take, with the words that name it.
+    NotTaken(String),
 }
 
 /// What a frame of the cloud's tells, where flume host takes it: text
 /// holding one JSON object with exactly `id`, `name` and `args`, its id a
 /// string of 1 to 128 characters, its name `v2.Drives`,
 /// `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows` or `v8.Drives`,
-/// and its args passing its version's file. Else the words of the check it failed, which hold none
-/// of the frame's text but its message's name.
+/// and its args passing its version's file; one of any other name is
+/// [`Told::NotTaken`]. Else the words of the check it failed, which hold
+/// none of the frame's text but its message's name.
 pub fn told_of(text: &str) -> Result<Told, String> {
     let value: Value =
         serde_json::from_str(text).map_err(|_| "it is not one JSON object".to_string())?;
@@ -528,10 +536,10 @@ pub fn told_of(text: &str) -> Result<Told, String> {
         v8::Drives::NAME,
     ];
     if !taken.contains(&name) {
-        return Err(format!(
+        return Ok(Told::NotTaken(format!(
             "it names {name}, and flume host takes only {}, {}, {}, {} and {} from the cloud",
             taken[0], taken[1], taken[2], taken[3], taken[4]
-        ));
+        )));
     }
     flume_host_socket::check(name, &object["args"]).map_err(|refused| refused.to_string())?;
     let unread = |error: serde_json::Error| format!("its {name} does not read: {error}");
@@ -1224,15 +1232,18 @@ enum Unopened {
 /// `Authorization` header that weir's attachment crate gives, asked at the
 /// time of `clock`; its TCP connection, its TLS and its upgrade under one
 /// timeout of [`TRY_FOR`], with no subprotocol.
-async fn open(attached: &Attached, clock: &Clock, tasks: &Tasks) -> Result<Socket, Unopened> {
+async fn open(attached: &Attached, clock: &Clock) -> Result<Socket, Unopened> {
     let asked = attached.clone();
     let now = clock.now();
-    let upgrade = crate::resident::core(tasks, move || {
-        weir_attach::socket_upgrade(&asked.labels, &asked.host_toml, asked.keys.as_ref(), now)
-            .map_err(|error| error.to_string())
-    })
+    let halt = Halt::default();
+    let upgrade = weir_attach::socket_upgrade(
+        &asked.labels,
+        &asked.host_toml,
+        asked.keys.as_ref(),
+        now,
+        &halt,
+    )
     .await
-    .and_then(|upgrade| upgrade)
     .map_err(|why| {
         Unopened::Refused(format!(
             "weir gave no statement for the socket of the account {}: {why}",
@@ -1357,12 +1368,21 @@ impl Talk<'_> {
         );
     }
 
+    /// The words for a frame that is left unread, for `why`.
+    fn left_unread(&self, why: &str) -> String {
+        format!(
+            "the cloud's frame on the socket of the account {} is left unread: {why}",
+            self.attached.account
+        )
+    }
+
     /// Takes what one frame of the cloud's told: a `v2.Drives`, a
     /// `v8.Drives` or a `v3.DriveRepositories` kept in the account's
     /// `host.toml` through the core's calls, the time a write left known as flume host's own; a
     /// `v4.Spoken` kept by the connection alone, writing no file; a
     /// `v7.DriveFollows` handed to the keeper of the drives' follows,
-    /// writing no file; any other frame left unread and said in one line.
+    /// writing no file; any other frame left unread and said in one line, a
+    /// message that flume host does not take once on a connection.
     async fn take(&self, reported: &mut Reported, told: Result<Told, String>) {
         match told {
             Ok(Told::Drives(drives)) => {
@@ -1377,13 +1397,10 @@ impl Talk<'_> {
             }) => self.registered(reported, drive, repositories).await,
             Ok(Told::Spoken(versions)) => reported.speaks(versions),
             Ok(Told::Follows { drive, follows }) => self.follows(reported, drive, follows).await,
-            Err(why) => (self.say)(&line(
-                self.clock,
-                &format!(
-                    "the cloud's frame on the socket of the account {} is left unread: {why}",
-                    self.attached.account
-                ),
-            )),
+            // A cloud sends some of these again for each drive, so each
+            // name is said once for the connection.
+            Ok(Told::NotTaken(why)) => self.once(reported, &self.left_unread(&why)),
+            Err(why) => (self.say)(&line(self.clock, &self.left_unread(&why))),
         }
     }
 
@@ -1856,7 +1873,7 @@ pub async fn hold(
         let opened = tokio::select! {
             biased;
             () = stop.cancelled() => return Ended::Stopped,
-            opened = open(&attached, &clock, &tasks) => opened,
+            opened = open(&attached, &clock) => opened,
         };
         match opened {
             Ok(mut socket) => {
@@ -2070,7 +2087,7 @@ pub async fn carry(
                 .collect();
             for path in gone {
                 if let Some(holding) = held.remove(&path) {
-                    holding.scope.stop().await;
+                    crate::resident::end(&holding.scope).await;
                 }
             }
             for (path, at) in standing {

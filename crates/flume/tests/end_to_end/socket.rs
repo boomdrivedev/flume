@@ -8,6 +8,7 @@
 //! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
 //! a-gate-test-asserts-no-real-time-bound).
 
+use crate::common::{stopped, KeyRead};
 use flume::commands::Build;
 use flume::host::attach::{labels, Accounts, AUTH_SCHEME};
 use flume::host::config::HostConfig;
@@ -17,7 +18,7 @@ use flume::host::socket::{self, Attached, Capacities, Ended, Stores};
 use flume::resident::Say;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::{Answer, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage};
-use flume_fakes::FakeInbox;
+use flume_fakes::{FakeDriveStore, FakeInbox};
 use flume_seams::inbox::Inbox;
 use flume_seams::*;
 use futures::StreamExt as _;
@@ -41,6 +42,7 @@ use weir_attach::{
     read_attachment, write_attachment, Attachment, Drive, HostKey, KeyError, KeyName, KeyStore,
     Origin,
 };
+use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::tasks::Tasks;
 
 /// The host's part of status.
@@ -735,7 +737,7 @@ impl KeyStore for Keys {
         Ok(())
     }
 
-    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
+    fn read<'a>(&'a self, name: &'a KeyName, _: &'a Halt) -> KeyRead<'a> {
         self.reads
             .lock()
             .unwrap()
@@ -745,7 +747,8 @@ impl KeyStore for Keys {
             "the key store was read for {}",
             name.path().display()
         );
-        Ok(self.kept.lock().unwrap().get(name.account()).cloned())
+        let key = self.kept.lock().unwrap().get(name.account()).cloned();
+        Box::pin(std::future::ready(Ok(key)))
     }
 }
 
@@ -774,13 +777,15 @@ impl Keys {
 }
 
 /// A scratch host: its folder, its accounts folder, its keys in memory,
-/// the repositories a client gave it, kept in its state folder, the lines
+/// the repositories a client gave it, kept in its own store, the lines
 /// it says, and its tasks.
 struct ScratchHost {
     root: PathBuf,
     accounts: Accounts,
     keys: Arc<Keys>,
     repositories: Arc<Repositories>,
+    /// The computer's own store, which keeps the repositories.
+    records: Arc<FakeDriveStore>,
     said: Arc<Mutex<Vec<String>>>,
     tasks: Tasks,
     /// The host's inbox, a fake, which the keeper of the drives' follows
@@ -803,7 +808,8 @@ impl ScratchHost {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("the scratch host");
         let keys = Arc::new(Keys::default());
-        let (repositories, unread) = Repositories::over(&root.join("state"));
+        let records = Arc::new(FakeDriveStore::default());
+        let (repositories, unread) = Repositories::over(records.clone());
         assert_eq!(unread, None, "the scratch host's repositories");
         let (follows, heard) = Follows::channel();
         ScratchHost {
@@ -818,6 +824,7 @@ impl ScratchHost {
             root,
             keys,
             repositories: Arc::new(repositories),
+            records,
             said: Arc::default(),
             tasks: Tasks::new(),
         }
@@ -971,8 +978,15 @@ impl ScratchHost {
     }
 
     async fn stop(&self) {
-        self.tasks.stop().await;
+        stopped(&self.tasks).await;
     }
+}
+
+/// Stops the scope `scope` of one socket, and returns once the socket has
+/// ended. A socket waits at most [`TRY_FOR`] for the cloud's close, so the
+/// stop's bound is past that, and a test reads for itself how long it took.
+async fn end_socket(scope: &Tasks) {
+    scope.stop(TRY_FOR * 2).await.expect("the socket's end");
 }
 
 /// What the stand-in cloud read, each at the time of tokio's clock.
@@ -2020,7 +2034,7 @@ async fn a_stopping_flume_host_closes_each_socket() {
         cloud.texts().first().cloned()
     })
     .await;
-    scope.stop().await;
+    end_socket(&scope).await;
     assert!(matches!(held.await.expect("its task"), Ended::Stopped));
     until("the close", Duration::from_secs(5), || {
         cloud.closes().first().copied()
@@ -2041,7 +2055,7 @@ async fn a_stopping_flume_host_closes_each_socket() {
     silent.act(Act::Fall);
     pass(Duration::from_millis(100)).await;
     let stopping = Instant::now();
-    scope.stop().await;
+    end_socket(&scope).await;
     assert!(matches!(held.await.expect("its task"), Ended::Stopped));
     assert!(
         stopping.elapsed() <= Duration::from_secs(30),
@@ -3154,7 +3168,7 @@ async fn a_v2_drives_with_no_v8_drives_after_it_is_kept() {
     let (path, _capacities, scope, held) = atlas_with_stores(&host, &cloud).await;
     cloud.act(Act::Send(drives_frame(&both)));
     read_with_no_frame(&cloud).await;
-    scope.stop().await;
+    end_socket(&scope).await;
     assert_eq!(held.await.expect("the socket's end"), Ended::Stopped);
     assert_eq!(drives(&path), kept, "a stop");
     host.stop().await;
@@ -3394,7 +3408,8 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
     );
 
     // Drives with stores that do not read and a drive's phases, the
-    // schema's own example, then drives with stores that do.
+    // schema's own example, which come again and again, then drives with
+    // stores that do.
     let phases = serde_json::json!({
         "drive": "drv-a",
         "defaults": { "inception": "read", "construction": "read", "operation": "act" },
@@ -3412,7 +3427,9 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
         "atlas",
         &["No Store"],
     )])));
-    cloud.act(Act::Send(Message::text(phases.to_string())));
+    for _ in 0..3 {
+        cloud.act(Act::Send(Message::text(phases.to_string())));
+    }
     cloud.act(Act::Send(stores_frame(&atlas)));
     until("the stores read", Duration::from_secs(5), || {
         (read_attachment(&path).unwrap().unwrap().drives == drives_storing(&atlas)).then_some(())
@@ -3901,7 +3918,7 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     assert_eq!(reported(&texts), [report("drv-a", &["boomdrivedev/flume"])]);
     host.stop().await;
 
-    // No repositories ever given, and no file of them.
+    // No repositories ever given, and no record of them.
     let cloud = StandIn::start().await;
     let host = ScratchHost::new("never-given");
     host.attach_with("acct-1", &cloud.origin(), &atlas, toml::Table::new());
@@ -3912,7 +3929,7 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     host.read_all(&cloud).await;
     pass(Duration::from_secs(1)).await;
     assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity"]);
-    assert!(!host.root.join("state").join("repositories.json").exists());
+    assert!(host.records.records().is_empty());
     host.stop().await;
 }
 
@@ -4114,7 +4131,7 @@ async fn a_drives_repositories_go_only_to_its_account() {
 
 /// The repositories a client gave before flume host stopped go on the
 /// first connection after it starts again, from the holder its resident
-/// makes over its state folder at its start
+/// makes over the computer's own store at its start
 /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
@@ -4124,9 +4141,9 @@ async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
     let a = [("drv-a", Some("atlas"))];
     host.attach_with("acct-1", &cloud.origin(), &a, toml::Table::new());
     host.give(&[("drv-a", &["boomdrivedev/flume"])]);
-    // flume host stops, and starts again: its holder made again over its
-    // state folder, as its resident makes it at its start.
-    let (again, unread) = Repositories::over(&host.root.join("state"));
+    // flume host stops, and starts again: its holder made again over the
+    // computer's own store, as its resident makes it at its start.
+    let (again, unread) = Repositories::over(host.records.clone());
     assert_eq!(unread, None);
     host.repositories = Arc::new(again);
     cloud.greet(vec![

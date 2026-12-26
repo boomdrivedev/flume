@@ -49,6 +49,11 @@ impl FakeResolver {
         lock(&self.state).places.insert(name.into(), place);
     }
 
+    /// No place profile is named `name` from now.
+    pub fn unbind_place(&self, name: &str) {
+        lock(&self.state).places.remove(name);
+    }
+
     pub fn bind_change(&self, name: &str, change: Arc<dyn Change>) {
         lock(&self.state).changes.insert(name.into(), change);
     }

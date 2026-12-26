@@ -205,7 +205,7 @@ impl Engine {
             (Some(id), None) => tidied_in(&every.held, id).collect(),
         };
         if let (Some(id), []) = (place, held.as_slice()) {
-            return Answer::refused(format!("no place {id} stands on this host"));
+            return Answer::refused(self.no_place(id));
         }
         let owing = self.owing();
         // The queue is read once, before the places and from the same
@@ -416,10 +416,23 @@ impl Engine {
                 None
             }
         };
-        let with_start = current.filter(|index| {
-            held.stages[*index].start.is_some() && !held.declared(*index).conversation
-        });
+        let with_start = current
+            .filter(|index| held.stages[*index].start.is_some() && !held.declared(*index).talk());
         let base = base_place(&place.kind);
+        let mut failures = held.failures.clone();
+        // A make that was cut off, and what a person runs to clear it.
+        if matches!(&held.phase, Phase::Making { by } if !self.host.alive(by)) {
+            let cut_off = |bound: &Bound| crate::launch::cut_off(bound.place.as_ref(), place);
+            failures.extend(bound.as_ref().and_then(cut_off));
+        }
+        // The newer lease of its launch that waits for the place to go.
+        if let Some(launch) = &place.launch_id {
+            for (lease, words) in self.store.left_of(&place.drive, launch) {
+                failures.push(format!(
+                    "lease {lease} of the launch {launch} waits: {words}"
+                ));
+            }
+        }
         let facts = bound
             .as_ref()
             .filter(|_| read_facts && !base)
@@ -643,7 +656,6 @@ impl Engine {
                     send_backs: held.submission.send_backs,
                     verdict: held.submission.verdict.clone(),
                     waiting: held.submission.waiting.clone(),
-                    held: held.submission_hold().is_some(),
                 }
             }),
             _ => None,
@@ -663,7 +675,7 @@ impl Engine {
                 end: stage.end.clone(),
                 refused_part: stage.refused_part.clone(),
                 refused_setting: stage.refused_setting.clone(),
-                conversation: declared.conversation,
+                conversation: declared.talk(),
                 group: change.and_then(|change| group_status(held, index, change)),
                 answers: session_answers(held, index),
                 hibernates: declared.hibernates,
@@ -697,6 +709,7 @@ impl Engine {
                 .unwrap_or_default(),
             agent_address: Self::address_of(held),
             claims_origin: place.claims_origin.clone(),
+            launch_id: place.launch_id.clone(),
             kind: place.kind.name.clone(),
             version: place.kind.version,
             declared: place.declared,
@@ -718,21 +731,22 @@ impl Engine {
             stages,
             current: current.map(|index| held.stages[index].name.clone()),
             agent,
-            head: facts.as_ref().map(|facts| facts.head.clone()).or(base_head),
+            head: facts
+                .as_ref()
+                .map(|facts| place.counts_from(&facts.head).clone())
+                .or(base_head),
             delivered: with_start.and(facts.as_ref().map(|facts| facts.delivered)),
             tasks,
             submission,
             refused_acts,
             cannot_read,
-            failures: held.failures.clone(),
+            failures,
             recipients: place.recipients.clone(),
             recipients_from: place.recipients_from.clone(),
-            hold_words: place.hold_words.clone(),
             waiting_on: waiting.as_ref().map(|waiting| waiting.on.clone()),
             stalled: waiting.as_ref().is_some_and(|waiting| waiting.stalled),
             answer_take: crate::answer_takes::answer_take(held),
             waits_on_session: session_wait(held),
-            holds: held.holds.clone(),
             priority: held.priority,
             priority_from: held.priority_from.clone(),
             stream: place.stream.clone(),
@@ -924,8 +938,8 @@ impl Engine {
 /// The task group status gives the stage at `index` where it repeats,
 /// read from `facts`, the change at the head: the group its repetition
 /// works on, or ended short, stuck, lost, never begun or stopped on,
-/// found there by its number and title; or, for a stage on hold, waiting
-/// for room, refused or between repetitions, the group its next
+/// found there by its number and title; or, for a stage that waits on
+/// its caller or for room, refused or between repetitions, the group its next
 /// repetition would take, the first holding a task unticked. None for a
 /// stage that does not repeat, has not reached its repetitions or has
 /// delivered, and for a repetition given no group.
@@ -951,7 +965,7 @@ pub(crate) fn group_status(
             let given = stage.start.as_ref()?.group.as_ref()?;
             find_group(facts, given)?
         }
-        StageState::OnHold
+        StageState::WaitingOnCaller
         | StageState::WaitingForRoom
         | StageState::WaitingOnReadiness
         | StageState::Refused
@@ -1003,21 +1017,25 @@ pub(crate) fn session_answers(held: &HeldState, index: usize) -> Vec<SessionAnsw
         .collect()
 }
 
+/// Why the stage `name` waits, in the words that status, its line and its
+/// question give it: its kind has it wait for its caller.
+fn kind_waits(name: &str) -> String {
+    format!("its kind has {name} wait for its caller")
+}
+
 /// The one reason that holds the stage at `index` of `held` where it
-/// waits to start, with since when: on hold, with its hold's words; on its
+/// waits to start, with since when: on its caller, as its kind says; on its
 /// place's failed readiness, with the step that failed as `waiting_on`
 /// words it; or, waiting for room, the reason of its entry in `queued`,
 /// the host's queue as status read it, and that entry's since. None for
-/// any other stage, and for a hold or a readiness of a place that is not
+/// any other stage, and for a caller or a readiness of a place that is not
 /// live (status-gives-each-fact-of-each-place-with-where-it-came-from).
 pub(crate) fn stage_wait(held: &HeldState, index: usize, queued: &[Queued]) -> Option<StageWait> {
     let stage = &held.stages[index];
     let live = held.phase == Phase::Live;
     match stage.state {
-        StageState::OnHold if live => Some(StageWait::Hold {
-            words: held
-                .hold_on(&stage.name)
-                .and_then(|hold| hold.words.clone()),
+        StageState::WaitingOnCaller if live => Some(StageWait::Caller {
+            words: Some(kind_waits(&stage.name)),
             since: stage.since,
         }),
         StageState::WaitingOnReadiness if live => Some(StageWait::Readiness {
@@ -1134,18 +1152,17 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
     if let Some(index) = held.stages.iter().position(|stage| {
         matches!(
             stage.state,
-            StageState::OnHold | StageState::WaitingOnReadiness
+            StageState::WaitingOnCaller | StageState::WaitingOnReadiness
         )
     }) {
         let stage = &held.stages[index];
         return match stage.state {
-            StageState::OnHold => waits(
+            StageState::WaitingOnCaller => waits(
                 Act::Retry,
                 Some(index),
-                Waits::OnHold,
+                Waits::KindWaits,
                 stage.since,
-                held.hold_on(&stage.name)
-                    .and_then(|hold| hold.words.clone()),
+                Some(kind_waits(&stage.name)),
             ),
             _ => waits(
                 Act::Retry,
@@ -1162,18 +1179,10 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
     let stage = &held.stages[index];
     match stage.state {
         StageState::Delivered | StageState::Finished if index == last => {
-            if !place.kind.lands {
-                waits(Act::Done, None, Waits::Delivered, stage.since, None)
-            } else if let Some(hold) = held.submission_hold().filter(|_| submission.due) {
-                waits(
-                    Act::Retry,
-                    None,
-                    Waits::OnHold,
-                    stage.since,
-                    hold.words.clone(),
-                )
-            } else {
+            if place.kind.lands {
                 None
+            } else {
+                waits(Act::Done, None, Waits::Delivered, stage.since, None)
             }
         }
         _ => stage_waits(held, index),
@@ -1285,7 +1294,7 @@ fn region_def<'a>(charts: &'a Charts, path: &str) -> Option<&'a weir_engine::Reg
 /// The move a statechart place waits on its caller for: its submission's,
 /// where it waits on a retry of it; else the first of its sessions, in
 /// the order recorded, of a stage that works, that waits on its caller,
-/// on hold by its own name or its stage's path, unready, asking, lost,
+/// as its kind says, unready, asking, lost,
 /// never begun, refused or stopped; none where none does. A session that
 /// found work waits on no one: its stage's end is flume's to read.
 fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
@@ -1333,14 +1342,11 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
         return None;
     }
     // A run over whose kind lands nothing waits on its caller's done; one
-    // whose submission is due and on hold, on a retry of the submission, as
-    // a simple kind's place does.
-    let (act, why, words) = if held.place.kind.lands {
-        let hold = held.submission_hold().filter(|_| submission.due)?;
-        (Act::Retry, Waits::OnHold, hold.words.clone())
-    } else {
-        (Act::Done, Waits::Delivered, None)
-    };
+    // that lands is submitted, and waits on the merge queue.
+    if held.place.kind.lands {
+        return None;
+    }
+    let (act, why, words) = (Act::Done, Waits::Delivered, None);
     Some(WaitingOn {
         act,
         stage: None,
@@ -1403,15 +1409,7 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
                 ..on
             })
         }
-        StageState::OnHold => retry(
-            Waits::OnHold,
-            held.hold_on(&stage.name)
-                .or_else(|| {
-                    let session = stage.session.as_ref()?;
-                    held.hold_on(&session.stage)
-                })
-                .and_then(|hold| hold.words.clone()),
-        ),
+        StageState::WaitingOnCaller => retry(Waits::KindWaits, Some(kind_waits(&stage.name))),
         StageState::WaitingOnReadiness => retry(
             Waits::Unready,
             held.readiness
@@ -1449,8 +1447,7 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
 /// the merge queue; else a retry of its submission, with the forge's
 /// words where the merge queue holds its landing, which the forge
 /// refused, with the merge queue's words where its last submission
-/// failed, conflicted, was withdrawn or refused, with a hold's words
-/// where its submission is held, and otherwise since the settle that
+/// failed, conflicted, was withdrawn or refused, and otherwise since the settle that
 /// read none live
 /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
 fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
@@ -1481,9 +1478,6 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
             Waits::Submission
         };
         return waits(why, submission.waiting_since, Some(words.clone()));
-    }
-    if let Some(hold) = held.submission_hold() {
-        return waits(Waits::OnHold, Some(hold.since), hold.words.clone());
     }
     // One being submitted for the first time is the merge queue's too.
     if submission_open(held) || submission.in_merge_queue() {
@@ -1526,10 +1520,76 @@ fn own_tasks(tasks: &[OwnTask], now: Seconds) -> Vec<OwnTaskStatus> {
 mod tests {
     use super::*;
     use crate::telemetry::tests::{World, REPOSITORY};
-    use crate::Step;
+    use crate::{Retry, Step};
 
     /// Another repository than the world's own, of the world's kinds.
     const OTHER: &str = "/other";
+
+    /// A stage delivered before one its kind has wait starts nothing: the
+    /// place waits on its caller's retry of the later one since the
+    /// delivery, stalls once its bound has passed, and the retry starts it
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    #[test]
+    fn a_stage_that_its_kind_has_wait_is_a_question_to_the_caller() {
+        let world = World::new();
+        let KindsRead::Read { mut kinds, .. } =
+            world.kinds.read_kinds(REPOSITORY, &Revision::new("any"))
+        else {
+            panic!("the world's kinds");
+        };
+        let fix = kinds
+            .iter_mut()
+            .find(|kind| kind.name == "fix")
+            .expect("the fix kind");
+        let check = Stage {
+            name: "check".into(),
+            ..fix.stages[0].clone()
+        };
+        fix.stages[0].policy = Policy::Manual;
+        fix.stages.push(check);
+        world.kinds.set_kinds(REPOSITORY, kinds);
+        let id = world.launch("one");
+        let engine = world.engine();
+        engine.update(&id, |held| {
+            crate::telemetry::tests::delivered(&mut held.stages[0]);
+            Step::Write(())
+        });
+        let delivered_at = world.host.now();
+        let settled = |engine: &Engine| {
+            engine.settle(Some(&id));
+            let held = world.store.held(&id).expect("the place");
+            let waiting = held
+                .waiting
+                .unwrap_or_else(|| panic!("the place waits on nobody: {:?}", held.stages));
+            let on = waiting.on;
+            (
+                held.stages[1].state,
+                (on.act, on.stage, on.why, on.since),
+                waiting.stalled,
+            )
+        };
+        let on = (
+            Act::Retry,
+            Some("check".to_string()),
+            Waits::KindWaits,
+            Some(delivered_at),
+        );
+        assert_eq!(
+            settled(&engine),
+            (StageState::WaitingOnCaller, on.clone(), false),
+            "once code delivered"
+        );
+        world.host.advance(STALL_AFTER);
+        assert_eq!(
+            settled(&engine),
+            (StageState::WaitingOnCaller, on, true),
+            "once the bound passed"
+        );
+        let answer = engine.retry(&id, Retry::Stage("check".into()), None, false);
+        assert!(answer.refusal().is_none(), "{answer:?}");
+        let held = world.store.held(&id).expect("the place");
+        assert_eq!((held.stages[1].starts, held.waiting), (1, None));
+    }
 
     /// place-status' "Every read of one answer shares the bound".
     #[test]
@@ -1569,21 +1629,22 @@ mod tests {
             folder: folder.into(),
             base: "main".into(),
             binding: binding(merge_queue),
-            revision: Revision::new("c1"),
-            base_from: None,
+            revision: flume_fakes::commit(1),
+            base_from: Some(flume_seams::BaseFrom::NoOrigin),
             moved_at: None,
             unmoved: None,
         };
-        world.engine().update(&desk, |held| {
-            held.place.checkouts =
-                vec![checkout("queued", Some("queue")), checkout("fetched", None)];
-            Step::Write(())
-        });
+        let read = world.store.versioned(&desk).expect("the desk");
+        world.store.write(&desk, Some(read.version), None);
+        let mut held = read.state;
+        held.trace = None;
+        held.place.checkouts = vec![checkout("queued", Some("queue")), checkout("fetched", None)];
+        world.store.put(&desk, held);
         world.kinds.set_binding_held(
             "/named",
             BindingHeld::Read {
                 branch: "main".into(),
-                revision: Revision::new("c1"),
+                revision: flume_fakes::commit(1),
                 from: HeldFrom::Origin,
                 declaration: None,
                 binding: binding(Some("queue")),
@@ -1620,49 +1681,6 @@ mod tests {
             before + MERGE_QUEUE_WITHIN <= bound && bound <= after + MERGE_QUEUE_WITHIN,
             "10 seconds from the ask"
         );
-    }
-
-    /// the-list's "A statechart place's submission on hold": its run over,
-    /// its submission due and held
-    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-    #[test]
-    fn a_statechart_places_submission_on_hold_reads_held() {
-        let words = "Hold until the release is cut.";
-        let at_ten = 36_000;
-        let mut held = crate::telemetry::tests::held();
-        held.place.kind.lands = true;
-        held.stages[0].state = StageState::Delivered;
-        held.chart = Some(
-            serde_json::from_value(serde_json::json!({
-                "state": { "regions": { "main": "passed" }, "entered_at": { "main": at_ten } },
-                "template": "",
-                "over": true,
-            }))
-            .unwrap(),
-        );
-        held.submission.due = true;
-        held.holds = vec![flume_seams::Hold {
-            on: flume_seams::HoldOn::Submission,
-            words: Some(words.into()),
-            since: at_ten - 60,
-            bound: None,
-            lapsed: None,
-            by: None,
-        }];
-        crate::held::read_stall(&mut held, at_ten, Some(0), &|_| None);
-        let waiting = held.waiting.clone().expect("a wait");
-        assert_eq!(
-            (
-                waiting.on.act,
-                waiting.on.stage.as_deref(),
-                waiting.on.why,
-                waiting.on.since,
-                waiting.on.words.as_deref(),
-            ),
-            (Act::Retry, None, Waits::OnHold, Some(at_ten), Some(words))
-        );
-        let line = Engine::place_line(&held, None, false, None, None);
-        assert_eq!(line.state, "held", "its line");
     }
 
     /// caller-waits' "The move in status and in the stall": a simple

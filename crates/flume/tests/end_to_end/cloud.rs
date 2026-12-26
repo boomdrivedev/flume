@@ -1,20 +1,23 @@
 //! An attach, and the host's socket, proven against a running cloud, whose
 //! origin `FLUME_CLOUD_ORIGIN` names; the person or the gate that runs
 //! `flume:cloud` starts that cloud, and flume names nothing of how. Each
-//! test is ignored unless named. The cloud's stand-in member makes a drive
-//! and takes an attach code through the member's own routes, and a
-//! scratch host attaches by them through the function `flume host attach`
-//! calls, with the cloud itself and the host's key kept in a store in
+//! test is ignored unless named. The drive is one that the cloud's own signer
+//! made, whose id `FLUME_CLOUD_DRIVE` names, since a drive's make takes its
+//! member's signed start. The cloud's stand-in member takes an attach code
+//! through the member's own route, and a scratch host attaches by it
+//! through the function `flume host attach` calls, with the cloud itself and the host's key kept in a store in
 //! memory, so the run needs no credential and touches no keychain. The
 //! scratch host then holds its socket by the function `flume host` holds
 //! each account's socket with.
 
+use crate::common::{stopped, KeyRead};
 use flume::host::attach::{attach, labels, Accounts, TheCloud};
 use flume::host::socket::{self, Attached, Capacities};
 use flume::resident::Say;
 use flume_core::{Answer, HostCapacity, StreamCapacity};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -36,9 +39,20 @@ impl KeyStore for Memory {
         Ok(())
     }
 
-    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-        Ok(self.0.lock().unwrap().get(name.account()).cloned())
+    fn read<'a>(&'a self, name: &'a KeyName, _: &'a Halt) -> KeyRead<'a> {
+        let key = self.0.lock().unwrap().get(name.account()).cloned();
+        Box::pin(std::future::ready(Ok(key)))
     }
+}
+
+/// `call` run to its end on a runtime of one thread, as the command's own
+/// attach runs.
+fn on_a_runtime<T>(call: impl Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(call)
 }
 
 /// The running cloud's origin.
@@ -98,15 +112,23 @@ fn get_as_member(path: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}'s JSON: {error}: {text}"))
 }
 
-/// The drive `atlas` the member makes, by its id, and an attach code the
+/// The stand-in member's first account, by its id.
+fn account() -> String {
+    let listed = get_as_member("/session/accounts");
+    let id = listed["accounts"][0]["id"].as_str();
+    id.expect("the member's account").to_string()
+}
+
+/// The drive made for this run, by its id, and an attach code that the
 /// member takes.
 fn drive_and_code() -> (String, String) {
-    let made = post_as_member(
-        "/api/account/drives",
-        json!({"messageId": uuid(), "name": "atlas"}),
+    let drive = std::env::var("FLUME_CLOUD_DRIVE").unwrap_or_else(|_| {
+        panic!("FLUME_CLOUD_DRIVE is not set: it names a drive of the member's account")
+    });
+    let issued = post_as_member(
+        &format!("/api/accounts/{}/attach-codes", account()),
+        json!({"messageId": uuid()}),
     );
-    let issued = post_as_member("/api/account/attach-codes", json!({"messageId": uuid()}));
-    let drive = made["drive"].as_str().expect("the drive's id").to_string();
     let code = issued["code"].as_str().expect("the code").to_string();
     (drive, code)
 }
@@ -125,7 +147,7 @@ fn an_attach_to_a_running_cloud() {
     let (drive, code) = drive_and_code();
     let accounts = scratch_accounts();
     let store = Memory::default();
-    let answer = attach(
+    let answer = on_a_runtime(attach(
         &origin(),
         &code,
         false,
@@ -133,7 +155,7 @@ fn an_attach_to_a_running_cloud() {
         "studio",
         &TheCloud,
         Ok(&store),
-    );
+    ));
     println!("{}", answer.to_json());
     let Answer::Attached {
         host, drives, file, ..
@@ -144,12 +166,12 @@ fn an_attach_to_a_running_cloud() {
     assert!(
         drives
             .iter()
-            .any(|seen| seen.id == drive && seen.name.as_deref() == Some("atlas")),
-        "the attach does not name the member's drive atlas: {}",
+            .any(|seen| seen.id == drive && seen.name.is_some()),
+        "the attach does not name the member's drive {drive}: {}",
         answer.to_json()
     );
 
-    let view = get_as_member("/api/account");
+    let view = get_as_member(&format!("/api/accounts/{}", account()));
     let hosts = view["hosts"].as_array().cloned().unwrap_or_default();
     assert!(
         hosts.iter().any(|seen| seen["id"] == host.as_str()),
@@ -162,21 +184,16 @@ fn an_attach_to_a_running_cloud() {
     let store_id = format!("test_{drive}");
     let labels = labels().expect("the labels of host calls version 1");
     // weir's ask is async on its caller's runtime, here one of one thread.
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
-    let token = runtime
-        .block_on(sync_token(
-            &labels,
-            Path::new(file),
-            &store,
-            &store_id,
-            None,
-            OffsetDateTime::now_utc(),
-            &Halt::default(),
-        ))
-        .unwrap_or_else(|error| panic!("no sync token for {store_id}: {error}"));
+    let token = on_a_runtime(sync_token(
+        &labels,
+        Path::new(file),
+        &store,
+        &store_id,
+        None,
+        OffsetDateTime::now_utc(),
+        &Halt::default(),
+    ))
+    .unwrap_or_else(|error| panic!("no sync token for {store_id}: {error}"));
     assert_eq!(token.store(), store_id);
 }
 
@@ -193,7 +210,7 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
     let (_drive, code) = drive_and_code();
     let folder = scratch_accounts();
     let store = Arc::new(Memory::default());
-    let answer = attach(
+    let answer = on_a_runtime(attach(
         &origin(),
         &code,
         false,
@@ -201,7 +218,7 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
         "studio",
         &TheCloud,
         Ok(store.as_ref()),
-    );
+    ));
     println!("{}", answer.to_json());
     let Answer::Attached { host, file, .. } = &answer else {
         panic!("not attached: {}", answer.to_json());
@@ -259,14 +276,15 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
         })
     };
     let end = Instant::now() + Duration::from_secs(60);
-    let mut view = get_as_member("/api/account");
+    let read = || get_as_member(&format!("/api/accounts/{}", account()));
+    let mut view = read();
     while !alive(&view) {
         assert!(
             Instant::now() < end,
             "the Account does not name the host {host} alive with default at a room of 3 within 60 seconds: {view}"
         );
         std::thread::sleep(Duration::from_secs(1));
-        view = get_as_member("/api/account");
+        view = read();
     }
-    runtime.block_on(tasks.stop());
+    runtime.block_on(stopped(&tasks));
 }

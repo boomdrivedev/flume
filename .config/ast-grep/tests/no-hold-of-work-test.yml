@@ -1,0 +1,18 @@
+id: no-hold-of-work
+invalid:
+  - 'enum StageState { NotReached, OnHold }'
+  - 'fn f(on: HoldOn) {}'
+  - 'fn f() { launch.hold_submission = true; }'
+  - 'fn f() { let hold_submission = false; }'
+  - 'const HELP: &str = "Hold a stage: flume hold <place> <words>";'
+  - 'const HELP: &str = "--hold <stage>=<words>";'
+  - 'fn f() { println!("code on hold since 1793287734"); }'
+  - '// The caller put a hold the submission waits under; flume hold ends it.'
+valid:
+  - 'enum StageState { NotReached, WaitingOnCaller }'
+  - 'fn f(host: &dyn Host) { host.hold(&secret); }'
+  - 'struct HoldHeld { scope: Option<String> }'
+  - 'struct BranchHold { check: String }'
+  - 'fn f() { let branch_hold = entry.branch_hold.clone(); }'
+  - '// The file lock is held while the document is written.'
+  - 'fn f() { println!("the places flume holds"); }'

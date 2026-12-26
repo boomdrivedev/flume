@@ -142,6 +142,16 @@ impl Collector {
         paths
     }
 
+    /// The paths asked, once they are `expected`, or as they stand after
+    /// [`WITHIN`]: flume host sends a command's signals after its answer.
+    fn paths_once(&self, expected: &[&str]) -> Vec<String> {
+        let until = Instant::now() + WITHIN;
+        while self.paths() != expected && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.paths()
+    }
+
     fn clear(&self) {
         self.requests.lock().unwrap().clear();
     }
@@ -324,8 +334,15 @@ impl Host {
 
     /// The host's flume host, served where none is served yet.
     fn flume_host(&self) {
+        self.flume_host_with(&[]);
+    }
+
+    /// The host's flume host, served with `env` in its own environment where
+    /// none is served yet: it runs each command, so its environment is the
+    /// one that OpenTelemetry's variables are read in.
+    fn flume_host_with(&self, env: &[(&str, &str)]) {
         if self.flume_host.borrow().is_none() {
-            let mut command = self.command(&[]);
+            let mut command = self.command(env);
             command.args(["host", "--every", common::flume_host::EVERY]);
             *self.flume_host.borrow_mut() = Some(common::flume_host::FlumeHost::serve(
                 command,
@@ -363,11 +380,9 @@ impl Host {
         command
     }
 
-    /// Launches `fix--one`, its stage held with words holding [`PHRASE`],
-    /// so the place waits on its caller from its launch.
+    /// Launches `fix--one`, whose stage starts at once.
     fn launch(&self, env: &[(&str, &str)]) -> Ran {
         let brief = format!("mend {PHRASE} under /home/someone/notes");
-        let hold = format!("code=until {PHRASE} is read");
         let ran = self.flume(
             &[
                 "launch",
@@ -379,8 +394,6 @@ impl Host {
                 &self.kinds,
                 "--brief",
                 &brief,
-                "--hold",
-                &hold,
                 "--json",
             ],
             env,
@@ -389,9 +402,9 @@ impl Host {
         ran
     }
 
-    /// Retries the held stage with words holding [`PHRASE`] and a path:
-    /// the hold and the place's wait on its caller end, and its stage
-    /// starts.
+    /// Retries the stage whose agent ended, with words holding [`PHRASE`]
+    /// and a path: the place's wait on its caller ends, and its stage
+    /// starts again.
     fn retry(&self, place: &str, env: &[(&str, &str)]) -> Ran {
         let words = format!("{PHRASE}, as /home/someone/notes says");
         let ran = self.flume(
@@ -404,27 +417,60 @@ impl Host {
         ran
     }
 
-    /// The place `fix--one`'s location.
-    fn place(&self) -> String {
+    /// What status gives of the place `fix--one`.
+    fn status(&self) -> serde_json::Value {
         let ran = self.flume(&["status", "fix--one", "--json"], &[]);
         let json: serde_json::Value = serde_json::from_str(ran.text.trim()).expect("status");
-        json["status"]["places"][0]["place"]
+        json["status"]["places"][0].clone()
+    }
+
+    /// The place `fix--one`'s location, once its agent ended with nothing
+    /// delivered and the place waits on its caller. The printed command
+    /// ends no agent, so a retry is taken only after the agent ended where
+    /// a person ran it
+    /// (an-agent-lives-until-its-machine-sends-its-exit): its lease is
+    /// written ended, as `flume ack leased` writes it once its program
+    /// exits.
+    fn place(&self) -> String {
+        let place = self.status()["place"]
             .as_str()
             .expect("the place")
-            .to_string()
+            .to_string();
+        std::fs::write(
+            self.printed_file(&place).with_extension("lease"),
+            "{\"ended\":0}\n",
+        )
+        .expect("the lease");
+        let until = Instant::now() + WITHIN;
+        loop {
+            let status = self.status();
+            if !status["waiting_on"].is_null() {
+                return place;
+            }
+            assert!(
+                Instant::now() < until,
+                "the place did not wait on its caller within {WITHIN:?} of its agent's end: {status}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The text of the printed command's environment file of the place's
+    /// agent.
+    fn printed_env(&self, place: &str) -> String {
+        std::fs::read_to_string(self.printed_file(place)).expect("the environment file")
     }
 
     /// The printed command's environment file of the place's agent.
-    fn printed_env(&self, place: &str) -> String {
+    fn printed_file(&self, place: &str) -> PathBuf {
         let folder = StateDir::at(self.scratch.path("state/flume")).folder(&PlaceId::new(place));
         let dir = Path::new(&folder).join("printed");
-        let file = std::fs::read_dir(&dir)
+        std::fs::read_dir(&dir)
             .expect("the printed command's folder")
             .flatten()
             .map(|entry| entry.path())
             .find(|path: &PathBuf| path.extension().is_some_and(|ext| ext == "env"))
-            .expect("the printed command's environment");
-        std::fs::read_to_string(file).expect("the environment file")
+            .expect("the printed command's environment")
     }
 }
 
@@ -447,8 +493,8 @@ fn a_collector_that_never_answers_holds_no_answer() {
     // no connection: the test's own bound fails either, naming it
     // (a-gate-test-asserts-no-real-time-bound). Each command sends to a
     // collector of its own, so no connection of one is read as the
-    // other's; flume host sends its own signals only at its stop, after
-    // these checks.
+    // other's; flume host sends the signals of its own settles with the
+    // next command that acts.
     let host = Host::new("telemetry-never");
     let launch = Collector::new(Answers::Never);
     launch.watch(host.answer());
@@ -512,7 +558,7 @@ fn a_callers_collector_is_never_flumes() {
     // OpenTelemetry's variables name it or a proxy variable does
     // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says). The
     // agent is given the place's facts and its start's context. No request
-    // holds the brief's, the hold's or the retry's words, or a path
+    // holds the brief's or the retry's words, or a path
     // (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     let host = Host::new("telemetry-caller");
     let ours = Collector::new(Answers::Takes);
@@ -537,7 +583,7 @@ fn a_callers_collector_is_never_flumes() {
     );
     assert!(printed.contains("TRACEPARENT"), "{printed}");
     assert_eq!(
-        ours.paths(),
+        ours.paths_once(&["/v1/logs", "/v1/metrics", "/v1/traces"]),
         ["/v1/logs", "/v1/metrics", "/v1/traces"],
         "every signal at the table's collector; flume said {:?} and {:?}",
         launched.errors,
@@ -574,34 +620,37 @@ fn a_callers_collector_is_never_flumes() {
 
 #[test]
 fn otels_variables_turn_signals_off_and_never_on() {
-    // OpenTelemetry's variables turn signals off, and a variable never
-    // turns a signal on
+    // OpenTelemetry's variables, in flume host's environment, turn signals
+    // off, and a variable never turns a signal on
     // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     let host = Host::new("telemetry-off");
     let collector = Collector::new(Answers::Takes);
     host.sending_to(&collector, "");
-    host.launch(&[("OTEL_TRACES_EXPORTER", "none")]);
+    host.flume_host_with(&[("OTEL_TRACES_EXPORTER", "none")]);
+    host.launch(&[]);
     let place = host.place();
     collector.clear();
-    host.retry(&place, &[("OTEL_TRACES_EXPORTER", "none")]);
-    assert_eq!(collector.paths(), ["/v1/logs", "/v1/metrics"]);
+    host.retry(&place, &[]);
+    let sent = ["/v1/logs", "/v1/metrics"];
+    assert_eq!(collector.paths_once(&sent), sent);
 
     let host = Host::new("telemetry-disabled");
     host.sending_to(&collector, "");
     collector.clear();
-    host.launch(&[("OTEL_SDK_DISABLED", "true")]);
+    host.flume_host_with(&[("OTEL_SDK_DISABLED", "true")]);
+    host.launch(&[]);
     let place = host.place();
-    host.retry(&place, &[("OTEL_SDK_DISABLED", "true")]);
+    host.retry(&place, &[]);
     assert!(collector.requests().is_empty(), "{:?}", collector.paths());
 
     let host = Host::new("telemetry-never-on");
     host.sending_to(&collector, "traces = false\n");
     collector.clear();
-    host.launch(&[("OTEL_TRACES_EXPORTER", "otlp")]);
+    host.flume_host_with(&[("OTEL_TRACES_EXPORTER", "otlp")]);
+    host.launch(&[]);
     let place = host.place();
-    host.retry(&place, &[("OTEL_TRACES_EXPORTER", "otlp")]);
-    assert!(!collector.paths().contains(&"/v1/traces".to_string()));
-    assert!(!collector.paths().is_empty());
+    host.retry(&place, &[]);
+    assert_eq!(collector.paths_once(&sent), sent);
 }
 
 /// The answers of a launch, a list, a retry and a list of every place on
@@ -694,7 +743,16 @@ fn status_and_the_list_send_nothing() {
     }
     assert!(collector.requests().is_empty(), "{:?}", collector.paths());
     host.retry(&place, &[]);
-    assert!(collector.paths().contains(&"/v1/traces".to_string()));
+    // flume host sends once the retry has its answer.
+    let until = Instant::now() + WITHIN;
+    while !collector.paths().contains(&"/v1/traces".to_string()) {
+        assert!(
+            Instant::now() < until,
+            "the retry sent no span within {WITHIN:?}: {:?}",
+            collector.paths()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// The variable that makes this test binary, run again by

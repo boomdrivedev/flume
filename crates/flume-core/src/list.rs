@@ -338,7 +338,7 @@ mod tests {
     fn over(kept: Option<Kept>) -> Phase {
         Phase::Over {
             over: Over::Landed {
-                commit: Revision::new("c1"),
+                commit: flume_fakes::commit(1),
             },
             kept,
         }
@@ -416,7 +416,7 @@ mod tests {
     #[test]
     fn a_place_that_landed_or_was_dropped_is_left_out_whatever_keeps_it() {
         let landed = || Over::Landed {
-            commit: Revision::new("c1"),
+            commit: flume_fakes::commit(1),
         };
         let rows = [
             (over(None), true),

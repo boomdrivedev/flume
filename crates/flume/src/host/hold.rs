@@ -234,7 +234,30 @@ fn stop(scoping: &Scoping, secret: &Secret, login: &BTreeMap<String, String>) ->
 /// the first listing that finds none, or the processes left, each by its
 /// ID and its program, or why the host's processes could not be read.
 pub fn end_marked(secret: &Secret) -> HoldEnded {
-    let mark = Mark::of(secret);
+    end_all(Mark::of(secret))
+}
+
+/// Ends every process of an earlier setup of the place at `location`, as
+/// [`end_marked`] ends a start's. It looks twice, since macOS hides the
+/// environment of its own shell, which can begin one more as one ends.
+pub fn end_setup(location: &str) -> HoldEnded {
+    let mark = Mark::Setup(location.to_string());
+    match marked(&mark) {
+        Ok(found) if found.is_empty() => return HoldEnded::Ended,
+        Ok(_) => {}
+        Err(words) => return HoldEnded::Left { words },
+    }
+    match end_all(mark.clone()) {
+        HoldEnded::Ended => {
+            std::thread::sleep(BETWEEN);
+            end_all(mark)
+        }
+        left => left,
+    }
+}
+
+/// [`end_marked`] of the processes that carry `mark`.
+fn end_all(mark: Mark) -> HoldEnded {
     let left = |words: String| HoldEnded::Left { words };
     let deadline = Instant::now() + GRACE;
     let mut termed: BTreeSet<u32> = BTreeSet::new();
@@ -313,7 +336,7 @@ fn signal(pid: u32, mark: &Mark, signal: libc::c_int) {
         return;
     };
     // SAFETY: a signal sent to one process, whose environment was just
-    // read to hold the start's mark.
+    // read to hold the mark.
     unsafe { libc::kill(pid, signal) };
 }
 

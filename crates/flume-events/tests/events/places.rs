@@ -26,7 +26,8 @@ fn event(name: &str, mut fields: Value) -> Event {
 /// copy that the devenv shell names
 /// (a-tool-builds-each-schema-only-from-its-pinned-set).
 fn examples(version: u32, name: &str) -> Vec<Event> {
-    let file = pinned::pinned()
+    let file = pinned::DRIVE
+        .pinned()
         .unwrap_or_else(|why| panic!("{why}"))
         .join(format!("v{version}/{name}.schema.json"));
     let schema: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
@@ -1587,4 +1588,41 @@ fn an_answer_of_no_control_is_refused() {
     )
     .unwrap_err();
     assert!(refused.contains(CONTROL), "{refused}");
+}
+
+/// A launch's id reads from a launch of version 10 and, under a lease, from
+/// one of version 3, and an end of version 10 gives the id, its reason and
+/// the head of its branch.
+#[test]
+fn a_launchs_id_and_an_ends_reason_and_head_fold() {
+    let mut folded = 0;
+    for launched in examples(10, "PlaceLaunched") {
+        let fields = launched.args();
+        let place = fields["place_id"].as_str().expect("the place").to_string();
+        for ended in examples(10, "PlaceEnded") {
+            let mut end = ended.args();
+            end["place_id"] = json!(place);
+            let ended = Event::read("v10.PlaceEnded", end.clone()).expect("an end");
+            let places = Places::of([&launched, &ended]);
+            let facts = places.get(&place).expect("the place").clone();
+            let read = facts.ended.expect("the place's end");
+            assert_eq!(json!(facts.launch.launch_id), fields["launch_id"]);
+            assert_eq!(json!(read.launch_id), end["launch_id"]);
+            assert_eq!(json!(read.head), end["branch_head"]);
+            let words = end["reason"].get("text").cloned().unwrap_or(Value::Null);
+            assert_eq!(json!(read.reason), words);
+            folded += 1;
+        }
+    }
+    assert!(folded > 0, "no example of a launch and an end");
+    for launched in examples(3, "PlaceLaunched") {
+        let fields = launched.args();
+        let place = fields["place"].as_str().expect("the place");
+        let places = Places::of([&launched]);
+        let lease = fields["lease"].get("launch").cloned();
+        assert_eq!(
+            json!(places.get(place).expect("the place").launch.launch_id),
+            lease.unwrap_or(Value::Null)
+        );
+    }
 }

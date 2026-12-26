@@ -19,7 +19,9 @@ inputs:
       nixpkgs:
         follows: nixpkgs
   # The published schemas, at the commit that flume builds from: its store's,
-  # stores/flume/, and its host's socket's, sockets/flume-host/.
+  # stores/flume/, its host's store's, stores/flume-host-store/, and its
+  # host's socket's, sockets/flume-host/.
+  # It is on the main branch of boomdrivedev/schemas, with no stable branch yet.
   schemas:
-    url: github:boomdrivedev/schemas/f3135766a4453a7ad47ccefc1886a829d7e2704b
+    url: github:boomdrivedev/schemas/ad8063053e4d960c1691b1bd02e07dbdc42d166d
     flake: false

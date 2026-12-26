@@ -42,12 +42,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_landed_place,
         },
         Scenario {
-            name: "place line: a code stage on hold under no words is held, and stalled five minutes later",
+            name: "place line: a code stage its kind has wait is waiting for a retry, and stalled five minutes later",
             cites: &["47", "130"],
-            run: held_then_stalled,
+            run: waiting_for_a_retry_then_stalled,
         },
         Scenario {
-            name: "place line: a fix whose submission is read held, the forge having refused its landing, is landing refused, and stalled five minutes later under no hold's words",
+            name: "place line: a fix whose submission is read held, the forge having refused its landing, is landing refused, and stalled five minutes later",
             cites: &["112", "130"],
             run: a_landing_the_forge_refused,
         },
@@ -250,20 +250,20 @@ fn a_landed_place(_: &()) -> Outcome {
     Ok(())
 }
 
-fn held_then_stalled(_: &()) -> Outcome {
+fn waiting_for_a_retry_then_stalled(_: &()) -> Outcome {
     let world = World::new();
-    launched(&world.engine.launch(&Launch {
-        hold: vec!["code".into()],
-        ..launch("fix", "parser", Some("x"))
-    }))?;
-    let id = World::id("fix", "parser");
+    world.has_wait("change", &["code"]);
+    launched(&world.engine.launch(&launch("change", "parser", Some("x"))))?;
+    let id = World::id("change", "parser");
+    world.settle(&id);
+    super::settling::write_change(&world, "parser");
     world.settle(&id);
     let held = line(&world, &id)?;
-    ensure_eq!(held.state.as_str(), "held", "the state while held");
+    ensure_eq!(held.state.as_str(), "waiting for a retry", "the state");
     ensure_eq!(
         held.full.as_str(),
-        "fix--parser · fix@1 · code · held",
-        "the line while held"
+        "change--parser · change@3 · construct · run 1 · tasks 0/1 · waiting for a retry",
+        "the line, which names the stage it most recently started"
     );
     world.host.advance(STALL_AFTER);
     world.settle(&id);
@@ -405,6 +405,7 @@ fn nothing_called_and_nothing_written(_: &()) -> Outcome {
     world.queue.log.clear();
     world.host.log.clear();
     world.store.log.clear();
+    let written = world.written();
     let line = line(&world, &id)?;
     ensure_eq!(line.state.as_str(), "working", "the state");
     ensure_eq!(
@@ -432,6 +433,7 @@ fn nothing_called_and_nothing_written(_: &()) -> Outcome {
         "the store was asked more than a read: {:?}",
         world.store.log.calls()
     );
+    ensure_eq!(world.written(), written, "what the line wrote");
     ensure_eq!(version(&world), before, "the place's version");
     Ok(())
 }
@@ -584,16 +586,8 @@ fn hibernating_then_resumed(_: &()) -> Outcome {
 
 fn hibernated_waiting_on_its_answer(_: &()) -> Outcome {
     let world = World::new();
-    let (id, _) = super::hibernation::patch_asking(&world, "one")?;
-    // Its caller holds the move it waits on, so the hour it is kept open
-    // does not stall it.
-    if let Some(reason) = world
-        .engine()
-        .hold(&id, HoldOn::Waiting, "on the user's card", None, None)
-        .refusal()
-    {
-        return Err(format!("the hold was refused: {reason}"));
-    }
+    let unstalled = Some(2 * flume_core::KEEP_OPEN);
+    let (id, _) = super::hibernation::patch_asking_unstalled(&world, "one", unstalled)?;
     world.host.advance(flume_core::KEEP_OPEN);
     world.settle(&id);
     ensure_eq!(

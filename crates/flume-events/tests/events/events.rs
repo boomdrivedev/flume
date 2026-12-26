@@ -1,6 +1,7 @@
 //! Each event reads back from its name and its arguments, and a name that
 //! is no event's is refused, named.
 
+use super::examples::as_written;
 use crate::pinned;
 use flume_events::{name_of, unclassed, v1, v3, v5, Event, Failure, Refused, NAMES};
 use serde_json::Value;
@@ -30,15 +31,24 @@ fn each_type_gives_its_generated_name() {
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
 #[test]
 fn a_selection_is_held_to_the_definition() {
-    assert_eq!(unclassed(&["v1.StageEnded"], &[]), ["v2.StageEnded"]);
     assert_eq!(
-        unclassed(&["v1.StageEnded"], &["v2.StageEnded"]),
+        unclassed(&["v1.StageEnded"], &[]),
+        ["v2.StageEnded", "v10.StageEnded"]
+    );
+    assert_eq!(
+        unclassed(&["v1.StageEnded"], &["v2.StageEnded", "v10.StageEnded"]),
         Vec::<&str>::new()
     );
     assert_eq!(unclassed(&["v1.PlaceMoved"], &[]), ["v1.PlaceMoved"]);
     assert_eq!(
         unclassed(&["v1.PlaceLaunched", "v1.PlaceEnded"], &[]),
-        ["v3.PlaceLaunched"]
+        [
+            "v3.PlaceLaunched",
+            "v9.PlaceEnded",
+            "v9.PlaceLaunched",
+            "v10.PlaceEnded",
+            "v10.PlaceLaunched"
+        ]
     );
 }
 
@@ -55,7 +65,8 @@ fn examples() -> Vec<(String, Value)> {
 /// Each example of each event of version `version` of the pinned copy, with
 /// the event's name.
 fn examples_of(version: u32) -> Vec<(String, Value)> {
-    let dir = pinned::pinned()
+    let dir = pinned::DRIVE
+        .pinned()
         .unwrap_or_else(|why| panic!("{why}"))
         .join(format!("v{version}"));
     let mut found = vec![];
@@ -100,7 +111,8 @@ fn each_event_reads_back_from_its_name_and_its_json() {
     for (name, json) in examples {
         let event = Event::read(&name, json.clone()).unwrap_or_else(|why| panic!("{why}"));
         assert_eq!(event.name(), name);
-        assert_eq!(event.args(), json, "{name}");
+        let args = event.args();
+        assert_eq!(args, as_written(&json, &args), "{name}");
         let version: u32 = name[1..name.find('.').expect("v<N>.<Name>")]
             .parse()
             .expect("a version's number");
@@ -108,7 +120,7 @@ fn each_event_reads_back_from_its_name_and_its_json() {
         let again = Event::read(event.name(), event.args()).expect("read again");
         assert_eq!(again, event, "{name}");
         let input = event.input().unwrap_or_else(|why| panic!("{why}"));
-        assert_eq!((input.name(), input.args()), (name.as_str(), &json));
+        assert_eq!((input.name(), input.args()), (name.as_str(), &args));
         let written = serde_json::to_value(&event).expect("written whole");
         assert_eq!(written["name"], Value::from(name.as_str()));
         let whole: Event = serde_json::from_value(written).expect("read whole");

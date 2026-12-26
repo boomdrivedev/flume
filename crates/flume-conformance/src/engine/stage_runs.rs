@@ -153,7 +153,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_report_in_the_places_own_folder,
         },
         Scenario {
-            name: "end: a place held with a stage delivering report:notes.md, as an earlier flume launched it, delivers with the report inside the place",
+            name: "end: a place held with a stage delivering report:notes.md, a report inside its tree, delivers with the report inside the place",
             cites: &["21", "24"],
             run: a_place_launched_before_its_report_inside_it,
         },
@@ -171,11 +171,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "end: a retry of a stage that has delivered starts afresh, and is not delivered with no commit of its own",
             cites: &["25", "49", "110"],
             run: a_delivered_stages_retry_starts_afresh,
-        },
-        Scenario {
-            name: "end: a stage written before it kept its count counts from its next start, as flume did",
-            cites: &["25", "49"],
-            run: a_stage_written_before_counts_from_its_next_start,
         },
         Scenario {
             name: "end: S131, a fix round whose agent makes no commit is not delivered, and the caller's retry of the submission submits the same head with no agent started",
@@ -268,12 +263,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 fn the_prompt_rendered(_: &()) -> Outcome {
     let world = World::new();
     let brief = "Bump the pin to 2.4.1.\n\nKeep the lockfile — exactly as it stands.";
-    let mut held = launch("fix", "one", Some(brief));
-    held.hold = vec!["code".into()];
-    launched(&world.engine.launch(&held))?;
+    world.stands_unready(REPOSITORY, "fix");
+    launched(&world.engine.launch(&launch("fix", "one", Some(brief))))?;
     let calls = (
         world.terminal.log.calls().len(),
-        world.store.log.count("write"),
+        world.store.events(),
         world.agent.log.count("command"),
     );
     let text = match world.engine.prompt(&World::id("fix", "one"), "code") {
@@ -291,7 +285,7 @@ fn the_prompt_rendered(_: &()) -> Outcome {
     ensure_eq!(
         (
             world.terminal.log.calls().len(),
-            world.store.log.count("write"),
+            world.store.events(),
             world.agent.log.count("command"),
         ),
         calls,
@@ -1104,7 +1098,7 @@ fn the_six_forms(_: &()) -> Outcome {
             Deliverable::CommittedReport { .. } => {
                 world.commit(&branch, &["notes/report.md"]);
             }
-            Deliverable::Unreadable { .. } => {}
+            Deliverable::Claims | Deliverable::Unreadable { .. } => {}
         }
         world.settle(&id);
         ensure_eq!(
@@ -1429,7 +1423,7 @@ fn a_report_in_the_places_own_folder(_: &()) -> Outcome {
 
 /// stage-runs' "A place launched before, its report inside it": a place
 /// keeps its kind as its launch read it, so a held stage that delivers a
-/// report inside the place, as an earlier flume launched it, reads it there
+/// report inside the place reads it there
 /// (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
 fn a_place_launched_before_its_report_inside_it(_: &()) -> Outcome {
     let world = World::new();
@@ -1440,14 +1434,14 @@ fn a_place_launched_before_its_report_inside_it(_: &()) -> Outcome {
         }),
         "one",
     )?;
-    // Its held state as an earlier flume launched it, its report inside
-    // the place.
-    let mut before = world.held(&id).ok_or("no held state")?;
-    before.place.kind.stages[0].deliverables = vec![Deliverable::Report {
-        path: "notes.md".into(),
-    }];
-    let path = format!("{}/notes.md", before.place.location);
-    world.store.put(&id, before);
+    // Its kind as its launch read it, the report inside the place.
+    world.store.again(&id, |held| {
+        held.place.kind.stages[0].deliverables = vec![Deliverable::Report {
+            path: "notes.md".into(),
+        }];
+    });
+    let held = world.held(&id).ok_or("no held state")?;
+    let path = format!("{}/notes.md", held.place.location);
     let work = World::identity("notes", "one", "work", 1);
     world.terminal.set_state(&work, AgentState::Working);
     world.host.advance(1);
@@ -1522,9 +1516,12 @@ fn a_change_written_with_a_tracked_file_changed(_: &()) -> Outcome {
 
 fn a_delivered_stages_retry_starts_afresh(_: &()) -> Outcome {
     let world = World::new();
-    let mut held = launch("change", "plan", Some("plan it"));
-    held.hold = vec!["code".into()];
-    launched(&world.engine.launch(&held))?;
+    world.has_wait("change", &["code"]);
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
     let id = World::id("change", "plan");
     world.settle(&id);
     write_change(&world, "plan");
@@ -1569,58 +1566,6 @@ fn a_delivered_stages_retry_starts_afresh(_: &()) -> Outcome {
         words.contains("change written") && words.contains("since the stage started"),
         "the words name not the change it lacks: {words}"
     );
-    Ok(())
-}
-
-fn a_stage_written_before_counts_from_its_next_start(_: &()) -> Outcome {
-    let world = World::new();
-    world.queue.plan_submits(vec![Plan::Hold]);
-    let id = fix_begun(&world, "one")?;
-    let first = World::identity("fix", "one", "code", 1);
-    world.terminal.set_state(&first, AgentState::Working);
-    world.commit("fix/one", &["fix.rs"]);
-    asks(&world, &id, &first, 0, COMMITTED_ASKS)?;
-    // The document as a flume before stages kept their count wrote it.
-    let read = world.store.versioned(&id).ok_or("no held state")?;
-    let mut json = serde_json::to_value(&read.state).map_err(|error| error.to_string())?;
-    let code = &mut json["stages"][0];
-    code.as_object_mut().ok_or("a stage")?.remove("counts");
-    code["start"]
-        .as_object_mut()
-        .ok_or("a start")?
-        .remove("counts");
-    let before: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
-    ensure_eq!(before.stages[0].counts, None, "code's count written before");
-    ensure!(
-        matches!(
-            world.store.write(&id, Some(read.version), Some(&before)),
-            Written::Written { .. }
-        ),
-        "the earlier held state was not written"
-    );
-    retried(&world, &id, "code", COMMITTED_ANSWER)?;
-    world.settle(&id);
-    let code = stage_held(&world, &id, 0)?;
-    ensure_eq!(
-        code.state,
-        StageState::Begun,
-        "code, counting from the retry's start"
-    );
-    ensure_eq!(
-        (
-            code.counts.map(|counts| counts.start),
-            code.start.and_then(|start| start.counts)
-        ),
-        (Some(2), None),
-        "code's count and its retry's"
-    );
-    let second = World::identity("fix", "one", "code", 2);
-    let words = stop_words(&world, &second).ok_or("the agent was not sent back")?;
-    ensure!(
-        words.contains("commits"),
-        "the words name not commits: {words}"
-    );
-    ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
     Ok(())
 }
 
@@ -2425,8 +2370,8 @@ fn stop_words(world: &World, identity: &Identity) -> Option<String> {
 fn s24_sent_back(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("x"));
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     launched(&world.engine.launch(&fix))?;
     world.settle(&id);
     let code = World::identity("fix", "one", "code", 1);
@@ -2581,10 +2526,26 @@ fn a_hibernating_code_stage(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The place as `change` leaves it, by the events of one write.
+fn rewritten(world: &World, id: &PlaceId, change: impl FnOnce(&mut HeldState)) -> Outcome {
+    let read = world
+        .store
+        .versioned(id)
+        .ok_or("the place holds no state")?;
+    let mut next = read.state;
+    change(&mut next);
+    let written = world.store.write(id, Some(read.version), Some(&next));
+    ensure!(
+        matches!(written, Written::Written { .. }),
+        "the place was not written: {written:?}"
+    );
+    Ok(())
+}
+
 /// stage-runs' "A second run beside the place's one": a place of two
 /// stages, `a` then `b`, left with `b` waiting for room beside its current
-/// `a`, as a flume before the rule could leave one. Once room frees, `a`
-/// starts alone; `b`'s start is refused, its wait ended and its words gone
+/// `a`. Once room frees, `a` starts alone; `b`'s start is refused, its wait
+/// ended and its words gone
 /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
 fn a_second_wait_beside_the_places_run(_: &()) -> Outcome {
     let world = World::new();
@@ -2608,15 +2569,40 @@ fn a_second_wait_beside_the_places_run(_: &()) -> Outcome {
         Some(StageState::WaitingForRoom),
         "a on a full host"
     );
-    let mut held = world.held(&id).ok_or("the place holds no state")?;
-    held.stages[1].state = StageState::WaitingForRoom;
-    // Ahead of a in the queue, so its start is asked first.
-    held.stages[1].room = Some(RoomWait {
-        order: 0,
-        words: Some("Stale words.".into()),
-        ..RoomWait::default()
-    });
-    world.seed(&id, held);
+    // b's wait for room begins, then a's again, so a is the place's current
+    // stage and both wait.
+    let now = world.host.now();
+    rewritten(&world, &id, |held| {
+        held.current = Some(1);
+        let b = &mut held.stages[1];
+        b.state = StageState::WaitingForRoom;
+        b.since = Some(now);
+        b.wait_recorded = Some(now);
+        // Ahead of a in the queue, so its start is asked first.
+        b.room = Some(RoomWait {
+            order: 0,
+            words: Some("Stale words.".into()),
+            ..RoomWait::default()
+        });
+    })?;
+    rewritten(&world, &id, |held| {
+        held.current = Some(0);
+        if let Some(room) = &mut held.stages[0].room {
+            room.order += 1;
+        }
+    })?;
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure_eq!(
+        (
+            held.current,
+            held.stages
+                .iter()
+                .map(|stage| (stage.state, stage.room.is_some()))
+                .collect::<Vec<_>>()
+        ),
+        (Some(0), vec![(StageState::WaitingForRoom, true); 2]),
+        "a the current stage, and both waiting for room"
+    );
     world.host.set_bound(None);
     world.settle(&id);
     world.settle(&id);
