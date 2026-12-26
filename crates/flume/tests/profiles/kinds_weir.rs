@@ -5,8 +5,8 @@
 //! table's mode, an agents table's session read as no setting, an
 //! elaboration section, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
-//! version with change@1 to change@13, chore@1 and chore@2, and fix@1 and
-//! fix@2 side by side, change@6 to change@13 statechart kinds, what their
+//! version with change@1 to change@14, chore@1 and chore@2, and fix@1 and
+//! fix@2 side by side, change@6 to change@14 statechart kinds, what their
 //! prompts ask, the newest's one way to ask and the mode they give
 //! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5's
 //! OpenSpec commands, change@6's archive check in a scratch copy of the
@@ -1158,16 +1158,16 @@ type Summary = (
 
 #[test]
 fn flumes_own_kinds_are_built_in() {
-    // change@1 to change@13, chore@1 and chore@2, and fix@1 and fix@2, all
+    // change@1 to change@14, chore@1 and chore@2, and fix@1 and fix@2, all
     // landing (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands);
     // change@1 to change@5 each construct, code and verify, change@2's code
     // stage repeating per task group and change@1's, change@3's, change@4's
     // and change@5's not, and each simple version's last stage's `on_fail`
-    // `code`; change@6 to change@13 the statechart kinds of propose, apply
+    // `code`; change@6 to change@14 the statechart kinds of propose, apply
     // and verify, with no simple stage
     // (each-next-version-of-a-family-kind-is-a-statechart-kind). Every
-    // stage of change@4 to change@13, chore@2 and fix@2 gives one agent
-    // `full` and nothing else, but change@13's its window too
+    // stage of change@4 to change@14, chore@2 and fix@2 gives one agent
+    // `full` and nothing else, but change@13's and change@14's its window too
     // (each-stage-of-a-kind-declares-its-agents-window), and every earlier
     // version's one agent no setting
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
@@ -1234,6 +1234,7 @@ fn flumes_own_kinds_are_built_in() {
             ("change".into(), 11, "change".into(), false, true, vec![]),
             ("change".into(), 12, "change".into(), false, true, vec![]),
             ("change".into(), 13, "change".into(), false, true, vec![]),
+            ("change".into(), 14, "change".into(), false, true, vec![]),
             one_stage("chore", 1),
             one_stage("chore", 2),
             one_stage("fix", 1),
@@ -1259,7 +1260,8 @@ fn flumes_own_kinds_are_built_in() {
             "change@10",
             "change@11",
             "change@12",
-            "change@13"
+            "change@13",
+            "change@14"
         ],
         "the statechart kinds of flume's own"
     );
@@ -1279,7 +1281,7 @@ fn flumes_own_kinds_are_built_in() {
                     .is_some_and(|prompt| prompt.contains("{{needs}}")),
                 "{at}'s {path}"
             );
-            let given = if kind.version == 13 {
+            let given = if kind.version >= 13 {
                 windowed(&full, path)
             } else {
                 full.clone()
@@ -1311,7 +1313,7 @@ fn flumes_own_kinds_are_built_in() {
     }
 }
 
-/// `settings` with the auto-compact window change@13 gives the stage at
+/// `settings` with the auto-compact window change@13 and change@14 give the stage at
 /// `path`: 600000 for propose and verify, which compare, and 400000 for
 /// apply, which builds (each-stage-of-a-kind-declares-its-agents-window).
 fn windowed(settings: &Settings, path: &str) -> Settings {
@@ -4680,6 +4682,7 @@ fn flumes_own_as_packages() {
             ("flume/change@11".to_string(), length),
             ("flume/change@12".to_string(), length),
             ("flume/change@13".to_string(), length),
+            ("flume/change@14".to_string(), length),
             ("flume/chore@1".to_string(), length),
             ("flume/chore@2".to_string(), length),
             ("flume/fix@1".to_string(), length),
