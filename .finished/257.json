@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 257,
+  "branch": "main",
+  "head": "367975a3e485982047c8a7a980b3064d6733a08c",
+  "from": {
+    "agent": "bolt/flumes-tree-holds-no-dead-tooling",
+    "worktree": "pull/343",
+    "head": "bolt/flumes-tree-holds-no-dead-tooling"
+  },
+  "submitted": "2026-12-22T08:48:57Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "899d5e4694e250ff4df9f5f57f753d05f2252f36",
+    "on": "9dca896625b7df22ae35a8384314c9451280e432",
+    "submissions": [
+      257
+    ]
+  },
+  "result": "passed",
+  "landed_as": "993407c2c163613f93b76fad91352117cde4cb82",
+  "subject": "bolt/flumes-tree-holds-no-dead-tooling",
+  "under_test_ms": 351000,
+  "span": "00-a3a006747823fe374e013b38eccbc50c-10513861361abc8c-01"
+}

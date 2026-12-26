@@ -1,0 +1,50 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 333,
+  "branch": "main",
+  "head": "aca01d71c635915f093c706dc3468d231d470237",
+  "from": {
+    "agent": "fix/main--flume-knows-claude-codes-new-trust-question",
+    "worktree": "pull/363",
+    "head": "fix/main--flume-knows-claude-codes-new-trust-question"
+  },
+  "submitted": "2026-12-24T04:02:15Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "c4d2e641890f5674d0225ca32c94116d1635b56e",
+    "on": "bd768dfbb5c629d2e88bb711477d2def5ae9c8e5",
+    "submissions": [
+      333
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "flume:test",
+      "hash": "f7cf669a2b66d7b1161e94d0d434bf0954596e57a9cbd935d2d986f42e663328",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/main/c153-macos-arm64/flume:test.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/main/c153-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T12:19:20Z"
+  },
+  "subject": "fix/main--flume-knows-claude-codes-new-trust-question",
+  "under_test_ms": 693000,
+  "runs_with_no_outcome": 1,
+  "span": "00-d866c1ec44342ab2ce406bba59bb9c32-f9924b007a74b9d2-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-24T04:13:44Z"
+  }
+}

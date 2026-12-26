@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 391,
+  "branch": "main",
+  "head": "234966e4084048e5c25135555725538a442087a1",
+  "from": {
+    "agent": "bolt/flume-writes-the-stable-sets-versions",
+    "worktree": "pull/376",
+    "head": "bolt/flume-writes-the-stable-sets-versions"
+  },
+  "submitted": "2026-12-25T20:38:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f4fa4fb24b758638b0d77d64148203edb9338ae5",
+    "on": "a736ed6a5eb692e38388e70c61b9d953571f6a00",
+    "submissions": [
+      391
+    ]
+  },
+  "result": "passed",
+  "landed_as": "bd7a638794f2a0341c155b07107c4d6b37d500d6",
+  "subject": "bolt/flume-writes-the-stable-sets-versions",
+  "under_test_ms": 369000,
+  "span": "00-9c8beffccd1f2650e799e9cfd30590f7-5eded2713e15700d-01"
+}

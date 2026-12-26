@@ -1,0 +1,56 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 222,
+  "branch": "main",
+  "head": "195ed76502f2fe1b5159f983c0e6758f284cdf9b",
+  "from": {
+    "agent": "bolt/flume-keeps-the-residents-version-rule",
+    "worktree": "pull/336",
+    "head": "bolt/flume-keeps-the-residents-version-rule"
+  },
+  "submitted": "2026-12-21T21:22:29Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "c6156e477678ccb66cd5f08de8952de58c236e99",
+    "on": "75361c9c47784a756c5a3f1d2e8fb2df68297581",
+    "submissions": [
+      222
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "site:install",
+      "hash": "121af81d66ae7ad56e58b66563b8024af4400a820ae921fcbd49a85b20f5b22e",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/main/c122-macos-arm64/site:install.log",
+      "system": "macos-arm64"
+    },
+    {
+      "task": "site:build",
+      "system": "macos-arm64",
+      "failed_by": [
+        "site:install"
+      ]
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/main/c122-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-21T23:09:34Z"
+  },
+  "subject": "bolt/flume-keeps-the-residents-version-rule",
+  "under_test_ms": 842000,
+  "span": "00-d5a0927f89d73e7c32758bba08754db3-fe342c612416b5f8-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-21T21:37:05Z"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 174,
+  "branch": "main",
+  "head": "9900ab904bbd2b655e22c1884fc6239d3d252af3",
+  "from": {
+    "agent": "bolt/a-standing-follow-is-a-source-of-the-drives-settings",
+    "worktree": "pull/319",
+    "head": "bolt/a-standing-follow-is-a-source-of-the-drives-settings"
+  },
+  "submitted": "2026-12-18T06:42:59Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "94fa51dfd85ab4742150377e84f03f2cbfbf2a8d",
+    "on": "14f7e874a0bb67ac06eb844f5bfe129b3878f266",
+    "submissions": [
+      174
+    ]
+  },
+  "result": "passed",
+  "landed_as": "dc46c795687b61aa176a71e9e40bb8fc2905793e",
+  "subject": "bolt/a-standing-follow-is-a-source-of-the-drives-settings",
+  "under_test_ms": 110000,
+  "span": "00-00cca37c94a745fc0fad29e8c2eb9c99-2ca5d565fa81f3cb-01"
+}

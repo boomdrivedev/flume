@@ -1,0 +1,63 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 372,
+  "branch": "main",
+  "head": "fa7048b1c79056916d457d715d1726d731a47aa7",
+  "from": {
+    "agent": "fix/main--the-older-version-takes-three-landings",
+    "worktree": "pull/371",
+    "head": "fix/main--the-older-version-takes-three-landings"
+  },
+  "submitted": "2026-12-24T18:25:59Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "94489bc4577c6ec28077d5bb9aded732fb10193d",
+    "on": "6cf357af947712bec92380215fb8b92769d25a78",
+    "submissions": [
+      372
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "#check-fast",
+      "system": "macos-arm64",
+      "not_run": "its executor stopped before it reported"
+    },
+    {
+      "task": "#check-openspec",
+      "system": "macos-arm64",
+      "not_run": "its executor stopped before it reported"
+    },
+    {
+      "task": "#check-static",
+      "system": "macos-arm64",
+      "not_run": "its executor stopped before it reported"
+    },
+    {
+      "task": "nix:build",
+      "system": "macos-arm64",
+      "not_run": "its executor stopped before it reported"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64"
+    }
+  ],
+  "withdrawn": {
+    "by": "fix/main--the-older-version-takes-three-landings",
+    "at": "2026-12-24T18:32:07Z"
+  },
+  "subject": "fix/main--the-older-version-takes-three-landings",
+  "under_test_ms": 266000,
+  "runs_with_no_outcome": 3,
+  "span": "00-7e3043878e6db4c1bd0804c96cda6e38-5cbbfa67602dd0a4-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-24T18:31:08Z"
+  }
+}

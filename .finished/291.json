@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 291,
+  "branch": "main",
+  "head": "776a066990dd3cbd1740c6f961858efa2850ab89",
+  "from": {
+    "agent": "bolt/flumes-checks-of-specs-and-format",
+    "worktree": "pull/345",
+    "head": "bolt/flumes-checks-of-specs-and-format"
+  },
+  "submitted": "2026-12-23T04:53:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "5a3a8aa7a6578c07f1b90061d3f17ec38fe68b86",
+    "on": "7585806dab0ec8cd2daa33dfcd9d26a5c7b8ac1f",
+    "submissions": [
+      291
+    ]
+  },
+  "result": "passed",
+  "landed_as": "28a0f58f2359a55ad6ce36182d37d8bf9d90e2ca",
+  "subject": "bolt/flumes-checks-of-specs-and-format",
+  "under_test_ms": 638000,
+  "span": "00-127acfab2f5cb26d13e2e1c506966c43-75a0d032b8ea033a-01"
+}

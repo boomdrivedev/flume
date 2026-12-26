@@ -1,0 +1,47 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 110,
+  "branch": "main",
+  "head": "28d271332b0d9bc03117d9347cdde629acdc5406",
+  "from": {
+    "agent": "bolt/flumes-status-reads-start-no-git",
+    "worktree": "pull/290",
+    "head": "bolt/flumes-status-reads-start-no-git"
+  },
+  "submitted": "2026-12-13T04:07:52Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "d4dc7b05aa9f7241ef02c2845ab693f93413ff2d",
+    "on": "608e617b8d03897875fed8c939fe59d1a462cea5",
+    "submissions": [
+      110
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "root:lint",
+      "hash": "acb947e7f56630d109056c174513088422f1317bc79ab17d39937f8724ad8bbc",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/main/c74/root:lint.log"
+    }
+  ],
+  "run_logs": [
+    {
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/main/c74/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-13T05:17:03Z"
+  },
+  "subject": "bolt/flumes-status-reads-start-no-git",
+  "under_test_ms": 163000,
+  "span": "00-a4663e740045c9a848616c325d94e3aa-56344ee990523410-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-13T04:10:49Z"
+  }
+}

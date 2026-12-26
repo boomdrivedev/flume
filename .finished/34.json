@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 34,
+  "branch": "main",
+  "head": "a074463476777edf18d8cf2001a44dd5836b253a",
+  "from": {
+    "agent": "bolt/flumes-event-list-comes-from-weir",
+    "worktree": "pull/247",
+    "head": "bolt/flumes-event-list-comes-from-weir"
+  },
+  "submitted": "2026-12-07T17:47:09Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "608a917c606e7c8bf49ac22c1beda9e242560a2c",
+    "on": "6a9a3fe28760ae3a6cde5c9b3e2a92bccc828414",
+    "submissions": [
+      34
+    ]
+  },
+  "result": "passed",
+  "landed_as": "712a8de53a7c4381d90b90f2f473a7df92dacde7",
+  "subject": "bolt/flumes-event-list-comes-from-weir",
+  "under_test_ms": 35000
+}

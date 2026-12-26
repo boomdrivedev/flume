@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 247,
+  "branch": "main",
+  "head": "9abba6cecb154f2df450d07025ec52a3376c0c84",
+  "from": {
+    "agent": "fix/main--status-costs-what-stands-and-not-the-history",
+    "worktree": "pull/341",
+    "head": "fix/main--status-costs-what-stands-and-not-the-history"
+  },
+  "submitted": "2026-12-22T05:18:12Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "885538ca4f4318b15cd21ad7c254ae41767211d0",
+    "on": "10b1b4bddd18869aae63caacf51c8f2783c0d1c3",
+    "submissions": [
+      247
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c1926d4bd72edbd6b104c16ef1cbee88d710bcdf",
+  "subject": "fix/main--status-costs-what-stands-and-not-the-history",
+  "under_test_ms": 526000,
+  "runs_with_no_outcome": 1,
+  "span": "00-69def0ae946506b5c386db5ebcf0b4f4-08a03fc2def70c90-01"
+}

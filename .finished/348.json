@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 348,
+  "branch": "main",
+  "head": "b9be42f1957ac7193668a9531230b97ef34ddafe",
+  "from": {
+    "agent": "bolt/flume-learns-what-each-drive-syncs-at-each-connection",
+    "worktree": "pull/366",
+    "head": "bolt/flume-learns-what-each-drive-syncs-at-each-connection"
+  },
+  "submitted": "2026-12-24T12:18:58Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8164b9e9661ea987aa7af98a088a128168934c40",
+    "on": "2af36da36b5f9ced7b5b91011a5f1c1f6c57bff4",
+    "submissions": [
+      348
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7de7122b4ad8585d4e75b033ebf56dffbbdfb77b",
+  "subject": "bolt/flume-learns-what-each-drive-syncs-at-each-connection",
+  "under_test_ms": 2875000,
+  "span": "00-ba605353645a7ba48e024dc89fec7fa1-38901cc81ca4c91b-01"
+}

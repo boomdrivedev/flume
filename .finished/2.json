@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 2,
+  "branch": "main",
+  "head": "6676ada29ff292f03656617c1b2cfda8b4760acb",
+  "from": {
+    "agent": "fix/main--a-wrapped-program-is-the-program-the-settings-name",
+    "worktree": "pull/218",
+    "head": "fix/main--a-wrapped-program-is-the-program-the-settings-name"
+  },
+  "submitted": "2026-12-04T21:27:03Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f631e2a4cbdceca91680b299a372f85f217822dd",
+    "on": "c2038b227a5fdd7d3b3a07a7091df373e1bfb58e",
+    "submissions": [
+      2
+    ]
+  },
+  "result": "passed",
+  "landed_as": "974d474d8d30badcc6b1ee168bd8bdeacd0eb2e5",
+  "subject": "fix/main--a-wrapped-program-is-the-program-the-settings-name",
+  "under_test_ms": 53000
+}

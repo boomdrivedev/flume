@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 280,
+  "branch": "main",
+  "head": "559a37c57d3746481ae93634cfee4a6b3068620b",
+  "from": {
+    "agent": "fix/main--a-reconnect-keeps-each-drives-stores",
+    "worktree": "pull/350",
+    "head": "fix/main--a-reconnect-keeps-each-drives-stores"
+  },
+  "submitted": "2026-12-23T02:55:18Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "5a7761159b25126d3b05531dc56632462a7761c6",
+    "on": "f6e098d4015fa63a770247a63f8014ed524a13d7",
+    "submissions": [
+      280
+    ]
+  },
+  "result": "passed",
+  "landed_as": "9feccd10c56621b83c2206435d7c3d8a5bf5f352",
+  "subject": "fix/main--a-reconnect-keeps-each-drives-stores",
+  "under_test_ms": 734000,
+  "span": "00-fb01d3b167a813a76966016b19884577-b88a4efe5014d666-01"
+}

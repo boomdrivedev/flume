@@ -1,0 +1,32 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 175,
+  "branch": "main",
+  "head": "d3ab4375f7e6a1ebc1dd1222ed676a05e0294605",
+  "from": {
+    "agent": "fix/a-take-on-an-answer-shows-in-status-and-is-settled-when-its-process-ends",
+    "worktree": "pull/320",
+    "head": "fix/a-take-on-an-answer-shows-in-status-and-is-settled-when-its-process-ends"
+  },
+  "submitted": "2026-12-18T06:56:50Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume-fakes/src/lib.rs"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-18T07:03:49Z"
+  },
+  "subject": "fix/a-take-on-an-answer-shows-in-status-and-is-settled-when-its-process-ends",
+  "span": "00-cf30b3cb91c173d3d7d6cf83aed46726-6bcc88e63e8b2be0-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-18T06:56:54Z"
+  }
+}

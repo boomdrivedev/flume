@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 238,
+  "branch": "main",
+  "head": "3aa01a6f1f2bd5b50aa631b73dac3bc0e5c3d278",
+  "from": {
+    "agent": "bolt/a-machine-reports-its-versions",
+    "worktree": "pull/339",
+    "head": "bolt/a-machine-reports-its-versions"
+  },
+  "submitted": "2026-12-22T02:31:58Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "f1a7caa2a67d9df9bc9c5957bed48d8b5d1ef3cd",
+    "on": "80baad347e0bf9e370789336c28794dd54cc2cac",
+    "submissions": [
+      238
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3370bd3ba0f9a9ba711a7c70a4664b2a8cbd2c7c",
+  "subject": "bolt/a-machine-reports-its-versions",
+  "under_test_ms": 495000,
+  "span": "00-b9d581edf603a9c6b66719bef5a6aa7c-e01c08fac9a89e31-01"
+}

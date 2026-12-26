@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 224,
+  "branch": "main",
+  "head": "b668f6d5fc854bdc5a9705f8ceceff40a5d6daec",
+  "from": {
+    "agent": "bolt/flume-keeps-the-residents-version-rule",
+    "worktree": "pull/336",
+    "head": "bolt/flume-keeps-the-residents-version-rule"
+  },
+  "submitted": "2026-12-21T23:09:34Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "e999ced8fb3894625305f409bb7e94ecebc158d5",
+    "on": "75361c9c47784a756c5a3f1d2e8fb2df68297581",
+    "submissions": [
+      224
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d32e5473b17485808c4d785d58f1b65d91bcf4ca",
+  "subject": "bolt/flume-keeps-the-residents-version-rule",
+  "under_test_ms": 145000,
+  "span": "00-023f1d929b9ffd076602f4a678fd32b8-40e77c829206732b-01"
+}

@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 37,
+  "branch": "main",
+  "head": "98f12a6d058364240cd48ed285df5bb04fbdd07e",
+  "from": {
+    "agent": "bolt/flume-gives-each-agent-its-places-drive",
+    "worktree": "pull/250",
+    "head": "bolt/flume-gives-each-agent-its-places-drive"
+  },
+  "submitted": "2026-12-07T23:14:32Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "d821aecfcb3ccaeae7a2dd66ac27e6af44e6858f",
+    "on": "8c321c43fdb2b6867bc7253526d08f76a47b95cc",
+    "submissions": [
+      37
+    ]
+  },
+  "result": "passed",
+  "landed_as": "cbb36c21581a8471246e67abe815c592b2648973",
+  "subject": "bolt/flume-gives-each-agent-its-places-drive",
+  "under_test_ms": 35000
+}

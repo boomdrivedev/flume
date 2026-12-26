@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 250,
+  "branch": "main",
+  "head": "bd6d66c7f247e413a3b91482d14e09a1f2e1425d",
+  "from": {
+    "agent": "fix/main--the-publish-gives-its-github-release-the-jobs-own-token",
+    "worktree": "pull/342",
+    "head": "fix/main--the-publish-gives-its-github-release-the-jobs-own-token"
+  },
+  "submitted": "2026-12-22T06:12:41Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a1c24138eee637b4b2ab7304d91953d0245f8fd1",
+    "on": "c1926d4bd72edbd6b104c16ef1cbee88d710bcdf",
+    "submissions": [
+      250
+    ]
+  },
+  "result": "passed",
+  "landed_as": "9dca896625b7df22ae35a8384314c9451280e432",
+  "subject": "fix/main--the-publish-gives-its-github-release-the-jobs-own-token",
+  "under_test_ms": 182000,
+  "runs_with_no_outcome": 1,
+  "span": "00-991024b53e77354ca1c763de375a515f-539398e54ab01580-01"
+}

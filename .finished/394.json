@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 394,
+  "branch": "main",
+  "head": "52d3e51137c15ca1d3f81e844fb6f3b064eafd54",
+  "from": {
+    "agent": "boomdrive-ops",
+    "worktree": "pull/379",
+    "head": "chore/flumes-merges-compile-nothing-twice"
+  },
+  "submitted": "2026-12-26T02:09:47Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "81505f73ffb1fd9c4f41803567750d2d049022d6",
+    "on": "28e0e59c67bfe3c360092a3f49be1ac77228bf7f",
+    "submissions": [
+      394
+    ]
+  },
+  "result": "passed",
+  "landed_as": "76978fd8c0c759f2db2fbaee8f995d5f54de39c8",
+  "subject": "chore/flumes-merges-compile-nothing-twice",
+  "under_test_ms": 501000,
+  "span": "00-d35a259a59e680ee9864448704930aac-247ea00996848ef9-01"
+}

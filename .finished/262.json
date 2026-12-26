@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 262,
+  "branch": "main",
+  "head": "9959503983bfc53e6391ca1bb24e141b051af502",
+  "from": {
+    "agent": "bolt/flumes-runs-on-github-use-sluices-own-action",
+    "worktree": "pull/344",
+    "head": "bolt/flumes-runs-on-github-use-sluices-own-action"
+  },
+  "submitted": "2026-12-22T21:28:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "43e22164de8aca5c87e3cd24cd928fd1852d5856",
+    "on": "993407c2c163613f93b76fad91352117cde4cb82",
+    "submissions": [
+      262
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ba5ff2c7ce377aabfc1094ac31b31dc0e39211de",
+  "subject": "bolt/flumes-runs-on-github-use-sluices-own-action",
+  "under_test_ms": 298000,
+  "span": "00-fc332dd5c522436a5f39b84ace5e6ead-b19d16e86c973f1a-01"
+}

@@ -1,0 +1,37 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 272,
+  "branch": "main",
+  "head": "f98a35920288dfbc043751557e487d700205cbfd",
+  "from": {
+    "agent": "fix/main--a-status-reads-each-herdr-server-once",
+    "worktree": "pull/347",
+    "head": "fix/main--a-status-reads-each-herdr-server-once"
+  },
+  "submitted": "2026-12-23T01:46:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume-core/src/clues.rs",
+      "crates/flume-core/src/room.rs",
+      "crates/flume-core/src/status.rs",
+      "crates/flume-core/src/terminals.rs",
+      "crates/flume/src/profiles/terminal/common.rs",
+      "crates/flume/src/profiles/terminal/herdr/mod.rs"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-23T03:30:35Z"
+  },
+  "subject": "fix/main--a-status-reads-each-herdr-server-once",
+  "span": "00-c3ca714f518bee4c7df0d8a4051b2a5a-707f9cba88a38d51-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T01:46:32Z"
+  }
+}

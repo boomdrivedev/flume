@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 171,
+  "branch": "main",
+  "head": "0e8f487ff8f14d27635b81d5f68e3649902679de",
+  "from": {
+    "agent": "fix/change-11-delivers-the-whole-name-or-stops-short",
+    "worktree": "pull/318",
+    "head": "fix/change-11-delivers-the-whole-name-or-stops-short"
+  },
+  "submitted": "2026-12-18T06:25:11Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b44543989dea72f75ddbbaac351767b784b4d643",
+    "on": "9247349f1990d2b6d09dd874adb420b16ef76984",
+    "submissions": [
+      171
+    ]
+  },
+  "result": "passed",
+  "landed_as": "14f7e874a0bb67ac06eb844f5bfe129b3878f266",
+  "subject": "fix/change-11-delivers-the-whole-name-or-stops-short",
+  "under_test_ms": 126000,
+  "span": "00-69a616344e886c987997b7fe776ac672-4d63c5e927ad6bca-01"
+}

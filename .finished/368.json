@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 368,
+  "branch": "main",
+  "head": "a89cf7854b708c178a30460989c140f0c0d46e31",
+  "from": {
+    "agent": "fix/main--a-conflict-is-over-once-the-branch-holds-its-landing",
+    "worktree": "pull/370",
+    "head": "fix/main--a-conflict-is-over-once-the-branch-holds-its-landing"
+  },
+  "submitted": "2026-12-24T17:32:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "65258f9d0497d7fad071bfde88705f4e93ea11dd",
+    "on": "c087ef3a6177b05c8bc90d2c6c636abb0a8d462e",
+    "submissions": [
+      368
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6cf357af947712bec92380215fb8b92769d25a78",
+  "subject": "fix/main--a-conflict-is-over-once-the-branch-holds-its-landing",
+  "under_test_ms": 541000,
+  "span": "00-3f2ccc281d4b93c3456f0cd9e4998aa1-ae192673a6bdca16-01"
+}

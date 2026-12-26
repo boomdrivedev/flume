@@ -1,0 +1,47 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 350,
+  "branch": "main",
+  "head": "3cf6dc182a3181091b4d255437bd124cbbb48da4",
+  "from": {
+    "agent": "bolt/an-ended-work-leaves-no-branch-behind",
+    "worktree": "pull/367",
+    "head": "bolt/an-ended-work-leaves-no-branch-behind"
+  },
+  "submitted": "2026-12-24T12:28:21Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume-core/src/submit.rs",
+      "openspec/specs/seam-contracts/spec.md",
+      "site/src/content/docs/reference/state.md"
+    ],
+    "with": [
+      {
+        "id": 343,
+        "from": {
+          "agent": "bolt/flume-tells-how-each-submission-ended",
+          "worktree": "pull/365",
+          "head": "bolt/flume-tells-how-each-submission-ended"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T12:52:22Z"
+  },
+  "subject": "bolt/an-ended-work-leaves-no-branch-behind",
+  "beside": {
+    "behind": 343,
+    "why": "conflict"
+  },
+  "span": "00-cf3eca3c61c3637fa819926c1b291c85-e63e27fe9d09393a-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T12:28:32Z"
+  }
+}

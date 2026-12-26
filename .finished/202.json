@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 202,
+  "branch": "main",
+  "head": "b3af20a2700931ad6230054491b3a3c0a3cb4f24",
+  "from": {
+    "agent": "fix/main--a-settle-that-fires-a-transition-settles-the-place-again",
+    "worktree": "pull/334",
+    "head": "fix/main--a-settle-that-fires-a-transition-settles-the-place-again"
+  },
+  "submitted": "2026-12-21T12:12:52Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c9218dc15103bc5c0f8fbed7c1ed44f7108c5336",
+    "on": "563df65511e1d83013912b54146c05a9bd53df2f",
+    "submissions": [
+      202
+    ]
+  },
+  "result": "passed",
+  "landed_as": "75361c9c47784a756c5a3f1d2e8fb2df68297581",
+  "subject": "fix/main--a-settle-that-fires-a-transition-settles-the-place-again",
+  "under_test_ms": 1518000,
+  "span": "00-1e49fb1a00de832e86704ec16c1e8d8c-d2d23ec3fdf4c0a2-01"
+}

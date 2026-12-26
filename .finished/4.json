@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 4,
+  "branch": "main",
+  "head": "dbadb2ecce22b7a08a933d97f20bd557cd6e1f4d",
+  "from": {
+    "agent": "bolt/flume-host-holds-the-hosts-socket-to-the-cloud",
+    "worktree": "pull/220",
+    "head": "bolt/flume-host-holds-the-hosts-socket-to-the-cloud"
+  },
+  "submitted": "2026-12-05T00:56:48Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "cbf2d04afa7ad552a8dba260010b265eb5660b8f",
+    "on": "9670ba6475689f560b2ad8c89679a234c28a0565",
+    "submissions": [
+      4
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2cbafa4d05201ba25603c65e927db10e70f03d8c",
+  "subject": "bolt/flume-host-holds-the-hosts-socket-to-the-cloud",
+  "under_test_ms": 29000
+}

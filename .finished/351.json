@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 351,
+  "branch": "main",
+  "head": "3cf6dc182a3181091b4d255437bd124cbbb48da4",
+  "from": {
+    "agent": "bolt/an-ended-work-leaves-no-branch-behind",
+    "worktree": "pull/367",
+    "head": "bolt/an-ended-work-leaves-no-branch-behind"
+  },
+  "submitted": "2026-12-24T12:52:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "658d86aebd0c1f7a516d3dc2f1aef83716ca671b",
+    "on": "97bb01dad7184149dab610f3b4ee65b9cf69c4e9",
+    "submissions": [
+      351
+    ]
+  },
+  "result": "passed",
+  "landed_as": "03de601dec039dac4f6e2dc0b588b6fa3316fbde",
+  "subject": "bolt/an-ended-work-leaves-no-branch-behind",
+  "under_test_ms": 1973000,
+  "span": "00-7c64f4152a8e4a8111362aa5939db990-d8369e67634858a8-01"
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 234,
+  "branch": "main",
+  "head": "996cdb968af9b49df345c635e1cf8486c5f35728",
+  "from": {
+    "agent": "fix/main--a-socket-tests-retry-is-read-by-the-tests-own-clock",
+    "worktree": "pull/335",
+    "head": "fix/main--a-socket-tests-retry-is-read-by-the-tests-own-clock"
+  },
+  "submitted": "2026-12-22T01:55:34Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "f9da4fdb030ff931c92d3bdf314baffb86ebff95",
+    "on": "d0d0b718cb4eabc9ad0a01ddde43afbb1cada3c7",
+    "submissions": [
+      234
+    ]
+  },
+  "result": "passed",
+  "landed_as": "80baad347e0bf9e370789336c28794dd54cc2cac",
+  "subject": "fix/main--a-socket-tests-retry-is-read-by-the-tests-own-clock",
+  "under_test_ms": 558000,
+  "runs_with_no_outcome": 1,
+  "span": "00-04e6e9fe55de6d97ba9814157259c085-cb643d503011e031-01"
+}

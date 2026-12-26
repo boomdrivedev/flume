@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 143,
+  "branch": "main",
+  "head": "13a3ff2c34cca8fc33c723529cebe40a3161486b",
+  "from": {
+    "agent": "bolt/flume-takes-up-a-branch-it-kept",
+    "worktree": "pull/305",
+    "head": "bolt/flume-takes-up-a-branch-it-kept"
+  },
+  "submitted": "2026-12-15T05:37:04Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "3d3a8921bddabf9a43bc1f14bb4f115cc823da70",
+    "on": "9a2140f2ff052f5ee950d03f42301477fe72c143",
+    "submissions": [
+      143
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1c49a2165decae5edd66e329f127a6aeea189656",
+  "subject": "bolt/flume-takes-up-a-branch-it-kept",
+  "under_test_ms": 113000,
+  "span": "00-3ca7615389a926c3f2627690766d6805-43e5285c50f774d7-01"
+}

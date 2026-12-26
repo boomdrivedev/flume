@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 54,
+  "branch": "main",
+  "head": "d5519fdf7a66c0b1f813fce999b423685f9c64a8",
+  "from": {
+    "agent": "bolt/flume-launches-an-elaboration-again-for-sent-notes",
+    "worktree": "pull/262",
+    "head": "bolt/flume-launches-an-elaboration-again-for-sent-notes"
+  },
+  "submitted": "2026-12-09T16:38:23Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "81b885166d1d9c5079f6c36bfbfa84a13d0477e0",
+    "on": "9285b5f474592afcd082e8adf45d9a3ef7198bd0",
+    "submissions": [
+      54
+    ]
+  },
+  "result": "passed",
+  "landed_as": "dbb463fc7642ce103243cf6146e2b0bceebe611b",
+  "subject": "bolt/flume-launches-an-elaboration-again-for-sent-notes",
+  "under_test_ms": 114000
+}

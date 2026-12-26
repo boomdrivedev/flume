@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 27,
+  "branch": "main",
+  "head": "21b0ff859cf892010257c42234d2b375c43878c8",
+  "from": {
+    "agent": "fix/main--the-weir-crates-move-to-5d17713",
+    "worktree": "pull/243",
+    "head": "fix/main--the-weir-crates-move-to-5d17713"
+  },
+  "submitted": "2026-12-07T15:48:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "907887706b49a50c9a3093f839f2046e01b16a07",
+    "on": "884f9d740126b2cc3eeed9022ac9b7e4ed77bf39",
+    "submissions": [
+      27
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4d54d0fdd491cdc019709bf5dc93b4260d90c10e",
+  "subject": "fix/main--the-weir-crates-move-to-5d17713",
+  "under_test_ms": 104000
+}

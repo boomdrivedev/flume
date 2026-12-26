@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 274,
+  "branch": "main",
+  "head": "0f3467c9ae894cde8897ec48fbf4fb60f7e0e0bd",
+  "from": {
+    "agent": "bolt/flumes-kinds-set-each-stages-window",
+    "worktree": "pull/348",
+    "head": "bolt/flumes-kinds-set-each-stages-window"
+  },
+  "submitted": "2026-12-23T02:25:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c4c23dbb15ab332495062bba2e82376e22dc471d",
+    "on": "87a0525f801b1cabc6690b67a7686fb7c9bc4130",
+    "submissions": [
+      274
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6339811754b702b24a4095a377f69fe9abfdc2b0",
+  "subject": "bolt/flumes-kinds-set-each-stages-window",
+  "under_test_ms": 550000,
+  "span": "00-92fea22fa0cf7579215b76c3fa0d1351-6295850adf465abe-01"
+}

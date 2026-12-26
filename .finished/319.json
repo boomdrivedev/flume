@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 319,
+  "branch": "main",
+  "head": "0d1c33c7859111ce24b9dbc084f69a80699d4a61",
+  "from": {
+    "agent": "elaboration/how-standing-agents-work-in-boomdrive-once-crew-goes",
+    "worktree": "pull/358",
+    "head": "elaboration/how-standing-agents-work-in-boomdrive-once-crew-goes"
+  },
+  "submitted": "2026-12-23T22:55:10Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "137a7cb55d3cd8d5106a6b382212297fef630979",
+    "on": "bc8a098891bb6580e46847e05e86f2d1cab26348",
+    "submissions": [
+      319
+    ]
+  },
+  "result": "passed",
+  "landed_as": "5a7ed8fc5e51e3f04080972b493667b449715f2b",
+  "subject": "elaboration/how-standing-agents-work-in-boomdrive-once-crew-goes",
+  "under_test_ms": 289000,
+  "runs_with_no_outcome": 1,
+  "span": "00-b059265fafab42d29121e74852e3a826-0460c2bca694e684-01"
+}

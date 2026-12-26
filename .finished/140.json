@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 140,
+  "branch": "main",
+  "head": "f1a67c9f25724b3189e95fa30bf45eddbe82f53b",
+  "from": {
+    "agent": "fix/main--the-no-tool-scanner-passes-a-claims-name",
+    "worktree": "pull/303",
+    "head": "fix/main--the-no-tool-scanner-passes-a-claims-name"
+  },
+  "submitted": "2026-12-14T20:23:23Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9f68d8d3a6b40b0f2b1488a9553022b0bbe1b402",
+    "on": "a7b4ee283fdf8cd9eb2d551c71525e2cbc3253fd",
+    "submissions": [
+      140
+    ]
+  },
+  "result": "passed",
+  "landed_as": "af72744757d4265e062a9313f3e607e868ef36b9",
+  "subject": "fix/main--the-no-tool-scanner-passes-a-claims-name",
+  "under_test_ms": 167000,
+  "span": "00-febadf387444c575f2c39e4e1050b725-0de19d062af56611-01"
+}

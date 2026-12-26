@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 307,
+  "branch": "main",
+  "head": "13c49b500d69842c448a47658b97b3da441d17d1",
+  "from": {
+    "agent": "bolt/flume-hears-each-agent-that-is-up",
+    "worktree": "pull/354",
+    "head": "bolt/flume-hears-each-agent-that-is-up"
+  },
+  "submitted": "2026-12-23T18:25:13Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume-core/src/lib.rs"
+    ],
+    "with": [
+      {
+        "id": 306,
+        "from": {
+          "agent": "bolt/a-script-can-make-its-change-again-after-a-conflict",
+          "worktree": "pull/355",
+          "head": "bolt/a-script-can-make-its-change-again-after-a-conflict"
+        }
+      }
+    ]
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-23T20:00:45Z"
+  },
+  "subject": "bolt/flume-hears-each-agent-that-is-up",
+  "beside": {
+    "behind": 306,
+    "why": "conflict"
+  },
+  "span": "00-4b5583364becef4484d96c9fbcdf2966-3e77732ba873049f-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T18:25:19Z"
+  }
+}

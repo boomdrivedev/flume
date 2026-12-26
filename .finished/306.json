@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 306,
+  "branch": "main",
+  "head": "07e9f0327d92a93f5af274c274599e83c57d8dbd",
+  "from": {
+    "agent": "bolt/a-script-can-make-its-change-again-after-a-conflict",
+    "worktree": "pull/355",
+    "head": "bolt/a-script-can-make-its-change-again-after-a-conflict"
+  },
+  "submitted": "2026-12-23T18:17:40Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "80dff5b3a513f7e7991e50cd1c74ab7bb7e7699a",
+    "on": "dfcc300b786ce7245c9a749e829b235c54f34152",
+    "submissions": [
+      306
+    ]
+  },
+  "result": "passed",
+  "landed_as": "12b4b255b3dac3765ff97f16663487eaf7a6c128",
+  "subject": "bolt/a-script-can-make-its-change-again-after-a-conflict",
+  "under_test_ms": 1775000,
+  "span": "00-5f0a6b652b7c4887b4372b6318e6064f-0ce6f94b01efc99b-01"
+}

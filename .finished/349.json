@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 349,
+  "branch": "main",
+  "head": "aca01d71c635915f093c706dc3468d231d470237",
+  "from": {
+    "agent": "fix/main--flume-knows-claude-codes-new-trust-question",
+    "worktree": "pull/363",
+    "head": "fix/main--flume-knows-claude-codes-new-trust-question"
+  },
+  "submitted": "2026-12-24T12:19:20Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "6973820117af6b5d27b483a94c1d740d8176a355",
+    "on": "7de7122b4ad8585d4e75b033ebf56dffbbdfb77b",
+    "submissions": [
+      349
+    ]
+  },
+  "result": "passed",
+  "landed_as": "97bb01dad7184149dab610f3b4ee65b9cf69c4e9",
+  "subject": "fix/main--flume-knows-claude-codes-new-trust-question",
+  "under_test_ms": 1152000,
+  "runs_with_no_outcome": 1,
+  "span": "00-2c6d6ea430644c2f6e4788c1826b30d3-aade801e99b37f1c-01"
+}

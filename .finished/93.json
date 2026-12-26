@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 93,
+  "branch": "main",
+  "head": "1270245b5d343cb26ffee3e815657cc8fecbcf91",
+  "from": {
+    "agent": "fix/main--a-newer-host-takes-an-older-plugins-stage-end",
+    "worktree": "pull/288",
+    "head": "fix/main--a-newer-host-takes-an-older-plugins-stage-end"
+  },
+  "submitted": "2026-12-12T17:35:10Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "99316b1ef3a6cf63ace0156b71688edf2b21c546",
+    "on": "0e0e1f0bd7b6103ccaacde4298274a2993f5e1e5",
+    "submissions": [
+      93
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f0d4b40ea1f1b3f1b205c4ad098e96159ebc06e9",
+  "subject": "fix/main--a-newer-host-takes-an-older-plugins-stage-end",
+  "under_test_ms": 161000,
+  "span": "00-209ea8967d82e5358119006a1d088bb7-481268540142b0ca-01"
+}
