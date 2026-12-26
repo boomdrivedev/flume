@@ -2568,7 +2568,7 @@ mod tests {
         delivered(&fakes.local, &key, &["ops"]);
         assert!(engine.confirm("ops", &[key]).refusal().is_none());
         fakes.local.unreadable(Some("the store is shut"));
-        engine.settle_tidied(&id);
+        engine.settle_tidied(&id, &mut crate::Tidied::default());
         fakes.local.unreadable(None);
         assert!(fakes.store.held(&id).is_some(), "removed while unread");
         fakes.local.unreadable(Some("the store is shut"));
@@ -2578,7 +2578,7 @@ mod tests {
             (None, vec!["ops".to_string()])
         );
         fakes.local.unreadable(None);
-        engine.settle_tidied(&id);
+        engine.settle_tidied(&id, &mut crate::Tidied::default());
         assert!(fakes.store.held(&id).is_none(), "kept once read");
     }
 

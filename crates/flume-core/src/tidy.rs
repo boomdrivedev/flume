@@ -217,7 +217,7 @@ impl Engine {
                 Some(bound.place.read(&at))
             } {
                 None => {
-                    if !self.removal_begins(id) {
+                    if !self.removal_begins(id, tidied) {
                         return false;
                     }
                     if place.standing_role() {
@@ -240,7 +240,7 @@ impl Engine {
                     // the place is removed; a refused release keeps no
                     // place, and the answer gives its words
                     // (a-worktree-names-its-one-submitter).
-                    if !self.removal_begins(id) {
+                    if !self.removal_begins(id, tidied) {
                         return false;
                     }
                     let release = self.release_worktree(id);
@@ -256,10 +256,12 @@ impl Engine {
                 }
             }
             let gone = WorktreeGone { over: over.clone() };
-            if self.ask(id, gone).is_none() {
-                return false;
+            match self.ask_or_why(id, gone) {
+                Ok(Some(())) => {}
+                Ok(None) => return false,
+                Err(why) => return self.not_removed(id, why, tidied),
             }
-        } else if !self.removal_begins(id) {
+        } else if !self.removal_begins(id, tidied) {
             // An earlier removal of it was cut off.
             return false;
         }
@@ -303,6 +305,7 @@ impl Engine {
                             "the record of its kept branch {} could not be written: {words}",
                             place.branch
                         ),
+                        tidied,
                     );
                 }
                 tidied.branches_kept.push(BranchKept {
@@ -346,10 +349,10 @@ impl Engine {
             .as_ref()
             .map(|read| self.keep_for_ends(&read.state, &over));
         let gone = match kept {
-            Some(Err(why)) => return self.removal_stopped(id, why),
+            Some(Err(why)) => return self.removal_stopped(id, why, tidied),
             // The place is kept under the name that it already has.
             Some(Ok(Some(kept))) if kept == *id => true,
-            _ => self.remove_held(id),
+            _ => self.let_go_or_say(id, tidied),
         };
         if gone {
             self.forget_worktree(id);
@@ -369,16 +372,20 @@ impl Engine {
     }
 
     /// Begins the removal of the place, by its event. False where it does not
-    /// begin, as while another act of the place runs: a later settle tries
-    /// again (an-act-is-done-only-after-its-event-is-committed).
-    fn removal_begins(&self, id: &PlaceId) -> bool {
-        let begun = self.go(id, Going::Begins);
-        begun.inspect_err(|why| self.log(why)).is_ok()
+    /// begin, as while another act of the place runs: the asker of the tidy
+    /// gets the words, and a later settle tries again
+    /// (an-act-is-done-only-after-its-event-is-committed).
+    fn removal_begins(&self, id: &PlaceId, tidied: &mut Tidied) -> bool {
+        match self.go(id, Going::Begins) {
+            Ok(()) => true,
+            Err(why) => self.not_removed(id, why, tidied),
+        }
     }
 
-    /// The removal of the place went no further, for `why`.
-    fn removal_stopped(&self, id: &PlaceId, why: String) -> bool {
-        self.log(&format!("the place {id} was not removed: {why}"));
+    /// The removal of the place went no further, for `why`, which its asker
+    /// gets.
+    fn removal_stopped(&self, id: &PlaceId, why: String, tidied: &mut Tidied) -> bool {
+        self.not_removed(id, why.clone(), tidied);
         if let Err(why) = self.go(id, Going::Stopped { why }) {
             self.log(&why);
         }
@@ -486,6 +493,31 @@ impl Engine {
         self.kept_for(id, why, false, tidied)
     }
 
+    /// Lets go of the place; false where a store refused it, whose words the
+    /// asker of the tidy gets.
+    pub(crate) fn let_go_or_say(&self, id: &PlaceId, tidied: &mut Tidied) -> bool {
+        match self.let_go_of(id) {
+            Ok(()) => true,
+            Err(why) => self.not_removed(id, why, tidied),
+        }
+    }
+
+    /// The place stays because a step of its removal was not recorded, for
+    /// `why`, a store's refusal or an act of the place that still runs:
+    /// flume's log and the asker of the tidy get the words, and the next
+    /// settle goes on from there.
+    fn not_removed(&self, id: &PlaceId, why: String, tidied: &mut Tidied) -> bool {
+        self.log(&format!("the place {id} was not removed: {why}"));
+        tidied.kept.push(KeptPlace {
+            place: id.clone(),
+            why: Kept::Teardown {
+                step: NOT_RECORDED.into(),
+                words: why,
+            },
+        });
+        false
+    }
+
     /// The place kept for `why`, `tried` where its remove ran and was
     /// refused for it.
     fn kept_for(&self, id: &PlaceId, why: Kept, tried: bool, tidied: &mut Tidied) -> bool {
@@ -507,6 +539,9 @@ impl Engine {
 /// The step of a place's removal that an end of its agents' processes
 /// keeps it at, while one left a process.
 const PROCESSES_LEFT: &str = "the end of its agents' processes";
+
+/// The step of a place's removal that a store's refusal keeps it at.
+const NOT_RECORDED: &str = "flume's record of its removal";
 
 /// The last start of the place's last stage declared a conversation that
 /// started, none where its kind holds no conversation or none started.

@@ -8,7 +8,7 @@
 use super::carried_conversations::{by_hand, talk, talking};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, Retry, Tidied};
+use flume_core::{Answer, KeptPlace, Retry, Tidied};
 use flume_fakes::Plan;
 use flume_seams::*;
 
@@ -33,6 +33,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "tidy: nothing is removed while the merge queue cannot be read",
             cites: &["68", "99"],
             run: the_merge_queue_unreadable,
+        },
+        Scenario {
+            name: "tidy: a removal that a store refuses to record names the place kept with the store's words, and the next tidy removes it",
+            cites: &["62", "64"],
+            run: a_removal_not_recorded,
         },
         Scenario {
             name: "tidy: a teardown the fake place refuses keeps the place, after its one remove",
@@ -189,6 +194,46 @@ fn s10_kept_places(_: &()) -> Outcome {
     let tidy = tidied(world.engine.tidy(None))?;
     ensure_eq!(tidy.removed.len(), 2, "places removed once mended");
     Ok(())
+}
+
+/// Each record of a removal that a store refuses: that it begins, that the
+/// place is tidied, and that this computer registers it no more. Whoever
+/// asks for the tidy gets the store's words, and the next tidy goes on
+/// (an-act-is-done-only-after-its-event-is-committed).
+fn a_removal_not_recorded(_: &()) -> Outcome {
+    const FULL: &str = "the store's disk is full";
+    for refused in ["v10.ActStarted", "v10.PlaceTidied", "the registration"] {
+        let world = World::new();
+        let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+        let place = world.drive.places()?.pop().ok_or("no place")?.id;
+        if refused == "the registration" {
+            // Its ends are confirmed, so the tidy lets go of what is kept.
+            taken(world.engine.drop_place(&id, true))?;
+            world.drives.host().refuse_place(&place, Some(FULL));
+            world.confirm_every(CALLER);
+        } else {
+            world.drive.refuse_holding(refused, Some(FULL));
+            taken(world.engine.drop_place(&id, true))?;
+        }
+        let tidy = tidied(world.engine.tidy(None))?;
+        ensure!(
+            matches!(tidy.kept.as_slice(), [KeptPlace { why: Kept::Teardown { words, .. }, .. }]
+                if words.contains(FULL)),
+            "{refused}: the places kept: {:?}",
+            tidy.kept
+        );
+        ensure!(tidy.removed.is_empty(), "{refused}: {:?}", tidy.removed);
+        world.drives.host().refuse_place(&place, None);
+        world.drive.refuse_holding(refused, None);
+        let tidy = tidied(world.engine.tidy(None))?;
+        ensure!(tidy.kept.is_empty(), "{refused}: then kept {:?}", tidy.kept);
+    }
+    Ok(())
+}
+
+/// The act was taken.
+fn taken(answer: Answer) -> Outcome {
+    answer.refusal().map_or(Ok(()), |why| Err(why.to_string()))
 }
 
 fn s18_a_done_round(_: &()) -> Outcome {

@@ -680,7 +680,7 @@ impl Engine {
                 return self.undo(&held, "the command that launched it died");
             }
             Phase::Over { .. } | Phase::Gone { .. } => return self.tidy_place(id, tidied),
-            Phase::Tidied { .. } => return self.settle_tidied(id),
+            Phase::Tidied { .. } => return self.settle_tidied(id, tidied),
             Phase::Live => {}
         }
         if self.submission(&held) {

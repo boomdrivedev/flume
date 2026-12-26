@@ -22,7 +22,7 @@ use crate::joined::SharedState;
 use crate::machine::asks::requests::{KeptForEnds, StillPending};
 use crate::message::{is_message_key, sent};
 use crate::prompt::group_name;
-use crate::Engine;
+use crate::{Engine, Tidied};
 use flume_seams::*;
 
 /// How much of a brief's first line a notice gives.
@@ -520,13 +520,13 @@ impl Engine {
     /// The store's log keeps every delivery of its ends
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it,
     /// a-prune-keeps-each-readers-position-and-the-logs-last-number).
-    pub(crate) fn settle_tidied(&self, id: &PlaceId) -> bool {
+    pub(crate) fn settle_tidied(&self, id: &PlaceId, tidied: &mut Tidied) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
         };
         let pending = read.state.pending_for(&self.owing());
         if pending.is_empty() && read.state.done_moves.is_empty() {
-            return self.remove_held(id);
+            return self.let_go_or_say(id, tidied);
         }
         self.ask(id, StillPending { pending }).unwrap_or(false)
     }
