@@ -23,7 +23,13 @@ pub(crate) enum Going {
     /// The launch made no place, for `why`: it ends as refused, once, with
     /// `head`, that of the branch that flume keeps. The place stands until
     /// what was made of it is removed.
-    Refused { why: String, head: Option<Revision> },
+    /// It is of the place whose id is `id` alone, never of a later place at
+    /// its path.
+    Refused {
+        id: String,
+        why: String,
+        head: Option<Revision>,
+    },
     /// The removal of the place, whose work is over, begins. It is refused
     /// while another act of the place runs, so the end of that act is
     /// recorded before anything goes.
@@ -43,8 +49,13 @@ impl Standing {
         let state = self.at.state();
         let place = &state.held.place.id;
         let changed = match going {
+            Going::Refused { id, .. } if *id != self.at.id => {
+                return Err(format!(
+                    "another place stands at {place} than the one whose launch is refused"
+                ))
+            }
             Going::Refused { .. } if state.refused => return Ok(None),
-            Going::Refused { why, head } => {
+            Going::Refused { why, head, .. } => {
                 if !matches!(state.held.phase, Phase::Making { .. }) {
                     return Err(format!(
                         "the place {place} is made, so its launch is not refused"
@@ -138,3 +149,7 @@ impl Standing {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/goings.rs"]
+mod tests;

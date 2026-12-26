@@ -54,16 +54,7 @@ impl Engine {
         state: &HeldState,
         lease: Option<&flume_seams::LeaseFacts>,
     ) -> Result<u64, String> {
-        let mut first = state.clone();
-        if first.trace.is_none() {
-            let trace = self.id_of_new(&first.place);
-            first.trace = Some(TraceHeld {
-                span: crate::machine::state::span_id(&trace),
-                trace,
-                from: self.host.now(),
-                ended: None,
-            });
-        }
+        let first = self.named(state.clone());
         let version = self.store.launch(&first, lease, self.writes(vec![]))?;
         if let Some(turns) = &self.turns {
             if let Some((id, drive)) = self.store.registered_at(&first.place.id)? {
@@ -74,6 +65,21 @@ impl Engine {
             self.trace(None, &read.state);
         }
         Ok(version)
+    }
+
+    /// `state` with the trace that names its place in the stores, where it has
+    /// none yet.
+    pub(crate) fn named(&self, mut state: HeldState) -> HeldState {
+        if state.trace.is_none() {
+            let trace = self.id_of_new(&state.place);
+            state.trace = Some(TraceHeld {
+                span: crate::machine::state::span_id(&trace),
+                trace,
+                from: self.host.now(),
+                ended: None,
+            });
+        }
+        state
     }
 
     /// The id in the stores of a place that is launched now. A base place's
@@ -104,13 +110,26 @@ impl Engine {
         self.store.put(held, self.writes(vec![]))
     }
 
-    /// Refuses a launch that made no place, and answers its words: the
-    /// launch ends as refused, for them, and the place goes
-    /// (a-launch-makes-one-place-whole-or-leaves-nothing). Where the store
-    /// refuses the end, the place stands as it was, and the answer adds the
-    /// store's words to `reason`.
-    pub(crate) fn refuse_launch(&self, place: &PlaceId, reason: String) -> String {
-        match self.let_go_of(place, Some(&reason)) {
+    /// Refuses the launch of `held`, which made no place, and answers its
+    /// words: the launch ends as refused, for them, and the place goes
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing). It touches no later
+    /// place at the same path. Where a settle of the place runs, that one lets
+    /// go of it. Where the store refuses the end, the place stands as it was,
+    /// and the answer adds the store's words to `reason`.
+    pub(crate) fn refuse_launch(&self, held: &HeldState, reason: String) -> String {
+        let place = &held.place.id;
+        let Some(id) = crate::drive::store_id(held.trace.as_ref()) else {
+            return format!("{reason}; the launch of {place} names no trace");
+        };
+        let settling = self.settling(place, false);
+        let gone = self.end_launch(place, &id, &reason).and_then(|()| {
+            let ours = self.store.registered_at(place)?;
+            match settling.is_some() && ours.is_some_and(|(at, _)| at == id) {
+                true => self.let_go_of(place),
+                false => Ok(()),
+            }
+        });
+        match gone {
             Ok(()) => reason,
             Err(why) => format!("{reason}; {why}"),
         }
@@ -160,11 +179,12 @@ impl Engine {
         }
     }
 
-    /// Ends the launch of a place that was never made whole, for `why`, once.
-    pub(crate) fn end_launch(&self, place: &PlaceId, why: &str) -> Result<(), String> {
+    /// Ends the launch of the place `id` at `place`, which was never made
+    /// whole, for `why`, once.
+    pub(crate) fn end_launch(&self, place: &PlaceId, id: &str, why: &str) -> Result<(), String> {
         let head = self.head_kept(place);
-        let why = why.to_string();
-        self.go(place, Going::Refused { why, head })
+        let (id, why) = (id.to_string(), why.to_string());
+        self.go(place, Going::Refused { id, why, head })
     }
 
     /// Takes the step `going` of the place, in its queue. Or why the place
@@ -179,19 +199,17 @@ impl Engine {
         self.kept_head(&self.store.read(place)?.state.place)
     }
 
-    /// Lets go of a place, in this order: its launch ends as refused where it
-    /// made none, for `refused`; its folders go; and this computer registers
-    /// it no more. So a cut between two of them leaves a place that is let go
-    /// of again, and no folder that the next place of its name would take
-    /// over.
-    pub(crate) fn let_go_of(&self, place: &PlaceId, refused: Option<&str>) -> Result<(), String> {
+    /// Lets go of a place whose launch was refused or whose worktree went, in
+    /// this order: its removal ends; its folders go; and this computer
+    /// registers it no more. So a cut between two of them leaves a place that
+    /// is let go of again, and no folder that the next place of its name would
+    /// take over. It holds the place's settle, so what goes is what it read:
+    /// no other goes, and no new place stands at the path, meanwhile.
+    pub(crate) fn let_go_of(&self, place: &PlaceId) -> Result<(), String> {
+        let _settling = self.settling(place, true);
         let Some((id, _)) = self.store.registered_at(place)? else {
-            self.store.forget(place);
-            return Ok(());
+            return self.store.forget(place);
         };
-        if let Some(why) = refused {
-            self.end_launch(place, why)?;
-        }
         match self.stands_now(place)? {
             Some(standing) => standing.may_go()?,
             None => return self.store.let_go_unlaunched(place, &self.writes(vec![])),
@@ -428,7 +446,7 @@ impl Engine {
     /// more, and its folders go
     /// (flume-keeps-only-the-live-state-of-its-places).
     pub fn remove_held(&self, place: &PlaceId) -> bool {
-        match self.let_go_of(place, None) {
+        match self.let_go_of(place) {
             Ok(()) => true,
             Err(why) => {
                 self.log(&format!("the place {place} was not let go of: {why}"));

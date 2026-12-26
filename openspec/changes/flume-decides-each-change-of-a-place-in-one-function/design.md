@@ -138,7 +138,7 @@ While a place stands, every event of it that Flume writes is decided in its queu
 
 How a place goes is asked of its queue too, in `machine/going.rs`:
 
-- **A launch that ends as refused.** The ask ends each act of the launch that is open and writes `PlaceEnded`, once. After it the queue takes no other change of the place but its letting go.
+- **A launch that ends as refused.** The ask names the place by its id, so it never ends a later place at the same path. It ends each act of the launch that is open and writes `PlaceEnded`, once. After it the queue takes no other change of the place but its letting go.
 - **The start of a removal.** The queue refuses it while another act of the place runs, and a later settle asks again. So a take, a submission or a setup that a caller asked for has its end recorded before anything of the place goes. An act that nobody does any more is ended in the same turn.
 - **The letting go.** Once the place's folders went, one turn ends the removal and writes `PlaceUnregistered`.
 

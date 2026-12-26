@@ -168,7 +168,7 @@ impl Engine {
             BranchOpened::Made { revision } => revision,
             BranchOpened::Refused { reason } => {
                 return Err(self.refuse_launch(
-                    id,
+                    held,
                     format!(
                         "the merge queue would not open the branch {} from {}: {reason}",
                         place.branch, place.base

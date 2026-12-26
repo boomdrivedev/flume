@@ -911,6 +911,13 @@ impl Engine {
             .is_some_and(|state| state.refused)
     }
 
+    /// Ends the launch of `held`, which is undone for `why`.
+    fn undone(&self, held: &HeldState, why: &str) -> Result<(), String> {
+        let id = crate::drive::store_id(held.trace.as_ref());
+        let id = id.ok_or_else(|| format!("{} names no trace", held.place.id))?;
+        self.end_launch(&held.place.id, &id, why)
+    }
+
     /// A place whose launching command is gone while it was made, and that
     /// is not finished ([`Engine::finishes`]), or that cannot be: what was
     /// made is removed, so nothing of it is left. A branch that the launch
@@ -930,7 +937,7 @@ impl Engine {
         let Ok(bound) = self.bound(place) else {
             return false;
         };
-        if let Err(refused) = self.end_launch(&place.id, why) {
+        if let Err(refused) = self.undone(held, why) {
             self.log(&format!(
                 "the launch of {}, refused since {why}, was not undone: {refused}",
                 place.id

@@ -1131,9 +1131,19 @@ impl Joined {
         one.state = Arc::new(state);
     }
 
-    /// Removes the folder of a place that was not made.
-    pub fn forget(&self, place: &PlaceId) {
-        self.store.remove(place);
+    /// Removes the folder of a place that was not made, where none stands at
+    /// its path and none is launched there now. Or why that is not known.
+    pub fn forget(&self, place: &PlaceId) -> Result<(), String> {
+        let launch = self.kept.launch_at(place);
+        let Ok(_one) = launch.try_lock() else {
+            return Ok(());
+        };
+        if self.find(place)?.is_none() {
+            self.store.remove(place);
+        }
+        Ok(())
+    }
+
     }
 
     pub fn folder(&self, place: &PlaceId) -> String {

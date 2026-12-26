@@ -1467,7 +1467,7 @@ impl Engine {
         if self.store.registered_at(id)?.is_some() {
             return self.create_under(held, lease).map(drop);
         }
-        self.store.forget(id);
+        self.store.forget(id)?;
         let wrote = params
             .map_or(Ok(()), |(path, text)| {
                 self.store.write_file(id, path, text).map_err(|reason| {
@@ -1477,7 +1477,7 @@ impl Engine {
             .and_then(|()| self.make_folder(id));
         let begun = wrote.and_then(|()| self.create_under(held, lease).map(drop));
         if begun.is_err() {
-            self.store.forget(id);
+            let _ = self.store.forget(id);
         }
         begun
     }
@@ -1510,6 +1510,8 @@ impl Engine {
             params,
             take_up,
         } = resolution;
+        // Named before it is written, so a refusal ends this launch alone.
+        let held = self.named(held);
         let repository = &launch.repository;
         let kind = held.place.kind.clone();
         let id = held.place.id.clone();
@@ -1523,7 +1525,7 @@ impl Engine {
         }
         let head = take_up.as_ref().map(|take_up| &take_up.head);
         if let Some(reason) = worktree_refused(place_seam.as_ref(), &held.place, head) {
-            return Err(self.refuse_launch(&id, reason));
+            return Err(self.refuse_launch(&held, reason));
         }
         // The record of a kept branch goes with its take-up. A removal that
         // does not land refuses nothing, since a record of a live place's
@@ -1606,7 +1608,7 @@ impl Engine {
             Ok(bound) => bound.place.ready(&read.state.place.place_ref(), base),
             Err(reason) => {
                 self.fix_refused(&read.state, &reason);
-                let reason = self.refuse_launch(id, reason);
+                let reason = self.refuse_launch(&read.state, reason);
                 self.log(&format!("the launch of {id} was refused: {reason}"));
                 return;
             }
