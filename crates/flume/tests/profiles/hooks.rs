@@ -127,6 +127,8 @@ impl Host {
             },
         )
         .with_fetcher(self.world.fetcher.clone())
+        // One memory for every core, as flume host gives its own.
+        .with_held_states(self.world.store.states())
     }
 
     /// The place's own folder in the state directory.
@@ -1697,12 +1699,20 @@ impl Host {
         assert_eq!(out, "", "hook usage printed");
     }
 
-    /// work-1's document in the state directory, none where there is none.
+    /// work-1's document in the computer's own store, none where no event
+    /// tells of the account
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     fn work_1_document(&self) -> Option<Value> {
-        let text =
-            std::fs::read_to_string(self.path("state/flume/accounts/work/work-1.json")).ok()?;
-        let read: Value = serde_json::from_str(&text).expect("the document as JSON");
-        Some(read["document"].clone())
+        let key = HostKey::Account {
+            pool: "work".into(),
+            account: "work-1".into(),
+        };
+        match self.world.store.host_document(&key)? {
+            HostDocument::Account(document) => {
+                Some(serde_json::to_value(document).expect("the document as JSON"))
+            }
+            other => panic!("{key} is no account's document: {other:?}"),
+        }
     }
 }
 
@@ -2171,10 +2181,19 @@ fn a_report_under_no_account_writes_no_accounts_document() {
         host.record(&agent).dir().join("windows.json").is_file(),
         "the report kept beside the start's record"
     );
-    assert!(
-        !host.path("state/flume/accounts").exists(),
-        "an account's document written"
-    );
+    let records = host.world.drives.host_records();
+    let of_an_account: Vec<_> = records
+        .own_records(0)
+        .expect("the computer's own events")
+        .into_iter()
+        .filter(|(_, event)| {
+            matches!(
+                event,
+                host_store::Event::AccountRead(_) | host_store::Event::AccountSpent(_)
+            )
+        })
+        .collect();
+    assert!(of_an_account.is_empty(), "{of_an_account:?}");
 }
 
 #[test]

@@ -35,11 +35,6 @@ use std::time::Duration;
 /// The stand-in agent program's name.
 const STAND_IN: &str = "stand-in";
 
-/// The record that the stand-in agent keeps of its session: an absolute
-/// path, as each agent program's profile names one, since the computer's own
-/// store takes no other (`v1.AgentRecordFound`).
-const STAND_IN_RECORD: &str = "/stand-in/record.jsonl";
-
 /// The recipient a launch's environment names, `$FLUME_RECIPIENT`, where
 /// the test gives none of its own: a launch from no session that names
 /// none and finds no role behind its stream is refused.
@@ -129,9 +124,11 @@ impl Agent for StandInAgent {
             Reading::No
         }
     }
-    fn received(&self, _folder: &str, _agent: &Identity, _text: &str) -> Received {
+    /// Its record is a path of the place's own folder, since the event that
+    /// tells of an agent's record takes an absolute path alone.
+    fn received(&self, folder: &str, _agent: &Identity, _text: &str) -> Received {
         Received::Received {
-            record: STAND_IN_RECORD.into(),
+            record: format!("{folder}/{STAND_IN}"),
         }
     }
     fn asking(&self, _folder: &str, _agent: &Identity) -> Reading {
@@ -867,8 +864,12 @@ fn commit_in(place: &str, file: &str) {
 
 #[test]
 fn the_same_answer_through_the_command_line_and_the_core() {
-    // Status through flume's binary is the core's own answer
-    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+    // Status through flume's binary is the answer of the one core that
+    // holds the place, flume host's, as its socket gives it to any surface.
+    // A core of another process has no such answer: that an agent said it
+    // started, and when the watch settled, are in flume host's memory alone
+    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields,
+    // reads-go-through-the-resident).
     let host = Host::new("same-answer");
     let repository = repository("same-answer", None);
     let kinds = kinds_file(&host, false);
@@ -881,25 +882,38 @@ fn the_same_answer_through_the_command_line_and_the_core() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
-    let ran = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
-    assert_eq!(ran.code, 0, "{}", ran.text);
-    // The host's resident answers status, over the profiles the stand-in
-    // flume builds its core with.
-    let home = host.home().to_string_lossy().into_owned();
-    let calls = common::direct(&host.state());
-    let core = core_with(
-        &host.state(),
-        HostConfig::default(),
-        flume::host::recipient(),
-        Arc::new(StandIn(
-            BuiltIn::with_login(calls.clone(), &[("HOME", &home)]).over(&host.state()),
-        )),
-        calls,
-        Some(vec![("HOME".into(), home.clone())]),
-    )
-    .expect("the core over the same state")
-    .with_drives(host.drives());
-    assert_eq!(ran.answer(), core.status(Some(&PlaceId::new(&place))));
+    let state = host.scratch.path("state");
+    let socket = flume::served::socket_from(|name| match name {
+        "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
+        common::resident::USER_SCRATCH => Some(host.user.clone().into_os_string()),
+        _ => None,
+    })
+    .expect("flume host's socket");
+    let asked = flume::served::Asked {
+        place: Some(place.clone()),
+        ..flume::served::Asked::default()
+    };
+    let core = || -> Answer {
+        let document = flume::served::status_at(&socket, &asked).expect("flume host's answer");
+        serde_json::from_str(&document).expect("an answer's JSON")
+    };
+    // The place can move on between two reads, so the command's answer is
+    // read between two of the core's that are the same.
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    let (ran, own) = loop {
+        let before = core();
+        let ran = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
+        assert_eq!(ran.code, 0, "{}", ran.text);
+        if core() == before {
+            break (ran, before);
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "the place never stood still"
+        );
+    };
+    assert_eq!(the_place(&own).place, PlaceId::new(&place));
+    assert_eq!(ran.answer(), own);
     let person = host.flume(&repository.dir, &["status", &place], &[]);
     assert_eq!(person.code, 0);
     assert!(
@@ -4343,29 +4357,28 @@ fn launched_outside_a_start_runs_nothing() {
     assert!(!ran.text.contains("hello\n"), "{}", ran.text);
 }
 
-/// A listener in front of the host's flume host, on the socket a command
-/// reaches whose own directory is the listener's: every connection carried
-/// whole to flume host and back, each line a command writes kept.
+/// A listener in front of the host's flume host, on the socket that every
+/// client of it reaches, flume host itself among them: every connection
+/// carried whole to flume host and back, each line a client writes kept.
 struct Relay {
-    user: PathBuf,
     asks: Arc<std::sync::Mutex<Vec<Value>>>,
 }
 
 impl Relay {
     fn before(host: &Host) -> Relay {
-        let user = common::resident::user_scratch();
         let state = host.scratch.path("state");
-        let socket_in = |user: &Path| {
-            flume::served::socket_from(|name| match name {
-                "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
-                common::resident::USER_SCRATCH => Some(user.as_os_str().to_owned()),
-                _ => None,
-            })
-            .expect("flume host's socket")
-        };
-        let served = socket_in(&host.user);
-        let listener = std::os::unix::net::UnixListener::bind(socket_in(&user))
-            .expect("the listener's socket");
+        let socket = flume::served::socket_from(|name| match name {
+            "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
+            common::resident::USER_SCRATCH => Some(host.user.clone().into_os_string()),
+            _ => None,
+        })
+        .expect("flume host's socket");
+        // A socket is reached by the file it is bound to, whatever its name
+        // is now.
+        let served = host.user.join("served.sock");
+        std::fs::rename(&socket, &served).expect("flume host's socket moved");
+        let listener =
+            std::os::unix::net::UnixListener::bind(&socket).expect("the listener's socket");
         let asks = Arc::new(std::sync::Mutex::new(vec![]));
         let logged = asks.clone();
         std::thread::spawn(move || {
@@ -4397,10 +4410,10 @@ impl Relay {
                 });
             }
         });
-        Relay { user, asks }
+        Relay { asks }
     }
 
-    /// The asks to settle a place that the commands wrote, in order.
+    /// The asks to settle a place that flume host was sent, in order.
     fn settles(&self) -> Vec<Value> {
         let asks = self.asks.lock().expect("the asks");
         asks.iter()
@@ -4414,9 +4427,10 @@ impl Relay {
 #[test]
 fn a_message_asks_flume_host_to_settle_its_place() {
     // flume host keeps a watch over the host, so a message to a place
-    // settles nothing itself: recorded, it waits, and flume host is asked
-    // once to settle the place
-    // (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
+    // settles nothing itself: recorded, it waits, and flume host, which runs
+    // the command, is asked once to settle the place
+    // (each-command-of-flume-asks-flume-host,
+    // a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
     let host = Host::new("message-settles");
     let repository = repository("message-settles", None);
     let kinds = kinds_file(&host, false);
@@ -4443,10 +4457,7 @@ fn a_message_asks_flume_host_to_settle_its_place() {
     let messaged = host.stand_in(
         &repository.dir,
         &["message", &place, "look at the nightly job", "--json"],
-        &[(
-            common::resident::USER_SCRATCH,
-            &relay.user.to_string_lossy(),
-        )],
+        &[],
     );
     assert_eq!(messaged.code, 0, "{}", messaged.text);
     let answer = messaged.json();

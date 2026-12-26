@@ -724,16 +724,23 @@ fn record_of(host: &Host, agent: &Agent) -> flume::profiles::agent::claude::reco
     )
 }
 
+/// What a hook says where flume host's socket takes its connection and
+/// answers nothing: what did not come, and the bound of its wait.
+const SILENT: &str = "flume host did not give its hello within 5s";
+
+/// What a hook says where no flume host answers: the socket that it tried.
+const AWAY: &str = ".sock";
+
 /// The hook for `event` run as [`Host::hook`] runs it, which ends within
 /// the time Claude Code gives it, and says once on its error stream that
-/// flume host did not answer.
-fn hook_in_time(host: &Host, agent: &Agent, event: &str, input: Value) -> Ran {
+/// flume host did not answer, in the words `why`.
+fn hook_in_time(host: &Host, agent: &Agent, event: &str, input: Value, why: &str) -> Ran {
     let began = std::time::Instant::now();
     let ran = host.hook(agent, event, input);
     let took = began.elapsed();
     assert!(took < HOOKS_TIME, "the hook {event} ended after {took:?}");
     assert!(
-        ran.err.lines().count() == 1 && ran.err.contains(".sock"),
+        ran.err.lines().count() == 1 && ran.err.contains(why),
         "the hook {event}'s error stream: {}",
         ran.err
     );
@@ -765,12 +772,14 @@ fn a_start_goes_on_by_itself_after_flume_host_was_silent() {
         &agent,
         "session-start",
         json!({ "source": "startup" }),
+        SILENT,
     );
     let ran = hook_in_time(
         &host,
         &agent,
         "user-prompt-submit",
         json!({ "prompt": agent.prompt }),
+        SILENT,
     );
     assert_eq!(decision(&ran), None, "the first prompt let through");
     let left = left_words(&host, &agent);
@@ -802,6 +811,7 @@ fn a_start_goes_on_by_itself_after_flume_host_was_away() {
         &agent,
         "session-start",
         json!({ "source": "startup" }),
+        AWAY,
     );
     assert_eq!(left_words(&host, &agent).len(), 1, "no started ack");
     host.serves.set(true);
@@ -906,6 +916,7 @@ fn a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent() {
         &agent,
         "user-prompt-submit",
         json!({ "prompt": agent.prompt, "permission_mode": "default" }),
+        SILENT,
     );
     let blocked = decision(&ran).expect("the prompt blocked");
     assert_eq!(blocked["decision"], "block", "{blocked}");
