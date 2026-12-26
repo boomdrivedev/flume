@@ -1,10 +1,11 @@
 //! An attach, and the host's socket, proven against a running cloud, whose
 //! origin `FLUME_CLOUD_ORIGIN` names; the person or the gate that runs
 //! `flume:cloud` starts that cloud, and flume names nothing of how. Each
-//! test is ignored unless named. The cloud's stand-in member makes a drive
-//! and takes an attach code through the member's own routes, and a
-//! scratch host attaches by them through the function `flume host attach`
-//! calls, with the cloud itself and the host's key kept in a store in
+//! test is ignored unless named. The drive is one that the cloud's own signer
+//! made, whose id `FLUME_CLOUD_DRIVE` names, since a drive's make takes its
+//! member's signed start. The cloud's stand-in member takes an attach code
+//! through the member's own route, and a scratch host attaches by it
+//! through the function `flume host attach` calls, with the cloud itself and the host's key kept in a store in
 //! memory, so the run needs no credential and touches no keychain. The
 //! scratch host then holds its socket by the function `flume host` holds
 //! each account's socket with.
@@ -111,15 +112,23 @@ fn get_as_member(path: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}'s JSON: {error}: {text}"))
 }
 
-/// The drive `atlas` the member makes, by its id, and an attach code the
+/// The stand-in member's first account, by its id.
+fn account() -> String {
+    let listed = get_as_member("/session/accounts");
+    let id = listed["accounts"][0]["id"].as_str();
+    id.expect("the member's account").to_string()
+}
+
+/// The drive made for this run, by its id, and an attach code that the
 /// member takes.
 fn drive_and_code() -> (String, String) {
-    let made = post_as_member(
-        "/api/account/drives",
-        json!({"messageId": uuid(), "name": "atlas"}),
+    let drive = std::env::var("FLUME_CLOUD_DRIVE").unwrap_or_else(|_| {
+        panic!("FLUME_CLOUD_DRIVE is not set: it names a drive of the member's account")
+    });
+    let issued = post_as_member(
+        &format!("/api/accounts/{}/attach-codes", account()),
+        json!({"messageId": uuid()}),
     );
-    let issued = post_as_member("/api/account/attach-codes", json!({"messageId": uuid()}));
-    let drive = made["drive"].as_str().expect("the drive's id").to_string();
     let code = issued["code"].as_str().expect("the code").to_string();
     (drive, code)
 }
@@ -157,12 +166,12 @@ fn an_attach_to_a_running_cloud() {
     assert!(
         drives
             .iter()
-            .any(|seen| seen.id == drive && seen.name.as_deref() == Some("atlas")),
-        "the attach does not name the member's drive atlas: {}",
+            .any(|seen| seen.id == drive && seen.name.is_some()),
+        "the attach does not name the member's drive {drive}: {}",
         answer.to_json()
     );
 
-    let view = get_as_member("/api/account");
+    let view = get_as_member(&format!("/api/accounts/{}", account()));
     let hosts = view["hosts"].as_array().cloned().unwrap_or_default();
     assert!(
         hosts.iter().any(|seen| seen["id"] == host.as_str()),
@@ -267,14 +276,15 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
         })
     };
     let end = Instant::now() + Duration::from_secs(60);
-    let mut view = get_as_member("/api/account");
+    let read = || get_as_member(&format!("/api/accounts/{}", account()));
+    let mut view = read();
     while !alive(&view) {
         assert!(
             Instant::now() < end,
             "the Account does not name the host {host} alive with default at a room of 3 within 60 seconds: {view}"
         );
         std::thread::sleep(Duration::from_secs(1));
-        view = get_as_member("/api/account");
+        view = read();
     }
     runtime.block_on(stopped(&tasks));
 }
