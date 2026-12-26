@@ -92,7 +92,8 @@ struct Settles {
 thread_local! {
     /// Whether the clock of each host made on this thread moves by itself.
     static MOVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Each line logged on this thread of a change that no event says.
+    /// Each line logged on this thread of a change that no event says, and
+    /// each of an ended place that leaves something of its own open.
     static UNSAID: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(vec![]) };
 }
 
@@ -111,9 +112,15 @@ pub fn with_a_clock_that_moves<T>(then: impl FnOnce() -> T) -> T {
 }
 
 /// Each line that hosts logged on this thread, since this was last asked, of
-/// a change that no event says.
+/// a change that no event says; and each of a drive's log that leaves
+/// something of an ended place open.
 pub fn unsaid_changes() -> Vec<String> {
     UNSAID.take()
+}
+
+/// Adds `line` to what [`unsaid_changes`] gives.
+pub(crate) fn unsaid(line: String) {
+    UNSAID.with_borrow_mut(|lines| lines.push(line));
 }
 
 /// Holding one place's settle until dropped.
@@ -1121,7 +1128,7 @@ impl Host for FakeHost {
     fn log(&self, line: &str) {
         eprintln!("flume host logs: {line}");
         if line.contains("no event says what the change") {
-            UNSAID.with_borrow_mut(|lines| lines.push(line.to_string()));
+            unsaid(line.to_string());
         }
         self.logged.push(line);
     }

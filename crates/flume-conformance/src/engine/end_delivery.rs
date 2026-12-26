@@ -452,7 +452,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 }
 
 /// A fix named `name` launched for the recipient `ops` and begun.
-fn fix_for_ops(world: &World, name: &str) -> Result<PlaceId, String> {
+pub(super) fn fix_for_ops(world: &World, name: &str) -> Result<PlaceId, String> {
     let mut launch = launch("fix", name, Some("mend it"));
     launch.recipients = vec!["ops".into()];
     launched(&world.engine.launch(&launch))?;

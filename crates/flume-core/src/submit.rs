@@ -833,13 +833,18 @@ impl Engine {
                 }
             }
         };
-        let landed = |commit| {
-            written(self.over_or_why(id, Over::Landed { commit }, None, OverWith::Nothing))
-        };
+        let landed =
+            |commit, with| written(self.over_or_why(id, Over::Landed { commit }, None, with));
         let unread = |reason: String| {
-            format!(
+            let words = format!(
                 "nothing of the place {id} is submitted while what became of its last submission cannot be read: {reason}"
-            )
+            );
+            // A retry's caller gets the words; a settle has none to tell, so
+            // flume's log says them once.
+            if !retried && self.lapses.first(&id.0, &words) {
+                self.log(&words);
+            }
+            words
         };
         let Some(read) = self.store.read(id) else {
             return Err(none());
@@ -898,12 +903,11 @@ impl Engine {
                 .is_some_and(|now| now != *made_at),
             None => false,
         };
-        if let Some(commit) = own
-            .as_ref()
-            .and_then(|own| landed_on(own, &held.place.base))
-        {
-            if !outdated || self.nothing_left(&held, queue.as_ref()).is_some() {
-                return landed(commit);
+        if let Some(entry) = &own {
+            if let Some(commit) = landed_on(entry, &held.place.base) {
+                if !outdated || self.nothing_left(&held, queue.as_ref()).is_some() {
+                    return landed(commit, OverWith::EntryMade(entry.clone()));
+                }
             }
         }
         if cut_off {
@@ -920,7 +924,7 @@ impl Engine {
             .map_err(unread)?
         {
             Previous::None => None,
-            Previous::Landed(commit) => return landed(commit),
+            Previous::Landed(commit) => return landed(commit, OverWith::Nothing),
             Previous::Earlier(earlier) => Some(earlier),
         };
         // An entry of the place's own that the queue holds, one whose

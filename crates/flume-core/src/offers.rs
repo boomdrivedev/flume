@@ -34,13 +34,15 @@ use std::sync::Mutex;
 /// it gives every engine it builds, since an engine lives one settle, so
 /// it says once, for each expiry, that a place waits on its lease
 /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
+/// It holds the words of a submit that waits on an unread record the same
+/// way, by the place's id and the words.
 #[derive(Debug, Default)]
 pub struct LeaseLapses(Mutex<BTreeSet<(String, String)>>);
 
 impl LeaseLapses {
     /// Whether the lapse of `place`'s lease at `expiry` is new to the
     /// memory, which keeps it from now.
-    fn first(&self, place: &str, expiry: &str) -> bool {
+    pub(crate) fn first(&self, place: &str, expiry: &str) -> bool {
         lock(&self.0).insert((place.to_string(), expiry.to_string()))
     }
 }

@@ -166,7 +166,7 @@ fn one_at(events: &[Event], what: &str, of: impl Fn(&Event) -> bool) -> Result<u
 }
 
 /// Waits, for 10 seconds of the test's own, until `so`.
-fn until(what: &str, so: impl Fn() -> bool) -> Outcome {
+pub(super) fn until(what: &str, so: impl Fn() -> bool) -> Outcome {
     let began = Instant::now();
     while !so() {
         ensure!(

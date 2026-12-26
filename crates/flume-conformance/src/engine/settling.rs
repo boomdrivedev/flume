@@ -5,6 +5,7 @@
 //! at the settles that follow
 //! (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict).
 
+use super::decisions::until;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
@@ -179,6 +180,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "submit: an entry the merge queue gives back stays the place's submission",
             cites: &["124", "111", "117"],
             run: an_entry_given_back,
+        },
+        Scenario {
+            name: "submit: a landing while the merge queue is asked for a submit ends that submission too, in the write that takes the answer",
+            cites: &["124", "63"],
+            run: a_landing_while_a_submit_is_asked,
+        },
+        Scenario {
+            name: "submit: a landing that the inbox does not give ends the submission in the log before its place, and the caller hears one end",
+            cites: &["124", "111", "117"],
+            run: a_landing_the_record_gives,
+        },
+        Scenario {
+            name: "submit: a drop while the merge queue holds the submission leaves it open in the log, as the merge queue does",
+            cites: &["124", "111"],
+            run: a_drop_with_a_submission_queued,
         },
         Scenario {
             name: "submit: one settle of two places open on one base steps that base once",
@@ -1045,6 +1061,12 @@ fn a_cut_off_landing_with_the_head_unread(_: &()) -> Outcome {
         world.host.advance(60);
     }
     ensure_eq!(world.queue.log.count("submit"), 1, "the submits meanwhile");
+    let said = world.host.logged.calls();
+    let said: Vec<&String> = said
+        .iter()
+        .filter(|line| line.contains("the head of fix/one could not be read"))
+        .collect();
+    ensure_eq!(said.len(), 1, format!("the wait's lines: {said:?}"));
 
     world.git.head_unread(REPOSITORY, "fix/one", false);
     world.settle(&id);
@@ -1118,6 +1140,123 @@ fn an_entry_given_back(_: &()) -> Outcome {
     ensure!(world.queue.pending(&id.0).is_empty(), "an outcome is owed");
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    Ok(())
+}
+
+/// The names of the events of the place `id` that end it or a submission of
+/// it, in the log's order, each with its outcome.
+pub(super) fn ends_logged(world: &World, id: &str) -> Vec<(String, serde_json::Value)> {
+    world
+        .drive
+        .events()
+        .iter()
+        .filter(|event| event.place() == Some(id))
+        .filter_map(|event| {
+            let name = event.name().split('.').nth(1)?;
+            ["SubmissionEnded", "PlaceEnded"]
+                .contains(&name)
+                .then(|| (name.to_string(), event.args()["outcome"].clone()))
+        })
+        .collect()
+}
+
+/// settling's "The merge queue lands between two reads".
+fn a_landing_the_record_gives(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = super::end_delivery::fix_for_ops(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the place is gone")?;
+    let stored = held.trace.as_ref().ok_or("no trace")?.trace.clone();
+    let entry = held.submission.id.clone().ok_or("no entry")?;
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+    let place = held.place.place_ref();
+    world.queue.confirm(&place, &format!("{entry}:landed"));
+    world.settle(&id);
+    ensure_eq!(
+        ends_logged(&world, &stored),
+        vec![
+            ("SubmissionEnded".to_string(), "landed".into()),
+            ("PlaceEnded".to_string(), "landed".into()),
+        ],
+        "the ends in the log"
+    );
+    let told: Vec<String> = world
+        .deliveries()
+        .into_iter()
+        .filter_map(|event| match event {
+            weir_delivery::Event::Delivery(one) if one.key().as_str().ends_with("landed") => {
+                Some(one.key().to_string())
+            }
+            _ => None,
+        })
+        .collect();
+    ensure_eq!(told.len(), 1, format!("the caller's ends: {told:?}"));
+    Ok(())
+}
+
+/// settling's "A landing while a submit is asked".
+fn a_landing_while_a_submit_is_asked(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .queue
+        .plan_submits(vec![Plan::Refuse("not now".into()), Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the place is gone")?;
+    let stored = held.trace.as_ref().ok_or("no trace")?.trace.clone();
+    let gate = world.queue.hold_submits();
+    std::thread::scope(|scope| {
+        let retries = scope.spawn(|| world.engine().retry(&id, Retry::Submission, None, false));
+        let asked = until("the merge queue is asked", || gate.waiting() == 1);
+        world.queue.hand_landing(REPOSITORY, "fix/one", "main");
+        let settles = scope.spawn(|| world.engine().settle(None));
+        let ended = asked.and_then(|()| {
+            until("the place's end is written", || {
+                let ends = ends_logged(&world, &stored);
+                ends.iter().any(|(name, _)| name == "PlaceEnded")
+            })
+        });
+        gate.open();
+        retries.join().map_err(|_| "the retry panicked")?;
+        settles.join().map_err(|_| "the settle panicked")?;
+        ended
+    })?;
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    ensure_eq!(world.queue.log.count("submit"), 2, "the submits");
+    let ends = ends_logged(&world, &stored);
+    ensure_eq!(
+        ends.last(),
+        Some(&("SubmissionEnded".to_string(), "landed".into())),
+        format!("the last submission's end: {ends:?}")
+    );
+    Ok(())
+}
+
+/// settling's "A drop while the submission is queued".
+fn a_drop_with_a_submission_queued(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = super::end_delivery::fix_for_ops(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the place is gone")?;
+    let stored = held.trace.as_ref().ok_or("no trace")?.trace.clone();
+    let dropped = world.engine().drop_place(&id, true);
+    ensure!(dropped.refusal().is_none(), "the drop answered {dropped:?}");
+    ensure_eq!(
+        ends_logged(&world, &stored),
+        vec![("PlaceEnded".to_string(), "dropped".into())],
+        "the ends in the log"
+    );
+    let entry = world.queue.submissions(REPOSITORY, "fix/one").pop();
+    ensure!(
+        entry.is_some_and(|entry| entry.state.open()),
+        "the merge queue ended the submission"
+    );
     Ok(())
 }
 

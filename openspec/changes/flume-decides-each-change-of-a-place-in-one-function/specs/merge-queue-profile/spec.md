@@ -50,7 +50,7 @@ While the branch's head cannot be read, flume SHALL submit nothing and end nothi
 #### Scenario: The head unread after a submit that a stop cut off
 
 - **WHEN** the engine's scenario "submit: the landing of a submit that a stop cut off" adds a commit after such a submit, whose entry has landed, and settles three times while git gives no head of the branch, then once it does
-- **THEN** the place stays live with nothing submitted while the head is unread, and the next settle submits the new commit
+- **THEN** the place stays live with nothing submitted while the head is unread, flume's log says once what it waits on, and the next settle submits the new commit
 
 #### Scenario: A base place's branch gone after its landing
 

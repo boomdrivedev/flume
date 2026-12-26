@@ -498,6 +498,64 @@ impl FakeDriveStore {
     }
 }
 
+/// Says of each place that `commit` ends, or tidies, what of it the log
+/// `held` leaves open then: a submission or a take that was queued and has no
+/// end, and once it is tidied an act that has none. A later submission of the
+/// same entry, or of the same request, is that submission still. What a drop
+/// leaves in the merge queue is open there too, so the log says so.
+fn left_open(held: &[&Event], commit: &[Event]) {
+    for event in commit {
+        let (Some(place), Some(ending)) = (event.place(), named(event)) else {
+            continue;
+        };
+        if ending != "PlaceEnded" && ending != "PlaceTidied" {
+            continue;
+        }
+        let mut dropped = false;
+        let mut open: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+        for of in held.iter().filter(|of| of.place() == Some(place)) {
+            let args = of.args();
+            match named(of).unwrap_or_default() {
+                "PlaceEnded" => dropped = args["outcome"] == "dropped",
+                "SubmissionQueued" => {
+                    open.retain(|_, earlier| {
+                        !["queue_entry", "queue_request_id"]
+                            .iter()
+                            .any(|key| !args[*key].is_null() && args[*key] == earlier[*key])
+                    });
+                    open.insert(format!("submission {}", args["submission_number"]), args);
+                }
+                "SubmissionEnded" => {
+                    open.remove(&format!("submission {}", args["submission_number"]));
+                }
+                "TakeQueued" => {
+                    open.insert(format!("take {}", args["take_number"]), args);
+                }
+                "TakeEnded" => {
+                    open.remove(&format!("take {}", args["take_number"]));
+                }
+                "ActStarted" if ending == "PlaceTidied" => {
+                    open.insert(format!("act {}", args["act_id"]), args);
+                }
+                "ActEnded" => {
+                    open.remove(&format!("act {}", args["act_id"]));
+                }
+                _ => {}
+            }
+        }
+        for one in open.keys() {
+            if !dropped || one.starts_with("act") {
+                crate::host::unsaid(format!("the {ending} of {place} leaves open: {one}"));
+            }
+        }
+    }
+}
+
+/// The name of `event` without its version.
+fn named(event: &Event) -> Option<&str> {
+    event.name().split('.').nth(1)
+}
+
 impl DriveStore for FakeDriveStore {
     fn id(&self) -> &str {
         &self.id
@@ -704,6 +762,7 @@ impl DriveStore for FakeDriveStore {
         } else {
             state.events.extend(taken);
         }
+        left_open(&state.copy().collect::<Vec<_>>(), events);
         if state.stops(events, true) {
             drop(state);
             Halted::end(STOPS);

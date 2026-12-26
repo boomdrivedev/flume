@@ -71,6 +71,9 @@ pub struct World {
     /// every engine of the world shares, as flume host gives the engines
     /// it builds (a-worktree-names-its-one-submitter).
     pub worktree_claims: Arc<WorktreeClaims>,
+    /// What flume's log said once of a place that waits, which every engine
+    /// of the world shares, as flume host's do.
+    pub lapses: Arc<flume_core::LeaseLapses>,
     /// The watch on each start's agent's exit, one memory every engine of
     /// the world shares, as flume host gives the engines it builds, until
     /// flume host restarts (an-agent-lives-until-its-machine-sends-its-exit).
@@ -163,6 +166,7 @@ impl World {
         };
         let telemetry = Arc::new(FakeTelemetry::default());
         let worktree_claims = Arc::new(WorktreeClaims::default());
+        let lapses = Arc::new(flume_core::LeaseLapses::default());
         let watches = Arc::new(Watches::default());
         let engine = Engine::new(
             resolver.clone(),
@@ -178,6 +182,7 @@ impl World {
         .with_telemetry(telemetry.clone())
         .with_claims(claims.clone())
         .with_worktree_claims(worktree_claims.clone())
+        .with_lease_lapses(lapses.clone())
         .with_watches(watches.clone());
         World {
             git,
@@ -197,6 +202,7 @@ impl World {
             fetcher,
             claims,
             worktree_claims,
+            lapses,
             watches: Mutex::new(watches),
             submitter: None,
             resolver,
@@ -258,6 +264,7 @@ impl World {
         .with_telemetry(self.telemetry.clone())
         .with_claims(self.claims.clone())
         .with_worktree_claims(self.worktree_claims.clone())
+        .with_lease_lapses(self.lapses.clone())
         .with_watches(
             self.watches
                 .lock()

@@ -25,6 +25,25 @@ Where flume has submitted a place, and the newest entry of its branch is one flu
 - **WHEN** the engine scenario "submit: a landing set aside at the place's head ends its work" has a fix's submit give no entry of its own, the entry before it landed at the fix's head, and in another run at an older head
 - **THEN** in the first the next settle ends the fix's work, landed with the entry's commit, and in the second the fix waits on its caller
 
+### Requirement: A place that landed leaves no submission open in the log
+
+The write that makes a place's work over as landed SHALL give the place's open submission its outcome, landed, whichever read of the merge queue gave the landing. `SubmissionEnded` SHALL stand before `PlaceEnded`, and the recipients SHALL get one end. A submission whose entry a later one names SHALL have the end of that later one. A drop SHALL give an open submission no outcome, since the merge queue holds it still.
+
+#### Scenario: The merge queue lands between two reads
+
+- **WHEN** a fix's submission lands after a settle read an inbox with no outcome, and that settle reads the merge queue's record
+- **THEN** the log holds `SubmissionEnded` landed and then `PlaceEnded` landed, and the caller gets one end
+
+#### Scenario: A landing while a submit is asked
+
+- **WHEN** a fix's branch lands by a hand while a retry waits on the merge queue's answer to its submit
+- **THEN** the write that takes the answer also holds that submission's `SubmissionEnded` landed, and the place is tidied after it
+
+#### Scenario: A drop while the submission is queued
+
+- **WHEN** a caller drops a fix whose submission the merge queue holds
+- **THEN** the log holds `PlaceEnded` dropped and no `SubmissionEnded`, and the merge queue holds the entry
+
 ### Requirement: A status ask takes in each message that stands
 
 At a status ask, `flume host` SHALL list the messages that stand in the folders of the places that the ask reads, SHALL wait until each is committed or refused, and SHALL answer from a read that began after that. It SHALL wait for no act, no settle and no message written after the ask. A message that does not read SHALL hold back no answer (`flume-host-answers-status-from-the-status-it-keeps`, `a-read-holds-each-change-before-its-ask-and-waits-for-no-pass`).

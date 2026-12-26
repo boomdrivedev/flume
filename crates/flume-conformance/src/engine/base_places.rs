@@ -1094,8 +1094,20 @@ fn landed_with_no_inbox(_: &()) -> Outcome {
     world
         .queue
         .decide(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
+    let stored = world
+        .held(&spring)
+        .and_then(|held| held.trace.map(|trace| trace.trace))
+        .ok_or("the base place names no trace")?;
     world.engine().settle(None);
     world.engine().settle(None);
+    ensure_eq!(
+        super::settling::ends_logged(&world, &stored),
+        vec![
+            ("SubmissionEnded".to_string(), "landed".into()),
+            ("PlaceEnded".to_string(), "landed".into()),
+        ],
+        "the ends in the log"
+    );
     let landed = world
         .queue
         .submissions(REPOSITORY, "train/spring")

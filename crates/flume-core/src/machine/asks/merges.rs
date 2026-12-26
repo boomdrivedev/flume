@@ -461,18 +461,41 @@ impl Decides for MadeBeforeTheEnd {
     type Told = bool;
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
-        let live = held.phase == Phase::Live;
-        let ours = &mut held.submission;
-        if !(live && ours.cut_off) {
+        if held.phase != Phase::Live || !count_made(&mut held.submission, &self.made) {
             return Step::Keep(false);
         }
-        ours.cut_off = false;
-        ours.due = false;
-        ours.submits += 1;
-        ours.id = Some(self.made.id.clone());
-        ours.request = self.made.request.clone();
-        replaced_by(ours, Some(&self.made.id));
         Step::Write(true)
+    }
+}
+
+/// Counts the entry `made` of a submit that flume host's end cut off as the
+/// place's submission: false where no submit was cut off.
+fn count_made(ours: &mut SubmissionHeld, made: &Submission) -> bool {
+    if !ours.cut_off {
+        return false;
+    }
+    ours.cut_off = false;
+    ours.due = false;
+    ours.submits += 1;
+    ours.id = Some(made.id.clone());
+    ours.request = made.request.clone();
+    replaced_by(ours, Some(&made.id));
+    true
+}
+
+/// Gives the place's open submission its verdict where the place's work is
+/// over as landed as `commit`, so that no submission of an ended place reads
+/// as one still in the queue. One that is not counted is none yet.
+fn landing_ends(ours: &mut SubmissionHeld, commit: &Revision) {
+    let counted = ours.submits > 0 && !ours.submitting && !ours.cut_off;
+    if counted && ours.verdict.is_none() {
+        ours.verdict = Some(Verdict::Landed {
+            commit: commit.clone(),
+            place_removed: false,
+            branch_removed: false,
+        });
+        ours.waiting = None;
+        ours.waiting_since = None;
     }
 }
 
@@ -549,6 +572,14 @@ impl Decides for SubmitAnswered {
                 .before
                 .clone()
                 .filter(|earlier| held.submission.id.as_ref() != Some(earlier));
+        }
+        // The branch landed while the merge queue was asked.
+        if let Phase::Over {
+            over: Over::Landed { commit },
+            ..
+        } = &held.phase
+        {
+            landing_ends(&mut held.submission, commit);
         }
         Step::Write(())
     }
@@ -739,6 +770,9 @@ pub(crate) enum OverWith {
     /// landed already.
     /// The submit is counted, by the number that it was asked by.
     SubmitCounted(u32),
+    /// The entry of a submit that flume host's end cut off, read landed: it
+    /// is counted as the place's submission, where one was cut off.
+    EntryMade(Submission),
     /// The person's round that the stage at `index` waits on, its newest
     /// act in `entry`, only where it is not taken yet
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
@@ -782,6 +816,10 @@ impl OverWith {
                 held.submission.submits = *number;
                 true
             }
+            OverWith::EntryMade(made) => {
+                count_made(&mut held.submission, made);
+                true
+            }
             OverWith::RoundTaken { index, entry } => crate::round::take(held, *index, *entry),
             OverWith::MoveTaken(made) => {
                 take_move(held, made.as_ref());
@@ -811,6 +849,9 @@ impl Decides for WorkOver {
         };
         held.submission.due = false;
         end_held_wait(&mut held.submission);
+        if let Over::Landed { commit } = &self.over {
+            landing_ends(&mut held.submission, commit);
+        }
         if let Some(words) = &self.words {
             held.ends.push(EndHeld {
                 of: EndOf::Over {
