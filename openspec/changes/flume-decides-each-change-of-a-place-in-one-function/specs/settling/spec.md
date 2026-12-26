@@ -44,6 +44,30 @@ The write that makes a place's work over as landed SHALL give the place's open s
 - **WHEN** a caller drops a fix whose submission the merge queue holds
 - **THEN** the log holds `PlaceEnded` dropped and no `SubmissionEnded`, and the merge queue holds the entry
 
+### Requirement: A tidied place leaves no run open in the log
+
+Flume SHALL end each run of a place whose work is over, one that hibernates among them, before it tidies the place, by `StageStopped` where the run gave no end of its own. While the merge queue still holds a take or an earlier submission of a place that landed, Flume SHALL keep the place, and SHALL write the merge queue's end of each before it tidies the place. Such an end SHALL launch no fix.
+
+#### Scenario: A landing while an agent runs
+
+- **WHEN** a fix's branch lands by a hand while its code agent runs, and two settles run
+- **THEN** the log holds one end of that run, and the place is tidied
+
+#### Scenario: A base place that lands while a take is queued
+
+- **WHEN** a base place's branch lands by a hand while the merge queue holds its take, and the take then fails
+- **THEN** the base place is kept until the take failed, the log holds `TakeEnded` failed, nothing is launched, and the place is tidied
+
+#### Scenario: A base place that lands after a take was cut off
+
+- **WHEN** a stop of Flume cuts off a base place's second take before the merge queue gets it, and the branch lands by a hand
+- **THEN** the log holds that take's `TakeEnded` with no record, and the place is tidied
+
+#### Scenario: A base place that lands while its take is a request
+
+- **WHEN** a base place's branch lands by a hand while the merge queue has not taken in the request of its take
+- **THEN** the base place is kept, and its words name the request
+
 ### Requirement: A status ask takes in each message that stands
 
 At a status ask, `flume host` SHALL list the messages that stand in the folders of the places that the ask reads, SHALL wait until each is committed or refused, and SHALL answer from a read that began after that. It SHALL wait for no act, no settle and no message written after the ask. A message that does not read SHALL hold back no answer (`flume-host-answers-status-from-the-status-it-keeps`, `a-read-holds-each-change-before-its-ask-and-waits-for-no-pass`).

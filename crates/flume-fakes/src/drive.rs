@@ -500,7 +500,7 @@ impl FakeDriveStore {
 
 /// Says of each place that `commit` ends, or tidies, what of it the log
 /// `held` leaves open then: a submission or a take that was queued and has no
-/// end, and once it is tidied an act that has none. A later submission of the
+/// end, and once it is tidied an act or a stage's run that has none. A later submission of the
 /// same entry, or of the same request, is that submission still. What a drop
 /// leaves in the merge queue is open there too, so the log says so.
 fn left_open(held: &[&Event], commit: &[Event]) {
@@ -528,7 +528,7 @@ fn left_open(held: &[&Event], commit: &[Event]) {
                 "SubmissionEnded" => {
                     open.remove(&format!("submission {}", args["submission_number"]));
                 }
-                "TakeQueued" => {
+                "TakeQueued" if ending == "PlaceTidied" => {
                     open.insert(format!("take {}", args["take_number"]), args);
                 }
                 "TakeEnded" => {
@@ -537,6 +537,12 @@ fn left_open(held: &[&Event], commit: &[Event]) {
                 "ActStarted" if ending == "PlaceTidied" => {
                     open.insert(format!("act {}", args["act_id"]), args);
                 }
+                "StageStarted" if ending == "PlaceTidied" => {
+                    open.insert(format!("run {}", args["run_id"]), args);
+                }
+                "StageEnded" | "StageStopped" => {
+                    open.remove(&format!("run {}", args["run_id"]));
+                }
                 "ActEnded" => {
                     open.remove(&format!("act {}", args["act_id"]));
                 }
@@ -544,7 +550,8 @@ fn left_open(held: &[&Event], commit: &[Event]) {
             }
         }
         for one in open.keys() {
-            if !dropped || one.starts_with("act") {
+            let queued = one.starts_with("submission") || one.starts_with("take");
+            if !(dropped && queued) {
                 crate::host::unsaid(format!("the {ending} of {place} leaves open: {one}"));
             }
         }

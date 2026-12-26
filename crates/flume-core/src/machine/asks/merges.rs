@@ -20,6 +20,7 @@ family!(
     InboxRead,
     EarlierEnded,
     LandingHeld,
+    LeftTakeEnded,
     BackInQueue,
     ReadAfterRefusal,
     TakenIn,
@@ -1101,6 +1102,39 @@ impl Decides for GoneTakeRefused {
         let refused = Taken::Refused(GONE.into());
         hold_outcome(held, refused, self.limit, now, &self.places, &FixWhen::Now);
         Step::Write(())
+    }
+}
+
+/// The open take `was` of a base place that landed came to `verdict`. The
+/// place's work is over, so it launches no fix.
+#[derive(Clone, Debug)]
+pub(crate) struct LeftTakeEnded {
+    /// The take as the tidy read it.
+    pub was: TakeHeld,
+    pub verdict: Verdict,
+}
+
+impl Decides for LeftTakeEnded {
+    /// Whether it was written now.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let take = &mut held.take;
+        // The command that asks a take alone records its answer.
+        if being_asked(take) || !take.open() || *take != self.was {
+            return Step::Keep(false);
+        }
+        if take.asking {
+            take.asking = false;
+            take.cut_off = false;
+            take.takes += 1;
+            take.asked = Some(now);
+            take.revision = None;
+        }
+        take.held = None;
+        take.fix_waits = false;
+        take.verdict = Some(self.verdict.clone());
+        Step::Write(true)
     }
 }
 

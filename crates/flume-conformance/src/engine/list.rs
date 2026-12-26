@@ -172,6 +172,13 @@ fn phased(world: &World, id: &PlaceId, phase: Phase) -> Outcome {
         Phase::Tidied { over, at, .. } => (over, *at),
         other => return Err(format!("the work of the place is not over: {other:?}")),
     };
+    // No run of a tidied place goes on.
+    if let Phase::Tidied { .. } = &phase {
+        for stage in held.stages.iter_mut().filter(|of| of.state.running()) {
+            stage.state = StageState::Stopped;
+            stage.since = Some(read_at);
+        }
+    }
     let of = match over {
         Over::Landed { commit } => EndOf::Submission {
             submit: held.submission.submits,

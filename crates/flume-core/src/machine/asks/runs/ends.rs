@@ -501,6 +501,9 @@ pub(crate) enum StartEnds {
     /// Its caller stopped it: a stage that starts reads never begun, and one
     /// that runs reads stopped.
     StoppedByCaller,
+    /// Its place's work is over: a stage that starts, runs or hibernates
+    /// reads stopped, since nothing goes on with it.
+    PlaceOver,
     /// Its command's run ended so, unless its record holds its exit.
     Ran(StageState),
 }
@@ -579,6 +582,12 @@ impl StartEnds {
                 if *state == StageState::Starting {
                     *state = StageState::NeverBegun;
                 } else if state.running() {
+                    start.hibernated = None;
+                    *state = StageState::Stopped;
+                }
+            }
+            StartEnds::PlaceOver => {
+                if state.running() || *state == StageState::Hibernating {
                     start.hibernated = None;
                     *state = StageState::Stopped;
                 }

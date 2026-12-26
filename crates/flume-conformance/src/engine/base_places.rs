@@ -303,6 +303,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_take_asked_waiting_on_its_caller,
         },
         Scenario {
+            name: "base places: a base place that landed after a stop cut off its second take is tidied, the take ended with no record, where the merge queue never got it",
+            cites: &["212", "63"],
+            run: a_landing_after_a_take_cut_off,
+        },
+        Scenario {
+            name: "base places: a base place that landed is kept while the merge queue has not taken in the request of its take",
+            cites: &["212", "63"],
+            run: a_landing_with_a_take_requested,
+        },
+        Scenario {
+            name: "base places: a base place that landed while a take is queued is tidied once the merge queue ended the take, which launches nothing",
+            cites: &["212", "63"],
+            run: a_landing_with_a_take_queued,
+        },
+        Scenario {
             name: "base places: a take asked while a change works on its branch logs take main into train/spring, and the change goes on working",
             cites: &["212"],
             run: a_take_asked_while_a_change_works,
@@ -3385,6 +3400,116 @@ fn reads_taken(world: &World) -> usize {
         .iter()
         .filter(|call| call.as_str() == "read_taken train/spring from main")
         .count()
+}
+
+/// settling's "A base place that lands after a take was cut off".
+fn a_landing_after_a_take_cut_off(_: &()) -> Outcome {
+    const STOPPED: &str = "take: flume host stops";
+    let world = World::new();
+    let spring = spring(&world)?;
+    world
+        .queue
+        .plan_takes(vec![flume_fakes::Plan::Hold, flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    world
+        .queue
+        .decide_take(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
+    world.settle(&spring);
+    let held = world.held(&spring).ok_or("no base place")?;
+    ensure!(!held.take.open(), "the first take is open");
+    let stored = held.trace.ok_or("the base place names no trace")?.trace;
+    world.host.advance(60);
+    world.queue.halted_makes_its_entry(false);
+    world.queue.hold_takes().halt(STOPPED);
+    let words = halted(|| take(&world, &spring))?;
+    ensure_eq!(words, STOPPED, "the words the take ended with");
+    world.restart_after_a_halt();
+    world.queue.hand_landing(REPOSITORY, "train/spring", "main");
+    world.host.advance(60);
+    world.engine().settle(None);
+    world.engine().settle(None);
+    ensure!(world.held(&spring).is_none(), "the landed place is kept");
+    ensure_eq!(
+        take_ends(&world, &stored),
+        vec!["landed", "no_record"],
+        "the takes' ends in the log"
+    );
+    Ok(())
+}
+
+/// settling's "A base place that lands while its take is a request".
+fn a_landing_with_a_take_requested(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Request {
+        then: Box::new(flume_fakes::Plan::Land),
+        to_place: false,
+    }]);
+    take_answered(&take(&world, &spring))?;
+    let taken = world.held(&spring).ok_or("no base place")?.take;
+    ensure!(
+        taken.id.is_none() && taken.request.is_some(),
+        "the take is no request: {taken:?}"
+    );
+    world.queue.hand_landing(REPOSITORY, "train/spring", "main");
+    world.engine().settle(None);
+    world.engine().settle(None);
+    let held = world
+        .held(&spring)
+        .ok_or("tidied with its take a request")?;
+    ensure!(
+        matches!(held.phase, Phase::Over { .. }) && held.take.open(),
+        "the place while its take is a request: {:?}, {:?}",
+        held.phase,
+        held.take
+    );
+    Ok(())
+}
+
+/// How each take of the place `stored` ended, as its log gives it.
+fn take_ends(world: &World, stored: &str) -> Vec<serde_json::Value> {
+    let events = world.drive.events();
+    events
+        .iter()
+        .filter(|event| event.place() == Some(stored) && event.name().ends_with(".TakeEnded"))
+        .map(|event| event.args()["outcome"].clone())
+        .collect()
+}
+
+/// settling's "A base place that lands while a take is queued".
+fn a_landing_with_a_take_queued(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world
+        .queue
+        .plan_takes(vec![flume_fakes::Plan::Hold, flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    let taken = world.held(&spring).ok_or("train--spring is gone")?.take;
+    ensure!(taken.open(), "the take is not open: {taken:?}");
+    world.queue.hand_landing(REPOSITORY, "train/spring", "main");
+    world.engine().settle(None);
+    let held = world.held(&spring).ok_or("tidied with its take queued")?;
+    ensure!(
+        matches!(held.phase, Phase::Over { .. }) && held.take.open(),
+        "the place while its take is queued: {:?}, {:?}",
+        held.phase,
+        held.take
+    );
+    world.queue.decide_take(
+        REPOSITORY,
+        "train/spring",
+        flume_fakes::Plan::Fail("the checks failed".into()),
+    );
+    let stored = held.trace.ok_or("the base place names no trace")?.trace;
+    world.engine().settle(None);
+    ensure!(world.held(&spring).is_none(), "the landed place is kept");
+    ensure_eq!(
+        take_ends(&world, &stored),
+        vec!["failed"],
+        "the take's ends in the log"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submits");
+    Ok(())
 }
 
 fn a_take_read_under_test_then_landed(_: &()) -> Outcome {

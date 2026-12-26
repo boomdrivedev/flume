@@ -72,9 +72,9 @@
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::machine::asks::merges::{
     After, BackInQueue, BranchHoldRead, Claimed, EarlierEnd, EarlierEnded, InboxRead, InboxUnread,
-    LandingHeld, MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith, ReadAfterRefusal,
-    RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn, UnheldEnded,
-    VerdictGiven, WorkFound, WorkOver,
+    LandingHeld, LeftTakeEnded, MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith,
+    ReadAfterRefusal, RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn,
+    UnheldEnded, VerdictGiven, WorkFound, WorkOver, GONE,
 };
 use crate::machine::words::{check_name, of_host};
 use crate::start::Starts;
@@ -601,6 +601,65 @@ impl Engine {
             changed |= self.end_earlier(&place.id, &one.id, end);
         }
         changed
+    }
+
+    /// Ends each earlier submission and the take of the place that landed as
+    /// the merge queue's records say, so its log leaves none open. Otherwise
+    /// the words that say what the merge queue holds still, or could not
+    /// say, while which the place is not tidied.
+    pub(crate) fn still_queued(&self, held: &HeldState) -> Option<String> {
+        let place = &held.place;
+        let queue = self.bound(place).ok()?.merge_queue?;
+        self.read_earlier(held, queue.as_ref());
+        let held = self.store.read(&place.id)?.state;
+        let earlier = &held.submission.earlier;
+        if let Some(one) = earlier.iter().find(|one| one.verdict.is_none()) {
+            return Some(held_still("submission", &one.id));
+        }
+        if !held.take.open() {
+            return None;
+        }
+        let own = held.take.id.as_ref();
+        let read = match own {
+            Some(own) => queue.read_take(&place.repository, &place.branch, &place.base, own),
+            None => {
+                let newest = queue.read_taken(&place.repository, &place.branch, &place.base);
+                match newest.read {
+                    SubmissionRead::Found { submission }
+                        if crate::take::read_of(&held.take, &submission)
+                            != crate::take::Read::Ours =>
+                    {
+                        SubmissionRead::None
+                    }
+                    read => read,
+                }
+            }
+        };
+        let verdict = match read {
+            SubmissionRead::CouldNotRead { reason } => return Some(reason),
+            // The merge queue takes its request in later, and gives it an
+            // entry then.
+            SubmissionRead::None if own.is_none() && !held.take.cut_off => {
+                let request = held.take.request.as_deref().unwrap_or("of it");
+                return Some(format!(
+                    "the merge queue has not taken in the take's request {request}"
+                ));
+            }
+            SubmissionRead::None => Verdict::Refused {
+                reason: GONE.into(),
+            },
+            SubmissionRead::Found { submission } => {
+                match ended_as(queue.as_ref(), place, &submission.state) {
+                    Some(verdict) => verdict,
+                    None => return Some(held_still("take", &submission.id)),
+                }
+            }
+        };
+        let was = held.take.clone();
+        match self.ask(&place.id, LeftTakeEnded { was, verdict }) {
+            Some(true) => None,
+            _ => Some("the take's end was not written".into()),
+        }
     }
 
     /// The earlier submission `entry` ended as `end` says, which the same
@@ -1718,6 +1777,11 @@ fn recorded(
         | SubmissionState::Withdrawn
         | SubmissionState::Held { .. } => None,
     }
+}
+
+/// The words of a landed place that waits on the entry `id` of `what`.
+fn held_still(what: &str, id: &str) -> String {
+    format!("the merge queue holds the {what} {id} still: the place is tidied once it is decided, or withdrawn there")
 }
 
 /// The end an entry in `state` came to, in the words an outcome of it has:

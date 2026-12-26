@@ -438,7 +438,7 @@ impl FakeMergeQueue {
     }
 
     /// What the next takes come to, in order; each one not planned lands
-    /// at once.
+    /// at once. One planned as a request is never taken in.
     pub fn plan_takes(&self, plans: Vec<Plan>) {
         lock(&self.state).takes.extend(plans);
     }
@@ -1524,9 +1524,12 @@ impl FakeMergeQueue {
                         reason: reason.clone(),
                     }
                 }
-                Plan::Land | Plan::Hold | Plan::Request { .. } | Plan::AnswerLost(_) => {
-                    SubmissionState::UnderTest
+                Plan::Request { .. } => {
+                    queue.next_request += 1;
+                    let request = queue.next_request.to_string();
+                    return Submitted::Requested { request };
                 }
+                Plan::Land | Plan::Hold | Plan::AnswerLost(_) => SubmissionState::UnderTest,
                 Plan::Fail(words) => SubmissionState::Failed {
                     words: words.clone(),
                 },
@@ -1563,10 +1566,10 @@ impl FakeMergeQueue {
                 (Some(revision.clone()), priority),
             );
             queue.taken.insert(submission.id.clone(), revision.clone());
-            // A take held, or one a request carries, stays under test until
-            // a test decides it; a held landing lands once decided.
+            // A take held stays under test until a test decides it; a held
+            // landing lands once decided.
             let rounds = match plan {
-                Plan::Hold | Plan::Request { .. } => Plan::Hold,
+                Plan::Hold => Plan::Hold,
                 _ => Plan::Land,
             };
             queue.plans.insert(submission.id.clone(), (rounds, None));

@@ -50,6 +50,7 @@
 
 use crate::base::base_place;
 use crate::machine::asks::requests::{TidyKept, WorktreeGone};
+use crate::machine::asks::runs::StartEnds;
 use crate::machine::going::Going;
 use crate::start::Starts;
 use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
@@ -134,6 +135,12 @@ impl Engine {
         };
         let at = place.place_ref();
         let base = base_place(&place.kind);
+        if let (Phase::Over { .. }, Over::Landed { .. }) = (&held.phase, &over) {
+            if let Some(words) = self.still_queued(&held) {
+                let step = STILL_QUEUED.into();
+                return self.keep(id, Kept::Teardown { step, words }, tidied);
+            }
+        }
         if let Phase::Over { .. } = held.phase {
             if let (true, Some(queue)) = (place.kind.lands, &bound.merge_queue) {
                 if let SubmissionRead::CouldNotRead { reason } = crate::submit::on_base(
@@ -167,6 +174,14 @@ impl Engine {
                     }
                 }
                 self.record_of(id, Some(&identity));
+            }
+            // No stage of a place whose work is over goes on, so its log
+            // leaves no run open.
+            for stage in &held.stages {
+                let open = stage.state.running() || stage.state == StageState::Hibernating;
+                if let Some(start) = stage.start.as_ref().filter(|_| open) {
+                    self.end_start(id, &start.identity, StartEnds::PlaceOver, None);
+                }
             }
             // A place whose kind holds a conversation is kept while a
             // process runs its last conversation start's session, or flume
@@ -545,6 +560,10 @@ impl Engine {
 /// The step of a place's removal that an end of its agents' processes
 /// keeps it at, while one left a process.
 const PROCESSES_LEFT: &str = "the end of its agents' processes";
+
+/// The step of a landed place's removal that what the merge queue holds of
+/// it still keeps it at.
+const STILL_QUEUED: &str = "the merge queue's end of it";
 
 /// The step of a place's removal that a store's refusal keeps it at.
 const NOT_RECORDED: &str = "flume's record of its removal";

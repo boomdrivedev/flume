@@ -192,6 +192,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_landing_the_record_gives,
         },
         Scenario {
+            name: "submit: a landing while an agent runs ends the run in the log",
+            cites: &["124", "63"],
+            run: a_landing_while_an_agent_runs,
+        },
+        Scenario {
             name: "submit: a drop while the merge queue holds the submission leaves it open in the log, as the merge queue does",
             cites: &["124", "111"],
             run: a_drop_with_a_submission_queued,
@@ -1193,6 +1198,31 @@ fn a_landing_the_record_gives(_: &()) -> Outcome {
         })
         .collect();
     ensure_eq!(told.len(), 1, format!("the caller's ends: {told:?}"));
+    Ok(())
+}
+
+/// settling's "A landing while an agent runs".
+fn a_landing_while_an_agent_runs(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    world.commit("fix/one", &["fix.rs"]);
+    world.queue.hand_landing(REPOSITORY, "fix/one", "main");
+    let held = world.held(&id).ok_or("the place is gone")?;
+    let stored = held.trace.as_ref().ok_or("no trace")?.trace.clone();
+    world.settle(&id);
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    let events = world.drive.events();
+    let of = |name: &str| {
+        let of_place = events
+            .iter()
+            .filter(|event| event.place() == Some(stored.as_str()));
+        of_place
+            .filter(|event| event.name().split('.').nth(1) == Some(name))
+            .count()
+    };
+    ensure_eq!(of("StageStarted"), 1, "runs begun");
+    ensure_eq!(of("StageEnded") + of("StageStopped"), 1, "runs ended");
     Ok(())
 }
 
