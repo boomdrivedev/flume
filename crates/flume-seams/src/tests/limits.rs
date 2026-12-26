@@ -269,6 +269,8 @@ fn a_list_that_decides_is_whole_and_one_that_tells_keeps_the_first() {
     assert!(own > most);
     assert!(List::repositories("repositories", vec![1; own]).is_ok());
     assert!(List::repositories("repositories", vec![1; own + 1]).is_err());
+    let read = |count| serde_json::from_value::<List<i32>>(vec![1; count].into());
+    assert!(read(most).is_ok() && read(most + 1).is_err());
     let told = List::first(0..most + 7);
     assert_eq!((told.len(), told[0], told.is_full()), (most, 0, true));
     assert!(!List::first(0..most - 1).is_full());

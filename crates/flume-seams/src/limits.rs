@@ -777,10 +777,7 @@ impl<T> std::ops::Deref for List<T> {
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for List<T> {
     fn deserialize<D: Deserializer<'de>>(from: D) -> Result<List<T>, D::Error> {
-        // The most that any form holds: that of a list which has more of its
-        // own is checked where the list comes in.
-        List::whole_of("a list", Vec::deserialize(from)?, FORMS.repositories)
-            .map_err(serde::de::Error::custom)
+        List::whole("a list", Vec::deserialize(from)?).map_err(serde::de::Error::custom)
     }
 }
 
