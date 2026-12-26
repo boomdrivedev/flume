@@ -784,7 +784,7 @@ impl Place for GitWorktree {
             ),
         };
         Some(format!(
-            "a make of a worktree was cut off there, and what it left keeps the name taken: {clears}"
+            "a make of a worktree was cut off there, and what it left keeps the name taken: once no git still adds it, {clears}"
         ))
     }
 
