@@ -713,8 +713,9 @@ impl Reader {
     }
 
     /// The commit the ref `name` names, as the copy holds it, with no call
-    /// to a remote; none where the copy holds no such ref or it names no
-    /// commit.
+    /// to a remote; none where the copy holds no such ref or what it names
+    /// is no commit. What it names that cannot be read is refused, so a ref
+    /// that stands is never taken for one that is gone.
     pub fn reference(&self, name: &str) -> Result<Option<String>, String> {
         let repo = self.open()?;
         let found = repo
@@ -723,13 +724,16 @@ impl Reader {
         let Some(mut found) = found else {
             return Ok(None);
         };
-        let Ok(id) = found.peel_to_id() else {
-            return Ok(None);
-        };
-        Ok(repo
-            .find_commit(id.detach())
-            .ok()
-            .map(|commit| commit.id.to_string()))
+        let unread =
+            |error: String| format!("what the ref {name} names could not be read: {error}");
+        let id = found
+            .peel_to_id()
+            .map_err(|error| unread(error.to_string()))?
+            .detach();
+        let object = repo
+            .find_object(id)
+            .map_err(|error| unread(error.to_string()))?;
+        Ok((object.kind == gix::object::Kind::Commit).then(|| id.to_string()))
     }
 
     /// The repository's default branch: where it has the remote, the
@@ -1901,6 +1905,13 @@ pub(crate) mod tests {
             .delete_ref("refs/boomdrive/view")
             .expect("the ref deleted");
         assert_eq!(reader.reference("refs/boomdrive/view"), Ok(None));
+        let torn = Path::new(&clone).join(".git/refs/heads/torn");
+        std::fs::write(&torn, format!("{}\n", "1".repeat(40))).expect("a torn ref");
+        assert!(
+            reader.reference("refs/heads/torn").is_err(),
+            "a ref whose commit cannot be read is taken for none"
+        );
+        std::fs::remove_file(&torn).expect("the torn ref removed");
 
         git_at
             .set_config("boomdrive.drive", "home")

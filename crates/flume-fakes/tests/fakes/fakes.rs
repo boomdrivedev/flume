@@ -1698,6 +1698,21 @@ fn a_base_the_fake_merge_queue_scripts_lives_on_its_remote() {
             "base_lives /r trial"
         ]
     );
+    git.set_branch("/r", "train", &Revision::new("d00d"));
+    let at = Revision::new("d00d");
+    queue.set_base("/r", "train", BaseRevision::At { revision: at });
+    queue.copy_lacks("/r", "train");
+    let lives = |lives| assert_eq!(queue.base_lives("/r", "train"), lives);
+    lives(BaseLives::Remote {
+        remote: QUEUE_REMOTE.into(),
+    });
+    git.delete_branch("/r", "train");
+    lives(BaseLives::Unlanded);
+    assert_eq!(
+        queue.base_held("/r", "train"),
+        BaseRevision::Unlanded,
+        "a base with no ref left"
+    );
 }
 
 /// seam-contracts' "A repository's read with no branch": the seam's own

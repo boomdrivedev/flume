@@ -171,6 +171,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_cut_off_landing_with_the_head_unread,
         },
         Scenario {
+            name: "submit: the landing of a submit that a stop cut off ends the place whose branch somebody removed since",
+            cites: &["124", "120", "77"],
+            run: a_cut_off_landing_with_the_branch_removed,
+        },
+        Scenario {
             name: "submit: an entry the merge queue gives back stays the place's submission",
             cites: &["124", "111", "117"],
             run: an_entry_given_back,
@@ -1054,6 +1059,21 @@ fn a_cut_off_landing_with_the_head_unread(_: &()) -> Outcome {
         Some(head),
         "its commit"
     );
+    Ok(())
+}
+
+/// merge-queue-profile's "A place's branch removed after a submit that a
+/// stop cut off".
+fn a_cut_off_landing_with_the_branch_removed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    stopped_at_its_submit(&world, &id, true)?;
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+    world.git.delete_branch(REPOSITORY, "fix/one");
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    ensure_eq!(world.queue.log.count("submit"), 1, "the submits");
     Ok(())
 }
 

@@ -338,7 +338,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_take_cut_off,
         },
         Scenario {
-            name: "submit: a base place's landing after a submit that a stop cut off, its branch in no copy of the host's: it waits while the fetcher refuses the branch, and ends the place where the remote holds the branch no more",
+            name: "submit: a base place's landing after a submit that a stop cut off, its branch in no copy of the host's: it waits while the branch cannot be read, and ends the place where the remote holds the branch no more, where no ref of it is left, and where the repository's own branch is gone",
             cites: &["124", "120", "77"],
             run: a_cut_off_landing_whose_branch_is_gone,
         },
@@ -3288,13 +3288,41 @@ fn a_take_cut_off(_: &()) -> Outcome {
     Ok(())
 }
 
+/// How the branch of a landed base place is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gone {
+    /// From its remote, whose copy the host fetched no more since.
+    FromItsRemote,
+    /// From its remote, and a fetch pruned the last ref of it.
+    Pruned,
+    /// From the repository, whose own branch the merge queue landed.
+    FromTheRepository,
+}
+
 /// merge-queue-profile's "A base place's branch gone after its landing".
 fn a_cut_off_landing_whose_branch_is_gone(_: &()) -> Outcome {
+    let ways = [Gone::FromItsRemote, Gone::Pruned, Gone::FromTheRepository];
+    let failed: Vec<String> = ways
+        .into_iter()
+        .filter_map(|gone| {
+            let words = a_landing_whose_branch_is_gone(gone).err()?;
+            Some(format!("{gone:?}: {words}"))
+        })
+        .collect();
+    ensure!(failed.is_empty(), "{failed:?}");
+    Ok(())
+}
+
+fn a_landing_whose_branch_is_gone(gone: Gone) -> Outcome {
     const STOPPED: &str = "submit: flume host stops";
+    let train = "train/spring";
+    let remote = flume_fakes::QUEUE_REMOTE;
     let world = World::new();
     let id = spring(&world)?;
-    world.commit("train/spring", &["src/spring.rs"]);
-    world.base_on_the_queues_remote("train/spring")?;
+    world.commit(train, &["src/spring.rs"]);
+    if gone != Gone::FromTheRepository {
+        world.base_on_the_queues_remote(train)?;
+    }
     world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     world.queue.halted_makes_its_entry(true);
     world.queue.hold_submits().halt(STOPPED);
@@ -3307,9 +3335,9 @@ fn a_cut_off_landing_whose_branch_is_gone(_: &()) -> Outcome {
     world.restart_after_a_halt();
     world
         .queue
-        .decide(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
-    world.queue.copy_lacks(REPOSITORY, "train/spring");
-    let remote = flume_fakes::QUEUE_REMOTE;
+        .decide(REPOSITORY, train, flume_fakes::Plan::Land);
+    world.queue.copy_lacks(REPOSITORY, train);
+    world.git.head_unread(REPOSITORY, train, true);
     world
         .fetcher
         .refuse(REPOSITORY, remote, "the fetcher is away");
@@ -3319,10 +3347,12 @@ fn a_cut_off_landing_whose_branch_is_gone(_: &()) -> Outcome {
         world.host.advance(60);
     }
 
-    world.fetcher.answer(REPOSITORY, remote);
-    world
-        .git
-        .drop_remote_branch(REPOSITORY, remote, "train/spring");
+    world.git.head_unread(REPOSITORY, train, false);
+    world.git.drop_remote_branch(REPOSITORY, remote, train);
+    match gone {
+        Gone::FromItsRemote => world.fetcher.answer(REPOSITORY, remote),
+        Gone::Pruned | Gone::FromTheRepository => world.git.delete_branch(REPOSITORY, train),
+    }
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed base place is kept");
     ensure_eq!(world.queue.log.count("submit"), 1, "the submits");

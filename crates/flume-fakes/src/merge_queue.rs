@@ -378,7 +378,9 @@ impl FakeMergeQueue {
             .insert((repository.into(), base.into()), held);
     }
 
-    /// The host's copy holds no `base`, which its remote may still hold.
+    /// The host's copy holds no `base` of its remote's, which the remote may
+    /// still hold. Where the repository has no branch `base` of its own
+    /// either, no ref of it is left, and it is unlanded.
     pub fn copy_lacks(&self, repository: &str, base: &str) {
         let key = (repository.into(), base.into());
         lock(&self.state).copy_lacks.insert(key);
@@ -1173,8 +1175,19 @@ impl FakeMergeQueue {
         }
     }
 
+    /// Whether no ref of `base` is left, so that no policy names it: where a
+    /// merge queue lands a branch is read from the branch's own refs.
+    fn no_ref_left(&self, repository: &str, base: &str) -> bool {
+        let key = (repository.to_string(), base.to_string());
+        let lacks = lock(&self.state).copy_lacks.contains(&key);
+        lacks && !self.git.branch_exists(repository, base)
+    }
+
     /// Where `base`'s revision is, as `base_held` answers it, unlogged.
     fn where_base(&self, repository: &str, base: &str) -> BaseRevision {
+        if self.no_ref_left(repository, base) {
+            return BaseRevision::Unlanded;
+        }
         let key = (repository.to_string(), base.to_string());
         if lock(&self.state).copy_lacks.contains(&key) {
             return BaseRevision::Refused {
@@ -1805,9 +1818,13 @@ impl MergeQueue for FakeMergeQueue {
 
     /// Where the base lives, as [`FakeMergeQueue::set_base`] scripted it:
     /// on [`QUEUE_REMOTE`] where it was scripted at a revision, and in the
-    /// host's own branch where it was not scripted.
+    /// host's own branch where it was not scripted. Unlanded where no ref of
+    /// it is left.
     fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
         self.log.push(format!("base_lives {repository} {base}"));
+        if self.no_ref_left(repository, base) {
+            return BaseLives::Unlanded;
+        }
         match lock(&self.state)
             .bases
             .get(&(repository.to_string(), base.to_string()))

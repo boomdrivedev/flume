@@ -525,6 +525,12 @@ impl FakeGit {
         self.branch_head(repository, branch).is_some()
     }
 
+    /// Whether the test made no read give the head of `branch`.
+    fn is_head_unread(&self, repository: &str, branch: &str) -> bool {
+        let key = (repository.to_string(), branch.to_string());
+        lock(&self.state).heads_unread.contains(&key)
+    }
+
     fn read_head(&self, repository: &str, branch: &str) -> Option<Revision> {
         let mut state = lock(&self.state);
         let key = (repository.to_string(), branch.to_string());
@@ -615,6 +621,14 @@ impl History for FakeHistory {
     fn head(&self, repository: &str, branch: &str) -> Option<Revision> {
         self.log.push(format!("head {repository} {branch}"));
         self.git.read_head(repository, branch)
+    }
+
+    fn branch_held(&self, repository: &str, branch: &str) -> Result<Option<Revision>, String> {
+        self.log.push(format!("branch_held {repository} {branch}"));
+        if self.git.is_head_unread(repository, branch) {
+            return Err(format!("{branch} cannot be read in {repository}"));
+        }
+        Ok(self.git.read_head(repository, branch))
     }
 
     fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch {

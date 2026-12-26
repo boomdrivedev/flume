@@ -45,7 +45,7 @@ Where the merge queue has a submission's number for another commit than the bran
 
 ### Requirement: A cut-off submit's entry waits for a head that cannot be read
 
-While the branch's head cannot be read, flume SHALL submit nothing and end nothing for an entry that a cut-off submit made, and SHALL read both again at the next settle. A base place's branch that its remote no longer holds has no later commit.
+While the branch's head cannot be read, flume SHALL submit nothing and end nothing for an entry that a cut-off submit made, and SHALL read both again at the next settle. A branch that is gone has no later commit, and its landed entry SHALL end the place: a base place's branch that its remote no longer holds, or of which no ref is left, and any other place's that somebody removed.
 
 #### Scenario: The head unread after a submit that a stop cut off
 
@@ -54,5 +54,10 @@ While the branch's head cannot be read, flume SHALL submit nothing and end nothi
 
 #### Scenario: A base place's branch gone after its landing
 
-- **WHEN** the engine's scenario "submit: a base place's landing after a submit that a stop cut off" settles three times with the branch in no copy of the host's while the fetcher refuses it, then once with the remote holding it no more
+- **WHEN** the engine's scenario "submit: a base place's landing after a submit that a stop cut off" settles three times while the branch cannot be read, then once with the branch gone: from its remote, from every ref of the host's copy, or from the repository that alone had it
 - **THEN** the base place stays live while the branch cannot be read, and the next settle ends it landed with no other submit
+
+#### Scenario: A place's branch removed after a submit that a stop cut off
+
+- **WHEN** the engine's scenario "submit: the landing of a submit that a stop cut off ends the place" removes the branch of a place whose cut-off submit made an entry that has landed, and settles once
+- **THEN** the place ends landed with no other submit

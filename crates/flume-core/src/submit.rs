@@ -1061,11 +1061,12 @@ impl Engine {
     }
 
     /// The head of `place`'s branch, as the host's copy holds it: a base
-    /// place's where its merge queue says it lives, or why it cannot be read.
-    /// A base place's branch can be gone from its remote once it landed, which
-    /// the copy cannot tell from a failed read. So the remote is asked where
-    /// the copy gives none, and none is answered where it lacks the branch.
-    /// The branch of any other place is checked out in its worktree.
+    /// place's where its merge queue says it lives; none where the branch is
+    /// gone, or why it cannot be read. A base place's branch can be gone once
+    /// it landed. While the merge queue names a remote for it and the copy
+    /// holds none of it there, that remote is asked. Once no ref of it is
+    /// left, the merge queue names no remote, since it reads that from the
+    /// branch, and the repository's own branch says whether it is gone.
     fn head_held(
         &self,
         place: &PlaceRecord,
@@ -1073,16 +1074,18 @@ impl Engine {
     ) -> Result<Option<Revision>, String> {
         let (repository, branch) = (&place.repository, &place.branch);
         if !base_place(&place.kind) {
-            let head = self.history.head(repository, branch);
-            let words = || format!("git gives no commit of it in {repository}");
-            return head.map(Some).ok_or_else(words);
+            return self.history.branch_held(repository, branch);
         }
         let reason = match self.base_place_held(place, queue) {
             Ok(head) => return Ok(Some(head)),
             Err(reason) => reason,
         };
-        let BaseLives::Remote { remote } = queue.base_lives(repository, branch) else {
-            return Err(reason);
+        let remote = match queue.base_lives(repository, branch) {
+            BaseLives::Remote { remote } => remote,
+            BaseLives::Refused { reason } => return Err(reason),
+            BaseLives::Local | BaseLives::Unlanded => {
+                return self.history.branch_held(repository, branch);
+            }
         };
         let head = self
             .fetcher()?

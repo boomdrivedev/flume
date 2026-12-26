@@ -1267,7 +1267,8 @@ fn branch_table<'a>(policy: &'a toml::Table, base: &str) -> Option<&'a toml::Tab
 }
 
 /// The policy at the base's revision: the local base's, else a remote's
-/// tracking copy's; none where neither holds one. Read in flume's own
+/// tracking copy's; none where neither holds one, and refused where one of
+/// them stands and cannot be read. Read in flume's own
 /// process, with no git process (flumes-reads-start-no-git-process).
 fn policy(repository: &str, base: &str) -> Result<Option<toml::Table>, String> {
     let reader = Reader::at(repository);
@@ -1279,7 +1280,7 @@ fn policy(repository: &str, base: &str) -> Result<Option<toml::Table>, String> {
             .map(|remote| format!("refs/remotes/{remote}/{base}")),
     );
     for revision in revisions {
-        if reader.commit(&revision).is_err() {
+        if reader.reference(&revision)?.is_none() {
             continue;
         }
         if let Some(text) = reader.file(&revision, POLICY)? {
@@ -2135,6 +2136,17 @@ mod tests {
         );
         assert_eq!(seam.base_lives(&clone, "local"), BaseLives::Local);
         assert_eq!(seam.base_lives(&clone, "trial"), BaseLives::Unlanded);
+        assert_eq!(
+            seam.base_lives(&clone, "gone"),
+            BaseLives::Unlanded,
+            "a base with no ref left"
+        );
+        let torn = at.join(".git/refs/heads/torn");
+        std::fs::write(torn, format!("{}\n", "1".repeat(40))).expect("a torn ref");
+        assert!(
+            matches!(seam.base_lives(&clone, "torn"), BaseLives::Refused { .. }),
+            "a base whose ref stands and cannot be read"
+        );
         assert!(!counter.exists(), "origin answered a call");
         assert_eq!(
             answers.ran.lock().expect("the calls").clone(),
