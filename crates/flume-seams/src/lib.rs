@@ -11,6 +11,7 @@ mod agent;
 mod change;
 mod claim_store;
 mod claims;
+pub mod doors;
 mod drive;
 mod fetcher;
 mod halted;

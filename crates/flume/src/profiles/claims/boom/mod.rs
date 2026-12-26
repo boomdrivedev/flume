@@ -48,6 +48,7 @@
 //! returns (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
 use crate::version::Version;
+use flume_seams::doors;
 use flume_seams::{
     ClaimStore, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, SelectedWords,
     SendsRead, SentNote,
@@ -431,7 +432,7 @@ impl From<SendAnswer> for NotesSent {
     fn from(send: SendAnswer) -> NotesSent {
         NotesSent {
             entry: send.entry,
-            person: send.person,
+            person: doors::person(&send.person),
             at: send.at,
             notes: send
                 .notes
@@ -442,7 +443,7 @@ impl From<SendAnswer> for NotesSent {
                     version: note.version,
                     paragraph: note.paragraph,
                     words: note.words,
-                    person: note.person,
+                    person: doors::person(&note.person),
                     selected: note.selected.map(SelectedWords::from),
                     origin: note.elaboration.map(|elaboration| elaboration.reference),
                 })
@@ -572,7 +573,7 @@ impl ClaimStore for Boom {
         ];
         match self.run(None, &args) {
             Err(why) => RoundRead::CouldNotRead { reason: why },
-            Ok((code, stdout, stderr)) => round_of(code, &stdout, &stderr),
+            Ok((code, stdout, stderr)) => doors::round(round_of(code, &stdout, &stderr)),
         }
     }
 

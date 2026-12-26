@@ -27,6 +27,7 @@ mod clues;
 pub mod command;
 mod deliver;
 pub mod deliveries;
+pub mod doors;
 pub mod drive;
 mod end;
 mod ends;

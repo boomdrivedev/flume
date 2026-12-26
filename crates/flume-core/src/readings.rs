@@ -11,6 +11,7 @@
 
 use crate::spent::{account_document, TRIES};
 use crate::Engine;
+use flume_seams::doors;
 use flume_seams::*;
 
 impl Engine {
@@ -48,7 +49,7 @@ impl Engine {
             taken_at,
             windows,
             session,
-        } = agent.windows(&folder, &start.identity)
+        } = doors::usage(agent.windows(&folder, &start.identity))
         else {
             return Ok(());
         };

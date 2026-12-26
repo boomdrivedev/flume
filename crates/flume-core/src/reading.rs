@@ -14,9 +14,19 @@ use crate::{Bound, Engine, OWN_WORK_AFTER};
 use flume_seams::limits::{List, Name};
 use flume_seams::*;
 
+/// The first of an agent's own `tasks` that an event holds, each by an id that
+/// it holds, since they only tell.
+pub fn fitting_tasks(tasks: Vec<OwnTask>) -> Vec<OwnTask> {
+    let tasks = tasks.into_iter().map(|task| OwnTask {
+        id: Name::told(&task.id).to_string(),
+        ..task
+    });
+    List::first(tasks).into_vec()
+}
+
 /// `unsettled` with the first of its variables that an event holds, each by a
 /// name that it holds.
-fn fitting(unsettled: Unsettled) -> Unsettled {
+pub fn fitting(unsettled: Unsettled) -> Unsettled {
     let names = |of: Vec<String>| {
         let told = of.iter().map(|name| Name::told(name).to_string());
         List::first(told).into_vec()
@@ -24,6 +34,10 @@ fn fitting(unsettled: Unsettled) -> Unsettled {
     Unsettled {
         different: names(unsettled.different),
         missing: names(unsettled.missing),
+        mode: unsettled.mode.map(|mode| ModeBegan {
+            began: mode.began.map(|began| Name::told(&began).to_string()),
+            ..mode
+        }),
         ..unsettled
     }
 }
@@ -695,13 +709,7 @@ impl Engine {
         own_work: Reading,
     ) -> Vec<OwnTask> {
         if own_work == Reading::Yes && agent.parts().builds(Part::OwnWork) {
-            // They only tell, so the first ones that an event holds are kept.
-            let tasks = agent.own_tasks(folder, &start.identity).into_iter();
-            let tasks = tasks.map(|task| OwnTask {
-                id: Name::told(&task.id).to_string(),
-                ..task
-            });
-            List::first(tasks).into_vec()
+            fitting_tasks(agent.own_tasks(folder, &start.identity))
         } else {
             vec![]
         }
@@ -778,12 +786,12 @@ impl Engine {
         let place = &held.place;
         let head = self.history.head(&place.repository, &place.branch);
         let since = place.counts_from(&start.start_head);
-        let mut commits = head.as_ref().map_or_else(Vec::new, |head| {
+        let commits = head.as_ref().map_or_else(Vec::new, |head| {
             self.history.commits_since(&place.repository, head, since)
         });
         let commit_count = u32::try_from(commits.len()).unwrap_or(u32::MAX);
         StageEnd {
-            commits: List::first(commits.drain(..)).into_vec(),
+            commits: crate::doors::commits(commits),
             commit_count,
             head,
             last_words: self.last_said(held, start),

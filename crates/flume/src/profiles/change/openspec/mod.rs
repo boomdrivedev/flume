@@ -18,6 +18,7 @@
 
 use crate::git::{Listed, Reader};
 use crate::host::config;
+use flume_seams::doors;
 use flume_seams::{Change, ChangeFacts, ChangeRead, Revision, Task, TaskGroup};
 use sha2::{Digest as _, Sha256};
 use std::fs::{File, OpenOptions};
@@ -216,7 +217,7 @@ fn heading(line: &str) -> Option<TaskGroup> {
     }
     let title = title.trim();
     (!title.is_empty()).then(|| TaskGroup {
-        number: Some(number.to_string()),
+        number: Some(doors::group_number(number)),
         title: Some(title.to_string()),
     })
 }

@@ -26,6 +26,7 @@ use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
 use crate::start_record::{record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE};
 use crate::{repository_id, Engine};
+use flume_seams::limits::List;
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -1115,7 +1116,11 @@ impl Engine {
                 settings: resolution.resolved.settings.clone(),
                 // Names only: the values reach the agent's command and
                 // nothing keeps them.
-                from: flume_seams::unvalued_from(&from),
+                // It only tells, so the first ones are kept.
+                from: List::first(flume_seams::unvalued_from(&from))
+                    .into_vec()
+                    .into_iter()
+                    .collect(),
                 own: resolution.resolved.own.as_ref().map(|own| OwnHeld {
                     files: own.files.clone(),
                     passed: None,

@@ -8,6 +8,7 @@
 //! flume's own prompt vocabulary, not fields of the kind format
 //! (flume-defines-no-field-of-the-kind-format).
 
+use flume_seams::limits::List;
 use flume_seams::{Agent, AnsweringRole, ChartSession, GroupHeld, Identity, PromptPart};
 use std::collections::BTreeMap;
 
@@ -44,7 +45,9 @@ pub(crate) fn may_name(
         .filter(|role| Some(role.address.as_str()) != own)
         .partition(|role| role.stream == stream);
     listed.extend(others);
-    listed
+    // An agent may name whom its prompt lists, so what is offered is what its
+    // start records.
+    List::first(listed).into_vec()
 }
 
 /// The address a stop-short of a place in `stream` names by `to`: a role

@@ -17,7 +17,7 @@ pub(crate) fn name(name: &str) -> String {
 }
 
 /// A check as a blocked branch names it: one line, which may open with a `/`.
-pub(crate) fn check_name(check: &str) -> String {
+pub fn check_name(check: &str) -> String {
     let rest = check.trim_start_matches('/');
     match name(rest) == rest && check.chars().count() <= 200 {
         true => check.to_string(),

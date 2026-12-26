@@ -35,6 +35,7 @@ use crate::{
     HostStatus, LabelStatus, PoolStatus, Queued, Reserves, RoomWanted, SpentWindow, StreamControls,
     StreamStart, StreamStatus, TitleFrom, TitleHeld,
 };
+use flume_seams::doors;
 use flume_seams::limits::Name;
 use flume_seams::*;
 use std::borrow::Cow;
@@ -510,7 +511,7 @@ pub(crate) fn unfit_of(name: &str, stream: &Stream, pool: Option<&str>) -> Optio
 
 /// Why no event could hold `name`, which `field` gives.
 fn unfit_name(field: &str, name: &str) -> Option<String> {
-    Name::asked(field, name).err()
+    doors::configured(field, name).err()
 }
 
 /// Why the labels of the stream `name` refuse its starts: a label's table
@@ -1098,8 +1099,14 @@ impl Engine {
     /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order,
     /// a-label-is-a-share-of-its-streams-agents-and-nothing-more).
     pub(crate) fn label_of(&self, place: &PlaceRecord) -> Option<LabelHeld> {
-        self.host
-            .label_for(&place.repository_name(), &place.kind.name)
+        let selected = self
+            .host
+            .label_for(&place.repository_name(), &place.kind.name);
+        selected
+            .map(|label| LabelHeld {
+                name: Name::told(&label.name).to_string(),
+                ..label
+            })
             .or_else(|| {
                 place.kind.label.as_ref().map(|name| LabelHeld {
                     name: name.clone(),

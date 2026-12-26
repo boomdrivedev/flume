@@ -26,6 +26,7 @@
 use crate::machine::asks::requests::{ControlAsked, ControlRefused, MoveToStream, Reprioritised};
 use crate::machine::computer::{control_words, StreamAct};
 use crate::{Engine, Step};
+use flume_seams::doors;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -303,6 +304,9 @@ impl Engine {
             ControlActFacts::Drain { .. } => StreamAct::Drain,
             _ => StreamAct::Resume,
         };
+        if let Err(unfit) = doors::configured("the name of the stream", stream) {
+            return not_done(unfit);
+        }
         let runs = self.host_streams().contains_key(stream);
         let now = self.host.now();
         let written = self.update_controls(of, |controls| {
@@ -401,6 +405,9 @@ impl Engine {
         let id = &held.place.id;
         let answered = match &control.act {
             ControlActFacts::Reprioritise { priority, .. } => {
+                if let Err(unfit) = doors::priority("the priority", *priority) {
+                    return not_done(unfit);
+                }
                 let ask = Reprioritised {
                     control: asked.clone(),
                     priority: *priority,
@@ -412,6 +419,9 @@ impl Engine {
             ControlActFacts::Move { stream, .. } => {
                 if let Err(why) = self.drive_controls(of) {
                     return unread(why);
+                }
+                if let Err(unfit) = doors::configured("the name of the stream", stream) {
+                    return not_done(unfit);
                 }
                 let to = StreamHeld {
                     name: stream.clone(),

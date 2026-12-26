@@ -103,6 +103,7 @@
 
 use crate::git::{self, tree_path, REMOTE};
 use crate::own::{self, Reader};
+use flume_seams::doors;
 use flume_seams::{
     Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, CommandProgram,
     Deliverable, HeldFrom, Join, Kind, KindIdentity, KindNamed, KindSettings, KindStatechart,
@@ -553,6 +554,7 @@ impl Kinds for Weir {
             .map_err(|why| format!("the held statechart kind \"{}\" {why}", kind.title))?;
         let templates =
             every_statechart(template).map_err(|why| format!("the templates' text {why}"))?;
+        doors::chart(&chart)?;
         Ok(Charts { chart, templates })
     }
 
@@ -1018,6 +1020,7 @@ fn read(text: &str, whose: Whose, beside: Reader) -> KindsRead {
         }));
         kinds.sort_by(|a, b| a.name.cmp(&b.name));
     }
+    problems.extend(kinds.iter().filter_map(|kind| doors::kind(kind).err()));
     let settings = declaration
         .settings
         .values()

@@ -13,7 +13,6 @@ use crate::machine::asks::runs::SessionReadAgain;
 use crate::machine::words::{clean, Known};
 use crate::room::{Queue, Waiting};
 use crate::Engine;
-use flume_seams::limits::List;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,7 +41,7 @@ impl LiveRead {
             Live::None => None,
             Live::Runs(processes) => Some(LiveRead {
                 // They only tell, so the first ones are kept.
-                processes: List::first(processes).into_vec(),
+                processes: crate::doors::processes(processes),
                 unread: None,
             }),
             Live::Unknown { what } => Some(LiveRead {

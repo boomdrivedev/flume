@@ -94,6 +94,17 @@ struct NothingLeft {
     words: String,
 }
 
+/// The end that says that `hold` keeps `branch`, its check and its file as an
+/// event names them, `home` the home of the computer's user.
+pub fn held_branch(branch: &str, hold: &BranchHold, home: Option<String>) -> EndOf {
+    EndOf::BranchHeld {
+        branch: branch.into(),
+        check: check_name(&hold.check),
+        file: of_host(&hold.file, home),
+        since: hold.since,
+    }
+}
+
 impl Engine {
     /// The submission's step for a live place; true when it changed
     /// something. Its inbox is asked only while its submission is open: a
@@ -435,13 +446,7 @@ impl Engine {
         branch: &str,
         hold: &BranchHold,
     ) -> Option<bool> {
-        let of = EndOf::BranchHeld {
-            branch: branch.into(),
-            // As the event names them, so that the place holds what it says.
-            check: check_name(&hold.check),
-            file: of_host(&hold.file, self.host.login("HOME")),
-            since: hold.since,
-        };
+        let of = held_branch(branch, hold, self.host.login("HOME"));
         self.ask(id, BranchHoldRead { of }).flatten()
     }
 

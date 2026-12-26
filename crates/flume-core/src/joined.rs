@@ -1186,10 +1186,13 @@ impl Joined {
                 continue;
             };
             start.stream.get_or_insert_with(|| stream.clone());
-            start.session.get_or_insert(SessionHeld {
-                name: None,
-                from: SessionFrom::Own,
-            });
+            // An agent opened beside a pane opens in no session of its own.
+            if start.settings.beside.is_none() {
+                start.session.get_or_insert(SessionHeld {
+                    name: None,
+                    from: SessionFrom::Own,
+                });
+            }
             if !matches!(stage.state, StageState::Delivered | StageState::Finished) {
                 stage.counts.get_or_insert_with(|| start.counted());
             }

@@ -201,7 +201,8 @@ use crate::git::Reader;
 use crate::line::{Bounds, Until};
 use crate::shell;
 use crate::version::Version;
-use flume_seams::limits::{Branch, EntryId, List};
+use flume_seams::doors;
+use flume_seams::limits::EntryId;
 use flume_seams::{
     BaseLives, BaseRevision, BranchClosed, BranchHold, BranchOpened, Confirmed, Contester,
     CopiesRead, Forecast, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver, PlaceRef,
@@ -1037,7 +1038,7 @@ fn request(record: &Value) -> Option<String> {
     }
     let from = record.get("from").and_then(|from| text(from, "worktree"))?;
     let number = from.strip_prefix("pull/")?;
-    number.parse::<u64>().is_ok().then(|| number.to_string())
+    number.parse::<u64>().ok().map(|number| number.to_string())
 }
 
 /// The head a record's submission was made at, none where it gives none.
@@ -1148,14 +1149,10 @@ fn contesters(conflict: &Value) -> Result<Vec<Contester>, String> {
         let Some(id) = id(entry) else { continue };
         let from = entry
             .get("from")
-            .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")))
-            .filter(|from| !from.is_empty());
-        entries.push(Contester {
-            id: EntryId::id(CALL, &id)?.to_string(),
-            from: from.map_or(String::new(), |from| Branch::told(&from).to_string()),
-        });
+            .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")));
+        entries.push(doors::entry(CALL, &id, from.as_deref())?);
     }
-    List::read(CALL, entries).map(List::into_vec)
+    doors::entries(CALL, entries)
 }
 
 /// The entries a conflict record conflicts with, each by its id and

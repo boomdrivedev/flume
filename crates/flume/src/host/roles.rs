@@ -45,6 +45,7 @@
 //! (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
 
 use super::config::{home, quoted};
+use flume_seams::doors::declared;
 use flume_seams::limits::{Name, Priority};
 use flume_seams::{
     checkout_folder, is_address, role_of, stream_of, CarriedRole, HostRoles, HostSource,
@@ -174,6 +175,7 @@ fn entry_of(
             "[{at}] names no role's address, which is <stream>/<role>"
         ));
     }
+    declared(&format!("[{at}], the address of a role,"), address)?;
     let table = value.as_table().ok_or(format!("[{at}] is not a table"))?;
     for (key, why) in [
         ("env", "an agent's environment is its account's alone"),

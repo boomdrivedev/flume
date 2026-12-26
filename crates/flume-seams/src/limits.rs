@@ -590,6 +590,12 @@ impl From<ClaimName> for String {
     }
 }
 
+impl From<Name> for String {
+    fn from(name: Name) -> String {
+        name.0
+    }
+}
+
 /// The most characters of a claim's name in the list of those that wait, for
 /// which the forms have no type of its own.
 const CLAIM: usize = 300;
