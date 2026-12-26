@@ -27,7 +27,6 @@ impl Engine {
                 home: self.host.login("HOME"),
                 ..Known::default()
             },
-            begun: Default::default(),
             on_branch: None,
             begun: Default::default(),
             deliveries: None,
@@ -51,6 +50,9 @@ impl Engine {
     /// Ends the launch of the place at `place` as refused, for `why`, and
     /// lets go of it, as a launch does whose place could not be made.
     pub fn let_go_as_refused(&self, place: &PlaceId, why: &str) -> Result<(), String> {
-        self.let_go_of(place, Some(why))
+        let standing = self.store.registered_at(place)?;
+        let (id, _) = standing.ok_or_else(|| format!("no place stands at {place}"))?;
+        self.end_launch(place, &id, why)?;
+        self.let_go_of(place)
     }
 }

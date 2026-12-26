@@ -20,17 +20,35 @@ fn the_limits_are_those_of_the_forms_and_one_for_every_list() {
     assert_eq!(Name::FORM.most(), 200);
     assert_eq!(Address::FORM.most(), 200);
     assert_eq!(Branch::FORM.most(), 300);
-    assert_eq!(KindName::FORM.most(), 300);
+    assert_eq!(KindName::FORM.most(), 200, "the kind of a PlaceLaunched");
+    assert_eq!(KindId::FORM.most(), 300);
     assert_eq!(EntryId::FORM.most(), 64);
+    assert_eq!(LaunchId::FORM.most(), 64);
+    assert_eq!(TransitionId::FORM.most(), 400);
+    assert_eq!(QuestionKey::FORM.most(), 400);
     assert_eq!(ChartPath::FORM.most(), PATH_IN_A_CHART);
-    for (event, file) in v10::SCHEMA.files {
+    assert_eq!(ChartPath::FORM.holds(), 400);
+    let files = v10::SCHEMA.files.iter().chain(host::v1::SCHEMA.files);
+    let mut lists = 0;
+    for (event, file) in files {
         let form: Value = serde_json::from_str(file).expect("a form");
         for (name, field) in form["properties"].as_object().expect("its fields") {
-            if let Some(most) = field["maxItems"].as_u64() {
-                assert_eq!(size(most), FORMS.items, "{event}.{name}");
+            let Some(most) = field["maxItems"].as_u64() else {
+                continue;
+            };
+            lists += 1;
+            let own = match name.as_str() {
+                "repositories" => FORMS.repositories,
+                _ => FORMS.items,
+            };
+            assert_eq!(size(most), own, "{event}.{name}");
+            if name == "unanswered_claims" {
+                let claim = field["items"]["maxLength"].as_u64();
+                assert_eq!(claim.map(size), Some(CLAIM), "{event}.{name}");
             }
         }
     }
+    assert!(lists > 20, "{lists} lists in the forms");
     // The computer's own store takes every name that a drive's takes.
     let shared = host::v1::SCHEMA.shared.expect("its shared types");
     let shared: Value = serde_json::from_str(shared).expect("a form");
@@ -57,10 +75,14 @@ fn a_name_that_is_asked_for_is_taken_as_it_is_or_refused_by_its_field() {
     let path = long(PATH_IN_A_CHART + 1);
     assert!(ChartPath::asked("a stage", &path[1..]).is_ok());
     assert!(ChartPath::asked("a stage", &path).is_err());
-    // A long run of letters and digits is a secret in an address alone.
-    let run = "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF";
-    assert!(Name::asked("a name", run).is_ok());
-    assert!(Address::asked("an address", run).is_err());
+    // A long name with capitals and a digit is no secret.
+    let run = "change--Upgrade-the-parser-to-v2-0-of-ABC-123";
+    assert!(weir_words::holds(run, Held::MixedRun));
+    assert_eq!(Name::asked("a name", run).as_deref(), Ok(run));
+    assert_eq!(Address::asked("an address", run).as_deref(), Ok(run));
+    assert_eq!(Branch::told(run), run);
+    assert!(LaunchId::asked("--id", "lnch_01-a").is_ok());
+    assert!(LaunchId::asked("--id", "a b").is_err());
 }
 
 #[test]
@@ -77,6 +99,13 @@ fn a_name_that_a_tool_gives_stays_or_is_shortened_and_stays_itself() {
     let shown = Name::told(path);
     assert!(shown.starts_with("reads[<path>"), "{shown}");
     assert!(shown.ends_with(&digest(path)), "{shown}");
+    // Only the word that holds a path is cleaned.
+    let run = "Fix-ABC-123-the-parser-of-the-Reader-v2";
+    let both = format!("{run} at /home/someone/a.txt");
+    let shown = Name::told(&both);
+    assert!(shown.starts_with(&format!("{run} at <path>")), "{shown}");
+    let alone = "one\rtwo";
+    assert_eq!(*Name::told(alone), format!("one two {}", digest(alone)));
     let lines = "a check\r\nof two\nlines";
     assert_eq!(
         *Name::told(lines),
@@ -103,7 +132,7 @@ fn a_places_name_leaves_room_for_the_address_of_its_agent() {
     let full = long(most);
     let address = |name: &PlaceName| format!("place/fix--{}/0a1b2c3d", name.as_str());
     let name = PlaceName::asked("--name", "fix", &full).expect("a name");
-    assert_eq!(name, PlaceName::made("fix", &full));
+    assert_eq!(Ok(&name), PlaceName::made("fix", &full).as_ref());
     assert!(Address::asked("an address", &address(&name)).is_ok());
     assert_eq!(
         PlaceName::asked("--name", "fix", &long(most + 1)),
@@ -112,12 +141,26 @@ fn a_places_name_leaves_room_for_the_address_of_its_agent() {
             most + 1
         ))
     );
-    let made = PlaceName::made("fix", &format!("{full}-2"));
+    let made = PlaceName::made("fix", &format!("{full}-2")).expect("a name");
     assert_eq!(address(&made).chars().count(), 200);
     assert!(made
         .as_str()
         .ends_with(&format!("-{}", digest(&format!("{full}-2")))));
-    assert_eq!(PlaceName::made("fix", made.as_str()), made);
+    assert_eq!(PlaceName::made("fix", made.as_str()), Ok(made));
+    let lines = PlaceName::made("fix", "two\nlines").expect("a name");
+    assert!(lines.as_str().starts_with("two-lines-"), "no branch");
+    // A person's place with a ticket's number in its name.
+    let ticket = "Upgrade-the-parser-to-v2-0";
+    let named = PlaceName::asked("--name", "change", ticket).expect("a name");
+    let address = format!("place/change--{}/0a1b2c3d", named.as_str());
+    assert!(Address::asked("an address", &address).is_ok());
+    // A kind whose name leaves no room for one.
+    for refused in [
+        PlaceName::asked("--name", &long(175), "a"),
+        PlaceName::made(&long(400), "a"),
+    ] {
+        assert!(refused.is_err_and(|why| why.contains("no room")));
+    }
 }
 
 #[test]
@@ -139,26 +182,54 @@ fn words_are_cleaned_and_cut_with_how_much_was_left_out() {
         ..Known::default()
     };
     assert_eq!(Words::of("", &known), None);
+    assert_eq!(KeptWords::of("", &known), None);
     assert_eq!(Words::or_nothing("", &known).as_str(), "nothing was said");
-    let plain = Words::of("it is done", &known).expect("words");
-    assert_eq!((plain.as_str(), plain.differ()), ("it is done", false));
+    let plain = KeptWords::of("it is done", &known).expect("words");
+    assert_eq!((plain.shown().as_str(), plain.file()), ("it is done", None));
+    assert_eq!(plain.whole(), Some("it is done"));
     let said = "hush, /places/fix--one/a.rs and /etc/passwd";
-    let words = Words::of(said, &known).expect("words");
-    assert_eq!(words.as_str(), "<secret>, <place>/a.rs and <path>");
-    assert_eq!((words.whole(), words.differ()), (said, true));
+    let words = KeptWords::of(said, &known).expect("words");
+    assert_eq!(words.shown().as_str(), "<secret>, <place>/a.rs and <path>");
+    assert_eq!(words.whole(), Some(said));
+    assert_eq!(words.file(), Some(&*fingerprint(said)));
 
     let full = "é".repeat(8000);
-    let words = Words::of(&full, &known).expect("words");
-    assert_eq!((words.as_str(), words.differ()), (&*full, false));
+    let words = KeptWords::of(&full, &known).expect("words");
+    assert_eq!((words.shown().as_str(), words.file()), (&*full, None));
+    for length in [8001, 10_000] {
+        let past = "é".repeat(length);
+        let words = KeptWords::of(&past, &known).expect("words");
+        let shown = words.shown().as_str();
+        assert!(shown.chars().count() <= 8000);
+        let kept = shown.matches('é').count();
+        let left = format!(" [{} characters left out]", length - kept);
+        assert!(shown.ends_with(&left), "{left}");
+        assert_eq!(words.whole(), Some(&*past));
+    }
+}
+
+/// Words with a file are the same where their wholes are, also where this
+/// computer has only what their event held.
+#[test]
+fn words_with_a_file_are_compared_by_their_whole() {
+    let known = Known::default();
     let past = "é".repeat(10_000);
-    let words = Words::of(&past, &known).expect("words");
-    assert!(words.as_str().chars().count() <= 8000);
-    let kept = words.as_str().matches('é').count();
-    let left = format!(" [{} characters left out]", 10_000 - kept);
-    assert!(words.as_str().ends_with(&left), "{left}");
-    assert_eq!(words.whole(), past);
-    let other = Words::of(&format!("{past}!"), &known).expect("words");
-    assert_ne!(words, other, "words are compared by their whole");
+    let one = KeptWords::of(&past, &known).expect("words");
+    let other = KeptWords::of(&format!("{}!", &past[2..]), &known).expect("words");
+    assert_eq!(one.shown(), other.shown(), "the event shows the same");
+    assert_ne!(one, other);
+    let event = v10::Text::from(&one);
+    let held = KeptWords::held(&event.text, &event.full_text_file, None).expect("words");
+    assert_eq!((&held, held.whole()), (&one, None));
+    let read = KeptWords::held(&event.text, &event.full_text_file, Some(past.clone()));
+    assert_eq!(read.expect("words").whole(), Some(&*past));
+    let wrong = KeptWords::held(&event.text, &event.full_text_file, Some("other".into()));
+    assert!(wrong.is_err(), "the text of another file");
+    let json = serde_json::to_string(&one).expect("JSON");
+    assert_eq!(
+        serde_json::from_str::<KeptWords>(&json).expect("words"),
+        one
+    );
 }
 
 #[test]
@@ -179,6 +250,10 @@ fn a_list_that_decides_is_whole_and_one_that_tells_keeps_the_first() {
         unread.starts_with("the queue gave") && unread.contains("not read"),
         "{unread}"
     );
+    let own = FORMS.repositories;
+    assert!(own > most);
+    assert!(List::repositories("repositories", vec![1; own]).is_ok());
+    assert!(List::repositories("repositories", vec![1; own + 1]).is_err());
     let told = List::first(0..most + 7);
     assert_eq!((told.len(), told[0], told.is_full()), (most, 0, true));
     assert!(!List::first(0..most - 1).is_full());
@@ -220,10 +295,26 @@ fn numbers_and_times_stay_within_their_bounds() {
 fn what_is_read_back_is_held_to_the_form_too() {
     assert_eq!(serde_json::from_str::<Name>("\"a\"").expect("a name"), "a");
     assert!(serde_json::from_str::<Name>("\"/a\"").is_err());
-    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 501])).is_err());
+    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 512])).is_ok());
+    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 513])).is_err());
     assert!(serde_json::from_str::<Priority>("9007199254740992").is_err());
-    let held = Name::from(&v10::Name::from(Name::from("a")));
-    assert_eq!(held, "a");
+    assert!(serde_json::from_str::<Words>("\"see /home/someone/a.txt\"").is_err());
+    assert!(serde_json::from_str::<Words>(&format!("{:?}", long(8001))).is_err());
+    let held = Name::try_from(&v10::Name::from(Name::from("a")));
+    assert_eq!(held.as_deref(), Ok("a"));
+    for raw in [long(201), "/a".into(), "two\nlines".into()] {
+        assert!(Name::try_from(&v10::Name(raw)).is_err());
+    }
+    // Words may be longer than a name and stand on several lines.
+    for words in [long(201), "two\nlines".into()] {
+        assert!(Words::try_from(&v10::Words(words)).is_ok());
+    }
+    // An event holds a longer path than one that comes in.
+    let entry = long(400);
+    assert!(ChartPath::asked("a stage", &entry).is_err());
+    assert!(ChartPath::try_from(&v10::Stage(entry.clone())).is_ok());
+    assert!(serde_json::from_str::<ChartPath>(&format!("{entry:?}")).is_ok());
+    assert!(ChartPath::try_from(&v10::Stage(long(401))).is_err());
 }
 
 #[test]

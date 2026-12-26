@@ -8,9 +8,10 @@
 //!
 //! | what comes in | made by | where it does not fit |
 //! |---|---|---|
-//! | words for a reader | [`Words::of`] | cleaned and cut, with how much was left out; empty words are none |
+//! | words whose form has no file | [`Words::of`] | cleaned and cut, with how much was left out; empty words are none |
+//! | words whose form has a file, those that an agent works from among them | [`KeptWords::of`] | the same, and their whole is kept beside them |
 //! | a name that a caller, a setting or a kind gives | `asked` | refused, naming the field and the limit |
-//! | a name that another tool gives in the middle of work | `told` | cleaned and shortened, with a digest of the whole |
+//! | a name that another tool gives in the middle of work, or that only says who asked | `told` | cleaned and shortened, with a digest of the whole |
 //! | the name of a place | [`PlaceName::asked`], [`PlaceName::made`] | refused, or shortened where flume makes it |
 //! | an id that a tool is called back with | [`EntryId::id`], [`RequestId::id`], [`SessionId::id`] | nothing rests on it, and status says so |
 //! | a list that decides something, from a caller, a setting or a kind | [`List::whole`] | refused |
@@ -26,7 +27,7 @@
 //! [`LONGEST_SPAN`].
 
 use crate::Seconds;
-use flume_events::v10;
+use flume_events::{host, v10};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -34,8 +35,8 @@ use std::fmt;
 use std::sync::LazyLock;
 use weir_words::{Folder, Held};
 
-/// The most characters of a stage's, a region's or a state's path in a chart,
-/// so that its entry and its number still fit behind it.
+/// The most characters of a stage's, a region's or a state's path in a chart
+/// that comes in, so that its entry and its number still fit behind it.
 pub const PATH_IN_A_CHART: usize = 300;
 
 /// The longest span of time that a caller or a setting gives.
@@ -54,18 +55,26 @@ const UNNAMED: &str = "unnamed";
 struct Forms {
     shared: Value,
     items: usize,
+    repositories: usize,
 }
 
 static FORMS: LazyLock<Forms> = LazyLock::new(|| {
     let read = |text: &str| serde_json::from_str::<Value>(text).expect("a form is JSON");
     let shared = v10::SCHEMA.shared.map(read).unwrap_or_default();
-    let mut files = v10::SCHEMA.files.iter();
-    let launched = files.find(|(event, _)| *event == "PlaceLaunched");
-    let launched = launched.map(|(_, file)| read(file)).unwrap_or_default();
-    let items = launched["properties"]["recipients"]["maxItems"].as_u64();
+    let items = |files: &[(&str, &str)], event: &str, list: &str| {
+        let form = files.iter().find(|(name, _)| *name == event);
+        let form = form.map(|(_, file)| read(file)).unwrap_or_default();
+        let most = form["properties"][list]["maxItems"].as_u64();
+        size(most.expect("a form bounds its lists"))
+    };
     Forms {
         shared,
-        items: size(items.expect("a form bounds its lists")),
+        items: items(v10::SCHEMA.files, "PlaceLaunched", "recipients"),
+        repositories: items(
+            host::v1::SCHEMA.files,
+            "RepositoriesChanged",
+            "repositories",
+        ),
     }
 });
 
@@ -86,10 +95,15 @@ fn number(definition: &str, side: &str) -> i64 {
     bound.unwrap_or_else(|| panic!("the forms give no {side} of {definition}"))
 }
 
+/// The SHA-256 of `whole`, by which the file of a text is named.
+fn fingerprint(whole: &str) -> String {
+    let digest = Sha256::digest(whole.as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The first 8 hexadecimal digits of the SHA-256 of `whole`.
 fn digest(whole: &str) -> String {
-    let digest = Sha256::digest(whole.as_bytes());
-    digest[..4].iter().map(|b| format!("{b:02x}")).collect()
+    fingerprint(whole)[..8].to_string()
 }
 
 /// The first `most` characters of `text`.
@@ -111,17 +125,11 @@ pub struct Known {
     pub secrets: Vec<String>,
 }
 
-/// Words for a reader, as an event holds them: no secret and no path of the
-/// computer is in them, and where they were cut, how much was left out stands
-/// at their end. What was said whole stays beside them where they differ, for
-/// the file on this computer that the event names and for the agent that is
-/// given it. Two are the same where all that was said is the same.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Words {
-    words: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    whole: Option<String>,
-}
+/// Words as an event holds them: no secret and no path of the computer is in
+/// them, and where they were cut, how much was left out stands at their end.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct Words(String);
 
 impl Words {
     /// `said` as an event holds it, none where it says nothing.
@@ -142,50 +150,142 @@ impl Words {
             folders: &folders,
             secrets: &secrets,
         };
-        let words = cut(&weir_words::clean(said, &known).words, longest("words"));
-        let whole = (words != said).then(|| said.to_string());
-        Some(Words { words, whole })
+        let clean = weir_words::clean(said, &known).words;
+        Some(Words(cut(&clean, longest("words"))))
     }
 
     /// `said` as [`Words::of`] gives it, for a form that takes no null.
     pub fn or_nothing(said: &str, known: &Known) -> Words {
-        Words::of(said, known).unwrap_or_else(|| Words {
-            words: NOTHING_SAID.into(),
-            whole: None,
-        })
-    }
-
-    /// The words that an event held, with their whole where this computer has
-    /// it.
-    pub fn held(words: &v10::Words, whole: Option<String>) -> Words {
-        Words {
-            words: words.0.clone(),
-            whole,
-        }
+        Words::of(said, known).unwrap_or_else(|| Words(NOTHING_SAID.into()))
     }
 
     pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// What keeps `words` out of the form.
+    fn fault(words: &str) -> Option<String> {
+        let (length, most) = (words.chars().count(), longest("words"));
+        if length > most {
+            return Some(format!(
+                "have {length} characters, and they have at most {most}"
+            ));
+        }
+        weir_words::find(words).map(|held| match held {
+            Held::Path => "hold a path of a computer".into(),
+            Held::Secret | Held::MixedRun => "hold what looks like a secret".into(),
+        })
+    }
+}
+
+impl TryFrom<&v10::Words> for Words {
+    type Error = String;
+
+    fn try_from(held: &v10::Words) -> Result<Words, String> {
+        match Words::fault(&held.0) {
+            None => Ok(Words(held.0.clone())),
+            Some(fault) => Err(format!("the words {fault}")),
+        }
+    }
+}
+
+impl From<Words> for v10::Words {
+    fn from(words: Words) -> v10::Words {
+        v10::Words(words.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Words {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Words, D::Error> {
+        let words = v10::Words(String::deserialize(from)?);
+        Words::try_from(&words).map_err(serde::de::Error::custom)
+    }
+}
+
+/// Words whose form names a file with their whole: the words that the event
+/// shows and, where they are not all that was said, the whole beside them. The
+/// whole is the value: it goes into the file, whoever works from the words
+/// gets it, and two are the same where their wholes are.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KeptWords {
+    words: Words,
+    /// The SHA-256 of the whole, by which its file is named. None where the
+    /// words are the whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
+    /// The whole itself, where this computer has it at hand.
+    #[serde(skip)]
+    whole: Option<String>,
+}
+
+impl PartialEq for KeptWords {
+    fn eq(&self, other: &KeptWords) -> bool {
+        self.file == other.file && (self.file.is_some() || self.words == other.words)
+    }
+}
+
+impl Eq for KeptWords {}
+
+impl KeptWords {
+    /// `said` as an event holds it with its whole beside it, none where it
+    /// says nothing.
+    pub fn of(said: &str, known: &Known) -> Option<KeptWords> {
+        let words = Words::of(said, known)?;
+        let differ = words.as_str() != said;
+        Some(KeptWords {
+            words,
+            file: differ.then(|| fingerprint(said)),
+            whole: differ.then(|| said.to_string()),
+        })
+    }
+
+    /// The words that an event held and the file that it names, with the
+    /// text of that file where this computer has it. Or why no form holds
+    /// them, or the text is not the one that the file is named by.
+    pub fn held(
+        words: &v10::Words,
+        file: &v10::FileOrNone,
+        whole: Option<String>,
+    ) -> Result<KeptWords, String> {
+        if let (Some(file), Some(whole)) = (&file.0, &whole) {
+            if fingerprint(whole) != *file {
+                return Err(format!("the text of the file {file} is another"));
+            }
+        }
+        Ok(KeptWords {
+            words: Words::try_from(words)?,
+            whole: whole.filter(|_| file.0.is_some()),
+            file: file.0.clone(),
+        })
+    }
+
+    /// The words that the event shows.
+    pub fn shown(&self) -> &Words {
         &self.words
     }
 
-    /// All that was said, as far as this computer knows it.
-    pub fn whole(&self) -> &str {
-        self.whole.as_deref().unwrap_or(&self.words)
+    /// The name of the file of the whole. None where the words are the whole.
+    pub fn file(&self) -> Option<&str> {
+        self.file.as_deref()
     }
 
-    /// Whether the words are not all that was said.
-    pub fn differ(&self) -> bool {
-        self.whole.is_some()
-    }
-}
-
-impl PartialEq for Words {
-    fn eq(&self, other: &Words) -> bool {
-        self.whole() == other.whole()
+    /// All that was said. None where this computer lacks the file of it.
+    pub fn whole(&self) -> Option<&str> {
+        match &self.file {
+            Some(_) => self.whole.as_deref(),
+            None => Some(self.words.as_str()),
+        }
     }
 }
 
-impl Eq for Words {}
+impl From<&KeptWords> for v10::Text {
+    fn from(kept: &KeptWords) -> v10::Text {
+        v10::Text {
+            text: kept.words.clone().into(),
+            full_text_file: v10::FileOrNone(kept.file.clone()),
+        }
+    }
+}
 
 /// `words` in at most `most` characters, with how many were left out at the
 /// end.
@@ -204,18 +304,27 @@ fn cut(words: &str, most: usize) -> String {
 
 /// What a form asks of one kind of name.
 struct Form {
-    definition: &'static str,
-    /// The most characters, where the rule and not the form says it.
+    /// The forms' type of the name. One that they give no type is bounded by
+    /// `most` alone.
+    definition: Option<&'static str>,
+    /// The most characters of one that is asked for, where the rule says fewer
+    /// than the form.
     most: Option<usize>,
-    /// Whether a store's check takes a long run of letters and digits in it
-    /// for a secret.
-    runs: bool,
+    /// Whether it holds letters, digits, `_` and `-` alone.
+    plain: bool,
 }
 
 impl Form {
+    /// The most characters that an event holds.
+    fn holds(&self) -> usize {
+        let most = self.definition.map(longest).or(self.most);
+        most.expect("a name has a limit")
+    }
+
+    /// The most characters of one that comes in.
     fn most(&self) -> usize {
-        let most = longest(self.definition);
-        self.most.map_or(most, |own| own.min(most))
+        let holds = self.holds();
+        self.most.map_or(holds, |own| own.min(holds))
     }
 
     /// What keeps `name` out of the form, in words that go on from the field.
@@ -223,10 +332,11 @@ impl Form {
         self.fault_in(name, self.most())
     }
 
-    /// As [`Form::fault`], in at most `most` characters.
+    /// As [`Form::fault`], in at most `most` characters. A long run of letters
+    /// and digits is no secret here, since a name with capitals and a digit
+    /// can look like it.
     fn fault_in(&self, name: &str, most: usize) -> Option<String> {
         let length = name.chars().count();
-        let held = |what| weir_words::holds(name, what);
         Some(if name.is_empty() {
             format!("is empty, and it has 1 to {most} characters")
         } else if length > most {
@@ -235,58 +345,79 @@ impl Form {
             "has a line break, and it is one line".into()
         } else if name.starts_with('/') {
             "begins with `/`, which it may not".into()
-        } else if held(Held::Path) {
+        } else if weir_words::holds(name, Held::Path) {
             "holds a path of a computer, which it may not".into()
-        } else if held(Held::Secret) || self.runs && held(Held::MixedRun) {
+        } else if weir_words::holds(name, Held::Secret) {
             "holds what looks like a secret, which it may not".into()
+        } else if self.plain && name.contains(|c: char| !plain(c)) {
+            "holds a character other than a letter, a digit, `_` and `-`".into()
         } else {
             return None;
         })
     }
 
     fn told(&self, name: &str) -> String {
-        self.told_in(name, self.most(), ' ')
+        self.told_in(name, self.most(), " ")
     }
 
-    /// `name` in at most `most` characters, `between` before the digest of
-    /// the whole.
-    fn told_in(&self, name: &str, most: usize, between: char) -> String {
+    /// `name` in at most `most` characters, `space` in place of a line break
+    /// and before the digest of the whole.
+    fn told_in(&self, name: &str, most: usize, space: &str) -> String {
         if name.is_empty() {
             return UNNAMED.into();
         }
         if self.fault_in(name, most).is_none() {
             return name.into();
         }
-        let line = name.replace("\r\n", " ").replace(['\r', '\n'], " ");
-        let clean = weir_words::clean(&line, &weir_words::Known::default()).words;
+        let line = name.replace("\r\n", space).replace(['\r', '\n'], space);
+        let clean = without_secret_or_path(&line);
         let clean = clean.trim_start_matches('/');
         let shown = if clean.is_empty() { UNNAMED } else { clean };
         let digest = digest(name);
         let room = most.saturating_sub(digest.len() + 1);
-        format!("{}{between}{digest}", first(shown, room))
+        format!("{}{space}{digest}", first(shown, room))
     }
 }
 
+fn plain(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-'
+}
+
+/// `name` with a stand-in for each path and each secret, and all else as it
+/// is: only a word of it that holds one is cleaned, and the whole where one
+/// spans words.
+fn without_secret_or_path(name: &str) -> String {
+    let unfit = |of: &str| [Held::Path, Held::Secret].map(|held| weir_words::holds(of, held));
+    let cleaned = |of: &str| match unfit(of) {
+        [false, false] => of.to_string(),
+        _ => weir_words::clean(of, &weir_words::Known::default()).words,
+    };
+    let words: Vec<String> = name.split(' ').map(cleaned).collect();
+    cleaned(&words.join(" "))
+}
+
 /// Makes the type `$name`, a name of the forms' type `$definition`, with the
-/// ways that it comes in.
+/// ways that it comes in and the types of the events that hold it.
 macro_rules! name {
-    ($(#[$doc:meta])* $name:ident: $definition:literal
-        $(, at most $most:expr)? $(, runs $runs:literal)?; $($way:ident),+ => $($event:ident),+) => {
+    ($(#[$doc:meta])* $name:ident: $form:expr; $($way:ident),+ => $($event:ident),*) => {
         $(#[$doc])*
         #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
         #[serde(transparent)]
         pub struct $name(String);
 
         impl $name {
-            #[allow(unused_mut, unused_assignments)]
-            const FORM: Form = {
-                let (mut most, mut runs) = (None, false);
-                $(most = Some($most);)?
-                $(runs = $runs;)?
-                Form { definition: $definition, most, runs }
-            };
+            const FORM: Form = $form;
 
             $(name!(@$way $name);)+
+
+            /// One that an event held. It may be longer than one that comes
+            /// in, never longer than the form.
+            fn read(name: &str) -> Result<$name, String> {
+                match $name::FORM.fault_in(name, $name::FORM.holds()) {
+                    None => Ok($name(name.into())),
+                    Some(fault) => Err(format!("a name of an event {fault}")),
+                }
+            }
 
             pub fn as_str(&self) -> &str {
                 &self.0
@@ -330,11 +461,7 @@ macro_rules! name {
 
         impl<'de> Deserialize<'de> for $name {
             fn deserialize<D: Deserializer<'de>>(from: D) -> Result<$name, D::Error> {
-                let name = String::deserialize(from)?;
-                match $name::FORM.fault(&name) {
-                    None => Ok($name(name)),
-                    Some(fault) => Err(serde::de::Error::custom(format!("a name {fault}"))),
-                }
+                $name::read(&String::deserialize(from)?).map_err(serde::de::Error::custom)
             }
         }
 
@@ -345,13 +472,14 @@ macro_rules! name {
                 }
             }
 
-            /// What an event held, which a store took by its form.
-            impl From<&v10::$event> for $name {
-                fn from(held: &v10::$event) -> $name {
-                    $name(held.0.clone())
+            impl TryFrom<&v10::$event> for $name {
+                type Error = String;
+
+                fn try_from(held: &v10::$event) -> Result<$name, String> {
+                    $name::read(&held.0)
                 }
             }
-        )+
+        )*
     };
     (@asked $name:ident) => {
         /// `name`, which a caller, a setting or a kind gives as `field`, as
@@ -364,10 +492,10 @@ macro_rules! name {
         }
     };
     (@told $name:ident) => {
-        /// `name`, which another tool gives in the middle of work: as it is
-        /// where the form holds it, else cleaned and shortened, with the
-        /// digest of the whole behind it. One that this gave comes out
-        /// unchanged.
+        /// `name`, which another tool gives in the middle of work or which
+        /// only says who asked: as it is where the form holds it, else
+        /// cleaned and shortened, with the digest of the whole behind it. One
+        /// that this gave comes out unchanged.
         pub fn told(name: &str) -> $name {
             $name($name::FORM.told(name))
         }
@@ -385,39 +513,84 @@ macro_rules! name {
     };
 }
 
+/// A form's own bound for the type `definition`.
+const fn form(definition: &'static str) -> Form {
+    Form {
+        definition: Some(definition),
+        most: None,
+        plain: false,
+    }
+}
+
 name!(
     /// A name on one line.
-    Name: "name"; asked, told => Name
+    Name: form("name"); asked, told => Name
 );
 name!(
     /// The address of a person, a role or another recipient.
-    Address: "address", runs true; asked, told => Address
+    Address: form("address"); asked, told => Address
 );
 name!(
     /// A git branch's name.
-    Branch: "branch"; asked, told => Branch
+    Branch: form("branch"); asked, told => Branch
 );
 name!(
-    /// A kind as a launch or a setting names it, or by its identity.
-    KindName: "kind"; asked => Kind
+    /// A kind's own name, as a launch names it.
+    KindName: form("name"); asked => Name
+);
+name!(
+    /// A kind by its identity, its version among it.
+    KindId: form("kind"); asked => Kind
 );
 name!(
     /// A simple kind's stage, or the path of a stage, a region or a state in
-    /// a chart.
-    ChartPath: "stage", at most PATH_IN_A_CHART; asked => Stage
+    /// a chart. An event holds more of it than one that comes in may have,
+    /// so that its entry and its number still fit behind it.
+    ChartPath: Form { most: Some(PATH_IN_A_CHART), ..form("stage") }; asked => Stage
+);
+name!(
+    /// A transition of a chart, by the path and the event that flume makes it
+    /// of.
+    TransitionId: form("transition_id"); asked => TransitionId
+);
+name!(
+    /// The key of a question, which flume makes of a stage and its run.
+    QuestionKey: form("question_key"); asked => QuestionKey
+);
+name!(
+    /// A launch's id, which its caller may give.
+    LaunchId: Form { plain: true, ..form("launch_id") }; asked, id => LaunchId
+);
+name!(
+    /// A claim that waits for an answer, by its name and its version.
+    ClaimName: Form {
+        definition: None,
+        most: Some(CLAIM),
+        plain: false,
+    }; told =>
 );
 name!(
     /// A merge queue's id of an entry.
-    EntryId: "entry_id"; id => EntryId
+    EntryId: form("entry_id"); id => EntryId
 );
 name!(
     /// A merge queue's id of a request.
-    RequestId: "name"; id => Name
+    RequestId: form("name"); id => Name
 );
 name!(
     /// A program's id of a session.
-    SessionId: "name"; id => Name
+    SessionId: form("name"); id => Name
 );
+
+impl From<ClaimName> for String {
+    fn from(name: ClaimName) -> String {
+        name.0
+    }
+}
+
+/// The most characters of a claim's name in the list of those that wait, for
+/// which the forms have no type of its own.
+const CLAIM: usize = 300;
 
 /// The name of a place, which its folder and its branch hold as well. It is
 /// short enough that the address of the place's agent,
@@ -427,17 +600,24 @@ name!(
 pub struct PlaceName(Name);
 
 impl PlaceName {
-    /// The most characters of the name of a place of `kind`.
-    fn most(kind: &str) -> usize {
+    /// The most characters of the name of a place of `kind`. Or why no name
+    /// fits behind so long a kind.
+    fn most(kind: &str) -> Result<usize, String> {
         let around = "place/".len() + "--".len() + "/".len() + TOKEN;
-        let kind = kind.chars().count();
-        Address::FORM.most().saturating_sub(around + kind)
+        let (kind, holds) = (kind.chars().count(), Address::FORM.holds());
+        let most = holds.saturating_sub(around + kind);
+        if most <= TOKEN {
+            return Err(format!(
+                "the kind's name has {kind} characters, which leaves no room for a place's name"
+            ));
+        }
+        Ok(most)
     }
 
     /// `name`, which a caller gives a place of `kind` as `field`, as it is.
     /// Or why it cannot stand.
     pub fn asked(field: &str, kind: &str, name: &str) -> Result<PlaceName, String> {
-        match Name::FORM.fault_in(name, PlaceName::most(kind)) {
+        match Name::FORM.fault_in(name, PlaceName::most(kind)?) {
             None => Ok(PlaceName(Name(name.into()))),
             Some(fault) => Err(format!("{field} {fault}")),
         }
@@ -445,10 +625,11 @@ impl PlaceName {
 
     /// `name`, which flume makes for a place of `kind` from others' names, as
     /// it is where it fits, else shortened, with `-` and the digest of the
-    /// whole behind it. One that this gave comes out unchanged.
-    pub fn made(kind: &str, name: &str) -> PlaceName {
-        let made = Name::FORM.told_in(name, PlaceName::most(kind), '-');
-        PlaceName(Name(made))
+    /// whole behind it. One that this gave comes out unchanged. Or why no
+    /// name fits.
+    pub fn made(kind: &str, name: &str) -> Result<PlaceName, String> {
+        let made = Name::FORM.told_in(name, PlaceName::most(kind)?, "-");
+        Ok(PlaceName(Name(made)))
     }
 
     pub fn as_str(&self) -> &str {
@@ -476,13 +657,23 @@ impl<T> List<T> {
     /// `items`, which decide something, given as `field`: all of them. Or why
     /// the form cannot hold them.
     pub fn whole(field: &str, items: Vec<T>) -> Result<List<T>, String> {
-        let (count, most) = (items.len(), FORMS.items);
+        List::whole_of(field, items, FORMS.items)
+    }
+
+    /// As [`List::whole`], for a list that its form bounds at `most`.
+    fn whole_of(field: &str, items: Vec<T>, most: usize) -> Result<List<T>, String> {
+        let count = items.len();
         if count > most {
             return Err(format!(
                 "{field} has {count} entries, and it has at most {most}"
             ));
         }
         Ok(List(items))
+    }
+
+    /// The repositories of a computer, which their form bounds by itself.
+    pub fn repositories(field: &str, items: Vec<T>) -> Result<List<T>, String> {
+        List::whole_of(field, items, FORMS.repositories)
     }
 
     /// `items`, which decide something, as the call `call` of another tool
@@ -508,7 +699,7 @@ impl<T> List<T> {
     /// Whether the list is full, so that more may have been left out, which
     /// a reader is shown as `or more`.
     pub fn is_full(&self) -> bool {
-        self.0.len() == FORMS.items
+        self.0.len() >= FORMS.items
     }
 
     pub fn into_vec(self) -> Vec<T> {
@@ -531,7 +722,10 @@ impl<T> std::ops::Deref for List<T> {
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for List<T> {
     fn deserialize<D: Deserializer<'de>>(from: D) -> Result<List<T>, D::Error> {
-        List::whole("a list", Vec::deserialize(from)?).map_err(serde::de::Error::custom)
+        // The most that any form holds: that of a list which has more of its
+        // own is checked where the list comes in.
+        List::whole_of("a list", Vec::deserialize(from)?, FORMS.repositories)
+            .map_err(serde::de::Error::custom)
     }
 }
 
