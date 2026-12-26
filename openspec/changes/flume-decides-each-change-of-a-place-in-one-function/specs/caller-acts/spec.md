@@ -37,12 +37,22 @@ flume host SHALL run a command once for its id. A second ask with that id SHALL 
 
 ### Requirement: A command that waits says so
 
-While a command runs, flume host SHALL send its client a line every ten seconds. A client that goes away SHALL end a `flume wait` alone: every other command SHALL run to its end. A client that gets no answer SHALL say that it is not known yet whether the command was done, never that it was not.
+While a command runs, flume host SHALL send its client a line every ten seconds, and the command SHALL show it on its error stream, `flume wait` the first alone. A client that goes away SHALL end a `flume wait` alone: every other command SHALL run to its end. A client that gets no answer SHALL say that it is not known yet whether the command was done, never that it was not.
 
 #### Scenario: A long submit
 
 - **WHEN** the test `a_long_submit_sends_its_client_a_line_every_ten_seconds` asks a submit that the merge queue holds up
 - **THEN** the client gets a line every ten seconds and then the answer
+
+#### Scenario: The line beside the answer
+
+- **WHEN** the test `a_command_that_waits_says_so_beside_its_answer` runs commands that flume host sends the line for
+- **THEN** each shows the line on its error stream, `flume wait` once, and its output is its answer alone
+
+#### Scenario: A client that goes away
+
+- **WHEN** the test `a_retry_whose_client_left_runs_to_its_end` kills a retry's client while the merge queue holds the submit
+- **THEN** the submit is made once, and recorded
 
 #### Scenario: No answer
 

@@ -267,7 +267,7 @@ A drop's end holds the words "its caller dropped it", as the event does.
 
 A command that builds a core sends itself to `flume host`'s socket as one ask: an id, its arguments, its environment, its folder and the files that it reads. `flume host` runs it and answers with its output and its exit. The words are parsed in the command's own process first, so words that do not parse ask nothing. Where no `flume host` answers, the command refuses and changes nothing (`each-command-of-flume-asks-flume-host@8e86b6dc83af`).
 
-An id runs once. The newest 256 answers are kept, so a command that got no answer asks again with its id and gets the first one. While the command runs, its client gets a line each ten seconds. A client that leaves ends only its `flume wait`; anything else runs on. The hooks and `flume host` itself run in their own process.
+An id runs once. The newest 256 answers are kept, so a command that got no answer asks again with its id and gets the first one. While the command runs, its client gets a line each ten seconds and shows it on its error stream, `flume wait` only the first. A client that leaves ends only its `flume wait`; anything else runs on. The hooks and `flume host` itself run in their own process.
 
 `relay` and `open` do too: they are the person's screen and keys, and no act of Flume's on a place. They refuse where no `flume host` answers, before they do anything. They read the place through its socket and write no event. What they type or open is the person's own, asked for at that moment.
 
