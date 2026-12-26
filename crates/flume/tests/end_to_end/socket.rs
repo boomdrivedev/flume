@@ -3408,7 +3408,8 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
     );
 
     // Drives with stores that do not read and a drive's phases, the
-    // schema's own example, then drives with stores that do.
+    // schema's own example, which come again and again, then drives with
+    // stores that do.
     let phases = serde_json::json!({
         "drive": "drv-a",
         "defaults": { "inception": "read", "construction": "read", "operation": "act" },
@@ -3426,7 +3427,9 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
         "atlas",
         &["No Store"],
     )])));
-    cloud.act(Act::Send(Message::text(phases.to_string())));
+    for _ in 0..3 {
+        cloud.act(Act::Send(Message::text(phases.to_string())));
+    }
     cloud.act(Act::Send(stores_frame(&atlas)));
     until("the stores read", Duration::from_secs(5), || {
         (read_attachment(&path).unwrap().unwrap().drives == drives_storing(&atlas)).then_some(())

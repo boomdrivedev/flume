@@ -292,7 +292,7 @@ Where an account's `host.toml` does not begin with the attach's line, `flume hos
 
 ### Requirement: A frame of the cloud's that flume host does not take is left unread
 
-A frame of the cloud's that is not text holding one JSON object with exactly `id`, `name` and `args`, that names a message other than `v2.Drives`, `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows` or `v8.Drives`, or whose `args` its schema refuses, SHALL be left unread. `flume host` SHALL say one line for it naming the account and the check, and the socket SHALL stay open.
+A frame of the cloud's that is not text holding one JSON object with exactly `id`, `name` and `args`, that names a message other than `v2.Drives`, `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows` or `v8.Drives`, or whose `args` its schema refuses, SHALL be left unread. `flume host` SHALL say one line for it naming the account and the check, and for a message that it does not take once on a connection for each name. The socket SHALL stay open.
 
 #### Scenario: Frames left unread, then one read
 
@@ -316,8 +316,8 @@ A frame of the cloud's that is not text holding one JSON object with exactly `id
 
 #### Scenario: Drives with stores that do not read, and a drive's phases
 
-- **WHEN** an account's `host.toml` gives `atlas` stores, and its socket reads `v8.Drives` naming `atlas` with a store `No Store`, then `v8.DrivePhases` naming `atlas`, then `v8.Drives` naming `atlas` with `flume` and `timber`
-- **THEN** two lines name the account and the check of the first two frames, the socket stays open, and the file gives `atlas` `flume` and `timber`
+- **WHEN** an account's `host.toml` gives `atlas` stores, and its socket reads `v8.Drives` naming `atlas` with a store `No Store`, then `v8.DrivePhases` naming `atlas` three times, then `v8.Drives` naming `atlas` with `flume` and `timber`
+- **THEN** one line names the account and the check of the first frame, one line those of the three `v8.DrivePhases`, the socket stays open, and the file gives `atlas` `flume` and `timber`
 
 ### Requirement: flume host takes the versions the cloud names in v4.Spoken as those it speaks
 
