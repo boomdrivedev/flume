@@ -206,6 +206,8 @@ fn a_removal_not_recorded(_: &()) -> Outcome {
         let world = World::new();
         let id = world.begun("build", Some(Deliverable::Commits), "one")?;
         let place = world.drive.places()?.pop().ok_or("no place")?.id;
+        // The close of its agent is an act too, and is over before.
+        taken(world.engine.stop(&id, true))?;
         if refused == "the registration" {
             // Its ends are confirmed, so the tidy lets go of what is kept.
             taken(world.engine.drop_place(&id, true))?;

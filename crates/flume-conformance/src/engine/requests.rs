@@ -1444,16 +1444,21 @@ fn a_readiness_unrecorded() -> Result<(), String> {
 fn a_commands_run_unrecorded(refused: &str, made: usize) -> Result<(), String> {
     let world = World::new();
     let id = super::command_stages::begun_move(&world, "a")?;
+    // The end of the first run's close is an act's too, so that run ends
+    // before the store refuses one.
+    let stops = made > 0;
+    if stops {
+        let stopped = world.engine.stop(&id, false);
+        ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
+    }
     let runs = world.terminal.log.count("run");
     world.drive.refuse_holding(refused, Some(FULL));
     let answer = world.engine.retry(&id, Retry::Current, None, false);
     let now = world.terminal.log.count("run");
     ensure!(now == runs + made, "{} runs were made", now - runs);
-    let ended = "the run flume:";
+    let ended = |why: &str| why.starts_with("the run flume:") && why.contains(" ended, and");
     ensure!(
-        answer
-            .refusal()
-            .is_some_and(|why| why.starts_with(ended) && why.contains(" ended, and")),
+        stops || answer.refusal().is_some_and(ended),
         "it does not say that the first run ended: {answer:?}"
     );
     in_the_stores_words(answer.refusal().map(str::to_string))
