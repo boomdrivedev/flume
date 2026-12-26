@@ -100,8 +100,7 @@ pub(crate) struct Queue {
 pub(crate) struct StreamRoom {
     pub running: u32,
     /// Each live start the queue's read counted in `running`, with the
-    /// label it started under; a claim made after the read adds to
-    /// `running` alone.
+    /// label it started under.
     pub starts: Vec<StreamStart>,
     pub bound: Option<u32>,
     pub priority: i64,
@@ -206,14 +205,6 @@ impl StreamRoom {
             keeping.iter().map(|(_, kept)| kept).sum(),
             keeping.into_iter().map(|(name, _)| name.clone()).collect(),
         )
-    }
-
-    /// One more agent of the stream running, under `label`.
-    fn take(&mut self, label: Option<&str>) {
-        self.running = self.running.saturating_add(1);
-        if let Some(room) = label.and_then(|label| self.labels.get_mut(label)) {
-            room.running = room.running.saturating_add(1);
-        }
     }
 
     /// The stream `name`'s own session: the one it names, else the one
@@ -672,6 +663,11 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
+    /// The stage that waits: its place and its index there.
+    fn key(&self) -> (PlaceId, usize) {
+        (self.place.clone(), self.index)
+    }
+
     /// Its rank: its stream's priority, then its place's.
     fn rank(&self) -> (i64, i64) {
         (self.stream_priority, self.priority)
@@ -888,18 +884,6 @@ impl Queue {
         })
     }
 
-    /// One more of flume's agents running on the account `name` of
-    /// `pool`, as a start the queue admits takes it.
-    pub fn take_account(&mut self, pool: &str, name: &str) {
-        if let Some(room) = self
-            .pools
-            .get_mut(pool)
-            .and_then(|room| room.account_mut(name))
-        {
-            room.running = room.running.saturating_add(1);
-        }
-    }
-
     /// Whether a stage of `stream` that `programs` can run can start on
     /// its pool as the host's configuration declares it now: the pool
     /// holds an account of one of them, spent, full or neither; a stream
@@ -1073,16 +1057,6 @@ impl Queue {
             .into_iter()
             .filter_map(|index| slots[index].take())
             .collect()
-    }
-
-    /// One more agent running on the host and in `stream`, under `label`,
-    /// as a start the queue admits takes it.
-    pub fn take(&mut self, stream: &str, label: Option<&str>) {
-        self.running = self.running.saturating_add(1);
-        self.streams
-            .entry(stream.to_string())
-            .or_default()
-            .take(label);
     }
 
     /// The order a stage that comes to wait now takes.
@@ -1395,9 +1369,11 @@ impl Engine {
     /// order, as many as there is room for. It passes over a stage whose
     /// stream has no room or whose pool has no usable account, and holds
     /// none of the host's room for it. Each start is written live under the
-    /// room lock and opened after the lock is released. It ends no agent.
-    /// After each start it counts that agent toward the host, its stream,
-    /// its label and its account, and orders what is left again. So a
+    /// room lock and opened after the lock is released, and only then is the
+    /// next one claimed, so no start waits for the open of another. It ends
+    /// no agent. After each start it reads the queue again, which counts that
+    /// agent toward the host, its stream, its label and its account, and
+    /// orders what is left again. So a
     /// label that reaches what it is owed goes back among its stream's
     /// others. Ahead of the host's room, it claims each stage waiting whose
     /// pool holds no account of its program, whose stream's labels are at
@@ -1418,52 +1394,57 @@ impl Engine {
         if !any {
             return;
         }
-        let claims: Vec<_> = {
-            let _room = self.host.room();
-            let mut queue = self.queue();
-            let (mut runs, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.waiting)
-                .into_iter()
-                .partition(|waiting| waiting.runs(&queue));
-            let mut claims = vec![];
-            let mut claim = |queue: &mut Queue, waiting: Waiting| {
-                if let Ok(claim) = self.claim(
-                    &waiting.place,
-                    waiting.index,
-                    waiting.words,
-                    Admit::Waiting(queue),
-                ) {
-                    queue.take(&waiting.stream, waiting.label.as_deref());
-                    if let Some(account) = claim.account() {
-                        queue.take_account(&account.pool, &account.name);
-                    }
-                    claims.push((waiting.place, claim));
-                }
-            };
-            for waiting in refused {
-                claim(&mut queue, waiting);
-            }
-            // A stage waiting on a process that runs the conversation its
-            // start would carry is read again at each settle, whatever
-            // room the host has, and passed over while it runs.
-            for waiting in runs.iter_mut().filter(|waiting| waiting.session) {
-                waiting.session = self.session_again(waiting, &queue);
-            }
-            while queue.room() != Some(0) {
-                runs = queue.ordered(runs);
-                let Some(at) = runs
-                    .iter()
-                    .position(|waiting| !waiting.session && waiting.wants(&queue).is_none())
-                else {
-                    break;
-                };
-                let waiting = runs.remove(at);
-                claim(&mut queue, waiting);
-            }
-            claims
-        };
-        for (place, claim) in claims {
+        let mut tried = BTreeMap::new();
+        while let Some((place, claim)) = self.claim_waiting(&mut tried) {
             self.open(&place, claim);
         }
+    }
+
+    /// Claims the next stage waiting for room that can start now, as
+    /// [`Engine::start_waiting`] orders them, under the room lock. `tried`
+    /// holds each stage that this run of it saw, with whether a process runs
+    /// the conversation that its start would carry, or none once its claim
+    /// was tried, which is once.
+    fn claim_waiting(
+        &self,
+        tried: &mut BTreeMap<(PlaceId, usize), Option<bool>>,
+    ) -> Option<(PlaceId, crate::start::Claim)> {
+        let _room = self.host.room();
+        let mut queue = self.queue();
+        let (mut runs, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.waiting)
+            .into_iter()
+            .filter(|waiting| tried.get(&waiting.key()) != Some(&None))
+            .partition(|waiting| waiting.runs(&queue));
+        let claim = |waiting: Waiting, tried: &mut BTreeMap<_, _>| {
+            tried.insert(waiting.key(), None);
+            let admit = Admit::Waiting(&queue);
+            let claim = self.claim(&waiting.place, waiting.index, waiting.words, admit);
+            Some((waiting.place, claim.ok()?))
+        };
+        for waiting in refused {
+            if let Some(claimed) = claim(waiting, tried) {
+                return Some(claimed);
+            }
+        }
+        // A stage waiting on a process that runs the conversation its
+        // start would carry is read again at each settle, whatever
+        // room the host has, and passed over while it runs.
+        for waiting in runs.iter_mut().filter(|waiting| waiting.session) {
+            let read = tried
+                .entry(waiting.key())
+                .or_insert_with(|| Some(self.session_again(waiting, &queue)));
+            waiting.session = read.unwrap_or(true);
+        }
+        while queue.room() != Some(0) {
+            runs = queue.ordered(runs);
+            let at = runs
+                .iter()
+                .position(|waiting| !waiting.session && waiting.wants(&queue).is_none())?;
+            if let Some(claimed) = claim(runs.remove(at), tried) {
+                return Some(claimed);
+            }
+        }
+        None
     }
 
     /// The host's part of status: the agents running, the bound, the room

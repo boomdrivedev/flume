@@ -9,8 +9,7 @@
 use crate::machine::changes;
 use crate::machine::computer::{self, Documents};
 use crate::machine::materials::{self, Material};
-use crate::machine::state::PlaceState;
-use crate::machine::state::Reads;
+use crate::machine::state::{OpenAct, PlaceState, Reads};
 use crate::machine::turn::{Given, Turn};
 use crate::machine::words::{Known, LiveSecrets};
 use flume_events::v10;
@@ -109,6 +108,8 @@ pub struct HeldStates {
     turns: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
     /// What a queue's turn decided of a place, until its events stand.
     expected: Mutex<BTreeMap<String, Arc<PlaceState>>>,
+    /// The open acts of each place that this process began, by their ids.
+    began: Mutex<BTreeMap<String, BTreeSet<String>>>,
     /// The secrets of the starts of every place.
     secrets: Arc<LiveSecrets>,
     /// The computer's own documents.
@@ -161,6 +162,25 @@ impl HeldStates {
         }
         let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
         expected.insert(id.to_string(), Arc::new(state));
+    }
+
+    /// Remembers that this process begins the acts `begun` of the place `id`,
+    /// whose open acts are then `open`.
+    pub(crate) fn begin(&self, id: &str, begun: Vec<String>, open: &[OpenAct]) {
+        let mut began = self.began.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut acts = began.remove(id).unwrap_or_default();
+        acts.extend(begun);
+        acts.retain(|act| open.iter().any(|open| open.id == *act));
+        if !acts.is_empty() {
+            began.insert(id.to_string(), acts);
+        }
+    }
+
+    /// Whether this process began the act `act` and its end does not stand,
+    /// so that whoever asked for it here still does it.
+    pub fn began(&self, act: &str) -> bool {
+        let began = self.began.lock().unwrap_or_else(PoisonError::into_inner);
+        began.values().any(|acts| acts.contains(act))
     }
 
     /// The state that a turn expected of the place at `version`.
@@ -423,6 +443,11 @@ impl Joined {
             standing: self.standing.clone(),
             clock: self.clock.clone(),
         }
+    }
+
+    /// [`HeldStates::began`].
+    pub(crate) fn began(&self, act: &str) -> bool {
+        self.kept.began(act)
     }
 
     fn materials(&self, id: &str) -> Materials {

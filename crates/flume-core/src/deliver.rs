@@ -92,7 +92,7 @@ impl Engine {
             if !matches!(stage.state, StageState::Starting | StageState::Started) {
                 return sent;
             }
-            if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
+            if self.opens(&start) {
                 return sent;
             }
             let Some(agent) = self.agent(&start.program) else {
@@ -388,7 +388,7 @@ impl Engine {
         else {
             return false;
         };
-        if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
+        if self.opens(&start) {
             return false;
         }
         let Some(agent) = self.agent(&start.program) else {

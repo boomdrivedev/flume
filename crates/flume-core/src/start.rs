@@ -93,8 +93,6 @@ pub(crate) struct AgentClaim {
     /// The terminal's session the agent opens in, none when it opens
     /// beside the pane its settings name.
     opens_in: Option<SessionHeld>,
-    /// The account the start runs under.
-    account: Option<AccountHeld>,
     /// The value its agent profile passes for its mode, none when no
     /// layer gives one.
     mode: Option<String>,
@@ -105,17 +103,6 @@ pub(crate) struct AgentClaim {
     /// Its program's own settings as the layers resolved them, which its
     /// profile takes, none when they give none.
     own: BTreeMap<String, serde_json::Value>,
-}
-
-impl Claim {
-    /// The account the start runs under, none when it has no pool, and
-    /// none for a command's run, which takes no account.
-    pub(crate) fn account(&self) -> Option<&AccountHeld> {
-        match self {
-            Claim::Agent(claim) => claim.account.as_ref(),
-            Claim::Run(_) => None,
-        }
-    }
 }
 
 /// What a start came to.
@@ -1218,7 +1205,6 @@ impl Engine {
                 session: read.state.role.clone(),
                 terminal: terminal.clone(),
                 opens_in: opens_in.clone(),
-                account: opening.account,
                 mode: resolution.mode.clone(),
                 resume: resume.clone(),
                 own: resolution.own_keys(),
@@ -1392,6 +1378,7 @@ impl Engine {
     /// is sent its prompt at once when it said it started and waits, and
     /// the settles that follow read its receipt
     /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+    /// A start that no longer stands opens nothing.
     /// So the command that opened it, a launch, a retry or a settle, moves
     /// it on with no wait on the agent. A start held at its program's
     /// question stays starting, the question's words kept with it, and
@@ -1414,12 +1401,14 @@ impl Engine {
             session,
             terminal,
             opens_in,
-            account: _,
             mode,
             resume,
             own,
         } = claim;
         self.move_checkouts(id);
+        if let Err(over) = self.still_opens(id, &identity) {
+            return over;
+        }
         let folder = self.store.folder(id);
         let mut command = agent.command(
             &folder,
@@ -1530,6 +1519,34 @@ impl Engine {
         }
     }
 
+    /// Whether the claimed start under `identity` still stands to be opened,
+    /// or what its opener answers where it does not: it ended, or another
+    /// start took its place
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    /// A store that cannot be read ends no start.
+    fn still_opens(&self, id: &PlaceId, identity: &Identity) -> Result<(), Start> {
+        let Ok(read) = self.store.read_or_why(id) else {
+            return Ok(());
+        };
+        let stands = read.is_some_and(|read| {
+            let index = read.state.index_of(identity);
+            let start = index.and_then(|index| read.state.stages[index].start.as_ref());
+            start.is_some_and(|start| start.opening.is_some() && !start.exited())
+        });
+        if stands {
+            return Ok(());
+        }
+        self.ask(
+            id,
+            OpeningEnded {
+                identity: identity.clone(),
+            },
+        );
+        Err(Start::NotOpened(format!(
+            "the start {identity} was over before its agent opened"
+        )))
+    }
+
     /// Runs a claimed command's run. It writes the run's script and the
     /// start's record as the command's files in the place's own folder,
     /// readable by the host's user alone. It asks the stream's terminal to run `/bin/sh`
@@ -1556,6 +1573,9 @@ impl Engine {
             terminal,
             opens_in,
         } = run;
+        if let Err(over) = self.still_opens(id, &identity) {
+            return over;
+        }
         let folder = self.store.folder(id);
         let ran = crate::command::run_folder(&folder, &identity);
         let script = format!("{ran}/{}", crate::command::SCRIPT);

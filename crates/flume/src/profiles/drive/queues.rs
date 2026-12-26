@@ -7,7 +7,8 @@
 //!
 //! Whoever asks flume host for something runs the act that its ask begins,
 //! and a later ask of it records what became of the act. So a run of an act
-//! here waits until its end stands, for as long as the act may take. An act
+//! here waits until its end stands, for as long as the act may take. It waits
+//! again where the store shut and opened while flume host ran on. An act
 //! of an earlier run of flume host has nobody who waits for it: its end is
 //! recorded as not known, and the place's next settle reads the truth in the
 //! terminal, the merge queue and the worktree
@@ -238,6 +239,7 @@ impl Records<PlaceTurns> for PlaceRecords {
 /// What waits for the end of each act that this run of flume host began.
 struct PlaceActs {
     build: Build,
+    states: Arc<HeldStates>,
     /// Moved by each event of a place that stands.
     stood: watch::Receiver<u64>,
 }
@@ -265,6 +267,10 @@ impl Acts<PlaceTurns> for PlaceActs {
     }
 
     async fn check(&self, _: &String, act: &Act<OpenAct>, _: Running) -> Checked<ActCame> {
+        // Its asker still does it, so its run here waits for its end again.
+        if self.states.began(act.id()) {
+            return Checked::NotDone;
+        }
         Checked::Unknown(format!(
             "flume host ended before the act {} did",
             act.job().kind
@@ -314,10 +320,16 @@ impl PlaceQueues {
             build: build.clone(),
         };
         let turns = PlaceTurns {
-            places: Places { states },
+            places: Places {
+                states: states.clone(),
+            },
             build: build.clone(),
         };
-        let acts = PlaceActs { build, stood };
+        let acts = PlaceActs {
+            build,
+            states,
+            stood,
+        };
         let queues = Queues::open(stores, turns, records, acts, vec![], &tasks).await?;
         let mut feed = queues.feed();
         tasks.spawn(move |_| async move {

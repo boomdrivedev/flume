@@ -585,12 +585,6 @@ impl PoolRoom {
                 .collect(),
         }
     }
-
-    pub fn account_mut(&mut self, name: &str) -> Option<&mut AccountRoom> {
-        self.accounts
-            .iter_mut()
-            .find(|room| room.account.name == name)
-    }
 }
 
 /// The account a start takes, as the queue under the room lock finds its

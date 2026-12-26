@@ -9,32 +9,36 @@
 //! an-act-is-done-only-after-its-event-is-committed).
 
 use flume::commands::Build;
-use flume::profiles::{drive_store, host_store, PlaceQueues};
+use flume::profiles::{drive_store, host_store, OpenDrive, PlaceQueues};
 use flume::resident::Opened;
 use flume_conformance::engine::settling::deliver_fix;
 use flume_conformance::engine::world::{halted, launch, launched, World};
-use flume_core::HeldStates;
+use flume_core::{Engine, HeldStates, Retry};
 use flume_fakes::Plan;
-use flume_seams::{DriveStore, Event, LOCAL_DRIVE};
+use flume_seams::{DriveStore, Event, Halted, StageState, LOCAL_DRIVE};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
-use weir_resident::kit::{self, Setup};
+use weir_resident::kit::{self, Kit, Setup};
 use weir_resident::store::Folders;
+use weir_resident::tasks::Tasks;
 
 /// The seconds that the merge queue has to take a branch.
 const LIMIT: u64 = 600;
 
-/// The words that the merge queue's call ends in, which records no end of
-/// its act.
-const NEVER_ANSWERS: &str = "the merge queue never answers";
+/// The seconds that the queue gives an agent to open.
+const OPENS: u64 = 150;
 
-/// A submit's act: its id, its limit, and its end's result and words, or
-/// none while no end stands.
-type Submit = (String, u64, Option<(String, String)>);
+/// The words that a call ends in that records no end of its act: the
+/// merge queue's, and the terminal's.
+const NEVER_ANSWERS: &str = "the call never answers";
 
-/// The submits that `events` begin, in order.
-fn submits(events: &[Event]) -> Vec<Submit> {
+/// An act: its id, its limit, and its end's result and words, or none while
+/// no end stands.
+type Acted = (String, u64, Option<(String, String)>);
+
+/// The acts of the kind `kind` that `events` begin, in order.
+fn acts(events: &[Event], kind: &str) -> Vec<Acted> {
     let named = |name: &str| {
         let named = events.iter().filter(move |event| event.name() == name);
         named.map(Event::args).collect::<Vec<_>>()
@@ -43,7 +47,7 @@ fn submits(events: &[Event]) -> Vec<Submit> {
     let ends = named("v10.ActEnded");
     named("v10.ActStarted")
         .iter()
-        .filter(|act| act["kind"] == "submit")
+        .filter(|act| act["kind"] == kind)
         .map(|act| {
             let end = ends.iter().find(|end| end["act"] == act["act"]);
             (
@@ -55,13 +59,21 @@ fn submits(events: &[Event]) -> Vec<Submit> {
         .collect()
 }
 
-/// place-decisions' "Each act has an event before it and one after it" and
-/// "Each try of an act has an id of its own": a submit that has no answer at
-/// its limit ends timed out, and the place's next settle submits again by an
-/// act of its own.
-#[test]
-fn an_act_past_its_limit_ends_timed_out_and_the_next_try_is_an_act_of_its_own() {
-    kit::run(Setup::default(), |kit| async move {
+/// A world whose places have their turns in flume host's queues, over the
+/// stores that flume host opens.
+struct Queued {
+    kit: Kit,
+    world: Arc<World>,
+    queues: Arc<PlaceQueues>,
+    reads: Build,
+    states: Arc<HeldStates>,
+    drive: Arc<OpenDrive>,
+    host: Arc<OpenDrive>,
+    tasks: Tasks,
+}
+
+impl Queued {
+    async fn open(kit: Kit) -> Queued {
         let folders = Folders {
             data: kit.data().to_path_buf(),
             state: kit.state().to_path_buf(),
@@ -78,75 +90,114 @@ fn an_act_past_its_limit_ends_timed_out_and_the_next_try_is_an_act_of_its_own() 
 
         let world = Arc::new(World::new());
         let reads: Build = {
-            let (world, opened, states) = (world.clone(), opened.clone(), states.clone());
+            let (world, states) = (world.clone(), states.clone());
             Arc::new(move || {
                 let engine = world.engine().with_drives(opened.clone());
                 Ok(engine.with_held_states(states.clone()))
             })
         };
-        let queues = Arc::new(PlaceQueues::default());
-        let (changed, _) = watch::channel(0);
-        queues
-            .open(
-                LOCAL_DRIVE,
-                (&drive, &host),
-                states,
-                reads.clone(),
-                changed,
-                &tasks,
-            )
-            .await
-            .expect("the queues");
-        let engine = {
-            let queues = queues.clone();
-            move || reads().expect("an engine").with_turns(queues.clone())
+        let queued = Queued {
+            kit,
+            world,
+            queues: Arc::new(PlaceQueues::default()),
+            reads,
+            states,
+            drive,
+            host,
+            tasks,
         };
+        queued.open_queues().await;
+        queued
+    }
+
+    /// Opens the queues, as flume host does each time that it opens the
+    /// drive's store.
+    async fn open_queues(&self) {
+        let (changed, _) = watch::channel(0);
+        let (states, reads) = (self.states.clone(), self.reads.clone());
+        let opened = self.queues.open(
+            LOCAL_DRIVE,
+            (&self.drive, &self.host),
+            states,
+            reads,
+            changed,
+            &self.tasks,
+        );
+        opened.await.expect("the queues");
+    }
+
+    /// Runs `call` with the world and what gives an engine over the queues.
+    async fn core<T: Send + 'static>(
+        &self,
+        call: impl FnOnce(&World, &dyn Fn() -> Engine) -> T + Send + 'static,
+    ) -> T {
+        let (world, queues, reads) = (self.world.clone(), self.queues.clone(), self.reads.clone());
+        let engine = move || reads().expect("an engine").with_turns(queues.clone());
+        self.kit.tasks().core(move |_| call(&world, &engine)).await
+    }
+
+    /// The acts of the kind `kind` of the one place.
+    async fn acts(&self, kind: &'static str) -> Vec<Acted> {
+        let drive = self.drive.clone();
+        self.core(move |_, engine| {
+            let places = engine().places_of_drive(LOCAL_DRIVE).expect("the places");
+            assert_eq!(places.len(), 1, "the places: {places:?}");
+            acts(&drive.events_of(&places[0]).expect("the events"), kind)
+        })
+        .await
+    }
+
+    async fn shut(self) {
+        self.queues.shut(LOCAL_DRIVE).await;
+        self.drive.shut().await.expect("the drive's store shuts");
+        self.host.shut().await.expect("the store of the host shuts");
+    }
+}
+
+/// place-decisions' "Each act has an event before it and one after it" and
+/// "Each try of an act has an id of its own": a submit that has no answer at
+/// its limit ends timed out, and the place's next settle submits again by an
+/// act of its own.
+#[test]
+fn an_act_past_its_limit_ends_timed_out_and_the_next_try_is_an_act_of_its_own() {
+    kit::run(Setup::default(), |kit| async move {
+        let queued = Queued::open(kit).await;
 
         // The fix delivers, and the merge queue gives no answer to its
         // submit.
-        let (acting, of) = (engine.clone(), world.clone());
-        let place = kit.tasks().core(move |_| {
+        let asked = queued.core(|of, engine| {
             let id = World::id("fix", "one");
             of.queue.plan_submits(vec![Plan::Hold]);
-            launched(&acting().launch(&launch("fix", "one", Some("x")))).expect("the launch");
-            acting().settle(Some(&id));
-            deliver_fix(&of, &id);
+            launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+            engine().settle(Some(&id));
+            deliver_fix(of, &id);
             of.queue.hold_submits().halt(NEVER_ANSWERS);
-            let why = halted(|| acting().settle(Some(&id))).expect("the submit is asked");
-            assert_eq!(why, NEVER_ANSWERS);
-            let mut places = acting().places_of_drive(LOCAL_DRIVE).expect("the places");
-            assert_eq!(places.len(), 1, "the places: {places:?}");
-            places.remove(0)
+            halted(|| engine().settle(Some(&id))).expect("the submit is asked")
         });
-        let place = place.await;
-        let read = || {
-            let (drive, place) = (drive.clone(), place.clone());
-            kit.tasks()
-                .core(move |_| submits(&drive.events_of(&place).expect("the events")))
-        };
-        let begun = read().await;
+        assert_eq!(asked.await, NEVER_ANSWERS);
+        let begun = queued.acts("submit").await;
         let [(first, LIMIT, None)] = &begun[..] else {
             panic!("no one submit is open, with its limit: {begun:?}");
         };
 
         tokio::time::sleep(Duration::from_secs(LIMIT - 10)).await;
-        assert_eq!(read().await, begun, "the submit before its limit");
+        let before = queued.acts("submit").await;
+        assert_eq!(before, begun, "the submit before its limit");
         tokio::time::sleep(Duration::from_secs(20)).await;
-        let mut past = read().await;
+        let mut past = queued.acts("submit").await;
         for _ in 0..100 {
             if past != begun {
                 break;
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
-            past = read().await;
+            past = queued.acts("submit").await;
         }
         let words = format!("it took more than {LIMIT} s");
         let timed_out = (first.clone(), LIMIT, Some(("timed_out".to_string(), words)));
         assert_eq!(past, vec![timed_out.clone()], "the submit past its limit");
 
         // The merge queue answers again.
-        let of = world.clone();
-        let again = kit.tasks().core(move |_| {
+        let again = queued.core(|of, engine| {
             let id = World::id("fix", "one");
             of.queue.hold_none();
             for _ in 0..3 {
@@ -155,20 +206,67 @@ fn an_act_past_its_limit_ends_timed_out_and_the_next_try_is_an_act_of_its_own() 
             }
         });
         again.await;
-        let both = read().await;
+        let both = queued.acts("submit").await;
         assert_eq!(both.len(), 2, "the submits: {both:?}");
         assert_eq!(both[0], timed_out, "the first submit after the second");
         assert_ne!(both[1].0, *first, "the two tries are one act");
         let result = both[1].2.as_ref().map(|(result, _)| result.as_str());
         assert_eq!(result, Some("done"), "how the second submit ended");
         assert_eq!(
-            world.queue.log.count("submit"),
+            queued.world.queue.log.count("submit"),
             1,
             "the branches that the merge queue took"
         );
+        queued.shut().await;
+    });
+}
 
-        queues.shut(LOCAL_DRIVE).await;
-        drive.shut().await.expect("the drive's store shuts");
-        host.shut().await.expect("the store of the host shuts");
+/// An agent that takes longer to open than the queue's limit still opens: its
+/// stage is not read never begun, and a retry opens no second agent beside it
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+#[test]
+fn an_agent_that_opens_past_its_limit_is_the_stages_one_agent() {
+    kit::run(Setup::default(), |kit| async move {
+        let queued = Queued::open(kit).await;
+
+        // The stage waits for room. Once it has room, the terminal gives no
+        // answer to its open.
+        let asked = queued.core(|of, engine| {
+            let id = World::id("fix", "one");
+            of.host.set_bound(Some(0));
+            launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+            of.host.set_bound(Some(2));
+            of.terminal.before_next_open(|| Halted::end(NEVER_ANSWERS));
+            halted(|| engine().settle(Some(&id))).expect("the open is asked")
+        });
+        assert_eq!(asked.await, NEVER_ANSWERS);
+        let begun = queued.acts("open_agent").await;
+        let [(_, OPENS, None)] = &begun[..] else {
+            panic!("no one open runs, with its limit: {begun:?}");
+        };
+
+        for _ in 0..2 {
+            tokio::time::sleep(Duration::from_secs(2 * OPENS)).await;
+            let state = queued.core(|of, engine| {
+                let id = World::id("fix", "one");
+                engine().settle(Some(&id));
+                engine().retry(&id, Retry::Stage("code".into()), None, false);
+                assert_eq!(of.terminal.log.count("open"), 0, "the second agents");
+                engine().held(&id).expect("the place").state.stages[0].state
+            });
+            assert_eq!(
+                state.await,
+                StageState::Starting,
+                "the stage past the limit"
+            );
+            assert_eq!(
+                queued.acts("open_agent").await,
+                begun,
+                "the open past its limit"
+            );
+            queued.queues.shut(LOCAL_DRIVE).await;
+            queued.open_queues().await;
+        }
+        queued.shut().await;
     });
 }

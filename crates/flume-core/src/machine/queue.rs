@@ -106,6 +106,22 @@ impl Standing {
             .then(|| self.act_ended(cause, &act.id, ActResult::Failed, words))
     }
 
+    /// Ends `act`, which has no end `after` its limit, or writes nothing
+    /// where its end would change the place under whoever still does it: an
+    /// agent that opens or closes, and words that are handed to one. Each of
+    /// their calls has a bound of its own, and its asker or the place's
+    /// settle ends the act.
+    fn past_limit(&self, act: &OpenAct, after: Duration) -> Option<Changed> {
+        let goes_on = matches!(
+            act.kind.as_str(),
+            "open_agent" | "close_agent" | "hand_words"
+        );
+        (!goes_on || act.prompt).then(|| {
+            let words = format!("it took more than {} s", after.as_secs());
+            self.act_ended(&act.id, &act.id, ActResult::TimedOut, &words)
+        })
+    }
+
     /// Ends the act `id`, which nobody of this run told the end of, with
     /// `result` and `words`. Its state is then what the next settle of the
     /// place reads the truth of
@@ -302,10 +318,7 @@ impl Decide for Places {
                     End::Done(ActCame::NotKnown(words))
                     | End::Unknown(words)
                     | End::Panicked(words) => standing.left(open, act.id(), words),
-                    End::TimedOut { after, .. } => {
-                        let words = format!("it took more than {} s", after.as_secs());
-                        Some(standing.act_ended(act.id(), act.id(), ActResult::TimedOut, &words))
-                    }
+                    End::TimedOut { after, .. } => standing.past_limit(open, *after),
                 };
                 let Some(changed) = changed else {
                     return Ok(Decision::new());
@@ -349,15 +362,20 @@ impl Places {
             open.find(|open| open.id == *of.act).map(act_of)
         };
         let mut decision = Decision::new();
+        let mut acts = vec![];
         for of in changed.written.local {
             decision = decision.write_on_host(event(Stored::Host(of)));
         }
         for of in changed.written.events.into_iter().chain(with) {
             decision = match begun(&of) {
-                Some(act) => decision.begin(event(Stored::Drive(of)), act),
+                Some(act) => {
+                    acts.push(act.id().to_string());
+                    decision.begin(event(Stored::Drive(of)), act)
+                }
                 None => decision.write(event(Stored::Drive(of))),
             };
         }
+        self.states.begin(id, acts, &changed.state.acts);
         self.states.expect(id, standing.at.version(), changed.state);
         decision
     }

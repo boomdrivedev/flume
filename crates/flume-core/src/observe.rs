@@ -228,7 +228,7 @@ impl Engine {
     /// coming up until its stage's limit passes from its start and exited,
     /// never renewed, after.
     fn life_now(&self, id: &PlaceId, start: &StartHeld) -> Observation {
-        if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
+        if self.opens(start) {
             return Observation::ComingUp;
         }
         if !start.named && start.unanswered.is_none() {
@@ -262,6 +262,14 @@ impl Engine {
             Heard::Exited { exit } => Observation::Exited { exit },
             Heard::Lost { why } => Observation::Unknown { why },
         }
+    }
+
+    /// Whether a command of flume's opens `start`'s agent now: the one that
+    /// its opening names lives, or, where a read of the place's events names
+    /// their act in its place, this process began that act and it has no end.
+    pub(crate) fn opens(&self, start: &StartHeld) -> bool {
+        let opening = start.opening.as_ref();
+        opening.is_some_and(|by| self.host.alive(by) || self.store.began(by))
     }
 
     /// The quiet limit of `start`'s stage, flume's own where its
