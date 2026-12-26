@@ -196,6 +196,9 @@ pub enum CallerAsk {
     /// The place's work ended, and flume keeps its branch, which stands at
     /// this head.
     BranchKept(Revision),
+    /// The merge queue names these entries beside the outcome of the place's
+    /// submission.
+    Entries(Vec<Contester>),
     /// The member's move `id` is answered, which ends its claim.
     MoveAnswered { id: String, answer: MoveAnswerFacts },
     /// The live control `id` of the place is answered.

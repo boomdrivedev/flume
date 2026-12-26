@@ -786,3 +786,35 @@ fn an_unread_places_end_keeps_a_branch_only_where_it_has_one() {
         assert_eq!(reason.text.contains("branch"), !branch.is_empty());
     }
 }
+
+/// A conflict that the merge queue named an entry in, of a place that is no
+/// base place, names it in the submission's end.
+#[test]
+fn a_conflicts_entries_are_named_for_any_place() {
+    let world = World::new();
+    let mut before = held();
+    before.submission.submits = 1;
+    before.submission.id = Some("5".into());
+    let id = before.place.id.clone();
+    world.store.put(&id, before);
+    let outcome = SubmissionOutcome::Conflict {
+        files: vec!["README.md".into()],
+        base: flume_fakes::commit(3),
+        words: "they conflict".into(),
+        with: vec![Contester {
+            id: "4".into(),
+            from: "fix/two".into(),
+        }],
+    };
+    assert!(world.engine().outcome(&id, outcome, || {}));
+    let ended = the_one(&world, |event| match event {
+        Event::SubmissionEnded(of) => Some(of),
+        _ => None,
+    });
+    let named: Vec<_> = ended
+        .queue_entries
+        .iter()
+        .map(|of| of.id.to_string())
+        .collect();
+    assert_eq!(named, ["4"]);
+}

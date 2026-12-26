@@ -1855,7 +1855,7 @@ fn merges(t: &mut Table) {
     };
     let conflicts = move |h: &mut HeldState, with: Vec<Contester>| {
         given(h, verdict("conflict", "they conflict".into()));
-        h.contested = Some(contested(with));
+        h.asks.push(CallerAsk::Entries(with));
     };
     t.event = "SubmissionEnded";
     t.words("/outcome", SUBMITTED, VERDICTS, move |h, w| given(h, verdict(w, "so it is".into())));

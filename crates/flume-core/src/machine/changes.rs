@@ -716,23 +716,17 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             turn.act_ended(&act, v10::ActResult::Done, None);
         }
     }
-    // The entries that contest the submission, or those that contest the take.
-    let contested = |takes: bool| {
-        let of = next.contested.as_ref().filter(|of| {
-            let of_a_take = matches!(
-                of.cause,
-                FixCause::TakeConflicted { .. } | FixCause::TakeFailed { .. }
-            );
-            of_a_take == takes
-        });
-        of.map(|of| of.with.clone()).unwrap_or_default()
-    };
     if let Some(verdict) = ours
         .verdict
         .as_ref()
         .filter(|_| turn.submission.verdict != ours.verdict)
     {
-        turn.submission_ended(ours.submits, verdict, ours.onto.as_ref(), &contested(false));
+        let named = next.asks.iter().find_map(|ask| match ask {
+            CallerAsk::Entries(named) => Some(named.as_slice()),
+            _ => None,
+        });
+        let named = named.unwrap_or_default();
+        turn.submission_ended(ours.submits, verdict, ours.onto.as_ref(), named);
     }
     // Where a submit begins, what it takes the place of ends after that.
     if !(ours.submitting && !turn.submission.submitting) {
@@ -779,11 +773,17 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         .as_ref()
         .filter(|_| turn.take.verdict != take.verdict)
     {
+        let contested = next.contested.as_ref().filter(|of| {
+            matches!(
+                of.cause,
+                FixCause::TakeConflicted { .. } | FixCause::TakeFailed { .. }
+            )
+        });
         turn.take_ended(
             take.takes,
             verdict,
             take.revision.as_ref(),
-            &contested(true),
+            contested.map_or(&[], |of| of.with.as_slice()),
             take.head.as_ref(),
         );
     }

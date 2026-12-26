@@ -582,6 +582,7 @@ impl Decides for VerdictGiven {
         held.submission.onto = onto
             .clone()
             .filter(|_| matches!(verdict, Verdict::Conflict { .. }));
+        held.asks.push(CallerAsk::Entries(self.with.clone()));
         let (cause, words) = match verdict {
             Verdict::Landed { commit, .. } => {
                 // The landing's end is committed before the write that
