@@ -381,12 +381,9 @@ impl Engine {
             )
         });
         let place = &held.place;
-        let head = self
-            .history
-            .head(&place.repository, &place.branch)
-            .unwrap_or_else(|| place.base_revision.clone());
+        let head = self.history.head(&place.repository, &place.branch);
         let ended = |words: Option<String>| StageEnd {
-            head: Some(head.clone()),
+            head: head.clone(),
             words,
             ran: Some(Ran {
                 exit,
@@ -398,7 +395,7 @@ impl Engine {
             (Some(0), None)
                 if self.history.holds_since(
                     &place.repository,
-                    &head,
+                    head.as_ref().unwrap_or(&place.base_revision),
                     place.counts_from(&start.start_head),
                 ) =>
             {

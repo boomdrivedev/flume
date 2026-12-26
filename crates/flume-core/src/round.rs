@@ -160,7 +160,7 @@ impl Engine {
             let head = self
                 .history
                 .head(&held.place.repository, &held.place.branch)
-                .unwrap_or_else(|| held.place.base_revision.clone());
+                .unwrap_or_else(Revision::unread);
             (StageState::Finished, head, None)
         } else {
             let Ok(bound) = self.bound(&held.place) else {

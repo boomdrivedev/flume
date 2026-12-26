@@ -717,7 +717,10 @@ impl Engine {
             stages,
             current: current.map(|index| held.stages[index].name.clone()),
             agent,
-            head: facts.as_ref().map(|facts| facts.head.clone()).or(base_head),
+            head: facts
+                .as_ref()
+                .map(|facts| place.counts_from(&facts.head).clone())
+                .or(base_head),
             delivered: with_start.and(facts.as_ref().map(|facts| facts.delivered)),
             tasks,
             submission,

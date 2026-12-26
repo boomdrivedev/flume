@@ -266,8 +266,8 @@ impl Engine {
 }
 
 impl Engine {
-    /// The place's head, the deliverable of the stage at `index` and the
-    /// place's change, every fact read at one head: if the head moved by
+    /// The place's head, unread where its branch gives none, the deliverable of
+    /// the stage at `index` and the place's change, every fact read at one head: if the head moved by
     /// the end of the read, every fact is read again. A `commits`
     /// deliverable with a commit past its last ask reads the place's tree
     /// through the bound place seam in the same pass, and counts only where
@@ -279,18 +279,20 @@ impl Engine {
         let head_now = || {
             self.history
                 .head(&place.repository, &place.branch)
-                .unwrap_or_else(|| place.base_revision.clone())
+                .unwrap_or_else(Revision::unread)
         };
         let mut head = head_now();
         loop {
+            // Where no head was read, the place is read at its base.
+            let at = place.counts_from(&head);
             let change = match (&bound.change, reads_change(&place.kind)) {
                 (Some(change), true) => {
-                    Some(change.read_change(&place.repository, &head, &place.name))
+                    Some(change.read_change(&place.repository, at, &place.name))
                 }
                 _ => None,
             };
             let (delivered, report) = match index {
-                Some(index) => self.delivered(held, bound, index, &head, change.as_ref()),
+                Some(index) => self.delivered(held, bound, index, at, change.as_ref()),
                 None => (false, None),
             };
             let commits = index.is_some_and(|index| {
@@ -300,7 +302,7 @@ impl Engine {
                 )
             });
             let (changed, tree) = match delivered && commits {
-                true => tree_at(bound.place.read(&place.place_ref()), &head),
+                true => tree_at(bound.place.read(&place.place_ref()), at),
                 false => (vec![], None),
             };
             let again = head_now();

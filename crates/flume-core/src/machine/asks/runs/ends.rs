@@ -29,17 +29,17 @@ pub(crate) struct AgentRead {
     pub on_own_work: bool,
     pub quiet: bool,
     pub working: bool,
-    /// The head of the place's branch.
+    /// The head of the place's branch, unread where it gave none.
     pub head: Revision,
     pub delivered: bool,
     /// When the agent took its last answer in its session.
     pub answered: Option<Seconds>,
 }
 
-/// Whether a branch whose last head was `was` moved to `now`. One whose head
-/// was not read is taken to stand at its `base`, and that is no move.
+/// Whether a branch whose last head was `was` moved to `now`: not where
+/// `now` was not read, nor where the first head read is the `base`.
 fn moved(was: &Revision, now: &Revision, base: &Revision) -> bool {
-    was != now && !(was.is_unread() && now == base)
+    was != now && !now.is_unread() && !(was.is_unread() && now == base)
 }
 
 impl Decides for AgentRead {
@@ -661,7 +661,7 @@ impl Decides for StageEnded {
             .map(|line| Made::read(line))
             .collect();
         stage.end = Some(StageEnd {
-            head: Some(self.head.clone()),
+            head: Some(self.head.clone()).filter(|head| !head.is_unread()),
             report: self.report.clone(),
             made,
             ..StageEnd::default()

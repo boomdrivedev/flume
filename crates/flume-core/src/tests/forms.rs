@@ -654,3 +654,49 @@ fn an_end_with_no_words_says_whether_the_branch_is_kept() {
         );
     }
 }
+
+/// A stage of a place whose branch cannot be read ends with no head, and
+/// nothing says that its branch moved.
+#[test]
+fn an_end_whose_head_was_not_read_names_none() {
+    use crate::machine::asks::runs::StageEnded;
+    use crate::machine::decide::{Decides, Step};
+    let world = World::new();
+    let identity = start(1, 0).identity;
+    let read = reads_back(&world, &at_work(&world), |next| {
+        let ended = StageEnded {
+            identity,
+            state: StageState::Delivered,
+            head: Revision::unread(),
+            report: None,
+            lines: vec![],
+            round: None,
+        };
+        let step = ended.decide(next, world.host.now());
+        assert!(matches!(step, Step::Write(true)));
+    });
+    let end = read.stages[0].end.as_ref().expect("the end");
+    assert_eq!(end.head, None);
+    let ended = the_one(&world, |event| match event {
+        Event::V10StageEnded(of) => Some(of),
+        _ => None,
+    });
+    assert_eq!(ended.branch_head.0, None);
+    let events = world.drive.events();
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, Event::BranchHeadMoved(_))));
+}
+
+/// What a settle reads of a place with no branch is no head, and never its
+/// base's revision.
+#[test]
+fn a_place_with_no_branch_reads_no_head() {
+    let world = World::new();
+    let id = world.launch("one");
+    let engine = world.engine();
+    let mut held = world.store.held(&id).expect("the place");
+    held.place.branch = String::new();
+    let bound = engine.bound(&held.place).ok().expect("its seams");
+    assert!(engine.facts(&held, &bound, Some(0)).head.is_unread());
+}
