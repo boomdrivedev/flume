@@ -2163,14 +2163,23 @@ The seams SHALL give a place's agent's address, `place/<kind>--<name>/<token>`, 
 - **WHEN** the unit test `a_places_address_is_never_a_roles` gives the address of a place `fix--one` whose token is `0a1b2c3d`, reads it back, and asks the same of `east/planner` and of a place with no token
 - **THEN** it is `place/fix--one/0a1b2c3d`, read back to its two parts and not read as a role's; `east/planner` reads as no place's address, and the last gives none
 
-### Requirement: A make that was cut off is cleared, or said with its way out
+### Requirement: A make that was cut off is said with its way out
 
-The place seam SHALL say of a location whether what stands there was left by a make that was cut off, and then in words how a person clears it. It SHALL say nothing of anything else there, since a forced removal would throw away somebody's work. The refusal of a launch at that location, or over the branch that the make left, SHALL hold these words, and so SHALL status where the place that was being made still stands. The removal of a place SHALL clear what its own make left on its own branch, and a launch that finds that SHALL clear it, then make its worktree anew or be undone whole (`a-launch-makes-one-place-whole-or-leaves-nothing`).
+The place seam SHALL say of a location whether what stands there was left by a make that was cut off, and then in words how a person clears it. It SHALL say nothing of anything else there, since a forced removal would throw away somebody's work. The refusal of a launch at that location, or over the branch that the make left, SHALL hold these words, and so SHALL status where the place that was being made still stands. (`a-launch-makes-one-place-whole-or-leaves-nothing`).
 
 #### Scenario: A worktree that git was adding
 
 - **WHEN** the test `a_make_that_was_cut_off_says_how_to_clear_it` kills `git worktree add` as it writes the files, runs the commands that the words name, and asks the same of a worktree that a person locked and of one that a person repaired, on which git's lock stays
-- **THEN** the two commands clear the worktree and its branch, the name can be made again, nothing is said of the others, no command removes a branch that holds changes its base lacks, and the removal of a place clears what its own make left and refuses what stands on another branch
+- **THEN** the two commands clear the worktree and its branch, the name can be made again, nothing is said of the others, and no command removes a branch that holds changes its base lacks
+
+### Requirement: What a cut off make left is cleared by flume itself
+
+The removal of a place SHALL clear what its own make left on its own branch, by force, and SHALL refuse it on another branch. A launch that finds it SHALL clear it, then make its worktree anew or be undone whole (`a-launch-makes-one-place-whole-or-leaves-nothing`).
+
+#### Scenario: The removal of a half made worktree
+
+- **WHEN** the test `a_make_that_was_cut_off_says_how_to_clear_it` removes a place whose `git worktree add` was killed, by its own branch and by another, and one whose worktree was whole but still locked
+- **THEN** each goes by its own branch, and the first is refused by the other
 
 #### Scenario: The launch whose make was cut off
 

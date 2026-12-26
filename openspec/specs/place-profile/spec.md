@@ -13,10 +13,8 @@ The place profile SHALL make a place by `git worktree add -b
 <prefix>/<name> <location> <revision>` at the location it gives the
 place with no hook run, read it in flume's own process with no git
 process, remove it by the teardown it was handed and `git worktree
-remove` with no force, but for a worktree that its own make left half
-done, and judge its branch by `git cherry` against the base and by each
-merge that the base lacks and that holds a change of its own, removing
-it by `git branch -D` where neither names a commit; every
+remove` with no force, and judge its branch by `git cherry` against the
+base, removing it by `git branch -D` where that names no commit; every
 operation all or nothing (78 to 83, C.1;
 `flumes-reads-start-no-git-process`).
 
@@ -24,6 +22,15 @@ operation all or nothing (78 to 83, C.1;
 
 - **WHEN** the place seam's scenarios run against the profile over scratch repositories
 - **THEN** each passes: make touches no branch or location that exists, and each operation is all or nothing (83)
+
+### Requirement: A merge that holds a change of its own keeps its branch
+
+The place profile SHALL keep a branch that holds a merge its base lacks where that merge changes more than git's own merge of its parents gives, such as the solving of a conflict (`a-branch-goes-only-when-its-base-holds-each-change-of-it`).
+
+#### Scenario: A change that a merge alone holds
+
+- **WHEN** the test `a_change_that_a_merge_alone_holds_keeps_the_branch` lands each other commit of two branches, of which one merge solves a conflict and one changes nothing itself
+- **THEN** the first branch is kept, naming its merge, and the second is removed
 
 #### Scenario: An untracked file and a failed teardown
 
