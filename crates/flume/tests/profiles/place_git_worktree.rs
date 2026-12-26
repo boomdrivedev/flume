@@ -2186,7 +2186,7 @@ fn a_make_that_was_cut_off_says_how_to_clear_it() {
 
     // So does one that was whole when git was cut off, before it unlocked it.
     repository.git(&["config", "--unset", "filter.stuck.smudge"]);
-    let whole = made(&seam, &repository, "whole");
+    let whole = self::made(&seam, &repository, "whole");
     let lock = ["worktree", "lock", "--reason", "initializing"];
     repository.git(&[&lock[..], &[whole.location.as_str()]].concat());
     assert!(
