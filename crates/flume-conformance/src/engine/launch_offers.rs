@@ -549,14 +549,23 @@ fn launches(world: &World) -> Vec<Event> {
         .collect()
 }
 
-/// The lease an event names, as its arguments hold it.
-fn lease_of(event: &Event) -> serde_json::Value {
-    event.args()["lease"].clone()
+/// The launch and the number of the lease that an event names, by the names
+/// that its version gives them.
+fn lease_of(event: &Event) -> (Option<String>, Option<i64>) {
+    let (launch, number) = match event.name().starts_with("v10.") {
+        true => ("launch_id", "lease_number"),
+        false => ("launch", "number"),
+    };
+    let lease = &event.args()["lease"];
+    (
+        lease[launch].as_str().map(str::to_string),
+        lease[number].as_i64(),
+    )
 }
 
-/// The lease `number` of `launch` as an event names it.
-fn named_lease(launch: &str, number: i64) -> serde_json::Value {
-    serde_json::json!({ "launch": launch, "number": number })
+/// The lease `number` of `launch`.
+fn named_lease(launch: &str, number: i64) -> (Option<String>, Option<i64>) {
+    (Some(launch.to_string()), Some(number))
 }
 
 /// The host's take of the offer of `launch-a` at lease 1, live for half an
