@@ -896,8 +896,8 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
             crate::held::read_stall(next, now, Some(0), &|_| None);
         });
         // The look makes a stall of a wait alone that can have one.
-        let late = late.err();
-        assert_eq!(late.is_none(), on != "stop", "{on}: {late:?}");
+        let none = (on == "stop").then_some("the change changes nothing");
+        assert_eq!(late.err().as_deref(), none, "{on}");
         let events = world.drive.events();
         let stalled = |event: &Event| matches!(event, Event::WaitStalled(_));
         assert_eq!(events.iter().any(stalled), on != "stop", "{on}");

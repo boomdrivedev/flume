@@ -305,6 +305,11 @@ and install the plugin from it:
 
 Add the marketplace at the tag of the flume you run, as the herdr
 plugin is installed at it, so the plugin and the binary are of one tree.
+Claude Code loads an installed flume plugin in place of the one that
+flume hands an agent. With one of another version, no word of the agent
+reaches flume: it starts the stage twice, and the stage ends as never
+begun. `claude plugin list` shows the installed one, in each account's
+folder, and `claude plugin uninstall flume@flume` removes it.
 To take a new release, remove the marketplace and add it at the new
 tag, then update the plugin:
 

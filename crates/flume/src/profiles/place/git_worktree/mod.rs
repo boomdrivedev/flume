@@ -307,6 +307,22 @@ impl GitWorktree {
             .rfind(|entry| canonical(&entry.path) == wanted))
     }
 
+    /// Whether a make of the worktree at the location of `place` was cut off
+    /// there. Only git's own lock of a worktree that it adds says so, and
+    /// only while git wrote no index for it, or where each file is as its
+    /// branch has it: the lock stays on one that a person repaired and works
+    /// in, whose files the forced removal would throw away.
+    fn half_made(&self, place: &PlaceRef) -> bool {
+        let entry = self.entry(&place.repository, &place.location);
+        let adding = matches!(entry, Ok(Some(entry)) if entry.lock.as_deref() == Some(ADDING));
+        let index = |gitdir: PathBuf| gitdir.join("index").try_exists().unwrap_or(true);
+        let clean = || {
+            let status = Reader::at(&place.location).status();
+            status.is_ok_and(|of| of.uncommitted.is_empty() && of.untracked.is_empty())
+        };
+        adding && linked(Path::new(&place.location)).is_some_and(|gitdir| !index(gitdir) || clean())
+    }
+
     /// Runs `step` in the place: whether it passed, what it printed on its
     /// output and on its errors, or why it could not run. One that still runs
     /// at `ends` is ended with the processes of its own group, and no other.
@@ -376,8 +392,8 @@ pub fn branch_head(repository: &str, branch: &str) -> Option<Revision> {
 
 impl GitWorktree {
     /// The commits of `branch` that keep it, those whose change its base
-    /// lacks as `git cherry` judges, or none where the base holds each of
-    /// them. A base that cannot be read judges nothing: the branch is kept,
+    /// lacks as `git cherry` judges and the merges that hold a change of their
+    /// own, or none where the base holds each of them. A base that cannot be read judges nothing: the branch is kept,
     /// and no commit is named
     /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
     fn kept_for(&self, repository: &str, branch: &str, base: &str) -> Option<Vec<Revision>> {
@@ -386,7 +402,12 @@ impl GitWorktree {
             None => format!("refs/heads/{base}"),
         };
         let git = self.git(repository);
-        match git.cherry(&base, &format!("refs/heads/{branch}")) {
+        let branch = format!("refs/heads/{branch}");
+        let lacking = git.cherry(&base, &branch).and_then(|mut commits| {
+            commits.extend(git.merges_with_changes(&base, &branch)?);
+            Ok(commits)
+        });
+        match lacking {
             Ok(commits) if commits.is_empty() => None,
             Ok(commits) => Some(commits.into_iter().map(Revision::new).collect()),
             Err(_) => Some(vec![]),
@@ -739,15 +760,11 @@ impl Place for GitWorktree {
         Path::new(location).symlink_metadata().is_ok()
     }
 
-    /// Only git's own lock of a worktree that it adds says so, and only while
-    /// git wrote no index for it: the lock stays on one that a person repaired
-    /// and works in, whose files the forced removal would throw away. The
-    /// branch's own is named only where the base holds each change of it.
+    /// The branch's own command is named only where the base holds each change
+    /// of it.
     fn cut_off(&self, place: &PlaceRef) -> Option<String> {
         let (repository, branch) = (&place.repository, &place.branch);
-        let entry = self.entry(repository, &place.location).ok()??;
-        let index = linked(Path::new(&place.location))?.join("index");
-        if entry.lock.as_deref() != Some(ADDING) || index.try_exists().unwrap_or(true) {
+        if !self.half_made(place) {
             return None;
         }
         let at = quote(repository);
@@ -767,7 +784,7 @@ impl Place for GitWorktree {
             ),
         };
         Some(format!(
-            "a make of a worktree was cut off there, and what it left keeps the name taken: {clears}"
+            "a make of a worktree was cut off there, and what it left keeps the name taken: once no git still adds it, {clears}"
         ))
     }
 
@@ -794,8 +811,9 @@ impl Place for GitWorktree {
         match git.add_worktree(location, &revision.0, Some(branch)) {
             Ok(()) => MakeOutcome::Made,
             Err(reason) => {
-                // All or nothing: what the refused add left is undone.
-                if Path::new(location).exists() {
+                // All or nothing: what the refused add left is undone. A
+                // folder that git holds no worktree at is somebody else's.
+                if matches!(self.entry(repository, location), Ok(Some(_))) {
                     let _ = std::fs::remove_dir_all(location);
                 }
                 let _ = git.prune_worktrees();
@@ -914,6 +932,17 @@ impl Place for GitWorktree {
                 return self.left(place);
             }
             PlaceRead::CouldNotRead { reason } => return refused(reason),
+            // What its own make left half done holds nobody's work, and has no
+            // files for a teardown to run in. flume host ended the git that
+            // was adding it before it began anything
+            // (a-launch-makes-one-place-whole-or-leaves-nothing).
+            PlaceRead::Live { branch, .. } if branch == place.branch && self.half_made(place) => {
+                let git = self.git(&place.repository);
+                return match git.remove_half_added(&place.location) {
+                    Ok(()) => self.left(place),
+                    Err(words) => refused(words),
+                };
+            }
             PlaceRead::Live { holds, .. } if holds.any() => {
                 return refused(held_words(&place.location, holds));
             }

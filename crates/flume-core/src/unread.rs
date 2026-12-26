@@ -117,7 +117,7 @@ impl Engine {
             None => format!("its folder at {place} stands"),
         };
         let reason = format!(
-            "{why}; its end is recorded, and nothing else of it was touched: {stands}, and an agent may still run there"
+            "{why}; its end is recorded, and nothing else of it was touched: {stands}, an agent may still run there, a submission of it in the merge queue may still land, and its folder's path stays taken"
         );
         Answer::Acted {
             act: Act::Drop,

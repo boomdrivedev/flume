@@ -190,7 +190,7 @@ impl Engine {
                         && !self.branch_went(&offer.launch, &new)
                     {
                         let words = format!(
-                            "the branch {} of an earlier place of the launch is kept in {}, and the launch would be refused while it stands",
+                            "the branch {} of an earlier place of the launch is kept, in {} or at its remote, and the launch would be refused while it stands",
                             new.branch, new.repository
                         );
                         decided.left.push((offer.launch.clone(), number, words));

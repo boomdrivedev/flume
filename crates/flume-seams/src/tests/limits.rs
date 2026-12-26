@@ -160,6 +160,8 @@ fn a_places_name_leaves_room_for_the_address_of_its_agent() {
     assert_eq!(PlaceName::made("fix", made.as_str()), Ok(made));
     let lines = PlaceName::made("fix", "two\nlines").expect("a name");
     assert!(lines.as_str().starts_with("two-lines-"), "no branch");
+    let spaced = PlaceName::made("fix", "two words").expect("a name");
+    assert_eq!(spaced.as_str(), "two-words");
     // A person's place with a ticket's number in its name.
     let ticket = "Upgrade-the-parser-to-v2-0";
     let named = PlaceName::asked("--name", "change", ticket).expect("a name");
@@ -236,6 +238,8 @@ fn words_with_a_file_are_compared_by_their_whole() {
     assert_eq!(read.expect("words").whole(), Some(&*past));
     let wrong = KeptWords::held(&event.text, &event.full_text_file, Some("other".into()));
     assert!(wrong.is_err(), "the text of another file");
+    let unnamed = v10::FileOrNone(Some("../a file".into()));
+    assert!(KeptWords::held(&event.text, &unnamed, None).is_err());
     let json = serde_json::to_string(&one).expect("JSON");
     assert_eq!(
         serde_json::from_str::<KeptWords>(&json).expect("words"),
@@ -265,6 +269,8 @@ fn a_list_that_decides_is_whole_and_one_that_tells_keeps_the_first() {
     assert!(own > most);
     assert!(List::repositories("repositories", vec![1; own]).is_ok());
     assert!(List::repositories("repositories", vec![1; own + 1]).is_err());
+    let read = |count| serde_json::from_value::<List<i32>>(vec![1; count].into());
+    assert!(read(most).is_ok() && read(most + 1).is_err());
     let told = List::first(0..most + 7);
     assert_eq!((told.len(), told[0], told.is_full()), (most, 0, true));
     assert!(!List::first(0..most - 1).is_full());
@@ -306,8 +312,8 @@ fn numbers_and_times_stay_within_their_bounds() {
 fn what_is_read_back_is_held_to_the_form_too() {
     assert_eq!(serde_json::from_str::<Name>("\"a\"").expect("a name"), "a");
     assert!(serde_json::from_str::<Name>("\"/a\"").is_err());
-    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 512])).is_ok());
-    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 513])).is_err());
+    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 500])).is_ok());
+    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 501])).is_err());
     assert!(serde_json::from_str::<Priority>("9007199254740992").is_err());
     assert!(serde_json::from_str::<Words>("\"see /home/someone/a.txt\"").is_err());
     assert!(serde_json::from_str::<Words>(&format!("{:?}", long(8001))).is_err());

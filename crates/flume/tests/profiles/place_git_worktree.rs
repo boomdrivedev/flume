@@ -760,6 +760,46 @@ fn a_branch_reads_kept_where_its_removal_keeps_it() {
     );
 }
 
+/// A change that stands only in a merge, as the solving of a conflict does,
+/// keeps its branch where each other commit of it landed; a merge that changes
+/// nothing itself keeps none.
+#[test]
+fn a_change_that_a_merge_alone_holds_keeps_the_branch() {
+    let repository = Repository::new("merges");
+    let profile = profile(PlaceData::default(), &repository.scratch);
+    let (plain, solved) = (
+        made(&profile, &repository, "plain"),
+        made(&profile, &repository, "solved"),
+    );
+    let commits = [work(&plain, "plain.rs"), work(&solved, "solved.rs")];
+    repository.write("of-main", "main went on\n");
+    repository.commit("main goes on");
+    for (place, solves) in [(&plain, false), (&solved, true)] {
+        let dir = Path::new(&place.location);
+        git(dir, &["merge", "--quiet", "--no-commit", "--no-ff", "main"]);
+        if solves {
+            std::fs::write(dir.join("of-main"), "solved\n").expect("the solving");
+            git(dir, &["add", "of-main"]);
+        }
+        git(dir, &["commit", "--quiet", "-m", "main taken in"]);
+    }
+    let merge = git(Path::new(&solved.location), &["rev-parse", "HEAD"]);
+    for commit in &commits {
+        repository.git(&["cherry-pick", commit]);
+    }
+    let removed = |place: &PlaceRef| {
+        assert_eq!(profile.remove(place), Removed::Removed);
+        profile.remove_branch(&place.repository, &place.branch, &place.base, None)
+    };
+    assert_eq!(removed(&plain), BranchRemoved::Removed);
+    assert_eq!(
+        removed(&solved),
+        BranchRemoved::Kept {
+            commits: vec![Revision::new(merge)]
+        }
+    );
+}
+
 /// place-profile's "The branch made again from the commit": the branch of
 /// ended work, holding a commit its base lacks, goes at that commit, and
 /// `git branch` makes it again from it
@@ -2033,8 +2073,8 @@ fn checkouts_removed_to_the_group_folder() {
 }
 
 /// `git worktree add` with `args`, killed with every process of its own once
-/// git has locked the worktree and begun to write its files, as a stop of the
-/// computer leaves it.
+/// git has locked the worktree and begun to write its files, for which it holds
+/// the lock of the index, as a stop of the computer leaves it.
 fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
     use std::os::unix::process::CommandExt;
     repository.git(&["config", "filter.stuck.smudge", "sleep 600"]);
@@ -2049,7 +2089,12 @@ fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
     let location = Path::new(&place.location);
     let list = || repository.git(&["worktree", "list", "--porcelain"]);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !(location.join(".git").exists() && list().contains("locked initializing")) {
+    let writes = || {
+        let link = std::fs::read_to_string(location.join(".git")).unwrap_or_default();
+        let gitdir = link.trim().strip_prefix("gitdir: ");
+        gitdir.is_some_and(|gitdir| location.join(gitdir).join("index.lock").exists())
+    };
+    while !(writes() && list().contains("locked initializing")) {
         assert!(std::time::Instant::now() < until, "git added nothing");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -2131,6 +2176,29 @@ fn a_make_that_was_cut_off_says_how_to_clear_it() {
     assert_eq!(seam.cut_off(&made), None, "a whole worktree");
     repository.git(&["worktree", "lock", "--reason", "mine", &made.location]);
     assert_eq!(seam.cut_off(&made), None, "a worktree that a person locked");
+
+    // The removal of the place itself clears one that its own make left.
+    let three = of("three");
+    cut_off(&repository, &three, &["-b", "fix/three", "main"]);
+    let of_another = PlaceRef {
+        branch: "fix/other".into(),
+        ..three.clone()
+    };
+    let kept = seam.remove(&of_another);
+    assert!(matches!(kept, Removed::Refused { .. }), "{kept:?}");
+    assert_eq!(seam.remove(&three), Removed::Removed);
+    assert!(!Path::new(&three.location).exists(), "it still stands");
+
+    // So does one that was whole when git was cut off, before it unlocked it.
+    repository.git(&["config", "--unset", "filter.stuck.smudge"]);
+    let whole = self::made(&seam, &repository, "whole");
+    let lock = ["worktree", "lock", "--reason", "initializing"];
+    repository.git(&[&lock[..], &[whole.location.as_str()]].concat());
+    assert!(
+        seam.cut_off(&whole).is_some(),
+        "a whole one that git locked"
+    );
+    assert_eq!(seam.remove(&whole), Removed::Removed);
 
     let two = of("two");
     repository.git(&["checkout", "--quiet", "-b", "fix/two"]);
