@@ -12,6 +12,11 @@
 //! recorded as not known, and the place's next settle reads the truth in the
 //! terminal, the merge queue and the worktree
 //! (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+//!
+//! A turn can say something of this computer alone, such as what a look read
+//! of an agent. weir takes no decision of a request that writes to the
+//! computer's store and not to the drive's, so [`PlaceTurns`] writes those
+//! events itself, in the same turn of the place.
 
 use super::livestore::LiveStoreDrive;
 use crate::commands::Build;
@@ -27,10 +32,96 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use weir_resident::queues::{
-    Act, Acts, Checked, Confirm, Queues, Records, Running, Stores, Tables, Unanswered,
+    Act, Acts, Checked, Confirm, Decide, Decision, Message, Queues, Records, Running, Step, Stores,
+    Tables, Unanswered,
 };
 use weir_resident::store::Logged;
 use weir_resident::tasks::Tasks;
+
+/// flume-core's one function as weir's queues take it.
+struct PlaceTurns {
+    places: Places,
+    build: Build,
+}
+
+impl PlaceTurns {
+    /// Writes `events`, all that a turn of the place `id` wrote and each for
+    /// the computer's own store, with the texts that they name before them.
+    /// The turn counts once they stand there. The place's next turn waits
+    /// for this one, so it reads them, and the same look then changes
+    /// nothing.
+    fn write_on_host(&self, id: &str, events: &[PlaceEvent]) -> Result<(), String> {
+        let engine = (self.build)()?;
+        if let Some(first) = events.first() {
+            engine.write_materials(id, &first.materials)?;
+        }
+        let events: Vec<_> = events
+            .iter()
+            .filter_map(|event| match &event.event {
+                Stored::Host(event) => Some(event.clone()),
+                Stored::Drive(_) => None,
+            })
+            .collect();
+        engine.drives_given().host_records().record(&events)
+    }
+}
+
+impl Decide for PlaceTurns {
+    type Thing = String;
+    type State = Option<Standing>;
+    type Request = Arc<Asked>;
+    type Refusal = String;
+    type Event = PlaceEvent;
+    type Job = OpenAct;
+    type Outcome = ActCame;
+
+    fn decide(
+        &self,
+        id: &String,
+        standing: &Option<Standing>,
+        message: &Message<Self>,
+    ) -> Result<Decision<Self>, String> {
+        let asked = matches!(message, Message::Request { .. });
+        let message = match message {
+            Message::Request { id, request } => Message::Request {
+                id: id.clone(),
+                request: request.clone(),
+            },
+            Message::Ended { act, end } => Message::Ended {
+                act: act.clone(),
+                end: end.clone(),
+            },
+            Message::Unfinished(act) => Message::Unfinished(act.clone()),
+            Message::Stored(event) => Message::Stored(event.clone()),
+            Message::News => Message::News,
+        };
+        let steps = self.places.decide(id, standing, &message)?.into_steps();
+        let on_host: Vec<_> = steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::WriteOnHost(event) => Some(event.clone()),
+                _ => None,
+            })
+            .collect();
+        if asked && !on_host.is_empty() && on_host.len() == steps.len() {
+            self.write_on_host(id, &on_host)?;
+            return Ok(Decision::new());
+        }
+        Ok(steps
+            .into_iter()
+            .fold(Decision::new(), |decision, step| match step {
+                Step::Write(event) => decision.write(event),
+                Step::WriteOnHost(event) => decision.write_on_host(event),
+                Step::Begin(event, act) => decision.begin(event, act),
+                Step::Retry(act) => decision.retry(act),
+                Step::Read(act) => decision.read(act),
+            }))
+    }
+
+    fn unfinished(&self, standing: &Option<Standing>) -> Vec<Act<OpenAct>> {
+        self.places.unfinished(standing)
+    }
+}
 
 /// What reads the places of the drive `drive` for their queues.
 struct PlaceRecords {
@@ -67,7 +158,7 @@ fn args_of(event: &Stored) -> (String, Value) {
     }
 }
 
-impl Records<Places> for PlaceRecords {
+impl Records<PlaceTurns> for PlaceRecords {
     fn things(&self, _: &Tables) -> Result<Vec<String>, String> {
         self.engine()?.places_of_drive(&self.drive)
     }
@@ -159,7 +250,7 @@ impl PlaceActs {
     }
 }
 
-impl Acts<Places> for PlaceActs {
+impl Acts<PlaceTurns> for PlaceActs {
     async fn run(&self, place: &String, act: &Act<OpenAct>, _: Running) -> ActCame {
         let mut stood = self.stood.clone();
         loop {
@@ -187,7 +278,7 @@ const ENDS_WITHIN: Duration = Duration::from_secs(10);
 
 /// The queues of one drive's places, and the tasks that they run on.
 struct Open {
-    queues: Queues<Places>,
+    queues: Queues<PlaceTurns>,
     tasks: Tasks,
 }
 
@@ -222,8 +313,12 @@ impl PlaceQueues {
             drive: drive.to_string(),
             build: build.clone(),
         };
+        let turns = PlaceTurns {
+            places: Places { states },
+            build: build.clone(),
+        };
         let acts = PlaceActs { build, stood };
-        let queues = Queues::open(stores, Places { states }, records, acts, vec![], &tasks).await?;
+        let queues = Queues::open(stores, turns, records, acts, vec![], &tasks).await?;
         let mut feed = queues.feed();
         tasks.spawn(move |_| async move {
             while feed.next().await.is_some() {
