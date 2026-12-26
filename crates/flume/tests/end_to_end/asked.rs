@@ -114,12 +114,11 @@ fn flume_on(scratch: &Scratch, words: &[&str]) -> std::process::Output {
         .expect("flume runs")
 }
 
-/// A command that flume host still runs says so on its error stream, and its
-/// output is the one JSON of its answer.
-#[test]
-fn a_command_that_waits_says_so_beside_its_answer() {
+/// What `words` prints on its two streams and exits with, where flume host
+/// says two times that it still runs the command, and then `answers`.
+fn waited(label: &str, words: &[&str], answers: &'static [&'static str]) -> (String, String, i32) {
     use std::io::{BufRead as _, Write as _};
-    let (scratch, socket) = a_host("asked-waits");
+    let (scratch, socket) = a_host(label);
     std::fs::create_dir_all(socket.parent().expect("the socket's folder")).expect("its folder");
     let listener = std::os::unix::net::UnixListener::bind(&socket).expect("the socket");
     let host = std::thread::spawn(move || {
@@ -131,24 +130,37 @@ fn a_command_that_waits_says_so_beside_its_answer() {
         });
         writeln!(stream, "{hello}").expect("the hello");
         lines.next();
-        for line in [
-            r#"{"waiting":"it still runs, 10s"}"#,
-            r#"{"waiting":"it still runs, 20s"}"#,
-            r#"{"out":"{\"settled\":{}}"}"#,
-            r#"{"exit":0}"#,
-        ] {
+        let waits = [r#"{"waiting":"10s"}"#, r#"{"waiting":"20s"}"#];
+        for line in waits.iter().chain(answers) {
             writeln!(stream, "{line}").expect("a line");
         }
     });
-    let output = flume_on(&scratch, &["settle", "--json"]);
+    let output = flume_on(&scratch, words);
+    // A command that asked nothing leaves the stand-in no client to wait for.
+    drop(std::os::unix::net::UnixStream::connect(&socket));
     host.join().expect("the stand-in");
     let said = |stream: &[u8]| String::from_utf8_lossy(stream).trim_end().to_string();
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert_eq!(said(&output.stdout), r#"{"settled":{}}"#);
-    assert_eq!(
-        said(&output.stderr),
-        "it still runs, 10s\nit still runs, 20s"
-    );
+    let code = output.status.code().expect("an exit");
+    (said(&output.stdout), said(&output.stderr), code)
+}
+
+/// A command that flume host still runs says so on its error stream, and its
+/// output is its answer alone. `flume wait` says so once.
+#[test]
+fn a_command_that_waits_says_so_beside_its_answer() {
+    let done = &[r#"{"out":"{}"}"#, r#"{"exit":0}"#];
+    let settled = waited("waits-1", &["settle", "--json"], done);
+    assert_eq!(settled, ("{}".into(), "10s\n20s".into(), 0));
+    let wait = [
+        "wait",
+        "/p/fix--one",
+        "--submission",
+        "--recipient",
+        "ops",
+        "--json",
+    ];
+    let ended = waited("waits-2", &wait, done);
+    assert_eq!(ended, ("{}".into(), "10s".into(), 0));
 }
 
 /// each-command-of-flume-asks-flume-host's "No flume host", by flume's own

@@ -858,8 +858,15 @@ where
         Some(build.clone()),
         &crate::served::reach,
         Some(&|ask: &CommandAsk| {
+            // A command that is there to wait says so once.
+            let (once, said) = (waits(&ask.args), std::cell::Cell::new(false));
+            let shows = |words: &str| {
+                if !(said.replace(true) && once) {
+                    still_waits(words);
+                }
+            };
             crate::served::socket()
-                .and_then(|socket| crate::served::command_at(&socket, ask, &still_waits))
+                .and_then(|socket| crate::served::command_at(&socket, ask, &shows))
         }),
     )
 }
