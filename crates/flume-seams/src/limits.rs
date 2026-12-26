@@ -312,6 +312,11 @@ struct Form {
     most: Option<usize>,
     /// Whether it holds letters, digits, `_` and `-` alone.
     plain: bool,
+    /// Whether it is a name out of a repository, in which a path of a computer
+    /// is only what [`weir_words::name_holds_path`] finds.
+    repository: bool,
+    /// Whether it may begin with `/`, as the label `//web:test` does.
+    rooted: bool,
 }
 
 impl Form {
@@ -343,9 +348,9 @@ impl Form {
             format!("has {length} characters, and it has at most {most}")
         } else if name.contains(['\r', '\n']) {
             "has a line break, and it is one line".into()
-        } else if name.starts_with('/') {
+        } else if name.starts_with('/') && !self.rooted {
             "begins with `/`, which it may not".into()
-        } else if weir_words::holds(name, Held::Path) {
+        } else if self.holds_path(name) {
             "holds a path of a computer, which it may not".into()
         } else if weir_words::holds(name, Held::Secret) {
             "holds what looks like a secret, which it may not".into()
@@ -354,6 +359,14 @@ impl Form {
         } else {
             return None;
         })
+    }
+
+    /// Whether `name` holds a path of a computer.
+    fn holds_path(&self, name: &str) -> bool {
+        match self.repository {
+            true => weir_words::name_holds_path(name),
+            false => weir_words::holds(name, Held::Path),
+        }
     }
 
     fn told(&self, name: &str) -> String {
@@ -371,9 +384,15 @@ impl Form {
         }
         // Cleaned whole before anything else of it changes, since a secret
         // that lost a part is not found any more.
-        let clean = without_secret_or_path(name);
+        let clean = match self.repository {
+            true => weir_words::clean_name(name, &weir_words::Known::default()).words,
+            false => without_secret_or_path(name),
+        };
         let clean = clean.replace("\r\n", space).replace(['\r', '\n'], space);
-        let clean = clean.trim_start_matches('/');
+        let clean = match self.rooted {
+            true => &clean,
+            false => clean.trim_start_matches('/'),
+        };
         let shown = if clean.is_empty() { UNNAMED } else { clean };
         let digest = digest(name);
         let room = most.saturating_sub(digest.len() + 1);
@@ -521,6 +540,8 @@ const fn form(definition: &'static str) -> Form {
         definition: Some(definition),
         most: None,
         plain: false,
+        repository: false,
+        rooted: false,
     }
 }
 
@@ -534,7 +555,7 @@ name!(
 );
 name!(
     /// A git branch's name.
-    Branch: form("branch"); asked, told => Branch
+    Branch: Form { repository: true, ..form("branch") }; asked, told => Branch
 );
 name!(
     /// A kind's own name, as a launch names it.
@@ -569,6 +590,22 @@ name!(
         definition: None,
         most: Some(CLAIM),
         plain: false,
+        repository: false,
+        rooted: false,
+    }; told =>
+);
+name!(
+    /// A step of a place's setup, which may be a command.
+    StepName: Form { repository: true, ..form("name") }; told => Name
+);
+name!(
+    /// A check, as a repository's settings name it.
+    CheckName: Form {
+        definition: None,
+        most: Some(CHECK),
+        plain: false,
+        repository: true,
+        rooted: true,
     }; told =>
 );
 name!(
@@ -599,6 +636,10 @@ impl From<Name> for String {
 /// The most characters of a claim's name in the list of those that wait, for
 /// which the forms have no type of its own.
 const CLAIM: usize = 300;
+
+/// The most characters of a check's name, for which the forms have no type of
+/// its own.
+const CHECK: usize = 200;
 
 /// The name of a place, which its folder and its branch hold as well. It is
 /// short enough that the address of the place's agent,

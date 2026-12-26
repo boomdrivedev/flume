@@ -1797,7 +1797,11 @@ fn a_place_reads_as_places_gives_it_in_version_10() {
             .iter()
             .map(|wait| (wait.stage.as_str(), wait.ended_at.is_some()))
             .collect();
-        assert_eq!(waits, [("code", true)], "its waits, each with its end");
+        assert_eq!(
+            waits,
+            [("code", true), ("propose", true)],
+            "its waits, each with its end"
+        );
         let runs: Vec<_> = first
             .stages
             .iter()
@@ -1830,6 +1834,7 @@ fn a_place_reads_as_places_gives_it_in_version_10() {
                     None,
                     Some("Yes, once these three are there.")
                 ),
+                ("main#1", Some("Does the work go on?"), None),
             ],
             "its questions and their answers"
         );

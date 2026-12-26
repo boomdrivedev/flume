@@ -333,3 +333,38 @@ fn what_is_read_back_is_held_to_the_form_too() {
 fn a_word_of_flumes_own_that_no_form_holds_is_a_fault() {
     let _ = Name::from("/a");
 }
+
+/// A slash in a name out of a repository is mostly no path of a computer, but
+/// a path of one and a token are cleaned out of it.
+#[test]
+fn a_name_out_of_a_repository_keeps_its_slashes() {
+    for check in ["//home/web:test", "/operations", "web:test"] {
+        assert_eq!(CheckName::told(check).as_str(), check);
+    }
+    let branch = "fix/home/web";
+    assert_eq!(
+        Branch::asked("--base", branch).expect("a branch").as_str(),
+        branch
+    );
+    assert_eq!(
+        StepName::told("test rootfs/etc/passwd").as_str(),
+        "test rootfs/etc/passwd"
+    );
+    let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+    for held in ["cat /home/someone/notes", &format!("login {token}")] {
+        for told in [
+            StepName::told(held).to_string(),
+            CheckName::told(held).to_string(),
+        ] {
+            assert!(
+                !told.contains("someone") && !told.contains(&token),
+                "{told}"
+            );
+            assert_eq!(
+                StepName::told(&told).as_str(),
+                told,
+                "one that it gave is unchanged"
+            );
+        }
+    }
+}

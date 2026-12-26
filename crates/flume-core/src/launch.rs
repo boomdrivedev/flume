@@ -75,7 +75,7 @@ use std::collections::BTreeMap;
 /// may be a command with a path of the computer in it.
 pub(crate) fn named_steps(mut readiness: Readiness) -> Readiness {
     for step in &mut readiness.steps {
-        step.step = limits::Name::told(&step.step).to_string();
+        step.step = limits::StepName::told(&step.step).as_str().to_string();
     }
     readiness
 }

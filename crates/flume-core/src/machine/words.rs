@@ -6,7 +6,7 @@
 //! (each-event-of-a-place-holds-its-own-facts).
 
 pub use flume_seams::limits::Known;
-use flume_seams::limits::{KeptWords, Name};
+use flume_seams::limits::{CheckName, KeptWords, Name};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use weir_words::Held;
@@ -16,16 +16,9 @@ pub(crate) fn name(name: &str) -> String {
     Name::told(name).to_string()
 }
 
-/// A check as a blocked branch names it: one line, which may open with a `/`
-/// where it is no path of a computer, as `/operations` has the form of one.
+/// A check as a blocked branch names it ([`CheckName::told`]).
 pub fn check_name(check: &str) -> String {
-    let rest = check.trim_start_matches('/');
-    let fits =
-        name(rest) == rest && check.chars().count() <= 200 && !weir_words::holds(check, Held::Path);
-    match fits {
-        true => check.to_string(),
-        false => name(check),
-    }
+    CheckName::told(check).as_str().to_string()
 }
 
 /// What stands for a secret in cleaned words.

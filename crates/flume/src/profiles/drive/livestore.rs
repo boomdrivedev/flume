@@ -1196,8 +1196,15 @@ const MESSAGE: Field = (name_of::<flume_events::v4::Delivery>(), "/message");
 /// computer, since the store syncs.
 fn drive_fields() -> Fields {
     static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| identifiers(flume_events::NAMES));
+    static NAMED: LazyLock<Vec<Field>> = LazyLock::new(|| {
+        let mut named = repository_names(flume_events::NAMES);
+        named.push(CHECK);
+        named.push(STEP);
+        named
+    });
     Fields {
         identifiers: &HELD,
+        repository_names: &NAMED,
         ..Fields::default()
     }
 }
@@ -1222,9 +1229,11 @@ fn host_fields() -> Fields {
         paths.push(MESSAGE);
         paths
     });
+    static NAMED: LazyLock<Vec<Field>> = LazyLock::new(|| repository_names(&HOST_EVENTS));
     Fields {
         paths: &PATHS,
         identifiers: &HELD,
+        repository_names: &NAMED,
         ..Fields::default()
     }
 }
@@ -1237,6 +1246,33 @@ fn identifiers(names: &[&'static str]) -> Vec<Field> {
         IDENTIFIERS.contains(&definition.strip_suffix("_or_none").unwrap_or(definition))
     };
     fields_of(names, &is, &IDENTIFIER_FIELDS, true)
+}
+
+/// The check that keeps a branch from landing, by its name.
+const CHECK: Field = (
+    name_of::<flume_events::v10::WaitBegan>(),
+    "/blocked_branch/check",
+);
+
+/// A step of a place's setup, by its name.
+const STEP: Field = (
+    name_of::<flume_events::v10::ReadinessStepFinished>(),
+    "/step",
+);
+
+/// Each field of the newest events of `names` that holds a branch's name, in
+/// which a slash is mostly no path of the computer.
+fn repository_names(names: &[&'static str]) -> Vec<Field> {
+    let newest: Vec<&'static str> = names
+        .iter()
+        .copied()
+        .filter(|name| name.starts_with("v10.") || flume_events::host::NAMES.contains(name))
+        .collect();
+    let is = |definition: &str| {
+        ["branch", "place_branch"]
+            .contains(&definition.strip_suffix("_or_none").unwrap_or(definition))
+    };
+    fields_of(&newest, &is, &[], false)
 }
 
 /// Each field of the events `names`, by the schemas that they are generated
@@ -2254,7 +2290,7 @@ mod tests {
             assert_eq!(said(&token), Err(secret), "{event} {at}");
             if at != "/record_path" {
                 let path = format!("holds a path of the computer in its field `{at}`");
-                assert_eq!(said("read /etc/hosts"), Err(path), "{event} {at}");
+                assert_eq!(said("read /home/someone/notes"), Err(path), "{event} {at}");
             }
         }
     }
@@ -2278,6 +2314,7 @@ mod tests {
             }),
             token_refusal: Some("the store is not the host's".into()),
             push_refusal: None,
+            facts_refusal: None,
             last_answer: None,
             head_refusal: None,
             proof: None,
