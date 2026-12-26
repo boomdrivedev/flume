@@ -20,6 +20,7 @@ use crate::git::ChildCall;
 use asked::{Caller, CommandAsk};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
+use flume_seams::limits::Address;
 use flume_seams::{
     read_span, AgentState, EndKey, Identity, Launch, PlaceId, Reading, Revision, Secret, StopKind,
 };
@@ -1439,7 +1440,11 @@ fn act(
                 .unwrap_or_else(|| flume_seams::UNNAMED.into());
             core.answer_decision(&place, region, answer, &by)
         }
-        Command::Stop(forced) => build_for(forced, &named, build, Engine::stop)?,
+        Command::Stop(forced) => {
+            let place = named(&forced.place)?;
+            let core = build()?;
+            core.stop_by(&place, forced.force, core.giver(here(env).as_ref()))
+        }
         Command::Finish(forced) => build_for(forced, &named, build, Engine::finish)?,
         Command::Drop(forced) => build_for(forced, &named, build, Engine::drop_place)?,
         Command::Done(forced) => build_for(forced, &named, build, Engine::done)?,
@@ -1672,9 +1677,8 @@ fn here(env: &Env<'_>) -> Option<PlaceId> {
 /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn recipient_of(core: &Engine, env: &Env<'_>, named: &Option<String>) -> Result<String, String> {
     if let Some(named) = named {
-        let named = core.addressed(named)?;
-        flume_core::machine::words::name_fits("--recipient", &named)?;
-        return Ok(named);
+        let named = Address::asked("--recipient", &core.addressed(named)?)?;
+        return Ok(named.to_string());
     }
     core.recipient(here(env).as_ref())?.ok_or_else(|| {
         format!("no recipient is named: name one with --recipient or ${}, or run in a terminal's session, a role's run or a standing agent's pane", crate::host::RECIPIENT)

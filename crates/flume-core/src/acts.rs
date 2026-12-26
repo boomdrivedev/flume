@@ -830,6 +830,12 @@ impl Engine {
     /// ended short with its close read stopped, so nothing resumes it
     /// after.
     pub fn stop(&self, place: &PlaceId, force: bool) -> Answer {
+        self.stop_by(place, force, self.giver(None))
+    }
+
+    /// As [`Engine::stop`], asked for by `by`, as [`Engine::giver`] names who
+    /// runs the command.
+    pub fn stop_by(&self, place: &PlaceId, force: bool, by: Option<String>) -> Answer {
         self.settle_ending(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
@@ -860,7 +866,7 @@ impl Engine {
         }
         let stop = CallerAsk::Stop {
             stage: read.state.live_start().map(|(index, _)| index),
-            by: self.giver(None),
+            by,
             forced: force,
         };
         let ended = match self.end_agent(place, force, Some(stop)) {

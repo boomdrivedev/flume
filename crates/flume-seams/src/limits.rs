@@ -369,8 +369,10 @@ impl Form {
         if self.fault_in(name, most).is_none() {
             return name.into();
         }
-        let line = name.replace("\r\n", space).replace(['\r', '\n'], space);
-        let clean = without_secret_or_path(&line);
+        // Cleaned whole before anything else of it changes, since a secret
+        // that lost a part is not found any more.
+        let clean = without_secret_or_path(name);
+        let clean = clean.replace("\r\n", space).replace(['\r', '\n'], space);
         let clean = clean.trim_start_matches('/');
         let shown = if clean.is_empty() { UNNAMED } else { clean };
         let digest = digest(name);

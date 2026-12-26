@@ -372,7 +372,7 @@ impl AccountRoom {
     pub fn reading_status(&self) -> Option<ReadingStatus> {
         if let Some(why) = &self.unread {
             return Some(ReadingStatus::Unread {
-                unread: format!("its document cannot be read, so it takes no start: {why}"),
+                unread: format!("it takes no start: {why}"),
             });
         }
         let (reading, host) = match &self.reading {

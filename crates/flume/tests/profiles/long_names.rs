@@ -1,6 +1,7 @@
 //! A place whose name holds a ticket's number, end to end. Such a name with
 //! capitals and a digit has the look of a secret and is none, in the address
-//! of the place's agent among the rest.
+//! of the place's agent among the rest. And a name that no event could hold
+//! in the host's configuration, which refuses only what uses it.
 
 use super::*;
 
@@ -72,4 +73,46 @@ fn a_place_with_a_tickets_number_in_its_name_runs_to_its_end() {
 
     host.end_agent(&place, "construct", 2);
     took(&["drop", short, "--force", "--json"], &[]);
+}
+
+/// One stream named by what no event could hold refuses its own launches and
+/// says why in the status, and the rest of the configuration goes on.
+#[test]
+fn an_unfit_name_of_the_configuration_refuses_only_its_own() {
+    let host = Host::new("unfit-name");
+    host.configure("[streams.work]\nsession = \"/tmp/a/session\"\n[streams.good]\nagents = 2\n");
+    let repository = repository("unfit-name", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launch = |name: &str, stream: &str| {
+        let words = [
+            "launch", "--kind", "fix", "--name", name, "--kinds", &kinds, "--stream", stream,
+            "--json",
+        ];
+        host.stand_in(dir, &words, &[])
+    };
+    let refused = launch("one", "work");
+    assert_eq!(refused.code, 1, "{}", refused.text);
+    assert!(
+        refused.text.contains("streams.work.session"),
+        "{}",
+        refused.text
+    );
+    let taken = launch("two", "good");
+    assert_eq!(taken.code, 0, "{}", taken.text);
+    let status = host.stand_in(dir, &["status", "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    assert!(
+        status.text.contains("streams.work.session"),
+        "{}",
+        status.text
+    );
+    // Who asks for a stop is named by its event, and by nothing unfit.
+    let place = host.place_of(&repository, "fix--two");
+    let stop = host.stand_in(
+        dir,
+        &["stop", &place, "--force", "--json"],
+        &[("FLUME_RECIPIENT", "ops at /home/someone/ops")],
+    );
+    assert!(!stop.text.contains("$FLUME_RECIPIENT"), "{}", stop.text);
 }

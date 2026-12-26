@@ -220,6 +220,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_launch_whose_session_is_not_kept_is_refused,
         },
         Scenario {
+            name: "launch: a recipient that no event could hold, by the flag or by the environment, refuses the launch by its field before anything is fetched or made",
+            cites: &["7", "193"],
+            run: a_recipient_that_no_event_holds_refuses_the_launch,
+        },
+        Scenario {
             name: "launch: a launch from no session naming no recipient takes the answerer behind its stream, east/operator, which status gives as from the stream's answerer declared by acme",
             cites: &["7", "193", "S93"],
             run: a_launch_from_no_session_takes_its_streams_answerer,
@@ -1833,6 +1838,44 @@ fn a_launch_whose_session_is_not_kept_is_refused(_: &()) -> Outcome {
         (vec!["ops".to_string()], Some(RecipientsFrom::Session)),
         "the place's recipients once the session is kept"
     );
+    Ok(())
+}
+
+/// A recipient of a launch is an asked name, by the flag and by the
+/// environment alike: one that no event could hold refuses the launch, naming
+/// its field, before the fetcher is asked anything.
+fn a_recipient_that_no_event_holds_refuses_the_launch(_: &()) -> Outcome {
+    let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+    let long = "o".repeat(201);
+    let unfit = [
+        "",
+        "two\nlines",
+        "/start",
+        "ops at /home/someone/ops",
+        &token,
+        &long,
+    ];
+    for name in unfit {
+        let world = World::new();
+        world.fetcher.log.clear();
+        world.host.set_recipient(None);
+        let by_flag = world.engine().launch(&fix_in("default", "one", &[name]));
+        world.host.set_recipient(Some(name));
+        let by_variable = world.engine().launch(&fix_in("default", "one", &[]));
+        for (answer, field) in [
+            (by_flag, "--recipient "),
+            (by_variable, "$FLUME_RECIPIENT "),
+        ] {
+            let refusal = answer.refusal().ok_or("the launch was taken")?;
+            ensure!(refusal.starts_with(field), "{refusal}");
+            ensure!(!refusal.contains(&token), "a secret in {refusal}");
+        }
+        ensure_eq!(world.fetcher.log.calls(), Vec::<String>::new(), "fetches");
+        ensure!(
+            world.store.held(&World::id("fix", "one")).is_none(),
+            "a place was made"
+        );
+    }
     Ok(())
 }
 

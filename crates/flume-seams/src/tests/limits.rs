@@ -104,6 +104,17 @@ fn a_name_that_a_tool_gives_stays_or_is_shortened_and_stays_itself() {
     let both = format!("{run} at /home/someone/a.txt");
     let shown = Name::told(&both);
     assert!(shown.starts_with(&format!("{run} at <path>")), "{shown}");
+    // Cleaned whole before it is cut: a key whose lines go loses no line first.
+    let body = "MIIEpAIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun";
+    let key = format!("-----BEGIN RSA PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----");
+    for held in [key.clone(), format!("{}{key}", "a ".repeat(90))] {
+        let shown = Name::told(&held);
+        assert!(!shown.contains(&body[..16]), "{shown}");
+        assert_eq!(Name::told(&shown), shown);
+    }
+    let said = format!("{}{key}", "é".repeat(7990));
+    let shown = KeptWords::of(&said, &Known::default()).expect("words");
+    assert!(!shown.shown().as_str().contains("BEGIN"), "a part of a key");
     let alone = "one\rtwo";
     assert_eq!(*Name::told(alone), format!("one two {}", digest(alone)));
     let lines = "a check\r\nof two\nlines";

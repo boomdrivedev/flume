@@ -18,8 +18,8 @@
 
 use crate::machine::asks::charts::{ChartFailed, ChartTicked};
 use crate::machine::asks::runs::StartEnds;
-use crate::machine::words::name_fits;
 use crate::{atoms, Engine};
+use flume_seams::limits::Name;
 use flume_seams::*;
 use std::collections::BTreeMap;
 use toml::Value;
@@ -1170,7 +1170,7 @@ pub(crate) fn not_offered(held: &HeldState, region: &str, answer: &str) -> Optio
     let place = &held.place.id;
     if decision.answers.is_empty() {
         let what = format!("the answer to the decision at {region} of the place {place}");
-        return name_fits(&what, answer).err();
+        return Name::asked(&what, answer).err();
     }
     (!decision.answers.iter().any(|offered| offered == answer)).then(|| {
         format!(

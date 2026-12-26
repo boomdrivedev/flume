@@ -219,13 +219,10 @@ fn a_launch_of_a_name_that_no_form_holds_is_refused() {
     let named = launch(&"n".repeat(201));
     let mut asked = launch("one");
     asked.recipients = vec!["ops\nplanner".into()];
-    for (launch, what) in [(named, "the launch's name"), (asked, "the recipient")] {
+    for (launch, what) in [(named, "the launch's name has"), (asked, "--recipient has")] {
         let answer = world.engine().launch(&launch);
         let reason = answer.refusal().unwrap_or_else(|| panic!("{answer:?}"));
-        assert!(
-            reason.contains(what) && reason.contains("no name that flume's store holds"),
-            "{reason}"
-        );
+        assert!(reason.contains(what), "{reason}");
         assert_eq!(world.store.places(), vec![]);
     }
 }

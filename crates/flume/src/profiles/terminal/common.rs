@@ -347,7 +347,9 @@ const MARK: usize = 8;
 /// The address of the session `id` of `program` on the server at `socket`,
 /// once the socket it stands for is kept in `records` under it. A process
 /// that makes no records only names the address, and flume host keeps its
-/// socket before anything rests on it. Or why it is not kept.
+/// socket before anything rests on it. Or why it is not kept: an address that
+/// stands for another socket keeps standing for it, since what waits for that
+/// session would go to this one.
 pub fn kept_address(
     records: &dyn TerminalRecords,
     program: &str,
@@ -356,6 +358,18 @@ pub fn kept_address(
 ) -> Result<String, String> {
     let address = address_of(program, id, socket);
     if records.makes() {
+        let kept = read_record(records, &address)?;
+        let other = kept
+            .as_ref()
+            .and_then(|kept| kept["socket"].as_str())
+            .filter(|kept| Path::new(kept) != socket);
+        if let Some(other) = other {
+            return Err(format!(
+                "the address {address} stands for a session of the server at {other}, so the one \
+                 of the server at {} can not have it",
+                socket.display()
+            ));
+        }
         write_record(records, &address, &serde_json::json!({ "socket": socket }))?;
     }
     Ok(address)
@@ -686,6 +700,15 @@ mod tests {
             assert_eq!(read(other), Ok(Addressed::Other), "{other}");
             assert_eq!(address_typed(&records, "herdr", other), Ok(None), "{other}");
         }
+        // Two servers whose sockets give one mark: the first keeps it.
+        let taken = address_of("herdr", "w1:p9", socket);
+        let first = json!({"socket": "/run/first.sock"});
+        write_record(&records, &taken, &first).expect("written");
+        let refused = kept_address(&records, "herdr", "w1:p9", socket).expect_err("taken");
+        for said in [&*taken, "/run/first.sock", "/run/h.sock"] {
+            assert!(refused.contains(said), "{refused}");
+        }
+        assert_eq!(read_record(&records, &taken), Ok(Some(first)));
         records.unwritable(Some("the store is full"));
         assert_eq!(
             kept_address(&records, "herdr", "w1:p3", socket),

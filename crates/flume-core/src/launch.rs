@@ -63,7 +63,6 @@
 use crate::machine::asks::requests::SetupBegins;
 use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::machine::decide::Decides;
-use crate::machine::words::name_fits;
 use crate::own::Table;
 use crate::reading::reads_change;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
@@ -75,11 +74,20 @@ use std::collections::BTreeMap;
 impl Engine {
     /// Launches one place, or refuses naming why
     /// (a-launch-makes-one-place-whole-or-leaves-nothing). A launch that
-    /// gives an id starts once for it ([`Engine::launch_once`]).
+    /// gives an id starts once for it ([`Engine::launch_once`]). A recipient
+    /// that its caller names, by the flag or by the environment, and that no
+    /// event could hold is refused before anything is asked or made.
     pub fn launch(&self, launch: &Launch) -> Answer {
         let what = format!("the brief of {}", launch.name);
         if let Some(refused) = self.refused_secret(&what, launch.brief.as_deref()) {
             return refused;
+        }
+        let named = match launch.recipients.is_empty() {
+            true => self.recipient_set().map(drop),
+            false => self.recipients_named(&launch.recipients).map(drop),
+        };
+        if let Err(reason) = named {
+            return Answer::refused(reason);
         }
         if let Some(id) = &launch.id {
             return self.launch_once(id, launch);
@@ -895,7 +903,8 @@ impl Engine {
         resolving: Resolving,
     ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
-        name_fits("the launch's name", &launch.name).map_err(|words| Lack::Kind.of(words))?;
+        limits::Name::asked("the launch's name", &launch.name)
+            .map_err(|words| Lack::Kind.of(words))?;
         let kinds = self.resolver.kinds();
         let read = match resolving {
             // A decision records nothing: it reads the binding at the
@@ -1176,6 +1185,13 @@ impl Engine {
         // before anything is made
         // (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
         self.stream_terminal(&stream.name).map_err(stream_lacks)?;
+        // One that is named by what no event could hold is refused here too,
+        // and every other stream goes on.
+        if let Some(declared) = self.host_streams().get(&stream.name) {
+            if let Some(unfit) = self.stream_unfit(&stream.name, declared) {
+                return Err(stream_lacks(unfit));
+            }
+        }
         let before = match (&merge_queue, kind.lands) {
             (Some(queue), true) => match crate::submit::on_base(
                 &launch.base,
@@ -1883,21 +1899,10 @@ impl Engine {
         let roles = || read.get_or_init(|| self.host.roles());
         let standing = || self.standing_here(Standing::of(roles()));
         let (recipients, from) = if !launch.recipients.is_empty() {
-            let named = launch.recipients.iter();
-            let mut addressed: Vec<String> = vec![];
-            for address in named.map(|recipient| self.addressed(recipient)) {
-                let address = address?;
-                // One session may be named by its address and by its socket.
-                if !addressed.contains(&address) {
-                    addressed.push(address);
-                }
-            }
-            (addressed, RecipientsFrom::Launch)
-        } else if let Some(recipient) = self.host.recipient() {
-            (
-                vec![self.addressed(&recipient)?],
-                RecipientsFrom::Environment,
-            )
+            let named = self.recipients_named(&launch.recipients)?;
+            (named, RecipientsFrom::Launch)
+        } else if let Some(recipient) = self.recipient_set()? {
+            (vec![recipient], RecipientsFrom::Environment)
         } else if let Some((address, role)) = self.address_here(launch.from_place.as_ref()) {
             let from = if role {
                 RecipientsFrom::RoleRun
@@ -1945,7 +1950,7 @@ impl Engine {
             }
         };
         for recipient in &recipients {
-            name_fits(&format!("the recipient {recipient}"), recipient)?;
+            limits::Address::asked("the launch's recipient", recipient)?;
         }
         for address in recipients.iter().filter(|name| is_address(name)) {
             let Err(reason) = roles().declared(address) else {

@@ -35,6 +35,7 @@ use crate::{
     HostStatus, LabelStatus, PoolStatus, Queued, Reserves, RoomWanted, SpentWindow, StreamControls,
     StreamStart, StreamStatus, TitleFrom, TitleHeld,
 };
+use flume_seams::limits::Name;
 use flume_seams::*;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -435,6 +436,9 @@ fn theirs(
     named_for: &str,
     others: &BTreeMap<String, StreamRoom>,
 ) -> Option<String> {
+    if let Some(unfit) = unfit_name(&format!("{at}.session"), session) {
+        return Some(unfit);
+    }
     let (other, word) = others
         .iter()
         .filter(|(other, _)| other.as_str() != name)
@@ -490,6 +494,23 @@ fn layer_at(configuration: &HostConfiguration, path: &[&str]) -> ConfigLayer {
         .iter()
         .find(|value| value.key == key)
         .map_or(ConfigLayer::Managed, |value| value.layer)
+}
+
+/// Why no event of a start could hold what the stream `name` is named by: its
+/// own name, the session it gives or `pool`, the pool that its starts take
+/// their accounts from. The configuration is read all the same, and only what
+/// runs in the stream is refused.
+pub(crate) fn unfit_of(name: &str, stream: &Stream, pool: Option<&str>) -> Option<String> {
+    let session = stream.session.as_deref();
+    Name::asked("the name of a stream", name)
+        .err()
+        .or_else(|| unfit_name(&format!("streams.{name}.session"), session?))
+        .or_else(|| unfit_name(&format!("the pool of the stream {name}"), pool?))
+}
+
+/// Why no event could hold `name`, which `field` gives.
+fn unfit_name(field: &str, name: &str) -> Option<String> {
+    Name::asked(field, name).err()
 }
 
 /// Why the labels of the stream `name` refuse its starts: a label's table
@@ -1110,9 +1131,12 @@ impl Engine {
             .host_streams()
             .into_iter()
             .map(|(name, stream)| {
+                let unfit = self.stream_unfit(&name, &stream);
+                let of = StreamRoom::of(&name, stream);
                 let room = StreamRoom {
                     uncarried: self.stream_terminal(&name).err(),
-                    ..StreamRoom::of(&name, stream)
+                    fault: unfit.or_else(|| of.fault.clone()),
+                    ..of
                 };
                 (name, room)
             })
@@ -1205,9 +1229,17 @@ impl Engine {
                         pool: name.clone(),
                         account: account.name.clone(),
                     };
+                    // An account of a name that no event of a start could
+                    // hold takes none, and the pool's others go on.
+                    let field = format!("the name of an account of the pool {name}");
+                    let unfit = unfit_name(&field, &account.name);
                     let (document, unread) = match self.store.read_host_or_why(&key) {
+                        _ if unfit.is_some() => (AccountDocument::default(), unfit),
                         Ok(read) => (account_document(read.as_ref()), None),
-                        Err(why) => (AccountDocument::default(), Some(why)),
+                        Err(why) => (
+                            AccountDocument::default(),
+                            Some(format!("its document cannot be read: {why}")),
+                        ),
                     };
                     let Readings {
                         reading,

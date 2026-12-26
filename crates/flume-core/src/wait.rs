@@ -29,7 +29,6 @@
 
 use crate::held::stop_short_waited;
 use crate::joined::SharedState;
-use crate::machine::words::name_fits;
 use crate::{
     end_words, to_role, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, NotHanded,
     StoreUnread, WaitingPlace,
@@ -62,9 +61,7 @@ impl Engine {
     /// host binds that names one names it; else none
     /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
     pub fn recipient(&self, here: Option<&PlaceId>) -> Result<Option<String>, String> {
-        if let Some(recipient) = self.host.recipient() {
-            let recipient = self.addressed(&recipient)?;
-            name_fits("$FLUME_RECIPIENT", &recipient)?;
+        if let Some(recipient) = self.recipient_set()? {
             return Ok(Some(recipient));
         }
         if let Some((address, _)) = self.address_here(here) {
