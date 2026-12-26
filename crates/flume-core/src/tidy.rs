@@ -49,7 +49,7 @@
 //! teardown, and no branch is removed or kept for it.
 
 use crate::base::base_place;
-use crate::machine::asks::requests::{TidyKept, WorktreeGone};
+use crate::machine::asks::requests::{ActBegins, TidyKept, WorktreeGone};
 use crate::start::Starts;
 use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
 use flume_seams::*;
@@ -229,8 +229,11 @@ impl Engine {
                     // place, and the answer gives its words
                     // (a-worktree-names-its-one-submitter).
                     let release = self.release_worktree(id);
+                    if self.ask(id, ActBegins(PlaceAct::Remove)).is_none() {
+                        return false;
+                    }
                     if let Removed::Refused { step, words } = bound.place.remove(&at) {
-                        return self.keep(id, Kept::Teardown { step, words }, tidied);
+                        return self.kept_for(id, Kept::Teardown { step, words }, true, tidied);
                     }
                     if let Some(words) = release {
                         tidied.worktree_claims_kept.push(WorktreeClaimKept {
@@ -317,14 +320,19 @@ impl Engine {
         // record is left with no document to read it from; the next settle
         // tidies it again (flume-keeps-only-the-live-state-of-its-places,
         // flume-host-does-a-members-move-once-while-its-question-takes-it).
-        if let Some(Err(why)) = read
+        let kept = read
             .as_ref()
-            .map(|read| self.keep_for_ends(&read.state, &over))
-        {
-            self.log(&format!("the place {id} was not removed: {why}"));
-            return false;
-        }
-        if self.remove_held(id) {
+            .map(|read| self.keep_for_ends(&read.state, &over));
+        let gone = match kept {
+            Some(Err(why)) => {
+                self.log(&format!("the place {id} was not removed: {why}"));
+                return false;
+            }
+            // The place is kept under the name that it already has.
+            Some(Ok(Some(kept))) if kept == *id => true,
+            _ => self.remove_held(id),
+        };
+        if gone {
             self.forget_worktree(id);
             tidied.removed.push(id.clone());
             for (profile, terminal) in answers {
@@ -447,7 +455,19 @@ impl Engine {
     /// Keeps a place whose work is over, naming why
     /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
     fn keep(&self, id: &PlaceId, why: Kept, tidied: &mut Tidied) -> bool {
-        self.ask(id, TidyKept { why: why.clone() });
+        self.kept_for(id, why, false, tidied)
+    }
+
+    /// The place kept for `why`, `tried` where its remove ran and was
+    /// refused for it.
+    fn kept_for(&self, id: &PlaceId, why: Kept, tried: bool, tidied: &mut Tidied) -> bool {
+        self.ask(
+            id,
+            TidyKept {
+                why: why.clone(),
+                tried,
+            },
+        );
         tidied.kept.push(KeptPlace {
             place: id.clone(),
             why,

@@ -1126,6 +1126,10 @@ impl PlaceState {
                     end.closed.get_or_insert(closed).ended_at = closed.ended_at;
                 }
                 if let Some(why) = of.hibernated_by.as_deref().and_then(word) {
+                    // It hibernates from when its agent ended.
+                    if let Some(start) = self.start_of(&of.run_id) {
+                        start.hibernated = None;
+                    }
                     self.hibernates(&of.run_id, at(&of.at), why);
                 }
                 at(&of.at)

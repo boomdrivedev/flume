@@ -60,6 +60,7 @@
 //! made, the branch and its record left as they stood
 //! (one-live-place-for-each-repository-kind-and-name).
 
+use crate::machine::asks::requests::ActBegins;
 use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::own::Table;
 use crate::reading::reads_change;
@@ -1580,6 +1581,7 @@ impl Engine {
         if self.beside.is_some() {
             return Ok(held);
         }
+        self.ask_or_why(id, ActBegins(PlaceAct::Setup))?;
         let readiness = seam.ready(&held.place.place_ref(), base);
         self.conclude_ready(id, readiness)
     }
@@ -1594,6 +1596,9 @@ impl Engine {
             return;
         };
         if !matches!(read.state.phase, Phase::Making { .. }) {
+            return;
+        }
+        if self.ask(id, ActBegins(PlaceAct::Setup)).is_none() {
             return;
         }
         let readiness = match self.bound(&read.state.place) {

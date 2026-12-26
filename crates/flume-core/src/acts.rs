@@ -15,7 +15,7 @@ use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::requests::{
-    AnswerClaimed, CallerAsked, ClaimLetGo, DecisionAnswered, HandingEnded, HandingMarked,
+    ActBegins, AnswerClaimed, CallerAsked, ClaimLetGo, DecisionAnswered, HandingEnded, HandingMarked,
     HibernatedStopped, MoveTaken, ReadinessRead, RetryTaken, SessionStopped, WordsSent,
 };
 use crate::machine::asks::runs::{Resuming, StartEnds};
@@ -751,6 +751,9 @@ impl Engine {
             let Ok(bound) = self.bound(&held.place) else {
                 return Answer::refused(format!("the place {place}'s seams are not bound"));
             };
+            if let Err(why) = self.ask_or_why(place, ActBegins(PlaceAct::Setup)) {
+                return Answer::refused(why);
+            }
             let readiness = bound
                 .place
                 .ready(&held.place.place_ref(), &held.place.base_revision);

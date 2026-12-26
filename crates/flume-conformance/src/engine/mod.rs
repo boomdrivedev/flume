@@ -21,6 +21,7 @@ pub mod clones;
 pub mod cloud_order;
 pub mod command_stages;
 pub mod conflict_commands;
+pub mod decisions;
 pub mod default_branch;
 pub mod deliveries;
 pub mod drive_store;
@@ -149,6 +150,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(nothing_left::kept_after_the_end());
     every.extend(question_moves::scenarios());
     every.extend(cloud_order::scenarios());
+    every.extend(decisions::scenarios());
     every.extend(clones::scenarios());
     every
 }

@@ -20,7 +20,6 @@ const CLOSES: Seconds = 60;
 const HANDS: Seconds = 10 * 60;
 const SUBMITS: Seconds = 10 * 60;
 const TAKES: Seconds = 10 * 60;
-const REMOVES: Seconds = 60 * 60;
 
 /// Writes the events that bring the turn's state to `next`, or says which
 /// facts of `next` none of them gives.
@@ -157,8 +156,9 @@ fn made(turn: &mut Turn, next: &HeldState) {
     let held_again = turn.stages.iter().zip(&next.stages).any(|(was, stage)| {
         was.state != stage.state && stage.state == StageState::WaitingOnReadiness
     });
-    if (changed || held_again) && !next.readiness.steps.is_empty() {
-        let act = turn.act_started(v10::ActKind::RunSetup, None, REMOVES);
+    let ran = next.asks.contains(&CallerAsk::Ended(PlaceAct::Setup));
+    if ran || ((changed || held_again) && !next.readiness.steps.is_empty()) {
+        let act = turn.place_act(PlaceAct::Setup);
         // A readiness that ran again gives all its steps again.
         let known = turn.readiness.steps.len();
         let goes_on = changed && next.readiness.steps.starts_with(&turn.readiness.steps);
@@ -184,6 +184,19 @@ fn made(turn: &mut Turn, next: &HeldState) {
 /// decision.
 fn asked(turn: &mut Turn, next: &HeldState) {
     for ask in &next.asks {
+        // A retry ends each wait for room that stands where it starts over.
+        if let CallerAsk::Retry {
+            stage: Some(retried),
+            ..
+        } = ask
+        {
+            for index in 0..turn.stages.len() {
+                let starts_over = turn.chart.is_none() || index == *retried;
+                if starts_over && turn.stages[index].wait_recorded.is_some() {
+                    turn.room_wait_ended(index);
+                }
+            }
+        }
         turn.caller_asked(ask);
     }
     if let Some(chart) = &next.chart {
@@ -1187,15 +1200,21 @@ fn over(turn: &mut Turn, next: &HeldState) {
         _ => None,
     };
     let (was, now) = (kept(&turn.phase), kept(&next.phase));
-    if was != now {
-        let act = turn.act_started(v10::ActKind::RemovePlace, None, REMOVES);
+    let tried = next.asks.contains(&CallerAsk::Ended(PlaceAct::Remove));
+    if tried || was != now {
+        let act = turn.place_act(PlaceAct::Remove);
         if let Some(kept) = &now {
-            turn.act_kept(&act, kept, "something keeps the place");
+            let words = match kept {
+                Kept::Teardown { step, words } => format!("{step}: {words}"),
+                Kept::Unreadable { reason } => reason.clone(),
+                _ => "something keeps the place".to_string(),
+            };
+            turn.act_kept(&act, kept, &words);
         }
     }
     let gone = matches!(next.phase, Phase::Gone { .. } | Phase::Tidied { .. });
     if gone && matches!(turn.phase, Phase::Over { .. }) {
-        let act = turn.act_of("remove_place", None, v10::ActKind::RemovePlace, REMOVES);
+        let act = turn.place_act(PlaceAct::Remove);
         turn.removed(&act);
         turn.act_ended(&act, v10::ActResult::Done, None);
     }

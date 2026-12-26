@@ -126,6 +126,9 @@ struct DriveState {
     /// Where flume host stops beside the next act of a kind, where a test
     /// set it, with the act once it began.
     stop: Option<(ActKind, StopAt, Option<String>)>,
+    /// Whether flume host stopped beside an act and is not back: what the
+    /// stopped run still lets go of as it unwinds reaches no store.
+    stopped: bool,
 }
 
 /// Where flume host stops beside an act.
@@ -164,6 +167,7 @@ impl DriveState {
         }
         if stops {
             self.stop = None;
+            self.stopped = true;
         }
         stops
     }
@@ -216,6 +220,11 @@ impl FakeDriveStore {
     /// there ends its caller through [`Halted::end`].
     pub fn stop_beside(&self, kind: ActKind, at: StopAt) {
         lock(&self.state).stop = Some((kind, at, None));
+    }
+
+    /// flume host is back after a stop beside an act.
+    pub fn comes_back(&self) {
+        lock(&self.state).stopped = false;
     }
 
     /// The next commit is refused in `words`, and takes nothing.
@@ -563,6 +572,9 @@ impl DriveStore for FakeDriveStore {
         let names: Vec<&str> = events.iter().map(Event::name).collect();
         self.log.push(format!("commit {}", names.join(" ")));
         let mut state = lock(&self.state);
+        if state.stopped {
+            return Err("flume host stopped".into());
+        }
         if state.stops(events, false) {
             drop(state);
             Halted::end(STOPS);

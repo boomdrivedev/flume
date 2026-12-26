@@ -835,6 +835,18 @@ impl<'a> Turn<'a> {
         }
     }
 
+    /// The act `act` of the place as a whole: the one that runs, or one that
+    /// begins.
+    pub fn place_act(&mut self, act: PlaceAct) -> String {
+        let limit = 60 * 60;
+        match act {
+            PlaceAct::Setup => self.act_of("run_setup", None, v10::ActKind::RunSetup, limit),
+            PlaceAct::Remove => {
+                self.act_of("remove_place", None, v10::ActKind::RemovePlace, limit)
+            }
+        }
+    }
+
     /// The act of the kind `named` that runs for the current run of the
     /// stage at `index`.
     pub fn open(&self, index: usize, named: &str) -> Option<String> {
@@ -1900,6 +1912,11 @@ impl<'a> Turn<'a> {
                 words,
                 forced,
             } => self.finish_asked(*stage, words.as_deref(), *forced),
+            CallerAsk::Begins(act) => {
+                self.place_act(*act);
+            }
+            // What the turn holds of it says how it ended.
+            CallerAsk::Ended(_) => {}
         }
     }
 

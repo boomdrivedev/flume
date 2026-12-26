@@ -43,6 +43,7 @@ family!(Requests:
     DeliveriesOwed,
     WorktreeGone,
     TidyKept,
+    ActBegins,
     RolesUnwoken,
 );
 
@@ -380,6 +381,7 @@ impl Decides for ReadinessRead {
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         held.readiness = self.readiness.clone();
+        held.asks.push(CallerAsk::Ended(PlaceAct::Setup));
         if self.waits {
             crate::start::end_wait(&mut held.stages[self.stage]);
             held.stages[self.stage].state = StageState::WaitingOnReadiness;
@@ -851,7 +853,12 @@ impl Decides for SessionEnded {
             return Step::Keep(false);
         };
         closed.ended_at = Some(now);
+        let hibernated = closed.by == ClosedBy::Hibernated;
         if let Some(start) = held.stages[index].start.as_mut() {
+            // It hibernates from when its agent ended.
+            if let Some(of) = start.hibernated.as_mut().filter(|_| hibernated) {
+                of.since = now;
+            }
             start.first_quiet = None;
             start.past_limit = false;
         }
@@ -985,6 +992,26 @@ impl Decides for WorktreeGone {
 #[derive(Clone, Debug)]
 pub(crate) struct TidyKept {
     pub why: Kept,
+    /// Whether the remove ran, and was refused for it.
+    pub tried: bool,
+}
+
+/// An act of the place as a whole begins, by its event
+/// (an-act-is-done-only-after-its-event-is-committed).
+#[derive(Clone, Debug)]
+pub(crate) struct ActBegins(pub PlaceAct);
+
+impl Decides for ActBegins {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        held.asks.push(CallerAsk::Begins(self.0));
+        // What kept the place before is read again by this remove.
+        if let (PlaceAct::Remove, Phase::Over { kept, .. }) = (self.0, &mut held.phase) {
+            *kept = None;
+        }
+        Step::Write(())
+    }
 }
 
 impl Decides for TidyKept {
@@ -993,6 +1020,9 @@ impl Decides for TidyKept {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         if let Phase::Over { kept, .. } = &mut held.phase {
             *kept = Some(self.why.clone());
+            if self.tried {
+                held.asks.push(CallerAsk::Ended(PlaceAct::Remove));
+            }
         }
         Step::Write(())
     }

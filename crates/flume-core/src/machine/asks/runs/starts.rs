@@ -42,6 +42,7 @@ impl Decides for ReadyAndLive {
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         held.readiness = self.readiness.clone();
+        held.asks.push(CallerAsk::Ended(PlaceAct::Setup));
         held.phase = Phase::Live;
         Step::Write(())
     }
@@ -61,6 +62,7 @@ impl Decides for PlaceReadied {
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         held.readiness = self.readiness.clone();
+        held.asks.push(CallerAsk::Ended(PlaceAct::Setup));
         if self.waits {
             held.stages[0].state = StageState::WaitingOnReadiness;
         }

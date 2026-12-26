@@ -152,9 +152,24 @@ pub struct HeldState {
     pub asks: Vec<CallerAsk>,
 }
 
-/// What a caller asked of a place.
+/// An act that flume does for a place as a whole, which begins by its event
+/// and is ended by another (an-act-is-done-only-after-its-event-is-committed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceAct {
+    /// The repository's setup steps run.
+    Setup,
+    /// The place's worktree is removed.
+    Remove,
+}
+
+/// What a turn says of a place by an event alone: what a caller asked, or an
+/// act that begins or ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallerAsk {
+    /// The act begins.
+    Begins(PlaceAct),
+    /// The act ended as what the turn holds of it says.
+    Ended(PlaceAct),
     /// A retry of the stage at its index, or of the submission.
     Retry {
         stage: Option<usize>,

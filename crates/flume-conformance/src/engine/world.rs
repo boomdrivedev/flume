@@ -290,6 +290,7 @@ impl World {
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     pub fn restart_after_a_halt(&self) {
         self.restart();
+        self.drive.comes_back();
         self.queue.hold_none();
         self.engine().end_acts_left();
     }

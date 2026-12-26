@@ -23,6 +23,7 @@ use super::world::{kind, launch, launched, refused, stage, World, CALLER, REPOSI
 use crate::kept::Kept;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::drive;
+use flume_core::machine::words::{clean, Known};
 use flume_core::{Answer, Answering, PlaceStatus, Retry};
 use flume_fakes::{FakeAgent, FakeDriveStore, Plan};
 use flume_seams::*;
@@ -601,6 +602,11 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
         question.id.clear();
         question.asked_at.clear();
         question.moves.clear();
+        // A drive's store holds no path of the computer.
+        question.words = question
+            .words
+            .take()
+            .map(|words| clean(&words, &Known::default()).words);
     }
     facts.launch.launched_at.clear();
     facts.launch.stream = None;
@@ -1955,7 +1961,7 @@ fn a_start_after_an_ended_agent_the_store_refuses(_: &()) -> Outcome {
     world.agent.set_own_work(&code(1), Reading::Yes);
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     world.agent.set_own_work(&code(1), Reading::No);
-    let start = again(&world, &World::id("fix", "one"), 2, StageState::Begun)?;
+    let start = again(&world, &World::id("fix", "one"), 2, StageState::Starting)?;
     ensure!(
         start
             .prompt
@@ -3164,8 +3170,8 @@ fn a_retry_replaces_a_wait(_: &()) -> Outcome {
         opened + 1,
         "agents opened once room freed"
     );
-    // The last retry's end of the wait it replaced stands before the run's
-    // start in the store.
+    // Each retry's end of the wait that it replaced, and the end of the last
+    // wait, stand before the run's start in the store.
     let names: Vec<String> = world
         .drive
         .taken()
@@ -3183,8 +3189,8 @@ fn a_retry_replaces_a_wait(_: &()) -> Outcome {
             .iter()
             .filter(|name| *name == ROOM_WAIT_ENDED)
             .count(),
-        2,
-        "the ends of waits the store took before two's start: {names:?}"
+        3,
+        "the ends of waits the store took before two's start"
     );
     let identity = World::identity("fix", "two", "code", 1);
     let prompt = world

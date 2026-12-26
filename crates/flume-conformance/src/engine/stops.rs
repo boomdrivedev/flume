@@ -5,8 +5,7 @@
 //! an-act-is-done-only-after-its-event-is-committed).
 
 use super::base_places::{spring_mended, take, takes};
-use super::carried_conversations::{talk, talking};
-use super::hibernation::closed;
+use super::hibernation::{closed, research, talk_of};
 use super::launch_ids::fix_of;
 use super::open_sessions::asking;
 use super::settling::{deliver_fix, fix_begun};
@@ -84,11 +83,19 @@ const ACTS: &[Act] = &[
     Act {
         name: "an answer handed over",
         kind: ActKind::HandWords,
-        before: |world| asking(world, "one").map(|(id, _)| id),
+        before: |world| {
+            let (id, _) = asking(world, "one")?;
+            let code = World::identity("fix", "one", "code", 1);
+            world.agent.receives_at(&code, Some(1));
+            Ok(id)
+        },
         act: |world, id| {
             world.engine().message(id, ANSWER);
         },
         ask_again: |world, id| {
+            // The take that the stop cut off is let go once its words could
+            // have been read.
+            world.host.advance(flume_core::RECEIVED_WITHIN);
             world.engine().message(id, ANSWER);
         },
         again: Again::ItsAsker,
@@ -107,8 +114,8 @@ const ACTS: &[Act] = &[
             world
                 .agent
                 .carry_to(FakeAgent::LOGIN, Carry::Yes { session });
-            let id = talking(world)?;
-            world.agent.set_own_work(&talk(1), Reading::No);
+            let id = research(world, "one")?;
+            world.agent.set_own_work(&talk_of("one", 1), Reading::No);
             Ok(id)
         },
         act: |world, id| {
@@ -161,7 +168,8 @@ const ACTS: &[Act] = &[
             world.engine().drop_place(id, true);
         },
         again: Again::Flume,
-        done: |world, _| world.place.log.count("remove"),
+        // A remove of what is gone changes nothing, and may be made again.
+        done: |world, id| usize::from(!world.place.exists(&id.0)),
     },
 ];
 
