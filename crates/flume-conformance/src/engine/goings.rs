@@ -106,38 +106,62 @@ fn a_removals_end_that_the_store_refuses(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The store refuses the end of a launch whose make was refused, so a later
-/// settle undoes it.
 fn a_launch_that_ends_removes_only_what_it_made(_: &()) -> Outcome {
+    // What stands before a launch refuses it before anything is recorded.
     let world = World::new();
     let id = World::id("fix", "one");
     let base = world.commit("main", &["README.md"]);
     let stood = world.place.make(REPOSITORY, &base, "fix/theirs", &id.0);
     ensure_eq!(stood, MakeOutcome::Made, "what stood before");
-    ends_refused(&world, &launch("fix", "one", Some("x")))?;
+    ends_refused(&world, &launch("fix", "one", Some("x")), "already stands")?;
     ensure!(world.place.exists(&id.0), "what stood there was removed");
     let head = world.git.branch_head(REPOSITORY, "fix/theirs");
     ensure!(head.is_some(), "the branch that stood was removed");
+    ensure_eq!(launches(&world), 0, "the launches recorded");
 
+    let train = |world: &World| {
+        let kinds = vec![kind("train", true, vec![])];
+        world.kinds.set_kinds(REPOSITORY, kinds);
+        launch("train", "spring", None)
+    };
     let world = World::new();
-    world
-        .kinds
-        .set_kinds(REPOSITORY, vec![kind("train", true, vec![])]);
+    let spring = train(&world);
+    let base = world.commit("main", &["README.md"]);
+    let made = world
+        .place
+        .make(REPOSITORY, &base, "train/spring", "/elsewhere");
+    ensure_eq!(made, MakeOutcome::Made, "the branch that stood before");
+    ends_refused(&world, &spring, "already exists")?;
+    ensure_eq!(world.queue.log.count("close"), 0, "the branches closed");
+    ensure_eq!(launches(&world), 0, "the launches recorded");
+
+    // What the merge queue refuses to open was not made by the launch.
+    let world = World::new();
+    let spring = train(&world);
     let reason = "the branch stands already".to_string();
     let refused = BranchOpened::Refused { reason };
     world.queue.answer_open(REPOSITORY, "train/spring", refused);
-    ends_refused(&world, &launch("train", "spring", None))?;
+    ends_refused(&world, &spring, FULL)?;
     ensure_eq!(world.queue.log.count("close"), 0, "the branches closed");
     Ok(())
 }
 
-/// Asks `launch`, whose make is refused while the store refuses its end; the
-/// settles after it end it.
-fn ends_refused(world: &World, launch: &Launch) -> Outcome {
+/// How many launches the drive's store holds.
+fn launches(world: &World) -> usize {
+    let events = world.drive.events();
+    let launched = events
+        .iter()
+        .filter(|event| event.name().ends_with(".PlaceLaunched"));
+    launched.count()
+}
+
+/// Asks `launch`, which is refused in words that hold `said` while the store
+/// refuses its end; the settles after it leave no place of it.
+fn ends_refused(world: &World, launch: &Launch, said: &str) -> Outcome {
     world.drive.refuse_holding("v10.PlaceEnded", Some(FULL));
     let answer = world.engine().launch(launch);
     let words = answer.refusal().unwrap_or_default();
-    ensure!(words.contains(FULL), "the launch: {answer:?}");
+    ensure!(words.contains(said), "the launch: {answer:?}");
     world.drive.refuse_holding("v10.PlaceEnded", None);
     for _ in 0..2 {
         world.engine().settle(None);

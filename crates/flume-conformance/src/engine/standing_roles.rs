@@ -58,6 +58,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_checkout_refused,
         },
         Scenario {
+            name: "standing-roles: Something stands at the location: the wake is refused before it is recorded, and what stands there stays",
+            cites: &["8", "17"],
+            run: a_wake_where_something_stands,
+        },
+        Scenario {
             name: "standing-roles: A repository with no default branch: git naming no default branch of /blueprints refuses the wake naming /blueprints, and nothing is made",
             cites: &["2", "9", "193"],
             run: a_repository_with_no_default_branch,
@@ -410,6 +415,29 @@ fn a_checkout_refused(_: &()) -> Outcome {
             .is_some_and(|why| why.contains(BLUEPRINTS) && why.contains("the disk is full")),
         "why east/ops was not woken: {:?}",
         ops.unwoken
+    );
+    Ok(())
+}
+
+fn a_wake_where_something_stands(_: &()) -> Outcome {
+    let world = World::new();
+    world.blueprints();
+    declares(&world, vec![desk()], ops_run());
+    let id = ops_id();
+    world.place.occupy(&id.0);
+    world
+        .drive
+        .refuse_holding("v10.PlaceEnded", Some("the disk is full"));
+    let reason = refused(&world.engine.wake(OPS))?;
+    ensure!(reason.contains("already stands"), "the wake: {reason}");
+    world.drive.refuse_holding("v10.PlaceEnded", None);
+    for _ in 0..2 {
+        world.engine().settle(None);
+    }
+    ensure_eq!(
+        world.place.log.count("remove_checkouts"),
+        0,
+        "what stood there removed"
     );
     Ok(())
 }

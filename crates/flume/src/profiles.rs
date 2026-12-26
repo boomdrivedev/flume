@@ -521,6 +521,10 @@ impl BoundPlace {
 }
 
 impl Place for BoundPlace {
+    fn stands(&self, location: &str) -> bool {
+        self.bound(PlaceData::default()).stands(location)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         self.bound(PlaceData::default()).location(repository, place)
     }

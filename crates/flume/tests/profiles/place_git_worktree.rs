@@ -129,6 +129,10 @@ impl Bound {
 }
 
 impl Place for Bound {
+    fn stands(&self, location: &str) -> bool {
+        self.profile().stands(location)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         self.profile().location(repository, place)
     }
@@ -1600,6 +1604,10 @@ impl Asked {
 }
 
 impl Place for Asked {
+    fn stands(&self, location: &str) -> bool {
+        self.ask("stands").stands(location)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         self.ask("location").location(repository, place)
     }

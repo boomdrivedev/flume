@@ -727,6 +727,10 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 impl Place for GitWorktree {
+    fn stands(&self, location: &str) -> bool {
+        Path::new(location).symlink_metadata().is_ok()
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         location(repository, place, self.own.as_deref())
     }

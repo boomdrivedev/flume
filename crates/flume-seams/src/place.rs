@@ -153,6 +153,11 @@ pub trait Place: Send + Sync {
     /// why it cannot say.
     fn location(&self, repository: &str, place: &str) -> Result<String, String>;
 
+    /// Whether anything stands at `location`, whoever put it there. A launch
+    /// is refused before it is recorded where something does, so what stands
+    /// there later is its own.
+    fn stands(&self, location: &str) -> bool;
+
     /// A worktree at `location` on a new branch at `revision`.
     fn make(
         &self,

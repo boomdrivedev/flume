@@ -1441,13 +1441,16 @@ impl Engine {
     /// that was tidied or whose making was cut off. The host's lock over the
     /// place is held meanwhile, so no other launch at the path clears what
     /// this one wrote. A place that stands is left as it is, its folder too,
-    /// and refuses the launch; a refusal leaves no folder
+    /// and refuses the launch; a refusal leaves no folder. So does `stands`,
+    /// what stands already where the launch makes its place, so what stands
+    /// there once the launch is recorded is its own
     /// (a-launch-makes-one-place-whole-or-leaves-nothing).
     fn begin(
         &self,
         held: &HeldState,
         params: Option<(&str, &str)>,
         lease: Option<&LeaseFacts>,
+        stands: impl Fn() -> Option<String>,
     ) -> Result<(), String> {
         let id = &held.place.id;
         if self.store.registered_at(id)?.is_some() {
@@ -1466,6 +1469,9 @@ impl Engine {
         self.store.let_go_unlaunched(id, &writes)?;
         if self.store.registered_at(id)?.is_some() {
             return self.create_under(held, lease).map(drop);
+        }
+        if let Some(what) = stands() {
+            return Err(what);
         }
         self.store.forget(id)?;
         let wrote = params
@@ -1516,7 +1522,19 @@ impl Engine {
         let kind = held.place.kind.clone();
         let id = held.place.id.clone();
         let params = params.as_deref().zip(launch.params.as_deref());
-        self.begin(&held, params, lease)?;
+        let base = crate::base::base_place(&kind);
+        self.begin(&held, params, lease, || match (base, &merge_queue) {
+            (true, Some(queue)) => match queue.base_held(repository, &branch) {
+                BaseRevision::At { .. } => Some(format!("the branch {branch} already exists")),
+                BaseRevision::Refused { .. } | BaseRevision::Unlanded => None,
+            },
+            (true, None) => None,
+            (false, _) => {
+                let location = &held.place.location;
+                let stands = place_seam.stands(location);
+                stands.then(|| format!("something already stands at {location}"))
+            }
+        })?;
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
             return self.open_base_place(&held, queue.as_ref());
         }
@@ -1665,7 +1683,7 @@ impl Engine {
     /// Records that what the place `id` stands on is made, before anything
     /// is done in it. Or why that was not written, as
     /// [`Engine::making_written`] says.
-    pub fn stands_made(&self, id: &PlaceId) -> Result<(), String> {
+    pub(crate) fn stands_made(&self, id: &PlaceId) -> Result<(), String> {
         let made = self.go(id, crate::machine::going::Going::Made);
         made.map_err(|why| self.making_left(id, &why))
     }

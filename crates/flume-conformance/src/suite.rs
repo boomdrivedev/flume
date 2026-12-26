@@ -165,6 +165,10 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 struct LaxPlace(FakePlaceHarness);
 
 impl Place for LaxPlace {
+    fn stands(&self, location: &str) -> bool {
+        self.0.place.stands(location)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         self.0.place.location(repository, place)
     }

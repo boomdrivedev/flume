@@ -130,6 +130,8 @@ pub struct HeldStates {
     closes: Mutex<Vec<(PlaceId, Closing)>>,
     /// Each place that did not read as flume's log last said it, and why.
     unread: Mutex<BTreeMap<String, String>>,
+    /// The places whose make was refused while no store took their end.
+    unmade: Mutex<BTreeSet<String>>,
     /// The takes that the last look at each drive's offers left, and why.
     takes_left: Mutex<BTreeMap<String, Vec<LeftTake>>>,
     /// The secrets of the starts of every place.
@@ -199,6 +201,8 @@ impl HeldStates {
         drop(expected);
         let mut began = self.began.lock().unwrap_or_else(PoisonError::into_inner);
         began.remove(id);
+        let mut unmade = self.unmade.lock().unwrap_or_else(PoisonError::into_inner);
+        unmade.remove(id);
     }
 
     /// Remembers `state`, which a turn decided on the place at the version
@@ -1220,6 +1224,20 @@ impl Joined {
             self.store.remove(place);
         }
         Ok(())
+    }
+
+    /// Keeps that the make of the place `id` was refused, so it made nothing,
+    /// while no store took the end of its launch.
+    pub(crate) fn keep_unmade(&self, id: &str) {
+        let unmade = self.kept.unmade.lock();
+        let mut unmade = unmade.unwrap_or_else(PoisonError::into_inner);
+        unmade.insert(id.to_string());
+    }
+
+    /// Whether [`Joined::keep_unmade`] keeps the place `id`.
+    pub(crate) fn unmade(&self, id: &str) -> bool {
+        let unmade = self.kept.unmade.lock();
+        unmade.unwrap_or_else(PoisonError::into_inner).contains(id)
     }
 
     /// Keeps `closing`, the end of a close of an agent of `place` that no

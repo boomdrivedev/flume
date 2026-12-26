@@ -503,7 +503,12 @@ fn make_refuses_an_existing_branch<H: PlaceHarness>(harness: &H) -> Outcome {
 fn make_refuses_an_existing_location<H: PlaceHarness>(harness: &H) -> Outcome {
     let (repository, _, revision) = harness.repository();
     let location = location(harness, &repository, "occupied")?;
+    ensure!(!harness.seam().stands(&location), "a free location stands");
     harness.occupy(&location);
+    ensure!(
+        harness.seam().stands(&location),
+        "what stands reads as free"
+    );
     let outcome = harness
         .seam()
         .make(&repository, &revision, "fix/occupied", &location);

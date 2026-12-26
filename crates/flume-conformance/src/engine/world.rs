@@ -326,8 +326,6 @@ impl World {
             held.waiting = None;
             held.phase = Phase::Making { by };
         });
-        let made = self.engine().stands_made(place);
-        made.expect("the make is recorded");
         self.held(place).expect("the place that was put")
     }
 
@@ -349,8 +347,6 @@ impl World {
             held.waiting = None;
             held.phase = Phase::Making { by };
         });
-        let made = self.engine().stands_made(place);
-        made.expect("the make is recorded");
         self.held(place).expect("the place that was put")
     }
 

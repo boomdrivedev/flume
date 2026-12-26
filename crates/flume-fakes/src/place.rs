@@ -192,17 +192,6 @@ impl FakePlace {
         state.worktrees.contains_key(location) || state.checkouts.contains_key(location)
     }
 
-    /// Whether anything stands at `location` or under it: a place, a
-    /// checkout or what no make put there.
-    pub fn stands(&self, location: &str) -> bool {
-        let state = lock(&self.state);
-        let under = format!("{location}/");
-        let at = |held: &str| held == location || held.starts_with(&under);
-        state.worktrees.keys().any(|held| at(held))
-            || state.checkouts.keys().any(|held| at(held))
-            || state.occupied.iter().any(|held| at(held))
-    }
-
     /// The revision the checkout at `location` stands at, none where no
     /// checkout stands there.
     pub fn checkout(&self, location: &str) -> Option<Revision> {
@@ -242,6 +231,17 @@ impl FakePlace {
 }
 
 impl Place for FakePlace {
+    /// Whether anything stands at `location` or under it: a place, a
+    /// checkout or what no make put there.
+    fn stands(&self, location: &str) -> bool {
+        let state = lock(&self.state);
+        let under = format!("{location}/");
+        let at = |held: &str| held == location || held.starts_with(&under);
+        state.worktrees.keys().any(|held| at(held))
+            || state.checkouts.keys().any(|held| at(held))
+            || state.occupied.iter().any(|held| at(held))
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         let state = lock(&self.state);
         match &state.unlocated {

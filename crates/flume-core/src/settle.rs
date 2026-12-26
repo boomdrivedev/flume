@@ -927,10 +927,9 @@ impl Engine {
 
     /// A place whose launching command is gone while it was made, and that
     /// is not finished ([`Engine::finishes`]), or that cannot be: what the
-    /// store says that the launch made is removed, so nothing of it is left.
-    /// What stands there with no such record is left as it is, and flume's log
-    /// names it, since it can be somebody else's work. A wake that was cut off
-    /// while it made its checkouts, and was not refused, removes those. A
+    /// launch made is removed, so nothing of it is left. Where its make was
+    /// refused, what stands there is left as it is, and flume's log names it,
+    /// since it can be somebody else's work. A
     /// branch that the launch took up stays as it stands, with its record. A base place's
     /// branch is closed by the merge queue into its base, where its open
     /// made it, and nothing is asked of the place seam. A standing role's
@@ -947,7 +946,16 @@ impl Engine {
         let Ok(bound) = self.bound(place) else {
             return false;
         };
-        let refused_make = self.refused(&place.id);
+        // What stands is the launch's own, since nothing stood there before it
+        // was recorded, but where its make was refused. The store holds that
+        // before the launch ends, so a removal that was cut off goes on.
+        let id = crate::drive::store_id(held.trace.as_ref()).unwrap_or_default();
+        if !self.refused(&place.id) && !self.store.unmade(&id) {
+            if let Err(why) = self.stands_made(&place.id) {
+                self.log(&why);
+                return false;
+            }
+        }
         if let Err(refused) = self.undone(held, why) {
             self.log(&format!(
                 "the launch of {}, refused since {why}, was not undone: {refused}",
@@ -959,7 +967,7 @@ impl Engine {
             return false;
         }
         let made = self.stood_made(&place.id);
-        if place.standing_role() && (made || !refused_make) {
+        if place.standing_role() && made {
             let checkouts = crate::standing_role::checkouts(place);
             if let Removed::Refused { step, words } =
                 bound.place.remove_checkouts(&place.location, &checkouts)

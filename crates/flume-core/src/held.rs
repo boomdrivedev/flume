@@ -133,6 +133,7 @@ impl Engine {
         match gone {
             Ok(()) => reason,
             Err(why) => {
+                self.store.keep_unmade(&id);
                 self.store.let_go_making(place);
                 format!("{reason}; {why}")
             }

@@ -362,6 +362,10 @@ const PLACES_INSIDE: &str = "FLUME_TEST_PLACES_INSIDE";
 struct Inside(Arc<dyn Place>);
 
 impl Place for Inside {
+    fn stands(&self, location: &str) -> bool {
+        self.0.stands(location)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         Ok(format!("{repository}/places/{place}"))
     }
