@@ -152,7 +152,7 @@ pub fn scenarios<H: KindsHarness>() -> Vec<Scenario<H>> {
             run: what_a_stage_makes::<H>,
         },
         Scenario {
-            name: "kinds: flume's own kinds are fix@1, fix@2, chore@1, chore@2 and change@1 to change@14, each landing, each simple version sent back to code, change@2's code stage alone repeating, change@6 to change@14 the statechart kinds of propose, apply and verify, the newest versions' agents in full",
+            name: "kinds: flume's own kinds are fix@1 to fix@3, chore@1 to chore@3 and change@1 to change@14, each landing, each simple version sent back to code, change@2's code stage alone repeating, change@6 to change@14 the statechart kinds of propose, apply and verify, the newest versions' agents in full",
             cites: &["22", "19", "S35", "140", "157", "162"],
             run: flumes_own::<H>,
         },
@@ -293,9 +293,9 @@ fn what_a_stage_makes<H: KindsHarness>(harness: &H) -> Outcome {
 }
 
 /// flume's own kinds by name and then by version as a number: change@1 to
-/// change@14, chore@1 and chore@2, and fix@1 and fix@2
+/// change@14, chore@1 to chore@3, and fix@1 to fix@3
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN: [&str; 18] = [
+const OWN: [&str; 20] = [
     "change@1",
     "change@2",
     "change@3",
@@ -312,8 +312,10 @@ const OWN: [&str; 18] = [
     "change@14",
     "chore@1",
     "chore@2",
+    "chore@3",
     "fix@1",
     "fix@2",
+    "fix@3",
 ];
 
 /// Each kind of `own` that `which` holds of, as `<name>@<version>`, sorted
@@ -484,12 +486,12 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
                 kind.name, kind.version
             )
         );
-        // change@4, change@5, chore@2 and fix@2 give each stage's one
-        // agent `full` and nothing else, every earlier version's none
+        // change@4, change@5, and chore and fix from version 2 give each
+        // stage's one agent `full` and nothing else, every earlier version's none
         // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
         let newest = matches!(
             (kind.name.as_str(), kind.version),
-            ("change", 4) | ("change", 5) | ("chore", 2) | ("fix", 2)
+            ("change", 4 | 5) | ("chore" | "fix", 2 | 3)
         );
         let agent = if newest {
             full.clone()

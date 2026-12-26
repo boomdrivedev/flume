@@ -145,8 +145,8 @@ status SHALL say so (34, 90; core.12).
 
 ### Requirement: flume's own kinds give full
 
-A stage of change@4, chore@2 or fix@2 SHALL give its agent the mode
-`full` in the kind's layer, the last of 32's, so a mode the launch, the
+A stage of change@4, or of chore or fix from version 2, SHALL give its
+agent the mode `full` in the kind's layer, the last of 32's, so a mode the launch, the
 host or the repository gives SHALL come first; status SHALL name `full`
 from `kind` where no earlier layer gives one, and a place of change@3,
 chore@1 or fix@1 SHALL be given no mode by its kind (22, 32, 162, 169;
@@ -154,8 +154,8 @@ record 0064).
 
 #### Scenario: A bare fix in full
 
-- **WHEN** a fix is launched by its bare name, flume holding fix@1 and fix@2, on a host whose configuration, repository and launch give no mode, and the agent's profile maps `full`
-- **THEN** the place runs fix@2, its agent's command carries the value the profile maps `full` to, its start's record names that value, and status gives the mode `full` from `kind` (22, 154, 162)
+- **WHEN** a fix is launched by its bare name, flume holding fix@1 to fix@3, on a host whose configuration, repository and launch give no mode, and the agent's profile maps `full`
+- **THEN** the place runs fix@3, its agent's command carries the value the profile maps `full` to, its start's record names that value, and status gives the mode `full` from `kind` (22, 154, 162)
 
 #### Scenario: The host's mode over the kind's
 

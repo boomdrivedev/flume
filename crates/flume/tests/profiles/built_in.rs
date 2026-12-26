@@ -358,11 +358,12 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// release that holds it, change@9 as the release that holds it,
 /// change@10 as the release that holds it, change@11 as the release that
 /// holds it, change@12 as the release that holds it, change@13 as the
-/// release that holds it, and change@14 as the release that holds it. A
-/// version keeps its content in every later release, so a change to what
-/// one holds is a version of its own, as change@14 is of change@13
+/// release that holds it, change@14 as the release that holds it, and
+/// chore@3 and fix@3 as the release that holds them. A version keeps its
+/// content in every later release, so a change to what one holds is a
+/// version of its own, as change@14 is of change@13
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN_HASHES: [(&str, &str); 18] = [
+const OWN_HASHES: [(&str, &str); 20] = [
     (
         "flume/change@1",
         "sha256:2dbf6a11e877872619f56a51c192292b306dc7a8f1b7c2728cccdb8992e7d883",
@@ -428,12 +429,20 @@ const OWN_HASHES: [(&str, &str); 18] = [
         "sha256:d8f79c6fad766e62153df8ee308d72282de28b02c5999d0e2bc567d57752f112",
     ),
     (
+        "flume/chore@3",
+        "sha256:49bae20fec65a5cf85f5f9b65236b375b9e6fd6960b405d7bd54d198cf53b6c5",
+    ),
+    (
         "flume/fix@1",
         "sha256:59dee7a3e1c11f8f0f20abe807812e31cb2398cce047c2a2066636d0e8bfdcf8",
     ),
     (
         "flume/fix@2",
         "sha256:199d4f15f587f825e8a2ea3dd49ef164817ade98707cdb35d363735ca1e798bb",
+    ),
+    (
+        "flume/fix@3",
+        "sha256:da14c0aac60f399c2851a4b1c9fd90d71a952ae091746909f1cbb1d17c189120",
     ),
 ];
 
@@ -498,8 +507,8 @@ fn flumes_own_kinds_declare_no_label() {
     // declares one, in the seam's kind or in its declaration
     // (a-label-is-a-share-of-its-streams-agents-and-nothing-more). The
     // declaration is read as TOML, so a label the seam never carries is
-    // found too. And no stage of change@4, chore@2 or fix@2 names
-    // standing instructions, which flume does not yet read.
+    // found too. And no stage of change@4, chore@2, chore@3, fix@2 or
+    // fix@3 names standing instructions, which flume does not yet read.
     use flume::profiles::kinds::weir::Weir;
     let own = Weir.flumes_own();
     assert!(!own.is_empty(), "flume holds no kind of its own");
@@ -525,7 +534,7 @@ fn flumes_own_kinds_declare_no_label() {
             .expect("a version's name")
             .to_string_lossy()
             .into_owned();
-        let newest = ["change@4", "chore@2", "fix@2"].contains(&named.as_str());
+        let newest = ["change@4", "chore@2", "chore@3", "fix@2", "fix@3"].contains(&named.as_str());
         let kinds = declaration
             .get("kinds")
             .and_then(toml::Value::as_table)

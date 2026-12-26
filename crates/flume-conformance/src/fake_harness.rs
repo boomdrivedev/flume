@@ -55,7 +55,9 @@ const REPOSITORY: &str = "/repository";
 /// (each-stage-of-a-kind-declares-its-agents-window); then change@14,
 /// change@13 at version 14 whose apply adds one line, that each task is one
 /// commit with its tick
-/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick)
+/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick); then chore@3 and
+/// fix@3, each the version before it at version 3 whose prompt leaves to
+/// the merge queue what it checks
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
@@ -349,6 +351,18 @@ pub fn flumes_own() -> Vec<Kind> {
         }
     }
     own.push(committing);
+    for name in ["chore", "fix"] {
+        let mut leaving = own
+            .iter()
+            .find(|kind| kind.name == name && kind.version == 2)
+            .cloned()
+            .unwrap_or_else(|| panic!("the fake's own kinds hold {name}@2"));
+        leaving.version = 3;
+        leaving.stages[0]
+            .prompt
+            .push_str("\n\nRun nothing that the merge queue runs on your work anyway.");
+        own.push(leaving);
+    }
     own
 }
 
