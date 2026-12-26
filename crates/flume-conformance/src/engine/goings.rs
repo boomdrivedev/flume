@@ -27,6 +27,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_closes_end_that_the_store_refuses,
         },
         Scenario {
+            name: "goings: a place that the computer's own store does not let go of still reads, and goes once it does",
+            cites: &["77", "81"],
+            run: a_letting_go_that_the_store_refuses,
+        },
+        Scenario {
             name: "goings: a place whose records do not read is named by status and holds back no other",
             cites: &["77"],
             run: a_place_whose_records_do_not_read,
@@ -168,5 +173,35 @@ fn a_place_whose_records_do_not_read(_: &()) -> Outcome {
     ensure_eq!(named, vec![(one.as_str(), unread)], "the unread places");
     let stopped = world.engine().stop(&two, true);
     ensure!(stopped.refusal().is_none(), "the other's stop: {stopped:?}");
+    Ok(())
+}
+
+fn a_letting_go_that_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+    let own = world.drives.host();
+    own.refuse_recording("v1.PlaceUnregistered", Some(FULL));
+    world.engine().drop_place(&id, true);
+    for _ in 0..2 {
+        world.engine().settle(None);
+        world.confirm_all();
+    }
+    world.engine().settle(None);
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("status gave no status".into());
+    };
+    ensure_eq!(host.unread_places, vec![], "the places that do not read");
+    let of = world.engine().places_of_drive(LOCAL_DRIVE)?;
+    ensure_eq!(of.len(), 1, "the places registered while it is refused");
+
+    own.refuse_recording("v1.PlaceUnregistered", None);
+    world.engine().settle(None);
+    let of = world.engine().places_of_drive(LOCAL_DRIVE)?;
+    ensure_eq!(of, Vec::<String>::new(), "the places registered after");
+    let removals = outcomes(&world, "remove_place");
+    ensure!(
+        removals.iter().all(|end| end.as_deref() == Some("done")),
+        "the removals: {removals:?}"
+    );
     Ok(())
 }

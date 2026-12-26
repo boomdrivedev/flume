@@ -204,10 +204,10 @@ impl Engine {
     }
 
     /// Lets go of a place whose launch was refused or whose worktree went, in
-    /// this order: its removal ends; its folders go; and this computer
-    /// registers it no more. So a cut between two of them leaves a place that
-    /// is let go of again, and no folder that the next place of its name would
-    /// take over. It holds the place's settle, so what goes is what it read:
+    /// this order: its removal ends; its folder goes; this computer registers
+    /// it no more; and its materials go, by which its events read until then.
+    /// So a cut between two of them leaves a place that is let go of again, and
+    /// no folder that the next place of its name would take over. It holds the place's settle, so what goes is what it read:
     /// no other goes, and no new place stands at the path, meanwhile.
     pub(crate) fn let_go_of(&self, place: &PlaceId) -> Result<(), String> {
         let _settling = self.settling(place, true);
@@ -219,7 +219,7 @@ impl Engine {
             None => return self.store.let_go_unlaunched(place, &self.writes(vec![])),
         }
         self.go(place, Going::Ended)?;
-        self.store.remove_folders(place, &id);
+        self.store.remove_folder(place);
         self.go(place, Going::LetGo)?;
         self.store.forget_place(&id);
         Ok(())

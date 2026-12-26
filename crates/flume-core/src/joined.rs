@@ -825,26 +825,27 @@ impl Joined {
     /// Lets go of `of`, which has no queue: its folders go, and this computer
     /// registers it no more.
     fn let_go(&self, of: &Registered, writes: &Writes) -> Result<(), String> {
-        self.remove_folders(&of.place, &of.id);
+        self.remove_folder(&of.place);
         let event = host_store::Event::from(host_store::v1::PlaceUnregistered {
             at: rfc3339_of(writes.now).into(),
             cause: writes.cause.clone().into(),
             place: of.id.clone().into(),
         });
         self.drives.host_records().record(&[event])?;
-        self.kept.forget(&of.id);
+        self.forget_place(&of.id);
         Ok(())
     }
 
-    /// Removes the folders of the place `id` at `place`: its own, and that of
-    /// its materials.
-    pub(crate) fn remove_folders(&self, place: &PlaceId, id: &str) {
+    /// Removes the folder of the place at `place`. The one of its materials,
+    /// by which its events read, stays until [`Joined::forget_place`].
+    pub(crate) fn remove_folder(&self, place: &PlaceId) {
         self.store.remove(place);
-        self.store.remove(&PlaceId::new(id));
     }
 
-    /// Forgets the place `id`, which its queue let go of.
+    /// Forgets the place `id`, which its queue let go of, and removes the
+    /// folder of its materials.
     pub(crate) fn forget_place(&self, id: &str) {
+        self.store.remove(&PlaceId::new(id));
         self.kept.forget(id);
     }
 

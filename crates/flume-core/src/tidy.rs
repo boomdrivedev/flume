@@ -363,7 +363,7 @@ impl Engine {
                 }
             }
         }
-        true
+        gone
     }
 
     /// Begins the removal of the place, by its event. False where it does not

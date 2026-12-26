@@ -142,8 +142,8 @@ How a place goes is asked of its queue too, in `machine/going.rs`:
 
 - **A launch that ends as refused.** The ask names the place by its id, so it never ends a later place at the same path. It ends each act of the launch that is open and writes `PlaceEnded`, once. After it the queue takes no other change of the place but its letting go.
 - **The start of a removal.** The queue refuses it while another act of the place runs, and a later settle asks again. So a take, a submission or a setup that a caller asked for has its end recorded before anything of the place goes. An act that nobody does any more is ended in the same turn.
-- **The end of a removal.** Once the worktree and the branch went, one turn ends the removal, before the place's folders go. So no stop between the two stores and no refusal leaves a removal that nobody can end.
-- **The letting go.** Once the place's folders went, a turn writes `PlaceUnregistered`, in the computer's own store alone. Whoever lets go of a place holds its settle from the end of the removal to here, so no launch makes a new place at the path meanwhile.
+- **The end of a removal.** Once the worktree and the branch went, one turn ends the removal, before the place's folder goes. So no stop between the two stores and no refusal leaves a removal that nobody can end.
+- **The letting go.** Once the place's own folder went, a turn writes `PlaceUnregistered`, in the computer's own store alone. The folder of its materials goes after that turn, since the place's events read by it. So a place whose letting go the store refused still reads, and the next settle lets go of it. Whoever lets go of a place holds its settle from the end of the removal to here, so no launch makes a new place at the path meanwhile.
 
 A write beside the queue is allowed only where no place stands, which is before its first event and after its last:
 
@@ -173,7 +173,7 @@ The host's store first is what two rules ask:
 - **A place's drive.** `PlaceRegistered`, with the drive, is committed before `PlaceLaunched`. So a restart always knows each drive that a launch went to (`flume-host-serves-each-drive-an-attachment-or-a-held-place-names@7b04cd192485`).
 - **What a start's processes are.** `ProcessTrackingStarted` is committed before the terminal starts the program (`flume-holds-each-start-by-its-secret-and-the-hosts-scope@a3cece11dc00`).
 
-An event of the host whose drive's part never came does no harm, since each says only something about this computer. A launch that finds a registration with no place lets go of it. `PlaceUnregistered` is written only after the place's folder went.
+An event of the host whose drive's part never came does no harm, since each says only something about this computer. A launch that finds a registration with no place lets go of it. `PlaceUnregistered` is written only after the place's own folder went, and its materials go after it.
 
 - Not taken: the drive's store first. A stop between the two would leave a launch in a store that no restart opens, and an agent's processes that nothing names.
 
@@ -204,7 +204,7 @@ Retry, stop and finish are recorded as requests, `RetryRequested`, `StopRequeste
 
 **The close of an agent begins by its event.** Whoever closes an agent asks for `ActStarted` first, then asks the terminal, and then records how the close ended. Where the store does not take the start, or no such place stands, the terminal is not asked, the asker hears why, and `flume host`'s log says it. A refused close ends as failed with the terminal's words, which stand among the place's failures once however often they repeat. An agent or a command's run that already stopped has ended, whatever its terminal answers. A refused close is asked again at the next settle, and not in the same one. Where the store does not take a close's end, the next settle records that end as it was. The close for a hibernation is recorded with the hibernation that asks for it.
 
-**A removal and a setup begin by their event.** The queue commits `ActStarted` in a turn of its own, and only then does the asker remove the worktree or run the steps. A removal ends with a turn of its own, before the place's folders go. Where a tidied place still owes an outcome, it ends with `PlaceTidied`, and the place is let go of once nothing is owed. A removal that is refused ends as failed, naming its step and its words, and the next try is an act of its own.
+**A removal and a setup begin by their event.** The queue commits `ActStarted` in a turn of its own, and only then does the asker remove the worktree or run the steps. A removal ends with a turn of its own, before the place's folder goes. Where a tidied place still owes an outcome, it ends with `PlaceTidied`, and the place is let go of once nothing is owed. A removal that is refused ends as failed, naming its step and its words, and the next try is an act of its own.
 
 ### 10. What happens to an act that a stop cut off
 

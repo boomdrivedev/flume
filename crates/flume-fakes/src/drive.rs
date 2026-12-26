@@ -110,6 +110,9 @@ struct DriveState {
     spoken: Option<Vec<u32>>,
     /// The words the next commit is refused in, where a test scripted it.
     refuse_next: Option<String>,
+    /// How many commits stand before the one that is refused, and its words,
+    /// where a test scripted it.
+    refuse_after: Option<(usize, String)>,
     /// The words the next commit is answered in though its events stand,
     /// where a test scripted it.
     unheld_next: Option<String>,
@@ -260,6 +263,16 @@ impl FakeDriveStore {
     /// The next write of the computer's own events is refused in `words`.
     pub fn refuse_next_record(&self, words: &str) {
         lock(&self.state).refuse_records = Some(words.to_string());
+    }
+
+    /// Every write from now of an event of the computer's own named `name` is
+    /// refused in `words`, or taken again where none.
+    pub fn refuse_recording(&self, name: &str, words: Option<&str>) {
+        let refused = &mut lock(&self.state).refuse_recording;
+        match words {
+            Some(words) => refused.insert(name.into(), words.into()),
+            None => refused.remove(name),
+        };
     }
 
     /// Every event of the computer's own that the store took, in order.
@@ -770,6 +783,10 @@ impl HostRecords for FakeDriveStore {
         let mut state = lock(&self.state);
         if let Some(words) = state.refuse_records.take() {
             return Err(words);
+        }
+        let mut named = events.iter().map(host::Event::name);
+        if let Some(words) = named.find_map(|name| state.refuse_recording.get(name)) {
+            return Err(words.clone());
         }
         let refused = events
             .iter()
