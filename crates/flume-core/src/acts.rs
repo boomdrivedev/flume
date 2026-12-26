@@ -1052,11 +1052,17 @@ impl Engine {
                 Ok(AgentEnded {
                     unrecorded: None, ..
                 }) => {}
+                // The end stands, whatever became of the agent, which a
+                // later settle ends where it runs on.
                 Ok(AgentEnded {
                     unrecorded: Some(why),
                     ..
                 })
-                | Err(why) => return Answer::refused(why),
+                | Err(why) => {
+                    return Answer::refused(format!(
+                        "the work of the place {place} is over, and {why}"
+                    ))
+                }
             }
         }
         tidy.add(self.settle_place(place));

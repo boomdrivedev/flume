@@ -207,6 +207,42 @@ fn s10_kept_places(_: &()) -> Outcome {
 /// (an-act-is-done-only-after-its-event-is-committed).
 fn a_removal_not_recorded(_: &()) -> Outcome {
     const FULL: &str = "the store's disk is full";
+    // The place's agent runs, and the store refuses that its close begins, or
+    // how it ended: its caller hears first that the work is over, and then
+    // what of the agent is not.
+    for (refused, closes, says) in [
+        ("v10.ActStarted", 0, "did not end: "),
+        ("v10.ActEnded", 1, " ended, "),
+    ] {
+        for done in [false, true] {
+            let world = World::new();
+            let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+            world.drive.refuse_holding(refused, Some(FULL));
+            let answer = match done {
+                true => world.engine.done(&id, true),
+                false => world.engine.drop_place(&id, true),
+            };
+            let reason = super::world::refused(&answer)?;
+            let agent = World::identity("build", "one", "work", 1);
+            let over = format!("the work of the place {id} is over, and the agent {agent}");
+            ensure!(
+                reason.starts_with(&over) && reason.contains(says) && reason.contains(FULL),
+                "{refused}: it says {reason}"
+            );
+            ensure_eq!(world.terminal.log.count("close"), closes, "the closes");
+            let ends = world.drive.events().into_iter();
+            let ends = ends.filter(|event| event.name() == "v10.PlaceEnded");
+            ensure_eq!(ends.count(), 1, "the place's ends");
+            world.drive.refuse_holding(refused, None);
+            let tidy = tidied(world.engine.tidy(None))?;
+            ensure!(tidy.kept.is_empty(), "{refused}: then kept {:?}", tidy.kept);
+            ensure_eq!(
+                world.terminal.log.count("close"),
+                1,
+                "the closes once tidied"
+            );
+        }
+    }
     for refused in ["v10.ActStarted", "v10.PlaceTidied", "the registration"] {
         let world = World::new();
         let id = world.begun("build", Some(Deliverable::Commits), "one")?;
