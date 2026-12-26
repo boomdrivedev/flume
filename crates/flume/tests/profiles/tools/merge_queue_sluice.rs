@@ -60,8 +60,23 @@ fn from_worktree(head: &Revision) -> SubmitHead {
     SubmitHead::Worktree { head: head.clone() }
 }
 
+/// The submission of `place` alone: sluice takes each launch's submission
+/// once, so every place has a launch of its own.
+fn submission_of(place: &PlaceRef) -> SubmissionOf {
+    SubmissionOf {
+        launch: LaunchedBy::Caller {
+            launch: Some(format!("the launch of {} on {}", place.branch, place.base)),
+        },
+        ..a_submission()
+    }
+}
+
 const POLICY: &str =
     "[tests]\nrunner = \"command\"\ncommand = \"sh check.sh\"\n\n[branches.main]\n";
+
+/// The policy with a table for `bolt/*` beside main's, so sluice lands on
+/// `bolt/x` what is cut from main.
+const BOLTS: &str = "[tests]\nrunner = \"command\"\ncommand = \"sh check.sh\"\n\n[branches.main]\n\n[branches.\"bolt/*\"]\n";
 
 /// The policy with a table for `train/*` beside main's, so sluice opens,
 /// lands on and closes `train/a`.
@@ -484,11 +499,7 @@ impl Harness {
             &at.to_string_lossy(),
             "main",
         ]);
-        fs::write(
-            at.join(".config/sluice.toml"),
-            format!("{POLICY}\n[branches.\"bolt/*\"]\n"),
-        )
-        .expect("bolt/x's policy");
+        fs::write(at.join(".config/sluice.toml"), BOLTS).expect("bolt/x's policy");
         git(&at, &["add", ".config/sluice.toml"]);
         git(
             &at,
@@ -497,6 +508,7 @@ impl Harness {
                 "core.hooksPath=/dev/null",
                 "commit",
                 "--quiet",
+                "--allow-empty",
                 "-m",
                 "bolt/x's policy",
             ],
@@ -504,18 +516,24 @@ impl Harness {
         other
     }
 
-    /// `other`'s records locked, as [`MergeQueueHarness::refuse_another`]
-    /// gives them: the folder first, so sluice's host process, which writes
-    /// a branch's records as a new file in place of the old one, puts no
-    /// readable one there after the file is locked.
+    /// `other`'s records made unreadable, as
+    /// [`MergeQueueHarness::refuse_another`] gives them. A sluice that keeps
+    /// them in files has them locked: the folder first, so its host process,
+    /// which writes a branch's records as a new file in place of the old
+    /// one, puts no readable one there after the file is locked. A sluice
+    /// that keeps them in its store has `other`'s document there damaged.
     fn lock_records(&self, other: &str) {
         let records = self.repository.dir.join(".git/sluice").join(other);
         let file = records.join("branch.json");
-        assert!(file.exists(), "{other}'s records at {file:?}");
-        fs::set_permissions(&records, fs::Permissions::from_mode(0o500))
-            .expect("the records' folder locked");
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("the records locked");
-        self.locked.borrow_mut().extend([file, records]);
+        if file.exists() {
+            fs::set_permissions(&records, fs::Permissions::from_mode(0o500))
+                .expect("the records' folder locked");
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o000))
+                .expect("the records locked");
+            self.locked.borrow_mut().extend([file, records]);
+        } else {
+            self.damage_records(other);
+        }
         let deadline = Instant::now() + Duration::from_secs(30);
         while self
             .sluice_ran(&self.repository.dir, &["status", other, "--all", "--json"])
@@ -529,6 +547,33 @@ impl Harness {
         }
     }
 
+    /// `other`'s document damaged in the tables of sluice's store, while no
+    /// host process of sluice's has them open. The table and its columns are
+    /// sluice's own, so a sluice that names them otherwise fails here.
+    fn damage_records(&self, other: &str) {
+        self.daemon.borrow_mut().take();
+        let mut damaged = 0;
+        let stores = self.home.join("state/sluice/host/stores");
+        for store in fs::read_dir(&stores).expect("sluice's stores").flatten() {
+            for file in fs::read_dir(store.path()).expect("a store").flatten() {
+                let name = file.file_name().to_string_lossy().into_owned();
+                if !name.starts_with("state") || !name.ends_with(".db") {
+                    continue;
+                }
+                let tables = rusqlite::Connection::open(file.path()).expect("the store's tables");
+                damaged += tables
+                    .execute(
+                        r#"update "queue_documents" set "body" = 'no document'
+                           where "branch" = ? and "name" = 'branch'"#,
+                        [other],
+                    )
+                    .expect("the store's documents");
+            }
+        }
+        assert!(damaged > 0, "no store of sluice's holds {other}'s document");
+        self.daemon();
+    }
+
     /// `bolt/x`, whose records sluice cannot read, owing the place an
     /// outcome: the place's own work submitted to it and decided, and then
     /// its records locked. The inbox reads a branch's records for each
@@ -539,7 +584,8 @@ impl Harness {
             Path::new(&place.location),
             &["submit", other, "--no-wait", "--json"],
         );
-        let id = entry["id"].as_u64().expect("the submission to bolt/x");
+        let id = entry["id"].as_u64();
+        assert!(id.is_some(), "the submission to {other}: {entry}");
         self.release();
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
@@ -548,7 +594,7 @@ impl Harness {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|record| record["id"] == id);
+                .find(|record| record["id"].as_u64() == id);
             if record.is_some_and(|record| self.is_owed(other, record)) {
                 break;
             }
@@ -768,9 +814,8 @@ impl MergeQueueHarness for Harness {
     }
 
     /// `bolt/x`, its policy naming it, given a submission from `unit/x`,
-    /// whose records sluice then cannot read: `branch.json` locked in a
-    /// folder no process may write, so sluice's host process, which passes
-    /// the branch, cannot write it whole again. The branch is given once
+    /// whose records sluice then cannot read, as [`Harness::lock_records`]
+    /// makes them. The branch is given once
     /// `sluice status bolt/x` refuses it, read until it does within 30
     /// seconds; it and the inbox refuse the branch from then on, as sluice
     /// refused one whose policy it could no longer read on deneb on
@@ -921,11 +966,12 @@ fn a_base_places_branch_over_a_scratch_repository() {
         drive: "local".into(),
     };
     let head = Revision::new(git(&fix, &["rev-parse", "HEAD"]));
-    let Submitted::Submitted { .. } =
-        harness
-            .seam
-            .submit(&fix_place, &a_submission(), &from_worktree(&head), 0)
-    else {
+    let Submitted::Submitted { .. } = harness.seam.submit(
+        &fix_place,
+        &submission_of(&fix_place),
+        &from_worktree(&head),
+        0,
+    ) else {
         panic!("the fix's submit to train/a was refused");
     };
     let landed = read_until_decided(&harness.seam, &repository, "train/a", "fix/a");
@@ -963,7 +1009,7 @@ fn a_base_places_branch_over_a_scratch_repository() {
     };
     let submission = match seam.submit(
         &base_place,
-        &a_submission(),
+        &submission_of(&base_place),
         &SubmitHead::Branch {
             branch: "train/a".into(),
             revision: Revision::new(train.clone()),
@@ -1091,7 +1137,7 @@ fn a_base_places_branch_forecast_over_a_scratch_repository() {
         let Submitted::Submitted { .. } =
             harness
                 .seam
-                .submit(&place, &a_submission(), &from_worktree(&head), 0)
+                .submit(&place, &submission_of(&place), &from_worktree(&head), 0)
         else {
             panic!("{name}'s submit to {from} was refused");
         };
@@ -1245,7 +1291,7 @@ fn lands(harness: &Harness, name: &str, from: &str, file: &str, text: &str) {
     let Submitted::Submitted { .. } =
         harness
             .seam
-            .submit(&place, &a_submission(), &from_worktree(&head), 0)
+            .submit(&place, &submission_of(&place), &from_worktree(&head), 0)
     else {
         panic!("{name}'s submit to {from} was refused");
     };
@@ -1668,7 +1714,7 @@ fn every_branch_asked_at_once_is_read_from_sluice_hosts_socket_with_no_sluice_co
     let two_head = Revision::new(git(Path::new(&two.location), &["rev-parse", "HEAD"]));
     let submitted = |place: &PlaceRef, head: &Revision| match harness.seam.submit(
         place,
-        &a_submission(),
+        &submission_of(place),
         &from_worktree(head),
         0,
     ) {
@@ -2061,7 +2107,7 @@ fn a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_coll
     // inbox passes the branch over with sluice's words, and the place's
     // landing on main is collected until it is confirmed
     // (a-branch-that-cannot-be-read-is-refused-alone).
-    let harness = Harness::new();
+    let harness = Harness::with_policy(BOLTS);
     let (place, head) = harness.place();
     let other = harness.refuse_another_owing(&place);
     harness
