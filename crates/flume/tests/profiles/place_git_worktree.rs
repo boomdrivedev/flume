@@ -2184,6 +2184,17 @@ fn a_make_that_was_cut_off_says_how_to_clear_it() {
     assert_eq!(seam.remove(&three), Removed::Removed);
     assert!(!Path::new(&three.location).exists(), "it still stands");
 
+    // So does one that was whole when git was cut off, before it unlocked it.
+    repository.git(&["config", "--unset", "filter.stuck.smudge"]);
+    let whole = made(&seam, &repository, "whole");
+    let lock = ["worktree", "lock", "--reason", "initializing"];
+    repository.git(&[&lock[..], &[whole.location.as_str()]].concat());
+    assert!(
+        seam.cut_off(&whole).is_some(),
+        "a whole one that git locked"
+    );
+    assert_eq!(seam.remove(&whole), Removed::Removed);
+
     let two = of("two");
     repository.git(&["checkout", "--quiet", "-b", "fix/two"]);
     repository.write("work", "of somebody\n");

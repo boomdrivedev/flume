@@ -309,14 +309,18 @@ impl GitWorktree {
 
     /// Whether a make of the worktree at the location of `place` was cut off
     /// there. Only git's own lock of a worktree that it adds says so, and
-    /// only while git wrote no index for it: the lock stays on one that a
-    /// person repaired and works in, whose files the forced removal would
-    /// throw away.
+    /// only while git wrote no index for it, or where each file is as its
+    /// branch has it: the lock stays on one that a person repaired and works
+    /// in, whose files the forced removal would throw away.
     fn half_made(&self, place: &PlaceRef) -> bool {
         let entry = self.entry(&place.repository, &place.location);
         let adding = matches!(entry, Ok(Some(entry)) if entry.lock.as_deref() == Some(ADDING));
         let index = |gitdir: PathBuf| gitdir.join("index").try_exists().unwrap_or(true);
-        adding && linked(Path::new(&place.location)).is_some_and(|gitdir| !index(gitdir))
+        let clean = || {
+            let status = Reader::at(&place.location).status();
+            status.is_ok_and(|of| of.uncommitted.is_empty() && of.untracked.is_empty())
+        };
+        adding && linked(Path::new(&place.location)).is_some_and(|gitdir| !index(gitdir) || clean())
     }
 
     /// Runs `step` in the place: whether it passed, what it printed on its
