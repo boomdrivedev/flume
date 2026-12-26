@@ -1272,9 +1272,11 @@ fn refused_whole(request: &str, of: Of, state: State) -> Result<(), String> {
     let why = asked(&world, &world.engine, &id, of, request);
     in_the_stores_words(why.clone())?;
     // A retry with no words closes the agent kept open before its first
-    // commit, since no event begins that close yet (task 5.7), and flume
-    // host knows that the agent is gone. Once an event does, this exception
-    // goes.
+    // commit, in `Engine::end_agent_at`, since no event begins that close
+    // yet, and flume host knows that the agent is gone. An agent left in a
+    // pane is closed so too, in `Engine::end_left_in_pane`, by a stop or a
+    // retry that no case here asks. Task 5.7 mends both, and this exception
+    // goes with it.
     let closes_first =
         request.starts_with("retry") && request != "retry with words" && state == State::Short;
     ran[1] += usize::from(closes_first);
