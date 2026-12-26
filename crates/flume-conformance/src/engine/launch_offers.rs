@@ -18,7 +18,7 @@ use super::settling::deliver_fix;
 use super::world::*;
 use crate::seams::kinds::{entry, hash_of};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_fakes::{every_version_but, Plan};
+use flume_fakes::{every_version_but, Plan, QUEUE_REMOTE};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -152,6 +152,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: a newer lease waits while the branch of an older place of its launch is kept with its commits, and is launched once the branch is gone",
             cites: &["52", "81"],
             run: a_newer_lease_waits_for_a_kept_branch,
+        },
+        Scenario {
+            name: "launch offers: a newer lease of a base place whose branch the host's copy still names is taken once the remote answers that the branch is gone, which is asked once in five minutes",
+            cites: &["102"],
+            run: a_newer_lease_waits_for_no_branch_that_is_gone,
         },
         Scenario {
             name: "launch offers: a newer lease waits while an older place of its launch stands with files not committed, says so in status, and is launched once they are gone",
@@ -1327,6 +1332,47 @@ fn a_newer_lease_waits_for_a_kept_branch(_: &()) -> Outcome {
         }
         ensure_eq!(launched, 1, format!("the places of {kind} at lease 2"));
     }
+    Ok(())
+}
+
+/// launch-offers' "A base place's branch that is gone from its remote".
+fn a_newer_lease_waits_for_no_branch_that_is_gone(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    let kinds = vec![train_naming("mend", None), mend()];
+    world.kinds.set_kinds(REPOSITORY, kinds);
+    let offer = Offer {
+        kind: "train".into(),
+        name: "spring".into(),
+        ..Offer::new("launch-a", 1, half_an_hour(&world))
+    };
+    launched_from(&world, &offer)?;
+    let head = world.git.branch_head(REPOSITORY, "train/spring");
+    let head = head.ok_or("no branch of the base place")?;
+    world.bring_offer(&Offer {
+        lease: 2,
+        expires_at: half_an_hour(&world),
+        ..offer
+    });
+    let words = "no route to the remote";
+    world.queue.copy_lags(REPOSITORY, "train/spring", &head);
+    world.fetcher.refuse(REPOSITORY, QUEUE_REMOTE, words);
+    let asked = || {
+        let of = world.fetcher.log.of("head");
+        of.iter().filter(|of| of.contains("train/spring")).count()
+    };
+    for _ in 0..3 {
+        let decided = world.decide_offers()?;
+        world.offers_drive().settle();
+        ensure!(decided.taken.is_empty(), "taken unread: {decided:?}");
+    }
+    ensure_eq!(asked(), 1, "the asks of the remote in one moment");
+    world.fetcher.answer(REPOSITORY, QUEUE_REMOTE);
+    world.host.advance(5 * 60);
+    let decided = world.decide_offers()?;
+    ensure_eq!(decided.taken.len(), 1, format!("the take: {decided:?}"));
+    ensure_eq!(asked(), 2, "the asks of the remote");
     Ok(())
 }
 

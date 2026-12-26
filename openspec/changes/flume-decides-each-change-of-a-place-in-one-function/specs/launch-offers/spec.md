@@ -31,6 +31,11 @@ Where the store's settled order offers a place's launch at a newer lease's numbe
 - **WHEN** the engine scenario `a_newer_lease_waits_for_a_kept_branch` offers a launch at lease 2 whose place at lease 1, a fix and then a base place, holds work that its base lacks, and then the branch goes
 - **THEN** the old place is dropped and tidied and its branch is kept, lease 2 waits and status names the branch and the launch, and the launch is launched once the branch is gone
 
+#### Scenario: A base place's branch that is gone from its remote
+
+- **WHEN** the engine scenario `a_newer_lease_waits_for_no_branch_that_is_gone` offers a base place's launch at lease 2 while the host's copy still names the branch of lease 1, which its remote no longer holds
+- **THEN** the host's fetcher is asked for the branch at the first look and then once in five minutes, and lease 2 is taken once the remote answers that it holds no such branch
+
 #### Scenario: A place on the old one's branch that does not read
 
 - **WHEN** the engine scenario `a_newer_lease_waits_for_a_place_that_does_not_read` offers the launch of a base place again while a place on its branch does not read, and a caller then drops that place by force

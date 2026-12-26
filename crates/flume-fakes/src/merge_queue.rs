@@ -348,6 +348,18 @@ impl FakeMergeQueue {
         }
     }
 
+    /// The host's copy still holds `base` at `revision`, which its remote
+    /// [`QUEUE_REMOTE`] no longer does.
+    pub fn copy_lags(&self, repository: &str, base: &str, revision: &Revision) {
+        self.git.add_remote(repository, QUEUE_REMOTE);
+        let held = BaseRevision::At {
+            revision: revision.clone(),
+        };
+        lock(&self.state)
+            .bases
+            .insert((repository.into(), base.into()), held);
+    }
+
     /// Where `base` lives, as `base_lives` and `base_held` answer it: at
     /// a revision, held by its remote [`QUEUE_REMOTE`] of the fake git
     /// there; unlanded; or refused.

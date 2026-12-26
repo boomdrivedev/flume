@@ -104,6 +104,10 @@ fn holds_words(holds: &Holds) -> String {
     format!("it holds {}", words.join("; "))
 }
 
+/// How often the remote is asked whether the branch that a newer lease of a
+/// base place waits for still stands there.
+const BRANCH_ASKED: Seconds = 5 * 60;
+
 impl Engine {
     /// Decides each open offer of flume's store of the drive `of`, as the
     /// host `host`, which the `host.toml` that the drive's store syncs
@@ -179,7 +183,10 @@ impl Engine {
                         let lease = place.lease.as_ref();
                         lease.is_some_and(|of| of.launch == offer.launch && of.number < number)
                     };
-                    if places.iter().any(older) && self.branch_stands(&new) {
+                    if places.iter().any(older)
+                        && self.branch_stands(&new)
+                        && !self.branch_went(&offer.launch, &new)
+                    {
                         let words = format!(
                             "the branch {} of an earlier place of the launch is kept in {}, and the launch would be refused while it stands",
                             new.branch, new.repository
@@ -736,7 +743,8 @@ impl Engine {
     /// order repository, kind, stream, room
     /// (a-launch-is-offered-only-to-hosts-that-can-take-it). A decision is
     /// made at each run of the lead and is a read: it makes no call to a
-    /// remote and starts no git process, and records no default branch.
+    /// remote and starts no git process, and records no default branch. The
+    /// one ask of a remote beside it is [`Engine::branch_went`]'s.
     /// Where the host's copy names none, it decides at a branch the copy
     /// names, and is never declined for that lack alone; the launch from
     /// the take reads the base where the remote holds it and records the
@@ -770,6 +778,29 @@ impl Engine {
                 .head(&place.repository, &place.branch)
                 .is_some(),
         }
+    }
+
+    /// Whether the branch of `place`, a base place not made yet, is gone from
+    /// the remote that its merge queue lands it on, though the host's copy
+    /// still names it. The launch `launch` waits for that alone, so its lease
+    /// is the act that the host's fetcher is asked for, once in
+    /// [`BRANCH_ASKED`] (a-host-fetches-only-for-an-act-even-under-load).
+    fn branch_went(&self, launch: &str, place: &PlaceRecord) -> bool {
+        let queue = self.bound(place).ok().and_then(|bound| bound.merge_queue);
+        let Some(queue) = queue.filter(|_| crate::base::base_place(&place.kind)) else {
+            return false;
+        };
+        let BaseLives::Remote { remote } = queue.base_lives(&place.repository, &place.branch)
+        else {
+            return false;
+        };
+        let Ok(fetcher) = self.fetcher() else {
+            return false;
+        };
+        let now = self.host.now();
+        self.store.asks_branch(launch, now, BRANCH_ASKED)
+            && fetcher.head(&place.repository, &remote, &place.branch, HeadFor::Launch)
+                == RemoteHead::Lacks
     }
 
     /// Why a stage of `place` would wait for room in its stream now, as a

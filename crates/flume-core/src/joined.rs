@@ -137,6 +137,9 @@ pub struct HeldStates {
     unmade: Mutex<BTreeSet<String>>,
     /// The takes that the last look at each drive's offers left, and why.
     takes_left: Mutex<BTreeMap<String, Vec<LeftTake>>>,
+    /// When the remote was last asked for the branch that each launch waits
+    /// for, by the launch.
+    branches_asked: Mutex<BTreeMap<String, Seconds>>,
     /// The secrets of the starts of every place.
     secrets: Arc<LiveSecrets>,
     /// What a store refused and flume tries again by itself.
@@ -633,6 +636,19 @@ impl Joined {
             .filter(|of| !was.contains(of))
             .cloned()
             .collect()
+    }
+
+    /// Whether the remote is asked now, at `now`, for the branch that the
+    /// launch `launch` waits for: at first, and then once in `every`.
+    pub(crate) fn asks_branch(&self, launch: &str, now: Seconds, every: Seconds) -> bool {
+        let asked = self.kept.branches_asked.lock();
+        let mut asked = asked.unwrap_or_else(PoisonError::into_inner);
+        asked.retain(|_, at| now - *at < every);
+        if asked.contains_key(launch) {
+            return false;
+        }
+        asked.insert(launch.to_string(), now);
+        true
     }
 
     /// Every offer that the last look at each drive's left, and why.
