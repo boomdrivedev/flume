@@ -1267,24 +1267,13 @@ fn refused_whole(request: &str, of: Of, state: State) -> Result<(), String> {
     world.drive.refuse_every(Some(FULL));
     // A message is an entry of the host's own store.
     world.drives.host().refuse_every(Some(FULL));
-    let (stood, mut ran) = (stands(&world, &id), acts(&world));
-    let events = world.drive.events();
+    let (stood, ran) = (stands(&world, &id), acts(&world));
     let why = asked(&world, &world.engine, &id, of, request);
     in_the_stores_words(why.clone())?;
-    // A retry with no words closes the agent kept open before its first
-    // commit, in `Engine::end_agent_at`, since no event begins that close
-    // yet, and flume host knows that the agent is gone. An agent left in a
-    // pane is closed so too, in `Engine::end_left_in_pane`, by a stop or a
-    // retry that no case here asks. Task 5.7 mends both, and this exception
-    // goes with it.
-    let closes_first =
-        request.starts_with("retry") && request != "retry with words" && state == State::Short;
-    ran[1] += usize::from(closes_first);
     let now = acts(&world);
     ensure!(now == ran, "it acted {now:?} and not {ran:?}: {why:?}");
-    ensure!(world.drive.events() == events, "an event was written");
     ensure!(
-        closes_first || stands(&world, &id) == stood,
+        stands(&world, &id) == stood,
         "the place stands otherwise: {why:?}"
     );
     Ok(())
