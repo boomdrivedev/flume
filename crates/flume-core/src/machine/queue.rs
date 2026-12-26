@@ -423,7 +423,11 @@ impl Places {
                 None => decision.write(event(Stored::Drive(of))),
             };
         }
-        self.states.begin(id, acts, &changed.state.acts);
+        // An act that ends here counts as this process's own until its end
+        // stands, which the place's next turn finds.
+        let mut open = changed.state.acts.clone();
+        open.extend(standing.at.state().acts.iter().cloned());
+        self.states.begin(id, acts, &open);
         self.states.expect(id, standing.at.version(), changed.state);
         decision
     }

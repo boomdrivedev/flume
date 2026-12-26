@@ -593,15 +593,20 @@ impl Joined {
     /// The state of `of` from its events as the stores hold them now. None
     /// where the store of its drive holds no launch of it. Or why a store
     /// cannot be read.
+    ///
+    /// A write puts the computer's own events before the drive's, so the
+    /// drive's are read first: whatever a read across a write finds of the
+    /// drive's, it finds what the computer's own store says of it too.
     fn state_of(&self, of: &Registered) -> Result<Option<Kept>, String> {
         let events = self.drives.store(&of.drive).events_of(&of.id)?;
-        let version = (events.len() + of.records.len()) as u64;
+        let records = self.drives.host_records().records_of(&of.id)?;
+        let version = (events.len() + records.len()) as u64;
         let before = self.kept.lock().get(&of.id).cloned();
         if let Some(kept) = before.as_ref().filter(|kept| kept.version == version) {
             return Ok(Some(kept.clone()));
         }
         let materials = self.materials(&of.id);
-        let built = PlaceState::build(&of.drive, &events, &of.records, &materials);
+        let built = PlaceState::build(&of.drive, &events, &records, &materials);
         materials.whole()?;
         let Some(mut state) = built else {
             return Ok(None);

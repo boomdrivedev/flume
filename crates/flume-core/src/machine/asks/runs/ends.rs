@@ -476,12 +476,13 @@ impl Decides for RunFailed {
 }
 
 /// How a start's stage closes once its agent, or its command's run, ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum StartEnds {
     /// Its agent is gone, with nothing delivered.
     Lost,
-    /// Its prompt was never begun, and any dialog it showed is gone.
-    NeverBegun,
+    /// Its prompt was never begun, and any dialog it showed is gone. It ends
+    /// so only while its open stands as whoever says it read it.
+    NeverBegun(OpenSeen),
     /// Its agent began without its settings, as the start before it did.
     Unsettled,
     /// It was stopped: a stage that starts or runs reads stopped.
@@ -491,6 +492,22 @@ pub(crate) enum StartEnds {
     StoppedByCaller,
     /// Its command's run ended so, unless its record holds its exit.
     Ran(StageState),
+}
+
+/// What a read finds of the open of a start's agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OpenSeen {
+    opening: Option<String>,
+    named: bool,
+}
+
+impl OpenSeen {
+    pub(crate) fn of(start: &StartHeld) -> OpenSeen {
+        OpenSeen {
+            opening: start.opening.clone(),
+            named: start.named,
+        }
+    }
 }
 
 /// The start under `identity` ended so, with `end` as its stage's end where
@@ -508,6 +525,12 @@ impl Decides for StartEnded {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         if let Some(index) = held.index_of(&self.identity) {
             let stage = &mut held.stages[index];
+            if let (StartEnds::NeverBegun(seen), Some(start)) = (&self.ended, &stage.start) {
+                // Its agent opened since, so the next settle reads it again.
+                if *seen != OpenSeen::of(start) {
+                    return Step::Keep(());
+                }
+            }
             if let Some(start) = stage.start.as_mut() {
                 self.ended.close(start, &mut stage.state);
             }
@@ -525,10 +548,10 @@ impl Decides for StartEnded {
 }
 
 impl StartEnds {
-    fn close(self, start: &mut StartHeld, state: &mut StageState) {
+    fn close(&self, start: &mut StartHeld, state: &mut StageState) {
         match self {
             StartEnds::Lost => *state = StageState::Lost,
-            StartEnds::NeverBegun => {
+            StartEnds::NeverBegun(_) => {
                 start.dialog = None;
                 *state = StageState::NeverBegun;
             }
@@ -547,7 +570,7 @@ impl StartEnds {
             }
             StartEnds::Ran(ran) => {
                 if !start.exited() {
-                    *state = ran;
+                    *state = *ran;
                 }
             }
         }

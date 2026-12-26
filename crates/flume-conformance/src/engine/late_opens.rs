@@ -12,6 +12,9 @@ use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
 use flume_seams::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 
 /// The fake terminal's words of an open it gives no answer.
 const SILENT: &str = "it gave no answer within 10 seconds";
@@ -59,6 +62,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "late opens: a retry ends a late agent only once quiet or forced",
             cites: &["49", "31"],
             run: a_retry_beside_a_late_agent,
+        },
+        Scenario {
+            name: "late opens: an open that ends while a settle reads the place is never read never begun",
+            cites: &["98", "70", "49"],
+            run: an_open_that_ends_while_a_settle_reads,
         },
         Scenario {
             name: "late opens: a command's late run is ended before another runs",
@@ -248,6 +256,83 @@ fn an_open_whose_end_the_store_refused_is_ended_by_a_settle(_: &()) -> Outcome {
         .retry(&one, Retry::Stage("code".into()), None, false);
     ensure_eq!(opens_of(&world, "code"), 1, "agents opened");
     Ok(())
+}
+
+/// An open writes what names its agent to the computer's own store and its end
+/// to the drive's, and a settle that reads the place meanwhile finds the one
+/// and the other alike, whichever of its reads the open ends at.
+fn an_open_that_ends_while_a_settle_reads(_: &()) -> Outcome {
+    for own in [true, false] {
+        for at in 1.. {
+            ensure!(at < 1000, "a settle never stops reading the place");
+            if !an_open_that_ends_at_a_read(own, at)? {
+                ensure!(at > 1, "a settle reads the place");
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Has the open of a fix's agent end at the read `at` that a settle makes of
+/// the place, in the computer's `own` store or in the drive's. Whether the
+/// settle came to that read.
+fn an_open_that_ends_at_a_read(own: bool, at: usize) -> Result<bool, String> {
+    let world = World::new();
+    let one = World::id("fix", "one");
+    let (opens, opening) = mpsc::channel();
+    let (go_on, goes_on) = mpsc::channel::<()>();
+    let (ended, ends) = mpsc::channel();
+    world.terminal.before_next_open(move || {
+        let _ = opens.send(());
+        let _ = goes_on.recv_timeout(Duration::from_secs(20));
+    });
+    let settled = Arc::new(AtomicBool::new(false));
+    let came = Arc::new(AtomicBool::new(false));
+    let came = std::thread::scope(|scope| {
+        let engine = world.engine();
+        scope.spawn(move || {
+            engine.launch(&launch("fix", "one", Some("x")));
+            let _ = ended.send(());
+        });
+        let _ = opening.recv();
+        let mut reads = 0;
+        let (over, lets_go, comes) = (settled.clone(), go_on.clone(), came.clone());
+        let read = move || {
+            if over.load(Ordering::SeqCst) {
+                return true;
+            }
+            reads += 1;
+            if reads == at {
+                comes.store(true, Ordering::SeqCst);
+                let _ = lets_go.send(());
+                // A read inside a write of the settle's own holds the open's
+                // write back, so the open ends after it.
+                let _ = ends.recv_timeout(Duration::from_millis(200));
+            }
+            reads == at
+        };
+        match own {
+            true => world.drives.host().after_each_records(read),
+            false => world.drive.after_each_events(read),
+        }
+        world.settle(&one);
+        settled.store(true, Ordering::SeqCst);
+        let _ = go_on.send(());
+        came.load(Ordering::SeqCst)
+    });
+    let state = world.stage_state(&one, "code");
+    ensure!(
+        state != Some(StageState::NeverBegun),
+        "the open ended at the read {at} of the {}, and the stage reads {state:?}",
+        if own {
+            "computer's own store"
+        } else {
+            "drive's store"
+        }
+    );
+    ensure_eq!(opens_of(&world, "code"), 1, "agents opened");
+    Ok(came)
 }
 
 fn flume_host_comes_back(_: &()) -> Outcome {

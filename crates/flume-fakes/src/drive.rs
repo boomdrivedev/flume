@@ -70,6 +70,9 @@ pub struct FakeDriveStore {
     /// What runs after each read of a place's events, before it answers,
     /// until it says that it is done.
     after_events: Mutex<Option<Box<dyn FnMut() -> bool + Send>>>,
+    /// What runs after each read of a place's records of the computer's own,
+    /// before it answers, until it says that it is done.
+    after_records: Mutex<Option<Box<dyn FnMut() -> bool + Send>>>,
     /// What runs once after the next list of the places that the computer
     /// registers is made and before it answers.
     after_registered: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
@@ -189,6 +192,7 @@ impl FakeDriveStore {
             before_write: Mutex::default(),
             after_registered: Mutex::default(),
             after_events: Mutex::default(),
+            after_records: Mutex::default(),
             after_deliveries: Mutex::default(),
             log: Log::default(),
         }
@@ -207,6 +211,12 @@ impl FakeDriveStore {
     /// that `act` has made old.
     pub fn after_each_events(&self, act: impl FnMut() -> bool + Send + 'static) {
         *lock(&self.after_events) = Some(Box::new(act));
+    }
+
+    /// [`FakeDriveStore::after_each_events`], of the reads of what the
+    /// computer's own store records of a place.
+    pub fn after_each_records(&self, act: impl FnMut() -> bool + Send + 'static) {
+        *lock(&self.after_records) = Some(Box::new(act));
     }
 
     /// `act` runs once, just after the next list of the places that the
@@ -704,12 +714,19 @@ impl HostRecords for FakeDriveStore {
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        Ok(state
+        let of_place = state
             .records
             .iter()
-            .filter(|event| event.place() == Some(place))
-            .cloned()
-            .collect())
+            .filter(|event| event.place() == Some(place));
+        let records = of_place.cloned().collect();
+        drop(state);
+        let act = lock(&self.after_records).take();
+        if let Some(mut act) = act {
+            if !act() {
+                *lock(&self.after_records) = Some(act);
+            }
+        }
+        Ok(records)
     }
 
     fn own_records(&self, after: u64) -> Result<Vec<(u64, host::Event)>, String> {

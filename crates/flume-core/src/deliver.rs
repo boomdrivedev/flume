@@ -42,7 +42,7 @@
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 
 use crate::machine::asks::runs::{
-    AgentStarted, BegunAfter, DialogKept, EndedQuiet, FailureAdded, OutlivesBegun,
+    AgentStarted, BegunAfter, DialogKept, EndedQuiet, FailureAdded, OpenSeen, OutlivesBegun,
     OutlivesReported, PromptReceived, SendingClaimed, SendingTaken, StartEnds,
 };
 use crate::observe::room_words;
@@ -310,7 +310,8 @@ impl Engine {
             .iter()
             .find(|read| read.stage == start.identity.stage && read.start == start.n)
             .map(|read| Box::new(read.unsettled.clone()));
-        self.end_start(id, &start.identity, StartEnds::NeverBegun, Some(end));
+        let ended = StartEnds::NeverBegun(OpenSeen::of(start));
+        self.end_start(id, &start.identity, ended, Some(end));
     }
 
     /// Reads whether the agent's program shows a person a dialog before
@@ -557,7 +558,8 @@ impl Engine {
         };
         let mut end = self.read_out(&held, &start, false);
         end.screen = Some(screen);
-        self.end_start(id, identity, StartEnds::NeverBegun, Some(end));
+        let ended = StartEnds::NeverBegun(OpenSeen::of(&start));
+        self.end_start(id, identity, ended, Some(end));
     }
 
     /// Whether the start's prompt was received, with the record its agent
