@@ -291,14 +291,15 @@ impl Engine {
         // submission's failure or conflict, is one going-back of the
         // submission, as the engine decided it
         // (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
-        let sent_back_by_submission = chart.over
-            && failure_words(&held.submission).is_some()
-            && tick.fired.iter().any(|fired| {
-                !fired.region.contains('.')
-                    && statechart
-                        .stages
-                        .contains_key(&format!("{}.{}", fired.region, fired.to))
-            });
+        let entered = |fired: &weir_engine::Fired| {
+            let path = format!("{}.{}", fired.region, fired.to);
+            statechart.stages.contains_key(&path).then_some(path)
+        };
+        let mut top = tick.fired.iter().filter(|of| !of.region.contains('.'));
+        let taken_by = (chart.over && failure_words(&held.submission).is_some())
+            .then(|| top.find_map(entered))
+            .flatten();
+        let sent_back_by_submission = taken_by.is_some();
         if tick.fired.is_empty() && over == chart.over && untaken.is_none() {
             return Ticked::Nothing;
         }
@@ -349,6 +350,31 @@ impl Engine {
                 }
             }
         }
+        // The stage that works on what each found: the one that the stage's
+        // own region goes to, in this tick or in those after it.
+        let after = |state: &weir_engine::ObjectState| {
+            let bound = self.defaults.send_backs;
+            let ends = stage_ends(&held, statechart, chart, state, bound, &charts.chart);
+            let snapshot = snapshot_of(&held, chart, state, &ends, &runs, now);
+            weir_engine::tick(&charts.chart, &charts.templates, &proofs, state, &snapshot).ok()
+        };
+        let mut next_of = BTreeMap::new();
+        for (path, _) in &sent_back {
+            let mut ticked = Some(tick.clone());
+            for _ in 0..TICKS_TO_A_STAGE {
+                let Some(tick) = ticked.take().filter(|tick| !tick.fired.is_empty()) else {
+                    break;
+                };
+                let of_path = |fired: &&weir_engine::Fired| {
+                    fired.from != fired.to && path.starts_with(&format!("{}.", fired.region))
+                };
+                if let Some(to) = tick.fired.iter().filter(of_path).find_map(entered) {
+                    next_of.insert(path.clone(), to);
+                    break;
+                }
+                ticked = after(&tick.next);
+            }
+        }
         let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &tick.next)
             .map(|standing| DecisionHeld::of(&standing))
             .unwrap_or_default();
@@ -364,6 +390,8 @@ impl Engine {
                 untaken,
                 sent_back_by_submission,
                 sent_back,
+                taken_by,
+                next_of,
                 commands,
                 planned,
                 head,
@@ -718,6 +746,49 @@ pub(crate) fn entry_of(state: &weir_engine::ObjectState, path: &str) -> u32 {
         .filter(|key| key.starts_with(&prefix))
         .count();
     u32::try_from(aside).unwrap_or(u32::MAX).saturating_add(1)
+}
+
+/// How many ticks a stage's found work takes at most to the stage that works
+/// on it: its own end, its region's move, and one that a state between makes.
+const TICKS_TO_A_STAGE: usize = 3;
+
+/// The stages, by their paths, whose found work or failed command `next`
+/// took, where the place was `held` before it: each worked, with a session
+/// that ended so, and works there no more. One stopped past its bound sent
+/// nothing back.
+pub(crate) fn finders(held: &HeldState, next: &ObjectHeld) -> Vec<String> {
+    let Some(chart) = &held.chart else {
+        return vec![];
+    };
+    let found = |stage: &StageHeld, session: &ChartSession| match session.command.is_empty() {
+        true => {
+            let needs = stage.end.as_ref().and_then(|end| end.needs);
+            stage.state == StageState::EndedShort && needs == Some(StopKind::FoundWork)
+        }
+        false => stage.state == StageState::Failed,
+    };
+    let took = |session: &ChartSession| {
+        let aside = format!("{}#{}", session.stage, session.entry);
+        let aside = next.set_aside.get(&aside);
+        let left = aside.and_then(|regions| regions.get(atoms::TEMPLATE_REGION));
+        let end = left.or_else(|| next.regions.get(&template_region(&session.stage)));
+        match session.command.is_empty() {
+            true => end.is_some_and(|end| end == atoms::SENT_BACK),
+            false => true,
+        }
+    };
+    let paths = chart.stages.keys().filter(|path| {
+        held.stages.iter().any(|stage| {
+            stage.session.as_ref().is_some_and(|session| {
+                session.stage == **path
+                    && works_in(&chart.state, session)
+                    && found(stage, session)
+                    && !works_in(next, session)
+                    && took(session)
+            })
+        })
+    });
+    paths.cloned().collect()
 }
 
 /// Whether the session at `index` belongs to a stage that works: its

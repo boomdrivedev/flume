@@ -1986,6 +1986,7 @@ impl<'a> Turn<'a> {
             CallerAsk::Ended(_)
             | CallerAsk::NoRecord(_)
             | CallerAsk::BranchKept(_)
+            | CallerAsk::SentBack { .. }
             | CallerAsk::Entries(_) => {}
             CallerAsk::MoveAnswered { id, answer } => self.move_answered(id, answer),
             CallerAsk::ControlAnswered { id, answer } => self.write(answer.event(id)),

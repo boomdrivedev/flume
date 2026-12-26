@@ -1084,6 +1084,19 @@ fn found_work_sends_the_stage_back_with_its_words(_: &()) -> Outcome {
         "the test stage's send-backs"
     );
     ensure_eq!(
+        world.sent_backs(),
+        vec![(Some("main.build".into()), "found_work".into(), 1)],
+        "the work sent back, as the events say it"
+    );
+    // The transition alone says which stage found it.
+    world.store.restart();
+    let chart = world.held(&id).and_then(|held| held.chart);
+    ensure_eq!(
+        chart.and_then(|chart| chart.stages.get("main.test").map(|stage| stage.send_backs)),
+        Some(1),
+        "the test stage's send-backs, read from the events"
+    );
+    ensure_eq!(
         session(&world, &id, "main.test#1/1"),
         Some((StageState::EndedShort, false)),
         "the finding session"
@@ -2096,6 +2109,11 @@ fn a_failure_taken_back_to_a_stage(_: &()) -> Outcome {
         Some(1),
         "the submission's goings-back"
     );
+    ensure_eq!(
+        world.sent_backs(),
+        vec![(Some("main.build".into()), "submission".into(), 1)],
+        "the work sent back, as the events say it"
+    );
     ensure!(status.waiting_on.is_none(), "the place waits on its caller");
     Ok(())
 }
@@ -2131,6 +2149,7 @@ fn a_failure_nothing_takes(_: &()) -> Outcome {
         "the wait gives not the merge queue's words: {:?}",
         waiting.words
     );
+    ensure_eq!(world.sent_backs(), vec![], "the work sent back");
     let answer = world.engine.retry(&id, Retry::Submission, None, false);
     ensure!(
         answer.refusal().is_none(),

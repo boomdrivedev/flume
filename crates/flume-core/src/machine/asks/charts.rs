@@ -6,6 +6,7 @@ use crate::machine::asks::runs::run_ended;
 use crate::machine::decide::{family, Decides, Step};
 use crate::round::waits_on_round;
 use flume_seams::*;
+use std::collections::BTreeMap;
 
 family!(
     Charts:     ChartTicked,
@@ -42,6 +43,11 @@ pub(crate) struct ChartTicked {
     /// Each stage that the tick sent back, or whose failure it took, by its
     /// path, with the words of it.
     pub sent_back: Vec<(String, Option<String>)>,
+    /// The stage that the submission's failure goes to.
+    pub taken_by: Option<String>,
+    /// The stage that works next on what each of `sent_back` found, where
+    /// its kind has one.
+    pub next_of: BTreeMap<String, String>,
     /// The command stages, by their paths.
     pub commands: Vec<String>,
     /// Each stage whose sessions start, by its path, with its entry and the
@@ -115,9 +121,17 @@ impl Decides for ChartTicked {
         }
         if self.sent_back_by_submission {
             held.submission.send_backs += 1;
+            held.asks.push(CallerAsk::SentBack {
+                found_by: None,
+                to: self.taken_by.clone(),
+            });
         }
         for (path, words) in &self.sent_back {
             chart.stages.entry(path.clone()).or_default().send_backs += 1;
+            held.asks.push(CallerAsk::SentBack {
+                found_by: Some(path.clone()),
+                to: self.next_of.get(path).cloned(),
+            });
             if let Some(words) = words {
                 chart.words = Some(match &untold {
                     Some(conflict) if self.commands.contains(path) => {

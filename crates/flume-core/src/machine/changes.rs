@@ -33,8 +33,13 @@ pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
         ended_runs(turn, next, index);
     }
     claims(turn, next);
+    let failed = turn.submission.verdict != next.submission.verdict
+        && matches!(
+            next.submission.verdict,
+            Some(Verdict::Failed { .. } | Verdict::Conflict { .. })
+        );
     outcomes(turn, next);
-    sent_back(turn, next);
+    sent_back(turn, next, failed);
     acts(turn, next);
     for index in 0..next.stages.len() {
         stage(turn, next, index);
@@ -226,15 +231,22 @@ fn chart(turn: &mut Turn, next: &HeldState) {
             turn.transition(&id, &chart.state);
         }
     }
+    // The stage that works next on what the submission, or the stage at a
+    // path, sent back.
+    let goes_to = |by: Option<&str>| {
+        next.asks.iter().find_map(|ask| match ask {
+            CallerAsk::SentBack { found_by, to } if found_by.as_deref() == by => to.clone(),
+            _ => None,
+        })
+    };
+    let mut count = send_backs(turn);
     let submission = next.submission.send_backs != turn.submission.send_backs;
     if submission {
-        let (count, words) = (
-            next.submission.send_backs,
-            turn.chart.as_ref().and_then(|chart| chart.words.clone()),
-        );
+        count += 1;
+        let words = turn.chart.as_ref().and_then(|chart| chart.words.clone());
         turn.sent_back(
             v10::SentBackSource::Submission,
-            None,
+            goes_to(None).as_deref(),
             count,
             words.as_deref(),
         );
@@ -244,14 +256,16 @@ fn chart(turn: &mut Turn, next: &HeldState) {
         if stage.send_backs != held.send_backs {
             let words = chart.words.clone().or_else(|| taken_words(next));
             let source = v10::SentBackSource::FoundWork;
-            turn.sent_back(source, Some(path), stage.send_backs, words.as_deref());
+            let to = goes_to(Some(path));
+            count += 1;
+            turn.sent_back(source, to.as_deref(), count, words.as_deref());
         }
     }
     let told = turn.chart.as_ref().and_then(|chart| chart.words.clone());
     let sessions = next.stages.len() > turn.stages.len();
     if chart.words.is_some() && told != chart.words && !sessions {
         let words = chart.words.clone();
-        turn.sent_back(v10::SentBackSource::Decision, None, 0, words.as_deref());
+        turn.sent_back(v10::SentBackSource::Decision, None, count, words.as_deref());
     }
     for (path, stage) in &chart.stages {
         let held = was.stages.get(path).map_or(0, |held| held.entry);
@@ -272,10 +286,18 @@ fn chart(turn: &mut Turn, next: &HeldState) {
         turn.sent_back(
             v10::SentBackSource::Decision,
             None,
-            0,
+            count,
             chart.words.as_deref(),
         );
     }
+}
+
+/// How many times work was sent back in the place, by its submissions and by
+/// the stages of its statechart that found work.
+fn send_backs(held: &HeldState) -> u32 {
+    let stages = held.chart.iter().flat_map(|chart| chart.stages.values());
+    let found: u32 = stages.map(|stage| stage.send_backs).sum();
+    held.submission.send_backs + found
 }
 
 /// The words that the new sessions of the place took of the work that sent
@@ -792,32 +814,22 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
     }
 }
 
-/// The work sent back to a stage of a kind without a statechart.
-fn sent_back(turn: &mut Turn, next: &HeldState) {
-    if next.chart.is_some() {
-        return;
-    }
+/// The work sent back to a stage of a kind without a statechart: by its
+/// submission where this write holds that it `failed`, and by the stage that
+/// found work otherwise. Past the bound of its kind nothing goes back, which
+/// no event says.
+fn sent_back(turn: &mut Turn, next: &HeldState, failed: bool) {
     let count = next.submission.send_backs;
-    let back = next.stages.iter().enumerate().find(|(index, stage)| {
-        stage.sent_back.is_some()
-            && turn
-                .stages
-                .get(*index)
-                .is_some_and(|was| was.sent_back != stage.sent_back)
-    });
-    let again = count != turn.submission.send_backs;
-    if back.is_none() && !again {
+    if next.chart.is_some() || count == turn.submission.send_backs {
         return;
     }
-    // Sent back once more with the words that the stage has already.
-    let target = fix_round_of(next).filter(|_| again);
-    let back = back.or_else(|| target.map(|index| (index, &next.stages[index])));
-    let source = match turn.submission.verdict {
-        Some(Verdict::Failed { .. } | Verdict::Conflict { .. }) => v10::SentBackSource::Submission,
-        _ => v10::SentBackSource::FoundWork,
+    let source = match failed {
+        true => v10::SentBackSource::Submission,
+        false => v10::SentBackSource::FoundWork,
     };
-    let named = back.map(|(_, stage)| stage.name.clone());
-    let words = back.and_then(|(_, stage)| stage.sent_back.clone());
+    let back = fix_round_of(next).map(|index| &next.stages[index]);
+    let named = back.map(|stage| stage.name.clone());
+    let words = back.and_then(|stage| stage.sent_back.clone());
     turn.sent_back(source, named.as_deref(), count, words.as_deref());
 }
 
@@ -1595,6 +1607,16 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
     }
     for (stage, told) in held.stages.iter().zip(&mut told.stages) {
         stage_unsaid(stage, told);
+    }
+    // How often a stage of the statechart sent work back, where what its
+    // transition took does not say which stage found it: the place goes on,
+    // and a start may give that stage one round more.
+    if let (Some(held), Some(told)) = (&held.chart, &mut told.chart) {
+        for (path, stage) in &held.stages {
+            if let Some(told) = told.stages.get_mut(path) {
+                told.send_backs = stage.send_backs;
+            }
+        }
     }
 }
 

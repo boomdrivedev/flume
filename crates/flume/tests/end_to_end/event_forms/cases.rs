@@ -1113,8 +1113,15 @@ fn chart(t: &mut Table) {
     };
     let decided = |h: &mut HeldState, words: Option<String>| of_chart(h).words = words;
     t.turn("/stage", Empty, CHART, move |h| decided(h, some("mend it")));
-    t.text("/stage", CHART, found);
-    t.turn("/sent_back_by", word("found_work"), CHART, move |h| found(h, "apply".into()));
+    t.text("/stage", CHART, move |h, s| {
+        enters(h, "apply".into());
+        found(h, "apply".into());
+        h.asks.push(CallerAsk::SentBack { found_by: some("apply"), to: Some(s) });
+    });
+    t.turn("/sent_back_by", word("found_work"), CHART, move |h| {
+        enters(h, "apply".into());
+        found(h, "apply".into());
+    });
     t.turn("/sent_back_by", word("decision"), CHART, move |h| decided(h, some("mend it")));
     t.turn("/sent_back_by", word("submission"), CHART, |h| h.submission.send_backs = 1);
     t.turn("/correction_needed", Empty, CHART, |h| h.submission.send_backs = 1);
@@ -1853,6 +1860,13 @@ fn merges(t: &mut Table) {
         };
         let conflict = matches!(verdict, Verdict::Conflict { .. });
         h.submission.onto = conflict.then(|| commit(2));
+        // The stage of the fix round keeps the words.
+        if let Verdict::Failed { words } | Verdict::Conflict { words, .. } = &verdict {
+            let last = h.place.kind.stages.last().and_then(|last| last.send_back_to.clone());
+            let named = last.and_then(|name| h.stages.iter().position(|stage| stage.name == name));
+            let target = named.unwrap_or(h.stages.len() - 1);
+            h.stages[target].sent_back = Some(words.clone());
+        }
         if let Verdict::Landed { commit, .. } = &verdict {
             h.phase = Phase::Over { over: Over::Landed { commit: commit.clone() }, kept: None };
         }

@@ -196,6 +196,12 @@ pub enum CallerAsk {
     /// The place's work ended, and flume keeps its branch, which stands at
     /// this head.
     BranchKept(Revision),
+    /// A statechart place's work goes back to the stage `to`, none where its
+    /// kind has none for it: by the stage `found_by`, or by its submission.
+    SentBack {
+        found_by: Option<String>,
+        to: Option<String>,
+    },
     /// The merge queue names these entries beside the outcome of the place's
     /// submission.
     Entries(Vec<Contester>),

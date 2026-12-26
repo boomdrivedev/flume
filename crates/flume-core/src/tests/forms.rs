@@ -879,3 +879,72 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
         assert!(events.iter().any(ended), "{on}");
     }
 }
+
+/// Work that a stage finds after an earlier submission failed was sent back
+/// by the stage, and found work past the bound of its kind goes back to no
+/// stage, whose words the stage of the fix round keeps all the same.
+#[test]
+fn work_says_what_sent_it_back_and_only_where_it_went_back() {
+    let backs = |world: &World| -> Vec<(serde_json::Value, serde_json::Value)> {
+        let events = world.drive.events();
+        let of = events.iter().map(Event::args);
+        of.filter(|of| of.get("sent_back_by").is_some())
+            .map(|of| (of["sent_back_by"].clone(), of["sent_back_count"].clone()))
+            .collect()
+    };
+    let world = World::new();
+    let mut before = held();
+    before.submission.submits = 1;
+    before.submission.id = Some("5".into());
+    let id = before.place.id.clone();
+    world.store.put(&id, before);
+    let engine = world.engine();
+    let words = "a check failed".to_string();
+    engine.verdict(&id, Verdict::Failed { words });
+    let found = engine.turned(&id, |next| {
+        next.submission.send_backs = 2;
+        next.submission.waiting = None;
+        next.submission.due = false;
+        next.current = Some(0);
+        let stage = &mut next.stages[0];
+        stage.sent_back = Some("a case is left out".into());
+        stage.untaken = None;
+        stage.state = StageState::NotReached;
+        stage.counts = None;
+        stage.room = None;
+        stage.made_from = None;
+    });
+    found.expect("the found work");
+    let said = [("submission", 1), ("found_work", 2)];
+    let said = said.map(|(by, count)| (by.into(), count.into()));
+    assert_eq!(backs(&world), said);
+
+    let world = World::new();
+    let mut before = at_work(&world);
+    let mut check = crate::telemetry::tests::code_stage();
+    check.name = "check".into();
+    check.send_back_to = Some("code".into());
+    check.send_back_limit = Some(0);
+    before.place.kind.stages.push(check);
+    let mut last = before.stages[0].clone();
+    last.name = "check".into();
+    last.state = StageState::EndedShort;
+    last.end = Some(StageEnd {
+        words: Some("a case is left out".into()),
+        needs: Some(StopKind::FoundWork),
+        ..StageEnd::default()
+    });
+    before.stages[0].state = StageState::Delivered;
+    before.stages[0].end = Some(StageEnd::default());
+    before.stages.push(last);
+    before.current = Some(1);
+    let id = before.place.id.clone();
+    world.store.put(&id, before);
+    assert!(world.engine().found_work(&id, None));
+    world.store.restart();
+    let read = world.store.held(&id).expect("the place");
+    assert!(read.submission.waiting.is_some());
+    let kept = read.stages[0].sent_back.as_deref();
+    assert_eq!(kept, Some("a case is left out"));
+    assert_eq!(backs(&world), []);
+}

@@ -270,6 +270,22 @@ impl World {
         }
     }
 
+    /// Each `WorkSentBack` of the drive, in order: the stage that works next,
+    /// what sent the work back, and how many times it went back by then.
+    pub fn sent_backs(&self) -> Vec<(Option<String>, String, i64)> {
+        let events = self.drive.events();
+        let of = events.iter().filter(|of| of.name() == "v10.WorkSentBack");
+        of.map(|of| {
+            let args = of.args();
+            (
+                args["stage"].as_str().map(str::to_string),
+                args["sent_back_by"].as_str().unwrap_or_default().into(),
+                args["sent_back_count"].as_i64().unwrap_or_default(),
+            )
+        })
+        .collect()
+    }
+
     /// flume host restarts: every command of flume's that ran is gone, and
     /// every claim of a hand-over in flight with it
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).

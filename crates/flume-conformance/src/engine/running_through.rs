@@ -2017,6 +2017,19 @@ fn a_finding_then_a_failure_past_the_bound(_: &()) -> Outcome {
         "the merge queue's words are not given: {:?}",
         waiting.words
     );
+    // Past the bound nothing goes back, and code keeps the newest words.
+    ensure_eq!(
+        world.sent_backs(),
+        vec![(Some("code".into()), "found_work".into(), 1)],
+        "the work sent back, as the events say it"
+    );
+    world.store.restart();
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure_eq!(
+        held.stages[0].sent_back.as_deref(),
+        Some("check test-y failed"),
+        "the words that code keeps, read from the events"
+    );
     Ok(())
 }
 

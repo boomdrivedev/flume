@@ -196,6 +196,9 @@ pub struct PlaceState {
     pub made: Option<String>,
     pub setup: LastSetup,
     pub waits: Vec<OpenWait>,
+    /// The stages of the statechart whose found work or failure its last
+    /// transition took, by their paths, until a `WorkSentBack` counts each.
+    pub finders: Vec<String>,
     /// Each question asked, by its key.
     pub questions: BTreeMap<String, Question>,
     pub promotion: String,
@@ -642,6 +645,7 @@ impl PlaceState {
             made: None,
             setup: LastSetup::None,
             waits: vec![],
+            finders: vec![],
             questions: BTreeMap::new(),
             promotion: spelled(&of.promotion_policy),
             written: 1,
@@ -897,8 +901,15 @@ impl PlaceState {
             TransitionApplied(of) => {
                 let conflict = crate::chart::conflict_told(&self.held);
                 let delivered = crate::chart::commands_delivered(&self.held);
+                let state = self.held.chart.as_ref().map(|chart| chart.state.clone());
+                let mut state = state.unwrap_or_default();
+                transition(&mut state, of);
+                let found = crate::chart::finders(&self.held, &state);
+                if !found.is_empty() {
+                    self.finders = found;
+                }
                 if let Some(chart) = &mut self.held.chart {
-                    transition(&mut chart.state, of);
+                    chart.state = state;
                     if conflict.is_some() && crate::chart::passed(&delivered, &chart.state) {
                         chart.words = None;
                     }
@@ -1223,6 +1234,17 @@ impl PlaceState {
             }
             SubmissionQueued(of) => self.queued(of),
             SubmissionBlocked(of) => {
+                // Found work past the bound of its kind goes back to no
+                // stage, and the stage of the fix round keeps its words.
+                let last = self.held.stages.len().checked_sub(1);
+                let finder = last.filter(|last| crate::submit::sent_back_by(&self.held, *last));
+                if let Some(finder) = finder {
+                    let end = self.held.stages[finder].end.as_ref();
+                    let words = end.and_then(|end| end.words.clone()).unwrap_or_default();
+                    if let Some(target) = crate::submit::fix_round_of(&self.held) {
+                        self.keeps_words(target, Some(words));
+                    }
+                }
                 let submission = &mut self.held.submission;
                 submission.due = false;
                 submission.waiting = Some(text(files, &of.reason));
@@ -1773,7 +1795,7 @@ impl PlaceState {
         match of.sent_back_by {
             v10::SentBackSource::Submission => {
                 if let Some(chart) = &mut self.held.chart {
-                    self.held.submission.send_backs = n;
+                    self.held.submission.send_backs += 1;
                     if words.is_some() {
                         chart.words = words.clone();
                     }
@@ -1781,8 +1803,11 @@ impl PlaceState {
             }
             v10::SentBackSource::FoundWork => {
                 if let Some(chart) = &mut self.held.chart {
-                    if let Some(stage) = &of.stage.0 {
-                        chart.stages.entry(stage.clone()).or_default().send_backs = n;
+                    // The event names the stage that works next, and the
+                    // transition before it says which stage found the work.
+                    if !self.finders.is_empty() {
+                        let found_by = self.finders.remove(0);
+                        chart.stages.entry(found_by).or_default().send_backs += 1;
                     }
                     chart.words = words.clone();
                 }
@@ -1800,24 +1825,25 @@ impl PlaceState {
         at(&of.at)
     }
 
-    /// The place's work sent back to the stage at `target` of a kind without
-    /// a statechart, the `n`th time that it was. Past its kind's bound the
-    /// count stands, and the stage keeps the words for its next start
+    /// The words of what the place's work is sent back for, or was past its
+    /// kind's bound, which the stage at `target` keeps for its next start
     /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
-    fn goes_back(&mut self, target: Option<usize>, n: u32, words: Option<String>, at: Seconds) {
-        let within = n > self.held.submission.send_backs;
-        self.held.submission.send_backs = n;
-        let Some(target) = target else {
-            return;
-        };
+    fn keeps_words(&mut self, target: usize, words: Option<String>) {
         for stage in self.held.stages.iter_mut().skip(target) {
             stage.sent_back = None;
             stage.untaken = None;
         }
         self.held.stages[target].sent_back = words;
-        if !within {
+    }
+
+    /// The place's work sent back to the stage at `target` of a kind without
+    /// a statechart, the `n`th time that it was.
+    fn goes_back(&mut self, target: Option<usize>, n: u32, words: Option<String>, at: Seconds) {
+        self.held.submission.send_backs = n;
+        let Some(target) = target else {
             return;
-        }
+        };
+        self.keeps_words(target, words);
         let submission = &mut self.held.submission;
         submission.waiting = None;
         submission.waiting_since = None;
@@ -2636,7 +2662,28 @@ impl PlaceState {
         submission.waiting_since = None;
         submission.landing_refused = false;
         submission.cut_off = false;
+        self.failure_kept();
         at(&of.at)
+    }
+
+    /// The words of the submission's failure that a live place keeps: a
+    /// statechart's for the stage that it enters next, any other kind's at
+    /// the stage of its fix round.
+    fn failure_kept(&mut self) {
+        let words = match &self.held.submission.verdict {
+            Some(Verdict::Failed { words } | Verdict::Conflict { words, .. }) => words.clone(),
+            _ => return,
+        };
+        if self.held.phase != Phase::Live {
+            return;
+        }
+        if let Some(chart) = &mut self.held.chart {
+            chart.words = crate::chart::failure_words(&self.held.submission);
+        } else if !crate::base::base_place(&self.held.place.kind) {
+            if let Some(target) = crate::submit::fix_round_of(&self.held) {
+                self.keeps_words(target, Some(words));
+            }
+        }
     }
 
     fn forecast(&mut self, of: &v10::ForecastChanged, files: Files) -> Seconds {

@@ -627,6 +627,18 @@ fn the_command_templates_ends(_: &()) -> Outcome {
         Some(1),
         "the move's failures taken"
     );
+    ensure_eq!(
+        world.sent_backs(),
+        vec![(Some("main.fix".into()), "found_work".into(), 1)],
+        "the work sent back, as the events say it"
+    );
+    world.store.restart();
+    let chart = world.held(&failing).and_then(|held| held.chart);
+    ensure_eq!(
+        chart.and_then(|chart| chart.stages.get("main.move").map(|stage| stage.send_backs)),
+        Some(1),
+        "the move's failures taken, read from the events"
+    );
     Ok(())
 }
 
