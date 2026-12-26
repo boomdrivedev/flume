@@ -23,6 +23,7 @@ ignores:
   - crates/flume-core/src/offers.rs
   - crates/flume-core/src/tests/drive.rs
   - crates/flume-core/src/tests/offers.rs
+  - crates/flume-core/src/turned.rs
   - crates/flume/src/profiles/drive/livestore.rs
   - crates/flume/tests/profiles/drive_livestore.rs
   - crates/flume-fakes/src/drive.rs
