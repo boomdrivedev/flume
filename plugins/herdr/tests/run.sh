@@ -373,6 +373,16 @@ grep -qx 'tab focus t1' "$FAKE/herdr-calls" || fail "open did not focus the plac
 no_send
 pass
 
+fresh 'keys: a command that waits says so as it runs, and its note holds its answer and a failure alone'
+status_of p1 2 working >"$FAKE/status.json"
+printf 'flume host still runs the command, 10s since the ask\nerror: no such stage\n' >"$FAKE/says"
+printf 'sn\nq' | sh "$plugin/bin/places.sh" >"$t/out" 2>"$t/err"
+grep -q 'flume host still runs the command, 10s' "$t/err" || fail "the wait was not shown: $(cat "$t/err")"
+grep -q 'still runs' "$t/out" && fail "the note holds the wait: $(cat "$t/out")"
+printf '%s\n' '{"acted":{}}' 'error: no such stage' >"$t/want"
+tail -2 "$t/out" | cmp -s "$t/want" - || fail "the note reads: $(cat "$t/out")"
+pass
+
 fresh 'keys: q and Escape close at once, with no Enter'
 status_of p1 2 working >"$FAKE/status.json"
 printf 'qr' | sh "$plugin/bin/places.sh" >"$t/out" 2>&1 || fail "q did not close it cleanly"

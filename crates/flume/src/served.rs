@@ -2362,6 +2362,8 @@ async fn commanding<S: Settles>(
             said = &mut running => break said,
             _ = every.tick(), if !left.halted() => {}
         }
+        // The herdr plugin's popup leaves the line out of its note by these
+        // words (`plugins/herdr/bin/places.sh`).
         let words = format!(
             "flume host still runs the command, {}s since the ask",
             asked.elapsed().as_secs()
