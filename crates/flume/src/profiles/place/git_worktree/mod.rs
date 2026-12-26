@@ -807,8 +807,9 @@ impl Place for GitWorktree {
         match git.add_worktree(location, &revision.0, Some(branch)) {
             Ok(()) => MakeOutcome::Made,
             Err(reason) => {
-                // All or nothing: what the refused add left is undone.
-                if Path::new(location).exists() {
+                // All or nothing: what the refused add left is undone. A
+                // folder that git holds no worktree at is somebody else's.
+                if matches!(self.entry(repository, location), Ok(Some(_))) {
                     let _ = std::fs::remove_dir_all(location);
                 }
                 let _ = git.prune_worktrees();
