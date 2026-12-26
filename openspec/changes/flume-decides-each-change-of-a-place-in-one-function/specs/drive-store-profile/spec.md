@@ -89,7 +89,7 @@ The profile SHALL register every event that flume-events names with its store, s
 
 #### Scenario: Events that change no table
 
-- **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of those seven events to a store of `local`
+- **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of the six of those events that a host writes to a store of `local`, and the test `a_signed_move_that_the_sync_brings` has weir's fake cloud write the examples of `v9.MoveSigned`, which the cloud alone writes, to a store of a drive that syncs with it
 - **THEN** the store takes each, and gives the places, offers and moves it gave before them
 
 ### Requirement: The tables take a place of the older forms through its next acts
