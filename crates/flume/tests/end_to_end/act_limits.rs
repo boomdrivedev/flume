@@ -307,6 +307,53 @@ fn an_agent_that_opens_past_its_limit_is_the_stages_one_agent() {
     });
 }
 
+/// An agent opens and the store does not take what the terminal answered,
+/// since the drive's store shut meanwhile: whoever asked for the start is
+/// told that it is not known, in the store's words, and never that it was
+/// done. Once the store is open again a settle ends the open, and no second
+/// agent is opened beside the first
+/// (an-act-is-done-only-after-its-event-is-committed,
+/// each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+#[test]
+fn an_open_whose_record_the_store_refused_is_not_told_as_done() {
+    kit::run(Setup::default(), |kit| async move {
+        let queued = Queued::open(kit).await;
+        let queues = queued.queues.clone();
+        let retried = queued.core(move |of, engine| {
+            let id = World::id("fix", "one");
+            launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+            engine().settle(Some(&id));
+            let stopped = engine().stop(&id, true);
+            assert!(stopped.refusal().is_none(), "{stopped:?}");
+            let runtime = tokio::runtime::Handle::current();
+            of.terminal
+                .before_next_open(move || runtime.block_on(queues.shut(LOCAL_DRIVE)));
+            let retry = Retry::Stage("code".into());
+            let answer = engine().retry(&id, retry, None, false);
+            assert_eq!(of.terminal.log.count("open"), 2, "the agents opened");
+            answer.refusal().map(str::to_string)
+        });
+        let why = retried.await.expect("the retry was told as done");
+        assert!(
+            why.contains("was not recorded") && why.contains("is not open"),
+            "{why}"
+        );
+
+        queued.open_queues().await;
+        let (opening, opened) = queued
+            .core(|of, engine| {
+                let id = World::id("fix", "one");
+                engine().settle(Some(&id));
+                let held = engine().held(&id).expect("the place").state;
+                let start = held.stages[0].start.clone().expect("the start");
+                (start.opening, of.terminal.log.count("open"))
+            })
+            .await;
+        assert_eq!((opening, opened), (None, 2), "the open, and the agents");
+        queued.shut().await;
+    });
+}
+
 /// An agent's close is an act that the queue records before the terminal is
 /// asked and ends with what the terminal answered, a refusal's words too
 /// (an-act-is-done-only-after-its-event-is-committed).

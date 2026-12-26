@@ -1393,14 +1393,16 @@ impl Engine {
     ///
     /// An opener that is done leaves no start opening: where the store did
     /// not take the open's end, or the opener broke, the place's settle
-    /// writes it as an open with no answer ([`Engine::end_left_opens`]). A
-    /// flume host that stops leaves the open to its next start.
+    /// writes it as an open with no answer ([`Engine::end_left_opens`]), and
+    /// whoever asked for the start is told that it is not known, never that
+    /// it was made. A flume host that stops leaves the open to its next
+    /// start.
     pub(crate) fn open(&self, id: &PlaceId, claim: Claim) -> Start {
         let (identity, state) = match &claim {
             Claim::Run(run) => (run.identity.clone(), StageState::Failed),
             Claim::Agent(claim) => (claim.identity.clone(), StageState::NeverBegun),
         };
-        let start = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut start = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.open_claimed(id, claim)
         }));
         if matches!(&start, Err(broke) if broke.is::<Halted>()) {
@@ -1413,6 +1415,10 @@ impl Engine {
             state,
         };
         if self.still_opening(&open) {
+            // The terminal's own refusal, or words that say more, stand.
+            if let Ok(Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_)) = &start {
+                start = Ok(Start::Unanswered(open.words.clone()));
+            }
             self.store.leave_open(open);
             self.end_left_opens(id);
         }
@@ -1549,7 +1555,7 @@ impl Engine {
             self.unanswered(id, &identity, StageState::NeverBegun, &words, passed);
             return Start::Unanswered(words);
         }
-        self.ask(
+        let recorded = self.ask_or_why(
             id,
             AgentOpened {
                 identity: identity.clone(),
@@ -1557,6 +1563,9 @@ impl Engine {
                 passed,
             },
         );
+        if let Some(left) = self.open_unrecorded(&identity, &opened, recorded.err()) {
+            return left;
+        }
         match opened {
             Opened::Opened { .. } => {
                 self.send_prompt(id);
@@ -1583,6 +1592,25 @@ impl Engine {
             }
             Opened::Unanswered { why } => Start::Unanswered(why),
         }
+    }
+
+    /// What the opener of `identity` answers where the store refused, for
+    /// `why`, the record of what the terminal answered: that it is not
+    /// known, since an agent or a run may stand there with nothing recorded.
+    /// None where the store took it, and where the terminal refused the open,
+    /// whose words say so.
+    fn open_unrecorded(
+        &self,
+        identity: &Identity,
+        opened: &Opened,
+        why: Option<String>,
+    ) -> Option<Start> {
+        let words = format!(
+            "what became of the open of {identity} was not recorded: {}",
+            why?
+        );
+        self.log(&words);
+        (!matches!(opened, Opened::Refused { .. })).then_some(Start::Unanswered(words))
     }
 
     /// Whether the claimed start under `identity` still stands to be opened,
@@ -1693,13 +1721,16 @@ impl Engine {
             self.unanswered(id, &identity, StageState::Failed, &words, None);
             return Start::Unanswered(words);
         }
-        self.ask(
+        let recorded = self.ask_or_why(
             id,
             RunOpened {
                 identity: identity.clone(),
                 opened: opened.clone(),
             },
         );
+        if let Some(left) = self.open_unrecorded(&identity, &opened, recorded.err()) {
+            return left;
+        }
         match opened {
             Opened::Opened { .. } | Opened::Held { .. } => Start::Opened(identity),
             Opened::NotComeUp { screen } => {

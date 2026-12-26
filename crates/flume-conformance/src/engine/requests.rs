@@ -1299,6 +1299,7 @@ pub fn refused_after_the_act() -> Vec<String> {
     let mut cases: Vec<Box<dyn FnOnce() -> Option<String> + Send>> = vec![];
     let of_a_place = [
         ("launch", Of::Base, State::Tidied, false),
+        ("retry", Of::Patch, State::Waiting, false),
         ("retry the submission", Of::Base, State::Waiting, false),
         ("take", Of::Base, State::Waiting, false),
         ("answer", Of::Patch, State::Short, false),
@@ -1334,10 +1335,12 @@ pub fn refused_after_the_act() -> Vec<String> {
         let found = a_readiness_unrecorded().err();
         found.map(|why| format!("a retry that makes its place ready: {why}"))
     }));
-    cases.push(Box::new(|| {
-        let found = a_commands_run_unrecorded().err();
-        found.map(|why| format!("a retry of a command's run: {why}"))
-    }));
+    for (refused, made) in [(STAGE_STARTED, 0), (ACT_ENDED, 1)] {
+        cases.push(Box::new(move || {
+            let found = a_commands_run_unrecorded(refused, made).err();
+            found.map(|why| format!("a retry of a command's run, {refused} refused: {why}"))
+        }));
+    }
     each_at_once(cases)
 }
 
@@ -1364,14 +1367,16 @@ fn a_readiness_unrecorded() -> Result<(), String> {
     in_the_stores_words(answer.refusal().map(str::to_string))
 }
 
-/// A retry of a command's run, where the store refuses the new run's start.
-fn a_commands_run_unrecorded() -> Result<(), String> {
+/// A retry of a command's run, where the store refuses each `refused`: the
+/// new run's start, before which none is `made`, or what became of its open.
+fn a_commands_run_unrecorded(refused: &str, made: usize) -> Result<(), String> {
     let world = World::new();
     let id = super::command_stages::begun_move(&world, "a")?;
     let runs = world.terminal.log.count("run");
-    world.drive.refuse_holding(STAGE_STARTED, Some(FULL));
+    world.drive.refuse_holding(refused, Some(FULL));
     let answer = world.engine.retry(&id, Retry::Current, None, false);
-    ensure!(world.terminal.log.count("run") == runs, "a run was made");
+    let now = world.terminal.log.count("run");
+    ensure!(now == runs + made, "{} runs were made", now - runs);
     in_the_stores_words(answer.refusal().map(str::to_string))
 }
 
