@@ -911,7 +911,7 @@ impl TerminalHarness for Harness {
     }
 
     fn session(&self) -> Option<String> {
-        Some(self.caller.shown())
+        Some(self.caller.address())
     }
 
     fn shows(&self) -> bool {
@@ -2809,6 +2809,7 @@ fn session_child() {
     let session = Herdr::new(Server::Session(SESSION.into()), folder, records)
         .with_caller(caller())
         .session()
+        .expect("its socket kept")
         .unwrap_or_default();
     fs::write(out, session).expect("the session written");
 }

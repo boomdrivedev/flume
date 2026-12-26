@@ -176,19 +176,6 @@ fn at_launch(why: &str) -> bool {
     events.iter().any(|event| why.starts_with(event)) || why.contains(" makes of place.")
 }
 
-/// The number that design gave the mend of the form that `case` finds, in its
-/// list of 26 December 2026, or that none of the ten is it.
-fn mend(case: &Case) -> &'static str {
-    match (case.event, case.field) {
-        ("StageStuck", _) => "design's 1",
-        ("WaitChanged", field) if field.starts_with("/queue_entries") => "design's 2",
-        (_, field) if field.ends_with("/boom_entry") => "design's 3",
-        ("StageRefused", "/missing_setting") => "design's 4",
-        ("StageEnded", "/undelivered_commits") => "design's 5",
-        _ => "new",
-    }
-}
-
 /// `why` cut to what a reader needs of it.
 fn brief(why: &str) -> String {
     let mut words = why.replace('\n', " ");
@@ -239,7 +226,7 @@ fn fault(forms: &Forms, case: &Case, wrote: &Result<Wrote, String>) -> Option<St
     let at = format!("{} {} {}{}", case.event, case.field, case.says, case.what);
     let wrote = match wrote {
         Ok(wrote) => wrote,
-        Err(why) => return Some(format!("REFUSED, {}: {at}: {}", mend(case), brief(why))),
+        Err(why) => return Some(format!("REFUSED {at}: {}", brief(why))),
     };
     if case.says == Says::Past && wrote.is_empty() {
         return None;

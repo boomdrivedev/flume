@@ -6,6 +6,7 @@
 //! (each-place-is-a-state-machine-built-from-its-events,
 //! a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 
+use crate::again::Again;
 use crate::machine::changes;
 use crate::machine::closing::Closing;
 use crate::machine::computer::{self, Documents};
@@ -138,6 +139,8 @@ pub struct HeldStates {
     takes_left: Mutex<BTreeMap<String, Vec<LeftTake>>>,
     /// The secrets of the starts of every place.
     secrets: Arc<LiveSecrets>,
+    /// What a store refused and flume tries again by itself.
+    again: Again,
     /// The computer's own documents.
     computer: Documents,
     /// Told of each change of them.
@@ -895,6 +898,11 @@ impl Joined {
                 Ok(())
             }
         }
+    }
+
+    /// What a store refused and this process tries again by itself.
+    pub(crate) fn tried_again(&self) -> &Again {
+        &self.kept.again
     }
 
     /// [`HeldStates::begun`].

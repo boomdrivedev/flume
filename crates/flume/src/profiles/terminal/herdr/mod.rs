@@ -3576,9 +3576,9 @@ impl Terminal for Herdr {
         setup
     }
 
-    fn session(&self) -> Option<String> {
-        let caller = self.caller.as_ref()?;
-        self.address_kept(caller).ok()
+    fn session(&self) -> Result<Option<String>, String> {
+        let caller = self.caller.as_ref();
+        caller.map(|at| self.address_kept(at)).transpose()
     }
 
     fn address(&self, named: &str) -> Result<Option<String>, String> {
@@ -3966,9 +3966,9 @@ mod tests {
             format!("herdr:w1-p2@{}", &digest("/tmp/herdr.sock")[..8])
         );
         let (herdr, records) = over_records("caller");
-        assert_eq!(herdr.session(), None);
+        assert_eq!(herdr.session(), Ok(None));
         let herdr = herdr.with_caller(Some(pane.clone()));
-        assert_eq!(herdr.session(), Some(pane.address()));
+        assert_eq!(herdr.session(), Ok(Some(pane.address())));
         assert_eq!(herdr.address(&pane.shown()), Ok(Some(pane.address())));
         assert_eq!(herdr.named_pane(&pane.address()), Ok(pane));
         let _ = fs::remove_dir_all(records);

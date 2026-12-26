@@ -834,10 +834,21 @@ pub(crate) fn to_record(held: &HeldState, at: usize) -> Option<(String, Vec<Stri
 }
 
 impl Engine {
-    /// The readers the host names with storage of their own
+    /// The readers the host names with storage of their own, a terminal's
+    /// session among them by its address
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
-    pub(crate) fn readers_with_storage(&self) -> Vec<String> {
-        self.host.readers_with_storage()
+    /// One whose address stands for nothing that could be kept is as it was
+    /// named, and flume's log says why.
+    pub fn readers_with_storage(&self) -> Vec<String> {
+        let named = self.host.readers_with_storage().into_iter();
+        named
+            .map(|reader| {
+                self.addressed(&reader).unwrap_or_else(|why| {
+                    self.log(&format!("host.readers_with_storage names {reader}: {why}"));
+                    reader
+                })
+            })
+            .collect()
     }
 
     /// The store of `drive`'s delivery events, read after the last number

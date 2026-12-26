@@ -69,10 +69,10 @@ impl Engine {
         if let Some((address, _)) = self.address_here(here) {
             return Ok(Some(address));
         }
-        if let Some(address) = self.standing_here(self.standing()).address()? {
+        if let Some(address) = self.standing_here(self.standing())?.address()? {
             return Ok(Some(address));
         }
-        Ok(self.caller_session())
+        self.caller_session()
     }
 
     /// Who gives an answer, as its event names them: the recipient that the
@@ -549,9 +549,9 @@ impl Engine {
     /// the caller's environment's recipient or a role's run's address, so a
     /// person's session never takes a role's ends. None where no terminal
     /// the host binds names one, as under the printed command.
-    pub fn session_inbox(&self) -> Option<Answer> {
+    pub fn session_inbox(&self) -> Result<Option<Answer>, String> {
         let session = self.caller_session()?;
-        Some(self.inbox_by(&session, None, DeliveredBy::SessionStart, true))
+        Ok(session.map(|session| self.inbox_by(&session, None, DeliveredBy::SessionStart, true)))
     }
 }
 

@@ -961,7 +961,7 @@ fn caller_session_start(
         return Ok(String::new());
     }
     let Some(words) = build()?
-        .session_inbox()
+        .session_inbox()?
         .as_ref()
         .and_then(flume_core::session_words)
     else {

@@ -12,6 +12,8 @@
 //! submission and recording each step for a caller's watch. Every answer
 //! read back is read through flume's own binary where the scenario allows.
 
+#[path = "../profiles/session_addresses.rs"]
+mod session_addresses;
 #[path = "../profiles/silent_queue.rs"]
 mod silent_queue;
 
@@ -82,6 +84,8 @@ const UNSTARTED: &str = "stand-in-unstarted";
 /// `--effort <word>`.
 struct StandInAgent {
     says_started: bool,
+    /// The kind of agent that a terminal starts it as, where it knows one.
+    kind: Option<&'static str>,
 }
 
 impl Agent for StandInAgent {
@@ -114,7 +118,7 @@ impl Agent for StandInAgent {
             env: env.clone(),
             prompt_args: vec![prompt.to_string()],
             folder_trust: None,
-            kind: None,
+            kind: self.kind.map(str::to_string),
             files: BTreeMap::new(),
             launcher: vec![],
             hold: vec![],
@@ -449,11 +453,12 @@ impl Resolver for StandIn {
     }
     fn agent(&self, program: &str) -> Option<Arc<dyn Agent>> {
         let says_started = match program {
-            STAND_IN => true,
+            STAND_IN | session_addresses::OF_A_KIND => true,
             UNSTARTED => false,
             _ => return None,
         };
-        Some(Arc::new(StandInAgent { says_started }))
+        let kind = (program == session_addresses::OF_A_KIND).then_some(session_addresses::KIND);
+        Some(Arc::new(StandInAgent { says_started, kind }))
     }
     fn terminal(&self, profile: &str) -> Option<Arc<dyn Terminal>> {
         self.0.terminal(profile)

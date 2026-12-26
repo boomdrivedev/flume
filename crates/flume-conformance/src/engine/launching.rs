@@ -215,6 +215,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_streams_multiplexer_flume_does_not_carry,
         },
         Scenario {
+            name: "launch: a launch from a session whose terminal cannot keep what its address stands for is refused in the store's words, nothing made, and takes no answerer in its place",
+            cites: &["7", "193"],
+            run: a_launch_whose_session_is_not_kept_is_refused,
+        },
+        Scenario {
             name: "launch: a launch from no session naming no recipient takes the answerer behind its stream, east/operator, which status gives as from the stream's answerer declared by acme",
             cites: &["7", "193", "S93"],
             run: a_launch_from_no_session_takes_its_streams_answerer,
@@ -1801,6 +1806,32 @@ fn a_launch_from_no_session_takes_its_streams_answerer(_: &()) -> Outcome {
             })
         ),
         "the place's recipients and where they came from"
+    );
+    Ok(())
+}
+
+/// A launch from a session whose terminal cannot keep what its address
+/// stands for says so, and goes to nobody else, though an answerer stands
+/// behind its stream.
+fn a_launch_whose_session_is_not_kept_is_refused(_: &()) -> Outcome {
+    let world = World::new();
+    from_no_session(&world);
+    declares(&world, "acme", "east/operator", true);
+    world.terminal.set_session(Some("ops"));
+    world.terminal.refuse_session(Some("the store is full"));
+    let answer = world.engine.launch(&fix_in("east", "one", &[]));
+    let refusal = answer.refusal().ok_or("the launch was taken")?;
+    ensure!(refusal.contains("the store is full"), "{refusal}");
+    ensure!(
+        world.store.held(&World::id("fix", "one")).is_none(),
+        "a place was made"
+    );
+    world.terminal.refuse_session(None);
+    launched(&world.engine().launch(&fix_in("east", "one", &[])))?;
+    ensure_eq!(
+        recipients_of(&world, "one")?,
+        (vec!["ops".to_string()], Some(RecipientsFrom::Session)),
+        "the place's recipients once the session is kept"
     );
     Ok(())
 }

@@ -1115,9 +1115,9 @@ fn the_terminals_states_follow_the_fake_clock() {
     assert_eq!(terminal.state(&who), AgentState::Stopped);
     terminal.cannot_send();
     assert!(matches!(terminal.send(&who, "x"), Sent::Refused { .. }));
-    assert_eq!(terminal.session(), None);
+    assert_eq!(terminal.session(), Ok(None));
     terminal.set_session(Some("pane-3"));
-    assert_eq!(terminal.session().as_deref(), Some("pane-3"));
+    assert_eq!(terminal.session(), Ok(Some("pane-3".into())));
 }
 
 /// What a place submits from its worktree at `head`.

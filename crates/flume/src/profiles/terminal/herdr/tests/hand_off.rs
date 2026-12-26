@@ -353,7 +353,7 @@ impl Terminal for Handed {
         self.fake.setup()
     }
 
-    fn session(&self) -> Option<String> {
+    fn session(&self) -> Result<Option<String>, String> {
         self.fake.session()
     }
 

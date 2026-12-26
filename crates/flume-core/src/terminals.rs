@@ -408,11 +408,15 @@ impl Engine {
     }
 
     /// The calling command's session, as the first terminal the host
-    /// binds that names one names it.
-    pub fn caller_session(&self) -> Option<String> {
-        self.host_terminals()
-            .iter()
-            .find_map(|bound| bound.terminal.session())
+    /// binds that names one names it. Or why what it stands for could not
+    /// be kept.
+    pub fn caller_session(&self) -> Result<Option<String>, String> {
+        for bound in self.host_terminals() {
+            if let Some(session) = bound.terminal.session()? {
+                return Ok(Some(session));
+            }
+        }
+        Ok(None)
     }
 
     /// `named`, a session as a person types it or a setting gives it, by

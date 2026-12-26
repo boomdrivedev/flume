@@ -120,6 +120,8 @@ struct TerminalState {
     close_refused: BTreeSet<String>,
     sent: Vec<(String, String)>,
     session: Option<String>,
+    /// Why what that session stands for cannot be kept, where it cannot.
+    session_refused: Option<String>,
     opens_as: OpensAs,
     /// The tabs made, oldest first, each a place's in one session.
     tabs: Vec<Tab>,
@@ -483,6 +485,7 @@ impl FakeTerminal {
                 close_refused: BTreeSet::new(),
                 sent: vec![],
                 session: None,
+                session_refused: None,
                 opens_as: OpensAs::Running,
                 tabs: vec![],
                 workspaces: BTreeSet::new(),
@@ -912,6 +915,12 @@ impl FakeTerminal {
     /// The session the calling command runs in, as the terminal names it.
     pub fn set_session(&self, session: Option<&str>) {
         lock(&self.state).session = session.map(str::to_string);
+    }
+
+    /// The terminal cannot keep what the calling command's session stands
+    /// for, for `why`, or can again.
+    pub fn refuse_session(&self, why: Option<&str>) {
+        lock(&self.state).session_refused = why.map(str::to_string);
     }
 
     /// What the terminal shows of the agent, or that it shows nothing.
@@ -1716,9 +1725,13 @@ impl Terminal for FakeTerminal {
         lock(&self.state).setup.clone()
     }
 
-    fn session(&self) -> Option<String> {
+    fn session(&self) -> Result<Option<String>, String> {
         self.log.push("session");
-        lock(&self.state).session.clone()
+        let state = lock(&self.state);
+        match &state.session_refused {
+            Some(why) => Err(why.clone()),
+            None => Ok(state.session.clone()),
+        }
     }
 
     fn attach(&self, session: Option<&str>, view: View) -> Attached {

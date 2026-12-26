@@ -649,8 +649,8 @@ impl Terminal for Printed {
         ShownAt::default()
     }
 
-    fn session(&self) -> Option<String> {
-        None
+    fn session(&self) -> Result<Option<String>, String> {
+        Ok(None)
     }
 
     /// Its agents run in the commands it printed, so it holds no session

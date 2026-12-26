@@ -2721,11 +2721,11 @@ fn a_sessions_own_inbox(_: &()) -> Outcome {
     world.host.set_recipient(Some("east/planner"));
     world.terminal.set_session(None);
     ensure!(
-        world.engine.session_inbox().is_none(),
+        world.engine.session_inbox()?.is_none(),
         "an inbox where no terminal names the session"
     );
     world.terminal.set_session(Some("ops"));
-    let answer = world.engine.session_inbox().ok_or("no inbox")?;
+    let answer = world.engine.session_inbox()?.ok_or("no inbox")?;
     ensure!(
         matches!(&answer, Answer::Inbox { recipient, ends, waiting, .. }
             if recipient == "ops" && ends.is_empty() && waiting.is_empty()),
@@ -2749,7 +2749,7 @@ fn a_restarted_sessions_words(_: &()) -> Outcome {
     world.host.set_recipient(None);
     let (_, asked) = construct_asks(&world, "plan", &["ops"], None)?;
     collected(&world.engine().inbox("ops", None, true))?;
-    let answer = world.engine.session_inbox().ok_or("no inbox")?;
+    let answer = world.engine.session_inbox()?.ok_or("no inbox")?;
     let words = flume_core::session_words(&answer).ok_or("no words")?;
     let until = asked + flume_core::KEEP_OPEN;
     for said in [
@@ -2765,7 +2765,7 @@ fn a_restarted_sessions_words(_: &()) -> Outcome {
         ensure!(words.contains(&said), "{said:?} not in the words:\n{words}");
     }
     world.terminal.set_session(Some("lead"));
-    let nothing = world.engine.session_inbox().ok_or("no inbox")?;
+    let nothing = world.engine.session_inbox()?.ok_or("no inbox")?;
     ensure_eq!(
         flume_core::session_words(&nothing),
         None,
@@ -3575,8 +3575,9 @@ fn handed_and_stopped_before_acting(_: &()) -> Outcome {
 }
 
 /// A notice claimed and not recorded: a notice answered sent whose
-/// hand-over the store of its drive refused is sent no second time, and the
-/// next settle records its hand-over at the claim's time.
+/// hand-over the store of its drive refused three times is sent no second
+/// time: its record alone is tried again, each time after a longer wait, and
+/// stands at the claim's time once the store takes it.
 fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Asking);
@@ -3617,6 +3618,21 @@ fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
             .any(|call| call.starts_with("answered")),
         "the claim was not marked answered"
     );
+    let refused = || {
+        let commits = world.drive.commits();
+        let holds = |events: &Vec<Event>| events.iter().any(|event| event.name() == HANDOVER);
+        let refused = commits
+            .iter()
+            .filter(|(events, taken)| !taken && holds(events));
+        refused.count()
+    };
+    // Tried again after 10 seconds and then after 20, and not between.
+    for (seconds, tried) in [(5, 1), (10, 2), (15, 2), (10, 3), (30, 3)] {
+        world.host.advance(seconds);
+        world.settle(&id);
+        ensure_eq!(refused(), tried, "the tries of the record");
+        ensure_eq!(world.terminal.notices("ops").len(), 1, "notices sent again");
+    }
     world.drive.refuse_holding("v4.Handover", None);
     world.host.advance(30);
     world.settle(&id);

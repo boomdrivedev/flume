@@ -816,8 +816,9 @@ pub trait Terminal: Send + Sync {
     }
 
     /// The session the calling command runs in, as the terminal names
-    /// it, a launch's default recipient; none when it names none.
-    fn session(&self) -> Option<String>;
+    /// it, a launch's default recipient; none when it names none. Or why
+    /// the terminal could not keep what that name stands for.
+    fn session(&self) -> Result<Option<String>, String>;
 
     /// The session `named`, as a person types it or a setting gives it, by
     /// the one address that flume keeps, compares and delivers to, which
@@ -1036,8 +1037,8 @@ mod tests {
         fn setup(&self) -> Vec<String> {
             vec![]
         }
-        fn session(&self) -> Option<String> {
-            None
+        fn session(&self) -> Result<Option<String>, String> {
+            Ok(None)
         }
         fn attach(&self, _: Option<&str>, _: crate::View) -> Attached {
             Attached::Shown

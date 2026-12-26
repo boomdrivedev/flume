@@ -1884,8 +1884,15 @@ impl Engine {
         let standing = || self.standing_here(Standing::of(roles()));
         let (recipients, from) = if !launch.recipients.is_empty() {
             let named = launch.recipients.iter();
-            let addressed = named.map(|recipient| self.addressed(recipient));
-            (addressed.collect::<Result<_, _>>()?, RecipientsFrom::Launch)
+            let mut addressed: Vec<String> = vec![];
+            for address in named.map(|recipient| self.addressed(recipient)) {
+                let address = address?;
+                // One session may be named by its address and by its socket.
+                if !addressed.contains(&address) {
+                    addressed.push(address);
+                }
+            }
+            (addressed, RecipientsFrom::Launch)
         } else if let Some(recipient) = self.host.recipient() {
             (
                 vec![self.addressed(&recipient)?],
@@ -1902,10 +1909,10 @@ impl Engine {
             address,
             agent,
             source,
-        } = standing().refused()?
+        } = standing()?.refused()?
         {
             (vec![address], RecipientsFrom::Standing { agent, source })
-        } else if let Some(session) = self.caller_session() {
+        } else if let Some(session) = self.caller_session()? {
             (vec![session], RecipientsFrom::Session)
         } else {
             match roles().answerer(stream) {

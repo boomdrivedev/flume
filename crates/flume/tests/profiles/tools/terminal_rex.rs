@@ -2646,6 +2646,7 @@ fn rex_session_child() {
     let session = Rex::new(folder, Arc::new(FakeTerminalRecords::default()))
         .with_caller(caller())
         .session()
+        .expect("its socket kept")
         .unwrap_or_default();
     fs::write(out, session).expect("the session written");
 }
@@ -3249,7 +3250,7 @@ impl TerminalHarness for Harness {
     }
 
     fn session(&self) -> Option<String> {
-        Some(self.caller.shown())
+        Some(self.caller.address())
     }
 
     fn shows(&self) -> bool {

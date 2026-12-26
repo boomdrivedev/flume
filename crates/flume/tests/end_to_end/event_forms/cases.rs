@@ -80,13 +80,6 @@ const fn never(event: &'static str, field: &'static str, says: &'static [&'stati
 }
 
 pub const NEVER: &[Never] = &[
-    // No code of flume's writes these (machine/turn.rs has no method of them,
-    // and nothing else makes one).
-    never("PromotionPolicyRaised", "", &[]),
-    never("WorkSaved", "", &[]),
-    // The merge queue's reading is told by no event yet (changes.rs, `unsaid`).
-    never("SubmissionUnread", "", &[]),
-    never("EntryPassedOver", "", &[]),
     // No decision hands a turn the work that comes first (turn.rs, `Work`).
     never("AnswerReceived", "/prerequisites", &[]),
     never("DecisionAnswered", "/prerequisites", &[]),
@@ -96,7 +89,6 @@ pub const NEVER: &[Never] = &[
     never("WaitEnded", "/prerequisite_end", &[]),
     // turn.rs, `launch_event`: the launch says these one way.
     never("PlaceLaunched", "/planned_work", &[]),
-    never("PlaceLaunched", "/variable_names", &[]),
     never("PlaceLaunched", "/promotion_policy", &["manual"]),
     never("PlaceLaunched", "/intent", &["empty"]),
     // turn.rs, `account_changed`: a move is a stage's.
@@ -126,34 +118,33 @@ pub const NEVER: &[Never] = &[
     never("RetryRequested", "/target", &["current"]),
     // Kinds, seams::Layer: the source of a setting is one of nine words.
     never("StageStarted", "/setting_sources/*/source", &["largest"]),
-    never("WaitBegan", "/waiting_on", &["stop"]),
+    never("WaitBegan", "/waiting_on", &["stop", "work"]),
     // changes.rs, `rounds`: a wait on a round alone changes, by its claims.
+    never("WaitChanged", "/queue_entries", &["largest"]),
+    never("WaitChanged", "/queue_entries/*", &[]),
     never("WaitChanged", "/unanswered_claim_count", &["empty"]),
-    never("WaitChanged", "/queue_entries/*/branch", &["largest"]),
     // changes.rs, `waits`: a stall names the answerer and no more.
     never("WaitStalled", "/question_id", &["given"]),
     never("WaitStalled", "/answerer_unknown_reason", &["given", "largest"]),
     never("AgentRead", "/exited/kind", &["signal"]),
     never("AgentRead", "/exited/signal", &["given"]),
-    never("AgentLeft", "/process", &["given"]),
     never("AgentLeft", "/end", &["empty"]),
     never("ScreenRead", "/end", &["empty"]),
-    never("ConversationProcessesRead", "/left", &["given"]),
     never("WatchStarted", "/by", &["given"]),
     // The questions of stop-shorts are answered by `AnswerReceived`: this
     // answers a decision, by a word of its kind and by somebody (drive.rs).
     never("QuestionAnswered", "/answer_text", &["largest"]),
     never("QuestionAnswered", "/answered_by", &["empty"]),
     // A drive's id has at most 128 characters (weir-drive-id).
-    never("PlaceRegistered", "/drive", &["largest"]),
-    never("NotesRead", "/drive", &["largest"]),
-    never("NotesLaunchOwed", "/drive", &["largest"]),
-    never("NotesLaunchEnded", "/drive", &["largest"]),
-    never("OriginAdded", "/drive", &["largest"]),
-    never("StreamPaused", "/drive", &["largest"]),
-    never("StreamDrained", "/drive", &["largest"]),
-    never("StreamResumed", "/drive", &["largest"]),
-    never("RepositoriesChanged", "/drive", &["largest"]),
+    never("PlaceRegistered", "/drive_id", &["largest"]),
+    never("NotesRead", "/drive_id", &["largest"]),
+    never("NotesLaunchOwed", "/drive_id", &["largest"]),
+    never("NotesLaunchEnded", "/drive_id", &["largest"]),
+    never("OriginAdded", "/drive_id", &["largest"]),
+    never("StreamPaused", "/drive_id", &["largest"]),
+    never("StreamDrained", "/drive_id", &["largest"]),
+    never("StreamResumed", "/drive_id", &["largest"]),
+    never("RepositoriesChanged", "/drive_id", &["largest"]),
     // The socket's schema refuses these first (host/repositories.rs, `give`).
     never("RepositoriesChanged", "/repositories/*", &["largest"]),
     never("RepositoriesChanged", "/repositories", &["past"]),
@@ -162,7 +153,7 @@ pub const NEVER: &[Never] = &[
     never("BranchKept", "/repository_path", &["past"]),
     never("BranchReleased", "/repository_path", &["past"]),
     never("OriginAdded", "/repository_path", &["past"]),
-    never("OriginAdded", "/path", &["past"]),
+    never("OriginAdded", "/place_path", &["past"]),
     // The names of flume's own profiles alone (profiles.rs, `terminal` and
     // `agent`).
     never("AgentRegistered", "/terminal", &["largest"]),
@@ -191,8 +182,8 @@ pub const NEVER: &[Never] = &[
     never("NotesLaunchEnded", "/origin", &["past"]),
     never("QuestionAsked", "/addressee", &["past"]),
     never("QuestionAnswered", "/answered_by", &["past"]),
-    never("RoleWoken", "/role", &["past"]),
-    never("SessionAdded", "/stage", &["past"]),
+    never("RoleWakeFailureEnded", "/role", &["past"]),
+    never("SessionAdded", "/stage_path", &["past"]),
     // agent_acts.rs, `needs_to`: one of the addressees that its start names.
     never("StageEnded", "/addressee", &["past"]),
     never("StageEnded", "/group/written_number", &["past"]),
@@ -629,8 +620,8 @@ fn counted(boom: Option<BoomEntry>) -> Counted {
     Counted { start: 1, at: 900, head: commit(1), made_from: 2, boom }
 }
 
-fn unread_boom() -> Option<BoomEntry> {
-    Some(BoomEntry::Unread { reason: "Boom does not answer".into() })
+fn unread_boom(reason: String) -> Option<BoomEntry> {
+    Some(BoomEntry::Unread { reason })
 }
 
 fn names(count: usize) -> Vec<String> {
@@ -659,6 +650,7 @@ fn launches(t: &mut Table) {
     t.launch("/launch_id", Empty, FRESH, |h| h.place.launch_id = None);
     t.launch("/launch_id", Given, FRESH, |h| h.place.launch_id = some("lch-1"));
     t.launch("/intent", Given, FRESH, |_| {});
+    t.launch("/intent/digest", Given, FRESH, |_| {});
     t.launch_text("/intent/name", FRESH, |h, s| {
         h.place.intent = IntentKey::Launch { name: s, digest: "d".into() };
     });
@@ -887,15 +879,15 @@ fn place(t: &mut Table) {
     t.turn("/outcome", kind("landed"), FRESH, over(landed(), None, None));
     t.turn("/outcome", kind("dropped"), FRESH, over(Over::Dropped, None, None));
     t.turn("/outcome", kind("done"), FRESH, over(Over::Done, None, None));
-    t.act("/outcome", kind("refused"), |real, place| joined(real).refuse(place, "it was not made", Some(&commit(1)), writes(real))).ends = true;
+    t.act("/outcome", kind("refused"), |real, place| real.engine().let_go_as_refused(place, "it was not made")).ends = true;
     t.turn("/landed_revision", Empty, FRESH, over(Over::Dropped, None, None));
     t.turn("/landed_revision", Given, FRESH, over(landed(), None, None));
-    t.turn("/kept_branch_head", Empty, FRESH, over(Over::Dropped, some("no more"), None));
-    t.turn("/kept_branch_head", Given, FRESH, over(Over::Dropped, some("no more"), Some(commit(1))));
+    t.turn("/branch_head", Empty, FRESH, over(Over::Dropped, some("no more"), None));
+    t.turn("/branch_head", Given, FRESH, over(Over::Dropped, some("no more"), Some(commit(1))));
     t.turn("/reason", Empty, FRESH, over(Over::Dropped, None, None));
     t.text("/reason", FRESH, move |h, s| over(Over::Dropped, Some(s), None)(h));
     // A role's run, whose kind lands nothing (runs/ends.rs, `run_ended`).
-    let run = t.turn("/kept_branch_head", Given, FRESH, over(Over::Done, some("its run is over"), Some(commit(1))));
+    let run = t.turn("/branch_head", Given, FRESH, over(Over::Done, some("its run is over"), Some(commit(1))));
     run.launched = Some(Box::new(|h| h.place.kind.lands = false));
     run.what = " of a run that is over with its branch kept";
     let nothing = |head: Option<Revision>| {
@@ -904,7 +896,7 @@ fn place(t: &mut Table) {
             h.ends.push(end(EndOf::Nothing { words: "nothing to land".into(), head: head.clone() }));
         }
     };
-    t.turn("/kept_branch_head", Given, FRESH, nothing(Some(commit(1)))).what = " with nothing to land";
+    t.turn("/branch_head", Given, FRESH, nothing(Some(commit(1)))).what = " with nothing to land";
 
     t.event = "WorktreeCreated";
     t.launch("", Written, FRESH, |_| {});
@@ -921,13 +913,10 @@ fn place(t: &mut Table) {
     .what = " after an agent";
 
     t.event = "PlacePriorityChanged";
-    let id = |h: &HeldState| h.trace.as_ref().expect("a trace").trace.clone();
     let priority = move |h: &mut HeldState, priority: i64, control: Option<String>| {
         h.priority = priority;
         let from = if control.is_some() { PriorityFrom::Control } else { PriorityFrom::Caller };
         h.priority_from = PriorityHeld { from, control: control.clone() };
-        let words = format!("the place {}'s priority is {priority} now", id(h));
-        h.done_controls.extend(control.map(|id| ControlDone { id, words }));
     };
     t.turn("/source", kind("caller"), FRESH, move |h| priority(h, 3, None));
     t.turn("/source", kind("control"), FRESH, move |h| priority(h, 3, some("ctl-1")));
@@ -937,12 +926,6 @@ fn place(t: &mut Table) {
 
     t.event = "PlaceStreamChanged";
     let moved = move |h: &mut HeldState, stream: String| {
-        let from = std::mem::take(&mut h.place.stream.name);
-        let words = format!(
-            "the place {} runs in the stream {stream} now, moved from {from}: its later agents start in {stream}, and an agent of it that runs stays where it opened",
-            id(h)
-        );
-        h.done_controls.push(ControlDone { id: "ctl-1".into(), words });
         h.place.stream = StreamHeld { name: stream, from: StreamFrom::Move, selector: None, control: some("ctl-1") };
     };
     t.text("/stream", FRESH, moved);
@@ -977,11 +960,11 @@ fn place(t: &mut Table) {
     t.event = "RoleWakeFailed";
     t.text("/role", FRESH, |h, s| drop(h.unwoken.insert(s, "no".into())));
     t.text("/reason", FRESH, |h, s| drop(h.unwoken.insert("ops".into(), s)));
-    t.event = "RoleWoken";
+    t.event = "RoleWakeFailureEnded";
     const UNWOKEN: Base = Base { launch: fresh, turns: &[cannot_wake] };
     t.turn("", Written, UNWOKEN, |h| h.unwoken.clear());
     for (says, size) in t.sizes("/role") {
-        let role = t.forms.text("RoleWoken", "/role", size);
+        let role = t.forms.text("RoleWakeFailureEnded", "/role", size);
         let case = t.launch("/role", says, FRESH, move |h| drop(h.unwoken.insert(role.clone(), "no".into())));
         let Step::Launch(launched) = std::mem::replace(&mut case.step, Step::Turn(Box::new(|h| h.unwoken.clear()))) else {
             unreachable!("the case launches");
@@ -1076,9 +1059,9 @@ fn chart(t: &mut Table) {
         });
     };
     t.event = "StageEntered";
-    t.text("/stage", CHART, enters);
+    t.text("/stage_path", CHART, enters);
     t.event = "SessionAdded";
-    t.text("/stage", CHART, enters);
+    t.text("/stage_path", CHART, enters);
 
     t.event = "WorkSentBack";
     let word = |word: &str| Says::Word(word.into());
@@ -1141,7 +1124,8 @@ fn waits(t: &mut Table) {
     t.turn("/deliverable_baseline", Given, FRESH, move |h| counts(h, None));
     t.turn("/deliverable_baseline/boom_entry", Empty, FRESH, move |h| counts(h, None));
     t.turn("/deliverable_baseline/boom_entry", Given, FRESH, move |h| counts(h, Some(BoomEntry::Read { entry: 5 })));
-    t.turn("/deliverable_baseline/boom_entry", Empty, FRESH, move |h| counts(h, unread_boom())).what = " with Boom's log unread";
+    t.turn("/deliverable_baseline/boom_entry_unread_reason", Empty, FRESH, move |h| counts(h, None));
+    t.text("/deliverable_baseline/boom_entry_unread_reason", FRESH, move |h, s| counts(h, unread_boom(s)));
 
     t.event = "RoomWaitEnded";
     let over = |h: &mut HeldState| {
@@ -1173,8 +1157,8 @@ fn waits(t: &mut Table) {
     let asked = |h: &mut HeldState| stops_short(h);
     t.turn("/waiting_on", word("person"), BEGUN, asked);
     t.turn("/waiting_on", word("agent"), BEGUN, move |h| unread(h, names(2)));
-    t.turn("/waiting_on", word("work"), BEGUN, move |h| works(h, vec![task("t".into(), some("it builds"), Some(900))]));
-    t.turn("/waiting_on", word("work"), TAKEN, |h| h.take.fix_waits = true).what = " of the places on a branch";
+    t.turn("/waiting_on", word("agent_tasks"), BEGUN, move |h| works(h, vec![task("t".into(), some("it builds"), Some(900))]));
+    t.turn("/waiting_on", word("places_on_branch"), TAKEN, |h| h.take.fix_waits = true);
     t.turn("/waiting_on", word("merge_queue"), FRESH, move |h| contest(h, &|_| {}));
     t.turn("/waiting_on", word("round"), BEGUN, waits_on_a_round);
     t.turn("/question_id", Empty, FRESH, move |h| contest(h, &|_| {}));
@@ -1256,9 +1240,9 @@ fn waits(t: &mut Table) {
     t.text("/reason", ROUND, |h, s| round(h).unread = Some(s));
     t.turn("/unanswered_claim_count", Given, ROUND, move |h| round(h).waiting = claims(2));
     t.turn("/queue_entries", Empty, ROUND, |h| round(h).unread = some("no"));
-    t.list("/queue_entries", ROUND, move |h, count| round(h).waiting = claims(count));
-    t.text("/queue_entries/*/id", ROUND, |h, s| round(h).waiting = vec![s]);
-    t.turn("/queue_entries/*/branch", Empty, ROUND, move |h| round(h).waiting = claims(1));
+    t.turn("/unanswered_claims", Empty, ROUND, |h| round(h).unread = some("no"));
+    t.list("/unanswered_claims", ROUND, move |h, count| round(h).waiting = claims(count));
+    t.text("/unanswered_claims/*", ROUND, |h, s| round(h).waiting = vec![s]);
     t.event = "WaitEnded";
     t.turn("/round_end_boom_entry", Empty, ROUND, |h| stage(h).round = None);
     t.turn("/round_end_boom_entry", Given, ROUND, |h| round(h).taken = Some(9));
@@ -1308,7 +1292,8 @@ fn starts(t: &mut Table) {
     t.launch("/deliverable_baseline", Given, BEGUN, move |h| counts(h, Some(counted(None))));
     t.launch("/deliverable_baseline/boom_entry", Empty, BEGUN, move |h| counts(h, Some(counted(None))));
     t.launch("/deliverable_baseline/boom_entry", Given, BEGUN, move |h| counts(h, Some(counted(Some(BoomEntry::Read { entry: 5 })))));
-    t.launch("/deliverable_baseline/boom_entry", Empty, BEGUN, move |h| counts(h, Some(counted(unread_boom())))).what = " with Boom's log unread";
+    t.launch("/deliverable_baseline/boom_entry_unread_reason", Empty, BEGUN, move |h| counts(h, Some(counted(None))));
+    t.launch_text("/deliverable_baseline/boom_entry_unread_reason", BEGUN, move |h, s| counts(h, Some(counted(unread_boom(s)))));
     let boom = |h: &mut HeldState, boom: Option<BoomEntry>| {
         start(h).boom.clone_from(&boom);
         if let Some(counts) = &mut stage(h).counts {
@@ -1317,7 +1302,8 @@ fn starts(t: &mut Table) {
     };
     t.launch("/boom_entry", Empty, BEGUN, move |h| boom(h, None));
     t.launch("/boom_entry", Given, BEGUN, move |h| boom(h, Some(BoomEntry::Read { entry: 5 })));
-    t.launch("/boom_entry", Empty, BEGUN, move |h| boom(h, unread_boom())).what = " with Boom's log unread";
+    t.launch("/boom_entry_unread_reason", Empty, BEGUN, move |h| boom(h, None));
+    t.launch_text("/boom_entry_unread_reason", BEGUN, move |h, s| boom(h, unread_boom(s)));
     t.launch("/instructions", Empty, BEGUN, |h| start(h).words = None);
     t.launch_text("/instructions", BEGUN, |h, s| start(h).words = Some(s));
     let group = |h: &mut HeldState, number: Option<String>| {
@@ -1351,6 +1337,17 @@ fn starts(t: &mut Table) {
     let labels = ["host_repository_kind", "host_kind", "host_repository", "kind"];
     t.launch_words("/label_source", BEGUN, &labels, move |h, w| label(h, "l".into(), of(w)));
     t.launch_text("/stream", BEGUN, |h, s| start(h).stream = Some(s));
+    t.launch("/session_source", Empty, BEGUN, |h| {
+        // An agent opened beside a pane opens in no session of its own.
+        start(h).settings.beside = some("{{pane}}");
+        start(h).session = None;
+    });
+    t.launch("/branch_head", Empty, BEGUN, |h| {
+        let start = start(h);
+        (start.start_head, start.last_head) = (Revision::new(""), Revision::new(""));
+        stage(h).counts = None;
+    });
+    t.launch("/branch_head", Given, BEGUN, |_| {});
     let own = |h: &mut HeldState, left_out: Vec<String>| {
         let file = OwnFile { layer: Layer::Host, written: "a.json".into(), read: "/a.json".into(), left_out };
         start(h).own = Some(OwnHeld { files: vec![file], passed: some("--settings") });
@@ -1368,13 +1365,11 @@ fn starts(t: &mut Table) {
     };
     t.text_of_launch("/stage", FRESH, renamed, move |h| refused(h, some("brief"), None));
     t.turn("/unfilled_part", Empty, FRESH, move |h| refused(h, None, some("no model")));
-    t.turn("/missing_setting", Empty, FRESH, move |h| refused(h, some("brief"), None));
-    t.text("/missing_setting", FRESH, move |h, s| refused(h, None, Some(s)));
     t.text("/reason", FRESH, move |h, s| refused(h, None, Some(s)));
 
     // Only the store's own check refuses a path of the computer in a name.
-    let path = "the file /repositories/acme/.claude/settings.json could not be read";
-    t.turn("/missing_setting", Says::Given, FRESH, move |h| refused(h, None, some(path))).what = " with a path in its words";
+    let path = "the file /repositories/acme/.config/settings.json could not be read";
+    t.turn("", Written, FRESH, move |h| refused(h, None, some(path))).what = " with a path in its words";
 
     t.event = "AgentOpened";
     const OPENING: Base = Base { launch: unopened, turns: &[|h| start(h).opening = some("a command")] };
@@ -1437,6 +1432,8 @@ fn starts(t: &mut Table) {
     t.text("/from_account", BEGUN, move |h, s| moves(h, &|of| of.from.clone_from(&s)));
     t.text("/to_account", BEGUN, move |h, s| moves(h, &|of| of.to.clone_from(&s)));
     t.words("/reason", BEGUN, &["spent", "threshold", "full"], move |h, w| moves(h, &|of_| of_.why = of(w)));
+    t.turn("/conversation_carried", Empty, BEGUN, move |h| moves(h, &|_| {}));
+    t.turn("/conversation_carried", Given, BEGUN, move |h| moves(h, &|of| of.carried = Some(false)));
     t.turn("/usage_window", Empty, BEGUN, move |h| moves(h, &|_| {}));
     t.text("/usage_window", BEGUN, move |h, s| moves(h, &|of| of.window = Some(s.clone())));
     t.turn("/account_full_until_at", Empty, BEGUN, move |h| moves(h, &|_| {}));
@@ -1545,8 +1542,8 @@ fn ends(t: &mut Table) {
         stage.end = Some(end);
     };
     let said = |last_words: Option<String>| StageEnd { last_words, ..StageEnd::default() };
-    t.turn("/reason", Empty, BEGUN, move |h| stuck(h, said(None)));
-    t.text("/reason", BEGUN, move |h, s| stuck(h, said(Some(s))));
+    t.turn("/last_words_file", Empty, BEGUN, move |h| stuck(h, said(None)));
+    t.turn("/last_words_file", Given, BEGUN, move |h| stuck(h, said(some("I wait"))));
     let read = t.turn("", Written, BEGUN, move |h| stuck(h, StageEnd { head: Some(commit(8)), commits: vec![commit(8)], ..said(some("I wait")) }));
     read.what = " as a settle reads it, its head and commits with it";
     t.event = "StageRecovered";
@@ -1672,6 +1669,8 @@ fn asks(t: &mut Table) {
     };
     t.turn("/delivery_method", word("message"), SHORT, move |h| answers(h, "this".into(), None, false, None));
     t.turn("/delivery_method", word("retry"), SHORT, retried);
+    t.turn("/deliverable_baseline", Empty, SHORT, retried);
+    t.turn("/deliverable_baseline", Given, SHORT, move |h| answers(h, "this".into(), None, false, None));
     t.turn("/end_key", Empty, SHORT, move |h| answers(h, "this".into(), None, false, None));
     t.text("/answer_text", SHORT, move |h, s| answers(h, s, some("ops"), true, None));
     t.turn("/answered_by", Empty, SHORT, move |h| answers(h, "this".into(), None, true, None));
@@ -1680,8 +1679,8 @@ fn asks(t: &mut Table) {
     t.turn("/sent_at", Given, SHORT, move |h| answers(h, "this".into(), None, true, None));
     t.turn("/deliverable_baseline/boom_entry", Empty, SHORT, move |h| answers(h, "this".into(), None, true, None));
     t.turn("/deliverable_baseline/boom_entry", Given, SHORT, move |h| answers(h, "this".into(), None, true, Some(BoomEntry::Read { entry: 5 })));
-    t.turn("/deliverable_baseline/boom_entry", Empty, SHORT, move |h| answers(h, "this".into(), None, true, unread_boom())).what =
-        " with Boom's log unread";
+    t.turn("/deliverable_baseline/boom_entry_unread_reason", Empty, SHORT, move |h| answers(h, "this".into(), None, true, None));
+    t.text("/deliverable_baseline/boom_entry_unread_reason", SHORT, move |h, s| answers(h, "this".into(), None, true, unread_boom(s)));
 
     t.event = "QuestionAnswered";
     t.text("/answered_by", CHART, |h, by| {
@@ -1911,7 +1910,7 @@ fn of_the_computer(t: &mut Table) {
     t.launch_text("/repository_path", FRESH, |h, s| h.place.repository = s);
     t.launch_text("/location_path", FRESH, |h, s| h.place.location = s);
     t.event = "PlaceUnregistered";
-    t.act("", Written, |real, place| joined(real).remove(place, None, writes(real))).ends = true;
+    t.act("", Written, |real, place| joined(real).remove(place, &writes(real))).ends = true;
     t.event = "CheckoutRegistered";
     let one = at(|h| {
         fresh(h);
@@ -1990,7 +1989,6 @@ fn of_the_computer(t: &mut Table) {
     t.list("/processes", FRESH, move |h, count| waits(h, count, None));
     t.turn("/unread_words", Empty, FRESH, move |h| waits(h, 0, None));
     t.text("/unread_words", FRESH, move |h, s| waits(h, 0, Some(s)));
-    t.turn("/left", Empty, FRESH, move |h| waits(h, 0, None));
 
     t.event = "ProcessTrackingStarted";
     let holds = |h: &mut HeldState, scope: Option<String>, unscoped: Option<String>| {
@@ -2012,7 +2010,6 @@ fn of_the_computer(t: &mut Table) {
     t.event = "ScreenRead";
     t.turn("/end", Given, SHORT, |h| h.stages[0].end.as_mut().expect("an end").screen = some("a screen"));
     t.event = "AgentLeft";
-    t.turn("/process", Empty, SHORT, |h| h.stages[0].end.as_mut().expect("an end").left_in_pane = true);
     t.turn("/end", Given, SHORT, |h| h.stages[0].end.as_mut().expect("an end").left_in_pane = true);
 }
 
@@ -2073,13 +2070,17 @@ fn wrote(real: &RealStores, key: &HostKey, change: impl FnOnce(Option<HostDocume
 fn documents(t: &mut Table) {
     use Says::{Empty, Given, Written};
     t.event = "AccountSpent";
-    let spends = |real: &RealStores, pool: String, account: String, words: Option<String>, window: Option<String>| {
+    let spends_by = |real: &RealStores, unread: bool, pool: String, account: String, words: Option<String>, window: Option<String>| {
         let at = real.world.host.now();
         wrote(real, &HostKey::Account { pool, account }, |_| {
-            let spent = AccountSpent { until: LATER, words: words.clone(), recorded_at: at, unread: false, again: false, window: window.clone() };
+            let spent = AccountSpent { until: LATER, words: words.clone(), recorded_at: at, unread, again: false, window: window.clone() };
             Some(HostDocument::Account(AccountDocument { spent: Some(spent), reading: None }))
         })
     };
+    let spends = move |real: &RealStores, pool, account, words, window| spends_by(real, false, pool, account, words, window);
+    for (source, unread, window) in [("guess", true, None), ("usage_reading", false, some("5h")), ("program", false, None)] {
+        t.act("/reset_source", Says::Word(source.into()), move |real, _| spends_by(real, unread, "p".into(), own(), None, window.clone()));
+    }
     t.act_text("/pool", move |real, _, s| spends(real, s, own(), None, None));
     t.act_text("/account", move |real, _, s| spends(real, own(), s, None, None));
     t.act("/words", Empty, move |real, _| spends(real, "p".into(), own(), None, None));
@@ -2194,7 +2195,7 @@ fn documents(t: &mut Table) {
         ("/profile", |of, s| of.profile = s),
         ("/address", |of, s| of.address = Some(s)),
         ("/repository_path", |of, s| of.repository = s),
-        ("/path", |of, s| of.place = PlaceId::new(s)),
+        ("/place_path", |of, s| of.place = PlaceId::new(s)),
         ("/kind", |of, s| of.kind = s),
         ("/source", |of, s| of.source = s),
         ("/launched_name", |of, s| of.name = s),

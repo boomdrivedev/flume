@@ -2810,9 +2810,9 @@ impl Terminal for Rex {
         }
     }
 
-    fn session(&self) -> Option<String> {
-        let caller = self.caller.as_ref()?;
-        self.address_kept(caller).ok()
+    fn session(&self) -> Result<Option<String>, String> {
+        let caller = self.caller.as_ref();
+        caller.map(|at| self.address_kept(at)).transpose()
     }
 
     fn address(&self, named: &str) -> Result<Option<String>, String> {
@@ -4110,9 +4110,9 @@ mod tests {
             assert_eq!(caller_of(id, server), None, "{id:?} {server:?}");
         }
         let (rex, scratch, ran) = over_records("caller");
-        assert_eq!(rex.session(), None);
+        assert_eq!(rex.session(), Ok(None));
         let rex = rex.with_caller(Some(block.clone()));
-        assert_eq!(rex.session(), Some(block.address()));
+        assert_eq!(rex.session(), Ok(Some(block.address())));
         assert_eq!(rex.address(&block.shown()), Ok(Some(block.address())));
         assert_eq!(rex.named_block(&block.address()), Ok(block));
         assert!(ran.none(), "a rex command was run");
