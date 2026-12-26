@@ -4096,17 +4096,17 @@ mod tests {
             )
             .with_accounts(accounts);
             assert_eq!(
+                opens_with(&keeps, &opened, &world).await,
+                Vec::<String>::new(),
+                "the stores open"
+            );
+            assert_eq!(
                 keeps.served().await,
                 vec![
                     "drv-a".to_string(),
                     "drv-b".to_string(),
                     "local".to_string()
                 ]
-            );
-            assert_eq!(
-                opens_with(&keeps, &opened, &world).await,
-                Vec::<String>::new(),
-                "the stores open"
             );
             assert_eq!(
                 opened.drives(),
