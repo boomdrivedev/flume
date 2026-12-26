@@ -118,6 +118,7 @@ pub fn bump(agents: usize) -> Kind {
         }],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }

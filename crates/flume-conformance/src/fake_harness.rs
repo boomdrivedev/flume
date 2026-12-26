@@ -115,6 +115,7 @@ pub fn flumes_own() -> Vec<Kind> {
         ],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     };
     let mut repeating = change.clone();
@@ -136,6 +137,7 @@ pub fn flumes_own() -> Vec<Kind> {
             stages: vec![code.clone()],
             fix: None,
             fix_limit: None,
+            lands_as: None,
             statechart: None,
         },
         Kind {
@@ -149,6 +151,7 @@ pub fn flumes_own() -> Vec<Kind> {
             stages: vec![code],
             fix: None,
             fix_limit: None,
+            lands_as: None,
             statechart: None,
         },
         change,
@@ -205,6 +208,7 @@ pub fn flumes_own() -> Vec<Kind> {
         stages: vec![],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: Some(KindStatechart {
             title: "Change".into(),
             text: CHANGE_6.into(),

@@ -535,6 +535,19 @@ pub struct SubmissionOf {
     /// The submission's number in its place, from 1, as the event of the
     /// merge queue's answer holds it.
     pub number: u32,
+    /// The one line that the work lands under, a Conventional Commits
+    /// subject, which the merge queue writes as given. None for a base
+    /// place's. It tells no submission from another
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    pub subject: Option<String>,
+}
+
+impl SubmissionOf {
+    /// Whether `other` is this submission asked again: of the same place,
+    /// launch and number, whatever subject each has.
+    pub fn same_as(&self, other: &SubmissionOf) -> bool {
+        (&self.place, &self.launch, self.number) == (&other.place, &other.launch, other.number)
+    }
 }
 
 /// What launched a place.

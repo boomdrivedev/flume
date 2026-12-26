@@ -289,6 +289,7 @@ complete and flume tidies it.
 | `branch` | the prefix of its places' branches | the kind's name |
 | `starts_unready` | the first stage starts in a place that could not be made ready | `false` |
 | `lands` | flume submits the place once the last stage delivers | `false` |
+| `lands_as` | on a kind that lands, the type its places' work lands as, one word of lowercase letters such as `feat` or `fix`, which goes before the place's title ([the line a place lands under](/guides/merge-queue/#the-line-a-place-lands-under)) | `chore` |
 | `agents` | settings for every stage's agent, and for the stages named under `agents.stages.<stage>` | none |
 | `stages` | the stages, in order: at least one, or `stages = []` for a kind that lands with no stages ([a kind with no stages](#a-kind-with-no-stages)) | refused |
 | `landing_fix` | on a kind that lands with no stages, the kind its fixes run as when the merge queue sends its branch back, by that kind's identity with its version, as `flume/fix@1` | no fix |
@@ -654,7 +655,7 @@ final = true
 
 A table holds either `stages` or `regions`: one that holds both
 refuses the launch, naming the field. A statechart kind's `title`,
-`label`, `branch` and `lands` mean what a simple kind's do.
+`label`, `branch`, `lands` and `lands_as` mean what a simple kind's do.
 
 ### A stage's sessions
 

@@ -15,6 +15,9 @@
 //! spells it, which the core resolves at its place's launch as a launch's
 //! name
 //! (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats). A
+//! kind's `lands_as`, the type that its places' work lands as, is given as
+//! weir's crate reads it in both formats, and none where the kind gives
+//! none (flume-lands-a-place-under-its-title-and-its-kinds-type). A
 //! kind's `agents` table, and a `[kinds.<kind>]` table that gives settings
 //! to a kind declared elsewhere, are weir's too: each is mapped onto the
 //! seam's settings for every stage and for each stage it names, the latter
@@ -1177,6 +1180,7 @@ fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>)
         branch_prefix: kind.branch.clone(),
         starts_unready: kind.starts_unready,
         lands: kind.lands,
+        lands_as: kind.lands_as.clone(),
         agents: map_agents(&kind.agents, &format!("{at}.agents"), beside, problems),
         stages: kind
             .stages
@@ -1253,6 +1257,7 @@ fn map_statechart(
         branch_prefix: kind.branch.clone(),
         starts_unready: false,
         lands: kind.lands,
+        lands_as: kind.lands_as.clone(),
         agents: KindSettings::default(),
         stages: vec![],
         label: kind.label.clone(),
@@ -2638,6 +2643,35 @@ agents = [{ instructions = "keep it short" }]
             ]),
             "each kind's landing fix and its bound"
         );
+    }
+
+    /// kinds-profile's "Both formats, given and left out".
+    #[test]
+    fn a_kind_gives_what_it_lands_as() {
+        let given = |repository: &Tree| match repository.read() {
+            KindsRead::Read { kinds, .. } => kinds
+                .into_iter()
+                .map(|kind| (kind.name, kind.lands_as))
+                .collect::<BTreeMap<_, _>>(),
+            other => panic!("the declaration read as {other:?}"),
+        };
+        let feat = Some("feat".to_string());
+        assert_eq!(
+            given(&declaring_trained(&trained("lands_as = \"feat\""))),
+            BTreeMap::from([
+                ("mend".to_string(), None),
+                ("train".to_string(), feat.clone())
+            ]),
+            "a simple kind that gives it and one that does not"
+        );
+        let repository = declaring_persona("lands-as");
+        assert_eq!(given(&repository)["persona"], None, "a statechart kind's");
+        repository.write(
+            DECLARATION,
+            &PERSONA.replacen("lands = true\n", "lands = true\nlands_as = \"feat\"\n", 1),
+        );
+        repository.commit("persona lands as a feature");
+        assert_eq!(given(&repository)["persona"], feat, "a statechart kind's");
     }
 
     #[test]

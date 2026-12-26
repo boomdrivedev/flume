@@ -52,6 +52,7 @@ says how to set sluice up.
 
 ```console
 $ flume launch --kind fix --name the-parser-reads-tabs \
+    --title "The parser keeps a tab after a quote" \
     --brief "The parser drops a tab after a quote." --recipient me
 launched ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs
 ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs: fix@1 (flume), live
@@ -191,10 +192,14 @@ $ flume status fix--the-parser-reads-tabs
   ended stage/code/1/delivered: code delivered; pending for me
   ended submission/1/landed: submission landed d185a879b51dba33555c036392b50443f4dfc5e8; pending for me
 $ git log --oneline main
-d185a87 chore(land): #1 fix/the-parser-reads-tabs
+d185a87 chore: The parser keeps a tab after a quote
 3abbf3b fix(parser): keep a tab after a quote
 84130b3 chore: start
 ```
+
+The landing's first line is the launch's title, after the type its kind
+lands as, `chore` where the kind gives none ([the line a place lands
+under](/guides/merge-queue/#the-line-a-place-lands-under)).
 
 The worktree is gone, and so is the branch, since `main` holds every
 commit of it. flume keeps only the place's record, since two ends are
