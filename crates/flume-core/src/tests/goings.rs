@@ -1,7 +1,7 @@
 //! What a launch that is refused and a close may touch: their own place alone.
 
 use crate::telemetry::tests::{held, World};
-use flume_seams::{HeldState, Phase, PlaceId, TraceHeld};
+use flume_seams::{AgentState, Exit, HeldState, Phase, PlaceId, TraceHeld};
 
 /// The place `fix--one` as the launch whose trace is `trace` makes it.
 fn making(trace: &str) -> HeldState {
@@ -56,4 +56,30 @@ fn an_agent_of_no_place_is_not_closed() {
     let why = closed.expect_err("the close of no place");
     assert!(why.contains("no place"), "{why}");
     assert_eq!(world.terminal.log.count("close"), 0, "the closes asked");
+}
+
+/// A terminal that flume only prints a command for neither closes it nor reads
+/// it, so the agent of a stage that still runs has ended once its watch heard
+/// its exit.
+#[test]
+fn an_agent_whose_exit_was_heard_has_ended() {
+    let world = World::new();
+    let place = world.launch("one");
+    let held = world.store.held(&place).expect("the place");
+    let start = held.stages[0].start.clone().expect("its start");
+    world.terminal.refuse_close(&start.identity);
+    world
+        .terminal
+        .set_state(&start.identity, AgentState::Unknown);
+    let engine = world.engine();
+    let closed = engine.close_agent(&place, &start);
+    closed.expect_err("the close while it runs");
+    world
+        .terminal
+        .send_exit(&start.identity, Exit::Code { code: 2 });
+    world
+        .terminal
+        .set_state(&start.identity, AgentState::Unknown);
+    let closed = engine.close_agent(&place, &start);
+    assert_eq!(closed, Ok(None), "the close once it exited");
 }

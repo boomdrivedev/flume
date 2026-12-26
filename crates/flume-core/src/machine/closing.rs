@@ -8,6 +8,7 @@ use super::changes::CLOSES;
 use super::queue::{ActCame, Asks, Standing};
 use super::state::{OpenAct, PlaceState};
 use crate::joined::Changed;
+use crate::observe::Look;
 use crate::start::Starts;
 use crate::Engine;
 use flume_events::v10::{ActKind, ActResult};
@@ -130,13 +131,7 @@ impl Engine {
         if self.agent_on(start).state() == AgentState::Stopped {
             return true;
         }
-        self.record_of(place, Some(&start.identity));
-        let state = self.store.place_state(place);
-        state.is_some_and(|state| {
-            let index = state.held.index_of(&start.identity);
-            let start = index.and_then(|index| state.held.stages[index].start.as_ref());
-            start.is_some_and(StartHeld::exited)
-        })
+        self.observe(place, start, Look::Life).exited()
     }
 
     /// Records `came`, how a close of the place ended, or keeps it for the
