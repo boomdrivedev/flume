@@ -607,6 +607,12 @@ struct LaunchArgs {
     /// named.
     #[arg(long)]
     base: Option<String>,
+    /// The line that the work lands under, after the type that its kind
+    /// lands as, for a reader of the release notes: one line of 1 to 200
+    /// characters. The place's name in words where none is given. A title
+    /// with a type of its own, such as `fix: `, keeps it.
+    #[arg(long, value_name = "TITLE")]
+    title: Option<String>,
     #[arg(long, conflicts_with = "brief_file")]
     brief: Option<String>,
     #[arg(long, value_name = "FILE")]
@@ -2051,6 +2057,7 @@ fn launch_at(
             .map(PlaceId::new),
         drive: args.drive.clone(),
         take_up: args.take_up.clone().map(Revision::new),
+        title: args.title.clone(),
         priority_from: flume_seams::PriorityFrom::Launch,
         id: args.id.clone(),
     })
@@ -2209,6 +2216,31 @@ mod tests {
         assert_eq!(named.take_up, Some(Revision::new(head)));
         let none = launched(&["flume", "launch", "--kind", "fix", "--name", "one"]);
         assert_eq!(none.take_up, None);
+    }
+
+    /// command-line's "A title on the command line": the launch the core is
+    /// given has the title that `--title` gives, as given, and none with no
+    /// `--title` (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[test]
+    fn launch_passes_its_title_to_the_core() {
+        use clap::Parser;
+        let launched = |more: &[&str]| {
+            let words = ["flume", "launch", "--kind", "fix", "--name", "one"];
+            let cli = Cli::try_parse_from(words.iter().chain(more)).expect("the words parse");
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {more:?}");
+            };
+            launch_at(
+                args,
+                &Caller::of_process(&|_| None),
+                "/r".into(),
+                "main".into(),
+            )
+            .expect("a launch")
+        };
+        let title = "A settle reads each place once";
+        assert_eq!(launched(&["--title", title]).title.as_deref(), Some(title));
+        assert_eq!(launched(&[]).title, None);
     }
 
     /// command-line's "An id on the command line": the launch the core is

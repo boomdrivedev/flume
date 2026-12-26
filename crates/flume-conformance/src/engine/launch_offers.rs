@@ -1384,11 +1384,15 @@ fn a_submit_names_its_place_and_its_launch(_: &()) -> Outcome {
         deliver_fix(&world, &id);
         world.settle(&id);
         let place = world.status(&id)?.store_id;
+        let subject = match &launch_by {
+            LaunchedBy::Lease { .. } => "chore: store drives",
+            LaunchedBy::Caller { .. } => "chore: one",
+        };
         let of = SubmissionOf {
             place: place.ok_or("status names the place's id in the store not")?,
             launch: launch_by,
             number: 1,
-            subject: Some("chore: one".into()),
+            subject: Some(subject.into()),
         };
         ensure_eq!(world.queue.asked_as(), vec![of], "whose the submits were");
     }

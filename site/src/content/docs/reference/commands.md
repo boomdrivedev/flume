@@ -91,7 +91,7 @@ lock` writes its lock and settles nothing.
 ## `flume launch`
 
 ```sh
-flume launch --kind <kind> --name <name> [--brief <text> | --brief-file <file>] [flags]
+flume launch --kind <kind> --name <name> [--title <title>] [--brief <text> | --brief-file <file>] [flags]
 ```
 
 | Flag | |
@@ -99,6 +99,7 @@ flume launch --kind <kind> --name <name> [--brief <text> | --brief-file <file>] 
 | `--kind <kind>` | The kind by its name, `<name>` or `<name>@<version>`, resolved from the launch's `--kinds` file, then the repository's `.config/flume.toml` at the base, then flume's own. Or by its identity, `<source>/<name>` or `<source>/<name>@<version>`, from that source alone: `flume`, `repo`, `launch` or one the host declares ([where kinds come from](/guides/kinds/#where-kinds-come-from)). Required. |
 | `--name <name>` | The work's name, which names its branch, `<prefix>/<name>`, and its place, `<kind>--<name>`. Required. |
 | `--base <branch>` | The branch the place is cut from and lands on; where none is named, the repository's [default branch](/reference/configuration/#the-repositorys-configflumetoml), its remote's. |
+| `--title <title>` | The line that the work lands under, for a reader of the release notes: one line of 1 to 200 characters, kept with the place as given. flume submits the place as `<type>: <title>`, the type the one its [kind lands as](/guides/kinds/#a-kinds-fields). A title that starts with a type of its own, such as `fix: `, keeps it. Where none is given, the title is the place's name in words ([the line a place lands under](/guides/merge-queue/#the-line-a-place-lands-under)). |
 | `--brief <text>` | What the work is, given whole to every stage whose prompt asks for `{{brief}}`. |
 | `--brief-file <file>` | The brief, read from a file once at the launch. |
 | `--params-file <file>` | The launch's parameters, read whole from a file once at the launch. flume keeps the file in the place's own folder as `params`, and reads, rewrites and runs no word of it; a command stage's `{{params}}` is its path ([command stages](/guides/kinds/#command-stages)). A file that cannot be read, or is not UTF-8 text, refuses the launch before anything is made. |
@@ -127,6 +128,9 @@ nothing it made, when:
 - it names a head with `--take-up` where flume kept no branch for the
   launch's kind and name, its branch standing with no such record or
   not standing at all;
+- its `--title` is blank, holds a line break or another control
+  character, or has more than 200 characters: the refusal names the title
+  and what is wrong with it;
 - the kind resolves to no declaration, or a declaration cannot be read;
 - the kind names a source the host does not declare, or one whose file
   cannot be read, or a version its source does not hold;

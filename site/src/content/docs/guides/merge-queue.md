@@ -59,6 +59,8 @@ ask on sluice host's socket, as this command in the place would ask it:
 sluice submit <base> --drive <drive> --priority <n> --no-wait --json
 ```
 
+The ask also names the [line the place lands under](#the-line-a-place-lands-under).
+
 `<n>` is the place's [priority](/reference/commands/#flume-priority) as
 the submit is made, zero and negative numbers too; flume chooses none. A
 submit again at the head of the place's live entry names that entry's own
@@ -96,6 +98,38 @@ takes: flume host sends it a line every ten seconds while it still makes
 the submission, and the command gives up only where no line comes for 60
 seconds. flume host makes the submission to its end even where the
 command has gone.
+
+## The line a place lands under
+
+A release's notes are made from the first line of each landing. flume
+submits each place under a line of its own, `<type>: <title>`, which
+sluice writes as the first line of the landing's commit:
+
+- **The title** is the one the launch gave with
+  [`--title`](/reference/commands/#flume-launch), else the place's name
+  with a space for each dash.
+- **The type** is the one the place's kind [lands
+  as](/guides/kinds/#a-kinds-fields), else `chore`. A fix lands as
+  `chore` where its base is not the repository's default branch, since no
+  release holds what it mends. Every other type stays on any base.
+
+A title that starts with a type of its own, in lowercase letters, is the
+whole line, whatever the kind and the base.
+
+| Place | Lands on | Line |
+|---|---|---|
+| a kind with `lands_as = "feat"`, titled `Export the ledger as CSV` | `main` | `feat: Export the ledger as CSV` |
+| the same kind, named `csv-export`, with no title | `main` | `feat: csv export` |
+| a kind with `lands_as = "fix"`, titled `The export keeps its header` | `main` | `fix: The export keeps its header` |
+| that fix, of a bolt | `bolt/spring` | `chore: The export keeps its header` |
+| a kind that gives no type, titled `docs: Say how to export` | `main` | `docs: Say how to export` |
+| the bolt itself, a [base place](#branches-that-land-on-branches) | `main` | sluice's own: `chore(land): #12 bolt/spring` |
+
+flume gives sluice no line for a base place, nor for a take of its base,
+and takes none from a commit, a brief or an agent's words. Where flume
+can't read the default branch, a fix keeps its type and is submitted all
+the same. A sluice older than 23 December 2026 writes the line after
+its own, as `chore(land): #12 feat: Export the ledger as CSV`.
 
 ## Reading the outcome
 

@@ -870,7 +870,8 @@ impl Engine {
             || self
                 .history
                 .default_branch(&place.repository)
-                .map_or(true, |branch| branch == place.base);
+                .ok()
+                .is_none_or(|branch| branch == place.base);
         Some(subject(title, &place.name, lands_as, released))
     }
 
