@@ -23,3 +23,7 @@ Each task names the narrowest check that shows it done; `<base>` is the branch t
 - [x] 3.2 The `launch` tool of `flume mcp` takes `title`, and `the_launch_tools_input_takes_a_title` holds the scenario. Check: `sluice exec <base> -- moon run flume:test-files -- the_launch_tools_input_takes_a_title`.
 - [x] 3.3 `plugins/claude/commands/launch.md` has the agent choose a title with the operator, one line that a reader of the release notes understands, and pass it as `--title`. Check: `sluice exec <base> -- moon run plugin-claude:validate`.
 - [x] 3.4 The site says it: `reference/commands.md` gives `--title` and what refuses it; `guides/kinds.mdx` gives `lands_as` in the table of a kind's fields; `guides/merge-queue.md` says under which line a place, a fix of a bolt and a bolt land, with an example of each; `guides/walkthrough.md` shows the new line where it shows a landing's. Every example is of any project that uses flume. Check: `sluice exec <base> -- moon run site:build`.
+
+## 4. What the verify stage found
+
+- [x] 4.1 `a_launcher_that_finds_its_start_otherwise_runs_nothing` in `crates/flume/tests/end_to_end/commands.rs` waits, at most 20 seconds, until the start of its third place is made before it reads the start's identity, and where none comes it prints the place's whole state and what flume host said. Every assertion of the test stays, and nothing of flume changes. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end commands::a_launcher_that_finds_its_start_otherwise_runs_nothing`.
