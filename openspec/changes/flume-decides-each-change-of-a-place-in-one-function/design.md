@@ -773,13 +773,13 @@ Each event of the second list holds `at: time` and `cause: cause_id`, and `place
 
 `?` marks a value that may be null. Each field is required all the same. `[x]` is a list of at most 500.
 
-Each event of a place, of every version, is kept whole in one table, `place_events`, and the fold reads it there. Weir's read-only tables and its log are how Flume reads a store, and weir's commit alone checks and writes an event.
+Each event of a place, of every version, is kept whole in one table, `place_events`, and the fold reads it there. The launches, the ends, the runs and the questions have no tables of their own. A move, a live control, an offer and a lease have one each. Weir's read-only tables and its log are how Flume reads a store, and weir's commit alone checks and writes an event.
 
 Flume writes no `PromotionPolicyRaised` and no `WorkSaved`, which belong to the pieces that raise a policy and save work, and no `SubmissionUnread` and no `EntryPassedOver`, since the next look at the merge queue reads both again.
 
 ### Older forms
 
-Flume writes the newest form of an event that it holds a place by. A place's state is built from `v10.PlaceLaunched` alone, so a place that only an older form launched has no state here. A drive's log is never rewritten, so its older events stay, and the tables of launches and ends list them. `v1.MoveAnswered` and `v5.LaunchDeclined` are the newest forms of their names. The events of versions 6, 7 and 9 are known and change nothing.
+Flume writes the newest form of an event that it holds a place by. A place's state is built from `v10.PlaceLaunched` alone, so a place that only an older form launched has no state here. A drive's log is never rewritten, so its older events stay, and the reads of launches and ends list them. `v1.MoveAnswered` and `v5.LaunchDeclined` are the newest forms of their names. The events of versions 6, 7 and 9 are known and change nothing.
 
 A drive whose store does not take version 10 can hold no launch: the launch is refused, naming the drive and the version.
 

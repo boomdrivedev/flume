@@ -1599,6 +1599,111 @@ fn a_place_of_the_older_forms_takes_its_next_acts() {
     });
 }
 
+/// The events of version 10 that the fold reads of a place, in an order that
+/// it reads them in, between its launch and its end.
+const FOLDED: [&str; 8] = [
+    "PlacePriorityChanged",
+    "PlaceStreamChanged",
+    "RoomWaitBegan",
+    "RoomWaitEnded",
+    "StageStarted",
+    "StageEnded",
+    "QuestionAsked",
+    "QuestionAnswered",
+];
+
+/// The places of version 10's examples: the first takes each event, the
+/// second is launched and ends, and the third is launched alone.
+const DECIDED: [&str; 3] = [
+    PLACE,
+    "4bf92f3577b34da6a3ce929d0e0e4736",
+    "7d3e1f5a92b84c06a1d9e4f7c2b85036",
+];
+
+/// Every example of version 10, as one history of [`DECIDED`] in parts: the
+/// launches, each event that the fold reads, every other event, and the
+/// ends. Examples that name one run or one question name two here, and the
+/// ends of the first run are numbered in turn.
+fn of_version_10() -> Vec<Vec<Event>> {
+    let pinned = std::env::var_os("FLUME_PUBLISHED_SCHEMAS")
+        .expect("FLUME_PUBLISHED_SCHEMAS names the pinned schemas: run this in the devenv shell");
+    let files = std::fs::read_dir(PathBuf::from(pinned).join("stores/flume/v10"));
+    let read_apart = ["shared", "PlaceLaunched", "PlaceEnded"];
+    let mut others: Vec<String> = files
+        .expect("version 10's schemas")
+        .filter_map(|file| {
+            let file = file.expect("a file").file_name();
+            let name = file.to_string_lossy();
+            name.strip_suffix(".schema.json").map(str::to_string)
+        })
+        .filter(|name| !read_apart.contains(&&**name) && !FOLDED.contains(&&**name))
+        .collect();
+    others.sort();
+    let read = |name: &str| {
+        let mut examples = examples_in(10, name);
+        assert!(!examples.is_empty(), "{name} has no example");
+        match name {
+            "StageStarted" => examples[1]["run_id"] = "019b5405-0011-7a3c-9e21-4f0d6b7c8a91".into(),
+            "StageEnded" => {
+                for (end, example) in (1..).zip(&mut examples) {
+                    example["end_number"] = end.into();
+                }
+            }
+            "QuestionAsked" | "QuestionAnswered" => {
+                examples[1]["question_id"] = "019b5404-0011-7a3c-9e21-4f0d6b7c8a91".into();
+            }
+            "PlaceEnded" => examples[1]["place_id"] = DECIDED[1].into(),
+            _ => {}
+        }
+        let read = examples.into_iter().map(|example| {
+            Event::read(&format!("v10.{name}"), example)
+                .unwrap_or_else(|why| panic!("the example of {name} does not read: {why:?}"))
+        });
+        read.collect::<Vec<_>>()
+    };
+    let mut parts = vec![read("PlaceLaunched")];
+    parts.extend(FOLDED.map(read));
+    parts.push(others.iter().flat_map(|name| read(name)).collect());
+    parts.push(read("PlaceEnded"));
+    parts
+}
+
+/// drive-store-profile's events of version 10: after each part of their
+/// history the tables give the places that the fold gives, and in the end
+/// each event stands whole under its place.
+#[test]
+fn the_tables_give_what_the_events_mean_in_version_10() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        kit.tasks()
+            .core(move |_| {
+                let mut events = vec![];
+                for part in of_version_10() {
+                    let name = part[0].name();
+                    let taken = drive.commit(&part);
+                    assert_eq!(taken, Ok(part.len() as u64), "{name}");
+                    events.extend(part);
+                    assert_eq!(
+                        drive.places().expect("the places"),
+                        Places::of(&events).places(),
+                        "the tables and the fold after {name}"
+                    );
+                }
+                for place in DECIDED {
+                    let of_place = events.iter().filter(|event| event.place() == Some(place));
+                    assert_eq!(
+                        drive.events_of(place).expect("the place's events"),
+                        of_place.cloned().collect::<Vec<_>>(),
+                        "the events of {place}"
+                    );
+                }
+            })
+            .await;
+        opened.stop().await;
+    });
+}
+
 /// The places that version 3's examples launch, in place of the examples'
 /// own, which version 1's examples launch.
 const STREAMED: [&str; 2] = [
@@ -1656,6 +1761,82 @@ fn a_place_reads_as_places_gives_it() {
         assert_eq!(places, vec![first, second]);
         assert_eq!(read, places.into_iter().map(Some).collect::<Vec<_>>());
         assert_eq!(none, None);
+    });
+}
+
+/// The same of version 10: its launch, stream, priority, waits, runs,
+/// questions and end.
+#[test]
+fn a_place_reads_as_places_gives_it_in_version_10() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        let events = of_version_10().concat();
+        let folded = Places::of(&events).places();
+        let read = kit
+            .tasks()
+            .core(move |_| {
+                drive.commit(&events).expect("the commit");
+                DECIDED.map(|place| drive.place(place).expect("the place").expect("it stands"))
+            })
+            .await;
+        assert_eq!(read.to_vec(), folded, "the places read and the fold");
+        let [first, second, third] = read;
+        assert_eq!(
+            (first.launch.stream.as_deref(), first.stream.as_deref()),
+            (Some("default"), Some("work")),
+            "its launch's stream and its own"
+        );
+        assert_eq!(
+            (first.launch.priority, first.priority),
+            (Some(0), Some(-5)),
+            "its launch's priority and its own"
+        );
+        let waits: Vec<_> = first
+            .waits
+            .iter()
+            .map(|wait| (wait.stage.as_str(), wait.ended_at.is_some()))
+            .collect();
+        assert_eq!(waits, [("code", true)], "its waits, each with its end");
+        let runs: Vec<_> = first
+            .stages
+            .iter()
+            .flat_map(|stage| &stage.runs)
+            .map(|run| (run.run, run.ends.len()))
+            .collect();
+        assert_eq!(runs, [(1, 4), (2, 0)], "its runs, each with its ends");
+        let questions: Vec<_> = first
+            .questions
+            .iter()
+            .map(|question| {
+                let answer = question.answer.as_ref();
+                (
+                    question.key.as_str(),
+                    question.words.as_deref(),
+                    answer.map(|answer| answer.words.as_str()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            questions,
+            [
+                (
+                    "code/1/ended-short",
+                    Some("Which of the two forms do you want?"),
+                    Some("Use the second form.")
+                ),
+                (
+                    "code/1/lost",
+                    None,
+                    Some("Yes, once these three are there.")
+                ),
+            ],
+            "its questions and their answers"
+        );
+        let ends = [&first, &second, &third]
+            .map(|place| place.ended.as_ref().map(|ended| ended.outcome.as_str()));
+        assert_eq!(ends, [Some("landed"), Some("dropped"), None], "the ends");
+        opened.stop().await;
     });
 }
 
