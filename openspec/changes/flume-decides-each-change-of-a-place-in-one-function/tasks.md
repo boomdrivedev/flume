@@ -4,12 +4,12 @@
 
 ## 1. The published forms, weir's queue and the ground
 
-- [ ] 1.1 The `schemas` input of `devenv.yaml` stands at a commit whose stable set holds version 10 of `flume` and version 1 of `flume-host-store`, with the 70 and the 31 events of the design's lists. Flume reads both from the pinned set and holds no schema file of its own. Where the set lacks them, stop: this task waits on the cloud. Check: `sluice exec <base> -- moon run events:test-files -- version_10_holds_the_designs_events`, a new test that compares the names, and the four shared fields of each event.
-- [ ] 1.2 flume-events holds the Rust that weir writes for both schemas, and one enum holds every event of `flume`, those of versions 6 to 9 among them. Check: `sluice exec <base> -- moon run events:schema-generated`.
+- [x] 1.1 The `schemas` input of `devenv.yaml` stands at a commit whose published set holds version 10 of `flume` and version 1 of `flume-host-store`, with the 70 and the 31 events of the design's lists. Flume reads both from the pinned set and holds no schema file of its own. Where the set lacks them, stop: this task waits on the cloud. Check: `sluice exec <base> -- moon run events:test-files -- version_10_holds_the_designs_events`, a new test that compares the names, and the four shared fields of each event.
+- [x] 1.2 flume-events holds the Rust that weir writes for both schemas, and one enum holds every event of `flume`, those of versions 6 to 9 among them. Check: `sluice exec <base> -- moon run events:schema-generated`.
 - [x] 1.3 The marks of version 10 that a reader may pass over an event are those of the design's list. Check: `sluice exec <base> -- moon run events:test-files -- version_10_marks_only_the_designs_events_skippable`.
 - [x] 1.4 weir's crates are pinned at one revision, which holds the queue of each thing, `weir-decide` with its types, `Records::confirm`, and one position for each writer of a delivery. flume-core gains no async runtime, network client, git or database binding. Check: `sluice exec <base> -- cargo tree -p flume-core -e normal`, whose list names none.
 - [x] 1.5 The store of the host opens with the events of `flume-host-store` beside the four delivery events, in the form that Flume writes by then. Check: `sluice exec <base> -- moon run flume:test-files -- the_host_store_holds_its_own_schema_and_deliveries`.
-- [ ] 1.6 Only the schema `flume-host-store` types a host path. Check: `sluice exec <base> -- moon run events:test-files -- only_the_host_schema_types_a_path`.
+- [x] 1.6 Only the schema `flume-host-store` types a host path. Check: `sluice exec <base> -- moon run events:test-files -- only_the_host_schema_types_a_path`.
 - [ ] 1.7 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
 
 ## 2. One writer for every event
