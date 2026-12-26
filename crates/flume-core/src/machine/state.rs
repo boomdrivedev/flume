@@ -1122,8 +1122,23 @@ impl PlaceState {
                     ended_at: of.hibernated_by.is_some().then_some(at(&of.at)),
                     left_in_pane: false,
                 };
+                let mut stopped = false;
                 if let Some(end) = self.end_of(&of.run_id) {
-                    end.closed.get_or_insert(closed).ended_at = closed.ended_at;
+                    let held = end.closed.get_or_insert(closed);
+                    // A hibernated session that is closed again no longer
+                    // hibernates, and its agent ended when it did.
+                    stopped = held.by == ClosedBy::Hibernated
+                        && held.ended_at.is_some()
+                        && closed.by != ClosedBy::Hibernated;
+                    match stopped {
+                        true => held.by = closed.by,
+                        false => held.ended_at = closed.ended_at,
+                    }
+                }
+                if stopped {
+                    if let Some(start) = self.start_of(&of.run_id) {
+                        start.hibernated = None;
+                    }
                 }
                 if let Some(why) = of.hibernated_by.as_deref().and_then(word) {
                     // It hibernates from when its agent ended.

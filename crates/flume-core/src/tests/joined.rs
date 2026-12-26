@@ -170,3 +170,75 @@ fn a_place_launched_while_every_place_is_read_still_names_its_maker() {
     assert_eq!(stores.places(), vec![], "the list is older than the place");
     assert_eq!(stores.held(&id).expect("the place").phase, phase);
 }
+
+#[test]
+fn a_read_replaces_no_state_kept_meanwhile() {
+    // A read builds the state from the events alone, which name no maker,
+    // while the launch that wrote them keeps its own state. The read's gives
+    // way to it at the same version and at a later one, and replaces one
+    // that it saw before it read, and an older one.
+    let (stores, _) = stores();
+    let mut making = held();
+    making.phase = Phase::Making { by: "7@1".into() };
+    let id = making.place.id.clone();
+    stores.put(&id, making);
+    let states = stores.states();
+    let (key, kept) = {
+        let all = states.lock();
+        let (key, kept) = all.iter().next().expect("the place is kept");
+        (key.clone(), kept.clone())
+    };
+    let version = kept.version;
+    let mut read = PlaceState::clone(&kept.state);
+    read.held.phase = Phase::Making { by: String::new() };
+    for (older, before) in [(version, None), (version - 1, None), (version, Some(1))] {
+        let stands = states.keep_read(&key, older, read.clone(), before);
+        assert_eq!(stands.held.phase, kept.held.phase, "at {older}");
+    }
+    let seen = states.keep_read(&key, version, read.clone(), Some(version));
+    assert_eq!(seen.held.phase, read.held.phase);
+}
+
+#[test]
+fn a_hibernated_session_that_its_caller_stopped_reads_back_stopped() {
+    let (stores, _) = stores();
+    let [_, mut held, _] = <[HeldState; 3]>::try_from(states()).expect("three states");
+    let id = held.place.id.clone();
+    stores.put(&id, held.clone());
+    held.stages[0].state = StageState::EndedShort;
+    held.stages[0].end = Some(StageEnd {
+        words: Some("which form?".into()),
+        needs: Some(StopKind::NeedsAnswer),
+        open_until: Some(1_003_600),
+        ..StageEnd::default()
+    });
+    crate::held::record_ends(&mut held, 1_000_000);
+    stores.put(&id, held);
+    let closed = |by| SessionClosed {
+        at: 1_000_000,
+        by,
+        ended_at: Some(1_000_000),
+        left_in_pane: false,
+    };
+    stores.change(&id, |held| {
+        let stage = &mut held.stages[0];
+        stage.end.as_mut().expect("its end").closed = Some(closed(ClosedBy::Hibernated));
+        let start = stage.start.as_mut().expect("its start");
+        start.hibernated = Some(HibernationHeld {
+            since: 1_000_000,
+            why: HibernatedBy::Caller,
+            account: start.account.as_ref().map(|account| account.name.clone()),
+        });
+    });
+    stores.change(&id, |held| {
+        let stage = &mut held.stages[0];
+        stage.end.as_mut().expect("its end").closed = Some(closed(ClosedBy::Stopped));
+        stage.start.as_mut().expect("its start").hibernated = None;
+    });
+    stores.restart();
+    let held = stores.held(&id).expect("the place");
+    let stage = &held.stages[0];
+    let end = stage.end.as_ref().expect("its end");
+    assert_eq!(end.closed, Some(closed(ClosedBy::Stopped)));
+    assert_eq!(stage.start.as_ref().expect("its start").hibernated, None);
+}

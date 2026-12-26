@@ -1202,7 +1202,9 @@ impl Places {
                     place.questions.insert(at, question);
                 }
             }
-            // A stop-short's answer is said by its agent's event alone.
+            // A stop-short's answer is said by its agent's event alone. An
+            // answered question takes no move, and no event of this version
+            // says so beside the answer.
             Event::AnswerReceived(answered) => {
                 if let Some(question) = self.question_mut(&answered.place, &answered.question) {
                     question.answer.get_or_insert_with(|| AnswerFacts {
@@ -1210,6 +1212,7 @@ impl Places {
                         by: answered.by.0.clone(),
                         at: answered.at.0.clone(),
                     });
+                    question.moves.clear();
                 }
             }
             Event::V10QuestionAnswered(answered) => {
@@ -1219,6 +1222,7 @@ impl Places {
                         by: answered.by.0.clone(),
                         at: answered.at.0.clone(),
                     });
+                    question.moves.clear();
                 }
             }
             Event::QuestionAnswered(answered) => {

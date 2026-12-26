@@ -23,6 +23,7 @@ use livestore_schema::EventInput;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use weir_resident::queues::{
@@ -180,6 +181,10 @@ impl Acts<Places> for PlaceActs {
     }
 }
 
+/// How long the queues of a drive have to end before its store shuts: a turn
+/// that has begun ends well within it.
+const ENDS_WITHIN: Duration = Duration::from_secs(10);
+
 /// The queues of one drive's places, and the tasks that they run on.
 struct Open {
     queues: Queues<Places>,
@@ -241,16 +246,17 @@ impl PlaceQueues {
             .is_empty()
     }
 
-    /// Ends the queues of `drive`, whose store shuts after them.
+    /// Ends the queues of `drive`, whose store shuts after them. It waits for
+    /// their own tasks alone, for at most [`ENDS_WITHIN`], and for no other of
+    /// flume host's.
     pub async fn shut(&self, drive: &str) {
         let open = {
             let mut drives = self.drives.lock().unwrap_or_else(PoisonError::into_inner);
             drives.remove(drive)
         };
         if let Some(open) = open {
-            open.tasks.token().cancel();
-            open.tasks.tracker().close();
-            open.tasks.tracker().wait().await;
+            // The store's shut, which follows, ends whatever still runs.
+            let _ = open.tasks.stop(ENDS_WITHIN).await;
         }
     }
 }

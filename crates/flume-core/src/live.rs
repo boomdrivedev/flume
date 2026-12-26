@@ -10,6 +10,7 @@
 //! (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
 
 use crate::machine::asks::runs::SessionReadAgain;
+use crate::machine::words::{clean, Known};
 use crate::room::{Queue, Waiting};
 use crate::Engine;
 use flume_seams::*;
@@ -49,10 +50,15 @@ impl LiveRead {
         }
     }
 
-    /// `room` holding it as last read.
+    /// `room` holding it as last read. What could not be read can name a path
+    /// of the computer, which no store takes in an event's words, so it is
+    /// held cleaned, as the event says it.
     pub fn hold(&self, room: &mut RoomWait) {
         room.live.clone_from(&self.processes);
-        room.live_unread.clone_from(&self.unread);
+        room.live_unread = self
+            .unread
+            .as_ref()
+            .map(|what| clean(what, &Known::default()).words);
     }
 }
 
@@ -221,5 +227,23 @@ impl Engine {
             },
         };
         LiveRead::of(live)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_could_not_be_read_is_held_with_no_path() {
+        let read = LiveRead {
+            processes: vec![],
+            unread: Some("the sessions under /Users/ada/.claude cannot be read".into()),
+        };
+        let mut room = RoomWait::default();
+        read.hold(&mut room);
+        let held = room.live_unread.expect("what it could not read");
+        assert!(held.starts_with("the sessions under "), "{held}");
+        assert!(!held.contains("/Users"), "{held}");
     }
 }

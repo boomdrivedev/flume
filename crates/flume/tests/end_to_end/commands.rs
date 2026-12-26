@@ -511,6 +511,8 @@ struct Host {
     flume_host: std::cell::RefCell<Option<common::flume_host::FlumeHost>>,
     /// What the host's service manager runs flume host by.
     serves: Serves,
+    /// The bound of flume host's own watch.
+    every: &'static str,
     scratch: Scratch,
     user: PathBuf,
 }
@@ -570,6 +572,7 @@ impl Host {
         Host {
             scratch,
             serves,
+            every: common::flume_host::EVERY,
             user,
             flume_host: std::cell::RefCell::new(None),
         }
@@ -581,7 +584,7 @@ impl Host {
         if self.flume_host.borrow().is_some() {
             return;
         }
-        let words = ["host", "--every", common::flume_host::EVERY];
+        let words = ["host", "--every", self.every];
         let command = match self.serves {
             Serves::Nothing => return,
             Serves::StandIn => {
@@ -937,8 +940,11 @@ fn a_watch_over_a_scratch_repository() {
     // each pending place in its own task"). The steps are counted, and the
     // caller's watch begins, only once flume host says that settle ended
     // and the place is submitted
-    // (an-agent-lives-until-its-machine-sends-its-exit).
-    let host = Host::new("settle-every");
+    // (an-agent-lives-until-its-machine-sends-its-exit). What the caller's
+    // settle steps can have flume host settle after it, and status gives the
+    // newest settle's bound, so flume host's own bound is the caller's.
+    let mut host = Host::new("settle-every");
+    host.every = "2m";
     let repository = repository("settle-every", Some(HOLDING_QUEUE));
     let kinds = kinds_file(&host, true);
     let log = host.scratch.path("queue.log");

@@ -982,6 +982,13 @@ fn session(turn: &mut Turn, index: usize, stage: &StageHeld) {
             turn.session_closed(index, closed.by, why.map(|of| of.why));
         }
     }
+    // A stop of a hibernated session closes it for good.
+    let by = |of: &Option<flume_seams::SessionClosed>| of.map(|of| of.by);
+    if over(&was.closed) && by(&was.closed) == Some(ClosedBy::Hibernated) {
+        if let Some(by) = by(&end.closed).filter(|by| *by != ClosedBy::Hibernated) {
+            turn.session_closed(index, by, None);
+        }
+    }
     if let Some(screen) = end.screen.as_ref().filter(|_| was.screen != end.screen) {
         turn.screen_read(index, screen);
     }

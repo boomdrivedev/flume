@@ -175,13 +175,39 @@ impl HeldStates {
     }
 
     fn keep(&self, id: &str, version: u64, state: PlaceState) -> Kept {
+        self.keep_over(id, version, state, |_| true)
+    }
+
+    /// Keeps `state`, which a read built with no lock on the place after it
+    /// saw the version `before` kept. A write or another read that kept this
+    /// version or a later one meanwhile stands, since a write's state holds
+    /// what no event says, the maker of a place among it.
+    fn keep_read(&self, id: &str, version: u64, state: PlaceState, before: Option<u64>) -> Kept {
+        self.keep_over(id, version, state, |kept| {
+            Some(kept.version) == before || kept.version < version
+        })
+    }
+
+    /// Keeps `state` where nothing is kept of the place, or where what is
+    /// kept gives way to it. Gives what is kept then.
+    fn keep_over(
+        &self,
+        id: &str,
+        version: u64,
+        state: PlaceState,
+        gives_way: impl Fn(&Kept) -> bool,
+    ) -> Kept {
+        let mut all = self.lock();
+        if let Some(stands) = all.get(id).filter(|kept| !gives_way(kept)) {
+            return stands.clone();
+        }
         self.secrets.hold(id, secrets_of(&state.held));
         let kept = Kept {
             version,
             held: state.held.clone().into(),
             state: Arc::new(state),
         };
-        self.lock().insert(id.to_string(), kept.clone());
+        all.insert(id.to_string(), kept.clone());
         kept
     }
 }
@@ -465,6 +491,7 @@ impl Joined {
         let Some(mut state) = built else {
             return Ok(None);
         };
+        let seen = before.as_ref().map(|kept| kept.version);
         // What the process remembers of the place, from the turn whose events
         // now stand, or from the last read.
         match (self.kept.came(&of.id, version), before) {
@@ -472,7 +499,7 @@ impl Joined {
             (None, Some(before)) => changes::unsaid(&before.held, &mut state.held),
             (None, None) => {}
         }
-        Ok(Some(self.kept.keep(&of.id, version, state)))
+        Ok(Some(self.kept.keep_read(&of.id, version, state, seen)))
     }
 
     /// The place's state from its events; none for a place that this
