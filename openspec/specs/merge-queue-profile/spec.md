@@ -565,3 +565,127 @@ The profile SHALL take its process's halt. Once the halt is set, each ask of slu
 
 - **WHEN** the unit test `a_stop_ends_the_subscription_at_its_hello` holds a subscription to a stand-in that takes the connection and answers nothing, and stops it
 - **THEN** the hold ends within a second
+
+### Requirement: sluice's submit ask carries the priority
+
+The sluice profile SHALL name the priority it is given as `priority` in the `submit` ask of a place, of a base place by name and of a take, zero included, and SHALL change none (`a-submission-carries-its-places-priority`).
+
+#### Scenario: Three submits
+
+- **WHEN** the unit test `a_submit_names_its_places_priority` submits a place at 5, a base place by name at 0 and a take at -3 through a stand-in sluice host that logs every ask
+- **THEN** the asks hold `priority` 5, 0 and -3
+
+### Requirement: An entry's head and priority are read from sluice's record
+
+The sluice profile SHALL give a submission's head and priority from its record's `head` and `priority`, wherever it reads one, and none for each that the record does not hold (`a-submission-carries-its-places-priority`).
+
+#### Scenario: A record with both, and an old one
+
+- **WHEN** the unit test `a_record_gives_its_head_and_priority` reads a record with `head` and `priority` 4, and one with neither
+- **THEN** the first gives both, and the second gives none of either
+
+### Requirement: A pull request is read by sluice's status of it
+
+The sluice profile SHALL read a request by one `submit` ask with `status` and `json`, which submits nothing. A state of `closed`, `landed`, `failed` or `conflict`, a `draft` of true, or a `not_found` error SHALL be not held, with words naming it. Any other state SHALL be held, and any other answer SHALL be one that could not be read (`residents-ask-each-other-by-socket`).
+
+#### Scenario: Each answer
+
+- **WHEN** the unit test `a_request_is_read_by_sluices_status_of_it` has a stand-in sluice host answer the ask with an open request, a draft, a closed one, a `not_found` error and an internal error
+- **THEN** the first is held, the next three are not held with words naming the pull request and why, the last could not be read, and each ask held `status` true and no `no_wait`
+
+#### Scenario: Another pull request
+
+- **WHEN** the same test has the stand-in answer with another pull request's number
+- **THEN** the request asked for is not held, with words naming both
+
+### Requirement: The hold on a branch is read from sluice's status of it
+
+The sluice profile SHALL give a waiting submission its hold from the `key_held` of its branch's status: `check`, `file` and `since`, where `ids` or `told` names the entry. It SHALL give none where neither names it, where `key_held` is absent or null, or where a field of it cannot be read, and the submission SHALL then read as it does with no hold (`a-key-the-tree-does-not-bear-out-holds-the-branch`, `flume-reads-sluices-records-on-sluice-hosts-socket`).
+
+#### Scenario: Each entry of a held branch
+
+- **WHEN** the unit test `a_held_branchs_entries_give_its_check_and_file` reads, from a stand-in sluice host, a status whose `key_held` has entry 5 in `ids`, 6 in `told` alone and 7 in neither
+- **THEN** 5 and 6 give the hold with its check, file and since when, 7 gives none, and all three read waiting
+
+#### Scenario: An older or a broken status
+
+- **WHEN** the same test reads a `key_held` with no `told`, one that is null and one with no `file`
+- **THEN** the first gives the hold for the entries in `ids`, and the other two give each submission with no hold
+
+### Requirement: sluice's notice of a hold is given with its check and file
+
+The sluice profile SHALL give an inbox's record that waits under a delivery key `<id>:held-<start>` as the notice of a hold, owed under that key, with the check and the file of the branch's `key_held` that began at `<start>`. It SHALL parse nothing from the notice's words (`a-key-the-tree-does-not-bear-out-holds-the-branch`, `flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: A notice and a landing
+
+- **WHEN** the unit test `a_holds_notice_is_given_with_its_check_and_file` has a stand-in sluice host answer the inbox with #5 `landed` under `5:landed` and #6 `waiting` under `6:held-20261222T101500Z`, and the branch's status with that hold, and then confirms the second key
+- **THEN** the inbox gives the landing and the notice with its check, file and since when, passes no branch over, and the confirm asks sluice host `confirm` of `6:held-20261222T101500Z`
+
+### Requirement: A notice whose hold the status does not give
+
+Where the branch's status was read and gives no hold that began at the notice's start, the hold has ended, and the profile SHALL leave the notice out of the inbox's answer. Where the status could not be read, it SHALL leave the notice owed and pass its branch over with words (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: Ended, and unread
+
+- **WHEN** the unit test `a_notice_whose_hold_ended_is_left_out` has the stand-in answer the inbox with #6 waiting under a hold's key, first beside a status with no `key_held`, then beside one that sluice host refuses
+- **THEN** the first inbox gives no outcome and passes nothing over, the second passes the branch over with words naming #6, and neither confirms anything
+
+### Requirement: A submit says whose submission it is
+
+Each submit of a place SHALL name the submission it asks for: the place by its id in the stores; its launch, by its lease's launch and number, or else by the id its caller gave, if any; and the submission's number in its place. The number SHALL be the one that `SubmissionQueued` holds for it, and a submission asked again with no answer recorded SHALL carry the same one (`an-act-is-done-only-after-its-event-is-committed`).
+
+#### Scenario: Whose the submissions of three places are
+
+- **WHEN** the engine's scenario "launch offers: a submit names its place by the store's id, and its launch" submits a place under lease 3 of `launch-a`, one launched with the id `unit-7f3a`, and one with none
+- **THEN** each submit names the place's id in the store and the number 1, the first with the launch and its lease, the second with its id and no lease, and the third with neither
+
+#### Scenario: Asked twice, its first answer lost
+
+- **WHEN** the test `a_submission_asked_twice_carries_one_number` has a place's first submission refused, ends flume host while the merge queue has the second and gave no answer, and starts flume host again
+- **THEN** the submits carry the numbers 1, 2 and 2, and `SubmissionQueued` holds 2
+
+### Requirement: sluice's submit ask names the submission as launch
+
+The sluice profile SHALL name the submission in the `submit` ask of a place, and of a base place by name, as `launch`, an object of `launch_id`, `place_id`, `lease_number`, `launch_event_number` and `submission_number`. `launch_id` SHALL be null where the place has none, `lease_number` where it has no lease, and `launch_event_number` always. A take is no submission of its place, so its ask SHALL hold no `launch`.
+
+#### Scenario: By hand, under a lease, and a take
+
+- **WHEN** the unit test `a_submit_names_whose_submission_it_is_and_a_take_none` submits a place of no launch id, one with an id and a base place by name under a lease, and takes a base in, through a stand-in sluice host that logs every ask
+- **THEN** each submit's `launch` holds the five fields, with null for each that the place lacks, and the take's ask holds no `launch`
+
+### Requirement: A place follows the entry that the answer names
+
+A place SHALL take as its submission the entry that the answer to its submit names, an earlier one that is given back among them. The sluice profile SHALL read the commit that the submission has from the answer's `head_revision`. An answer with neither `submission_id` nor `head_revision` SHALL be read as one of the head asked for.
+
+#### Scenario: The entry that the answer names
+
+- **WHEN** the unit test `a_submit_follows_the_entry_that_the_answer_names` has a stand-in sluice host answer with entry 4 under an earlier `submission_id`, at the head asked for, at another, and with neither field, to a submit and to a take
+- **THEN** each answer gives entry 4, and the second submit's alone is another commit's
+
+### Requirement: A number used for another commit is passed over
+
+Where the merge queue has a submission's number for another commit than the branch's head, flume SHALL ask again under the next number, and `SubmissionQueued` SHALL hold the number that was taken. After 20 such numbers the place SHALL wait on its caller with words that say so. An entry that a cut-off submit made of an earlier commit SHALL be neither the place's submission nor the end of its work.
+
+#### Scenario: A commit made after a submit that a stop cut off
+
+- **WHEN** the test `a_commit_after_a_cut_off_submit_is_submitted_under_the_next_number` stops flume host after the merge queue made a submit's entry, adds a commit to the branch, and starts flume host again, once with the entry queued and once with it landed
+- **THEN** the submits carry the numbers 1, 1 and 2, the place's submission has the new commit, `SubmissionQueued` holds 2, and the place is live
+
+### Requirement: A cut-off submit's entry waits for a head that cannot be read
+
+While the branch's head cannot be read, flume SHALL submit nothing and end nothing for an entry that a cut-off submit made, and SHALL read both again at the next settle. A branch that is gone has no later commit, and its landed entry SHALL end the place: a base place's branch that its remote no longer holds, or of which no ref is left, and any other place's that somebody removed.
+
+#### Scenario: The head unread after a submit that a stop cut off
+
+- **WHEN** the engine's scenario "submit: the landing of a submit that a stop cut off" adds a commit after such a submit, whose entry has landed, and settles three times while git gives no head of the branch, then once it does
+- **THEN** the place stays live with nothing submitted while the head is unread, flume's log says once what it waits on, and the next settle submits the new commit
+
+#### Scenario: A base place's branch gone after its landing
+
+- **WHEN** the engine's scenario "submit: a base place's landing after a submit that a stop cut off" settles three times while the branch cannot be read, then once with the branch gone: from its remote, from every ref of the host's copy, or from the repository that alone had it
+- **THEN** the base place stays live while the branch cannot be read, and the next settle ends it landed with no other submit
+
+#### Scenario: A place's branch removed after a submit that a stop cut off
+
+- **WHEN** the engine's scenario "submit: the landing of a submit that a stop cut off ends the place" removes the branch of a place whose cut-off submit made an entry that has landed, and settles once
+- **THEN** the place ends landed with no other submit

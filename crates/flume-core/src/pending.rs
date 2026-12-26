@@ -22,7 +22,7 @@
 //! waiting for room, is pending too, so a state no reason foresaw is
 //! settled as before rather than left.
 
-use crate::base::{base_place, submission_in_flight, submission_open};
+use crate::base::{base_place, queue_has, submission_in_flight};
 use crate::held::{read_stall, wait_moved};
 use crate::start::Starts;
 use crate::status::waiting_on;
@@ -80,8 +80,7 @@ pub(crate) enum Pending {
     /// the wait it holds is not the one its branch's places give now.
     Base,
     /// A time it waits on has come: the move it waits on its caller for
-    /// waited its stall's bound, a hold on that move passed its bound, or
-    /// a stall an earlier flume recorded has its answerer unread.
+    /// waited its stall's bound.
     Time,
     /// An end of it waits to be handed on by its place's settle: an end
     /// with recipients whose delivery the host's deliveries do not hold
@@ -133,8 +132,9 @@ pub(crate) fn pending(
     }
     let submission = &held.submission;
     if submission_in_flight(held)
+        || !submission.earlier.is_empty()
         || submission.cut_off
-        || (submission.due && held.submission_hold().is_none() && held.live_start().is_none())
+        || (submission.due && held.live_start().is_none())
     {
         return Some(Pending::Submission);
     }
@@ -192,7 +192,7 @@ pub(crate) fn forecasts(held: &HeldState, on_branch: usize) -> bool {
     on_branch == 0
         && held.place.fixes_as.is_some()
         && !held.fixes.iter().any(|fix| fix.ended == FixEnded::Live)
-        && !submission_open(held)
+        && !queue_has(held)
         && !held.take.open()
         && held.contested.is_none()
 }
@@ -201,10 +201,9 @@ pub(crate) fn forecasts(held: &HeldState, on_branch: usize) -> bool {
 /// place, as `owing` reads the stores' deliveries: its delivery not yet
 /// recorded though it has recipients, where the store of its place's drive
 /// speaks the version of deliveries and was read, so the settle's write
-/// commits it; a stall an earlier flume recorded aside is recorded once
-/// its answerer is read
-/// (an-ends-delivery-is-committed-with-the-write-that-records-the-end). An end recorded and pending for a recipient nothing
-/// handed it to is no reason to read its place: the settle of the pending
+/// commits it; a stall whose answerer could not be read has none
+/// (an-ends-delivery-is-committed-with-the-write-that-records-the-end). An
+/// end recorded and pending for a recipient nothing handed it to is no reason to read its place: the settle of the pending
 /// places hands every recipient's batch, and wakes each role's address
 /// such an end stands pending for, host-wide, once the places are
 /// settled, so it moves no later than a settle of every place would and
@@ -228,15 +227,15 @@ fn handing(held: &HeldState, end: &EndHeld, owing: &Owing) -> bool {
 }
 
 /// Whether a role's address an end of `held` stands pending for waits on
-/// a wake, as the settle's wake step reads it: an address nothing handed
-/// that end to, of a place not being made. The settle of the pending
+/// a wake, as the settle's wake step reads it: an address that has not
+/// read that end, a notice aside, of a place not being made. The settle of the pending
 /// places wakes these for the places it did not read.
 pub(crate) fn waits_on_a_wake(held: &HeldState, owing: &Owing) -> bool {
     !matches!(held.phase, Phase::Making { .. })
         && held.ends.iter().any(|end| {
             end.pending(&held.place, owing)
                 .iter()
-                .any(|address| is_address(address) && !end.handed_to(&held.place, owing, address))
+                .any(|address| is_address(address) && !end.read_by(&held.place, owing, address))
         })
 }
 
@@ -265,24 +264,26 @@ fn kept_open_unclosed(held: &HeldState) -> bool {
 
 /// Whether a time the place waits on has come at `now`, as the settle's
 /// reading of the stall reads it: the move it waits on its caller for,
-/// read again at the clock, recorded stalled, a hold on that move lapsed,
-/// or a stall an earlier flume recorded read for its answerer; a base
-/// place's move read with `on_branch` places on its branch. Read on a
-/// copy, so nothing is written and no answerer is asked.
+/// read again at the clock, recorded stalled; a base place's move read
+/// with `on_branch` places on its branch. Read on a copy, so nothing is written and no answerer is asked.
 fn time_come(held: &HeldState, now: Seconds, on_branch: Option<usize>) -> bool {
     let mut next = held.clone();
     read_stall(&mut next, now, on_branch, &|_| None);
     let stalled = |held: &HeldState| held.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
-    next.ends != held.ends || next.holds != held.holds || stalled(&next) != stalled(held)
+    next.ends != held.ends || stalled(&next) != stalled(held)
 }
 
 /// Whether a change in `held`'s merge queue can move it: a live place
 /// whose submission is in flight, a refused one its caller waits on
-/// among them, or a base place, whose base may move. A watch that hears
+/// among them, or that keeps an earlier one whose end is not read, or a
+/// base place, whose base may move. A watch that hears
 /// its merge queue follows the repository of each such place
 /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 pub(crate) fn moved_by_its_merge_queue(held: &HeldState) -> bool {
-    held.phase == Phase::Live && (submission_in_flight(held) || base_place(&held.place.kind))
+    held.phase == Phase::Live
+        && (submission_in_flight(held)
+            || !held.submission.earlier.is_empty()
+            || base_place(&held.place.kind))
 }
 
 #[cfg(test)]

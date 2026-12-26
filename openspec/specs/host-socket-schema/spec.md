@@ -5,32 +5,13 @@ The schema of flume host's socket: the public JSON Schema of the messages that f
 
 ## Requirements
 
-### Requirement: The socket's schema is one folder in a store's form
-
-The schema of flume host's socket SHALL be `sockets/flume-host/` of the copy of `boomdrivedev/schemas` that flume's devenv shell pins, the folder `FLUME_PUBLISHED_SCHEMAS` names: one folder for each version, each message one file `<Name>.schema.json` named `v<N>.<Name>` with its one permission, in weir's store form, and `marks.json`. flume SHALL hold no schema folder of the socket's own (`a-tool-builds-each-schema-only-from-its-pinned-set`).
-
-#### Scenario: weir reads the schema
-
-- **WHEN** the test `the_generated_rust_is_what_weir_writes` reads the version folders of the pinned copy's `sockets/flume-host/` through `weir_schema` in a store's form
-- **THEN** weir refuses nothing, and reads versions 1 to 8
-
-#### Scenario: No schema folder of flume's own
-
-- **WHEN** the test `the_crate_holds_no_schema_of_its_own` reads `crates/flume-host-socket/`
-- **THEN** it holds no `schema/` folder and no file whose name ends `.schema.json`
-
-#### Scenario: Each version the crate gives is marked stable
-
-- **WHEN** the test `each_version_the_crate_gives_is_marked_stable` reads `marks.json` of the pinned copy's `sockets/flume-host/`
-- **THEN** it marks each of versions 1 to 8 `stable` (`each-tool-offers-only-schema-versions-the-cloud-speaks`)
-
 ### Requirement: The socket's Rust is what weir's generator writes from its schema
 
-`crates/flume-host-socket/src/generated/` SHALL hold the Rust that `weir schema gen` writes from the pinned copy's version folders, byte for byte, at the revision of weir that flume's other weir crates take. `host-socket:schema-generated`, in the gate, SHALL fail naming each file that differs, is missing or names no version, and SHALL fail naming `FLUME_PUBLISHED_SCHEMAS` where it is unset (`each-stores-events-have-one-schema-and-one-generator`).
+`crates/flume-host-socket/src/generated/` SHALL hold the Rust that `weir schema gen` writes from the pinned copy's `sockets/flume-host/`, byte for byte, at the revision of weir that flume's other weir crates take. `host-socket:schema-generated`, in the gate, SHALL fail naming each file that differs, is missing or names no version, and SHALL fail naming `FLUME_PUBLISHED_SCHEMAS` where it is unset (`each-stores-events-have-one-schema-and-one-generator`).
 
 #### Scenario: Alike
 
-- **WHEN** the test `the_generated_rust_is_what_weir_writes` runs `weir_schema::check` with the pinned copy's version folders and the crate's Rust folder
+- **WHEN** the test `the_generated_rust_is_what_weir_writes` runs `weir_schema::check` with that folder and the crate's Rust folder
 - **THEN** it finds no difference
 
 #### Scenario: A file changed by hand
@@ -92,12 +73,12 @@ Agents running SHALL be an integer of 0 or more. A bound SHALL be an integer of 
 
 ### Requirement: A capacity holds no field its schema does not name
 
-`Capacity` and each of its streams SHALL be closed: a field that the schema does not name SHALL be refused, and so SHALL a capacity that lacks a field it requires.
+`Capacity` and each of its streams SHALL be closed: the schema SHALL refuse a field that it does not name, and a capacity that lacks a field it requires. The generated Rust type SHALL read past a field that the schema does not name (`a-reader-ignores-properties-its-pinned-set-lacks`), and SHALL refuse a message that lacks a required field.
 
 #### Scenario: A field beside the capacity's or a stream's
 
 - **WHEN** an instance of `Capacity` with a field `host` beside its own, one whose stream holds a field `labels`, and one that lacks `streams` are checked against its JSON Schema
-- **THEN** the schema refuses each
+- **THEN** the schema refuses each, and the generated type reads each that holds a field beside its own and refuses each that lacks one
 
 ### Requirement: Each example of the socket reads through its type and its schema
 
@@ -152,12 +133,12 @@ A drive's `id`, in `Drives` and in `Repositories`, SHALL be a string of 1 to 128
 
 ### Requirement: Version 2's messages hold no field their schema does not name
 
-`Drives`, each of its drives, and `Repositories` SHALL be closed: a field that the schema does not name SHALL be refused, and so SHALL a message that lacks a field it requires.
+`Drives`, each of its drives, and `Repositories` SHALL be closed: the schema SHALL refuse a field that it does not name, and a message that lacks a field it requires. The generated Rust type SHALL read past a field that the schema does not name (`a-reader-ignores-properties-its-pinned-set-lacks`), and SHALL refuse a message that lacks a required field.
 
 #### Scenario: A field beside a message's or a drive's
 
 - **WHEN** an instance of `Drives` with a field `account` beside its own, one whose drive holds a field `repositories`, one that lacks `drives`, an instance of `Repositories` with a field `host` beside its own, and one that lacks `repositories` are checked against their JSON Schema
-- **THEN** the schema refuses each
+- **THEN** the schema refuses each, and the generated type reads each that holds a field beside its own and refuses each that lacks one
 
 ### Requirement: Version 2's Rust is what weir's generator writes
 
@@ -217,12 +198,12 @@ In `DriveRepositories`, `drive` SHALL be a drive's id as version 2 gives it, a s
 
 ### Requirement: Version 3's message holds no field its schema does not name
 
-`DriveRepositories` SHALL be closed: a field that the schema does not name SHALL be refused, and so SHALL a message that lacks a field it requires.
+`DriveRepositories` SHALL be closed: the schema SHALL refuse a field that it does not name, and a message that lacks a field it requires. The generated Rust type SHALL read past a field that the schema does not name (`a-reader-ignores-properties-its-pinned-set-lacks`), and SHALL refuse a message that lacks a required field.
 
 #### Scenario: A field beside the message's
 
 - **WHEN** an instance of `DriveRepositories` with a field `account` beside its own, one that lacks `drive`, and one that lacks `repositories` are checked against its JSON Schema
-- **THEN** the schema refuses each
+- **THEN** the schema refuses each, and the generated type reads each that holds a field beside its own and refuses each that lacks one
 
 ### Requirement: Version 3's Rust is what weir's generator writes
 
@@ -296,12 +277,12 @@ Each stream's `waiting` SHALL hold at most 64 stages, possibly none. Each SHALL 
 
 ### Requirement: Version 4's messages hold no field their schema does not name
 
-`v4.Capacity`, each of its streams, each waiting stage, and `v4.Spoken` SHALL be closed: a field that the schema does not name SHALL be refused, and so SHALL a message that lacks a field it requires.
+`v4.Capacity`, each of its streams, each waiting stage, and `v4.Spoken` SHALL be closed: the schema SHALL refuse a field that it does not name, and a message that lacks a field it requires. The generated Rust type SHALL read past a field that the schema does not name (`a-reader-ignores-properties-its-pinned-set-lacks`), and SHALL refuse a message that lacks a required field.
 
 #### Scenario: A field beside a message's, a stream's or a stage's
 
 - **WHEN** an instance of `v4.Capacity` with a field `host` beside its own, one whose stream holds a field `labels`, one whose waiting stage holds a field `label`, one whose stream lacks `waiting`, one whose waiting stage lacks `line`, an instance of `v4.Spoken` with a field `account` beside its own, and one that lacks `versions` are checked against their JSON Schema
-- **THEN** the schema refuses each
+- **THEN** the schema refuses each, and the generated type reads each that holds a field beside its own and refuses each that lacks one
 
 ### Requirement: Version 4's Rust is what weir's generator writes
 
@@ -413,3 +394,17 @@ Version 8 SHALL hold two messages, which the cloud sends, each naming `boomdrive
 
 - **WHEN** the test `each_example_reads_through_its_type_and_its_schema` runs over the pinned copy
 - **THEN** `v8.DrivePhases` and `v8.Drives` each give an example, each passes its JSON Schema, and each comes back from its Rust type as the same JSON
+
+### Requirement: The socket's schema is the pinned set's folder
+
+The schema of flume host's socket SHALL be `sockets/flume-host/` of the copy of `boomdrivedev/schemas` that flume's devenv shell pins, the folder `FLUME_PUBLISHED_SCHEMAS` names: one folder for each version, each message one file `<Name>.schema.json` with its one permission, in weir's store form. weir SHALL read that folder as it stands. flume SHALL read no version's mark, and SHALL hold no schema folder of the socket's own (`a-tool-builds-each-schema-only-from-its-pinned-set`).
+
+#### Scenario: weir reads the schema
+
+- **WHEN** the test `the_generated_rust_is_what_weir_writes` reads the pinned copy's `sockets/flume-host/` through `weir_schema` in a store's form
+- **THEN** weir refuses nothing, and reads versions 1 to 8
+
+#### Scenario: No schema folder of flume's own
+
+- **WHEN** the test `the_crate_holds_no_schema_of_its_own` reads `crates/flume-host-socket/`
+- **THEN** it holds no `schema/` folder and no file whose name ends `.schema.json`

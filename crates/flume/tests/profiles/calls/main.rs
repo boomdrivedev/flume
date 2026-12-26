@@ -13,6 +13,9 @@
 //! (sluice-host-alone-fetches-and-only-when-an-act-asks,
 //! a-host-fetches-only-for-an-act-even-under-load,
 //! flume-reads-whether-a-host-runs-sluice-from-one-fact).
+//!
+//! It is a program of its own, which `flume:test` runs with the crate's
+//! others.
 
 #[path = "../../common/mod.rs"]
 mod common;

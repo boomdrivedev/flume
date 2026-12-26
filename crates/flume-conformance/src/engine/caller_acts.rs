@@ -5,8 +5,8 @@
 use super::carried_conversations::{by_hand, retry_talk, talk, talking};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Act, Answer, Answering, Retry, KEEP_OPEN, MESSAGE_BOUND};
-use flume_fakes::FAKE_MACHINE;
+use flume_core::{Act, Answer, Answering, Retry, ANSWER_BOUND, KEEP_OPEN};
+use flume_fakes::{Plan, FAKE_MACHINE};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -28,7 +28,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_retry_of_a_hibernating_conversation,
         },
         Scenario {
-            name: "stop: A hibernating conversation stopped: a stop of a place whose talk hibernates is taken and talk reads stopped, and a message after it is refused naming the place's want of a live agent, nothing typed and nothing started",
+            name: "stop: A hibernating conversation stopped: a stop of a place whose talk hibernates is taken and talk reads stopped, and a message after it waits for the next session, nothing typed and nothing started",
             cites: &["51", "53", "212"],
             run: a_hibernating_conversation_stopped,
         },
@@ -68,24 +68,24 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s26_done_on_a_fix,
         },
         Scenario {
-            name: "drop: a fix whose branch holds a commit its base lacks is removed, its branch kept and named",
+            name: "drop: a fix whose code stopped short and whose branch holds a commit its base lacks is removed when dropped, its branch kept and named",
             cites: &["S9", "52", "64", "66", "67", "16", "I4"],
             run: s9_a_drop_that_keeps_the_branch,
         },
         Scenario {
-            name: "message: refused into a question with nothing typed; given once the agent waits",
+            name: "message: one that comes while the agent asks waits with nothing typed, and one line tells the agent once it waits",
             cites: &["S6", "53", "54", "55", "I5"],
             run: s6_a_message_into_a_question_then_into_work,
         },
         Scenario {
-            name: "message: one not delivered within its bound is refused",
+            name: "message: one to an agent that works on is taken at once and typed never while it works, and one to an agent that ended waits for the next session",
             cites: &["54", "53"],
             run: a_message_past_its_bound,
         },
         Scenario {
             name: "retry: naming the submission submits the head and starts no agent",
             cites: &["S7", "49", "47", "70"],
-            run: s7_the_held_submission_released,
+            run: s7_a_refused_submission_retried,
         },
         Scenario {
             name: "finish: refused unforced while the agent works, then ends it and counts delivered",
@@ -183,11 +183,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_commit_once_the_agent_took_its_answer,
         },
         Scenario {
-            name: "answer: a take whose command ended after the agent's program took its words off its start is recorded at the next settle, and the words leave the start",
-            cites: &["42", "53", "75"],
-            run: a_take_whose_words_its_agent_took,
-        },
-        Scenario {
             name: "answer: a take whose command ended before any word was typed is let go by the next answer naming the key, which is typed once and recorded",
             cites: &["42", "53", "75"],
             run: a_take_whose_command_ended_before_typing,
@@ -218,7 +213,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_answer_with_no_key,
         },
         Scenario {
-            name: "S93: a change launched in east from no session, its recipient east/operator, asks ops; the run of east/ops is woken, collects the question with its key, holds the waiting move and answers by the key within the hour, construct carrying on in its session; a second answer by the key is refused naming ops's and when, and east/operator is woken for none of it",
+            name: "S93: a change launched in east from no session, its recipient east/operator, asks ops; the run of east/ops is woken, collects the question with its key and answers by the key before the place stalls, construct carrying on in its session; a second answer by the key is refused naming ops's and when, and east/operator is woken for none of it",
             cites: &["S93", "7", "28", "41", "42", "43", "49", "130", "132", "193", "198"],
             run: s93_a_question_for_ops_answered_once,
         },
@@ -427,10 +422,19 @@ fn s26_done_on_a_fix(_: &()) -> Outcome {
 fn s9_a_drop_that_keeps_the_branch(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("x"));
     launched(&world.engine.launch(&fix))?;
     world.settle(&id);
+    let start = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("the code stage has no start")?;
+    taken(&world.engine.needs(
+        &start.identity.to_string(),
+        &start.secret.0,
+        "Which parser?",
+        StopKind::NeedsAnswer,
+    ))?;
     let commit = world.commit("fix/one", &["fix.rs"]);
     let answer = world.engine.drop_place(&id, false);
     let tidy = match &answer {
@@ -467,33 +471,30 @@ fn s6_a_message_into_a_question_then_into_work(_: &()) -> Outcome {
     let id = world.begun("build", Some(Deliverable::Commits), "one")?;
     let work = World::identity("build", "one", "work", 1);
     world.agent.set_asking(&work, Reading::Yes);
-    refused(&world.engine.message(&id, "use the second", None))?;
-    ensure!(
-        world
-            .terminal
-            .sent_to(&work)
-            .iter()
-            .all(|text| text != "use the second"),
-        "words were typed"
-    );
+    let key = world.message(&id, "ops", "use the second")?;
+    world.settle(&id);
+    ensure_eq!(world.typed(&work).len(), 0, "lines typed into a question");
     world.agent.set_asking(&work, Reading::No);
     world.terminal.set_state(&work, AgentState::Working);
-    world
-        .terminal
-        .schedule(&work, world.host.now() + 120, AgentState::Waiting);
-    // A settle reads the agent no longer asking, which ends the place's
-    // wait on a person, before the tell, which changes no stage.
     world.settle(&id);
+    ensure_eq!(world.typed(&work).len(), 0, "lines typed into work");
     let before = world.held(&id).ok_or("no place")?.stages;
-    taken(&world.engine.message(&id, "use the second", None))?;
+    world.terminal.set_state(&work, AgentState::Waiting);
+    world.settle(&id);
     ensure_eq!(
-        world.terminal.sent_to(&work).last().cloned(),
-        Some("use the second".to_string()),
-        "the words sent"
+        world.typed(&work),
+        vec![world.notice(&world.address(&id)?, &[&key])?],
+        "the lines typed once the agent waits"
     );
+    let states = |stages: &[StageHeld]| -> Vec<(StageState, u32)> {
+        stages
+            .iter()
+            .map(|stage| (stage.state, stage.starts))
+            .collect()
+    };
     ensure_eq!(
-        world.held(&id).ok_or("no place")?.stages,
-        before,
+        states(&world.held(&id).ok_or("no place")?.stages),
+        states(&before),
         "the stages after a message"
     );
     Ok(())
@@ -505,45 +506,48 @@ fn a_message_past_its_bound(_: &()) -> Outcome {
     let work = World::identity("build", "one", "work", 1);
     world.terminal.set_state(&work, AgentState::Working);
     let at = world.host.now();
-    refused(&world.engine.message(&id, "later", None))?;
-    ensure!(
-        world.host.now() - at >= 600,
-        "the message gave up before ten minutes"
-    );
-    refused(&world.engine.message(&id, "sooner", Some(60)))?;
-    ensure!(
-        world
-            .terminal
-            .sent_to(&work)
-            .iter()
-            .all(|text| text != "later" && text != "sooner"),
-        "words were typed"
-    );
+    world.message(&id, "ops", "later")?;
+    ensure_eq!(world.host.now(), at, "the clock once the message was taken");
+    for _ in 0..3 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    ensure_eq!(world.typed(&work).len(), 0, "lines typed into work");
     let none = World::new();
     let other = none.begun("build", Some(Deliverable::Commits), "two")?;
-    none.terminal
-        .kill(&World::identity("build", "two", "work", 1));
+    let gone = World::identity("build", "two", "work", 1);
+    none.terminal.kill(&gone);
     none.settle(&other);
-    refused(&none.engine.message(&other, "anyone?", None))?;
+    none.message(&other, "ops", "anyone?")?;
+    none.settle(&other);
+    let waits: Vec<Option<flume_core::MessageWaits>> = none
+        .status(&other)?
+        .messages
+        .into_iter()
+        .map(|message| message.waits)
+        .collect();
+    ensure_eq!(
+        (waits, none.typed(&gone).len()),
+        (vec![Some(flume_core::MessageWaits::NextSession)], 0),
+        "what the message to an agent that ended waits on, and the lines typed"
+    );
     Ok(())
 }
 
-fn s7_the_held_submission_released(_: &()) -> Outcome {
+fn s7_a_refused_submission_retried(_: &()) -> Outcome {
     let world = World::new();
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
+    world
+        .queue
+        .plan_submits(vec![Plan::Refuse("the queue is closed".into())]);
+    let fix = launch("fix", "one", Some("x"));
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
     world.settle(&id);
     world.commit("fix/one", &["fix.rs"]);
     world.settle(&id);
-    ensure_eq!(
-        world.queue.log.count("submit"),
-        0,
-        "a held submission was made"
-    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "the refused submission");
     taken(&world.engine.retry(&id, Retry::Submission, None, false))?;
-    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
     Ok(())
 }
@@ -769,13 +773,31 @@ fn two_starts_at_once(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("change", "plan", Some("x"))))?;
     world.settle(&id);
     let mut held = world.held(&id).ok_or("no place")?;
-    held.stages[0].state = StageState::Delivered;
-    if let Some(start) = held.stages[0].start.as_mut() {
-        start.observed = Some(Observed {
-            observation: Observation::Exited { exit: Exit::Ended },
-            at: world.host.now(),
-        });
-    }
+    // construct delivered at its head, its agent gone, and code not begun.
+    let now = world.host.now();
+    let construct = &mut held.stages[0];
+    let start = construct.start.as_mut().ok_or("construct has no start")?;
+    start.observed = Some(Observed {
+        observation: Observation::Exited { exit: Exit::Ended },
+        at: now,
+    });
+    let end = StageEnd {
+        head: Some(start.last_head.clone()),
+        ..StageEnd::default()
+    };
+    let of = EndOf::Stage {
+        stage: construct.name.clone(),
+        start: start.n,
+        state: StageState::Delivered,
+        quiet_from: None,
+        answered: 0,
+        end: Box::new(end.clone()),
+    };
+    construct.state = StageState::Delivered;
+    construct.since = Some(now);
+    construct.counts = None;
+    construct.end = Some(end);
+    held.ends.push(end_read(of, now));
     world
         .terminal
         .kill(&World::identity("change", "plan", "construct", 1));
@@ -1134,7 +1156,6 @@ fn a_message_naming_an_answered_key(_: &()) -> Outcome {
     let reason = refused(&world.engine.message_answering(
         &id,
         "2.3",
-        None,
         &answering(Some(construct_key(0)), "ops"),
     ))?;
     names_ops_answer(&reason, at)?;
@@ -1273,21 +1294,37 @@ fn an_answer_not_taken_lets_its_claim_go(_: &()) -> Outcome {
 
 /// The take `east/ops`'s retry with [`READ`] leaves on construct's first
 /// stop-short, handed to its agent kept open, taken at `at` on `host` by
-/// the command `process`, its words last sent at `sent`.
-fn take_by_ops(at: Seconds, host: &str, process: &str, sent: Option<Seconds>) -> AnswerClaim {
-    AnswerClaim {
+/// the command `process`, its words last sent at `sent`. Its ask is at the
+/// head that change/plan has now.
+fn take_by_ops(
+    world: &World,
+    at: Seconds,
+    host: &str,
+    process: &str,
+    sent: Option<Seconds>,
+) -> Result<AnswerClaim, String> {
+    let head = world
+        .git
+        .branch_head(REPOSITORY, "change/plan")
+        .ok_or("change/plan stands not")?;
+    Ok(AnswerClaim {
         by: Some("east/ops".into()),
         key: Some(construct_key(0)),
         at,
-        until: at + MESSAGE_BOUND + 5 * 60,
+        until: at + ANSWER_BOUND + 5 * 60,
         host: Some(host.into()),
         process: Some(process.into()),
         words: Some(READ.into()),
         act: Some(Act::Retry),
         handed: true,
         sent,
-        ask: None,
-    }
+        ask: Some(Ask {
+            at,
+            head,
+            made_from: 0,
+            boom: None,
+        }),
+    })
 }
 
 /// A command of flume's that no longer lives on the fake host.
@@ -1343,18 +1380,7 @@ fn a_take_names_its_command_and_words(_: &()) -> Outcome {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .take()
         .ok_or("no status was read during the hand")?;
-    let take = AnswerClaim {
-        ask: Some(Ask {
-            at,
-            head: world
-                .git
-                .branch_head(REPOSITORY, "change/plan")
-                .ok_or("change/plan stands not")?,
-            made_from: 0,
-            boom: None,
-        }),
-        ..take_by_ops(at, FAKE_MACHINE, &world.host.command(), None)
-    };
+    let take = take_by_ops(&world, at, FAKE_MACHINE, &world.host.command(), None)?;
     ensure_eq!(
         during
             .answer_take
@@ -1396,7 +1422,8 @@ fn a_take_whose_command_ended_after_typing(_: &()) -> Outcome {
     let (id, _) = asks_ops(&world, None)?;
     world.host.advance(10 * 60);
     let at = world.host.now();
-    leave_take(&world, &id, take_by_ops(at, FAKE_MACHINE, ENDED, Some(at)))?;
+    let take = take_by_ops(&world, at, FAKE_MACHINE, ENDED, Some(at))?;
+    leave_take(&world, &id, take)?;
     flume_seams::Terminal::send(world.terminal.as_ref(), &construct(1), &asked(READ));
     world.terminal.set_state(&construct(1), AgentState::Working);
     let sent = world.terminal.sent_to(&construct(1)).len();
@@ -1462,24 +1489,9 @@ fn a_commit_once_the_agent_took_its_answer(_: &()) -> Outcome {
     let (id, _) = asks_ops(&world, None)?;
     world.host.advance(10 * 60);
     let at = world.host.now();
-    let before = world
-        .git
-        .branch_head(REPOSITORY, "change/plan")
-        .ok_or("change/plan stands not")?;
-    let ask = Ask {
-        at,
-        head: before,
-        made_from: 0,
-        boom: None,
-    };
-    leave_take(
-        &world,
-        &id,
-        AnswerClaim {
-            ask: Some(ask.clone()),
-            ..take_by_ops(at, FAKE_MACHINE, ENDED, Some(at))
-        },
-    )?;
+    let take = take_by_ops(&world, at, FAKE_MACHINE, ENDED, Some(at))?;
+    let ask = take.ask.clone().ok_or("the take makes no ask")?;
+    leave_take(&world, &id, take)?;
     flume_seams::Terminal::send(world.terminal.as_ref(), &construct(1), &asked(READ));
     world.terminal.set_state(&construct(1), AgentState::Working);
     world.host.advance(30);
@@ -1516,59 +1528,6 @@ fn a_commit_once_the_agent_took_its_answer(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A take whose words were put on the agent kept open's start for its
-/// program to take, its program took them, and its command ended: the next
-/// settle records the answer from when they were taken, and they leave the
-/// start.
-fn a_take_whose_words_its_agent_took(_: &()) -> Outcome {
-    let world = World::new();
-    let (id, _) = asks_ops(&world, None)?;
-    world.host.advance(10 * 60);
-    let at = world.host.now();
-    leave_take(&world, &id, take_by_ops(at, FAKE_MACHINE, ENDED, Some(at)))?;
-    let mut held = world.held(&id).ok_or("no held state")?;
-    held.stages[0]
-        .start
-        .as_mut()
-        .ok_or("construct has no start")?
-        .messages
-        .push(MessageHeld {
-            words: asked(READ),
-            at,
-            by: Some("east/ops".into()),
-            taken_at: Some(at + 5),
-        });
-    world.store.put(&id, held);
-    world.terminal.set_state(&construct(1), AgentState::Working);
-    world.host.advance(30);
-    world.settle(&id);
-    let answer = answer_on(&world, &id, &construct_key(0))?.ok_or("no answer recorded")?;
-    ensure_eq!(
-        (
-            answer.by.as_deref(),
-            answer.at,
-            answer.session.map(|handed| handed.sent_at)
-        ),
-        (Some("east/ops"), at, Some(at + 5)),
-        "who gave the answer recorded, when, and when it was taken"
-    );
-    let held = world.held(&id).ok_or("no held state")?;
-    ensure_eq!(
-        held.stages[0]
-            .start
-            .as_ref()
-            .map(|start| start.messages.len()),
-        Some(0),
-        "the messages on construct's start"
-    );
-    ensure_eq!(
-        held.stages[0].state,
-        StageState::Begun,
-        "construct once the take is settled"
-    );
-    Ok(())
-}
-
 /// A take whose command ended before it typed a word: the agent kept open
 /// still waits, and the next answer naming the key lets the take go, takes
 /// the stop-short, types its words once and records them as ops's.
@@ -1577,7 +1536,8 @@ fn a_take_whose_command_ended_before_typing(_: &()) -> Outcome {
     let (id, _) = asks_ops(&world, None)?;
     world.host.advance(10 * 60);
     let at = world.host.now();
-    leave_take(&world, &id, take_by_ops(at, FAKE_MACHINE, ENDED, None))?;
+    let take = take_by_ops(&world, at, FAKE_MACHINE, ENDED, None)?;
+    leave_take(&world, &id, take)?;
     let sent = world.terminal.sent_to(&construct(1)).len();
     world.host.advance(60);
     let again = world.host.now();
@@ -1614,7 +1574,7 @@ fn a_holding_take_stalls_nothing(_: &()) -> Outcome {
     world.host.advance(60);
     let at = world.host.now();
     let command = world.host.another_command();
-    let take = take_by_ops(at, FAKE_MACHINE, &command, Some(at));
+    let take = take_by_ops(&world, at, FAKE_MACHINE, &command, Some(at))?;
     leave_take(&world, &id, take.clone())?;
     world.terminal.set_state(&construct(1), AgentState::Working);
     world.host.advance(6 * 60);
@@ -1670,7 +1630,7 @@ fn a_take_on_another_host_holds_until_it_lapses(_: &()) -> Outcome {
     let (id, _) = asks_ops(&world, None)?;
     world.host.advance(60);
     let at = world.host.now();
-    let take = take_by_ops(at, "elsewhere", ENDED, Some(at));
+    let take = take_by_ops(&world, at, "elsewhere", ENDED, Some(at))?;
     leave_take(&world, &id, take.clone())?;
     world.terminal.set_state(&construct(1), AgentState::Waiting);
     world.host.advance(6 * 60);
@@ -1869,14 +1829,7 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
         vec![(id.clone(), construct_key(0), Some(ASKED.to_string()))],
         "what the run of east/ops collected: the place, the key and the question"
     );
-    taken(&world.engine.hold(
-        &id,
-        HoldOn::Waiting,
-        "east/ops reads the deployed settings",
-        Some(60 * 60),
-        None,
-    ))?;
-    world.host.advance(20 * 60);
+    world.host.advance(4 * 60);
     let by = world
         .engine
         .recipient(Some(&ops))?
@@ -1947,7 +1900,7 @@ fn a_message_to_a_hibernating_stage(_: &()) -> Outcome {
     use super::hibernation::{hibernated_talk, resumed_as, talk_resumed};
     let world = World::new();
     let (id, _) = hibernated_talk(&world, "one")?;
-    match world.engine().message(&id, "go on", None) {
+    match world.engine().message(&id, "go on") {
         Answer::Acted {
             act: Act::Message,
             status: Some(_),
@@ -2013,11 +1966,9 @@ fn a_hibernating_conversation_stopped(_: &()) -> Outcome {
         world.terminal.log.count("open"),
         world.terminal.sent_to(&talk_of("one", 1)).len(),
     );
-    let reason = refused(&world.engine().message(&id, "go on", None))?;
-    ensure!(
-        reason.contains(&id.to_string()) && reason.contains("no live agent"),
-        "the message's refusal names not the place's want of a live agent: {reason}"
-    );
+    let key = world.message(&id, "ops", "go on")?;
+    world.settle(&id);
+    ensure_eq!(world.handovers(&key), vec![], "the message's hand-overs");
     ensure_eq!(
         (
             world.terminal.log.count("open"),

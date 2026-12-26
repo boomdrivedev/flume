@@ -4529,6 +4529,23 @@ label = "inception"
     }
 
     #[test]
+    fn a_name_that_no_event_could_hold_refuses_no_file() {
+        // A session, a stream, a pool and an account of such a name are read
+        // as they are written, since only what uses one is refused, where a
+        // stream or an account is taken for a start.
+        let long = "w".repeat(201);
+        let text = format!(
+            "[streams.{long}]\nagents = 1\n[streams.work]\nsession = \"/tmp/a\"\npool = {long:?}\n\
+             [pools.{long}]\nstrategy = \"fill-first\"\n\
+             accounts = [{{ name = {long:?}, program = \"agent\" }}]\n"
+        );
+        let config = HostConfig::parse(&text).expect("the file");
+        assert!(config.streams.contains_key(&long));
+        assert_eq!(config.streams["work"].session.as_deref(), Some("/tmp/a"));
+        assert_eq!(config.pools[&long].accounts[0].name, long);
+    }
+
+    #[test]
     fn a_kinds_session_and_a_stages_read_with_each_other_key_unknown() {
         // The sessions read, each other key kept for the start
         // that reads its table to refuse.

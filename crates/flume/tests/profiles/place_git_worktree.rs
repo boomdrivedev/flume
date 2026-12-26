@@ -129,6 +129,10 @@ impl Bound {
 }
 
 impl Place for Bound {
+    fn stands(&self, location: &str) -> bool {
+        self.profile().stands(location)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         self.profile().location(repository, place)
     }
@@ -168,6 +172,10 @@ impl Place for Bound {
     ) -> BranchRemoved {
         self.profile()
             .remove_branch(repository, branch, base, ended_at)
+    }
+
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.profile().unmerged_head(repository, branch, base)
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
@@ -550,6 +558,79 @@ fn a_places_work_is_what_git_status_names() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A teardown that hangs is ended at its bound with every process that it
+/// began, so its place's settle goes on, and the place is kept.
+#[test]
+fn a_teardown_that_hangs_is_ended_at_its_bound() {
+    let repository = Repository::new("hangs");
+    let child = repository.scratch.path("child");
+    let hangs = format!("sleep 300 & echo $! > '{}'; wait", child.display());
+    let data = PlaceData {
+        teardown: vec![Step::run("pre-remove", &hangs)],
+        ..PlaceData::default()
+    };
+    let profile =
+        profile(data, &repository.scratch).with_steps_bound(std::time::Duration::from_secs(1));
+    let place = made(&profile, &repository, "hangs");
+    match profile.remove(&place) {
+        Removed::Refused { step, words } => {
+            assert_eq!(step, "pre-remove");
+            assert!(words.contains("flume ended it"), "{words}");
+        }
+        other => panic!("a place whose teardown hangs was {other:?}"),
+    }
+    let child = std::fs::read_to_string(&child).expect("the child's id");
+    let stands = std::process::Command::new("kill")
+        .args(["-0", child.trim()])
+        .output()
+        .expect("kill runs");
+    assert!(!stands.status.success(), "the child {child} still runs");
+    assert!(matches!(profile.read(&place), PlaceRead::Live { .. }));
+}
+
+/// What a setup left running, as a stop of flume host leaves it, ends before
+/// the setup of its place is repeated, and what another place's setup left
+/// runs on.
+#[test]
+fn a_repeated_setup_ends_what_the_last_one_of_its_place_left_running() {
+    let repository = Repository::new("repeated");
+    let sleep = std::process::Command::new("sh")
+        .args(["-c", "command -v sleep"])
+        .output()
+        .expect("the sleep of the tests' path");
+    let sleep = String::from_utf8_lossy(&sleep.stdout).trim().to_string();
+    // The first setup of a place leaves a process that holds no pipe of it.
+    let leaves = format!("[ -e child ] || {{ {sleep} 300 >/dev/null 2>&1 & echo $! > child; }}");
+    let data = PlaceData {
+        readiness: vec![Step::run("toolchain", &leaves)],
+        ..PlaceData::default()
+    };
+    let profile = profile(data, &repository.scratch);
+    let places = ["one", "two"].map(|name| made(&profile, &repository, name));
+    let head = Revision::new(repository.head());
+    let children = places.each_ref().map(|place| {
+        let readiness = profile.ready(place, &head);
+        assert!(readiness.failed().is_none(), "{readiness:?}");
+        let child = std::fs::read_to_string(Path::new(&place.location).join("child"));
+        child.expect("the child's id").trim().to_string()
+    });
+    let runs = |child: &String| {
+        let kill = std::process::Command::new("kill")
+            .args(["-0", child])
+            .output();
+        kill.expect("kill runs").status.success()
+    };
+    let before = children.each_ref().map(runs);
+    let readiness = profile.ready(&places[0], &head);
+    let after = children.each_ref().map(runs);
+    for child in &children {
+        let _ = std::process::Command::new("kill").arg(child).output();
+    }
+    assert!(readiness.failed().is_none(), "{readiness:?}");
+    assert_eq!(before, [true, true], "what each first setup left");
+    assert_eq!(after, [false, true], "what runs once one was repeated");
+}
+
 #[test]
 fn s10_an_untracked_file_and_a_failed_teardown_keep_their_places() {
     let repository = Repository::new("s10");
@@ -626,6 +707,55 @@ fn a_branch_is_judged_against_the_base_where_it_lands() {
     ));
     assert_eq!(
         landing.remove_branch(&repository.name(), "fix/landed", "main", None),
+        BranchRemoved::Removed
+    );
+}
+
+/// place-profile's "A branch reads kept where its removal keeps it": the
+/// base is judged where it lands, and a base that cannot be read keeps the
+/// branch in both.
+#[test]
+fn a_branch_reads_kept_where_its_removal_keeps_it() {
+    let origin = Repository::new("reading");
+    let remote = origin.bare_remote();
+    let repository = Repository::clone_of(&remote, Scratch::new("reading-clone"));
+    let local = profile(PlaceData::default(), &repository.scratch);
+    let landing = profile(
+        PlaceData {
+            base_remote: Some("origin".into()),
+            ..PlaceData::default()
+        },
+        &repository.scratch,
+    );
+    let name = repository.name();
+    let place = made(&local, &repository, "read");
+    let commit = work(&place, "read.rs");
+    assert_eq!(local.remove(&place), Removed::Removed);
+    let head = Some(Revision::new(commit.clone()));
+    for read in [&local, &landing] {
+        assert_eq!(read.unmerged_head(&name, "fix/read", "main"), head);
+        assert_eq!(read.unmerged_head(&name, "fix/read", "no-such-base"), head);
+        assert_eq!(read.unmerged_head(&name, "fix/no-such", "main"), None);
+    }
+    assert_eq!(
+        repository.git(&["rev-parse", "fix/read"]),
+        commit,
+        "a reading moved the branch"
+    );
+
+    // The change lands at the remote alone.
+    repository.git(&["cherry-pick", &commit]);
+    repository.git(&["push", "--quiet", "origin", "main"]);
+    repository.git(&["reset", "--quiet", "--hard", "HEAD~1"]);
+    repository.fetch("origin", &[]);
+    assert_eq!(local.unmerged_head(&name, "fix/read", "main"), head);
+    assert!(matches!(
+        local.remove_branch(&name, "fix/read", "main", None),
+        BranchRemoved::Kept { .. }
+    ));
+    assert_eq!(landing.unmerged_head(&name, "fix/read", "main"), None);
+    assert_eq!(
+        landing.remove_branch(&name, "fix/read", "main", None),
         BranchRemoved::Removed
     );
 }
@@ -802,7 +932,10 @@ fn s16_readiness_that_fails_at_its_toolchain() {
 
     let env = std::fs::read_to_string(&seen).expect("the step's environment");
     let shells = ["PWD", "SHLVL", "OLDPWD", "_", "BASH_EXECUTION_STRING"];
-    let given = ["HOME", "PATH", "LANG"];
+    // The mark of the place's setup is flume's own.
+    let given = ["HOME", "PATH", "LANG", flume::host::mark::SETUP];
+    let mark = format!("{}={}", flume::host::mark::SETUP, place.location);
+    assert!(env.lines().any(|line| line == mark), "no mark: {env}");
     for name in names(&env) {
         assert!(
             given.contains(&name.as_str()) || shells.contains(&name.as_str()),
@@ -1517,6 +1650,10 @@ impl Asked {
 }
 
 impl Place for Asked {
+    fn stands(&self, location: &str) -> bool {
+        self.ask("stands").stands(location)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         self.ask("location").location(repository, place)
     }
@@ -1560,6 +1697,11 @@ impl Place for Asked {
             .remove_branch(repository, branch, base, ended_at)
     }
 
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.ask("unmerged_head")
+            .unmerged_head(repository, branch, base)
+    }
+
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
         self.ask("make_checkouts")
             .make_checkouts(location, checkouts)
@@ -1580,7 +1722,8 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
     // A base place launched and then tidied through the core over a
     // scratch repository whose fake merge queue opens and closes its
     // branch: the profile gives its location under flume's own data
-    // directory as any place's, and is asked nothing else, so nothing
+    // directory as any place's, and is asked beside it only whether the
+    // branch holds what its base lacks, a read for its end, so nothing
     // stands there, git lists no worktree for it, and no hook, readiness
     // or teardown runs
     // (a-base-places-branch-is-the-merge-queues-to-make-and-close).
@@ -1680,8 +1823,9 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
     );
     stands("once tidied");
     let asked = seam.asked.lock().unwrap().clone();
+    let reads = ["location", "unmerged_head"];
     assert!(
-        !asked.is_empty() && asked.iter().all(|call| *call == "location"),
+        asked.contains(&"location") && asked.iter().all(|call| reads.contains(call)),
         "the profile was asked {asked:?}"
     );
     for step in ["hook", "ready", "teardown"] {
@@ -1885,5 +2029,132 @@ fn checkouts_removed_to_the_group_folder() {
         profile.remove_checkouts(&location, &checkouts),
         Removed::Removed,
         "a second remove"
+    );
+}
+
+/// `git worktree add` with `args`, killed with every process of its own once
+/// git has locked the worktree and begun to write its files, as a stop of the
+/// computer leaves it.
+fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
+    use std::os::unix::process::CommandExt;
+    repository.git(&["config", "filter.stuck.smudge", "sleep 600"]);
+    let mut add = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&repository.dir)
+        .args(["worktree", "add", "--quiet", &place.location])
+        .args(args)
+        .process_group(0)
+        .spawn()
+        .expect("git runs");
+    let location = Path::new(&place.location);
+    let list = || repository.git(&["worktree", "list", "--porcelain"]);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !(location.join(".git").exists() && list().contains("locked initializing")) {
+        assert!(std::time::Instant::now() < until, "git added nothing");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    // SAFETY: killpg signals the group that this child alone leads.
+    unsafe { libc::killpg(add.id() as libc::pid_t, libc::SIGKILL) };
+    add.wait().expect("git ended");
+    assert!(list().contains("locked initializing"), "{}", list());
+}
+
+/// A make that git refuses takes its branch back, and never one that somebody
+/// else made of that name while git worked: a filter stands in for them.
+#[test]
+fn a_refused_make_deletes_no_branch_of_somebody_else() {
+    let repository = Repository::new("their-branch");
+    repository.write(".gitattributes", "* filter=theirs\n");
+    repository.commit("files that a filter writes");
+    let revision = Revision::new(repository.head());
+    repository.git(&["checkout", "--quiet", "-b", "their-work"]);
+    repository.write("work", "of somebody\n");
+    repository.commit("work that main lacks");
+    let theirs = repository.head();
+    repository.git(&["checkout", "--quiet", "main"]);
+    repository.git(&["config", "filter.theirs.required", "true"]);
+    let seam = profile(PlaceData::default(), &repository.scratch);
+    let remade = format!("git update-ref refs/heads/fix/two {theirs} && false");
+    for (name, filter, left) in [("one", "false", None), ("two", &remade, Some(&theirs))] {
+        repository.git(&["config", "filter.theirs.smudge", filter]);
+        let location = seam
+            .location(&repository.name(), &format!("fix--{name}"))
+            .expect("a location");
+        let branch = format!("fix/{name}");
+        let made = seam.make(&repository.name(), &revision, &branch, &location);
+        assert!(matches!(made, MakeOutcome::Refused { .. }), "{made:?}");
+        assert!(!Path::new(&location).exists(), "{location} stands");
+        let list = repository.git(&["branch", "--list", "--format=%(objectname)", &branch]);
+        let head = Some(list.trim()).filter(|head| !head.is_empty());
+        assert_eq!(
+            head,
+            left.map(|head| head.to_string()).as_deref(),
+            "{branch}"
+        );
+    }
+}
+
+/// What a make that was cut off left is said with the commands that clear it,
+/// and they do. The branch's own is named only where the base holds each
+/// change of it, and nothing is said of a worktree that somebody else locked
+/// or that somebody repaired.
+#[test]
+fn a_make_that_was_cut_off_says_how_to_clear_it() {
+    let repository = Repository::new("cut-off");
+    repository.write(".gitattributes", "* filter=stuck\n");
+    repository.commit("files that a filter writes");
+    let seam = profile(PlaceData::default(), &repository.scratch);
+    let of = |name: &str| PlaceRef {
+        repository: repository.name(),
+        location: seam
+            .location(&repository.name(), &format!("fix--{name}"))
+            .expect("the place's location"),
+        branch: format!("fix/{name}"),
+        base: "main".into(),
+        drive: "local".into(),
+    };
+
+    let one = of("one");
+    cut_off(&repository, &one, &["-b", "fix/one", "main"]);
+    let words = seam.cut_off(&one).expect("the make that was cut off");
+    let commands: Vec<&str> = words.split('`').skip(1).step_by(2).collect();
+    assert_eq!(commands.len(), 2, "{words}");
+    for command in commands {
+        let ran = std::process::Command::new("sh")
+            .args(["-c", command])
+            .output()
+            .expect("sh runs");
+        assert!(ran.status.success(), "{command}: {ran:?}");
+    }
+    repository.git(&["config", "--unset", "filter.stuck.smudge"]);
+    let made = made(&seam, &repository, "one");
+    assert_eq!(seam.cut_off(&made), None, "a whole worktree");
+    repository.git(&["worktree", "lock", "--reason", "mine", &made.location]);
+    assert_eq!(seam.cut_off(&made), None, "a worktree that a person locked");
+
+    let two = of("two");
+    repository.git(&["checkout", "--quiet", "-b", "fix/two"]);
+    repository.write("work", "of somebody\n");
+    repository.commit("work that main lacks");
+    repository.git(&["checkout", "--quiet", "main"]);
+    cut_off(&repository, &two, &["fix/two"]);
+    let words = seam.cut_off(&two).expect("the make that was cut off");
+    assert!(words.contains("worktree remove -f -f"), "{words}");
+    assert!(!words.contains("branch -D"), "{words}");
+    assert!(words.contains("holds changes that main lacks"), "{words}");
+
+    // Somebody repairs it and works on there, and git's lock stays.
+    repository.git(&["config", "--unset", "filter.stuck.smudge"]);
+    let at = Path::new(&two.location);
+    let lock = git(at, &["rev-parse", "--git-path", "index.lock"]);
+    std::fs::remove_file(at.join(lock)).expect("the lock of the index that git left");
+    git(at, &["reset", "--quiet", "--hard"]);
+    std::fs::write(at.join("work"), "more of it\n").expect("work that is not committed");
+    let list = repository.git(&["worktree", "list", "--porcelain"]);
+    assert!(list.contains("locked initializing"), "{list}");
+    assert_eq!(
+        seam.cut_off(&two),
+        None,
+        "a worktree that a person repaired"
     );
 }

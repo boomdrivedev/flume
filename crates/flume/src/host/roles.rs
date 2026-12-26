@@ -45,6 +45,8 @@
 //! (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
 
 use super::config::{home, quoted};
+use flume_seams::doors::declared;
+use flume_seams::limits::{Name, Priority};
 use flume_seams::{
     checkout_folder, is_address, role_of, stream_of, CarriedRole, HostRoles, HostSource,
     HostSourceRead, RoleAgents, RoleEntry, RoleRefused, RoleRun, RolesUnread, Settings,
@@ -173,6 +175,7 @@ fn entry_of(
             "[{at}] names no role's address, which is <stream>/<role>"
         ));
     }
+    declared(&format!("[{at}], the address of a role,"), address)?;
     let table = value.as_table().ok_or(format!("[{at}] is not a table"))?;
     for (key, why) in [
         ("env", "an agent's environment is its account's alone"),
@@ -255,7 +258,9 @@ fn entry_of(
         None => 0,
         Some(value) => value
             .as_integer()
-            .ok_or(format!("[{at}] priority is not a whole number"))?,
+            .ok_or(format!("[{at}] priority is not a whole number"))
+            .and_then(|given| Priority::asked(&format!("[{at}] priority"), given.into()))?
+            .get(),
     };
     let repositories = repositories_of(table, &at)?;
     let repository = match repositories.first() {
@@ -369,8 +374,19 @@ impl Entry<'_> {
         }
     }
 
-    /// The string `key` gives, which may not be empty.
+    /// The name `key` gives, one that an event holds.
     fn name(&self, key: &str) -> Result<Option<String>, String> {
+        let given = self.text(key)?;
+        if let Some(given) = &given {
+            Name::asked(&format!("[{}] {key}", self.at), given)?;
+        }
+        Ok(given)
+    }
+
+    /// What `key` gives, which may hold a path and may not be empty: a
+    /// program by its path, or a pane by its address, whose socket's path is
+    /// taken out of it where it is used.
+    fn not_empty(&self, key: &str) -> Result<Option<String>, String> {
         match self.text(key)? {
             Some(value) if value.is_empty() => Err(format!("[{}] {key} is empty", self.at)),
             given => Ok(given),
@@ -486,11 +502,11 @@ fn settings_of(
         .transpose()?
         .unwrap_or_default();
     Ok(Settings {
-        program: entry.name("program")?,
+        program: entry.not_empty("program")?,
         model: per_program("model")?,
         effort: per_program("effort")?,
         instructions: entry.text("instructions")?,
-        beside: entry.name("beside")?,
+        beside: entry.not_empty("beside")?,
         session: entry.name("session")?,
         mode,
         keep_open: super::config::keep_open_of(table, at)?,

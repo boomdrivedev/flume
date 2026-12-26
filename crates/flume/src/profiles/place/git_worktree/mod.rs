@@ -18,7 +18,7 @@
 //! `places/<id>/<kind>--<name>`, a bare repository's as a clone's, the id
 //! its common git directory's as its agents' identities name it. A place
 //! is read and removed at the location it was made at, wherever that is,
-//! one an earlier flume made at `<repository>/places/` among them. Once
+//! one at `<repository>/places/` among them. Once
 //! git holds no worktree there, what still stands at the location goes,
 //! and the `places/<id>` folder with it once it holds no place. A `git
 //! worktree remove` that failed having dropped git's entry of the place
@@ -66,16 +66,17 @@
 //! place, its git directory among it.
 
 use crate::git::{ChildCall, Git, Reader, Worktree};
-use crate::shell::tail;
+use crate::host::process::Bounded;
+use crate::shell::{quote, tail};
 use flume_seams::{
-    BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
-    ReadyStep, Removed, Revision, TakenUp,
+    BranchRemoved, Checkout, HoldEnded, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef,
+    Readiness, ReadyStep, Removed, Revision, TakenUp,
 };
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A reading of what a step printed, whether it passed, on its output and
 /// on its errors, as the readiness's steps, each with its outcome and
@@ -199,6 +200,8 @@ pub struct GitWorktree {
     own: Option<PathBuf>,
     /// The child call each git process of the profile starts through.
     calls: ChildCall,
+    /// How long the steps of one readiness or one teardown may run.
+    steps_bound: Duration,
 }
 
 impl std::fmt::Debug for GitWorktree {
@@ -217,6 +220,11 @@ pub const NAME: &str = "git-worktree";
 /// The step named where `git worktree remove` refuses or what the place
 /// holds keeps it.
 const REMOVE_STEP: &str = "git worktree remove";
+
+/// How long the steps of one readiness or one teardown may run: less than the
+/// hour that the place's queue gives a setup and a removal, so whoever runs
+/// them says how they ended.
+const STEPS_BOUND: Duration = Duration::from_secs(55 * 60);
 
 /// How many times what stands at a gone place's location is removed
 /// before the place is kept, so a process writing there as it goes does
@@ -260,6 +268,16 @@ impl GitWorktree {
             login,
             own: crate::host::config::flume_data().ok(),
             calls: calls.clone(),
+            steps_bound: STEPS_BOUND,
+        }
+    }
+
+    /// The profile whose steps of one readiness or one teardown may run for
+    /// `bound`.
+    pub fn with_steps_bound(self, bound: Duration) -> GitWorktree {
+        GitWorktree {
+            steps_bound: bound,
+            ..self
         }
     }
 
@@ -290,9 +308,18 @@ impl GitWorktree {
     }
 
     /// Runs `step` in the place: whether it passed, what it printed on its
-    /// output and on its errors, or why it could not run.
-    fn run(&self, location: &str, step: &Step) -> Result<(bool, String, String), String> {
-        let output = Command::new("bash")
+    /// output and on its errors, or why it could not run. One that still runs
+    /// at `ends` is ended with the processes of its own group, and no other.
+    /// A step of the place's setup is `marked` as one.
+    fn run(
+        &self,
+        location: &str,
+        step: &Step,
+        marked: bool,
+        ends: Instant,
+    ) -> Result<(bool, String, String), String> {
+        let mut command = Command::new("bash");
+        command
             .arg("-c")
             .arg(&step.command)
             .current_dir(location)
@@ -302,26 +329,35 @@ impl GitWorktree {
                     .variables()
                     .iter()
                     .map(|(name, value)| (name, value)),
-            )
-            .output();
-        let output = output.map_err(|error| format!("{} could not run: {error}", step.name))?;
-        Ok((
-            output.status.success(),
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        ))
+            );
+        if marked {
+            command.env(crate::host::mark::SETUP, location);
+        }
+        let left = ends.saturating_duration_since(Instant::now());
+        let (ran, output) = crate::host::process::run_bounded_read(command, left)
+            .map_err(|error| format!("{} could not run: {error}", step.name))?;
+        match ran {
+            Bounded::Exited {
+                success, errors, ..
+            } => Ok((success, output.unwrap_or_default(), errors)),
+            Bounded::Unanswered => Err(format!(
+                "{} did not end within the {} s that a place's steps may run, and flume ended it",
+                step.name,
+                self.steps_bound.as_secs()
+            )),
+        }
     }
 
     /// Runs `step` in the place: the steps it gives, read from what it
     /// printed where it has a reading, else itself, passed or failed, with
     /// its words.
-    fn steps(&self, location: &str, step: &Step) -> Vec<ReadyStep> {
+    fn steps(&self, location: &str, step: &Step, marked: bool, ends: Instant) -> Vec<ReadyStep> {
         let itself = |passed, words: &str| ReadyStep {
             step: step.name.clone(),
             passed,
             words: tail(words),
         };
-        match (self.run(location, step), step.reading) {
+        match (self.run(location, step, marked, ends), step.reading) {
             (Err(why), _) => vec![itself(false, &why)],
             (Ok((passed, stdout, stderr)), Some(reading)) => reading(passed, &stdout, &stderr),
             (Ok((passed, stdout, stderr)), None) => {
@@ -331,7 +367,32 @@ impl GitWorktree {
     }
 }
 
+/// The commit that the branch `branch` of `repository` stands at, read in
+/// flume's own process, or none where no such branch stands.
+pub fn branch_head(repository: &str, branch: &str) -> Option<Revision> {
+    let head = Reader::at(repository).commit(&format!("refs/heads/{branch}"));
+    head.ok().map(Revision::new)
+}
+
 impl GitWorktree {
+    /// The commits of `branch` that keep it, those whose change its base
+    /// lacks as `git cherry` judges, or none where the base holds each of
+    /// them. A base that cannot be read judges nothing: the branch is kept,
+    /// and no commit is named
+    /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+    fn kept_for(&self, repository: &str, branch: &str, base: &str) -> Option<Vec<Revision>> {
+        let base = match &self.data.base_remote {
+            Some(remote) => format!("refs/remotes/{remote}/{base}"),
+            None => format!("refs/heads/{base}"),
+        };
+        let git = self.git(repository);
+        match git.cherry(&base, &format!("refs/heads/{branch}")) {
+            Ok(commits) if commits.is_empty() => None,
+            Ok(commits) => Some(commits.into_iter().map(Revision::new).collect()),
+            Err(_) => Some(vec![]),
+        }
+    }
+
     /// What stands at the location of a place git holds no worktree for
     /// removed, the place's own folder with it, and then its group
     /// folder, `places/<id>` under flume's own data directory, once that
@@ -500,8 +561,8 @@ impl GitWorktree {
 /// and it is not
 /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them):
 /// its folder is in no group folder directly under `own`'s `places/`, nor
-/// in the repository's own `places/` where an earlier flume made places,
-/// or what it holds says it is another's, as [`claimed`] reads it.
+/// in the repository's own `places/`, or what it holds says it is
+/// another's, as [`claimed`] reads it.
 fn foreign(location: &Path, own: Option<&Path>, repository: &str) -> Option<String> {
     location.symlink_metadata().ok()?;
     if !in_places(location, own, repository) {
@@ -670,7 +731,46 @@ fn canonical(path: &Path) -> PathBuf {
     }
 }
 
+/// The words of the lock that git holds on a worktree while it adds it.
+const ADDING: &str = "initializing";
+
 impl Place for GitWorktree {
+    fn stands(&self, location: &str) -> bool {
+        Path::new(location).symlink_metadata().is_ok()
+    }
+
+    /// Only git's own lock of a worktree that it adds says so, and only while
+    /// git wrote no index for it: the lock stays on one that a person repaired
+    /// and works in, whose files the forced removal would throw away. The
+    /// branch's own is named only where the base holds each change of it.
+    fn cut_off(&self, place: &PlaceRef) -> Option<String> {
+        let (repository, branch) = (&place.repository, &place.branch);
+        let entry = self.entry(repository, &place.location).ok()??;
+        let index = linked(Path::new(&place.location))?.join("index");
+        if entry.lock.as_deref() != Some(ADDING) || index.try_exists().unwrap_or(true) {
+            return None;
+        }
+        let at = quote(repository);
+        let remove = format!(
+            "`git -C {at} worktree remove -f -f {}`",
+            quote(&place.location)
+        );
+        let clears = match branch_head(repository, branch) {
+            None => format!("{remove} clears it"),
+            Some(_) if self.kept_for(repository, branch, &place.base).is_some() => format!(
+                "{remove} clears it, and the branch {branch} holds changes that {} lacks",
+                place.base
+            ),
+            Some(_) => format!(
+                "{remove} and then `git -C {at} branch -D {}` clear it",
+                quote(branch)
+            ),
+        };
+        Some(format!(
+            "a make of a worktree was cut off there, and what it left keeps the name taken: {clears}"
+        ))
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         location(repository, place, self.own.as_deref())
     }
@@ -699,7 +799,8 @@ impl Place for GitWorktree {
                     let _ = std::fs::remove_dir_all(location);
                 }
                 let _ = git.prune_worktrees();
-                if reader.commit(&reference).is_ok() {
+                // A branch at another commit is somebody else's.
+                if reader.commit(&reference).is_ok_and(|at| at == revision.0) {
                     let _ = git.delete_branch(branch);
                 }
                 MakeOutcome::Refused { reason }
@@ -749,8 +850,20 @@ impl Place for GitWorktree {
     /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
     fn ready(&self, place: &PlaceRef, _revision: &Revision) -> Readiness {
         let mut readiness = Readiness::default();
+        // The services spare flume host's children, so a stop leaves the steps
+        // of a setup running: they end before it is repeated.
+        if let HoldEnded::Left { words } = crate::host::hold::end_setup(&place.location) {
+            readiness.steps.push(ReadyStep {
+                step: "setup".into(),
+                passed: false,
+                words: format!("an earlier setup of the place still runs: {words}"),
+            });
+            return readiness;
+        }
+        let ends = Instant::now() + self.steps_bound;
         for step in &self.data.readiness {
-            readiness.steps.extend(self.steps(&place.location, step));
+            let ran = self.steps(&place.location, step, true, ends);
+            readiness.steps.extend(ran);
             if readiness.failed().is_some() {
                 break;
             }
@@ -806,9 +919,10 @@ impl Place for GitWorktree {
             }
             PlaceRead::Live { .. } => {}
         }
+        let ends = Instant::now() + self.steps_bound;
         for step in &self.data.teardown {
             if let Some(failed) = self
-                .steps(&place.location, step)
+                .steps(&place.location, step, false, ends)
                 .into_iter()
                 .find(|step| !step.passed)
             {
@@ -849,7 +963,7 @@ impl Place for GitWorktree {
         ended_at: Option<&Revision>,
     ) -> BranchRemoved {
         let git = self.git(repository);
-        let Ok(head) = Reader::at(repository).commit(&format!("refs/heads/{branch}")) else {
+        let Some(head) = branch_head(repository, branch) else {
             return BranchRemoved::Gone;
         };
         // A branch git refuses to delete, as one checked out in a worktree,
@@ -861,23 +975,18 @@ impl Place for GitWorktree {
         // A branch at the commit its work ended at holds nothing left to
         // do, so its commits are not judged
         // (a-branch-goes-only-when-its-base-holds-each-change-of-it).
-        if ended_at.is_some_and(|at| at.0 == head) {
+        if ended_at == Some(&head) {
             return delete();
         }
-        let base = match &self.data.base_remote {
-            Some(remote) => format!("refs/remotes/{remote}/{base}"),
-            None => format!("refs/heads/{base}"),
-        };
-        let commits: Vec<Revision> = match git.cherry(&base, &format!("refs/heads/{branch}")) {
-            Ok(commits) => commits.into_iter().map(Revision::new).collect(),
-            // A base that cannot be read judges nothing: the branch is kept
-            // (a-branch-goes-only-when-its-base-holds-each-change-of-it).
-            Err(_) => return BranchRemoved::Kept { commits: vec![] },
-        };
-        if !commits.is_empty() {
-            return BranchRemoved::Kept { commits };
+        match self.kept_for(repository, branch, base) {
+            Some(commits) => BranchRemoved::Kept { commits },
+            None => delete(),
         }
-        delete()
+    }
+
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        let head = branch_head(repository, branch)?;
+        self.kept_for(repository, branch, base).map(|_| head)
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {

@@ -29,16 +29,12 @@ readiness, start no agent and count no room or points (9, 10, 11, 70,
 
 ### Requirement: A base place's launch is refused whole
 
-A base place's launch whose open is refused SHALL be refused with the
-merge queue's words and leave nothing it made. A launch of a base place
-that gives points SHALL be refused, naming them. A launch whose command
-died while making SHALL be undone by the next settle, closing the
-branch open made (2, 8, 17, 165, 205, 206; core.8).
+A base place's launch whose open is refused SHALL be refused with the merge queue's words and leave nothing it made. A launch of a base place that gives points SHALL be refused, naming them. A launch whose command died while making SHALL be undone by the next settle, closing the branch open made (2, 8, 17, 165, 205, 206; core.8). A launch whose branch stands already SHALL be refused before it is recorded (2, 8, 17, 165, 205, 206; core.8).
 
 #### Scenario: The merge queue refuses the branch
 
 - **WHEN** the fake merge queue refuses `open train/spring from main` with `the policy names no table for train/spring`
-- **THEN** the launch is refused with those words, and the store holds no document of the place (2, 8, 205)
+- **THEN** the launch is refused with those words, and no place of it stands on the host (2, 8, 205)
 
 #### Scenario: Points given to a base place
 
@@ -182,13 +178,7 @@ make it again refused while it stands (3, 62, 64 to 67, 204, 206).
 
 ### Requirement: Status says what a base place waits on
 
-Status SHALL give a base place `worktree` false, its head as the merge
-queue's held base reads its branch in the host's copy, reading nothing
-at its location, asking the host's fetcher for no head and making no
-call to a remote, and the live places whose base is its branch as
-`on_branch`, both fields left out for every other place. It SHALL give
-its wait as each wait on places, the merge queue or its caller is given
-(56, 58, 61, 80, 126, 130, 203, 212).
+Status SHALL give a base place `worktree` false, its head as the merge queue's held base reads its branch in the host's copy, reading nothing at its location, asking the host's fetcher for no head and making no call to a remote, and the live places whose base is its branch as `on_branch`, both fields left out for every other place. It SHALL give its wait as each wait on places, the merge queue or its caller is given (56, 58, 61, 80, 126, 130, 203, 212).
 
 #### Scenario: Waiting on its places
 
@@ -197,7 +187,7 @@ its wait as each wait on places, the merge queue or its caller is given
 
 #### Scenario: Waiting on its caller
 
-- **WHEN** both changes have landed and six minutes pass with no retry and no hold
+- **WHEN** both changes have landed and six minutes pass with no retry
 - **THEN** status gives `train--spring` waiting on its caller for its submission since the settle that read none live, stalled, and each recipient is delivered the stall once (43, 130, 203)
 
 #### Scenario: Waiting on its take
@@ -237,16 +227,12 @@ place whose kind names none SHALL be launched as before (19, 20, 21,
 
 ### Requirement: A base place's launch is refused for a fix kind flume could not launch
 
-A base place's launch SHALL be refused whole, naming its kind's fix
-field and why, before the merge queue opens anything, where the name
-resolves to no kind, to a kind that does not land, to a kind with no
-stages, to a kind flume does not run, or to a kind that reads a change
-while the repository binds no change profile (4, 23, 203; core.8).
+A base place's launch SHALL be refused whole, naming its kind's fix field and why, before the merge queue opens anything, where the name resolves to no kind, to a kind that does not land, to a kind with no stages, to a kind flume does not run, or to a kind that reads a change while the repository binds no change profile (4, 23, 203; core.8).
 
 #### Scenario: A fix kind that resolves to nothing
 
 - **WHEN** `train` names `mend` the kind of its fixes, no declaration holds a kind `mend`, and `train--spring` is launched
-- **THEN** the launch is refused naming `train`'s fix kind and that no kind `mend` resolves, the fake merge queue logs no open, and the store holds no document of the place (4, 154; core.8)
+- **THEN** the launch is refused naming `train`'s fix kind and that no kind `mend` resolves, the fake merge queue logs no open, and no place of it stands on the host (4, 154; core.8)
 
 #### Scenario: A fix kind with no stages
 
@@ -508,30 +494,6 @@ and SHALL submit nothing (212).
 - **WHEN** the caller asks `train--spring` to take its base in, the fake merge queue holds the take under test, and the caller asks again
 - **THEN** the second answer names take 1 under test, and the fake merge queue logged one take (212)
 
-### Requirement: A take's outcome is read from the merge queue's record
-
-Each settle of a live base place SHALL read the newest take of its base
-into its branch from the merge queue seam's read-taken, never from an
-inbox, whoever made it: a take its caller asked, or one the merge queue
-made after a landing on its base. It SHALL act on each take once, and
-SHALL never act on a take that was decided before the base place first
-read its branch's takes (99, 133, 203, 212).
-
-#### Scenario: Read under test, then landed
-
-- **WHEN** the caller asks `train--spring` to take its base in, a settle runs while the fake merge queue holds the take under test, the fake merge queue then lands it, and two settles run
-- **THEN** the first settle reads the take open, the second reads it landed, the third acts on nothing, and no inbox was asked for `train--spring` (99, 133, 212)
-
-#### Scenario: A take the merge queue made after a landing
-
-- **WHEN** no caller asked `train--spring` a take, and the fake merge queue's record holds a take of `main` into `train/spring` that it made, found in conflict on `README.md` against `main` at `d00d`, and two settles run
-- **THEN** the first settle holds it as take 1, its revision `d00d`, and launches `mend--spring-1`, its cause the take's conflict; the second launches nothing more (203, 212)
-
-#### Scenario: A held state written before
-
-- **WHEN** a base place's held state written before this change holds no take, the fake merge queue's record holds a take of `main` into its branch decided in conflict before it, and a settle runs
-- **THEN** the settle launches nothing for that take, and a take made after it is read and acted on once (61, 212)
-
 ### Requirement: The command that asks a take alone records its answer
 
 While a command of flume host asks a take, no settle SHALL write that
@@ -542,31 +504,6 @@ take: the command alone SHALL record its answer
 
 - **WHEN** the caller's take waits for the fake merge queue's answer, the merge queue's record holds a withdrawn take of its own, and a settle runs before the answer
 - **THEN** the settle writes nothing of the take, and the answer is recorded as take 1 with its own entry's id (212)
-
-### Requirement: An open take is followed by its own entry
-
-Where the newest entry is another than the one an open take holds, the
-settle SHALL read the held entry by its id and act on its outcome, and
-the newer entry SHALL be a new take from the next settle on. Where the
-merge queue no longer holds that entry, the take SHALL be held refused,
-saying so, and its caller can ask again. Where it could not be read, the
-settle SHALL act on nothing
-(`a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask`).
-
-#### Scenario: A newer take landed over a withdrawn one
-
-- **WHEN** the entry of `train--spring`'s open take is withdrawn, a newer take of `main` lands, and two settles run
-- **THEN** the first settle holds take 1 withdrawn, and the second counts the newer entry as take 2, landed (99, 212)
-
-#### Scenario: A record caught in the old way
-
-- **WHEN** a held state written before holds one open take on a withdrawn entry, with no revision and following no take, a newer take has landed, and two settles run
-- **THEN** the first settle holds take 1 withdrawn, and the second counts the newer entry as take 2, landed (61, 212)
-
-#### Scenario: A take whose entry is gone
-
-- **WHEN** the fake merge queue no longer holds the entry of `train--spring`'s open take, a settle runs while the merge queue cannot be read, and another once it can
-- **THEN** the first settle leaves the take open, the second holds it refused saying that the merge queue no longer holds its entry and launches nothing, and the caller's second ask is taken as take 2 (212)
 
 ### Requirement: A take that lands leaves the base place as before
 
@@ -818,3 +755,76 @@ The next settle of a base place whose take was cut off by flume host's end SHALL
 
 - **WHEN** the same scenario stops a take before the fake merge queue makes anything of it, starts the host again, settles, and has the caller ask the take again
 - **THEN** the settle holds the take refused with those words and launches no fix, and the caller's second ask is taken
+
+### Requirement: A base place the merge queue holds nothing of takes launches on its branch
+
+A launch on a base place's branch SHALL be refused for its open submission only while the merge queue has that submission, and SHALL be taken while the base place waits on its caller because the merge queue holds nothing of it (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: A fix launched on a bolt that waits
+
+- **WHEN** the engine scenario "base place: a launch on the branch of one the merge queue holds nothing of is taken" launches a fix on `train/spring` while `train--spring`'s submission is open, and again once a settle read that the merge queue holds nothing of it
+- **THEN** the first launch is refused naming the submission, and the second is taken
+
+### Requirement: A base place the merge queue holds nothing of can take its base in
+
+An ask to take a base in SHALL be refused for the base place's own submission only while that submit is being asked or was cut off, or while the merge queue has that submission (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: A take of a bolt that waits
+
+- **WHEN** the engine scenario "base place: a take of one the merge queue holds nothing of is taken" asks `train--spring` to take `main` in while its submission is open, and again once a settle read that the merge queue holds nothing of it
+- **THEN** the first ask is refused naming the open submission, and the fake merge queue logs one take, the second's
+
+### Requirement: A base place whose submission waits on a held branch is told of
+
+Where a hold on its base keeps a base place's submission waiting, the settle SHALL tell the base place's recipients once for the hold, read from the merge queue's record, since no inbox gives an outcome of a submission by name. It SHALL launch no fix for it (`a-key-the-tree-does-not-bear-out-holds-the-branch`).
+
+#### Scenario: A submission by name
+
+- **WHEN** the engine scenario "branch held: a base place's submission is told of from the record" holds `main` with the submission of `train--spring` open, and settles twice
+- **THEN** its recipient is delivered one end naming `main`, the check and the file, no fix is launched, and nothing is confirmed
+
+### Requirement: A base place whose take waits on its own held branch is told of
+
+Where a hold on a base place's own branch keeps its open take waiting, the settle SHALL tell the base place's recipients once for the hold. The take SHALL stay open, and no fix SHALL be launched for it (`a-key-the-tree-does-not-bear-out-holds-the-branch`, `a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask`).
+
+#### Scenario: A take behind a hold
+
+- **WHEN** the engine scenario "branch held: a base place's take is told of from the record" holds `train/spring` with a take of `main` open, settles twice, ends the hold and lets the take land
+- **THEN** the recipient is delivered one end naming `train/spring`, the check and the file, the take has no verdict until it lands, and no fix is launched
+
+### Requirement: A fix waits while the merge queue cannot be read
+
+A fix whose launch is refused since the merge queue could not be read, or since the host's fetcher refused the head of its base or the record of the repository's default branch, SHALL stay its base place's live fix, with no other launched beside it. Each later settle SHALL launch it again, and flume's log SHALL say once why it waits.
+
+#### Scenario: The merge queue away as a fix is launched
+
+- **WHEN** a forecast conflict of `train/spring` is read while the merge queue cannot read that branch's records, three settles run, the branch then reads while the fetcher refuses its head for three settles more, and the fetcher then answers
+- **THEN** `train--spring` holds fix 1 live and no `mend--spring-1` stands, the log says once that it waits, and the next settle launches `mend--spring-1`
+
+### Requirement: Each take of a base place's branch is read from the merge queue's record
+
+Each settle of a live base place SHALL read the newest take of its base into its branch from the merge queue seam's read-taken, never from an inbox, whoever made it: a take its caller asked, or one the merge queue made after a landing on its base. It SHALL act on each take once, and SHALL follow every take of its branch from its launch on (99, 133, 203, 212).
+
+#### Scenario: Read under test, then landed
+
+- **WHEN** the caller asks `train--spring` to take its base in, a settle runs while the fake merge queue holds the take under test, the fake merge queue then lands it, and two settles run
+- **THEN** the first settle reads the take open, the second reads it landed, the third acts on nothing, and no inbox was asked for `train--spring` (99, 133, 212)
+
+#### Scenario: A take the merge queue made after a landing
+
+- **WHEN** no caller asked `train--spring` a take, and the fake merge queue's record holds a take of `main` into `train/spring` that it made, found in conflict on `README.md` against `main` at `d00d`, and two settles run
+- **THEN** the first settle holds it as take 1, its revision `d00d`, and launches `mend--spring-1`, its cause the take's conflict; the second launches nothing more (203, 212)
+
+### Requirement: An open take is followed by the entry that it holds
+
+Where the newest entry is another than the one an open take holds, the settle SHALL read the held entry by its id and act on its outcome, and the newer entry SHALL be a new take from the next settle on. Where the merge queue no longer holds that entry, the take SHALL be held refused, saying so, and its caller can ask again. Where it could not be read, the settle SHALL act on nothing (`a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask`).
+
+#### Scenario: A newer take landed over a withdrawn one
+
+- **WHEN** the entry of `train--spring`'s open take is withdrawn, a newer take of `main` lands, and two settles run
+- **THEN** the first settle holds take 1 withdrawn, and the second counts the newer entry as take 2, landed (99, 212)
+
+#### Scenario: A take whose entry is gone
+
+- **WHEN** the fake merge queue no longer holds the entry of `train--spring`'s open take, a settle runs while the merge queue cannot be read, and another once it can
+- **THEN** the first settle leaves the take open, the second holds it refused saying that the merge queue no longer holds its entry and launches nothing, and the caller's second ask is taken as take 2 (212)

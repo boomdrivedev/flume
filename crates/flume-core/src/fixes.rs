@@ -50,7 +50,10 @@
 use crate::base::base_place;
 use crate::joined::SharedState;
 use crate::launch::and_list;
-use crate::{Engine, Step};
+use crate::machine::asks::merges::{FixOver, FixRefused, WaitLanded, WaitUnlanded};
+use crate::machine::turn::fix_place;
+use crate::Engine;
+use flume_seams::limits::PlaceName;
 use flume_seams::*;
 
 /// What launches a base place's fix: its cause, what was found as the
@@ -329,7 +332,7 @@ pub(crate) fn landed_line(
 }
 
 /// What found a conflict, as the words of its wait's end name it.
-fn found_by(cause: &FixCause) -> &'static str {
+pub(crate) fn found_by(cause: &FixCause) -> &'static str {
     match cause {
         FixCause::TakeConflicted { .. } | FixCause::TakeFailed { .. } => "its take",
         FixCause::Forecast { .. } => "its forecast",
@@ -340,18 +343,6 @@ fn found_by(cause: &FixCause) -> &'static str {
 /// The entries a conflict named, as a sentence names them.
 pub(crate) fn entries_named(entries: &[Contester]) -> String {
     and_list(entries.iter().map(Contester::named).collect())
-}
-
-/// The landing of each of `landed` as a wait's words name it, by its
-/// commit in `commits`, in the same order.
-fn landings_named(landed: &[Contester], commits: &[Revision]) -> String {
-    and_list(
-        landed
-            .iter()
-            .zip(commits)
-            .map(|(entry, commit)| format!("the landing of {} at {commit}", entry.named()))
-            .collect(),
-    )
 }
 
 /// The first line of a failed submission's fix.
@@ -446,7 +437,17 @@ pub(crate) fn decide(
     let number = u32::try_from(held.fixes.len())
         .unwrap_or(u32::MAX)
         .saturating_add(1);
-    let name = format!("{}-{number}", held.place.name);
+    let fixes = held.place.fixes_as.as_ref();
+    let kind = fixes.map_or(&held.place.kind.name, |fixes| &fixes.identity.name);
+    // Looked up by what comes out here, so two bases with long names have
+    // fixes of two names.
+    let name = match PlaceName::made(kind, &format!("{}-{number}", held.place.name)) {
+        Ok(name) => name.as_str().to_string(),
+        Err(why) => {
+            held.submission.waiting = Some(format!("{}. {why}", found.said));
+            return None;
+        }
+    };
     held.fixes.push(BaseFix {
         number,
         place: place_of(&name),
@@ -458,6 +459,23 @@ pub(crate) fn decide(
     });
     held.submission.waiting = None;
     Some(number)
+}
+
+/// Where the fixes of a base place are made, read before a decision that
+/// names one: a profile's location of a place ends with the place's short
+/// name, `<kind>--<name>`, so what stands before the name is the same for
+/// each fix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FixPlaces {
+    /// The location of a fix, up to its name.
+    pub before: String,
+}
+
+impl FixPlaces {
+    /// The place of the fix named `name`.
+    pub(crate) fn of(&self, name: &str) -> PlaceId {
+        PlaceId::new(format!("{}{name}", self.before))
+    }
 }
 
 /// The place of `every`, one reading of the places, that stands as the
@@ -481,25 +499,24 @@ pub(crate) fn fix_standing_in(
 }
 
 impl Engine {
-    /// Where a fix of the base place `held` named `name` is made, as its
-    /// place profile gives the location of `<kind>--<name>`, the kind its
-    /// fixes run as; the place's short name where none can be found, whose
+    /// Where a fix of the base place `held` is made, by its name, as its
+    /// place profile gives the location of a place of the kind its fixes
+    /// run as; the place's short name where none can be found, whose
     /// launch is then refused naming why.
-    pub(crate) fn fix_place_of(&self, held: &HeldState) -> impl Fn(&str) -> PlaceId {
-        let repository = held.place.repository.clone();
+    pub(crate) fn fix_place_of(&self, held: &HeldState) -> FixPlaces {
         let kind = held
             .place
             .fixes_as
             .as_ref()
             .map(|fixes| fixes.identity.name.clone())
             .unwrap_or_default();
-        let place = self.bound(&held.place).ok().map(|bound| bound.place);
-        move |name: &str| {
-            let short = format!("{kind}--{name}");
-            place
-                .as_ref()
-                .and_then(|place| place.location(&repository, &short).ok())
-                .map_or_else(|| PlaceId::new(short), PlaceId::new)
+        let short = format!("{kind}--");
+        let located = self
+            .bound(&held.place)
+            .ok()
+            .and_then(|bound| bound.place.location(&held.place.repository, &short).ok());
+        FixPlaces {
+            before: located.unwrap_or(short),
         }
     }
 
@@ -581,16 +598,7 @@ impl Engine {
                     wait.words
                 )),
             };
-            self.update(id, |held| {
-                if held.phase != Phase::Live || held.contested.as_ref() != Some(&wait) {
-                    return Step::Keep(());
-                }
-                held.contested = None;
-                if let Some(words) = &words {
-                    held.submission.waiting = Some(words.clone());
-                }
-                Step::Write(())
-            });
+            self.ask(id, WaitUnlanded { wait, words });
             return;
         }
         let Some(revision) = self.base_as_held(place) else {
@@ -625,40 +633,21 @@ impl Engine {
         };
         let found = Found::landed(place, &wait, &revision, &landed);
         let limit = self.defaults.send_backs;
-        let now = self.host.now();
-        let place_of = self.fix_place_of(&held);
-        let number = self.update(id, |held| {
-            if held.phase != Phase::Live || held.contested.as_ref() != Some(&wait) {
-                return Step::Keep(None);
-            }
-            held.contested = None;
-            if holds && of_take {
-                held.submission.waiting = Some(format!(
-                    "{what} conflicted with {}, and {} holds {} at {} already, so it waits on its caller's retry: {}",
-                    entries_named(&landed),
-                    held.place.branch,
-                    held.place.base,
-                    wait.onto.as_ref().unwrap_or(&revision),
-                    wait.words
-                ));
-                return Step::Write(None);
-            }
-            if holds {
-                held.submission.waiting = Some(format!(
-                    "{what} conflicted with {}, and {} holds {} already, so it waits on its caller's retry: {}",
-                    entries_named(&landed),
-                    held.place.branch,
-                    landings_named(&landed, &commits),
-                    wait.words
-                ));
-                return Step::Write(None);
-            }
-            held.submission.waiting = Some(found.said.clone());
-            if held.place.fixes_as.is_none() {
-                return Step::Write(None);
-            }
-            Step::Write(decide(held, &found, limit, now, &place_of))
-        });
+        let places = self.fix_place_of(&held);
+        let number = self.ask(
+            id,
+            WaitLanded {
+                wait,
+                landed,
+                commits,
+                revision,
+                holds,
+                of_take,
+                found: found.clone(),
+                limit,
+                places,
+            },
+        );
         if let Some(Some(number)) = number {
             self.launch_fix(id, number, Some(&found));
         }
@@ -683,6 +672,14 @@ impl Engine {
         fix_standing_in(&self.every_held(), base, number)
     }
 
+    /// Whether the base place `base`'s fix `number` is registered and does not
+    /// read. So whether it stands is not known, and the base place waits.
+    fn fix_unread(&self, base: &PlaceId, number: u32) -> bool {
+        let base = self.store.id_of(base);
+        let fix = base.map(|base| fix_place(&base, number));
+        fix.is_some_and(|fix| self.store.why_unread(&fix).is_some())
+    }
+
     /// Launches the base place `base`'s fix `number`, written live onto
     /// it, inside the settle, as `wake.rs` launches a role's run: of the
     /// identity its launch resolved, on its branch and in its drive, named
@@ -692,7 +689,11 @@ impl Engine {
     /// holds of its cause where none is given. It names no stream, so the
     /// fix takes its stream by the host's order for its own repository and
     /// kind and its drive, as any launch does. A launch refused because
-    /// the fix's place now stands takes that place as the fix; any other
+    /// the fix's place now stands takes that place as the fix. One refused
+    /// since the merge queue, its base's head on a remote, or the
+    /// repository's default branch could not be read leaves the fix written live,
+    /// so the next settle launches it again, and flume's log says once why
+    /// it waits. Any other
     /// refusal is held on the fix with its words, counting toward the
     /// bound, and the base place waits on its caller with them.
     pub(crate) fn launch_fix(&self, base: &PlaceId, number: u32, found: Option<&Found>) {
@@ -738,29 +739,32 @@ impl Engine {
             number,
             cause: fix.cause.clone(),
         };
-        let Err(reason) = self.make_place(&launch, None, Some(&fix_of), None, None) else {
+        let Err(unmade) = self.make_place(&launch, None, Some(&fix_of), None, None) else {
             return;
         };
-        if self.fix_standing(base, number).is_some() {
+        if self.fix_standing(base, number).is_some() || self.fix_unread(base, number) {
+            return;
+        }
+        if unmade.passes {
+            let what = format!("the fix {number} of the base place {base}");
+            if self.store.newly_waits(&what) {
+                self.log(&format!(
+                    "{what} is launched at a later settle: {}",
+                    unmade.words
+                ));
+            }
             return;
         }
         let identity = fixes_as.identity.spelled.clone();
-        self.update(base, |held| {
-            let Some(fix) = held.fixes.iter_mut().find(|fix| fix.number == number) else {
-                return Step::Keep(());
-            };
-            if fix.ended != FixEnded::Live {
-                return Step::Keep(());
-            }
-            fix.ended = FixEnded::Refused {
-                reason: reason.clone(),
-            };
-            held.submission.waiting = Some(format!(
-                "The fix {number}, {identity}, was not launched: {reason}. {}",
-                found.said
-            ));
-            Step::Write(())
-        });
+        self.ask(
+            base,
+            FixRefused {
+                number,
+                identity,
+                reason: unmade.words,
+                said: found.said,
+            },
+        );
     }
 
     /// A fix written live onto the base place `id` whose place does not
@@ -771,17 +775,80 @@ impl Engine {
         let Some(fix) = held.fixes.iter().find(|fix| fix.ended == FixEnded::Live) else {
             return false;
         };
-        if self.fix_standing(id, fix.number).is_none() {
+        if self.fix_standing(id, fix.number).is_some() {
+            return true;
+        }
+        if !self.fix_unread(id, fix.number) {
             self.launch_fix(id, fix.number, None);
+            return true;
+        }
+        // It landed before it stopped reading, or its caller dropped it since,
+        // which its drive says.
+        let of = self.store.id_of(id);
+        let unread = of.map(|of| self.store.facts_of(&fix_place(&of, fix.number)));
+        if let Some(unread) = unread.and_then(Result::ok) {
+            if let Some(end) = &unread.facts.ended {
+                let of = FixOf {
+                    place: id.clone(),
+                    number: fix.number,
+                    cause: fix.cause.clone(),
+                };
+                let short = unread.short();
+                let landed = end.commit.as_ref().filter(|_| end.outcome == "landed");
+                let ended = landed.map_or(FixEnded::Dropped, |commit| FixEnded::Landed {
+                    commit: Revision::new(commit),
+                });
+                let how = "was dropped";
+                self.ask(
+                    id,
+                    FixOver {
+                        of,
+                        short,
+                        ended,
+                        how,
+                    },
+                );
+            }
         }
         true
+    }
+
+    /// Writes onto its base place that the fix `held`, whose making cannot
+    /// be finished, was refused for `why`. Its number gives its id in the
+    /// store, which that launch has spent, so it is never launched again,
+    /// and the base place waits on its caller. True once written or where
+    /// nothing is to be written, as for a place that is no fix.
+    pub(crate) fn fix_refused(&self, held: &HeldState, why: &str) -> bool {
+        let Some(of) = &held.place.fix_of else {
+            return true;
+        };
+        let base = match self.store.read_or_why(&of.place) {
+            Ok(Some(read)) => read.state,
+            Ok(None) => return true,
+            Err(why) => {
+                self.log(&format!(
+                    "the refusal of {} was not written onto {}: {why}",
+                    held.place.id, of.place
+                ));
+                return false;
+            }
+        };
+        let fixes_as = base.place.fixes_as.as_ref();
+        let identity = fixes_as.map_or_else(String::new, |of| of.identity.spelled.clone());
+        let refused = FixRefused {
+            number: of.number,
+            identity,
+            reason: why.into(),
+            said: Found::again(&base, &of.cause).said,
+        };
+        self.ask(&of.place, refused).is_some()
     }
 
     /// Writes how the fix `held` ended onto its base place's fixes, by
     /// compare-and-set, once its work is over: landed with its commit, or
     /// dropped, the base place then waiting on its caller with words
     /// naming the fix and whether it held nothing to submit; a base place
-    /// whose document is gone takes nothing.
+    /// that is gone takes nothing, and one that does not read is waited for.
     /// True once written or nothing is to be written, so the fix is tidied
     /// only after.
     pub(crate) fn fix_ended(&self, held: &HeldState, over: &Over) -> bool {
@@ -794,8 +861,6 @@ impl Engine {
             },
             Over::Dropped | Over::Done => FixEnded::Dropped,
         };
-        let short = held.place.short();
-        let id = &held.place.id;
         let nothing = held
             .ends
             .iter()
@@ -805,27 +870,16 @@ impl Engine {
         } else {
             "was dropped"
         };
-        let written = self.update(&of.place, |base| {
-            let Some(fix) = base
-                .fixes
-                .iter_mut()
-                .find(|fix| fix.number == of.number && fix.place == *id)
-            else {
-                return Step::Keep(());
-            };
-            if fix.ended != FixEnded::Live {
-                return Step::Keep(());
-            }
-            fix.ended = ended.clone();
-            if ended == FixEnded::Dropped && base.phase == Phase::Live {
-                base.submission.waiting = Some(format!(
-                    "its fix {short}, launched for {}, {how}",
-                    cause_words(&of.cause)
-                ));
-            }
-            Step::Write(())
-        });
-        written.is_some() || self.store.read(&of.place).is_none()
+        let written = self.ask(
+            &of.place,
+            FixOver {
+                of: of.clone(),
+                short: held.place.short(),
+                ended,
+                how,
+            },
+        );
+        written.is_some() || matches!(self.store.read_or_why(&of.place), Ok(None))
     }
 }
 
@@ -898,6 +952,34 @@ mod tests {
             decide(&mut held, &at("ccc", "e5e5"), 2, 50, &place_of),
             Some(3)
         );
+    }
+
+    /// The first fixes of two bases whose long names are the same but for
+    /// their ends have two names, each one that a place may have.
+    #[test]
+    fn the_fixes_of_two_long_named_bases_have_two_names() {
+        let place_of = |name: &str| PlaceId::new(format!("/r/places/mend--{name}"));
+        let names = ["a", "b"].map(|end| {
+            let mut held = crate::telemetry::tests::held();
+            held.place = spring();
+            held.place.name = format!("{}{end}", "s".repeat(185));
+            let found = Found::forecast(
+                &held.place,
+                &Revision::new("aaa"),
+                &Revision::new("c0ffee"),
+                &["README.md".into()],
+                "would conflict: README.md with main",
+            );
+            assert_eq!(decide(&mut held, &found, 2, 10, &place_of), Some(1));
+            held.fixes[0].name.clone()
+        });
+        assert_ne!(names[0], names[1]);
+        for name in names {
+            assert_eq!(
+                PlaceName::made("fix", &name).map(|made| made.as_str().to_string()),
+                Ok(name)
+            );
+        }
     }
 
     #[test]

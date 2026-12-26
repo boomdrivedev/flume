@@ -7,7 +7,7 @@
 //! Each scenario runs update@1, the update ladder's kind: its move a
 //! command, and its fix a stage of one agent.
 
-use super::selected::{V1_STAGE_STARTED, V2_STAGE_ENDED};
+use super::selected::{STAGE_ENDED, STAGE_STARTED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -198,7 +198,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_terminal_that_reads_nothing,
         },
         Scenario {
-            name: "command stages: a move that exits 2 commits v2.StageEnded `failed`, end 1 of its run 1, before the write that records its end, and the store and status both give the run's end failed",
+            name: "command stages: a move that exits 2 commits v10.StageEnded `failed`, end 1 of its run 1, in the write that records its end, and the store and status both give the run's end failed",
             cites: &["102", "224"],
             run: a_failed_run_in_the_store,
         },
@@ -237,7 +237,57 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["49", "51", "224"],
             run: a_stop_and_a_retry,
         },
+        Scenario {
+            name: "command stages: a command's start says it runs a command",
+            cites: &["102", "224"],
+            run: a_commands_start_says_it_runs_a_command,
+        },
     ]
+}
+
+/// drive-stores' "A command's run": a place whose first stage runs a
+/// command that exits 0 and whose second runs an agent holds the first's
+/// start `command` and the second's `agent`.
+fn a_commands_start_says_it_runs_a_command(_: &()) -> Outcome {
+    let world = World::new();
+    let on_to_the_fix = UPDATE.replacen(
+        r#"{ when = { final = "passed" }, to = "passed" }"#,
+        r#"{ when = { final = "passed" }, to = "fix" }"#,
+        1,
+    );
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![update_of(
+            &on_to_the_fix,
+            command_stage(CommandProgram::Repository(MOVE.into()), &[], None),
+        )],
+    );
+    launched(&world.engine.launch(&update_launch("a", None)))?;
+    let id = World::id("update", "a");
+    launcher_says(&world, "a", 1, 1, true);
+    world.settle(&id);
+    exits(&world, "a", 1, 1, 0);
+    super::statecharts::settles(&world, &id, 3);
+    let starts: Vec<(String, Option<bool>)> = world
+        .drive
+        .events()
+        .iter()
+        .filter(|event| event.name() == STAGE_STARTED)
+        .map(|event| event.args())
+        .map(|start| {
+            let stage = start["stage"].as_str().unwrap_or_default().to_string();
+            (stage, start["runs_command"].as_bool())
+        })
+        .collect();
+    ensure_eq!(
+        starts,
+        vec![
+            ("main.move#1/1".to_string(), Some(true)),
+            ("main.fix#1/1".to_string(), Some(false)),
+        ],
+        "each run's start, with whether it runs a command"
+    );
+    Ok(())
 }
 
 /// Each run of `main.move#1/1` the fake drive store took, by its number.
@@ -246,10 +296,10 @@ fn runs_committed(world: &World) -> Vec<i64> {
         .drive
         .events()
         .iter()
-        .filter(|event| event.name() == V1_STAGE_STARTED)
+        .filter(|event| event.name() == STAGE_STARTED)
         .map(|event| event.args())
         .filter(|json| json["stage"] == "main.move#1/1")
-        .filter_map(|json| json["run"].as_i64())
+        .filter_map(|json| json["run_number"].as_i64())
         .collect()
 }
 
@@ -577,6 +627,18 @@ fn the_command_templates_ends(_: &()) -> Outcome {
         Some(1),
         "the move's failures taken"
     );
+    ensure_eq!(
+        world.sent_backs(),
+        vec![(Some("main.fix".into()), "found_work".into(), 1)],
+        "the work sent back, as the events say it"
+    );
+    world.store.restart();
+    let chart = world.held(&failing).and_then(|held| held.chart);
+    ensure_eq!(
+        chart.and_then(|chart| chart.stages.get("main.move").map(|stage| stage.send_backs)),
+        Some(1),
+        "the move's failures taken, read from the events"
+    );
     Ok(())
 }
 
@@ -785,7 +847,7 @@ fn a_terminal_that_reads_nothing(_: &()) -> Outcome {
     Ok(())
 }
 
-/// Each write of the world's store from now on: how many `v2.StageEnded`
+/// Each write of the world's store from now on: how many `v10.StageEnded`
 /// the fake drive store took before it, and whether the place's held state
 /// recorded the move's failed end before it.
 type Writes = std::sync::Arc<std::sync::Mutex<Vec<(usize, bool)>>>;
@@ -793,7 +855,7 @@ type Writes = std::sync::Arc<std::sync::Mutex<Vec<(usize, bool)>>>;
 /// Arms the world's store's next write to record [`Writes`], and the one
 /// after it.
 fn watch(
-    store: std::sync::Arc<flume_fakes::FakeStore>,
+    store: std::sync::Arc<crate::kept::Kept>,
     drive: std::sync::Arc<flume_fakes::FakeDriveStore>,
     id: PlaceId,
     seen: Writes,
@@ -803,7 +865,7 @@ fn watch(
         let taken = drive
             .events()
             .iter()
-            .filter(|event| event.name() == V2_STAGE_ENDED)
+            .filter(|event| event.name() == STAGE_ENDED)
             .count();
         let recorded = store
             .held(&id)
@@ -834,23 +896,28 @@ fn a_failed_run_in_the_store(_: &()) -> Outcome {
     world.settle(&id);
     world.settle(&id);
     let writes = seen.lock().expect("the writes").clone();
-    let first = writes
-        .iter()
-        .position(|(_, recorded)| *recorded)
-        .ok_or("no write recorded the failed end")?;
-    ensure!(first > 0, "the end was recorded before any write watched");
     ensure_eq!(
-        writes[first - 1].0,
-        1,
-        "v2.StageEnded taken before the write that recorded the end"
+        writes.first(),
+        Some(&(0, false)),
+        "the ends taken and recorded before the first write watched"
+    );
+    ensure!(
+        writes
+            .iter()
+            .all(|(taken, recorded)| *taken == usize::from(*recorded)),
+        "a write apart holds v10.StageEnded or the end that it records: {writes:?}"
+    );
+    ensure!(
+        world.held(&id).as_ref().is_some_and(failed_end_recorded),
+        "no write recorded the failed end"
     );
     let events = world.drive.events();
     let ended = events
         .iter()
-        .find(|event| event.name() == V2_STAGE_ENDED)
-        .ok_or("no v2.StageEnded committed")?;
+        .find(|event| event.name() == STAGE_ENDED)
+        .ok_or("no v10.StageEnded committed")?;
     ensure_eq!(
-        ended.args()["end"],
+        ended.args()["end_number"],
         serde_json::json!(1),
         "the end's number"
     );
@@ -961,7 +1028,7 @@ fn the_runs_start(_: &()) -> Outcome {
         let started = drive
             .events()
             .iter()
-            .filter(|event| event.name() == V1_STAGE_STARTED)
+            .filter(|event| event.name() == STAGE_STARTED)
             .count();
         *at_run.lock().expect("the count") = Some(started);
     });
@@ -994,6 +1061,7 @@ fn the_runs_start(_: &()) -> Outcome {
             "FLUME_AGENT",
             "FLUME_PLACE",
             "FLUME_PLACE_ID",
+            "FLUME_RECIPIENT",
             "FLUME_STAGE"
         ],
         "the variables its record holds"
@@ -1033,7 +1101,7 @@ fn one_run_no_agent(_: &()) -> Outcome {
     ensure_eq!(
         command.files.get(script),
         Some(&text),
-        "the command's one file"
+        "the script among the command's files"
     );
     for word in [
         flume_fakes::LAUNCHER.to_string(),
@@ -1053,6 +1121,8 @@ fn one_run_no_agent(_: &()) -> Outcome {
             "FLUME_AGENT",
             "FLUME_PLACE",
             "FLUME_PLACE_ID",
+            "FLUME_RECIPIENT",
+            "FLUME_RECORD",
             "FLUME_SECRET",
             "FLUME_STAGE"
         ],
@@ -1079,11 +1149,16 @@ fn the_runs_place_id(_: &()) -> Outcome {
         Some(&store_id),
         "the run's FLUME_PLACE_ID"
     );
+    ensure_eq!(
+        command.env.get(flume_core::RECIPIENT_VARIABLE),
+        Some(&world.address(&id)?),
+        "whom the run's commands act as"
+    );
     let started: Vec<String> = world
         .drive
         .events()
         .iter()
-        .filter(|event| event.name() == V1_STAGE_STARTED)
+        .filter(|event| event.name() == STAGE_STARTED)
         .filter(|event| event.args()["stage"] == "main.move#1/1")
         .filter_map(|event| event.place().map(str::to_string))
         .collect();
@@ -1168,7 +1243,7 @@ fn the_runs_words(_: &()) -> Outcome {
     let id = launched_update(&world, "a")?;
     world.settle(&id);
     let held = world.held(&id).ok_or("the place holds no state")?;
-    let document = serde_json::to_string(&HeldDocument::of(&held)).unwrap_or_default();
+    let document = serde_json::to_string(&held).unwrap_or_default();
     let prompts: Vec<String> = held
         .stages
         .iter()
@@ -1186,7 +1261,7 @@ fn the_runs_words(_: &()) -> Outcome {
         .map(|session| session.command)
         .unwrap_or_default();
     for text in ["\"level\"", "patch", "weir\"]"] {
-        ensure!(!document.contains(text), "the held document holds {text}");
+        ensure!(!document.contains(text), "the held state holds {text}");
         ensure!(
             prompts.iter().all(|prompt| !prompt.contains(text)),
             "a prompt holds {text}"
@@ -1226,11 +1301,11 @@ fn parameters_kept_whole(_: &()) -> Outcome {
         Some(path.as_str()),
         "the place records the file's path"
     );
-    let document = serde_json::to_string(&HeldDocument::of(&held)).unwrap_or_default();
+    let document = serde_json::to_string(&held).unwrap_or_default();
     for line in text.lines() {
         ensure!(
             !document.contains(line),
-            "the held document holds the parameters' line {line:?}"
+            "the held state holds the parameters' line {line:?}"
         );
     }
     Ok(())
@@ -1313,7 +1388,7 @@ fn refused_whole(world: &World, kind: Kind) -> Result<String, String> {
 /// opened and no command run.
 fn nothing_made(world: &World) -> Outcome {
     ensure_eq!(world.place.log.count("make"), 0, "places made");
-    ensure_eq!(world.store.log.count("write"), 0, "held states written");
+    ensure_eq!(world.store.events(), 0, "events written");
     ensure!(world.store.places().is_empty(), "held state was left");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
     ensure_eq!(world.terminal.log.count("run"), 0, "commands run");

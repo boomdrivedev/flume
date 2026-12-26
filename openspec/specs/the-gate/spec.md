@@ -4,8 +4,8 @@
 The checks a change to flume is held to and how they run: treefmt, the
 root project and each crate's and part's moon
 project, the tools the tree pins, the layers `check-fast`,
-`check-openspec`, `check-tools` and `check-live` and the branches that require each, and the checks that
-main's gate adds on the pool and on deneb.
+`check-openspec`, `check-tools` and `check-live` and the branches that require each, and the check that
+each gate adds on the pool.
 
 ## Requirements
 
@@ -57,7 +57,7 @@ among them. The devenv shell SHALL refuse to evaluate where
 
 Each check SHALL carry one layer, `check-fast`, `check-openspec`,
 `check-tools` or `check-live`, and each that reads only what a change declares, with no
-key and no network, and each calls task, `check-static` beside it.
+key and no network, `check-static` beside it.
 `.config/sluice.toml` SHALL require `#check-static`, `#check-fast` and
 `#check-openspec` of every branch, and no other tag
 (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`;
@@ -70,13 +70,7 @@ core.21, core.22).
 
 ### Requirement: The live walkthroughs pass under the pinned Claude Code
 
-The `check-live` layer's walkthroughs SHALL carry a fix and a change
-from their launch to their landing with the pinned Claude Code under
-herdr, signed in by a test account's token, SHALL leave a stage whose
-pane goes quiet with no deliverable not ended (39, S3), and SHALL have
-a role's session take a batch through flume's plugin's deliver part,
-its input left as typed (215); the operator runs them by hand, outside
-`sluice exec`.
+The `check-live` layer's walkthroughs SHALL carry a fix and a change from their launch to their landing with the pinned Claude Code under herdr, signed in by a test account's token, SHALL leave a stage whose pane goes quiet with no deliverable not ended (39, S3), and SHALL post one notice to a session flume started on a host with no setting of its own and read it back, no approval asked and its input left as typed (214); the operator runs them by hand, outside `sluice exec`.
 
 #### Scenario: The operator's run
 
@@ -85,16 +79,16 @@ its input left as typed (215); the operator runs them by hand, outside
 
 #### Scenario: A role's session takes a batch with words half typed
 
-- **WHEN** the live walkthrough wakes the standing role `w/ops`, whose talk reads its inbox and waits, types words into the talk's pane without submitting them, and gives `w/ops` two messages each asking for one word
-- **THEN** the talk's transcript holds each message in a user turn and the word each asks for in its answers, holds the words typed in no user turn, the pane's input holds them once the talk waits again, and status gives each message handed to `w/ops` by `message` alone (54, 214, 215, C.4)
+- **WHEN** the live walkthrough `a_notice_reaches_the_pinned_claude_code_and_asks_no_approval` wakes the standing role `w/ops` under a scratch configuration home whose settings name nothing of an inbox, types words into its talk's pane without submitting them, and gives `w/ops` two messages each asking for one word
+- **THEN** the talk's transcript holds one notice from another session, its pane asks for no approval, the talk reads both messages with `flume inbox` and answers each word, the pane's input still holds the words typed, and status gives both messages confirmed (54, 214, C.4)
 
 ### Requirement: The flake is a project of its own
 
 The flake SHALL be the moon project `nix`, at `nix/`, listed in
 `.moon/workspace.yml` with `language: 'nix'`. Its `format`, `lint`,
 `typecheck` and `test` tasks SHALL be in the check-fast layer. Its
-`build` task SHALL be in no layer, with a comment above it saying that
-main's gate requires it by name on deneb alone (core.21).
+`build` task SHALL be in no layer and no gate, with a comment above it
+saying that it runs by hand (core.21).
 
 #### Scenario: The build task's layer
 
@@ -117,20 +111,6 @@ SHALL refuse to run where those are not given.
 
 - **WHEN** `nix:test`'s script cases run `nix/check.sh test` with `FLUME_FLAKE_INPUTS` unset
 - **THEN** it exits non-zero saying the devenv shell sets it
-
-### Requirement: main's gate builds the flake's package on deneb
-
-`.config/sluice.toml` SHALL require `nix:build` of `main`, on main's
-system `macos-arm64`, which deneb alone runs, its host giving the run the
-nix daemon's socket and Nix's cache, so a package that no longer builds
-fails before a version carries it. No pool SHALL run it, and no workflow
-SHALL install Nix to build it
-(`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages`).
-
-#### Scenario: A candidate of main
-
-- **WHEN** main's gate tests a candidate
-- **THEN** it runs `nix:build` on deneb, beside `#check-static`, `#check-fast` and `#check-openspec`, and the candidate lands only once the package builds
 
 ### Requirement: The flake's tools are the versions the tree pins
 
@@ -193,7 +173,7 @@ build, frozen, with the pool's network, build the site, and pack
 ### Requirement: Cheap checks run on the hosts and the pool's on proto
 
 `.config/sluice.toml`'s `[place]` SHALL run `#check-static`,
-`#check-fast`, `#check-openspec` and `nix:*` on the hosts, and `site:release` in the pool
+`#check-fast` and `#check-openspec` on the hosts, and `site:release` in the pool
 `forge` alone, as the person ruled on 2026-12-20: "Cheap on the host;
 Linux and heavy tests on GitHub's pool"
 (`a-policy-lists-where-a-check-may-run`). `forge` SHALL name the setup
@@ -202,7 +182,7 @@ Linux and heavy tests on GitHub's pool"
 #### Scenario: Where a candidate's checks run
 
 - **WHEN** main's gate or a bolt's tests a candidate
-- **THEN** the hosts run `#check-static`, `#check-fast`, `#check-openspec` and main's `nix:build`, and the pool `forge`, set up by proto, runs `site:release`
+- **THEN** the hosts run `#check-static`, `#check-fast` and `#check-openspec`, and the pool `forge`, set up by proto, runs `site:release`
 
 ### Requirement: The gate checks the commits' messages with git-cliff
 
@@ -264,43 +244,36 @@ share for its builds and tests (core.21).
 - **WHEN** sluice runs `flume:tools` with `SLUICE_JOBS` set to 2
 - **THEN** cargo builds with two jobs and libtest runs the tests with no `RUST_TEST_THREADS`, as many at once as the host has processors
 
-### Requirement: Each task that builds a binary builds it in its own folder
+### Requirement: A gate's tasks build in one target folder
 
-Each task that builds a binary of the workspace SHALL build it in a
-target folder that no other such task uses. Thus no build of one task
-writes the binary that the tests of another task run. `root:targets`
-SHALL fail where two tasks build one binary in one
-folder, and SHALL name the tasks and the folder (core.21).
+No task that a gate requires SHALL set a `CARGO_TARGET_DIR`, so a gate
+compiles each crate once. Where two tasks of a gate build one program,
+the one SHALL depend on the other by moon's `deps`, so no build writes a
+program while another task starts it (core.21).
 
-#### Scenario: Two tasks build the flume binary in one folder
+#### Scenario: The plugin's hooks run flume's binary
 
-- **WHEN** `root:targets` reads a tree where `flume:test` and `flume:tools` set no `CARGO_TARGET_DIR`
-- **THEN** it fails and names `flume:test`, `flume:tools` and the folder `target`
+- **WHEN** a gate tests a candidate that changes the Claude Code plugin or a crate
+- **THEN** `flume:test` runs `plugins/claude/tests/hooks.sh` over the binary that it built, and no other task of the gate builds that binary
 
-#### Scenario: A script that a task runs builds the binary
+#### Scenario: The generated Rust and its crate's tests
 
-- **WHEN** `root:targets` reads a tree where a task runs a script that runs `cargo build -p flume`, and that task and `flume:test` set no `CARGO_TARGET_DIR`
-- **THEN** it fails and names the two tasks
-
-#### Scenario: The tree as it is
-
-- **WHEN** `root:targets` reads the tree
-- **THEN** it passes, and `flume:tools`, `flume:live`, `flume:cloud`, `plugin-claude:test` and `conformance:coverage` each build in a folder of their own under `target/`
+- **WHEN** a gate runs `events:schema-generated` and `events:test`, which both build the example `schema-generated`
+- **THEN** `events:test` starts once `events:schema-generated` has passed, and so for `host-socket`
 
 ### Requirement: The gate counts the calls to a remote
 
-The tasks `conformance:calls` and `flume:calls` SHALL run the count of
-the calls to a remote under load, over the fakes on the fake host's
-clock and over real git with an `origin` that counts each
-`upload-pack`, each in `target/calls`, each tagged `check-static`
-beside `check-fast`. The count SHALL hold the reads, which ask the
+The tasks `conformance:test` and `flume:test`, tagged `check-fast`,
+SHALL run the count of the calls to a remote under load among their
+crate's tests, over the fakes on the fake host's clock and over real git
+with an `origin` that counts each `upload-pack`. The count SHALL hold the reads, which ask the
 host's fetcher nothing, and the acts, each of which asks it once
 (`a-host-fetches-only-for-an-act-even-under-load`).
 
 #### Scenario: The counts in the gate
 
-- **WHEN** `moon run :#check-static` runs
-- **THEN** it runs `conformance:calls` and `flume:calls`, and each passes: the reads with a count of 0, each act with one ask of the fetcher, the sluice fetcher with no call to `origin`, and the git fetcher with one call for the launches within one floor
+- **WHEN** `moon run :#check-fast` runs
+- **THEN** it runs `conformance:test` and `flume:test`, and the count of each passes: the reads with a count of 0, each act with one ask of the fetcher, the sluice fetcher with no call to `origin`, and the git fetcher with one call for the launches within one floor
 
 ### Requirement: The gate fences the files that run git's calls to a remote
 
@@ -359,3 +332,17 @@ proto alone.
 
 - **WHEN** `moon run :#devenv` runs in the devenv shell
 - **THEN** each task it runs carries `check-fast` too
+
+### Requirement: The gate refuses a schema file of flume's own
+
+`root:fence` SHALL fail, naming the file and the line, where a tracked JSON file holds the key `x-permission`, which weir requires of each event's and each message's file, whatever the file's name or folder. So no schema of a store or of a socket stands in flume's repository (`a-tool-builds-each-schema-only-from-its-pinned-set`).
+
+#### Scenario: An event's file added
+
+- **WHEN** a JSON file that holds the key `x-permission` stands anywhere in the tree and `root:fence` runs
+- **THEN** it fails, naming that file and line and the pinned set that flume builds from
+
+#### Scenario: The rule's cases
+
+- **WHEN** `root:fence` runs the cases of the rule `own-schema`
+- **THEN** an object with the key `x-permission` is refused whatever its value, and JSON that holds the words as a value or in a list alone is not

@@ -42,7 +42,6 @@ impl ::std::convert::From<::std::option::Option<LeaseInner>> for Lease {
 }
 ///The launch and the number of the lease that a place runs under, or null for a place that no lease gave.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct LeaseInner {
     pub launch: LaunchId,
     pub number: i64,
@@ -76,7 +75,6 @@ impl ::std::convert::From<::std::string::String> for PlaceId {
     Debug
 )]
 #[event(name = "v3.PlaceLaunched")]
-#[serde(deny_unknown_fields)]
 pub struct PlaceLaunched {
     pub base: ::std::string::String,
     ///The place's branch, or empty for a standing role's place, which works on no branch of its own.
@@ -105,7 +103,6 @@ pub struct PlaceLaunched {
     Debug
 )]
 #[event(name = "v3.PlacePriorityChanged")]
-#[serde(deny_unknown_fields)]
 pub struct PlacePriorityChanged {
     ///When flume took the change.
     pub changed_at: Time,
@@ -123,7 +120,6 @@ pub struct PlacePriorityChanged {
     Debug
 )]
 #[event(name = "v3.RoomWaitBegan")]
-#[serde(deny_unknown_fields)]
 pub struct RoomWaitBegan {
     ///When flume first read the wait.
     pub began_at: Time,
@@ -141,7 +137,6 @@ pub struct RoomWaitBegan {
     Debug
 )]
 #[event(name = "v3.RoomWaitEnded")]
-#[serde(deny_unknown_fields)]
 pub struct RoomWaitEnded {
     ///When flume read the end.
     pub ended_at: Time,

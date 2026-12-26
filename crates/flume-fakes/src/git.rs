@@ -44,6 +44,8 @@ struct GitState {
     copies: BTreeMap<(String, String, String), Revision>,
     /// The commits whose files no read gives.
     unread: BTreeSet<Revision>,
+    /// The branches whose head no read of the core's gives.
+    heads_unread: BTreeSet<(String, String)>,
 }
 
 /// A remote's branches, or why a fetch of it fails.
@@ -57,6 +59,12 @@ struct Node {
     files_of: Revision,
 }
 
+/// The revision of the commit number `number` that a fake git made, counted
+/// from 1 over all its repositories.
+pub fn commit(number: u64) -> Revision {
+    Revision(format!("c{number:039}"))
+}
+
 impl FakeGit {
     pub fn new() -> Arc<FakeGit> {
         Arc::new(FakeGit::default())
@@ -64,7 +72,7 @@ impl FakeGit {
 
     fn node(state: &mut GitState, parents: Vec<Revision>, touches: &[&str]) -> Revision {
         state.next += 1;
-        let revision = Revision(format!("c{}", state.next));
+        let revision = commit(state.next);
         state.commits.insert(
             revision.clone(),
             Node {
@@ -220,6 +228,17 @@ impl FakeGit {
         lock(&self.state).unread.insert(commit.clone());
     }
 
+    /// Whether no read of the core's gives the head of `branch`, as git that
+    /// cannot be read now.
+    pub fn head_unread(&self, repository: &str, branch: &str, unread: bool) {
+        let mut state = lock(&self.state);
+        let key = (repository.to_string(), branch.to_string());
+        match unread {
+            true => state.heads_unread.insert(key),
+            false => state.heads_unread.remove(&key),
+        };
+    }
+
     /// `branch` made to point at `revision`, made or moved.
     pub fn set_branch(&self, repository: &str, branch: &str, revision: &Revision) {
         lock(&self.state)
@@ -262,6 +281,18 @@ impl FakeGit {
             (repository.into(), remote.into(), branch.into()),
             revision.clone(),
         );
+    }
+
+    /// `branch` gone from the repository's `remote`, as another clone's push
+    /// leaves it.
+    pub fn drop_remote_branch(&self, repository: &str, remote: &str, branch: &str) {
+        if let Some(Ok(branches)) = lock(&self.state)
+            .remotes
+            .get_mut(repository)
+            .and_then(|remotes| remotes.get_mut(remote))
+        {
+            branches.remove(branch);
+        }
     }
 
     /// The repository's `remote` holding `branch` at `revision`, as a push
@@ -494,9 +525,18 @@ impl FakeGit {
         self.branch_head(repository, branch).is_some()
     }
 
+    /// Whether the test made no read give the head of `branch`.
+    fn is_head_unread(&self, repository: &str, branch: &str) -> bool {
+        let key = (repository.to_string(), branch.to_string());
+        lock(&self.state).heads_unread.contains(&key)
+    }
+
     fn read_head(&self, repository: &str, branch: &str) -> Option<Revision> {
         let mut state = lock(&self.state);
         let key = (repository.to_string(), branch.to_string());
+        if state.heads_unread.contains(&key) {
+            return None;
+        }
         let head = state.branches.get(&key).cloned();
         if let Some((reads, revision)) = state.moves.remove(&key) {
             if reads <= 1 {
@@ -581,6 +621,14 @@ impl History for FakeHistory {
     fn head(&self, repository: &str, branch: &str) -> Option<Revision> {
         self.log.push(format!("head {repository} {branch}"));
         self.git.read_head(repository, branch)
+    }
+
+    fn branch_held(&self, repository: &str, branch: &str) -> Result<Option<Revision>, String> {
+        self.log.push(format!("branch_held {repository} {branch}"));
+        if self.git.is_head_unread(repository, branch) {
+            return Err(format!("{branch} cannot be read in {repository}"));
+        }
+        Ok(self.git.read_head(repository, branch))
     }
 
     fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch {

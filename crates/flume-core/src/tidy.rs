@@ -8,7 +8,7 @@
 //! Where the place ended with nothing left to do, remove-branch is given
 //! the commit that its end recorded, and removes the branch while its head
 //! is that commit, whatever commits it holds. It is given none for a place
-//! that ended in any other way, and where an older flume recorded the end.
+//! that ended in any other way.
 //! A branch that remove-branch keeps is recorded among the host's own
 //! documents, by its repository and branch, with the place's kind and
 //! name, the place, the branch's head and the time, so a later launch of
@@ -49,14 +49,15 @@
 //! teardown, and no branch is removed or kept for it.
 
 use crate::base::base_place;
+use crate::machine::asks::requests::{TidyKept, WorktreeGone};
+use crate::machine::asks::runs::StartEnds;
+use crate::machine::going::Going;
 use crate::start::Starts;
-use crate::{
-    Answer, BranchKept, Engine, KeptPlace, Step, TerminalTidied, Tidied, WorktreeClaimKept,
-};
+use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
 use flume_seams::*;
 
 /// The commit that the place's work ended at with nothing left to do; none
-/// where it ended in any other way, or its end recorded none.
+/// where it ended in any other way.
 fn ended_at(held: &HeldState) -> Option<&Revision> {
     held.ends.iter().find_map(|end| match &end.of {
         EndOf::Nothing { head, .. } => head.as_ref(),
@@ -73,7 +74,7 @@ impl Engine {
         let targets: Vec<PlaceId> = match place {
             Some(id) => {
                 if self.store.read(id).is_none() && !tidy.removed.contains(id) {
-                    return Answer::refused(format!("no place {id} stands on this host"));
+                    return Answer::refused(self.no_place(id));
                 }
                 vec![id.clone()]
             }
@@ -134,6 +135,12 @@ impl Engine {
         };
         let at = place.place_ref();
         let base = base_place(&place.kind);
+        if let (Phase::Over { .. }, Over::Landed { .. }) = (&held.phase, &over) {
+            if let Some(words) = self.still_queued(&held) {
+                let step = STILL_QUEUED.into();
+                return self.keep(id, Kept::Teardown { step, words }, tidied);
+            }
+        }
         if let Phase::Over { .. } = held.phase {
             if let (true, Some(queue)) = (place.kind.lands, &bound.merge_queue) {
                 if let SubmissionRead::CouldNotRead { reason } = crate::submit::on_base(
@@ -156,8 +163,7 @@ impl Engine {
                             tidied,
                         );
                     }
-                    if let Closed::Refused { reason } = self.agent_on(start).close() {
-                        self.failed_end(id, &identity, &reason);
+                    if self.close_agent(id, start).is_err() {
                         return self.keep(
                             id,
                             Kept::AgentLive {
@@ -168,6 +174,14 @@ impl Engine {
                     }
                 }
                 self.record_of(id, Some(&identity));
+            }
+            // No stage of a place whose work is over goes on, so its log
+            // leaves no run open.
+            for stage in &held.stages {
+                let open = stage.state.running() || stage.state == StageState::Hibernating;
+                if let Some(start) = stage.start.as_ref().filter(|_| open) {
+                    self.end_start(id, &start.identity, StartEnds::PlaceOver, None);
+                }
             }
             // A place whose kind holds a conversation is kept while a
             // process runs its last conversation start's session, or flume
@@ -190,7 +204,7 @@ impl Engine {
             // A standing role's place is tidied by its checkouts, each read
             // through the place seam, and removed with no teardown.
             if place.standing_role() {
-                if let Some(why) = self.checkouts_kept(place, bound.place.as_ref()) {
+                if let Some(why) = self.checkouts_hold(place, bound.place.as_ref()) {
                     return self.keep(id, why, tidied);
                 }
             }
@@ -212,12 +226,34 @@ impl Engine {
             // A place read gone, its worktree gone to its repository, is
             // still removed through the place seam, so nothing of it stands
             // at its location. A base place has none.
-            match if base || place.standing_role() {
+            let stands = if base || place.standing_role() {
                 None
             } else {
                 Some(bound.place.read(&at))
-            } {
-                None => {}
+            };
+            // The merge queue gives a place's outcomes by its worktree, so
+            // what it still gives the landed place is confirmed while that
+            // stands.
+            if let (Over::Landed { .. }, Some(PlaceRead::Live { .. })) = (&over, &stands) {
+                if let Some(words) = self.unconfirmed(&held) {
+                    let step = STILL_QUEUED.into();
+                    return self.keep(id, Kept::Teardown { step, words }, tidied);
+                }
+            }
+            match stands {
+                None => {
+                    if !self.removal_begins(id, tidied) {
+                        return false;
+                    }
+                    if place.standing_role() {
+                        let checkouts = crate::standing_role::checkouts(place);
+                        if let Removed::Refused { step, words } =
+                            bound.place.remove_checkouts(&place.location, &checkouts)
+                        {
+                            return self.kept_for(id, Kept::Teardown { step, words }, true, tidied);
+                        }
+                    }
+                }
                 Some(PlaceRead::CouldNotRead { reason }) => {
                     return self.keep(id, Kept::Unreadable { reason }, tidied)
                 }
@@ -229,9 +265,12 @@ impl Engine {
                     // the place is removed; a refused release keeps no
                     // place, and the answer gives its words
                     // (a-worktree-names-its-one-submitter).
+                    if !self.removal_begins(id, tidied) {
+                        return false;
+                    }
                     let release = self.release_worktree(id);
                     if let Removed::Refused { step, words } = bound.place.remove(&at) {
-                        return self.keep(id, Kept::Teardown { step, words }, tidied);
+                        return self.kept_for(id, Kept::Teardown { step, words }, true, tidied);
                     }
                     if let Some(words) = release {
                         tidied.worktree_claims_kept.push(WorktreeClaimKept {
@@ -241,14 +280,15 @@ impl Engine {
                     }
                 }
             }
-            let now = self.host.now();
-            self.update(id, |held| {
-                held.phase = Phase::Gone {
-                    over: over.clone(),
-                    at: Some(now),
-                };
-                Step::Write(())
-            });
+            let gone = WorktreeGone { over: over.clone() };
+            match self.ask_or_why(id, gone) {
+                Ok(Some(())) => {}
+                Ok(None) => return false,
+                Err(why) => return self.not_removed(id, why, tidied),
+            }
+        } else if !self.removal_begins(id, tidied) {
+            // An earlier removal of it was cut off.
+            return false;
         }
         // The place tidied, no watch of its starts is kept
         // (an-agent-lives-until-its-machine-sends-its-exit).
@@ -256,9 +296,11 @@ impl Engine {
             self.forget_watch(&start.identity);
         }
         // A standing role's place has no branch: none is removed or kept
-        // for it.
+        // for it. That of a place that has its tidied name went already, and
+        // a later place can stand on one of its name.
+        let renamed = id.0 != place.location;
         let removed = match (base, &bound.merge_queue) {
-            _ if place.standing_role() => BranchRemoved::Gone,
+            _ if place.standing_role() || renamed => BranchRemoved::Gone,
             (true, Some(queue)) => {
                 match queue.close(&place.repository, &place.branch, &place.base) {
                     BranchClosed::Removed => BranchRemoved::Removed,
@@ -278,15 +320,18 @@ impl Engine {
         };
         // remove-branch's answer, and none for a base place or a standing
         // role's place, whose branch it never judged.
-        let judged = !base && !place.standing_role();
+        let judged = !base && !place.standing_role() && !renamed;
         match removed {
             BranchRemoved::Kept { commits } => {
                 if let Err(words) = self.record_kept(place) {
-                    self.log(&format!(
-                        "the place {id} was not removed: the record of its kept branch {} could not be written: {words}",
-                        place.branch
-                    ));
-                    return false;
+                    return self.removal_stopped(
+                        id,
+                        format!(
+                            "the record of its kept branch {} could not be written: {words}",
+                            place.branch
+                        ),
+                        tidied,
+                    );
                 }
                 tidied.branches_kept.push(BranchKept {
                     place: id.clone(),
@@ -307,7 +352,12 @@ impl Engine {
         // Each terminal its agents opened in tidies what it made for the
         // place, whatever the configuration names by now
         // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
-        let (terminals, unreached) = self.tidy_terminals(&held);
+        // Those of a place that has its tidied name went already, and a later
+        // place's tabs can stand at its location.
+        let (terminals, unreached) = match renamed {
+            true => (vec![], vec![]),
+            false => self.tidy_terminals(&held),
+        };
         let answers: Vec<(Option<String>, TerminalTidy)> = terminals
             .iter()
             .map(|(profile, terminal)| (profile.clone(), terminal.tidy(&at)))
@@ -325,14 +375,16 @@ impl Engine {
         // record is left with no document to read it from; the next settle
         // tidies it again (flume-keeps-only-the-live-state-of-its-places,
         // flume-host-does-a-members-move-once-while-its-question-takes-it).
-        if let Some(Err(why)) = read
+        let kept = read
             .as_ref()
-            .map(|read| self.keep_for_ends(&read.state, &over))
-        {
-            self.log(&format!("the place {id} was not removed: {why}"));
-            return false;
-        }
-        if self.remove_held(id) {
+            .map(|read| self.keep_for_ends(&read.state, &over));
+        let gone = match kept {
+            Some(Err(why)) => return self.removal_stopped(id, why, tidied),
+            // The place is kept under the name that it already has.
+            Some(Ok(Some(kept))) if kept == *id => true,
+            _ => self.let_go_or_say(id, tidied),
+        };
+        if gone {
             self.forget_worktree(id);
             tidied.removed.push(id.clone());
             for (profile, terminal) in answers {
@@ -346,18 +398,37 @@ impl Engine {
                 }
             }
         }
-        true
+        gone
+    }
+
+    /// Begins the removal of the place, by its event. False where it does not
+    /// begin, as while another act of the place runs: the asker of the tidy
+    /// gets the words, and a later settle tries again
+    /// (an-act-is-done-only-after-its-event-is-committed).
+    fn removal_begins(&self, id: &PlaceId, tidied: &mut Tidied) -> bool {
+        match self.go(id, Going::Begins) {
+            Ok(()) => true,
+            Err(why) => self.not_removed(id, why, tidied),
+        }
+    }
+
+    /// The removal of the place went no further, for `why`, which its asker
+    /// gets.
+    fn removal_stopped(&self, id: &PlaceId, why: String, tidied: &mut Tidied) -> bool {
+        self.not_removed(id, why.clone(), tidied);
+        if let Err(why) = self.go(id, Going::Stopped { why }) {
+            self.log(&why);
+        }
+        false
     }
 
     /// Why the standing role's place `place` is kept, its checkouts read
-    /// through the place seam `seam`: one that cannot be read, named; any
+    /// through the place seam `seam`: one that cannot be read, named; or any
     /// holding a change not committed, a file neither committed nor
-    /// ignored, or a lock, its paths given under its checkout's folder; or
-    /// the seam's refusal to remove them, with its words. None where every
-    /// checkout and what stands at the location were removed, with no
-    /// teardown and no branch
+    /// ignored, or a lock, its paths given under its checkout's folder. None
+    /// where nothing holds them
     /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
-    pub(crate) fn checkouts_kept(&self, place: &PlaceRecord, seam: &dyn Place) -> Option<Kept> {
+    fn checkouts_hold(&self, place: &PlaceRecord, seam: &dyn Place) -> Option<Kept> {
         let mut held = Holds::default();
         for checkout in &place.checkouts {
             let under = |path: &String| format!("{}/{path}", checkout.folder);
@@ -378,18 +449,26 @@ impl Engine {
                 PlaceRead::Gone => {}
             }
         }
-        if held.any() {
-            return Some(Kept::Holds { holds: held });
-        }
-        match seam.remove_checkouts(&place.location, &crate::standing_role::checkouts(place)) {
-            Removed::Removed => None,
-            Removed::Refused { step, words } => Some(Kept::Teardown { step, words }),
-        }
+        held.any().then_some(Kept::Holds { holds: held })
+    }
+
+    /// The head of the branch that flume would keep of the place now, since
+    /// it holds a change that its base lacks, as the place seam judges it:
+    /// a base place's too, which the merge queue keeps for work that has not
+    /// landed. None for a place with no branch of its own, and where its
+    /// seams do not bind
+    /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+    pub(crate) fn kept_head(&self, place: &PlaceRecord) -> Option<Revision> {
+        let own = !place.standing_role() && !place.branch.is_empty();
+        let bound = own.then(|| self.bound(place).ok()).flatten()?;
+        bound
+            .place
+            .unmerged_head(&place.repository, &place.branch, &place.base)
     }
 
     /// The record of the place's branch, kept by remove-branch, written
     /// under its repository and branch at the version read, with the
-    /// place's kind and name, the place, the branch's head and the time; or
+    /// place's kind and name, the branch's head and the time; or
     /// why it was not written
     /// (one-live-place-for-each-repository-kind-and-name).
     fn record_kept(&self, place: &PlaceRecord) -> Result<(), String> {
@@ -402,14 +481,14 @@ impl Engine {
             .head(&place.repository, &place.branch)
             .ok_or_else(|| format!("the head of {} could not be read", place.branch))?;
         let record = HostDocument::Kept(KeptBranch {
-            kind: place.kind.name.clone(),
+            kind: crate::drive::kind_identity(place),
             name: place.name.clone(),
-            place: place.id.clone(),
             head,
             kept_at: self.host.now(),
         });
-        let at = self.store.read_host(&key).map(|read| read.version);
-        match self.store.write_host(&key, at, Some(&record)) {
+        let at = self.store.read_host_or_why(&key)?;
+        let at = at.map(|read| read.version);
+        match self.store.write_host_or_why(&key, at, Some(&record))? {
             Written::Written { .. } => Ok(()),
             Written::Moved => Err(format!("{key} moved while it was written")),
         }
@@ -420,30 +499,66 @@ impl Engine {
     /// does not land is logged and keeps nothing: a launch that names a
     /// head over a branch that does not stand is refused all the same
     /// (one-live-place-for-each-repository-kind-and-name).
-    fn forget_kept(&self, place: &PlaceRecord) {
+    pub(crate) fn forget_kept(&self, place: &PlaceRecord) {
         let key = HostKey::Kept {
             repository: place.repository.clone(),
             branch: place.branch.clone(),
         };
-        let Some(at) = self.store.read_host(&key).map(|read| read.version) else {
-            return;
-        };
-        if let Written::Moved = self.store.write_host(&key, Some(at), None) {
-            self.log(&format!(
-                "{key} was not removed with its branch: it moved while it was removed"
-            ));
+        let removed = self.store.read_host_or_why(&key).and_then(|read| {
+            let Some(at) = read.map(|read| read.version) else {
+                return Ok(());
+            };
+            match self.store.write_host_or_why(&key, Some(at), None)? {
+                Written::Written { .. } => Ok(()),
+                Written::Moved => Err("it moved while it was removed".to_string()),
+            }
+        });
+        if let Err(why) = removed {
+            self.log(&format!("{key} was not removed with its branch: {why}"));
         }
     }
 
     /// Keeps a place whose work is over, naming why
     /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
     fn keep(&self, id: &PlaceId, why: Kept, tidied: &mut Tidied) -> bool {
-        self.update(id, |held| {
-            if let Phase::Over { kept, .. } = &mut held.phase {
-                *kept = Some(why.clone());
-            }
-            Step::Write(())
+        self.kept_for(id, why, false, tidied)
+    }
+
+    /// Lets go of the place; false where a store refused it, whose words the
+    /// asker of the tidy gets.
+    pub(crate) fn let_go_or_say(&self, id: &PlaceId, tidied: &mut Tidied) -> bool {
+        match self.let_go_of(id) {
+            Ok(()) => true,
+            Err(why) => self.not_removed(id, why, tidied),
+        }
+    }
+
+    /// The place stays because a step of its removal was not recorded, for
+    /// `why`, a store's refusal or an act of the place that still runs:
+    /// flume's log and the asker of the tidy get the words, and the next
+    /// settle goes on from there.
+    fn not_removed(&self, id: &PlaceId, why: String, tidied: &mut Tidied) -> bool {
+        self.log(&format!("the place {id} was not removed: {why}"));
+        tidied.kept.push(KeptPlace {
+            place: id.clone(),
+            why: Kept::Teardown {
+                step: NOT_RECORDED.into(),
+                words: why,
+            },
         });
+        false
+    }
+
+    /// The place kept for `why`, `tried` where its remove ran and was
+    /// refused for it.
+    fn kept_for(&self, id: &PlaceId, why: Kept, tried: bool, tidied: &mut Tidied) -> bool {
+        self.ask(
+            id,
+            TidyKept {
+                why: why.clone(),
+                tried,
+            },
+        );
         tidied.kept.push(KeptPlace {
             place: id.clone(),
             why,
@@ -456,13 +571,20 @@ impl Engine {
 /// keeps it at, while one left a process.
 const PROCESSES_LEFT: &str = "the end of its agents' processes";
 
+/// The step of a landed place's removal that what the merge queue holds of
+/// it still keeps it at.
+const STILL_QUEUED: &str = "the merge queue's end of it";
+
+/// The step of a place's removal that a store's refusal keeps it at.
+const NOT_RECORDED: &str = "flume's record of its removal";
+
 /// The last start of the place's last stage declared a conversation that
 /// started, none where its kind holds no conversation or none started.
 fn last_conversation(held: &HeldState) -> Option<&StartHeld> {
     held.stages
         .iter()
         .enumerate()
-        .filter(|(index, _)| held.declared(*index).conversation)
+        .filter(|(index, _)| held.declared(*index).talk())
         .filter_map(|(_, stage)| stage.start.as_ref())
         .max_by_key(|start| start.started_at)
 }

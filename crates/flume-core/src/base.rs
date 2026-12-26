@@ -11,10 +11,11 @@
 //! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live),
 //! and its outcome is read from the merge queue's record of its branch.
 
-use crate::fixes::{decide, Found};
+use crate::fixes::Found;
 use crate::joined::SharedState;
+use crate::machine::asks::merges::{BaseOpened, ForecastRead};
 use crate::start::Starts;
-use crate::{Engine, Step};
+use crate::Engine;
 use flume_seams::*;
 
 /// Whether a place of `kind` is a base place: its kind lands and has no
@@ -24,23 +25,33 @@ pub(crate) fn base_place(kind: &Kind) -> bool {
     kind.lands && kind.stages.is_empty() && !kind.is_statechart()
 }
 
-/// Whether two forecasts are one for holding: the same outcome, clear,
-/// in conflict with the base, in conflict with entries queued ahead, or
-/// unread, at the same head and base's revision.
-fn same_forecast(was: &Forecast, now: &Forecast) -> bool {
-    let outcome = |forecast: &Forecast| match forecast {
-        Forecast::Clear { .. } => 0,
-        Forecast::Conflict { entries, .. } if entries.is_empty() => 1,
-        Forecast::Conflict { .. } => 2,
-        Forecast::CouldNotRead { .. } => 3,
-    };
-    outcome(was) == outcome(now) && was.formed() == now.formed()
-}
-
 /// Whether a place's submission is made and not yet decided: submitted,
 /// or a request opened for it, and no outcome read.
 pub(crate) fn submission_open(held: &HeldState) -> bool {
     held.submission.submits > 0 && held.submission.verdict.is_none()
+}
+
+/// Whether the merge queue has a place's submission, one whose landing the
+/// forge refused among them, which it holds while the place waits on its
+/// caller
+/// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
+pub(crate) fn queue_has(held: &HeldState) -> bool {
+    held.submission.in_merge_queue() || held.submission.landing_refused
+}
+
+/// Whether a place waits on its caller because the merge queue holds
+/// nothing of its submission, as a settle read: live and submitted, with
+/// no verdict, its wait no held landing's, nothing due and no start live
+/// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+pub(crate) fn waits_unheld(held: &HeldState) -> bool {
+    let ours = &held.submission;
+    held.phase == Phase::Live
+        && submission_open(held)
+        && ours.waiting.is_some()
+        && !ours.landing_refused
+        && !ours.submitting
+        && !ours.due
+        && held.live_start().is_none()
 }
 
 /// Whether a place waits on its caller after the merge queue refused its
@@ -82,9 +93,12 @@ pub(crate) fn on_branch_in(every: &[SharedState], place: &PlaceRecord) -> Vec<Pl
 
 impl Engine {
     /// The places of `place`'s repository whose base is its branch that
-    /// are being made or live, read from the store at each ask.
+    /// are being made or live, read from the store at each ask, and those
+    /// that do not read, whose work their drive says is not over.
     pub(crate) fn on_branch(&self, place: &PlaceRecord) -> Vec<PlaceId> {
-        on_branch_in(&self.every_held(), place)
+        let mut on = on_branch_in(&self.every_held(), place);
+        on.extend(self.store.unread_on(&place.repository, &place.branch));
+        on
     }
 
     /// How many places of `every`, one reading of the places, are being
@@ -125,7 +139,7 @@ impl Engine {
                 ));
             }
             let why = match other.phase {
-                Phase::Live if submission_open(&other) => {
+                Phase::Live if queue_has(&other) => {
                     "whose submission is open, so a place landing there would land after what was submitted"
                 }
                 Phase::Live => continue,
@@ -157,7 +171,7 @@ impl Engine {
             BranchOpened::Made { revision } => revision,
             BranchOpened::Refused { reason } => {
                 return Err(self.refuse_launch(
-                    id,
+                    held,
                     format!(
                         "the merge queue would not open the branch {} from {}: {reason}",
                         place.branch, place.base
@@ -165,11 +179,8 @@ impl Engine {
                 ));
             }
         };
-        self.update(id, |held| {
-            held.place.base_revision = revision.clone();
-            held.phase = Phase::Live;
-            Step::Write(())
-        });
+        self.stands_made(id)?;
+        self.making_written(id, BaseOpened { revision })?;
         self.store
             .read(id)
             .map(|read| read.state.into_owned())
@@ -187,7 +198,7 @@ impl Engine {
     /// in the write that holds it; one in conflict with entries queued
     /// ahead holds the wait on them in that write, launching nothing, and
     /// the wait is read at once after. A forecast that could not be read fails
-    /// nothing, and the next settle asks again; a settle of another place
+    /// nothing and is not held, and the next settle asks again; a settle of another place
     /// never asks it; and a fix written live whose place does not stand is
     /// launched in its stead
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
@@ -205,7 +216,7 @@ impl Engine {
         // conflict named, which the merge queue decides.
         if self.live_fix(id, &held)
             || !self.on_branch(place).is_empty()
-            || submission_open(&held)
+            || queue_has(&held)
             || held.take.open()
             || held.contested.is_some()
         {
@@ -252,29 +263,18 @@ impl Engine {
             _ => (None, None),
         };
         let limit = self.defaults.send_backs;
-        let place_of = self.fix_place_of(&held);
-        let number = self.update(id, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(None);
-            }
-            if !held
-                .forecast
-                .as_ref()
-                .is_some_and(|was| same_forecast(&was.forecast, &forecast))
-            {
-                held.forecast = Some(ForecastHeld {
-                    at: now,
-                    forecast: forecast.clone(),
-                });
-            }
-            if held.contested.is_none() && contested.is_some() {
-                held.contested = contested.clone();
-            }
-            let number = found
-                .as_ref()
-                .and_then(|found| decide(held, found, limit, now, &place_of));
-            Step::Write(number)
-        });
+        let places = self.fix_place_of(&held);
+        let number = self.ask(
+            id,
+            ForecastRead {
+                forecast,
+                read_at: now,
+                found: found.clone(),
+                contested: contested.clone(),
+                limit,
+                places,
+            },
+        );
         if let (Some(Some(number)), Some(found)) = (number, &found) {
             self.launch_fix(id, number, Some(found));
         }
@@ -376,7 +376,9 @@ impl Engine {
     ) -> Result<Revision, String> {
         let fetcher = self.fetcher()?;
         match self.where_lives(repository, branch, Some(queue), act, fetcher) {
-            Some(read) => read.map(|(revision, _)| revision),
+            Some(read) => read
+                .map(|(revision, _)| revision)
+                .map_err(|unread| unread.words),
             None => self
                 .history
                 .head(repository, branch)

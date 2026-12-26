@@ -18,10 +18,10 @@ the same answers you do.
 | Stages ended on their deliverable, a change's read from its OpenSpec files | ✓ | ✓ |
 | A kind run through on its own, a failed submission sending the work back | ✓ | ✓ |
 | Landing through sluice, and the place tidied after | ✓ | ✓ |
-| Holds with words, stops short, retries and stalls | ✓ | ✓ |
+| Stops short, retries and stalls | ✓ | ✓ |
 | Ends delivered once to each recipient, or kept pending for `flume wait` and `flume inbox` | ✓ | ✓ |
 | Role addresses, each a role of a stream that a source of the host declares, woken by a pending end or `flume wake`, each run done once it delivers | ✓ | ✓ |
-| A question put to the role it is for, of any stream, the answerer behind a stream told of every stall, a hold on the waiting move with a bound, and an answer taken once by its key | ✓ | ✓ |
+| A question put to the role it is for, of any stream, the answerer behind a stream told of every stall, and an answer taken once by its key | ✓ | ✓ |
 | A role's address held by an agent that already runs, found by its name in its herdr session at each delivery, its ends delivered into it and no run woken | ✓ | ✓ |
 | The host's bound on agents running, with a queue by priority | ✓ | ✓ |
 | Statechart kinds beside simple kinds: regions of stages, a stage's sessions one per agent listed or per file a glob matches, decisions answered by `flume answer` | ✓ | ✓ |
@@ -61,7 +61,7 @@ behaves as the rest of this site says.
   task. The prompt gains `{{group}}`, the group's number, title and
   tasks, and `{{notes}}`, a notes file in the place's own folder that
   each repetition reads first and leaves for the next. Status gives the
-  stage as `code 3/7`, and holds, stops and retries name the group.
+  stage as `code 3/7`, and stops and retries name the group.
   flume's own `change` moves to version 2 with its code stage
   repeating; a repository that wants version 1 declares it. It waits on
   the kind format reading `repeat`.

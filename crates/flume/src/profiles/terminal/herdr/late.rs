@@ -90,7 +90,8 @@ impl Herdr {
         }));
         herdr.silence = Some(silence.clone());
         let opened = open(&herdr);
-        answered(&silence, &self.agent_record(identity), opened, |why| {
+        let key = self.agent_key(identity);
+        answered(&silence, (&*self.records, key.as_str()), opened, |why| {
             Opened::Unanswered { why }
         })
     }
@@ -103,7 +104,7 @@ impl Herdr {
     }
 
     /// The open's record written, before herdr on `socket` is asked to
-    /// make anything for it: the start by its identity's file and its
+    /// make anything for it: the start by its identity and its
     /// secret's digest, its server, its place with its repository and base,
     /// and when it was asked.
     pub(super) fn record_asked(
@@ -112,9 +113,11 @@ impl Herdr {
         socket: &Path,
         asked: &Asked<'_>,
     ) -> Result<(), String> {
-        write_json(
-            &self.agent_record(asked.identity),
+        write_record(
+            &*self.records,
+            &self.agent_key(asked.identity),
             &json!({
+                "identity": asked.identity,
                 "socket": socket,
                 "name": herdr_name(asked.identity),
                 "place": (!asked.beside).then_some(&place.location),
@@ -135,15 +138,16 @@ impl Herdr {
     /// gone with it, but where herdr gave a call of it no answer.
     pub(super) fn unmade(&self, identity: &Identity, reason: String) -> Opened {
         if !self.silent() {
-            let _ = fs::remove_file(self.agent_record(identity));
+            self.forget_agent(identity);
         }
         Opened::Refused { reason }
     }
 
     /// The record of the start under `identity` where its open went
-    /// unanswered.
-    pub(super) fn left(&self, identity: &Identity) -> Option<Value> {
-        read_json(&self.agent_record(identity)).filter(|record| record["unanswered"].is_string())
+    /// unanswered. Or why it cannot be read.
+    pub(super) fn left(&self, identity: &Identity) -> Result<Option<Value>, String> {
+        let record = self.agent_record(identity)?;
+        Ok(record.filter(|record| record["unanswered"].is_string()))
     }
 
     /// Where what the unanswered open of `record` left is now. What is
@@ -153,18 +157,19 @@ impl Herdr {
     /// record then goes.
     pub(super) fn found_late(&self, identity: &Identity, mut record: Value) -> Found {
         let began = now_millis();
-        let path = self.agent_record(identity);
+        let key = self.agent_key(identity);
+        let kept = (&*self.records, key.as_str());
         let Some(socket) = record["socket"].as_str().map(PathBuf::from) else {
             return Found::Gone;
         };
         let look = self.look(&record, &socket);
-        match left(&path, &mut record, (began, self.bound), look, "herdr") {
-            Left::At(pane) => match self.complete(&path, record, &socket, &pane) {
+        match left(kept, &mut record, (began, self.bound), look, "herdr") {
+            Left::At(pane) => match self.complete(&key, record, &socket, &pane) {
                 Ok(pane) => Found::At(pane),
                 Err(reason) => Found::Unknown(reason),
             },
             Left::Gone => {
-                let _ = fs::remove_file(&path);
+                self.forget_agent(identity);
                 Found::Gone
             }
             Left::Unknown(why) => Found::Unknown(why),
@@ -214,7 +219,10 @@ impl Herdr {
             Call::Answered(panes) => panes,
             answer => return unread(answer, "").unwrap_or(Look::Nothing),
         };
-        let opened = self.opened_panes();
+        let opened = match self.opened_panes() {
+            Ok(opened) => opened,
+            Err(reason) => return Look::Unread(reason),
+        };
         let mut unreadable: Vec<&Value> = vec![];
         for pane in panes["panes"].as_array().into_iter().flatten() {
             let Some(id) = pane["pane_id"]
@@ -270,14 +278,14 @@ impl Herdr {
             })
     }
 
-    /// `record`, at `path`, completed with the `pane` found on `socket`,
+    /// `record`, under `key`, completed with the `pane` found on `socket`,
     /// as an answered open records it: its tab and its workspace, each
     /// where the place or its base has no record of one there, so the next
     /// open in the base uses them and the place's tidy closes them
     /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     fn complete(
         &self,
-        path: &Path,
+        key: &str,
         mut record: Value,
         socket: &Path,
         pane: &Value,
@@ -302,11 +310,11 @@ impl Herdr {
                 base: field(&record, "base"),
                 drive: String::new(),
             };
-            if self.base_record_on(&place, socket).is_none() {
+            if self.base_record_on(&place, socket)?.is_none() {
                 self.keep_workspace(&place, &workspace, socket)?;
             }
             if !self
-                .tab_records(&place)
+                .tab_records(&place)?
                 .iter()
                 .any(|kept| kept.socket == socket)
             {
@@ -315,7 +323,7 @@ impl Herdr {
         }
         record["pane"] = json!(id);
         found_something(&mut record);
-        write_json(path, &record)?;
+        write_record(&*self.records, key, &record)?;
         Ok(found)
     }
 }

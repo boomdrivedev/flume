@@ -141,9 +141,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_resumes_record_file,
         },
         Scenario {
-            name: "start integrity: a start through the launcher and a command's run have no record file",
+            name: "start integrity: a start through the launcher and a command's run have a record file each",
             cites: &["161", "35"],
-            run: no_record_file_through_the_launcher,
+            run: a_record_file_through_the_launcher,
         },
     ]
 }
@@ -222,6 +222,7 @@ fn the_record_holds_no_value(_: &()) -> Outcome {
             "AGENT_TOKEN",
             "FLUME_AGENT",
             "FLUME_PLACE",
+            "FLUME_RECIPIENT",
             "FLUME_STAGE"
         ],
         "the variables the record names"
@@ -234,7 +235,16 @@ fn the_record_holds_no_value(_: &()) -> Outcome {
     );
     let held = world.held(&id).ok_or("no held state")?;
     let location = &held.place.location;
+    let address = world.address(&id)?;
+    let who = World::identity("fix", "one", "code", 1);
+    let (command, _) = world.terminal.opened(&who).ok_or("no agent opened")?;
+    ensure_eq!(
+        command.env.get(flume_core::RECIPIENT_VARIABLE),
+        Some(&address),
+        "whom the agent's commands act as"
+    );
     for (name, value) in [
+        ("FLUME_RECIPIENT", address.as_str()),
         ("AGENT_HOME", "/s/work-1"),
         ("AGENT_TOKEN", TOKEN),
         ("FLUME_AGENT", start.identity.to_string().as_str()),
@@ -331,7 +341,13 @@ fn what_the_program_withholds_is_left_out(_: &()) -> Outcome {
     let record = code_start(&world, &id)?.start_record;
     ensure_eq!(
         record.env.keys().map(String::as_str).collect::<Vec<_>>(),
-        vec!["AGENT_HOME", "FLUME_AGENT", "FLUME_PLACE", "FLUME_STAGE"],
+        vec![
+            "AGENT_HOME",
+            "FLUME_AGENT",
+            "FLUME_PLACE",
+            "FLUME_RECIPIENT",
+            "FLUME_STAGE"
+        ],
         "the variables the record names"
     );
     let who = World::identity("fix", "one", "code", 1);
@@ -1240,7 +1256,7 @@ fn a_resumes_record_file(_: &()) -> Outcome {
     let (id, _) = hibernated_talk(&world, "one")?;
     let first = talk_of("one", 1);
     let (_, before) = record_file(&world, &id, &first, &opened(&world, &first)?)?;
-    let answer = world.engine().message(&id, "go on", None);
+    let answer = world.engine().message(&id, "go on");
     ensure!(
         answer.refusal().is_none(),
         "the message was refused: {answer:?}"
@@ -1260,10 +1276,11 @@ fn a_resumes_record_file(_: &()) -> Outcome {
 }
 
 /// start-integrity's "A start through the launcher".
-fn no_record_file_through_the_launcher(_: &()) -> Outcome {
+fn a_record_file_through_the_launcher(_: &()) -> Outcome {
     let world = World::new();
     let (id, who) = through_the_launcher(&world, "one", None)?;
-    has_no_record_file(&world, &id, &who, &opened(&world, &who)?)?;
+    let (record, _) = record_file(&world, &id, &who, &opened(&world, &who)?)?;
+    ensure!(!record.env.is_empty(), "{who}'s record names no variable");
     let world = World::new();
     let id = launched_update(&world, "a")?;
     let who = World::identity("update", "a", "main.move#1/1", 1);
@@ -1271,23 +1288,7 @@ fn no_record_file_through_the_launcher(_: &()) -> Outcome {
         .terminal
         .ran(&who)
         .ok_or("the terminal ran no command")?;
-    has_no_record_file(&world, &id, &who, &command)
-}
-
-fn has_no_record_file(
-    world: &World,
-    id: &PlaceId,
-    who: &Identity,
-    command: &AgentCommand,
-) -> Outcome {
-    let path = record_path(&world.store.folder(id), who);
-    ensure!(
-        !command.env.contains_key(RECORD_VARIABLE),
-        "{who}'s command names a record file"
-    );
-    ensure!(
-        !command.files.contains_key(&path) && world.store.file(&path).is_none(),
-        "{who} has a record file"
-    );
+    let (record, _) = record_file(&world, &id, &who, &command)?;
+    ensure!(!record.env.is_empty(), "{who}'s record names no variable");
     Ok(())
 }

@@ -2,7 +2,6 @@
 #![allow(clippy::all, clippy::pedantic, clippy::nursery, missing_docs)]
 ///One drive of the account: its id and, where it has one, its name.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Drive {
     pub id: DriveId,
     ///The drive's name, as the account's members gave it.
@@ -38,7 +37,6 @@ impl ::std::convert::From<::std::string::String> for DriveId {
     Debug
 )]
 #[event(name = "v2.Drives")]
-#[serde(deny_unknown_fields)]
 pub struct Drives {
     ///Each drive of the account.
     pub drives: ::std::vec::Vec<Drive>,
@@ -52,7 +50,6 @@ pub struct Drives {
     Debug
 )]
 #[event(name = "v2.Repositories")]
-#[serde(deny_unknown_fields)]
 pub struct Repositories {
     pub drive: DriveId,
     ///Each repository of the drive.

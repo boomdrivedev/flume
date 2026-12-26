@@ -11,6 +11,7 @@
 
 use crate::spent::{account_document, TRIES};
 use crate::Engine;
+use flume_seams::doors;
 use flume_seams::*;
 
 impl Engine {
@@ -25,7 +26,8 @@ impl Engine {
     /// whose program's profile gives no report, and nothing is written
     /// where the reading kept was taken at the same second or later, so
     /// taking one report twice changes nothing
-    /// (every-act-of-flume-is-safe-to-repeat).
+    /// (every-act-of-flume-is-safe-to-repeat). A report that could not be
+    /// recorded is refused with why, and the next report follows it.
     pub fn take_reading(&self, identity: &str, secret: &str) -> Result<(), String> {
         let Some((held, index)) = self.current_start(identity) else {
             return Err(format!(
@@ -47,7 +49,7 @@ impl Engine {
             taken_at,
             windows,
             session,
-        } = agent.windows(&folder, &start.identity)
+        } = doors::usage(agent.windows(&folder, &start.identity))
         else {
             return Ok(());
         };
@@ -61,8 +63,9 @@ impl Engine {
             pool: account.pool.clone(),
             account: account.name.clone(),
         };
+        let unrecorded = |why: String| format!("the reading of {identity} was not recorded: {why}");
         for _ in 0..TRIES {
-            let read = self.store.read_host(&key);
+            let read = self.store.read_host_or_why(&key).map_err(unrecorded)?;
             let mut document = account_document(read.as_ref());
             if document
                 .reading
@@ -74,10 +77,11 @@ impl Engine {
             document.reading = Some(reading.clone());
             let at = read.map(|read| read.version);
             let next = HostDocument::Account(document);
-            if let Written::Written { .. } = self.store.write_host(&key, at, Some(&next)) {
+            let written = self.store.write_host_or_why(&key, at, Some(&next));
+            if let Written::Written { .. } = written.map_err(unrecorded)? {
                 return Ok(());
             }
         }
-        Ok(())
+        Err(unrecorded(format!("its version moved {TRIES} times")))
     }
 }

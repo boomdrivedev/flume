@@ -12,7 +12,8 @@
 //! seconds, then its `output`, read as the command's. A `submit`, a
 //! place's from its worktree, a base place's by name or a take, names its
 //! folder, its branch, its head where it has one, its drive, `no_wait` and
-//! `json`, and no `caller`; sluice host
+//! `json`, and no `caller`, and but for a take its `launch`, whose
+//! submission it is; sluice host
 //! answers `stdout` and `stderr` lines while it runs, then `submitted`,
 //! whose `output` is read as a command's. A `claim` of a place's worktree
 //! for flume host's socket, and its `release-claim`, are answered `ok`
@@ -46,7 +47,7 @@
 //! ([`crate::line`]).
 
 use crate::line::{Bounds, Lines};
-use flume_seams::Seconds;
+use flume_seams::{LaunchedBy, Seconds, SubmissionOf};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -264,22 +265,62 @@ pub fn ask(socket: &Path, ask: &Value, bounds: Bounds) -> Result<Output, Failed>
 }
 
 /// The `submit` ask of `branch` from `folder`, as `sluice submit <branch>
-/// [--head <head>] --drive <drive> --no-wait --json` run there asks it,
-/// with no `caller`, so sluice names the worktree as the submitter and no
-/// session.
-pub fn submit(folder: &str, branch: &str, head: Option<&str>, drive: &str) -> Value {
+/// [--head <head>] --drive <drive> --priority <priority> --no-wait --json`
+/// run there asks it, with no `caller`, so sluice names the worktree as
+/// the submitter and no session. The priority is named whatever it is,
+/// zero too (a-submission-carries-its-places-priority).
+/// A place's submission names whose it is as `launch`
+/// ([`launch`]); a take, which is none of its place, gives none.
+pub fn submit(
+    folder: &str,
+    branch: &str,
+    head: Option<&str>,
+    drive: &str,
+    priority: i64,
+    of: Option<&SubmissionOf>,
+) -> Value {
     let mut ask = json!({
         "ask": "submit",
         "folder": folder,
         "branch": branch,
         "drive": drive,
+        "priority": priority,
         "no_wait": true,
         "json": true,
     });
     if let Some(head) = head {
         ask["head"] = json!(head);
     }
+    if let Some(of) = of {
+        ask["launch"] = launch(of);
+    }
     ask
+}
+
+/// Whose submission `of` is, as sluice reads it: the place, the launch and
+/// its lease, and the submission's number, of which sluice makes the
+/// submission's id, so the same one asked again makes no second. A number of
+/// a lease never stands without its launch, which sluice refuses.
+/// `launch_event_number` is not known here yet.
+fn launch(of: &SubmissionOf) -> Value {
+    let (launch, lease) = match &of.launch {
+        LaunchedBy::Caller { launch } => (launch.as_ref(), None),
+        LaunchedBy::Lease { launch, number } => (Some(launch), Some(number)),
+    };
+    json!({
+        "launch_id": launch,
+        "place_id": of.place,
+        "lease_number": lease,
+        "launch_event_number": null,
+        "submission_number": of.number,
+    })
+}
+
+/// The ask where the pull request of the worktree at `folder` into
+/// `branch` stands, as `sluice submit <branch> --status --json` run there
+/// asks it. It submits nothing.
+pub fn request_status(folder: &str, branch: &str) -> Value {
+    json!({ "ask": "submit", "folder": folder, "branch": branch, "status": true, "json": true })
 }
 
 /// The claim of the worktree at `worktree`, on `branch`, for the

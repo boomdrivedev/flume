@@ -25,16 +25,7 @@ pub struct Launch {
     /// first (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     #[serde(default)]
     pub every_stage: Settings,
-    /// The stages that the launch puts on hold
-    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-    pub hold: Vec<String>,
-    pub hold_submission: bool,
     pub mark: Option<String>,
-    /// The words of each hold, by stage name. The words say why the stage
-    /// waits on its caller
-    /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
-    #[serde(default)]
-    pub hold_words: BTreeMap<String, String>,
     /// The place's priority. A higher priority runs first. It is zero when
     /// the caller gives none.
     #[serde(default)]
@@ -42,8 +33,7 @@ pub struct Launch {
     /// The recipients of the place's ends.
     #[serde(default)]
     pub recipients: Vec<String>,
-    /// How long the place can wait on its caller with no hold's words before
-    /// it is stalled. It is five minutes when the caller gives none
+    /// How long the place can wait on its caller before it is stalled. It is five minutes when the caller gives none
     /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stall_after: Option<Seconds>,
@@ -74,14 +64,21 @@ pub struct Launch {
     /// (a-launch-carries-parameters-that-flume-never-reads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<String>,
-    /// The head of the branch flume kept for the launch's repository, kind
-    /// and name, which the launch takes up: a commit's full id, which
-    /// matches only the branch's head now. It is none when the caller names
-    /// none, and a launch over a kept branch is then refused, naming the
-    /// branch and its head
+    /// The head of the branch that the launch's kind and name give, which
+    /// the launch takes up, whoever made the branch: a commit's full id,
+    /// which matches only the branch's head now. It is none when the caller
+    /// names none, and a launch over a branch that stands is then refused,
+    /// naming the branch and its head
     /// (one-live-place-for-each-repository-kind-and-name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take_up: Option<Revision>,
+    /// The id that the caller gives the launch: 1 to 64 letters, digits,
+    /// `_` and `-`. A launch starts once for its id, and an ask with the
+    /// same id is answered with the work that stands. An offer's launch
+    /// has the offer's own. It is none when the caller gives none, and
+    /// each ask is then a launch of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     /// Where the launch's priority came from, which only flume gives: an
     /// offer, the place a fix or a place for notes is launched for, or a
     /// role's entry; a caller's launch leaves it its own. No caller writes

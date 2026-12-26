@@ -18,8 +18,8 @@
 //! brief when the entry gives one, the address as its role and as its
 //! agents' session name, and no recipient of its own. So at most one run
 //! of an address stands at once
-//! (one-live-place-for-each-repository-kind-and-name). A run that an
-//! earlier flume named by the role alone is found by its role. A settle
+//! (one-live-place-for-each-repository-kind-and-name). A run that stands is
+//! found by its role, whatever name its entry gives now. A settle
 //! that finds an end pending for an address with no run standing
 //! launches the run inside that settle, and `flume wake <address>` does
 //! the same for another tool's carrier. A wake of an address whose run is
@@ -45,15 +45,17 @@
 //! them, as `standing_role.rs` says.
 
 use crate::joined::SharedState;
-use crate::message::{is_message_key, sent};
+use crate::machine::asks::requests::RolesUnwoken;
+use crate::message::is_message_key;
 use crate::standing::Standing;
 use crate::start::Starts;
 use crate::{
-    what_ended, AddressStatus, Answer, Engine, PendingEnd, PendingMessage, RoleStatus,
-    StandingRoleStatus, Step, Woke,
+    what_ended, AddressStatus, Answer, Engine, MessageState, PendingEnd, RoleStatus,
+    StandingRoleStatus, Woke,
 };
+use flume_seams::limits::PlaceName;
 use flume_seams::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
     /// Wakes the role's address for a carrier: its run launched where
@@ -139,10 +141,10 @@ impl Engine {
             (None, Some(base)) => base.clone(),
             (None, None) => self
                 .launch_default_branch(&run.repository)
-                .map_err(|reason| {
+                .map_err(|unmade| {
                     format!(
-                        "the role {address} names no base, and git names no default branch of {}: {reason}",
-                        run.repository
+                        "the role {address} names no base, and git names no default branch of {}: {}",
+                        run.repository, unmade.words
                     )
                 })?,
         };
@@ -162,16 +164,19 @@ impl Engine {
         };
         match self.make_place(&launch, Some(address), None, None, checkouts.as_deref()) {
             Ok(held) => Ok((Woke::Launched, held)),
-            Err(reason) => match self.run_of(address, &run) {
+            Err(unmade) => match self.run_of(address, &run) {
                 Some(held) => Ok((standing(&held), held)),
-                None => Err(format!("the run of {address} was not launched: {reason}")),
+                None => Err(format!(
+                    "the run of {address} was not launched: {}",
+                    unmade.words
+                )),
             },
         }
     }
 
     /// The run of the address that stands, a tidied document of an
-    /// earlier run aside: the place serving it, read first, so a run an
-    /// earlier flume named by the role alone is found; else a place of no
+    /// earlier run aside: the place serving it, read first, so a run made
+    /// under another name than its entry gives now is found; else a place of no
     /// role's of the repository, kind and name its run would be made as,
     /// the kind's name as the kinds seam reads the role's `kind`, wherever
     /// it was made.
@@ -205,8 +210,10 @@ impl Engine {
     }
 
     /// The settle's wake step. Each role's address that an end of the
-    /// place stands pending for, and that nothing has handed it to, is
-    /// woken. Why one was not woken is kept on the place for status, and
+    /// place stands pending for, and that has not read it, is woken,
+    /// whether or not a notice covered it, so a run that ended before it
+    /// read its inbox is followed by another
+    /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it). Why one was not woken is kept on the place for status, and
     /// goes once it is woken. An address that its source gives a standing
     /// agent or declares carried, the roles read once, is passed over:
     /// nothing is launched and nothing is kept
@@ -220,15 +227,15 @@ impl Engine {
             return;
         }
         // A drop's or a done's end stands pending for no role's address, so
-        // it wakes no role; and an end anything handed to an address, a
-        // notice, a wait or a run's inbox, wakes no run for it again, so a
-        // run that never confirms wakes no run after it.
+        // it wakes no role; and an end that an address read, by a run's
+        // prompt, its inbox or a wait, wakes no run for it again, so a run
+        // that never confirms wakes no run after it.
         let owing = self.owing();
         let mut addresses: Vec<String> = vec![];
         for end in &held.ends {
             for address in end.pending(&held.place, &owing) {
                 if is_address(&address)
-                    && !end.handed_to(&held.place, &owing, &address)
+                    && !end.read_by(&held.place, &owing, &address)
                     && !addresses.contains(&address)
                 {
                     addresses.push(address);
@@ -253,10 +260,7 @@ impl Engine {
             }
         }
         if unwoken != held.unwoken {
-            self.update(id, |held| {
-                held.unwoken = unwoken.clone();
-                Step::Write(())
-            });
+            self.ask(id, RolesUnwoken { unwoken });
         }
     }
 
@@ -279,10 +283,9 @@ impl Engine {
                 .or_insert_with(|| AddressStatus::of(address))
                 .stalled = Some(stall);
         }
-        for (address, messages) in pending_messages(owing) {
+        for address in messaged_addresses(owing) {
             by.entry(address.clone())
-                .or_insert_with(|| AddressStatus::of(address))
-                .messages = messages;
+                .or_insert_with(|| AddressStatus::of(address));
         }
         // Each role's address a place whose work is not over reports to.
         for held in every
@@ -352,6 +355,16 @@ impl Engine {
                 .filter(|held| held.place.recipients.contains(&status.address))
                 .map(|held| held.place.id.clone())
                 .collect();
+            let standing = status.standing.as_ref().map(|standing| &standing.found);
+            let run = every
+                .iter()
+                .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
+                .find(|held| held.role.as_deref() == Some(status.address.as_str()));
+            status.messages = self
+                .messages_at(&status.address, run.map(|held| &**held), standing, owing)
+                .into_iter()
+                .filter(|message| message.state != MessageState::Confirmed)
+                .collect();
         }
         by.into_values().collect()
     }
@@ -395,35 +408,15 @@ fn pending_addresses(every: &[SharedState], owing: &Owing) -> BTreeMap<String, A
     by
 }
 
-/// Each message pending at a role's address, by the address, in the order
-/// recorded: who sent it, when, its words' first line, each hand-over
-/// and whether it is expired.
-fn pending_messages(owing: &Owing) -> BTreeMap<String, Vec<PendingMessage>> {
-    let mut by: BTreeMap<String, Vec<PendingMessage>> = BTreeMap::new();
-    for delivery in owing.in_order() {
-        if !is_message_key(&delivery.key) {
-            continue;
-        }
-        let (from, words) = sent(&delivery.message);
-        for owed in &delivery.owed {
-            by.entry(owed.recipient.clone())
-                .or_default()
-                .push(PendingMessage {
-                    key: delivery.key.clone(),
-                    from: from.clone(),
-                    at: delivery.recorded_at,
-                    line: words.lines().next().unwrap_or_default().to_string(),
-                    handovers: delivery
-                        .handovers
-                        .iter()
-                        .filter(|handover| handover.recipient == owed.recipient)
-                        .cloned()
-                        .collect(),
-                    expired: owed.expired,
-                });
-        }
-    }
-    by
+/// Each role's address a message is pending at.
+fn messaged_addresses(owing: &Owing) -> BTreeSet<String> {
+    owing
+        .in_order()
+        .filter(|delivery| is_message_key(&delivery.key))
+        .flat_map(|delivery| &delivery.owed)
+        .map(|owed| owed.recipient.clone())
+        .filter(|address| is_address(address))
+        .collect()
 }
 
 /// Each role's run of `every` that stands, by its address, whose newest
@@ -478,11 +471,13 @@ impl AddressStatus {
 }
 
 /// The name a role's run is made under: its entry's `name`, else
-/// `<stream>-<role>`, so two streams' runs of one role are two places.
+/// `<stream>-<role>`, so two streams' runs of one role are two places,
+/// shortened where a place's name could not hold it.
 fn run_name(address: &str, run: &RoleRun) -> String {
-    run.name
-        .clone()
-        .unwrap_or_else(|| format!("{}-{}", stream_of(address), role_of(address)))
+    run.name.clone().unwrap_or_else(|| {
+        let whole = format!("{}-{}", stream_of(address), role_of(address));
+        PlaceName::made(&run.kind, &whole).map_or(whole, |name| name.as_str().to_string())
+    })
 }
 
 /// The kind a role's run is launched as: its source's own, by the

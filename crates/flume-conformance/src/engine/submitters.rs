@@ -317,7 +317,7 @@ fn a_refused_release_removes_the_place(_: &()) -> Outcome {
 }
 
 /// An engine with a submitter asks it: over a fake submitter, a fix
-/// launched, its held submission retried once it delivered, `main` taken
+/// launched, its submission retried once it delivered, `main` taken
 /// into a base place's branch, and the fix dropped and tidied, ask the
 /// submitter to claim, to submit with the retry, to take and to release,
 /// each naming its place, and the fake merge queue logs no claim, submit,
@@ -326,8 +326,7 @@ fn a_refused_release_removes_the_place(_: &()) -> Outcome {
 fn an_engine_with_a_submitter_asks_it(_: &()) -> Outcome {
     let world = World::over_a_submitter();
     let submitter = world.submitter.clone().ok_or("the world's submitter")?;
-    let mut fix = launch("fix", "one", Some("mend it"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("mend it"));
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
     world.settle(&id);
@@ -369,8 +368,8 @@ fn an_engine_with_a_submitter_asks_it(_: &()) -> Outcome {
         "the acts asked, but the due submits"
     );
     ensure!(
-        acts.iter().position(|act| *act == retry) < acts.iter().position(|act| *act == due),
-        "a due submit asked before the retry's: {acts:?}"
+        acts.iter().position(|act| *act == due) < acts.iter().position(|act| *act == retry),
+        "no due submit asked before the retry's: {acts:?}"
     );
     for operation in ["claim_worktree", "submit", "take", "release_worktree"] {
         ensure_eq!(

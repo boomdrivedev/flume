@@ -22,7 +22,7 @@
 //! bound
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 
-use super::agent_settings::{beside_the_agents, env_of};
+use super::agent_settings::{beside_the_agents, env_in};
 use super::carried_conversations::{lost_with_host, retry_talk, talk, talking};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -33,7 +33,7 @@ use flume_core::{
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -781,7 +781,7 @@ fn s81_a_pool_with_no_account_of_the_stages_program(_: &()) -> Outcome {
     two_programs(&world, None);
     let with_other = vec![account("agent-1", None), of_other("other-1")];
     pool(&world, "work", Strategy::FillFirst, with_other.clone());
-    let id = of_the_surfaces(&world, "two", "a", None)?;
+    let id = of_the_surfaces(&world, "two", "a")?;
     ensure_eq!(
         chosen(&world, &id, "code"),
         by("agent-1", AccountFrom::Strategy),
@@ -859,7 +859,7 @@ fn a_stage_waiting_when_its_account_is_dropped(_: &()) -> Outcome {
     );
     world.host.set_bound(Some(1));
     spent(&world, "work", "other-1", world.host.now() + 3600);
-    let id = of_the_surfaces(&world, "two", "a", None)?;
+    let id = of_the_surfaces(&world, "two", "a")?;
     world.commit("two/a", &["fix.rs"]);
     world.settle(&id);
     ensure_eq!(
@@ -1099,8 +1099,11 @@ fn no_pool_anywhere(_: &()) -> Outcome {
             .terminal
             .opened(&World::identity("fix", name, "code", 1))
             .ok_or("code was not opened")?;
-        let given = beside_the_agents(&command);
-        ensure!(given.is_empty(), "{name}'s agent was given {given:?}");
+        ensure_eq!(
+            beside_the_agents(&command),
+            env_in(&world, place, &[])?,
+            "what {name}'s agent was given beside the login environment"
+        );
         let agent = world.status(place)?.agent.ok_or("no agent")?;
         ensure!(
             agent.settings.env.is_empty()
@@ -1140,7 +1143,7 @@ fn no_pool_and_a_drive_variable(_: &()) -> Outcome {
         .ok_or("code was not opened")?;
     ensure_eq!(
         beside_the_agents(&command),
-        env_of(&[("TOOL_DRIVE", "drv-a")]),
+        env_in(&world, &id, &[("TOOL_DRIVE", "drv-a")])?,
         "code's environment beside the login environment"
     );
     let agent = world.status(&id)?.agent.ok_or("no agent")?;
@@ -1279,17 +1282,10 @@ pub fn two_programs(world: &World, bound: Option<u32>) {
 }
 
 /// The place `name` of the kind `kind` serving the intent the-surfaces,
-/// launched with its first stage held where `held` names it, and settled
-/// once.
-pub fn of_the_surfaces(
-    world: &World,
-    kind: &str,
-    name: &str,
-    held: Option<&str>,
-) -> Result<PlaceId, String> {
+/// launched and settled once.
+pub fn of_the_surfaces(world: &World, kind: &str, name: &str) -> Result<PlaceId, String> {
     launched(&world.engine.launch(&Launch {
         intent: Some("the-surfaces".into()),
-        hold: held.into_iter().map(str::to_string).collect(),
         ..launch(kind, name, Some("x"))
     }))?;
     let id = World::id(kind, name);
@@ -1387,7 +1383,7 @@ fn s80_two_programs_of_one_intent(_: &()) -> Outcome {
     two_programs(&world, None);
     let mut places = vec![];
     for name in ["a", "b", "c"] {
-        let id = of_the_surfaces(&world, "two", name, None)?;
+        let id = of_the_surfaces(&world, "two", name)?;
         code_delivered(&world, &id, name)?;
         ensure_eq!(
             (chosen(&world, &id, "code"), chosen(&world, &id, "review")),
@@ -1400,7 +1396,7 @@ fn s80_two_programs_of_one_intent(_: &()) -> Outcome {
         places.push(id);
     }
     spent(&world, "work", "agent-1", world.host.now() + 3600);
-    let next = of_the_surfaces(&world, "two", "d", None)?;
+    let next = of_the_surfaces(&world, "two", "d")?;
     ensure_eq!(
         chosen(&world, &next, "code"),
         by("agent-2", AccountFrom::Strategy),
@@ -1465,7 +1461,8 @@ fn spent_until(world: &World, pool: &str, account: &str) -> Option<AccountSpent>
         HostDocument::Watch(_)
         | HostDocument::Notes(_)
         | HostDocument::Controls(_)
-        | HostDocument::Kept(_) => None,
+        | HostDocument::Kept(_)
+        | HostDocument::Notices(_) => None,
     }
 }
 
@@ -1876,17 +1873,22 @@ fn a_stage_under_no_account(_: &()) -> Outcome {
             .contains(&format!("close {who}")),
         "the agent under no account was ended"
     );
-    ensure!(
-        !world
-            .store
-            .log
-            .of("write_host")
-            .iter()
-            .any(|write| write.contains("account")),
-        "an account recorded spent: {:?}",
-        world.store.log.of("write_host")
+    ensure_eq!(
+        of_accounts(&world),
+        Vec::<&str>::new(),
+        "the records of an account"
     );
     Ok(())
+}
+
+/// The name of each record of an account in the host's own store, in order.
+fn of_accounts(world: &World) -> Vec<&'static str> {
+    let records = world.drives.host().records();
+    records
+        .iter()
+        .map(host_store::Event::name)
+        .filter(|name| name.starts_with("v1.Account"))
+        .collect()
 }
 
 /// A window `name`, `used` hundredths used, resetting at `resets_at`.
@@ -1900,16 +1902,34 @@ pub fn window(name: &str, used: u32, resets_at: Option<Seconds>) -> UsageWindow 
 
 /// The agent a reading the suite writes was taken from, a fix's code
 /// agent, by its identity.
-pub const READER: &str = "flume:r:fix--reader:code:1";
+pub const READER: &str = "flume:01a1ad24216e:fix--reader:code:1";
 
 /// The session of [`READER`] a reading the suite writes came from.
 pub const READER_SESSION: &str = "s-1";
 
+/// The place of [`READER`], its code begun. It names no trace and no
+/// token, so the store gives it those of its own path, which no place that
+/// a scenario launches has.
+fn reader() -> HeldState {
+    static READING: OnceLock<HeldState> = OnceLock::new();
+    let begun = || {
+        let world = World::new();
+        let id = begun_fix(&world, "reader").expect("the reader's fix");
+        let mut held = world.held(&id).expect("the reader's place");
+        held.trace = None;
+        held.place.token = None;
+        held
+    };
+    READING.get_or_init(begun).clone()
+}
+
 /// The reading of `account` of `pool` taken at `taken_at` of `windows`,
 /// from [`READER`]'s session, written into the account's own document
-/// through the store by compare-and-set, its spent time kept, as flume
+/// by compare-and-set, its spent time kept, as flume
 /// takes one a session it started reported
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+/// The reader's place stands while the reading is written, and leaves
+/// nothing else behind.
 pub fn reads_in(
     world: &World,
     pool: &str,
@@ -1921,7 +1941,7 @@ pub fn reads_in(
         pool: pool.into(),
         account: account.into(),
     };
-    let store: &dyn Store = world.store.as_ref();
+    let store = &world.store;
     let read = store.read_host(&key);
     let mut document = match read.as_ref().map(|read| &read.document) {
         Some(HostDocument::Account(document)) => document.clone(),
@@ -1933,11 +1953,18 @@ pub fn reads_in(
         session: Some(READER_SESSION.into()),
         windows,
     });
+    let held = reader();
+    let id = held.place.id.clone();
+    store.put(&id, held);
+    let trace = store.held(&id).and_then(|held| held.trace);
+    let trace = trace.expect("the reader's trace").trace;
     let written = store.write_host(
         &key,
         read.map(|read| read.version),
         Some(&HostDocument::Account(document)),
     );
+    store.write(&id, store.versioned(&id).map(|read| read.version), None);
+    world.drives.forget(&trace);
     assert!(
         matches!(written, Written::Written { .. }),
         "{account}'s reading was not written: {written:?}"
@@ -2178,7 +2205,7 @@ fn a_program_whose_profile_gives_no_windows(_: &()) -> Outcome {
     world
         .kinds
         .set_kinds(REPOSITORY, vec![kind("check", false, vec![review])]);
-    let id = of_the_surfaces(&world, "check", "one", None)?;
+    let id = of_the_surfaces(&world, "check", "one")?;
     ensure!(
         world
             .stage_state(&id, "review")
@@ -2288,8 +2315,7 @@ fn secret_of(world: &World, id: &PlaceId) -> Result<String, String> {
 /// The account `account` of the pool `work`'s document as the store
 /// holds it, with its version.
 fn account_document_of(world: &World, account: &str) -> Option<(u64, AccountDocument)> {
-    let store: &dyn Store = world.store.as_ref();
-    match store.read_host(&HostKey::Account {
+    match world.store.read_host(&HostKey::Account {
         pool: "work".into(),
         account: account.into(),
     })? {
@@ -2399,16 +2425,10 @@ fn no_account_or_another_secret(_: &()) -> Outcome {
     world
         .engine()
         .take_reading(&who.to_string(), &secret_of(&world, &id)?)?;
-    let written: Vec<String> = world
-        .store
-        .log
-        .of("write_host")
-        .into_iter()
-        .filter(|line| line.contains("account"))
-        .collect();
-    ensure!(
-        written.is_empty(),
-        "an account's document written: {written:?}"
+    ensure_eq!(
+        of_accounts(&world),
+        Vec::<&str>::new(),
+        "the records of an account"
     );
     let world = World::new();
     fill_first(&world);
@@ -3975,8 +3995,8 @@ fn s71_a_mode_on_a_pool_of_two_programs(_: &()) -> Outcome {
         value: "edits".into(),
         file: None,
     });
-    let first = of_the_surfaces(&world, "review", "a", None)?;
-    let second = of_the_surfaces(&world, "review", "b", None)?;
+    let first = of_the_surfaces(&world, "review", "a")?;
+    let second = of_the_surfaces(&world, "review", "b")?;
     for (id, name, account, program, value) in [
         (&first, "a", "agent-1", "agent", "edit-files"),
         (&second, "b", "other-1", "other", "other-edits"),
@@ -4016,7 +4036,7 @@ fn s71_a_mode_on_a_pool_of_two_programs(_: &()) -> Outcome {
             ..KindSettings::default()
         },
     );
-    let third = of_the_surfaces(&world, "review", "c", None)?;
+    let third = of_the_surfaces(&world, "review", "c")?;
     ensure_eq!(
         world.stage_state(&third, "review"),
         Some(StageState::WaitingForRoom),
@@ -4067,7 +4087,7 @@ fn a_model_only_one_program_takes(_: &()) -> Outcome {
         },
     );
     other.take_no_model();
-    let id = of_the_surfaces(&world, "review", "a", None)?;
+    let id = of_the_surfaces(&world, "review", "a")?;
     ensure_eq!(
         account_of(&world, &id, "review"),
         on("work", "agent-1"),
@@ -4105,7 +4125,7 @@ fn a_program_no_profile_binds(_: &()) -> Outcome {
         ],
         Settings::default(),
     );
-    let id = of_the_surfaces(&world, "review", "a", None)?;
+    let id = of_the_surfaces(&world, "review", "a")?;
     ensure_eq!(
         account_of(&world, &id, "review"),
         on("work", "agent-1"),
@@ -4140,7 +4160,7 @@ fn effort_and_own_settings_only_one_program_takes(_: &()) -> Outcome {
     );
     world.agent.take_efforts(&["high"]);
     world.agent.take_own();
-    let id = of_the_surfaces(&world, "review", "a", None)?;
+    let id = of_the_surfaces(&world, "review", "a")?;
     ensure_eq!(
         account_of(&world, &id, "review"),
         on("work", "agent-1"),
@@ -4247,7 +4267,7 @@ fn a_stage_that_names_no_program_takes_the_strategys_pick(_: &()) -> Outcome {
         vec![account("agent-1", None), of_other("other-1")],
         Settings::default(),
     );
-    let id = of_the_surfaces(&world, "pair", "a", None)?;
+    let id = of_the_surfaces(&world, "pair", "a")?;
     ensure_eq!(
         chosen(&world, &id, "code"),
         by("other-1", AccountFrom::Strategy),
@@ -4289,7 +4309,7 @@ fn a_spent_agents_stage_moves_to_another_program(_: &()) -> Outcome {
         vec![of_other_at_home("other-1"), account_at_home("agent-1")],
         Settings::default(),
     );
-    let id = of_the_surfaces(&world, "review", "a", None)?;
+    let id = of_the_surfaces(&world, "review", "a")?;
     ensure_eq!(
         (
             chosen(&world, &id, "review"),
@@ -4473,7 +4493,7 @@ fn the_only_account_that_can_run_it_is_spent(_: &()) -> Outcome {
     world.agent.map_mode(Mode::Edits, "edit-files");
     let fifteen = world.host.now() + 40 * 60;
     spent(&world, "work", "agent-1", fifteen);
-    let id = of_the_surfaces(&world, "review", "a", None)?;
+    let id = of_the_surfaces(&world, "review", "a")?;
     ensure_eq!(
         world.stage_state(&id, "review"),
         Some(StageState::WaitingForRoom),
@@ -4515,7 +4535,7 @@ fn the_account_that_could_run_it_dropped(_: &()) -> Outcome {
         edits_for_agent_alone(),
     );
     world.agent.map_mode(Mode::Edits, "edit-files");
-    let id = of_the_surfaces(&world, "pair", "a", None)?;
+    let id = of_the_surfaces(&world, "pair", "a")?;
     ensure_eq!(
         chosen(&world, &id, "code"),
         by("other-1", AccountFrom::Strategy),
@@ -4616,8 +4636,9 @@ fn the_preview_of_a_stage_on_the_strategys_pick(_: &()) -> Outcome {
         Settings::default(),
     );
     other.stop_short_as("to stop short, tell `other` so");
-    let id = of_the_surfaces(&world, "pair", "a", None)?;
+    let id = of_the_surfaces(&world, "pair", "a")?;
     world.store.log.clear();
+    let before = world.written();
     let text = match world.engine().prompt(&id, "review") {
         Answer::Prompt { text, .. } => text,
         other => return Err(format!("the prompt answered {other:?}")),
@@ -4632,26 +4653,20 @@ fn the_preview_of_a_stage_on_the_strategys_pick(_: &()) -> Outcome {
         .calls()
         .into_iter()
         .filter(|call| {
-            [
-                "write",
-                "remove",
-                "write_host",
-                "remove_host",
-                "made",
-                "write_file",
-            ]
-            .contains(&call.split(' ').next().unwrap_or_default())
+            ["remove", "made", "write_file", "create_file"]
+                .contains(&call.split(' ').next().unwrap_or_default())
         })
         .collect();
-    ensure_eq!(written, Vec::<String>::new(), "what the preview wrote");
+    ensure_eq!(written, Vec::<String>::new(), "the files the preview wrote");
+    ensure_eq!(world.written(), before, "what the preview recorded");
     Ok(())
 }
 
 /// The launching spec's scenario "flume's default and a pool": a fix's
 /// code naming no program in any layer runs once on the stream `solo`,
 /// which names no pool, and once on `pooled`, whose pool holds other-1 of
-/// `other` alone; the second place's code is held at its launch, while
-/// `pooled` names no pool, and started by its caller's retry once the
+/// `other` alone; the second place's failed readiness keeps code from its start, while
+/// `pooled` names no pool, and it is started by its caller's retry once the
 /// host's configuration gives `pooled` its pool, read as it stands at
 /// that start.
 fn flumes_default_and_a_pool(_: &()) -> Outcome {
@@ -4660,9 +4675,9 @@ fn flumes_default_and_a_pool(_: &()) -> Outcome {
     stream_on(&world, "solo", None, 0);
     stream_on(&world, "pooled", None, 0);
     let first = fix_of(&world, Some("solo"), "one", None)?;
+    world.stands_unready(REPOSITORY, "fix");
     launched(&world.engine.launch(&Launch {
         stream: Some("pooled".into()),
-        hold: vec!["code".into()],
         ..launch("fix", "two", Some("x"))
     }))?;
     let second = World::id("fix", "two");
@@ -4676,6 +4691,7 @@ fn flumes_default_and_a_pool(_: &()) -> Outcome {
         }],
     );
     stream_on(&world, "pooled", Some("work"), 0);
+    world.stands_ready(REPOSITORY);
     let answer = world
         .engine()
         .retry(&second, Retry::Stage("code".into()), None, false);

@@ -11,10 +11,11 @@
 //! (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 
 use crate::joined::SharedState;
+use crate::machine::asks::requests::StoppedShort;
 use crate::prompt::{addressed, group_text, listed_names};
 use crate::reading::find_group;
 use crate::start::Starts;
-use crate::{Act, Answer, Engine, Step, KEEP_OPEN, POLL};
+use crate::{Act, Answer, Engine, KEEP_OPEN, POLL};
 use flume_seams::*;
 
 /// How long a stop-short its agent makes in its session after taking an
@@ -124,12 +125,11 @@ impl Engine {
         // sent back or stopped, and asks no answer.
         let answers = kind == StopKind::NeedsAnswer
             || (held.chart.is_none() && !crate::submit::found_goes_back(&held, index));
-        let open_until = (answers && self.sends(&start))
-            .then(|| self.host.now().saturating_add(keep_open(&start)));
+        let keep_open = (answers && self.sends(&start)).then(|| keep_open(&start));
         // The agent stops short with words its prompt gave it, which no
         // settle may yet have read received: its receipt is read from the
-        // agent now and recorded with the end, so its deliver part takes
-        // the answer it is kept open for.
+        // agent now and recorded with the end, so it is
+        // handed the answer it is kept open for.
         let receipt = agent
             .as_deref()
             .filter(|_| start.prompt.received_at.is_none())
@@ -139,38 +139,28 @@ impl Engine {
                     _ => None,
                 },
             );
-        let now = self.host.now();
-        let taken = self
-            .update(&id, |held| {
-                let Some(index) = held.index_of(&start.identity) else {
-                    return Step::Keep(false);
-                };
-                let stage = &mut held.stages[index];
-                if !stage.state.running() {
-                    return Step::Keep(false);
-                }
-                if let (Some(record), Some(start)) = (&receipt, stage.start.as_mut()) {
-                    if start.prompt.received_at.is_none() {
-                        crate::deliver::received_now(start, Some(record), now);
-                    }
-                }
-                stage.state = StageState::EndedShort;
-                stage.end = Some(StageEnd {
-                    words: Some(words.to_string()),
-                    needs: Some(kind),
-                    addressee: addressee.clone(),
-                    made: made.clone(),
-                    group: start.group.clone().map(Box::new),
-                    open_until,
-                    ..StageEnd::default()
-                });
-                Step::Write(true)
-            })
-            .unwrap_or(false);
-        if !taken {
-            return Answer::refused(format!("the stage of {identity} is not running"));
+        let taken = self.ask_or_why(
+            &id,
+            StoppedShort {
+                identity: start.identity.clone(),
+                receipt,
+                words: words.to_string(),
+                kind,
+                addressee,
+                made,
+                group: start.group.clone(),
+                keep_open,
+            },
+        );
+        match taken {
+            Ok(Some(true)) => self.acted(Act::Needs, &id),
+            Ok(_) => Answer::refused(format!("the stage of {identity} is not running")),
+            Err(why) => {
+                let words = format!("nothing of {identity} was recorded: {why}");
+                self.log(&words);
+                Answer::refused(words)
+            }
         }
-        self.acted(Act::Needs, &id)
     }
 
     /// The place and stage index of the live current start `identity`
@@ -206,6 +196,19 @@ impl Engine {
     pub(crate) fn sends(&self, start: &StartHeld) -> bool {
         self.terminal_of(start)
             .is_ok_and(|terminal| terminal.sends())
+    }
+
+    /// Each place that this computer's own store registers, or why the store
+    /// cannot be read.
+    pub fn place_ids(&self) -> Result<Vec<PlaceId>, String> {
+        self.store.places()
+    }
+
+    /// The own folder of `place`, for flume host's own look at what the
+    /// place's hooks left there
+    /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+    pub fn place_folder(&self, place: &PlaceId) -> String {
+        self.store.folder(place)
     }
 
     /// The place's own folder, where the agent of the live current start
@@ -269,7 +272,7 @@ impl Engine {
         let (held, index) = self.current_start(identity)?;
         let place = &held.place;
         let declared = held.declared(index);
-        if declared.conversation || !held.stages[index].state.running() {
+        if declared.talk() || !held.stages[index].state.running() {
             return None;
         }
         let start = held.stages[index].start.as_ref()?;
@@ -312,6 +315,10 @@ impl Engine {
         let change = bound.change.as_ref().map(|change| change.path(&place.name));
         let change = change.as_deref().unwrap_or("the place's change");
         let what = match declared.deliverables.first()? {
+            Deliverable::Claims => format!(
+                "claims: a version proposed {since} under the origin {}",
+                place.claims_origin.as_deref().unwrap_or("the place keeps")
+            ),
             Deliverable::Commits => format!(
                 "commits: a commit on {} made {since}",
                 place.branch
@@ -360,8 +367,7 @@ impl Engine {
 
 /// How long the start's agent is kept open once it stops short needing an
 /// answer: its settings' `keep_open` as resolved at its start, and
-/// flume's own hour for a start written before it resolved one, or one
-/// whose value no longer reads
+/// flume's own hour where they hold none that reads
 /// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 pub(crate) fn keep_open(start: &StartHeld) -> Seconds {
     start

@@ -1,10 +1,12 @@
-//! A start's record in the place's own folder, which the plugin's hooks
-//! write and the profile's readings read
+//! A start's record in the place's own folder, which flume host writes from
+//! the messages that the plugin's hooks leave ([`super::hook::take`]) and
+//! the profile's readings read
 //! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it):
 //! under `<folder>/claude/<identity>/`, the started ack, the digests of
 //! the prompts received, the asking mark, the acts the guard refused, the
 //! session's end, a failed turn's reason, its error and when it ran, and
-//! the word that the agent began otherwise than its start recorded. Each
+//! the word that the agent began otherwise than its start recorded, and
+//! the inbox its session last reported. Each
 //! names the length the session's transcript held when it was first
 //! written, from which every reading of the start's transcript reads, so
 //! a start that carries a conversation reads none of its earlier agent's
@@ -34,7 +36,7 @@ pub struct Started {
     /// a record an older binary wrote still reads.
     pub plugin_version: String,
     /// The transcript's length in bytes when the start's first started ack
-    /// came, 0 where none was written then or in an ack written before.
+    /// came, 0 where none was written then.
     #[serde(default)]
     pub from: u64,
 }
@@ -64,7 +66,7 @@ pub struct Failure {
 /// its name alone and whether the program differed, and UserPromptSubmit's
 /// in place of the start's first received ack, the mode asked and the mode
 /// begun; with the session it runs, its transcript and the transcript's
-/// length in bytes when the word was written, 0 in a word written before
+/// length in bytes when the word was written
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unsettled {
@@ -84,6 +86,15 @@ pub struct Unsettled {
 pub struct KeptWindows {
     pub taken_at: u64,
     pub windows: Vec<flume_seams::UsageWindow>,
+}
+
+/// The inbox the start's session last reported, as its hooks keep it: its
+/// address and when, by the host's clock
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inbox {
+    pub address: String,
+    pub at: u64,
 }
 
 /// The file in a start's record that holds the windows its program last
@@ -223,7 +234,12 @@ impl Record {
         fs::read_to_string(self.file("received")).is_ok_and(|text| !text.trim().is_empty())
     }
 
+    /// The prompt of `digest` acked received, once: a message taken in
+    /// again writes nothing.
     pub fn ack_received(&self, digest: &str) -> std::io::Result<()> {
+        if self.received(digest) == Some(true) {
+            return Ok(());
+        }
         self.append("received", digest)
     }
 
@@ -248,10 +264,26 @@ impl Record {
     /// (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
     pub fn refused(&self) -> Vec<String> {
         self.lines("refused")
+            .into_iter()
+            .map(|line| match line.split_once('\t') {
+                Some((_, act)) => act.to_string(),
+                None => line,
+            })
+            .collect()
     }
 
-    pub fn refuse(&self, act: &str) -> std::io::Result<()> {
-        self.append("refused", act)
+    /// The act the guard refused, written once for the message `id` that
+    /// says it: its line is the id, a tab and the act.
+    pub fn refuse(&self, id: &str, act: &str) -> std::io::Result<()> {
+        let of = format!("{id}\t");
+        if self
+            .lines("refused")
+            .iter()
+            .any(|line| line.starts_with(&of))
+        {
+            return Ok(());
+        }
+        self.append("refused", &format!("{of}{}", act.replace('\t', " ")))
     }
 
     /// The SessionEnd hook's mark, the program's own record, which flume
@@ -290,6 +322,18 @@ impl Record {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         }
+    }
+
+    /// The inbox the start's session last reported; none where it reported
+    /// none or it cannot be read.
+    pub fn inbox(&self) -> Option<Inbox> {
+        let text = fs::read_to_string(self.file("inbox.json")).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    pub fn set_inbox(&self, inbox: &Inbox) -> std::io::Result<()> {
+        let text = serde_json::to_string(inbox).expect("the inbox as JSON");
+        self.write("inbox.json", &text)
     }
 
     /// The windows the program last reported, as `flume hook usage` kept

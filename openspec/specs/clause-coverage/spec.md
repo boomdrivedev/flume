@@ -96,12 +96,12 @@ with the shortest bound on a start its terminal takes (43, 94, 95, 106).
 
 ### Requirement: The suite selects the store's events by their generated names
 
-Each scenario of the suite that selects flume's store's events by name, by filtering, finding, counting or comparing an event's name, SHALL take the name from one list of the suite's, made from the events' generated types, and never from a string or a part of one that it spells. One test SHALL hold the list to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
+Each scenario of the suite that selects flume's store's events by name, by filtering, finding, counting or comparing an event's name, SHALL take the name from one list of the suite's, made from the events' generated types, and never from a string or a part of one that it spells. One test SHALL hold the list, with the versions the suite passes over, to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
 
 #### Scenario: The suite's selections held to the definition
 
-- **WHEN** the unit test `the_suites_selections_are_held_to_the_definition` checks the suite's list as read
-- **THEN** the list is `v1.StageStarted`, `v1.StageEnded`, `v2.StageEnded`, `v1.PlaceLaunched`, `v3.PlaceLaunched`, `v1.PlaceEnded`, `v1.LaunchOffered`, `v3.PlacePriorityChanged`, `v3.RoomWaitBegan`, `v3.RoomWaitEnded`, `v4.Delivery` and `v4.Handover`, and the check names nothing
+- **WHEN** the unit test `the_suites_selections_are_held_to_the_definition` checks the suite's list as read, with each other version of those events passed over
+- **THEN** the list is `v10.StageStarted`, `v10.StageEnded`, `v10.PlaceLaunched`, `v10.PlaceEnded`, `v1.LaunchOffered`, `v10.PlacePriorityChanged`, `v10.RoomWaitBegan`, `v10.RoomWaitEnded`, `v10.QuestionAsked`, `v10.QuestionAnswered`, `v4.Delivery` and `v4.Handover`, and the check names nothing
 
 #### Scenario: The scenarios that select by name
 

@@ -69,7 +69,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_agent_the_terminal_restores_after_its_own_restart,
         },
         Scenario {
-            name: "restart: every retry of a talk beside the agent left in its pane waits while it stands, a second and one after a hold among them, never begun or lost",
+            name: "restart: every retry of a talk beside the agent left in its pane waits while it stands, a second among them, never begun or lost",
             cites: &["31", "49", "77"],
             run: every_retry_beside_a_left_agent,
         },
@@ -99,6 +99,11 @@ fn s12_the_host_restarts(_: &()) -> Outcome {
     world.terminal.forget_all();
     let rebuilt = world.engine();
     let after = world.held(&id).ok_or("the place's held state was lost")?;
+    // What flume read of the agent it reads again.
+    let mut before = before;
+    if let Some(start) = &mut before.stages[0].start {
+        ensure!(start.observed.take().is_some(), "code's agent was not read");
+    }
     ensure_eq!(after, before, "the held state after a restart");
     rebuilt.settle(None);
     ensure_eq!(
@@ -215,7 +220,7 @@ fn a_resumed_agent_whose_record_cannot_be_read(_: &()) -> Outcome {
 
 /// The research place `one`'s talk, its host restarted and its agent
 /// brought back bare and quiet by the fake terminal, settled once.
-fn brought_back_bare(world: &World) -> Result<PlaceId, String> {
+pub fn brought_back_bare(world: &World) -> Result<PlaceId, String> {
     let id = talking(world)?;
     world.restart();
     world.terminal.forget_all();
@@ -342,12 +347,7 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
         .delivery_key("fix--one", code)
         .ok_or("code's delivery was not recorded")?;
     for recipient in recipients {
-        let handed = world
-            .terminal
-            .notices(recipient)
-            .iter()
-            .filter(|notice| notice.contains(&format!("[{code}]")))
-            .count();
+        let handed = world.noticed(recipient, &format!("[{code}]"));
         ensure_eq!(handed, 1, "code's notices to {recipient}");
         world.confirm(recipient, "fix--one", &[code])?;
     }
@@ -441,14 +441,14 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
 /// The start under `code` as flume host left it when it stopped while the
 /// start was starting: its agent named, its prompt not yet sent, and no
 /// word from its agent that it started.
-fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
-    world.engine().update(id, |held| {
+pub fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
+    world.store.again(id, |held| {
         let Some(stage) = held
             .stages
             .iter_mut()
             .find(|stage| stage.name == code.stage)
         else {
-            return flume_core::Step::Keep(());
+            return;
         };
         stage.state = StageState::Starting;
         if let Some(start) = stage.start.as_mut() {
@@ -459,7 +459,6 @@ fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
             };
             start.begun_at = None;
         }
-        flume_core::Step::Write(())
     });
     world.agent.set_started(code, Reading::No);
 }
@@ -724,17 +723,6 @@ fn every_retry_beside_a_left_agent(_: &()) -> Outcome {
             begun.then(|| (talk(1), CarryCause::Lost)),
             format!("what talk, begun {begun}, waits to carry after a second retry")
         );
-        taken(&world.engine().hold(
-            &id,
-            HoldOn::Stage {
-                stage: "talk".into(),
-            },
-            "not yet",
-            None,
-            None,
-        ))?;
-        retry_talk(&world, &id, None, false)?;
-        waits("a hold's retry")?;
         world.terminal.kill(&talk(1));
         world.settle(&id);
         ensure_eq!(

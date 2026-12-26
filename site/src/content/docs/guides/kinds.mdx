@@ -59,8 +59,8 @@ A kind runs through on its own:
    lands. A kind that does not land waits for `flume done`.
 4. Once the merge queue lands the work, flume tidies the place.
 
-Nothing waits on your word unless the launch or a hold asks for it
-([callers, holds and ends](/guides/callers-and-holds/)). Three
+Nothing waits on your word unless the kind says `wait` or an agent asks
+([callers, waits and ends](/guides/callers-and-waits/)). Three
 things send the work back to the stage the kind names for a failure,
 with words for its agent: a failed submission, a conflicting one, and
 found work from the kind's last stage, `flume needs --found`, where the
@@ -75,7 +75,7 @@ and commit, never to rebase.
 A stop-short that needs an answer, `flume needs "<words>"`, starts no
 next stage: the place waits until a retry carries the answer, or a
 message while its agent is kept open for it
-([the agent kept open](/guides/callers-and-holds/#the-agent-kept-open)).
+([the agent kept open](/guides/callers-and-waits/#the-agent-kept-open)).
 Found work is work a stage before the agent's own must do again, so
 found work from any stage but the last waits the same way, and so does
 found work from a last stage whose `on_fail` names that stage itself or
@@ -321,7 +321,7 @@ follows a base place from its launch to its tidy.
 | `conversation` | `true` for a stage with no deliverable, ended by `flume finish` | `false` |
 | `agents` | a list of exactly one table: the stage's agent and its settings | refused by flume |
 | `makes` | names of what the stage makes besides its deliverable | none |
-| `wait` | the stage is held before it starts, until a retry names it | `false` |
+| `wait` | the stage waits for its caller before it starts, until a retry names it | `false` |
 | `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/reference/commands/#flume-hibernate-and-resume)) | `false` |
 | `proposes` | the kinds of claims the stage proposes, as `["narrative", "decision"]`; where it would end, flume waits on the person's round on its place's origin ([a stage that proposes](#a-stage-that-proposes)) | none |
 | `quiet` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short, as `45m` | 30 minutes |
@@ -413,7 +413,7 @@ place of this host proposed launches nothing here.
   Where that round cannot be read, the launch waits for the next watch,
   so no brief goes out with a blank.
 - **A refused launch.** A launch that is refused, as one on a base that
-  no longer stands, is held with its words and not launched again.
+  no longer stands, is kept with its words and not launched again.
   `flume status` gives each drive's notes after the host's queue: the
   position of its read, the words of a read that could not run, each
   launch owed, and each refused one with its words. The notes stay in
@@ -650,7 +650,7 @@ regions' names and its own, joined by `.`, as `stages.test`. Its
 
 A session is one agent's life, run by the rules a simple kind's stage
 runs by: it waits for room, takes an account, is prompted, ends on its
-deliverable, stops short, is answered, held and retried. Each is named
+deliverable, stops short, is answered and retried. Each is named
 `<path>#<entry>/<n>`, as `stages.test#1/2`: the stage's path, how many
 times the stage has been entered, and the session's number, each
 from 1. A statechart place runs as many agents as it has live sessions,
@@ -810,8 +810,9 @@ start with its environment, as an agent's started ack does, and then
 becomes the command with `FLUME_AGENT` and `FLUME_SECRET` unset, so no
 process of flume's runs it. The command's output goes to the pane and
 to `ran/<identity>/output.log` in the place's own folder, whole. Once
-the command ends, `flume ack exited` records its exit in
-`ran/<identity>/exit.json` and asks flume host to settle the place.
+the command ends, `flume ack exited` leaves its exit as a message in the
+place's own folder and asks flume host to settle the place, and flume
+host records it in `ran/<identity>/exit.json`.
 
 The command, and each process it starts, reads `FLUME_PLACE`, the
 place's location, `FLUME_STAGE`, its stage, and `FLUME_PLACE_ID`, the
@@ -1031,9 +1032,7 @@ making nothing, where it names:
   own place is designed in a change of its own, and until then the
   field refuses the launch.
 
-A launch's `--hold` names a statechart kind's stage by its path, and a
-path the kind does not hold refuses the launch. Otherwise a launch of a
-statechart kind is taken as any other: it makes the place, keeps the
+A launch of a statechart kind is taken as any other: it makes the place, keeps the
 kind and the text of both templates as it read them, and records each
 region at its initial state. A place launched before flume bound
 `command` keeps the stage template's text alone, and runs as before.

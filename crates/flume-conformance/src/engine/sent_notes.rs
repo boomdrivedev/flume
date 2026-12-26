@@ -19,7 +19,7 @@ use super::account_pools::stream_on;
 use super::proposing_stages::study;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_fakes::FakeClaimStore;
+use flume_fakes::{FakeClaimStore, QUEUE_REMOTE};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -35,9 +35,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_later_place_of_the_same_origin,
         },
         Scenario {
-            name: "sent notes: A kind that proposes nothing: a kind none of whose stages proposes is launched, and the drive's notes hold nothing for it, and the fake claim store records no call",
+            name: "sent notes: A kind that delivers no claims: a kind none of whose stages delivers claims is launched, and the drive's notes keep its origin, since its agent can propose",
             cites: &["2"],
-            run: a_kind_that_proposes_nothing,
+            run: a_kind_that_delivers_no_claims,
         },
         Scenario {
             name: "sent notes: A place launched before: a held place study--cache names the origin elaboration:acme/study--cache, its drive's notes hold no entry for it, and a caller keeping watch settles twice, and after the first settle the drive's notes hold the origin with that place, and the second settle writes no entry",
@@ -135,6 +135,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_base_that_no_longer_stands,
         },
         Scenario {
+            name: "sent notes: The merge queue away: ada's send in entry 3712 is read while the merge queue cannot be read, and the launch stays owed, flume's log saying once that it waits, and a settle once the queue reads launches study--cache-notes-3712",
+            cites: &["4"],
+            run: the_merge_queue_away,
+        },
+        Scenario {
             name: "sent notes: Status of a drive's notes: local's position is 3720, a launch for entry 3800 is owed, and a launch for entry 3712 was refused, and status gives local with the position 3720, the owed launch for 3800 and the refused one for 3712 with its words",
             cites: &["56"],
             run: status_of_a_drives_notes,
@@ -155,9 +160,7 @@ pub const ORIGIN: &str = "elaboration:acme/study--cache";
 /// declaring the stream `east`.
 fn studying(world: &World) {
     world.bind_claims();
-    world
-        .kinds
-        .set_kinds(REPOSITORY, vec![study(&["narrative", "decision"])]);
+    world.kinds.set_kinds(REPOSITORY, vec![study()]);
     stream_on(world, "east", None, 0);
 }
 
@@ -277,7 +280,7 @@ fn a_later_place_of_the_same_origin(_: &()) -> Outcome {
     kept_as(&world, &second, "cache", "trial")
 }
 
-fn a_kind_that_proposes_nothing(_: &()) -> Outcome {
+fn a_kind_that_delivers_no_claims(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
     world.kinds.set_kinds(
@@ -293,17 +296,15 @@ fn a_kind_that_proposes_nothing(_: &()) -> Outcome {
             .engine
             .launch(&launch("patch", "cache", Some("mend it"))),
     )?;
+    let notes = notes_of(&world, "local");
     ensure_eq!(
-        world.store.host_document(&HostKey::Notes {
-            drive: "local".into()
-        }),
-        None,
-        "the drive's notes"
-    );
-    ensure!(
-        world.claim_store.log.calls().is_empty(),
-        "the fake claim store was asked: {:?}",
-        world.claim_store.log.calls()
+        notes
+            .origins
+            .values()
+            .map(|kept| (kept.kind.as_str(), kept.place.clone()))
+            .collect::<Vec<_>>(),
+        vec![("patch", World::id("patch", "cache"))],
+        "the origins kept"
     );
     Ok(())
 }
@@ -317,23 +318,21 @@ pub fn watch(world: &World) -> Outcome {
 }
 
 fn a_place_launched_before(_: &()) -> Outcome {
+    // The place stands on a host whose notes keep nothing of its launch.
+    let held = {
+        let elsewhere = World::new();
+        studying(&elsewhere);
+        let id = launched_study(&elsewhere, "cache", "main")?;
+        elsewhere.held(&id).ok_or("no held state")?
+    };
     let world = World::new();
     studying(&world);
-    let id = launched_study(&world, "cache", "main")?;
-    let key = HostKey::Notes {
-        drive: "local".into(),
-    };
-    let version = world
-        .store
-        .read_host(&key)
-        .map(|read| read.version)
-        .ok_or("the launch kept no notes")?;
+    let id = held.place.id.clone();
+    world.store.put(&id, held);
     ensure_eq!(
-        world.store.write_host(&key, Some(version), None),
-        Written::Written {
-            version: version + 1
-        },
-        "the drive's notes removed, as a host before this change holds none"
+        notes_of(&world, "local"),
+        DriveNotes::default(),
+        "the drive's notes before a watch"
     );
     world.host.advance(60);
     watch(&world)?;
@@ -693,7 +692,7 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
         }),
         "the earlier place's stream"
     );
-    let mut again = study(&["narrative", "decision"]);
+    let mut again = study();
     again.version = 2;
     world.kinds.set_kinds(REPOSITORY, vec![again]);
     sent_on(&world, ORIGIN, 3712)?;
@@ -731,13 +730,8 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
         "the new place's kind's version, repository, base, stream, priority, recipients and drive"
     );
     ensure!(
-        place.hold.is_empty()
-            && !place.hold_submission
-            && place.hold_words.is_empty()
-            && place.settings.is_empty()
-            && place.mark.is_none()
-            && place.params.is_none(),
-        "the new place holds a setting, hold, mark or parameters of its own: {place:?}"
+        place.settings.is_empty() && place.mark.is_none() && place.params.is_none(),
+        "the new place holds a setting, mark or parameters of its own: {place:?}"
     );
     ensure_eq!(
         place.notes_of,
@@ -763,9 +757,7 @@ fn a_kind_its_launch_carried(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
     world.kinds.set_kinds(REPOSITORY, vec![]);
-    world
-        .kinds
-        .set_declaration("study.toml", vec![study(&["narrative", "decision"])]);
+    world.kinds.set_declaration("study.toml", vec![study()]);
     launched(&world.engine.launch(&Launch {
         declaration: Some("study.toml".into()),
         ..study_launch("cache", "main")
@@ -924,6 +916,56 @@ fn the_brief_of_two_notes(_: &()) -> Outcome {
     Ok(())
 }
 
+fn the_merge_queue_away(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    // The merge queue is read for a kind that lands.
+    let lands = Kind {
+        lands: true,
+        ..study()
+    };
+    world.kinds.set_kinds(REPOSITORY, vec![lands]);
+    launched_study(&world, "cache", "main")?;
+    two_notes(&world);
+    accepted(&world);
+    world.queue.unreadable("the merge queue is away");
+    for _ in 0..3 {
+        world.host.advance(60);
+        watch(&world)?;
+    }
+    let owed: Vec<(u64, Option<String>)> = notes_of(&world, "local")
+        .launches
+        .into_iter()
+        .map(|owed| (owed.entry, owed.refused))
+        .collect();
+    ensure_eq!(owed, vec![(3712, None)], "the launches owed");
+    ensure_eq!(launched_for_notes(&world), vec![], "the places for notes");
+    let said = world.host.logged.calls();
+    let said = said.iter().filter(|line| {
+        line.contains("study--cache-notes-3712") && line.contains("waits, and stays owed")
+    });
+    ensure_eq!(said.count(), 1, "the lines of the log that say it waits");
+
+    // The base's head is asked of the remote first, and the fetcher is away.
+    world.queue.readable();
+    world.base_on_the_queues_remote("main")?;
+    let words = "the fetcher is away";
+    world.fetcher.refuse(REPOSITORY, QUEUE_REMOTE, words);
+    for _ in 0..3 {
+        world.host.advance(60);
+        watch(&world)?;
+    }
+    let refused = notes_of(&world, "local").launches.remove(0).refused;
+    ensure_eq!(refused, None, "the launch owed while the fetcher is away");
+    ensure_eq!(launched_for_notes(&world), vec![], "the places for notes");
+
+    world.fetcher.answer(REPOSITORY, QUEUE_REMOTE);
+    world.host.advance(60);
+    watch(&world)?;
+    ensure_eq!(launched_for_notes(&world).len(), 1, "the places after");
+    Ok(())
+}
+
 fn the_round_cannot_be_read(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
@@ -1016,15 +1058,11 @@ fn two_settles_at_once(_: &()) -> Outcome {
     accepted(&world);
     world.host.advance(60);
     world.claim_store.log.clear();
-    // The other settle runs whole just before this one's second write of
-    // a host's document, its first being the watch's: between this one's
-    // read of the sends and its write of what it read.
+    // The other settle runs whole between this one's read of the sends and
+    // its write of what it read.
     let other = world.engine();
-    let store = world.store.clone();
-    world.store.before_next_host_write(move || {
-        store.before_next_host_write(move || {
-            other.settle_every(60);
-        });
+    world.claim_store.after_next_sends(move || {
+        other.settle_every(60);
     });
     watch(&world)?;
     ensure_eq!(
@@ -1096,7 +1134,7 @@ fn a_launch_made_before_its_owed_entry_was_cleared(_: &()) -> Outcome {
     if let Some(version) = world.store.versioned(&id).map(|read| read.version) {
         world.store.write(&id, Some(version), None);
     }
-    ensure!(world.held(&id).is_none(), "the place's document stands");
+    ensure!(world.held(&id).is_none(), "the place's held state stands");
     ensure!(
         world.drive.places().is_ok_and(|places| places
             .iter()

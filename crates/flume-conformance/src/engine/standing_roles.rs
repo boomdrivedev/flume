@@ -58,6 +58,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_checkout_refused,
         },
         Scenario {
+            name: "standing-roles: Something stands at the location: the wake is refused before it is recorded, and what stands there stays",
+            cites: &["8", "17"],
+            run: a_wake_where_something_stands,
+        },
+        Scenario {
             name: "standing-roles: A repository with no default branch: git naming no default branch of /blueprints refuses the wake naming /blueprints, and nothing is made",
             cites: &["2", "9", "193"],
             run: a_repository_with_no_default_branch,
@@ -414,6 +419,29 @@ fn a_checkout_refused(_: &()) -> Outcome {
     Ok(())
 }
 
+fn a_wake_where_something_stands(_: &()) -> Outcome {
+    let world = World::new();
+    world.blueprints();
+    declares(&world, vec![desk()], ops_run());
+    let id = ops_id();
+    world.place.occupy(&id.0);
+    world
+        .drive
+        .refuse_holding("v10.PlaceEnded", Some("the disk is full"));
+    let reason = refused(&world.engine.wake(OPS))?;
+    ensure!(reason.contains("already stands"), "the wake: {reason}");
+    world.drive.refuse_holding("v10.PlaceEnded", None);
+    for _ in 0..2 {
+        world.engine().settle(None);
+    }
+    ensure_eq!(
+        world.place.log.count("remove_checkouts"),
+        0,
+        "what stood there removed"
+    );
+    Ok(())
+}
+
 fn a_repository_with_no_default_branch(_: &()) -> Outcome {
     let world = World::new();
     declares(&world, vec![desk()], ops_run());
@@ -656,7 +684,7 @@ fn moved_at_the_next_start(_: &()) -> Outcome {
 pub fn message_ops(world: &World, words: &str) -> Result<String, String> {
     match world
         .engine()
-        .message_address(OPS, words, None, &flume_core::Answering::default())
+        .message_address(OPS, words, &flume_core::Answering::default())
     {
         flume_core::Answer::Messaged { key, .. } => Ok(key),
         other => Err(format!("the message answered {other:?}")),
@@ -669,7 +697,7 @@ pub fn message_ops(world: &World, words: &str) -> Result<String, String> {
 /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
 pub fn recorded_for_ops(world: &World, words: &str) -> Result<String, String> {
     let key = flume_core::message::message_key(OPS, "0a1b2c3d");
-    let message = flume_core::message::message_words(OPS, None, words);
+    let message = flume_core::message::stored_words(None, words);
     world.record(HOST_STORE, &key, &message, &[OPS])?;
     Ok(key)
 }
@@ -853,7 +881,7 @@ fn two_places_launched_and_the_role_asleep(_: &()) -> Outcome {
         "the resume's prompt: {}",
         start.prompt.text
     );
-    taken(&world.engine().message(&chore, "The release notes.", None))?;
+    taken(&world.engine().message(&chore, "The release notes."))?;
     talk_hibernates(&world, &id)?;
     // The host's room is held by the chore's agent while the fix
     // delivers, so the talk's resume waits for room until the chore

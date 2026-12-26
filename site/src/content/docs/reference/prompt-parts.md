@@ -23,7 +23,7 @@ anything.
 | `{{place}}` | the place's location | always filled |
 | `{{change}}` | the place's change, `openspec/changes/<name>` | refused where the repository binds no change tool |
 | `{{report}}` | the path of the stage's report: for `report:{{state}}/<path>`, the path in the place's own folder; for `committed:<path>`, the path in the place | refused for a stage with neither deliverable |
-| `{{words}}` | the words the stage was started with: a retry's question and answer, or a failed submission's or a finding's words | refused; put it inside `{{#words}}…{{/words}}` |
+| `{{words}}` | the words the stage was sent back with, a failed or conflicting submission's or a finding's, then a retry's question and answer | refused; put it inside `{{#words}}…{{/words}}` |
 | `{{unready}}` | what readiness came to: the step that failed and what it printed, that it passed, or that the repository declares none | always filled |
 | `{{needs}}` | the way to stop short, `flume needs` and `flume needs --found`, and that it is the agent's one way to ask | always filled |
 | `{{made}}` | the path of the place's `made.jsonl` | refused for a stage that declares no `makes` |
@@ -39,9 +39,10 @@ is left as written.
 
 `{{#words}}…{{/words}}` holds text sent only when the stage starts
 with words: a retry's `--words`, a failed or conflicting submission's
-words, or found work that sends the place back to its fix round. With
-no words, the
-whole section is left out. flume's own code prompt uses it so:
+words, or found work that sends the place back to its fix round. Each
+fresh agent of a stage that was sent back has those words first. With no
+words, the whole section is left out. A retry with `--words` of a stage
+whose prompt has no `{{words}}` is refused. flume's own code prompt uses it so:
 
 ```markdown
 {{#words}}This stage has been sent back to you with these words:
@@ -90,7 +91,7 @@ template does not place them itself:
   stream's by the role alone, then every other stream's by its address,
   each with its source's words. It reads them from the sources at each
   start, so the list comes after every part a stage's repetitions share
-  ([asking a role](/guides/callers-and-holds/#asking-a-role)).
+  ([asking a role](/guides/callers-and-waits/#asking-a-role)).
 
 flume adds nothing between a prompt's parts, and nothing that differs
 from start to start beyond what the parts fill and the roles a source

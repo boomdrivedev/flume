@@ -84,7 +84,7 @@ impl Engine {
     /// the place, the agent and what ended it.
     pub fn relay(&self, place: &PlaceId, link: &mut dyn RelayLink) -> Answer {
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         let current = match held.current {

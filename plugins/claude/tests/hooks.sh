@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# The plugin's hooks, each run by the built binary as Claude Code 2.1.322
+# hooks.sh <flume>: the plugin's hooks, each run by the built binary
+# <flume>, which flume's own tests give it
+# (crates/flume/tests/profiles/hooks_claude.rs), as Claude Code 2.1.322
 # runs it: `flume hook <event>` with the hook's input on standard input
 # (fixtures/, as that release handed them to a hook) and the agent's
 # environment, over a fixture transcript and a scratch state directory.
@@ -13,9 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(git -C "$here" rev-parse --show-toplevel)
 fixtures=$here/fixtures
 
-cargo build --quiet -p flume --bin flume --manifest-path "$root/Cargo.toml" || exit 1
-target=$(cargo metadata --format-version 1 --no-deps --manifest-path "$root/Cargo.toml" | jq -r .target_directory)
-flume=$target/debug/flume
+flume=${1:?usage: hooks.sh <flume>}
 
 scratch=$(mktemp -d "${SLUICE_TMP:-${TMPDIR:-/tmp}}/flume-plugin.XXXXXX")
 residents=()
@@ -125,15 +125,19 @@ envfile=$(printf '%s\n' "$printed" | tr ' ' '\n' | tr -d "'" | grep '\.env$' | h
 word() {
   sed -n "s/^$1=//p" "$envfile" | tr -d "'"
 }
-# The words the agent's command gives its environment ($given): the four
-# FLUME_* words, and FLUME_BRANCH only where the command names the place's
-# branch, which the guard reads (a-worktree-names-its-one-submitter).
+# The words of flume's own that the agent's command gives its environment
+# ($given): each FLUME_* word of the file that the printed line reads whole.
+# FLUME_RECORD among them names the start's record, by which alone a hook
+# finds the place's folder, and which lists the others, so an agent without
+# one of them is not its start's. FLUME_BRANCH is there only where the
+# command names the place's branch, which the guard reads
+# (a-worktree-names-its-one-submitter).
 given() {
-  given=(FLUME_AGENT="$(word FLUME_AGENT)" FLUME_SECRET="$(word FLUME_SECRET)"
-  FLUME_PLACE="$(word FLUME_PLACE)" FLUME_STAGE="$(word FLUME_STAGE)")
-  if grep -q '^FLUME_BRANCH=' "$envfile"; then
-    given+=(FLUME_BRANCH="$(word FLUME_BRANCH)")
-  fi
+  local name
+  given=()
+  while IFS= read -r name; do
+    given+=("$name=$(word "$name")")
+  done < <(sed -n 's/^\(FLUME_[A-Z_]*\)=.*/\1/p' "$envfile")
 }
 # The start's lease, held as the printed line holds it while its agent
 # runs: `flume ack leased` in the start's environment (the words given),
@@ -359,6 +363,10 @@ hook session-start session-start.json "${three[@]}" >/dev/null || fail "session-
 blocked=$(hook user-prompt-submit user-prompt-submit-default.json "${three[@]}") || fail "user-prompt-submit exited non-zero"
 printf '%s' "$blocked" | jq -e '.decision == "block"' >/dev/null ||
   fail "the first prompt in another mode was not blocked: $blocked"
+# The hook left its word as a message, which flume host takes in to the
+# agent's record before it answers a status: both are read after one, or an
+# ack left would not be in the record yet.
+status >/dev/null
 received=$(find "$XDG_STATE_HOME" -path "*fix--three*" -name received | head -n 1)
 [ ! -s "${received:-/dev/null}" ] || fail "the prompt held back was acked received"
 word_file=$(find "$XDG_STATE_HOME" -path "*fix--three*" -name unsettled.json | head -n 1)
@@ -467,7 +475,7 @@ code=$?
 words=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty')
 for said in "fix--five (fix the reader)" "waits on a retry of code" "Which file holds the log?" \
   "flume retry fix--five --stage code --answers stage/code/1/ended-short" \
-  "flume hold fix--five" "leave it"; do
+  "leave it"; do
   case $words in
   *"$said"*) ;;
   *) fail "SessionStart in the restarted pane does not give '$said': $out" ;;

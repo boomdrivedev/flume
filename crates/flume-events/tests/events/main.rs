@@ -1,0 +1,18 @@
+//! flume-events' integration tests, one program, so that a change links
+//! them once: each file is a module of it.
+//!
+//! The tests share a process and run side by side, so a test gives what it
+//! sets of a process to the child that it starts. A test that must own its
+//! whole process is a program of its own, which says why at its head.
+
+// The example's check, whole: the tests read the pinned copy through it, and
+// call some of it.
+#[allow(dead_code)]
+#[path = "../../examples/schema-generated/check.rs"]
+mod pinned;
+
+mod events;
+mod examples;
+mod generated;
+mod places;
+mod schema;

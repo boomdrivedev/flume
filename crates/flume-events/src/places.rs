@@ -12,7 +12,7 @@
 //! fold of the asks and their answers, and the guard of a commit's answers
 //! (a-live-control-is-the-clouds-on-every-host).
 
-use crate::{v1, v2, v3, Event};
+use crate::{v1, v10, v2, v3, v8, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -27,7 +27,7 @@ pub struct LeaseFacts {
 /// A place's launch, as `PlaceLaunched` gives it. It holds the place's name
 /// and the kind's identity, as the kind's source spells it. It also holds
 /// the repository, the branch, the base and `launched_at`, the launch's
-/// time. A launch of version 3 also holds the place's stream and its
+/// time. A launch of version 3 or 10 also holds the place's stream and its
 /// priority at the launch, and one of version 1 holds neither
 /// (flumes-store-records-each-wait-for-room-and-each-priority).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,16 +51,34 @@ pub struct LaunchFacts {
     /// version 1, and read as none from facts that lack it.
     #[serde(default)]
     pub priority: Option<i64>,
+    /// The id that the caller gave the launch, by which it finds the place
+    /// and its end. Under a lease it is the lease's launch. It is none
+    /// where the caller gave none, and left out then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_id: Option<String>,
 }
 
 /// A place's end, as `PlaceEnded` gives it. It holds the outcome, the commit
 /// that landed, and `ended_at`, the time when flume read or took the end.
+/// Only an end of version 10 gives a reason and a head.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EndedFacts {
     /// `landed`, `dropped`, `done` or `refused`.
     pub outcome: String,
     pub commit: Option<String>,
     pub ended_at: String,
+    /// The id of the launch that ended, as [`LaunchFacts::launch_id`]
+    /// gives it, so an end is read by its launch with no other event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_id: Option<String>,
+    /// Why the place ended, in flume's own words. None where the outcome
+    /// says all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The commit at the head of the branch that flume keeps, from which a
+    /// new launch can go on. None where flume keeps none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
 }
 
 /// A stage of a place, with each of its runs in order of number. The
@@ -71,7 +89,12 @@ pub struct StageFacts {
     pub runs: Vec<RunFacts>,
 }
 
-/// A run of a stage, as `StageStarted` gives it. It holds the run's id, its
+/// What a run of a stage runs, as `v8.StageStarted` says it: its agent, or
+/// its kind's command. The place's facts do not hold it, since nothing of
+/// flume reads it back.
+pub use crate::v8::StageStartedRuns as Runs;
+
+/// A run of a stage, as `StageStarted` of any version gives it. It holds the run's id, its
 /// number within the stage from 1, and the time when flume took its start.
 /// It holds each end of the run in order of number.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +117,7 @@ pub struct RoomWaitFacts {
     pub ended_at: Option<String>,
 }
 
-/// An end of a run, as `StageEnded` of either version gives it. It holds
+/// An end of a run, as `StageEnded` of any version gives it. It holds
 /// the end's number within the run from 1, its outcome, and the time when
 /// flume read it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,8 +167,9 @@ impl HoldFacts {
 /// - `id`: a UUID version 7 that the question keeps.
 /// - `stage`, `words` and `addressee`: as the question was asked.
 /// - `asked_at`: when flume first read the question.
-/// - `moves`: the moves that the question takes now, in the order
-///   `answer`, `retry`, `hold`, `drop`.
+/// - `moves`: the moves that the question took as it was asked, or as its
+///   last event of version 1 on them gives them, in the order `answer`,
+///   `retry`, `hold`, `drop`. A question with an answer takes none of them.
 /// - `hold`: the last hold put on the question, if any.
 /// - `answer`: the answer that flume took for the question, if any.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +193,22 @@ pub struct MoveAnswerFacts {
     pub words: Option<String>,
     pub host: Option<String>,
     pub at: String,
+}
+
+impl MoveAnswerFacts {
+    /// `MoveAnswered` of the move `id` of the place `place`, which runs under
+    /// `lease`.
+    pub fn event(&self, place: &str, lease: Option<&LeaseFacts>, id: &str) -> Event {
+        made::<v1::MoveAnswered>(json!({
+            "id": id,
+            "place": place,
+            "lease": lease_json(lease),
+            "done": self.done,
+            "words": self.words,
+            "host": self.host,
+            "at": self.at,
+        }))
+    }
 }
 
 /// A member's move on a question of a place, as `MoveMade` gives it
@@ -294,32 +334,27 @@ impl PlaceFacts {
 /// The events that state a place's facts. Each method builds the event of
 /// one fact of the place as it stands now. The fold of that event gives the
 /// same fact back. Each event is of version 1, except a failed run's end,
-/// which is of version 2, and a launch with its stream and priority, a
-/// change of priority and a wait for room's begin and end, which are of
-/// version 3.
+/// which is of version 2, a launch, a change of priority and a wait for
+/// room's begin and end, which are of version 3, and a run's start, which is
+/// of version 8
+/// (version-three-of-flumes-store-holds-each-places-stream-priority-and-waits).
 impl PlaceFacts {
-    /// `PlaceLaunched` of the place's launch and lease. A launch that holds
-    /// a stream and a priority takes `v3.PlaceLaunched`, because only
-    /// version 3 holds them. A launch that holds neither takes
-    /// `v1.PlaceLaunched`.
-    pub fn launched_event(&self) -> Event {
+    /// `v3.PlaceLaunched` of the place's launch and lease. It is none when
+    /// the launch holds no stream or no priority, as one that the store
+    /// holds in version 1.
+    pub fn launched_event(&self) -> Option<Event> {
         let launch = &self.launch;
-        let mut fields = json!({
+        let (stream, priority) = (launch.stream.as_ref()?, launch.priority?);
+        Some(self.event::<v3::PlaceLaunched>(json!({
             "name": launch.name,
             "kind": launch.kind,
             "repository": launch.repository,
             "branch": launch.branch,
             "base": launch.base,
             "launched_at": launch.launched_at,
-        });
-        match (&launch.stream, launch.priority) {
-            (Some(stream), Some(priority)) => {
-                fields["stream"] = json!(stream);
-                fields["priority"] = json!(priority);
-                self.event::<v3::PlaceLaunched>(fields)
-            }
-            _ => self.event::<v1::PlaceLaunched>(fields),
-        }
+            "stream": stream,
+            "priority": priority,
+        })))
     }
 
     /// `PlacePriorityChanged` of the place to `priority`, which flume took
@@ -360,13 +395,15 @@ impl PlaceFacts {
         })))
     }
 
-    /// `StageStarted` of `run`, a run of the place's stage `stage`.
-    pub fn started_event(&self, stage: &str, run: &RunFacts) -> Event {
-        self.event::<v1::StageStarted>(json!({
+    /// `v8.StageStarted` of `run`, a run of the place's stage `stage` which
+    /// runs `runs`.
+    pub fn started_event(&self, stage: &str, run: &RunFacts, runs: Runs) -> Event {
+        self.event::<v8::StageStarted>(json!({
             "run_id": run.run_id,
             "stage": stage,
             "run": run.run,
             "started_at": run.started_at,
+            "runs": runs,
         }))
     }
 
@@ -414,27 +451,6 @@ impl PlaceFacts {
         })))
     }
 
-    /// `QuestionHeld` of the hold of `question`, by the question's id. It is
-    /// none when the question has no hold.
-    pub fn held_event(&self, question: &QuestionFacts) -> Option<Event> {
-        let hold = question.hold.as_ref()?;
-        Some(self.event::<v1::QuestionHeld>(json!({
-            "question": question.id,
-            "words": hold.words,
-            "by": hold.by,
-            "at": hold.at,
-        })))
-    }
-
-    /// `QuestionHoldEnded` of `question`, by the question's id. It says
-    /// that the hold stopped, as flume read at `at`.
-    pub fn hold_ended_event(&self, question: &QuestionFacts, at: &str) -> Event {
-        self.event::<v1::QuestionHoldEnded>(json!({
-            "question": question.id,
-            "at": at,
-        }))
-    }
-
     /// `QuestionWordsChanged` of `question`, by the question's id. It gives
     /// the words now, read at `at`. It is none when the question has no
     /// words.
@@ -471,13 +487,7 @@ impl PlaceFacts {
 
     /// `MoveAnswered` of the move `id` of the place, with `answer`.
     pub fn move_answered_event(&self, id: &str, answer: &MoveAnswerFacts) -> Event {
-        self.event::<v1::MoveAnswered>(json!({
-            "id": id,
-            "done": answer.done,
-            "words": answer.words,
-            "host": answer.host,
-            "at": answer.at,
-        }))
+        answer.event(&self.id, self.lease.as_ref(), id)
     }
 
     /// The event of the type `T` of the place: `fields` with the place's id
@@ -491,10 +501,14 @@ impl PlaceFacts {
     /// The place's lease as an event writes it. It is null when the place
     /// has no lease.
     fn lease_json(&self) -> Value {
-        match &self.lease {
-            Some(lease) => json!({ "launch": lease.launch, "number": lease.number }),
-            None => Value::Null,
-        }
+        lease_json(self.lease.as_ref())
+    }
+}
+
+fn lease_json(lease: Option<&LeaseFacts>) -> Value {
+    match lease {
+        Some(lease) => json!({ "launch": lease.launch, "number": lease.number }),
+        None => Value::Null,
     }
 }
 
@@ -574,6 +588,51 @@ impl Places {
             .questions
             .iter_mut()
             .find(|question| question.id == id)
+    }
+
+    /// The end of a place that stands: its first, which ends each open wait
+    /// of the place too.
+    fn place_ended(&mut self, place: &str, end: EndedFacts) {
+        let place = self.places.get_mut(place);
+        let Some(place) = place.filter(|place| place.ended.is_none()) else {
+            return;
+        };
+        for wait in &mut place.waits {
+            wait.ended_at.get_or_insert_with(|| end.ended_at.clone());
+        }
+        place.ended = Some(end);
+    }
+
+    fn wait_began(&mut self, place: &str, stage: &str, at: &str) {
+        let Some(place) = self.places.get_mut(place) else {
+            return;
+        };
+        if place.ended.is_some() || place.open_wait(stage).is_some() {
+            return;
+        }
+        let wait = RoomWaitFacts {
+            stage: stage.to_string(),
+            began_at: at.to_string(),
+            ended_at: None,
+        };
+        let at = place
+            .waits
+            .partition_point(|held| (&held.stage, &held.began_at) <= (&wait.stage, &wait.began_at));
+        place.waits.insert(at, wait);
+    }
+
+    fn wait_ended(&mut self, place: &str, stage: &str, at: &str) {
+        let waits = self
+            .places
+            .get_mut(place)
+            .map(|place| place.waits.iter_mut());
+        let mut open = waits
+            .into_iter()
+            .flatten()
+            .filter(|wait| wait.ended_at.is_none());
+        if let Some(wait) = open.find(|wait| wait.stage == stage) {
+            wait.ended_at = Some(at.to_string());
+        }
     }
 
     /// The places, in order of id.
@@ -661,9 +720,11 @@ impl Places {
     ///   held.
     ///
     /// The error names the place, the stage and run, the run, the question
-    /// or the move. Every other event passes, a delivery's event of
-    /// version 4, a host's decline of version 5 and the live controls among
-    /// them, since [`Controls::admit`] guards a control's answers. A move's
+    /// or the move. Every other event passes: an event of version 10, which
+    /// the turn of its place decides on the place's own state, a delivery's event of
+    /// version 4 or 9, a host's decline of version 5, an account's reading of
+    /// version 6, an offer of version 7, a member's signed claim of a move
+    /// and the live controls among them, since [`Controls::admit`] guards a control's answers. A move's
     /// done answer alone, of the live controls, changes a place.
     pub fn admit(events: &[Event], held: &[PlaceFacts]) -> Result<Vec<Event>, String> {
         let mut working = Places::holding(held);
@@ -704,7 +765,11 @@ impl Places {
                         ));
                     }
                 }
-                Event::StageStarted(started) if working.started_again(started)? => continue,
+                Event::StageStarted(_) | Event::V8StageStarted(_)
+                    if working.started_again(&run_start_of(event).expect("a run's start"))? =>
+                {
+                    continue
+                }
                 Event::StageEnded(_) | Event::V2StageEnded(_)
                     if working.ended_again(&run_end_of(event).expect("a run's end"))? =>
                 {
@@ -817,8 +882,8 @@ impl Places {
     /// held, or its number is not one past the stage's last. It also
     /// refuses `started` when another run holds its id. The error says
     /// which.
-    fn started_again(&self, started: &v1::StageStarted) -> Result<bool, String> {
-        let (id, stage, run) = (started.place.as_str(), &started.stage, started.run);
+    fn started_again(&self, started: &RunStart<'_>) -> Result<bool, String> {
+        let (id, stage, run) = (started.place, started.stage, started.run);
         let Some(place) = self.get(id) else {
             return Err(format!(
                 "the place {id} is not launched in flume's store, so its stage {stage} cannot start run {run}"
@@ -836,10 +901,10 @@ impl Places {
                 "the place {id}'s stage {stage} holds {last} runs, so it cannot start run {run}"
             ));
         }
-        if self.runs.contains_key(started.run_id.as_str()) {
+        if self.runs.contains_key(started.run_id) {
             return Err(format!(
                 "the place {id}'s stage {stage} cannot start run {run} as {}, the id of another run",
-                *started.run_id
+                started.run_id
             ));
         }
         Ok(false)
@@ -931,7 +996,7 @@ impl Places {
     /// - The first `PlaceLaunched` of a place makes the place, and the
     ///   store keeps it.
     /// - The first `PlaceEnded` of a place that exists sets its end.
-    /// - `StageStarted` of a place that exists pushes its run, and makes a
+    /// - `StageStarted` of either version, of a place that exists, pushes its run, and makes a
     ///   new stage. The run's number must be one past the stage's last, and
     ///   its id must name no run held.
     /// - `StageEnded` of either version pushes its end to the run that its
@@ -963,6 +1028,10 @@ impl Places {
     ///   answer of the move changes nothing, as [`Controls::admit`] takes
     ///   none
     ///   (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+    /// - Each event of version 10 of a launch, an end, a priority, a wait for
+    ///   room, a run, its end, a question or its answer does as the older
+    ///   event of the same fact does. `PlaceStreamChanged` sets the place's
+    ///   stream (each-place-is-a-state-machine-built-from-its-events).
     ///
     /// Any other run or end, and any event of a place that does not exist,
     /// changes nothing. An offer, a lease and every other live control and
@@ -970,7 +1039,10 @@ impl Places {
     /// does a delivery's event of
     /// version 4, which names no place
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
-    /// nor a host's decline of version 5, which names a launch alone.
+    /// nor a host's decline of version 5, which names a launch alone, nor
+    /// any event of versions 6, 7 and 9: a member's signed claim of a move,
+    /// `v9.MoveSigned`, names its place, and flume does the move from its
+    /// `v1.MoveMade`.
     /// A place launches once and ends once, so a second launch or end
     /// changes nothing.
     pub fn apply(&mut self, event: &Event) {
@@ -995,15 +1067,27 @@ impl Places {
                     self.places.insert(place.id.clone(), place);
                 }
             }
-            Event::PlaceEnded(ended) => {
-                if let Some(place) = self.places.get_mut(ended.place.as_str()) {
-                    if place.ended.is_none() {
-                        let end = ended_of(ended);
-                        for wait in &mut place.waits {
-                            wait.ended_at.get_or_insert_with(|| end.ended_at.clone());
-                        }
-                        place.ended = Some(end);
-                    }
+            Event::V10PlaceLaunched(launched) => {
+                if !self.places.contains_key(launched.place_id.as_str()) {
+                    let lease = launched.lease.0.as_ref().map(|lease| LeaseFacts {
+                        launch: lease.launch_id.0.clone(),
+                        number: *lease.lease_number,
+                    });
+                    let place =
+                        PlaceFacts::launched(&launched.place_id, lease, launch_of_v10(launched));
+                    self.places.insert(place.id.clone(), place);
+                }
+            }
+            Event::PlaceEnded(ended) => self.place_ended(&ended.place, ended_of(ended)),
+            Event::V10PlaceEnded(ended) => self.place_ended(&ended.place_id, ended_of_v10(ended)),
+            Event::V10PlacePriorityChanged(changed) => {
+                if let Some(place) = self.places.get_mut(changed.place_id.as_str()) {
+                    place.priority = Some(*changed.priority);
+                }
+            }
+            Event::PlaceStreamChanged(changed) => {
+                if let Some(place) = self.places.get_mut(changed.place_id.as_str()) {
+                    place.stream = Some(changed.stream.0.clone());
                 }
             }
             Event::PlacePriorityChanged(changed) => {
@@ -1012,50 +1096,36 @@ impl Places {
                 }
             }
             Event::RoomWaitBegan(began) => {
-                let Some(place) = self.places.get_mut(began.place.as_str()) else {
-                    return;
-                };
-                if place.ended.is_some() || place.open_wait(&began.stage).is_some() {
-                    return;
-                }
-                let wait = RoomWaitFacts {
-                    stage: began.stage.clone(),
-                    began_at: began.began_at.0.clone(),
-                    ended_at: None,
-                };
-                let at = place.waits.partition_point(|held| {
-                    (&held.stage, &held.began_at) <= (&wait.stage, &wait.began_at)
-                });
-                place.waits.insert(at, wait);
+                self.wait_began(&began.place, &began.stage, &began.began_at);
+            }
+            Event::V10RoomWaitBegan(began) => {
+                self.wait_began(&began.place_id, &began.stage, &began.at);
             }
             Event::RoomWaitEnded(ended) => {
-                if let Some(wait) = self.places.get_mut(ended.place.as_str()).and_then(|place| {
-                    place
-                        .waits
-                        .iter_mut()
-                        .find(|wait| wait.stage == ended.stage && wait.ended_at.is_none())
-                }) {
-                    wait.ended_at = Some(ended.ended_at.0.clone());
-                }
+                self.wait_ended(&ended.place, &ended.stage, &ended.ended_at);
             }
-            Event::StageStarted(started) => {
-                let run_id = started.run_id.as_str();
+            Event::V10RoomWaitEnded(ended) => {
+                self.wait_ended(&ended.place_id, &ended.stage, &ended.at);
+            }
+            Event::StageStarted(_) | Event::V8StageStarted(_) | Event::V10StageStarted(_) => {
+                let started = run_start_of(event).expect("a run's start");
+                let run_id = started.run_id;
                 if self.runs.contains_key(run_id) {
                     return;
                 }
-                let Some(place) = self.places.get_mut(started.place.as_str()) else {
+                let Some(place) = self.places.get_mut(started.place) else {
                     return;
                 };
                 let at = match place
                     .stages
-                    .binary_search_by(|held| held.name.cmp(&started.stage))
+                    .binary_search_by(|held| held.name.as_str().cmp(started.stage))
                 {
                     Ok(at) => at,
                     Err(at) if started.run == 1 => {
                         place.stages.insert(
                             at,
                             StageFacts {
-                                name: started.stage.clone(),
+                                name: started.stage.to_string(),
                                 runs: vec![],
                             },
                         );
@@ -1069,16 +1139,16 @@ impl Places {
                     stage.runs.push(RunFacts {
                         run_id: run_id.to_string(),
                         run: started.run,
-                        started_at: started.started_at.0.clone(),
+                        started_at: started.started_at.to_string(),
                         ends: vec![],
                     });
                     self.runs.insert(
                         run_id.to_string(),
-                        (place.id.clone(), started.stage.clone()),
+                        (place.id.clone(), started.stage.to_string()),
                     );
                 }
             }
-            Event::StageEnded(_) | Event::V2StageEnded(_) => {
+            Event::StageEnded(_) | Event::V2StageEnded(_) | Event::V10StageEnded(_) => {
                 let ended = run_end_of(event).expect("a run's end");
                 let run_id = ended.run_id;
                 let Some((place, stage)) = self.runs.get(run_id) else {
@@ -1123,6 +1193,57 @@ impl Places {
                             answer: None,
                         },
                     );
+                }
+            }
+            Event::V10QuestionAsked(asked) => {
+                let Some(place) = self.places.get_mut(asked.place_id.as_str()) else {
+                    return;
+                };
+                let held = place
+                    .questions
+                    .binary_search_by(|held| held.key.as_str().cmp(&asked.question_key));
+                if let Err(at) = held {
+                    let question = QuestionFacts {
+                        key: asked.question_key.to_string(),
+                        id: asked.question_id.0.clone(),
+                        // A decision's is the state that carries it.
+                        stage: asked.stage.0.clone().or_else(|| {
+                            let region = asked.region_state.0.as_ref();
+                            region.map(|region| region.state.to_string())
+                        }),
+                        words: asked
+                            .question_text
+                            .0
+                            .as_ref()
+                            .map(|words| words.text.to_string()),
+                        addressee: asked.addressee.0.clone(),
+                        asked_at: asked.at.0.clone(),
+                        moves: asked.allowed_moves.iter().map(word).collect(),
+                        hold: None,
+                        answer: None,
+                    };
+                    place.questions.insert(at, question);
+                }
+            }
+            // A stop-short's answer is said by its agent's event alone.
+            Event::AnswerReceived(answered) => {
+                if let Some(question) = self.question_mut(&answered.place_id, &answered.question_id)
+                {
+                    question.answer.get_or_insert_with(|| AnswerFacts {
+                        words: answered.answer_text.text.to_string(),
+                        by: answered.answered_by.0.clone(),
+                        at: answered.at.0.clone(),
+                    });
+                }
+            }
+            Event::V10QuestionAnswered(answered) => {
+                if let Some(question) = self.question_mut(&answered.place_id, &answered.question_id)
+                {
+                    question.answer.get_or_insert_with(|| AnswerFacts {
+                        words: answered.answer_text.text.to_string(),
+                        by: answered.answered_by.0.clone(),
+                        at: answered.at.0.clone(),
+                    });
                 }
             }
             Event::QuestionAnswered(answered) => {
@@ -1185,7 +1306,79 @@ impl Places {
             | Event::Handover(_)
             | Event::Confirmation(_)
             | Event::Known(_)
-            | Event::LaunchDeclined(_) => {}
+            | Event::LaunchDeclined(_)
+            | Event::ReadingTaken(_)
+            | Event::V7LaunchOffered(_)
+            | Event::V9Delivery(_)
+            | Event::V9Handover(_)
+            | Event::V9Confirmation(_)
+            | Event::V9Known(_)
+            | Event::MoveSigned(_)
+            | Event::V9LaunchOffered(_)
+            | Event::MergeCancelRequested(_)
+            | Event::MergeRequested(_)
+            | Event::MergeStatusChanged(_)
+            | Event::V9PlaceEnded(_)
+            | Event::V9PlaceLaunched(_)
+            | Event::AccountChanged(_)
+            | Event::ActEnded(_)
+            | Event::ActStarted(_)
+            | Event::AgentDialogClosed(_)
+            | Event::AgentDialogOpened(_)
+            | Event::BranchHeadMoved(_)
+            | Event::AgentOpened(_)
+            | Event::AgentStarted(_)
+            | Event::BaseRevisionChanged(_)
+            | Event::CheckoutAdded(_)
+            | Event::CheckoutMoveFailed(_)
+            | Event::CheckoutMoved(_)
+            | Event::ConversationCarryFailed(_)
+            | Event::DecisionAnswered(_)
+            | Event::FinishRequested(_)
+            | Event::FixEnded(_)
+            | Event::FixLaunched(_)
+            | Event::ForecastChanged(_)
+            | Event::LandingRefused(_)
+            | Event::MoveClaimed(_)
+            | Event::MoveApplied(_)
+            | Event::WorktreeCreated(_)
+            | Event::WorktreeRemoved(_)
+            | Event::PlaceProblemFound(_)
+            | Event::PlaceTidied(_)
+            | Event::PromptReceived(_)
+            | Event::PromptSent(_)
+            | Event::ReadinessStepFinished(_)
+            | Event::RetryRequested(_)
+            | Event::RoleWakeFailed(_)
+            | Event::RoleWakeFailureEnded(_)
+            | Event::SessionAdded(_)
+            | Event::SessionClosed(_)
+            | Event::SessionIdled(_)
+            | Event::SessionKeptOpen(_)
+            | Event::StageEntered(_)
+            | Event::StageHibernated(_)
+            | Event::StageLimitPassed(_)
+            | Event::StageRecovered(_)
+            | Event::StageRefused(_)
+            | Event::StageResumed(_)
+            | Event::StageStopped(_)
+            | Event::StageStuck(_)
+            | Event::StartSettingsDiffered(_)
+            | Event::StopRequested(_)
+            | Event::SubmissionBlocked(_)
+            | Event::SubmissionEnded(_)
+            | Event::SubmissionQueued(_)
+            | Event::SubmissionRequested(_)
+            | Event::TakeEnded(_)
+            | Event::TakeQueued(_)
+            | Event::TakeRequested(_)
+            | Event::TransitionApplied(_)
+            | Event::WaitBegan(_)
+            | Event::WaitChanged(_)
+            | Event::WaitEnded(_)
+            | Event::WaitLimitPassed(_)
+            | Event::WaitStalled(_)
+            | Event::WorkSentBack(_) => {}
             Event::MoveMade(made) => {
                 let Some(place) = self.places.get_mut(made.place.as_str()) else {
                     return;
@@ -1320,6 +1513,19 @@ pub struct ControlAnswerFacts {
     pub at: String,
 }
 
+impl ControlAnswerFacts {
+    /// `LiveControlAnswered` of the control `id`.
+    pub fn event(&self, id: &str) -> Event {
+        made::<v1::LiveControlAnswered>(json!({
+            "id": id,
+            "done": self.done,
+            "words": self.words,
+            "host": self.host,
+            "at": self.at,
+        }))
+    }
+}
+
 /// A live control that flume's store holds: its id, its act and its time,
 /// as `LiveControlAsked` gives them, and each host's first answer of it, in
 /// the order the store took them
@@ -1362,13 +1568,7 @@ impl ControlFacts {
 
     /// `LiveControlAnswered` of the control with `answer`.
     pub fn answered_event(&self, answer: &ControlAnswerFacts) -> Event {
-        made::<v1::LiveControlAnswered>(json!({
-            "id": self.id,
-            "done": answer.done,
-            "words": answer.words,
-            "host": answer.host,
-            "at": answer.at,
-        }))
+        answer.event(&self.id)
     }
 }
 
@@ -1500,6 +1700,45 @@ impl Controls {
 /// stage that failed.
 const FAILED: &str = "failed";
 
+/// The start of a run, as `StageStarted` of either version gives it.
+struct RunStart<'a> {
+    run_id: &'a str,
+    place: &'a str,
+    stage: &'a str,
+    run: i64,
+    started_at: &'a str,
+}
+
+/// The start of a run that `event` gives, when `event` is `StageStarted` of
+/// version 1 or 8. A store's log holds each start of the version it was
+/// made in, so a stage's runs count on across the two.
+fn run_start_of(event: &Event) -> Option<RunStart<'_>> {
+    match event {
+        Event::StageStarted(started) => Some(RunStart {
+            run_id: &started.run_id,
+            place: &started.place,
+            stage: &started.stage,
+            run: started.run,
+            started_at: &started.started_at,
+        }),
+        Event::V8StageStarted(started) => Some(RunStart {
+            run_id: &started.run_id,
+            place: &started.place,
+            stage: &started.stage,
+            run: started.run,
+            started_at: &started.started_at,
+        }),
+        Event::V10StageStarted(started) => Some(RunStart {
+            run_id: &started.run_id,
+            place: &started.place_id,
+            stage: &started.stage,
+            run: *started.run_number,
+            started_at: &started.at,
+        }),
+        _ => None,
+    }
+}
+
 /// The end of a run, as `StageEnded` of either version gives it.
 struct RunEnd<'a> {
     run_id: &'a str,
@@ -1524,6 +1763,14 @@ fn run_end_of(event: &Event) -> Option<RunEnd<'_>> {
             outcome: word(&ended.outcome),
             ended_at: &ended.ended_at,
         }),
+        Event::V10StageEnded(ended) => Some(RunEnd {
+            run_id: &ended.run_id,
+            end: *ended.end_number,
+            // A place's facts hold one word for an outcome, as the versions
+            // before version 10 spell it.
+            outcome: word(&ended.outcome).replace('_', "-"),
+            ended_at: &ended.at,
+        }),
         _ => None,
     }
 }
@@ -1547,22 +1794,24 @@ fn hold_of(held: &v1::QuestionHeld) -> HoldFacts {
 
 impl Event {
     /// The launch that the event holds, as a place's facts hold it: a
-    /// `PlaceLaunched` of version 1 or 3; none for any other event. It joins
+    /// `PlaceLaunched` of version 1, 3 or 10; none for any other event. It joins
     /// nothing to the event's own facts
     /// (each-event-of-a-place-holds-its-own-facts).
     pub fn launch(&self) -> Option<LaunchFacts> {
         match self {
             Event::PlaceLaunched(launched) => Some(launch_of(launched)),
             Event::V3PlaceLaunched(launched) => Some(launch_of_v3(launched)),
+            Event::V10PlaceLaunched(launched) => Some(launch_of_v10(launched)),
             _ => None,
         }
     }
 
     /// The end that the event holds, as a place's facts hold it: a
-    /// `PlaceEnded`; none for any other event.
+    /// `PlaceEnded` of version 1 or 10; none for any other event.
     pub fn end(&self) -> Option<EndedFacts> {
         match self {
             Event::PlaceEnded(ended) => Some(ended_of(ended)),
+            Event::V10PlaceEnded(ended) => Some(ended_of_v10(ended)),
             _ => None,
         }
     }
@@ -1592,6 +1841,7 @@ fn launch_of(launched: &v1::PlaceLaunched) -> LaunchFacts {
         launched_at: launched.launched_at.0.clone(),
         stream: None,
         priority: None,
+        launch_id: launched.lease.as_ref().map(|lease| lease.launch.0.clone()),
     }
 }
 
@@ -1605,6 +1855,7 @@ fn launch_of_v3(launched: &v3::PlaceLaunched) -> LaunchFacts {
         launched_at: launched.launched_at.0.clone(),
         stream: Some(launched.stream.clone()),
         priority: Some(launched.priority),
+        launch_id: launched.lease.as_ref().map(|lease| lease.launch.0.clone()),
     }
 }
 
@@ -1613,5 +1864,33 @@ fn ended_of(ended: &v1::PlaceEnded) -> EndedFacts {
         outcome: word(&ended.outcome),
         commit: ended.commit.clone(),
         ended_at: ended.ended_at.0.clone(),
+        launch_id: ended.lease.as_ref().map(|lease| lease.launch.0.clone()),
+        reason: None,
+        head: None,
+    }
+}
+
+fn launch_of_v10(launched: &v10::PlaceLaunched) -> LaunchFacts {
+    LaunchFacts {
+        name: launched.place_name.to_string(),
+        kind: launched.kind_source.identity.to_string(),
+        repository: launched.repository.0.clone(),
+        branch: launched.branch.to_string(),
+        base: launched.base_branch.to_string(),
+        launched_at: launched.at.0.clone(),
+        stream: Some(launched.stream.to_string()),
+        priority: Some(*launched.priority),
+        launch_id: launched.launch_id.0.clone(),
+    }
+}
+
+fn ended_of_v10(ended: &v10::PlaceEnded) -> EndedFacts {
+    EndedFacts {
+        outcome: word(&ended.outcome),
+        commit: ended.landed_revision.0.clone(),
+        ended_at: ended.at.0.clone(),
+        launch_id: ended.launch_id.0.clone(),
+        reason: ended.reason.as_ref().map(|of| of.text.to_string()),
+        head: ended.branch_head.0.clone(),
     }
 }

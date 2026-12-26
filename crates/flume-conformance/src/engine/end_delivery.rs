@@ -21,13 +21,13 @@
 use super::caller_waits::{asks_in_east, construct_asks};
 use super::carried_conversations::{talk, talking};
 use super::role_waking::answerer_behind;
-use super::selected::V4_HANDOVER;
+use super::selected::HANDOVER;
 use super::settling::{clear_seams, deliver_fix, seams_asked, write_change};
 use super::stage_runs::east_and_west;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Answer, EndStatus, WaitFor, WaitingPlace, Waits};
-use flume_fakes::Plan;
+use flume_fakes::{every_version_but, Plan};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -49,7 +49,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_idle_agents_stage_ends_short_with_one_notice,
         },
         Scenario {
-            name: "end delivery: An agent unread past its limit is reported once: a fix's code agent whose state the terminal cannot read from its beginning, settled again and again for an hour with nothing delivered, gives ops one notice past its 30-minute working limit naming what flume cannot read, none short of it and no second at later settles, its stage neither stuck nor ended short and no agent ended",
+            name: "end delivery: An agent unread past its limit is reported once: a fix's code agent whose state the terminal cannot read from its beginning, settled again and again for an hour with nothing delivered, gives ops, whose inbox reads it, one notice past its 30-minute working limit naming what flume cannot read, none short of it and no second at later settles, its stage neither stuck nor ended short and no agent ended",
             cites: &["31", "43", "44", "118"],
             run: an_agent_unread_past_its_limit_is_reported_once,
         },
@@ -59,7 +59,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_agent_read_before_its_limit_is_not_reported_unread,
         },
         Scenario {
-            name: "end delivery: An agent waiting on its own work past its limit is reported once: a fix's code agent that delivered its commits and waits on its own work, a background task it named, settled again and again for an hour, gives ops one notice past its 30-minute working limit naming the task, none short of it and no second at later settles, its stage neither ended nor stuck and no agent ended",
+            name: "end delivery: An agent waiting on its own work past its limit is reported once: a fix's code agent that delivered its commits and waits on its own work, a background task it named, settled again and again for an hour, gives ops, whose inbox reads it, one notice past its 30-minute working limit naming the task, none short of it and no second at later settles, its stage neither ended nor stuck and no agent ended",
             cites: &["31", "43", "44", "118"],
             run: an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once,
         },
@@ -94,7 +94,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_end_handed_on_once_its_recipient_waits,
         },
         Scenario {
-            name: "end delivery: a watch's settle over three pending places hands every end to ops and reads the store's delivery events from the start once, the next reads none after its last number, and one after a second command confirms an end reads only what that command committed and sends no notice again (43, 75, 225)",
+            name: "end delivery: a watch's settle over three pending places tells ops of every end by one notice and reads the store's delivery events from the start once, the next reads none after its last number, and one after a second command confirms an end reads only what that command committed and sends no notice again (43, 75, 225)",
             cites: &["43", "225", "75"],
             run: a_watch_reads_the_deliveries_once,
         },
@@ -249,17 +249,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_answerers_waiting_places,
         },
         Scenario {
-            name: "end delivery: the inbox gives a held question with the hold's words, since when and its bound, and the next inbox gives it the same",
-            cites: &["43", "130"],
-            run: a_held_question_in_the_inbox,
-        },
-        Scenario {
-            name: "end delivery: a stop-short's notice is one line naming the place, its brief's first line cut at 60 characters, construct needing an answer, its key, flume inbox and flume confirm as ops with its delivery's key",
+            name: "end delivery: a stop-short's notice is one line naming ops, the place, its brief's first line cut at 60 characters, construct needing an answer, and flume inbox as ops, its key and its confirm in what the inbox gives",
             cites: &["43", "S94", "95"],
             run: a_stop_shorts_notice,
         },
         Scenario {
-            name: "end delivery: a delivery's notice names its key, flume status and flume confirm as ops with its delivery's key",
+            name: "end delivery: a delivery's notice is one line naming ops, the place, its brief cut, construct delivered, and flume inbox as ops",
             cites: &["43", "95"],
             run: a_deliverys_notice,
         },
@@ -284,7 +279,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_standing_agent_waiting,
         },
         Scenario {
-            name: "end delivery: a notice into a standing agent confirms as the address it was owed under, which the agent's own name in its pane is not: the command it names delivers the end, and a confirm as the pane's name is refused",
+            name: "end delivery: a notice into a standing agent names the inbox of the address it was owed under, which the agent's own name in its pane is not: a confirm as that address delivers the end, and a confirm as the pane's name is refused",
             cites: &["43", "132"],
             run: a_notice_names_its_recipient,
         },
@@ -292,6 +287,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "end delivery: no notice goes into a standing agent asking, and the first settle that reads it waiting delivers the end once",
             cites: &["43", "95"],
             run: a_standing_agent_asking,
+        },
+        Scenario {
+            name: "end delivery: A send to a standing agent with no answer: a notice typed into a standing agent whose terminal gives no answer is handed over once with no claim left, the next settle typing nothing and the one after ten minutes unread typing the line again with no second hand-over",
+            cites: &["43", "54", "132"],
+            run: a_send_to_a_standing_agent_with_no_answer,
         },
         Scenario {
             name: "end delivery: no agent of the standing entry's name in its session leaves the end pending, nothing claimed, and the settle goes on",
@@ -424,7 +424,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_launched_twice,
         },
         Scenario {
-            name: "end delivery: a code end delivered while the store of its drive speaks versions 1 and 2 is given by status pending for ops with no delivery key and no expiry, the store taking no delivery's event, and once the store speaks version 4 and the place's next write commits its delivery status names its key and ops's confirmation of that key is taken (43, 56; weir 101, 102)",
+            name: "end delivery: a code end delivered while the store of its drive speaks every version but 4 is given by status pending for ops with no delivery key and no expiry, the store taking no delivery's event, and once the store speaks version 4 and the place's next write commits its delivery status names its key and ops's confirmation of that key is taken (43, 56; weir 101, 102)",
             cites: &["43", "56"],
             run: a_delivery_not_yet_recorded,
         },
@@ -444,15 +444,15 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_log_names_each_delivery,
         },
         Scenario {
-            name: "end delivery: a fix for ops lands while ops is away and the document kept for its ends cannot be written: the place's own document stays, status giving its ends pending for ops with their keys and flume's log saying why, and the next settle keeps the document for them and removes the place's own (43, 62; weir I9)",
+            name: "end delivery: a fix for ops lands while ops is away and the store refuses that it is tidied: the place stands with its work gone, status giving its ends pending for ops with their keys and flume's log saying why, and the next settle tidies it and keeps it for them (43, 62; weir I9)",
             cites: &["43", "62"],
-            run: a_kept_document_not_written,
+            run: a_tidy_not_written,
         },
     ]
 }
 
 /// A fix named `name` launched for the recipient `ops` and begun.
-fn fix_for_ops(world: &World, name: &str) -> Result<PlaceId, String> {
+pub(super) fn fix_for_ops(world: &World, name: &str) -> Result<PlaceId, String> {
     let mut launch = launch("fix", name, Some("mend it"));
     launch.recipients = vec!["ops".into()];
     launched(&world.engine.launch(&launch))?;
@@ -509,7 +509,7 @@ fn a_delivery_and_its_record(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&delivered("one"), "ops")],
+        vec![world.told_of(&delivered("one"), "ops")],
         "the notices to ops"
     );
     let ends = ends(&world, &id)?;
@@ -555,7 +555,7 @@ fn a_delivery_whose_last_words_begin_partial(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&delivered("part"), "ops")],
+        vec![world.told_of(&delivered("part"), "ops")],
         "the notices to ops"
     );
     let status = world.status(&id)?;
@@ -643,7 +643,7 @@ fn an_idle_agents_stage_ends_short_with_one_notice(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&message, "ops")],
+        vec![world.told_of(&message, "ops")],
         "the one notice to ops"
     );
     ensure_eq!(
@@ -715,8 +715,9 @@ fn an_agent_unread_past_its_limit_is_reported_once(_: &()) -> Outcome {
         "unread/code/1",
         "flume status fix--one",
     );
-    let once = vec![world.confirming(&message, "ops")];
+    let once = vec![world.told_of(&message, "ops")];
     ensure_eq!(world.terminal.notices("ops"), once, "the one notice to ops");
+    world.reads("ops");
     // Settled again and again for the rest of the hour, the agent unread
     // throughout.
     for _ in 0..6 {
@@ -828,12 +829,13 @@ fn an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once(_: &()) -> O
     world.settle(&id);
     let message = notice(
         "one",
-        "code agent waiting on its own work past its limit: the task b1 (run the suite), so flume neither reads it quiet nor ends it",
+        "code agent waiting on its own work past its limit: the task b1, so flume neither reads it quiet nor ends it",
         "own-work/code/1",
         "flume status fix--one",
     );
-    let once = vec![world.confirming(&message, "ops")];
+    let once = vec![world.told_of(&message, "ops")];
     ensure_eq!(world.terminal.notices("ops"), once, "the one notice to ops");
+    world.reads("ops");
     // Settled again and again for the rest of the hour, its own work
     // running throughout.
     for _ in 0..6 {
@@ -854,10 +856,29 @@ fn an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once(_: &()) -> O
             stage: "code".into(),
             start: 1,
             since: waiting_from,
-            tasks: vec![task],
+            tasks: vec![OwnTask {
+                description: None,
+                ..task
+            }],
         }],
         "the place's ends an hour on"
     );
+    // What the agent said that its task is stays on its computer, in the
+    // start's folder.
+    let folder = world.store.folder(&id);
+    let start = World::identity("fix", "one", "code", 1);
+    let kept = world
+        .store
+        .read_file(&id, &format!("{folder}/ran/{start}/own-tasks.json"));
+    ensure!(
+        kept.as_deref()
+            .is_some_and(|kept| kept.contains("run the suite")),
+        "what the start's folder keeps: {kept:?}"
+    );
+    for event in world.drive.events() {
+        let args = event.args().to_string();
+        ensure!(!args.contains("run the suite"), "{}: {args}", event.name());
+    }
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
@@ -945,7 +966,7 @@ fn an_agent_killed(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice("one", "code lost", "stage/code/1/lost", "flume inbox"),
             "ops"
         )],
@@ -976,7 +997,7 @@ fn a_landing_and_a_failure(_: &()) -> Outcome {
         .find(|end| matches!(end.end.of, EndOf::Submission { .. }))
         .ok_or("no submission end")?;
     ensure!(
-        matches!(&failed.end.of, EndOf::Submission { submit: 1, verdict: Verdict::Failed { words } }
+        matches!(&failed.end.of, EndOf::Submission { submit: 1, verdict: Verdict::Failed { words }, .. }
             if words.contains("test x failed")),
         "the failure: {:?}",
         failed.end.of
@@ -986,21 +1007,18 @@ fn a_landing_and_a_failure(_: &()) -> Outcome {
         Some(true),
         "code running again"
     );
+    world.reads("ops");
     world.settle(&id);
     deliver_fix(&world, &id);
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place stands");
     let landed = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
-    let notices = world.notice_items("ops");
     for what in [
         "code delivered".to_string(),
         "submission failed".to_string(),
         format!("submission landed {landed}"),
     ] {
-        let sent = notices
-            .iter()
-            .filter(|text| text.starts_with(&format!("flume: fix--one (mend it) {what} [")))
-            .count();
+        let sent = world.noticed("ops", &format!("flume: fix--one (mend it) {what} ["));
         let once = if what == "code delivered" { 2 } else { 1 };
         ensure_eq!(sent, once, "notices of {what}");
     }
@@ -1048,7 +1066,7 @@ fn a_recipient_asking(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&delivered("one"), "ops")],
+        vec![world.told_of(&delivered("one"), "ops")],
         "the notices once ops asks nothing"
     );
     Ok(())
@@ -1067,7 +1085,12 @@ fn an_end_handed_on_once_its_recipient_waits(_: &()) -> Outcome {
     world.terminal.add_session("ops", AgentState::Asking);
     let mut fix = launch("fix", "one", Some("mend it"));
     fix.recipients = vec!["ops".into()];
-    fix.hold_submission = true;
+    // A fix of a kind that does not land waits on its caller once code
+    // delivered, so its end alone is pending.
+    let code = stage("code", Some(Deliverable::Commits), "{{brief}}");
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("fix", false, vec![code])]);
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
     world.settle(&id);
@@ -1131,7 +1154,7 @@ fn last_number(world: &World) -> u64 {
         .drive
         .delivery_events(0)
         .ok()
-        .and_then(|events| events.last().map(|numbered| numbered.number.get()))
+        .and_then(|given| given.events.last().map(|numbered| numbered.number.get()))
         .unwrap_or(0)
 }
 
@@ -1150,7 +1173,7 @@ fn a_watch_reads_the_deliveries_once(_: &()) -> Outcome {
     for name in names {
         let mut fix = launch("fix", name, Some("mend it"));
         fix.recipients = vec!["ops".into()];
-        fix.hold_submission = true;
+        world.queue.plan_submits(vec![Plan::Hold]);
         launched(&world.engine().launch(&fix))?;
         let id = World::id("fix", name);
         world.settle(&id);
@@ -1163,9 +1186,10 @@ fn a_watch_reads_the_deliveries_once(_: &()) -> Outcome {
     watch.settle_every(60);
     let notices = world.terminal.notices("ops");
     ensure!(
-        names.iter().all(|name| notices
-            .iter()
-            .any(|notice| notice.contains(&format!("fix--{name}")))),
+        notices.len() == 1
+            && names
+                .iter()
+                .all(|name| world.noticed("ops", &format!("fix--{name} ")) == 1),
         "the notices at the watch's settle: {notices:?}"
     );
     let reads = deliveries_read(&world);
@@ -1245,7 +1269,7 @@ fn a_recipient_away_and_back(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&delivered("one"), "ops")],
+        vec![world.told_of(&delivered("one"), "ops")],
         "the notices once ops is back"
     );
     Ok(())
@@ -1313,7 +1337,7 @@ fn a_landing_with_its_recipient_away(_: &()) -> Outcome {
     ensure_eq!(
         (
             world.terminal.notices("ops").len(),
-            world.notice_items("ops").len()
+            world.noticed("ops", "fix--one")
         ),
         (1, 2),
         "the notices once ops is back, its two ends in one"
@@ -1701,6 +1725,7 @@ fn clear_calls(world: &World) {
         &world.queue.log,
         &world.resolver.log,
         &world.store.log,
+        &world.drives.host().log,
     ] {
         log.clear();
     }
@@ -1722,7 +1747,10 @@ fn a_wait_under_a_watch(_: &()) -> Outcome {
         Vec::<String>::new(),
         "calls but the store's"
     );
-    ensure!(world.store.log.count("read") > 0, "the store was not read");
+    ensure!(
+        world.drives.host().log.count("records_of") > 0,
+        "the store was not read"
+    );
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
@@ -2039,7 +2067,7 @@ fn a_standing_agent_waiting(_: &()) -> Outcome {
     let id = delivered_for_planner(&world, "one")?;
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&delivered("one"), PLANNER)],
+        vec![world.told_of(&delivered("one"), PLANNER)],
         "the notices to the standing agent"
     );
     ensure_eq!(
@@ -2084,14 +2112,13 @@ fn a_notice_names_its_recipient(_: &()) -> Outcome {
     let [notice] = notices.as_slice() else {
         return Err(format!("the notices to the standing agent: {notices:?}"));
     };
-    let (recipient, key) = notice
-        .rsplit_once("; confirm: flume confirm --recipient ")
-        .and_then(|(_, command)| command.split_once(' '))
-        .ok_or(format!(
-            "the notice names no recipient to confirm as: {notice}"
-        ))?;
+    let (_, recipient) = notice
+        .rsplit_once("flume inbox --recipient ")
+        .ok_or(format!("the notice names no inbox: {notice}"))?;
     ensure_eq!(recipient, PLANNER, "the recipient the notice names");
-    let key = vec![key.to_string()];
+    let key = vec![world
+        .delivery_key("fix--one", "stage/code/1/delivered")
+        .ok_or("no delivery of code's end")?];
     ensure!(
         matches!(world.engine().confirm(&at, &key), Answer::Refused { .. }),
         "a confirm as the pane's own name {at} was taken"
@@ -2101,7 +2128,7 @@ fn a_notice_names_its_recipient(_: &()) -> Outcome {
             world.engine().confirm(recipient, &key),
             Answer::Confirmed { .. }
         ),
-        "the command the notice names was refused"
+        "a confirm as the address the notice names was refused"
     );
     ensure_eq!(
         ends(&world, &id)?
@@ -2109,8 +2136,49 @@ fn a_notice_names_its_recipient(_: &()) -> Outcome {
             .map(|end| end.pending_for)
             .collect::<Vec<_>>(),
         vec![Vec::<String>::new()],
-        "pending once the notice's command ran"
+        "pending once the address confirmed"
     );
+    Ok(())
+}
+
+fn a_send_to_a_standing_agent_with_no_answer(_: &()) -> Outcome {
+    let world = World::new();
+    planner_stands(&world);
+    let at = world
+        .terminal
+        .add_agent(Some("madswan"), "madswan-planner", AgentState::Waiting);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world
+        .terminal
+        .unanswer_sends_to(&at, Some("no answer within its bound"));
+    let id = delivered_for_planner(&world, "one")?;
+    world.terminal.unanswer_sends_to(&at, None);
+    let line = world.told_of(&delivered("one"), PLANNER);
+    let handed = || -> Result<Vec<(String, Seconds, DeliveredBy)>, String> {
+        Ok(ends(&world, &id)?
+            .into_iter()
+            .flat_map(|end| end.deliveries)
+            .map(|delivery| (delivery.recipient, delivery.at, delivery.by))
+            .collect())
+    };
+    let once = vec![(PLANNER.to_string(), world.host.now(), DeliveredBy::Notice)];
+    ensure_eq!(world.terminal.notices(&at), vec![line.clone()], "typed");
+    ensure_eq!(handed()?, once, "the hand-over once its send had no answer");
+    ensure!(
+        Claims::read(&*world.claims)?.is_empty(),
+        "a claim of the unanswered send stands"
+    );
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(world.terminal.notices(&at).len(), 1, "typed a minute later");
+    world.host.advance(9 * 60);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.notices(&at),
+        vec![line.clone(), line],
+        "typed after ten minutes unread"
+    );
+    ensure_eq!(handed()?, once, "the hand-overs at the end");
     Ok(())
 }
 
@@ -2136,7 +2204,7 @@ fn a_standing_agent_asking(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&delivered("one"), PLANNER)],
+        vec![world.told_of(&delivered("one"), PLANNER)],
         "the notices once it waits"
     );
     Ok(())
@@ -2203,9 +2271,10 @@ fn an_agent_revived_under_its_name(_: &()) -> Outcome {
     let one = delivered_for_planner(&world, "one")?;
     ensure_eq!(
         world.terminal.notices(&first),
-        vec![world.confirming(&delivered("one"), PLANNER)],
+        vec![world.told_of(&delivered("one"), PLANNER)],
         "the first agent's notices"
     );
+    world.reads(PLANNER);
     world.terminal.remove_agent(&first);
     let revived = world
         .terminal
@@ -2215,7 +2284,7 @@ fn an_agent_revived_under_its_name(_: &()) -> Outcome {
     world.settle(&one);
     ensure_eq!(
         world.terminal.notices(&revived),
-        vec![world.confirming(&delivered("two"), PLANNER)],
+        vec![world.told_of(&delivered("two"), PLANNER)],
         "the revived agent's notices"
     );
     ensure_eq!(
@@ -2248,7 +2317,7 @@ fn the_session_from_the_addresss_stream(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         other.notices(&at),
-        vec![world.confirming(&delivered("one"), "w/planner")],
+        vec![world.told_of(&delivered("one"), "w/planner")],
         "the notices in w's terminal"
     );
     ensure!(
@@ -2283,7 +2352,7 @@ fn the_default_streams_own_session(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&delivered("one"), "default/planner")],
+        vec![world.told_of(&delivered("one"), "default/planner")],
         "the notices in the terminal's own part"
     );
     ensure!(
@@ -2392,7 +2461,7 @@ fn a_lost_talk_with_a_bare_agent(_: &()) -> Outcome {
     );
     ensure_eq!(
         notices,
-        vec![world.confirming(
+        vec![world.told_of(
             "flume: research--one (weigh the options) talk lost, and flume left the agent the terminal brought back in its pane [stage/talk/1/lost]; read: flume inbox", "ops"
         )],
         "the notices to ops"
@@ -2409,7 +2478,7 @@ fn a_lost_talk_with_no_agent(_: &()) -> Outcome {
     ensure!(!end.left_in_pane, "talk's lost end says an agent was left");
     ensure_eq!(
         notices,
-        vec![world.confirming(
+        vec![world.told_of(
             "flume: research--one (weigh the options) talk lost [stage/talk/1/lost]; read: flume inbox", "ops"
         )],
         "the notices to ops"
@@ -2486,7 +2555,6 @@ fn a_question_collected_then_a_restart(_: &()) -> Outcome {
         ),
         "the stop-short"
     );
-    ensure!(place.hold.is_none(), "a hold given: {:?}", place.hold);
     ensure!(
         waiting(&world.engine().inbox("planner", None, true))?.is_empty(),
         "another recipient's inbox gives the place"
@@ -2558,44 +2626,6 @@ fn the_answerers_waiting_places(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_held_question_in_the_inbox(_: &()) -> Outcome {
-    let world = World::new();
-    east_and_west(&world);
-    answerer_behind(&world, "east");
-    let (id, _) = asks_in_east(&world, &["east/planner"], None)?;
-    world.host.advance(60);
-    let held_at = world.host.now();
-    let words = "east-planner has it";
-    let answer = world
-        .engine
-        .hold(&id, HoldOn::Waiting, words, Some(60 * 60), None);
-    ensure!(
-        answer.refusal().is_none(),
-        "the hold was refused: {answer:?}"
-    );
-    let due = Some(Hold {
-        on: HoldOn::Waiting,
-        words: Some(words.into()),
-        since: held_at,
-        bound: Some(60 * 60),
-        lapsed: None,
-        by: None,
-    });
-    for read in ["the first", "the next"] {
-        let waits = waiting(&world.engine.inbox("east/planner", None, true))?;
-        let place = waits
-            .iter()
-            .find(|place| place.place == id)
-            .ok_or(format!("{read} inbox gives no waiting place: {waits:?}"))?;
-        ensure_eq!(
-            place.hold.clone(),
-            due.clone(),
-            "the hold {read} inbox gives"
-        );
-    }
-    Ok(())
-}
-
 /// A brief whose first line runs past what a notice gives of it.
 const LONG_BRIEF: &str = "Every question a place asks reaches someone who answers it, whichever stream asked\n\nThe rest of the brief.";
 
@@ -2650,14 +2680,18 @@ fn a_stop_shorts_notice(_: &()) -> Outcome {
     ensure_eq!(
         notices,
         vec![format!(
-            "flume: change--every-question ({CUT_BRIEF}) construct needs an answer, its agent kept open for the answer until {} [stage/construct/1/ended-short]; read: flume inbox; confirm: flume confirm --recipient ops change--every-question/{token}/stage/construct/1/ended-short",
+            "flume: 1 waits for ops. change--every-question ({CUT_BRIEF}) construct needs an answer, its agent kept open for the answer until {}. Read it: flume inbox --recipient ops",
             asked + flume_core::KEEP_OPEN
         )],
         "the notices to ops"
     );
     ensure!(
-        notices.iter().all(|notice| !notice.contains('\n')),
-        "a notice of more than one line"
+        delivery_under(
+            &world,
+            &format!("change--every-question/{token}/stage/construct/1/ended-short")
+        )
+        .is_some(),
+        "no delivery of the stop-short under its key"
     );
     Ok(())
 }
@@ -2668,14 +2702,10 @@ fn a_deliverys_notice(_: &()) -> Outcome {
     let id = every_question(&world)?;
     write_change(&world, "every-question");
     world.settle(&id);
-    let token = world
-        .held(&id)
-        .and_then(|held| held.place.token)
-        .ok_or("the place holds no token")?;
     ensure_eq!(
         world.terminal.notices("ops"),
         vec![format!(
-            "flume: change--every-question ({CUT_BRIEF}) construct delivered [stage/construct/1/delivered]; read: flume status change--every-question; confirm: flume confirm --recipient ops change--every-question/{token}/stage/construct/1/delivered"
+            "flume: 1 waits for ops. change--every-question ({CUT_BRIEF}) construct delivered. Read it: flume inbox --recipient ops"
         )],
         "the notices to ops"
     );
@@ -2691,11 +2721,11 @@ fn a_sessions_own_inbox(_: &()) -> Outcome {
     world.host.set_recipient(Some("east/planner"));
     world.terminal.set_session(None);
     ensure!(
-        world.engine.session_inbox().is_none(),
+        world.engine.session_inbox()?.is_none(),
         "an inbox where no terminal names the session"
     );
     world.terminal.set_session(Some("ops"));
-    let answer = world.engine.session_inbox().ok_or("no inbox")?;
+    let answer = world.engine.session_inbox()?.ok_or("no inbox")?;
     ensure!(
         matches!(&answer, Answer::Inbox { recipient, ends, waiting, .. }
             if recipient == "ops" && ends.is_empty() && waiting.is_empty()),
@@ -2719,7 +2749,7 @@ fn a_restarted_sessions_words(_: &()) -> Outcome {
     world.host.set_recipient(None);
     let (_, asked) = construct_asks(&world, "plan", &["ops"], None)?;
     collected(&world.engine().inbox("ops", None, true))?;
-    let answer = world.engine.session_inbox().ok_or("no inbox")?;
+    let answer = world.engine.session_inbox()?.ok_or("no inbox")?;
     let words = flume_core::session_words(&answer).ok_or("no words")?;
     let until = asked + flume_core::KEEP_OPEN;
     for said in [
@@ -2730,13 +2760,12 @@ fn a_restarted_sessions_words(_: &()) -> Outcome {
         format!("Its agent is kept open for the answer until {until}."),
         "- answer it, naming its key: flume retry change--plan --stage construct --answers stage/construct/1/ended-short --words \"<answer>\"".to_string(),
         "  or, while its agent is kept open: flume message change--plan --answers stage/construct/1/ended-short \"<answer>\"".to_string(),
-        "- hold the move with your words, saying who has it: flume hold change--plan \"<words>\" --waiting --for <time>".to_string(),
         "- leave it: once it stalls, the answerer behind its stream has it.".to_string(),
     ] {
         ensure!(words.contains(&said), "{said:?} not in the words:\n{words}");
     }
     world.terminal.set_session(Some("lead"));
-    let nothing = world.engine.session_inbox().ok_or("no inbox")?;
+    let nothing = world.engine.session_inbox()?.ok_or("no inbox")?;
     ensure_eq!(
         flume_core::session_words(&nothing),
         None,
@@ -2771,12 +2800,7 @@ fn landed_with(world: &World, name: &str, recipients: &[&str]) -> Result<PlaceId
 
 /// The notices of a first submission's landing sent to `to`.
 fn landing_notices(world: &World, to: &str) -> usize {
-    world
-        .terminal
-        .notices(to)
-        .iter()
-        .filter(|notice| notice.contains("[submission/1/landed]"))
-        .count()
+    world.noticed(to, "[submission/1/landed]")
 }
 
 /// The end of the place keyed `key`, as status gives it.
@@ -2919,7 +2943,7 @@ fn a_drop_for_a_role_and_a_reader(_: &()) -> Outcome {
     ensure!(!any_run(&world), "a run of east/planner was launched");
     ensure_eq!(
         collected(&world.engine().inbox("boomdrive", None, true))?,
-        vec!["fix--one dropped".to_string()],
+        vec!["fix--one dropped: its caller dropped it".to_string()],
         "what boomdrive collected"
     );
     world.engine().settle(None);
@@ -2958,7 +2982,7 @@ fn a_drop_for_a_role_alone(_: &()) -> Outcome {
     );
     world.place.set_holds(&id.0, Holds::default());
     world.engine().settle(None);
-    ensure!(world.held(&id).is_none(), "the dropped place's document");
+    ensure!(world.held(&id).is_none(), "the dropped place's held state");
     ensure!(tidied(&world).is_empty(), "a document kept");
     ensure!(
         world.terminal.every_notice().is_empty(),
@@ -2996,7 +3020,7 @@ fn a_drop_for_a_session_in_a_pane(_: &()) -> Outcome {
     );
     ensure_eq!(
         collected(&world.engine().inbox("ops", None, true))?,
-        vec!["fix--one dropped".to_string()],
+        vec!["fix--one dropped: its caller dropped it".to_string()],
         "what ops collected"
     );
     world.engine().settle(None);
@@ -3045,7 +3069,7 @@ fn a_done(_: &()) -> Outcome {
     );
     ensure_eq!(
         collected(&world.engine().inbox("boomdrive", None, true))?,
-        vec!["notes--one done".to_string()],
+        vec!["notes--one done: its caller said that it is done".to_string()],
         "what boomdrive collected"
     );
     world.engine().settle(None);
@@ -3244,7 +3268,6 @@ fn every_owed_delivery_given(_: &()) -> Outcome {
     let message = |words: &str| match world.engine.message_address(
         "east/planner",
         words,
-        None,
         &flume_core::Answering::default(),
     ) {
         Answer::Messaged { key, .. } => Ok(key),
@@ -3470,14 +3493,8 @@ fn a_place_launched_twice(_: &()) -> Outcome {
     );
     let first_key = format!("fix--twice/{first}/stage/code/1/delivered");
     ensure!(
-        world
-            .notice_items("ops")
-            .iter()
-            .any(|notice| notice.ends_with(&format!(
-                "; confirm: flume confirm --recipient ops {first_key}"
-            ))),
-        "no notice of the first code end names {first_key}: {:?}",
-        world.terminal.notices("ops")
+        delivery_under(&world, &first_key).is_some(),
+        "no delivery recorded under {first_key}"
     );
     world.terminal.remove_session("ops");
     let id = fix_for_ops(&world, "twice")?;
@@ -3558,8 +3575,9 @@ fn handed_and_stopped_before_acting(_: &()) -> Outcome {
 }
 
 /// A notice claimed and not recorded: a notice answered sent whose
-/// hand-over the store of its drive refused is sent no second time, and the
-/// next settle records its hand-over at the claim's time.
+/// hand-over the store of its drive refused three times is sent no second
+/// time: its record alone is tried again, each time after a longer wait, and
+/// stands at the claim's time once the store takes it.
 fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Asking);
@@ -3588,8 +3606,7 @@ fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
             .drive
             .commits()
             .iter()
-            .any(|(events, taken)| !taken
-                && events.iter().any(|event| event.name() == V4_HANDOVER)),
+            .any(|(events, taken)| !taken && events.iter().any(|event| event.name() == HANDOVER)),
         "the hand-over's commit was not refused"
     );
     ensure!(
@@ -3601,6 +3618,21 @@ fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
             .any(|call| call.starts_with("answered")),
         "the claim was not marked answered"
     );
+    let refused = || {
+        let commits = world.drive.commits();
+        let holds = |events: &Vec<Event>| events.iter().any(|event| event.name() == HANDOVER);
+        let refused = commits
+            .iter()
+            .filter(|(events, taken)| !taken && holds(events));
+        refused.count()
+    };
+    // Tried again after 10 seconds and then after 20, and not between.
+    for (seconds, tried) in [(5, 1), (10, 2), (15, 2), (10, 3), (30, 3)] {
+        world.host.advance(seconds);
+        world.settle(&id);
+        ensure_eq!(refused(), tried, "the tries of the record");
+        ensure_eq!(world.terminal.notices("ops").len(), 1, "notices sent again");
+    }
     world.drive.refuse_holding("v4.Handover", None);
     world.host.advance(30);
     world.settle(&id);
@@ -3986,7 +4018,7 @@ fn a_recipient_that_is_a_reader_with_storage(_: &()) -> Outcome {
 }
 
 /// A reader with storage alone: a fix for `runner` alone lands, no notice
-/// is sent, the tidy keeps no document of the place, and the host's
+/// is sent, the tidy keeps no held state of the place, and the host's
 /// deliveries keep the landing's delivery
 /// (a-reader-keeps-its-own-position).
 fn a_reader_with_storage_alone(_: &()) -> Outcome {
@@ -4067,6 +4099,7 @@ fn status_of_an_end_for_a_reader_with_storage(_: &()) -> Outcome {
     ensure_eq!(
         end.owed,
         vec![OwedTo {
+            noticed_at: None,
             recipient: "ops".into(),
             expired: true,
             known: false,
@@ -4193,7 +4226,7 @@ fn an_end_whose_place_is_gone(_: &()) -> Outcome {
     world.engine().settle(None);
     ensure!(
         world.held(&id).is_none() && tidied(&world).is_empty(),
-        "a document of the place stands"
+        "a held state of the place stands"
     );
     let landing = world
         .delivery_key("fix--one", "submission/1/landed")
@@ -4235,7 +4268,7 @@ fn a_delivery_that_names_a_reader_with_storage(_: &()) -> Outcome {
     world.engine().tidy(None);
     ensure!(
         world.held(&id).is_none() && tidied(&world).is_empty(),
-        "a document of the place stands"
+        "a held state of the place stands"
     );
     let keys: Vec<String> = ["stage/code/1/delivered", "submission/1/landed"]
         .iter()
@@ -4324,6 +4357,7 @@ fn a_misspelt_recipient(_: &()) -> Outcome {
         ensure_eq!(
             end.owed,
             vec![OwedTo {
+                noticed_at: None,
                 recipient: "bomdrive".into(),
                 expired: true,
                 known: false,
@@ -4426,7 +4460,7 @@ fn logged(world: &World, start: &str) -> Vec<String> {
 fn a_delivery_not_yet_recorded(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
-    world.drive.speak(&[1, 2]);
+    world.drive.speak(&every_version_but(DELIVERIES));
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
     world.settle(&id);
@@ -4454,7 +4488,7 @@ fn a_delivery_not_yet_recorded(_: &()) -> Outcome {
     );
     ensure_eq!(end.delivery, None, "the key status names, unrecorded");
     ensure_eq!(end.expires_at, None, "the expiry, unrecorded");
-    world.drive.speak(SPOKEN);
+    world.drive.speak(VERSIONS);
     world.settle(&id);
     let key = world
         .delivery_key("fix--one", "stage/code/1/delivered")
@@ -4627,30 +4661,33 @@ fn the_log_names_each_delivery(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A kept document not written: a fix for `ops` lands while `ops` is away
-/// and the document kept for its ends cannot be written. The place's own
-/// document stays, status gives its ends pending for `ops`, and the next
-/// settle keeps the document for them and removes the place's own
+/// The event that tidies a place refused: a fix for `ops` lands while `ops`
+/// is away and the store does not take that it is tidied. The place stands
+/// with its work gone, status gives its ends pending for `ops`, and the next
+/// settle tidies it and keeps it for them
 /// (flume-keeps-only-the-live-state-of-its-places).
-fn a_kept_document_not_written(_: &()) -> Outcome {
+fn a_tidy_not_written(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
     let kept = PlaceId::new(format!("{}@{}", id.0, world.host.now()));
-    world.store.refuse_next_write_of(&kept);
+    let tidied = "v10.PlaceTidied";
+    world
+        .drive
+        .refuse_holding(tidied, Some("refused by the test"));
     world.settle(&id);
     ensure!(
         matches!(
-            world.held(&id).map(|held| held.phase),
+            world.held(&kept).map(|held| held.phase),
             Some(Phase::Gone { .. })
         ),
-        "the place's own document once the one kept was refused"
+        "the place once its tidy was refused: {:?}",
+        world.store.places()
     );
-    ensure!(world.held(&kept).is_none(), "a document kept");
     ensure_eq!(
         logged(&world, "the place "),
         vec![format!(
-            "the place {id} was not removed: the document {kept} kept for its ends pending for ops could not be written"
+            "the place {id} was not removed: refused by the test"
         )],
         "the log"
     );
@@ -4659,7 +4696,7 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
         .map(|end| world.delivery_key("fix--one", end))
         .collect();
     ensure!(keys.iter().all(Option::is_some), "the deliveries recorded");
-    let ends = ends(&world, &id)?;
+    let ends = ends(&world, &kept)?;
     ensure_eq!(
         ends.iter()
             .map(|end| (end.delivery.clone(), end.pending_for.clone()))
@@ -4667,18 +4704,19 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
         keys.iter()
             .map(|key| (key.clone(), vec!["ops".to_string()]))
             .collect::<Vec<_>>(),
-        "status's ends while the place's own document stays"
+        "status's ends while the place is not tidied"
     );
-    world.settle(&id);
+    world.drive.refuse_holding(tidied, None);
+    world.engine().settle(None);
     ensure!(
         world.held(&id).is_none(),
-        "the place's own document once the one kept was written"
+        "a place at its own path once it was tidied"
     );
     ensure_eq!(
         kept_pending_for(&world)?,
         vec!["ops".to_string()],
-        "whom the document kept waits on"
+        "whom the place kept waits on"
     );
-    ensure!(world.held(&kept).is_some(), "the document kept, by its id");
+    ensure!(world.held(&kept).is_some(), "the place kept, by its id");
     Ok(())
 }

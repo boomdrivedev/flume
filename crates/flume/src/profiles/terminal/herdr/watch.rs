@@ -2,9 +2,9 @@
 //! (an-agent-lives-until-its-machine-sends-its-exit): the operating
 //! system's exit notice on the process the profile reads running the
 //! agent's program, by its id and the time it started, kept in the
-//! agent's record so a reused id is never watched; and, where the profile
-//! reads no process for the agent, as for a record written before that
-//! names no program, herdr 0.9.5's `pane.exited` and `pane.closed` for the
+//! agent's record so a reused id is never watched; and, where the
+//! agent's record keeps no process, as a command stage's run's or one whose
+//! process's start did not read, herdr 0.9.5's `pane.exited` and `pane.closed` for the
 //! agent's pane, heard by one `events.subscribe` connection to each
 //! server's socket, which every watch on a pane of that server shares.
 //! The subscription is bounded: one that does not answer within the

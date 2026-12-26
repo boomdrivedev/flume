@@ -71,9 +71,10 @@ fn written(kinds: &[Kind]) -> (String, Vec<(String, String)>) {
                 "[[kinds.{}.stages]]\nname = \"{}\"\nprompt = \"{prompt}\"\n",
                 kind.name, stage.name
             ));
-            if stage.conversation {
-                text.push_str("conversation = true\n");
-            } else {
+            if stage.policy == Policy::Manual {
+                text.push_str("policy = \"manual\"\n");
+            }
+            if !stage.deliverables.is_empty() {
                 let spelled: Vec<String> = stage
                     .deliverables
                     .iter()
@@ -81,6 +82,7 @@ fn written(kinds: &[Kind]) -> (String, Vec<(String, String)>) {
                         format!(
                             "\"{}\"",
                             match deliverable {
+                                Deliverable::Claims => "claims".into(),
                                 Deliverable::Commits => "commits".to_string(),
                                 Deliverable::ChangeWritten => "change".into(),
                                 Deliverable::TasksTicked => "tasks".into(),
@@ -114,9 +116,6 @@ fn written(kinds: &[Kind]) -> (String, Vec<(String, String)>) {
                 })
                 .collect();
             text.push_str(&format!("agents = [{}]\n", agents.join(", ")));
-            if stage.waits {
-                text.push_str("wait = true\n");
-            }
             if let Some(quiet) = stage.quiet_limit {
                 text.push_str(&format!("quiet = \"{quiet}s\"\n"));
             }
@@ -559,14 +558,15 @@ fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
     assert!(world.store.places().is_empty(), "held state was left");
 }
 
-/// The kinds-profile spec's "A stage that proposes read" and "A proposes
-/// weir refuses": a stage's `proposes` is read from weir's `Stage` alone,
-/// in the order written, and one weir refuses refuses the launch naming
-/// the stage's field, nothing made
-/// (flume-defines-no-field-of-the-kind-format).
+/// The kinds-profile spec's "A stage's policy read" and "A policy weir
+/// refuses": a stage's `policy` and its deliverable `claims` are read from
+/// weir's `Stage` alone, and a policy that weir refuses refuses the launch
+/// naming the stage's field, nothing made
+/// (a-stages-end-takes-the-policy-auto-or-manual,
+/// flume-defines-no-field-of-the-kind-format).
 #[test]
-fn a_stages_proposes_is_read_through_weirs_crate() {
-    let repository = Repository::new("proposes");
+fn a_stages_policy_is_read_through_weirs_crate() {
+    let repository = Repository::new("policy");
     repository.write(
         DECLARATION,
         r#"[kinds.study]
@@ -580,16 +580,15 @@ agents = [{}]
 [[kinds.study.stages]]
 name = "review"
 prompt = "prompts/review.md"
-deliverables = ["commits"]
+deliverables = ["claims"]
+policy = "manual"
 agents = [{}]
-proposes = []
 
 [[kinds.study.stages]]
 name = "conclude"
 prompt = "prompts/conclude.md"
-conversation = true
+policy = "manual"
 agents = [{}]
-proposes = ["narrative", "decision"]
 "#,
     );
     for stage in ["gather", "review", "conclude"] {
@@ -603,59 +602,51 @@ proposes = ["narrative", "decision"]
     else {
         panic!("the declaration did not read");
     };
-    let proposes: Vec<(&str, Vec<&str>)> = kinds[0]
+    let read: Vec<(&str, Policy, &[Deliverable])> = kinds[0]
         .stages
         .iter()
-        .map(|stage| {
-            (
-                stage.name.as_str(),
-                stage.proposes.iter().map(String::as_str).collect(),
-            )
-        })
+        .map(|stage| (stage.name.as_str(), stage.policy, &stage.deliverables[..]))
         .collect();
     assert_eq!(
-        proposes,
+        read,
         vec![
-            ("gather", vec![]),
-            ("review", vec![]),
-            ("conclude", vec!["narrative", "decision"]),
+            ("gather", Policy::Auto, &[Deliverable::Commits][..]),
+            ("review", Policy::Manual, &[Deliverable::Claims][..]),
+            ("conclude", Policy::Manual, &[][..]),
         ],
-        "conclude proposes narrative then decision, and review and gather nothing"
-    );
-    assert!(
-        kinds[0].stages[2].conversation,
-        "conclude is a conversation"
+        "each stage's policy and deliverable"
     );
 
     let reason = launch_refused(
-        "proposes-a-string",
+        "a-policy-weir-lacks",
         r#"[[kinds.bump.stages]]
 name = "code"
 prompt = "prompts/bump-code.md"
 deliverables = ["commits"]
 agents = [{}]
-proposes = "decision"
+policy = "sometimes"
 "#,
         "bump",
     );
     assert!(
-        reason.contains("kinds.bump.stages[0].proposes"),
+        reason.contains("kinds.bump.stages[0].policy"),
         "the refusal names not the stage's proposes: {reason}"
     );
 }
 
 /// The kinds-profile spec's "flume's own kinds propose nothing".
 #[test]
-fn flumes_own_kinds_propose_nothing() {
+fn flumes_own_kinds_end_each_stage_by_itself() {
     for kind in own_kinds() {
         for stage in &kind.stages {
             assert!(
-                stage.proposes.is_empty(),
-                "{}@{}'s {} proposes {:?}",
+                stage.policy == Policy::Auto && !stage.proposes(),
+                "{}@{}'s {}: {:?} {:?}",
                 kind.name,
                 kind.version,
                 stage.name,
-                stage.proposes
+                stage.policy,
+                stage.deliverables
             );
         }
     }
@@ -4404,13 +4395,13 @@ fn package_refused(kinds_dir: &Path, name: &str, version: u32) -> String {
 }
 
 /// A statechart kind `<name>` at `version`, its one stage `build` naming
-/// `deliverable` and the prompt `prompts/build.md`.
-fn charting(name: &str, version: u32, deliverable: &str) -> String {
+/// `deliverable`, the prompt `prompts/build.md` and `policy`, who ends it.
+fn charting(name: &str, version: u32, deliverable: &str, policy: &str) -> String {
     format!(
         "[kinds.{name}]\nversion = {version}\ntitle = \"Chart\"\nbranch = \"{name}\"\nlands = true\n\n\
          [kinds.{name}.regions.stages]\ninitial = \"build\"\n\n\
          [kinds.{name}.regions.stages.states.build]\nmachine = \"stage\"\n\
-         params = {{ agents = [{{}}], join = \"all\", deliverables = [\"{deliverable}\"], prompt = \"prompts/build.md\" }}\n\
+         params = {{ agents = [{{}}], join = \"all\", deliverables = [\"{deliverable}\"], prompt = \"prompts/build.md\", policy = \"{policy}\" }}\n\
          transitions = [{{ when = {{ final = \"passed\" }}, to = \"passed\" }}, {{ when = {{ final = \"stopped\" }}, to = \"passed\" }}]\n\n\
          [kinds.{name}.regions.stages.states.passed]\nfinal = true\n"
     )
@@ -4427,7 +4418,7 @@ fn a_statechart_kinds_package_is_read_with_its_statechart() {
     write_package(
         &kinds_dir,
         "chart@1",
-        &charting("chart", 1, "commits"),
+        &charting("chart", 1, "commits", "auto"),
         &[("prompts/build.md", "Build. {{brief}}")],
     );
     let package = match Weir.read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
@@ -4445,17 +4436,17 @@ fn a_statechart_kinds_package_is_read_with_its_statechart() {
 }
 
 #[test]
-fn a_plan_deliverable_is_read_as_one_flume_cannot_read() {
-    // `each-deliverable-is-one-of-seven-forms-read-where-it-lives`: weir
-    // reads `plan`, a form flume does not yet read, so the profile gives
-    // it as unreadable, spelled as written, and the launch refuses it.
-    let scratch = Scratch::new("packaged-plan");
+fn a_claims_deliverable_of_a_statechart() {
+    // `each-deliverable-is-one-of-seven-forms-read-where-it-lives`. A person
+    // answers claims, so the stage is manual
+    // (a-stages-end-takes-the-policy-auto-or-manual).
+    let scratch = Scratch::new("packaged-claims");
     let kinds_dir = scratch.path("kinds/acme");
     write_package(
         &kinds_dir,
         "chart@1",
-        &charting("chart", 1, "plan"),
-        &[("prompts/build.md", "Plan. {{brief}}")],
+        &charting("chart", 1, "claims", "manual"),
+        &[("prompts/build.md", "Propose. {{brief}}")],
     );
     let package = match Weir.read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
         PackageRead::Read { package } => package,
@@ -4464,9 +4455,7 @@ fn a_plan_deliverable_is_read_as_one_flume_cannot_read() {
     let chart = package.kind.statechart.expect("chart@1's statechart");
     assert_eq!(
         chart.stages["stages.build"].deliverables,
-        vec![Deliverable::Unreadable {
-            spelled: "plan".into()
-        }]
+        vec![Deliverable::Claims]
     );
 }
 

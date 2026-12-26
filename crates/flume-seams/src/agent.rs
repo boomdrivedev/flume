@@ -22,8 +22,7 @@ pub struct Identity {
     pub stage: String,
     pub start: u32,
     /// Which resume of the start this agent is, `0` for the start
-    /// itself; left out of the JSON when it is zero, so an identity
-    /// written before reads as a start's.
+    /// itself; left out of the JSON when it is zero.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub resume: u32,
 }
@@ -49,9 +48,34 @@ impl fmt::Display for Identity {
     }
 }
 
+impl Identity {
+    /// The identity that `word` gives, as flume writes one:
+    /// `flume:<repository>:<place>:<stage>:<start>` for a start and
+    /// `flume:<repository>:<place>:<stage>:<start>.<resume>` for a resume of
+    /// it. None where flume writes the identity it gives in another way
+    /// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
+    pub fn read(word: &str) -> Option<Identity> {
+        let (repository, rest) = word.strip_prefix("flume:")?.split_once(':')?;
+        let (rest, start) = rest.rsplit_once(':')?;
+        let (place, stage) = rest.rsplit_once(':')?;
+        let (start, resume) = match start.split_once('.') {
+            Some((start, resume)) => (start, resume.parse().ok()?),
+            None => (start, 0),
+        };
+        let identity = Identity {
+            repository: repository.into(),
+            place: place.into(),
+            stage: stage.into(),
+            start: start.parse().ok()?,
+            resume,
+        };
+        (identity.to_string() == word).then_some(identity)
+    }
+}
+
 /// A secret flume gives one start alone, which a stop-short carries
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Secret(pub String);
 
@@ -62,8 +86,8 @@ pub struct Secret(pub String);
 /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderTrust {
-    /// The forms of the question flume answers, none in a record written
-    /// before the question had forms, which is answered nothing.
+    /// The forms of the question flume answers. With none, it answers
+    /// nothing.
     #[serde(default)]
     pub forms: Vec<TrustForm>,
     /// The paths the question may name: the place, and the repository it
@@ -115,20 +139,20 @@ pub struct AgentCommand {
     /// Each file the agent is started with, by its absolute path under
     /// the place's own folder the command was given, with its text, which
     /// the core writes before the terminal opens the agent; none when the
-    /// command needs none, and in a command written before.
+    /// command needs none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, String>,
     /// The words that run the program through flume's launcher, its
     /// program by its absolute path and then its arguments, after which a
     /// terminal puts the program and its arguments; none where the core
-    /// starts the program itself, and in a command written before
+    /// starts the program itself
     /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub launcher: Vec<String>,
     /// The words of the start's hold, which a terminal puts before the
     /// launcher's words and the program, so what holds the start's
     /// processes holds the program from its first instruction; none
-    /// where the host has no scope, and in a command written before
+    /// where the host has no scope
     /// (every-process-of-a-stages-agent-ends-with-the-agent).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hold: Vec<String>,
@@ -276,10 +300,9 @@ pub const READS_NO_SESSION: &str = "its agent profile reads no running session";
 /// names that its environment lacks, each it holds with another value,
 /// both by name alone, whether it runs another program, whether it came
 /// up in another conversation than the one its start resumes, and the
-/// mode it began in when it is not the one its start asked, none in a
-/// word written before, and whether its program runs in another process
-/// than the one its start's launcher became, false in a word written
-/// before
+/// mode it began in when it is not the one its start asked, and whether
+/// its program runs in another process than the one its start's launcher
+/// became
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word,
 /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -370,7 +393,7 @@ pub enum Part {
     SendBack,
     Guard,
     OnQuiet,
-    Deliver,
+    Notice,
     Mode,
     Instructions,
     Carry,
@@ -390,7 +413,7 @@ impl Part {
         Part::SendBack,
         Part::Guard,
         Part::OnQuiet,
-        Part::Deliver,
+        Part::Notice,
         Part::Mode,
         Part::Instructions,
         Part::Carry,
@@ -410,7 +433,7 @@ impl Part {
             Part::SendBack => "send-back",
             Part::Guard => "guard",
             Part::OnQuiet => "on-quiet",
-            Part::Deliver => "deliver",
+            Part::Notice => "notice",
             Part::Mode => "mode",
             Part::Instructions => "instructions",
             Part::Carry => "carry",
@@ -445,7 +468,7 @@ impl Part {
             Part::OnQuiet => {
                 "not offered, so the host's watch, or a command where none keeps watch, settles its place"
             }
-            Part::Deliver => "not offered, so words reach it by the terminal's send while it waits",
+            Part::Notice => "typed by the terminal once the agent waits",
             Part::Mode => "recorded and not compared with the mode it began in",
             Part::Instructions => {
                 "not passed, so instructions given for its program are refused"
@@ -508,6 +531,19 @@ impl Parts {
             Offered::NotOffered
         }
     }
+}
+
+/// Why a post reaches no agent of a program that gives no channel.
+pub const NO_CHANNEL: &str = "its program gives no channel";
+
+/// post: the program's channel took the line, or it was not reached, with
+/// why, naming no path and no secret
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Posted {
+    Posted,
+    NotReached { why: String },
 }
 
 /// guard: each act the agent would have taken that submits, merges or
@@ -772,16 +808,6 @@ pub trait Agent: Send + Sync {
         self.parts().offered(Part::Mode)
     }
 
-    /// Whether the program takes words as one prompt the next time its
-    /// agent waits by its own channel, leaving its input as a person left
-    /// it: its deliver part, which the core's take answers
-    /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-    /// Read from its [`Agent::parts`], so a profile that says nothing of
-    /// it offers none.
-    fn deliver(&self) -> Offered {
-        self.parts().offered(Part::Deliver)
-    }
-
     /// Each key of its program's settings that another of flume's
     /// settings or the account owns, with its owner, which the core
     /// refuses when a table gives it and leaves out of a named file; none
@@ -853,5 +879,18 @@ pub trait Agent: Send + Sync {
     /// [`Agent::parts`].
     fn on_quiet(&self) -> Offered {
         self.parts().offered(Part::OnQuiet)
+    }
+
+    /// Posts `line`, one line of text, to the live agent `agent` through
+    /// the channel its program gives, read from the program's own record in
+    /// the place's own `folder`: posted once the channel took it, or not
+    /// reached, with why, within a bound of the profile's own. It types
+    /// nothing into the agent's terminal, and says nothing of whether the
+    /// agent read the line. By default the program gives no channel
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    fn post(&self, _folder: &str, _agent: &Identity, _line: &str) -> Posted {
+        Posted::NotReached {
+            why: NO_CHANNEL.into(),
+        }
     }
 }

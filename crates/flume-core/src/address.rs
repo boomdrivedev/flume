@@ -49,6 +49,24 @@ pub fn of_origin(url: &str) -> Option<String> {
         .then(|| format!("{owner}/{name}"))
 }
 
+/// `address` where flume's stores hold it as a repository's: at most 200
+/// characters, its owner a letter or a digit first, and in both parts no
+/// character but these, `_`, `.` and `-`. A repository of another address
+/// is recorded with none.
+pub(crate) fn recorded(address: String) -> Option<String> {
+    let plain = |part: &str| {
+        let mut each = part.chars();
+        each.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    };
+    let (owner, name) = address.split_once('/')?;
+    let fits = address.len() <= 200
+        && owner.starts_with(|first: char| first.is_ascii_alphanumeric())
+        && !name.is_empty()
+        && plain(owner)
+        && plain(name);
+    fits.then_some(address)
+}
+
 /// An scp-like URL's host and path: `[<user>@]<host>:<path>`, a host in
 /// brackets holding its own `:`, with no `/` before the `:` that ends the
 /// host.
@@ -90,7 +108,7 @@ fn is_segment(segment: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::of_origin;
+    use super::{of_origin, recorded};
 
     #[test]
     fn an_origin_on_a_forge_gives_its_address() {
@@ -122,6 +140,17 @@ mod tests {
             Some("acme/acme.git"),
             "one trailing .git dropped"
         );
+    }
+
+    #[test]
+    fn an_address_that_no_store_holds_is_recorded_as_none() {
+        for address in ["acme/widgets", "9lives/a.b_c-d"] {
+            assert_eq!(recorded(address.into()).as_deref(), Some(address));
+        }
+        let long = format!("acme/{}", "w".repeat(200));
+        for address in ["_acme/widgets", "~acme/widgets", "acme/größe", &long] {
+            assert_eq!(recorded(address.into()), None, "{address}");
+        }
     }
 
     #[test]

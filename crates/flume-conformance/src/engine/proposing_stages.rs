@@ -24,11 +24,10 @@ use flume_core::Answer;
 use flume_fakes::{FakeAgent, FakeClaimStore};
 use flume_seams::*;
 
-/// The study place `cache`, its kind's conclude proposing `proposes`,
-/// launched with the repository binding the fake claim store and gather begun.
-pub fn studying(world: &World, proposes: &[&str]) -> Result<PlaceId, String> {
+/// The study place `cache`, launched with the repository binding the fake claim store and gather begun.
+pub fn studying(world: &World) -> Result<PlaceId, String> {
     world.bind_claims();
-    declaring(world, vec![study(proposes)]);
+    declaring(world, vec![study()]);
     let id = World::id("study", "cache");
     launched(
         &world
@@ -45,37 +44,32 @@ pub fn studying(world: &World, proposes: &[&str]) -> Result<PlaceId, String> {
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "proposing stages: No claims profile: a repository whose profiles table names no claims profile launching a kind whose stage conclude proposes decision is refused naming the kind, conclude and that it binds no claims profile, and nothing is made or held",
+            name: "proposing stages: No claims profile: a repository whose profiles table names no claims profile launching a kind whose stage draft delivers claims is refused naming the kind, draft and that it binds no claims profile, and nothing is made or held",
             cites: &["4"],
             run: no_claims_profile,
         },
         Scenario {
-            name: "proposing stages: An origin the claims profile refuses: the fake claim store refusing the place's origin, the launch is refused naming the kind, conclude and the profile's words, and nothing is made",
+            name: "proposing stages: An origin the claims profile refuses: the fake claim store refusing the place's origin, the launch of a kind whose stage draft delivers claims is refused naming the kind, draft and the profile's words, and nothing is made",
             cites: &["4"],
             run: an_origin_the_claims_profile_refuses,
         },
         Scenario {
-            name: "proposing stages: A kind of claim the store does not keep: conclude proposing ruling, which the fake claim store does not keep, the launch is refused naming the kind, conclude and ruling, and nothing is made",
-            cites: &["4"],
-            run: a_kind_of_claim_the_store_does_not_keep,
-        },
-        Scenario {
-            name: "proposing stages: A repeating stage that proposes: a kind whose stage build repeats per task group and proposes term is refused naming the kind, build and that flume runs no repeating stage that proposes, and nothing is made",
+            name: "proposing stages: A repeating stage that proposes: a kind whose stage build repeats per task group and delivers claims is refused naming the kind, build and that flume runs no repeating stage that proposes, and nothing is made",
             cites: &["4"],
             run: a_repeating_stage_that_proposes,
         },
         Scenario {
-            name: "proposing stages: The words of a stage that proposes: conclude, proposing narrative and decision, is given its own text, then its place's origin, the kinds, and that flume waits on the person's round, then the way to stop short; gather, which proposes nothing, none of them",
+            name: "proposing stages: The words of a stage that proposes: conclude, a talk, is given its own text, then its place's origin, and that flume waits on the person's round, then the way to stop short; gather, which delivers commits, none of them",
             cites: &["28"],
             run: the_words_of_a_stage_that_proposes,
         },
         Scenario {
-            name: "proposing stages: each ask of a stage that proposes holds Boom's last log entry: draft, proposing decision, starts while the fake claim store's sends on the place's drive end at entry 40, and its count holds entry 40 from one read of the sends after entry 0; it stops short, the sends then ending at 44, and takes its answer in its session, and its start's last ask holds entry 44; a read that could not run leaves its words in draft's count; and gather, proposing nothing, starts and takes an answer reading no sends, its count and its last ask holding no entry",
+            name: "proposing stages: each ask of a stage that proposes holds Boom's last log entry: draft, delivering claims, starts while the fake claim store's sends on the place's drive end at entry 40, and its count holds entry 40 from one read of the sends after entry 0; it stops short, the sends then ending at 44, and takes its answer in its session, and its start's last ask holds entry 44; a read that could not run leaves its words in draft's count; and gather, proposing nothing, starts and takes an answer reading no sends, its count and its last ask holding no entry",
             cites: &["25", "198", "212"],
             run: each_ask_holds_booms_last_entry,
         },
         Scenario {
-            name: "proposing stages: A delivered stage waits on its round: draft, proposing decision and not hibernated by its kind, commits its deliverable and goes quiet while a@1 waits, and its agent is closed, its start not live with its session kept, no end, waiting on the person's round, review not started and no room or account held",
+            name: "proposing stages: A delivered stage waits on its round: draft, delivering claims and not hibernated by its kind, proposes a@1 and goes quiet while a@1 waits, and its agent is closed, its start not live with its session kept, no end, waiting on the person's round, review not started and no room or account held",
             cites: &["212"],
             run: a_delivered_stage_waits_on_its_round,
         },
@@ -85,7 +79,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_long_wait,
         },
         Scenario {
-            name: "proposing stages: A conversation finished by its caller: a caller's finish of conclude, a conversation proposing narrative, closes its agent and conclude waits on the person's round with its session kept, and no end of conclude is recorded",
+            name: "proposing stages: A conversation finished by its caller: a caller's finish of conclude, a talk, while n@1 waits on its origin, closes its agent and conclude waits on the person's round with its session kept, and no end of conclude is recorded",
             cites: &["212"],
             run: a_conversation_finished_by_its_caller,
         },
@@ -135,17 +129,27 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_author_withdraws_the_proposal,
         },
         Scenario {
-            name: "proposing stages: Nothing proposed: draft commits its deliverable and goes quiet having proposed nothing, the fake claim store answering its origin waiting on no version, and draft ends short in flume's words naming the origin, its recipients sent the end short's one notice naming flume retry",
+            name: "proposing stages: Nothing proposed: draft commits and goes quiet having proposed nothing, and it is not delivered, and past its quiet limit it ends short as a stuck stage, its words naming flume retry",
             cites: &["42", "213"],
             run: nothing_proposed,
         },
         Scenario {
-            name: "proposing stages: A resumed agent that proposes nothing: draft was sent back, and its resumed agent goes quiet having proposed nothing while the fake claim store answers the same send back again, and draft is not resumed a second time and ends short in flume's words naming the origin",
+            name: "proposing stages: A finish with nothing waiting: a caller's finish of conclude, a talk, while no version waits on its origin, ends it finished, waiting on no round",
+            cites: &["24", "212"],
+            run: a_finish_with_nothing_waiting,
+        },
+        Scenario {
+            name: "proposing stages: A round that waits on nothing: draft waits on its round, and the fake claim store then answers its origin waiting on no version, and draft ends short in flume's words naming the origin, its recipients sent the end short's one notice, whose end names flume retry",
+            cites: &["42", "213"],
+            run: a_round_that_waits_on_nothing,
+        },
+        Scenario {
+            name: "proposing stages: A resumed agent that proposes nothing: draft was sent back, and its resumed agent goes quiet having proposed nothing while the fake claim store answers the same send back again, and draft is not resumed a second time and ends short as a stuck stage past its quiet limit",
             cites: &["42", "213"],
             run: a_resumed_agent_that_proposes_nothing,
         },
         Scenario {
-            name: "proposing stages: A round of an earlier place of the same name: a place launched after an earlier place of its kind and name, whose round on the same origin ended accepted before the new stage began, goes quiet having proposed nothing, and its stage ends short naming the origin and is not read delivered",
+            name: "proposing stages: A round of an earlier place of the same name: a place launched after an earlier place of its kind and name, whose round on the same origin ended accepted before the new stage began, goes quiet having proposed nothing, and its stage is not read delivered and ends short as a stuck stage past its quiet limit",
             cites: &["42", "213"],
             run: a_round_of_an_earlier_place_of_the_same_name,
         },
@@ -155,7 +159,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_settles_read_one_accept,
         },
         Scenario {
-            name: "proposing stages: A message while the round goes on: draft waits on its round, and its caller messages the place \"add the term too\", and draft resumes its own session with those words then the way to stop short, and once its agent is quiet draft waits on its round again",
+            name: "proposing stages: A message while the round goes on: draft waits on its round, and its caller messages the place \"add the term too\", and draft resumes its own session with that message and its confirm then the way to stop short, and once its agent has confirmed it and is quiet draft waits on its round again",
             cites: &["52", "213"],
             run: a_message_while_the_round_goes_on,
         },
@@ -181,20 +185,18 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 pub const ORIGIN: &str = "elaboration:acme/study--cache";
 
 /// The repository's kind `study`, landing nothing: `gather`, delivering
-/// commits and proposing nothing, then `conclude`, a conversation that
-/// proposes `proposes`.
-pub fn study(proposes: &[&str]) -> Kind {
+/// commits, then `conclude`, a talk whose agent may propose claims.
+pub fn study() -> Kind {
     let gather = stage(
         "gather",
         Some(Deliverable::Commits),
         "Gather {{name}}.\n\n{{brief}}\n\n{{needs}}",
     );
-    let mut conclude = stage(
+    let conclude = stage(
         "conclude",
         None,
         "Conclude {{name}}.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
     );
-    conclude.proposes = proposes.iter().map(|kind| kind.to_string()).collect();
     kind("study", false, vec![gather, conclude])
 }
 
@@ -229,13 +231,13 @@ fn names_each(reason: &str, named: &[&str]) -> Outcome {
 
 fn no_claims_profile(_: &()) -> Outcome {
     let world = World::new();
-    declaring(&world, vec![study(&["decision"])]);
-    let reason = refused_whole(&world, "study", "cache")?;
+    declaring(&world, vec![paper(false)]);
+    let reason = refused_whole(&world, "paper", "cache")?;
     names_each(
         &reason,
         &[
-            "study",
-            "conclude",
+            "paper",
+            "draft",
             "binds no claims profile for it to propose through",
         ],
     )?;
@@ -250,33 +252,15 @@ fn no_claims_profile(_: &()) -> Outcome {
 fn an_origin_the_claims_profile_refuses(_: &()) -> Outcome {
     let world = World::new();
     world.bind_claims();
-    declaring(&world, vec![study(&["decision"])]);
+    declaring(&world, vec![paper(false)]);
     world
         .claim_store
-        .refuse_origin("study--cache", "boom finds no repository for this folder");
-    let reason = refused_whole(&world, "study", "cache")?;
+        .refuse_origin("paper--cache", "boom finds no repository for this folder");
+    let reason = refused_whole(&world, "paper", "cache")?;
     names_each(
         &reason,
-        &[
-            "study",
-            "conclude",
-            "boom finds no repository for this folder",
-        ],
+        &["paper", "draft", "boom finds no repository for this folder"],
     )
-}
-
-fn a_kind_of_claim_the_store_does_not_keep(_: &()) -> Outcome {
-    let world = World::new();
-    world.bind_claims();
-    world.claim_store.keep_kinds(&["decision", "narrative"]);
-    declaring(&world, vec![study(&["ruling"])]);
-    let reason = refused_whole(&world, "study", "cache")?;
-    names_each(&reason, &["study", "conclude", "ruling"])?;
-    ensure!(
-        world.claim_store.log.count("origin") == 0,
-        "an origin was named for a kind the store does not keep"
-    );
-    Ok(())
 }
 
 fn a_repeating_stage_that_proposes(_: &()) -> Outcome {
@@ -284,11 +268,10 @@ fn a_repeating_stage_that_proposes(_: &()) -> Outcome {
     world.bind_claims();
     let mut build = stage(
         "build",
-        Some(Deliverable::TasksTicked),
+        Some(Deliverable::Claims),
         "Build {{change}}.\n\n{{group}}\n\n{{needs}}",
     );
     build.repeats = true;
-    build.proposes = vec!["term".into()];
     declaring(&world, vec![kind("make", false, vec![build])]);
     let reason = refused_whole(&world, "make", "cache")?;
     names_each(
@@ -304,7 +287,7 @@ fn a_repeating_stage_that_proposes(_: &()) -> Outcome {
 fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
     let world = World::new();
     world.claim_store.name_origin("study--cache", ORIGIN);
-    let id = studying(&world, &["narrative", "decision"])?;
+    let id = studying(&world)?;
     let gather = World::identity("study", "cache", "gather", 1);
     let gathered = world.prompt(&id, &gather).ok_or("gather's prompt")?;
     world.commit("study/cache", &["gather.md"]);
@@ -320,13 +303,12 @@ fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
     let order = [
         at("Conclude cache.")?,
         at(ORIGIN)?,
-        at("narrative and decision")?,
         at("flume waits on the person's round")?,
         at(&way)?,
     ];
     ensure!(
         order.windows(2).all(|pair| pair[0] < pair[1]),
-        "conclude's prompt holds its own text, the origin, the kinds, the wait and the way to stop short out of order: {concluded}"
+        "conclude's prompt holds its own text, the origin, the wait and the way to stop short out of order: {concluded}"
     );
     for words in [ORIGIN, "proposes claims", "person's round"] {
         ensure!(
@@ -338,15 +320,13 @@ fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
 }
 
 /// The repository's kind `paper`, landing where `lands` says: `draft`,
-/// delivering commits and proposing decision, which its kind does not
-/// hibernate, then `review`, delivering commits.
+/// delivering claims, which its kind does not hibernate, then `review`, delivering commits.
 pub fn paper(lands: bool) -> Kind {
-    let mut draft = stage(
+    let draft = stage(
         "draft",
-        Some(Deliverable::Commits),
+        Some(Deliverable::Claims),
         "Draft {{name}}.\n\n{{brief}}\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
     );
-    draft.proposes = vec!["decision".into()];
     let review = stage(
         "review",
         Some(Deliverable::Commits),
@@ -529,7 +509,7 @@ fn each_ask_holds_booms_last_entry(_: &()) -> Outcome {
     );
     // A stage that proposes nothing.
     let world = World::new();
-    let id = studying(&world, &["decision"])?;
+    let id = studying(&world)?;
     let gather = World::identity("study", "cache", "gather", 1);
     ensure_eq!(
         stage_of(&world, &id, "gather")?
@@ -607,8 +587,8 @@ fn a_long_wait(_: &()) -> Outcome {
 }
 
 /// The study place `cache` with gather delivered and conclude begun.
-pub fn concluding(world: &World, proposes: &[&str]) -> Result<PlaceId, String> {
-    let id = studying(world, proposes)?;
+pub fn concluding(world: &World) -> Result<PlaceId, String> {
+    let id = studying(world)?;
     world.commit("study/cache", &["gather.md"]);
     world.settle(&id);
     match world.stage_state(&id, "conclude") {
@@ -634,7 +614,7 @@ pub fn finished(world: &World, id: &PlaceId) -> Result<Seconds, String> {
 
 fn a_conversation_finished_by_its_caller(_: &()) -> Outcome {
     let world = World::new();
-    let id = concluding(&world, &["narrative"])?;
+    let id = concluding(&world)?;
     world
         .claim_store
         .answer(ORIGIN, FakeClaimStore::waiting(&["n@1"]));
@@ -855,7 +835,7 @@ fn an_accept_of_a_landing_kinds_last_stage(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.queue.log.of("submit"),
-        vec![format!("submit paper/cache {head} main")],
+        vec![format!("submit paper/cache {head} main at 0")],
         "the place's submission"
     );
     Ok(())
@@ -863,7 +843,7 @@ fn an_accept_of_a_landing_kinds_last_stage(_: &()) -> Outcome {
 
 fn an_accept_of_a_conversation(_: &()) -> Outcome {
     let world = World::new();
-    let id = concluding(&world, &["narrative"])?;
+    let id = concluding(&world)?;
     world
         .claim_store
         .answer(ORIGIN, FakeClaimStore::waiting(&["n@1"]));
@@ -1081,7 +1061,7 @@ pub fn over_end(world: &World, id: &PlaceId) -> Result<(String, Option<String>),
         .into_iter()
         .filter_map(|place| world.held(&place))
         .find(|held| held.place.location == id.0 && held.phase != Phase::Live)
-        .ok_or("no document of the place over")?;
+        .ok_or("no held state of the place over")?;
     let outcome = world
         .ended(&held)
         .ok_or("flume's store holds no end of the place")?;
@@ -1172,21 +1152,90 @@ fn ended_short_naming_the_origin(world: &World, id: &PlaceId, resumes: usize) ->
     Ok(())
 }
 
+/// draft, whose agent went quiet having proposed nothing, goes on until its
+/// quiet limit passes, and then ends short as a stuck stage does, its start's
+/// resumes `resumes`.
+fn stuck_having_proposed_nothing(world: &World, id: &PlaceId, resumes: usize) -> Outcome {
+    world.host.advance(60);
+    world.settle(id);
+    let state = world.stage_state(id, "draft");
+    ensure!(
+        state.is_some_and(StageState::running),
+        "draft, quiet for a minute: {state:?}"
+    );
+    world.host.advance(24 * 60 * 60);
+    world.settle(id);
+    let draft = stage_of(world, id, "draft")?;
+    let end = draft.end.clone().ok_or("draft has no end")?;
+    ensure_eq!(
+        (
+            draft.state,
+            end.needs,
+            end.no_round_on,
+            draft.start.map(|start| start.resumes.len()),
+        ),
+        (
+            StageState::EndedShort,
+            Some(StopKind::NeedsAnswer),
+            None,
+            Some(resumes),
+        ),
+        "draft's state, what its end needs, the origin of no round, and its resumes"
+    );
+    let words = end.words.unwrap_or_default();
+    ensure!(
+        words.contains("flume retry paper--cache"),
+        "draft's end's words name not the command that clears it: {words}"
+    );
+    Ok(())
+}
+
 fn nothing_proposed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&[]));
+    world.commit("paper/cache", &["draft.md"]);
+    stuck_having_proposed_nothing(&world, &id, 0)
+}
+
+fn a_finish_with_nothing_waiting(_: &()) -> Outcome {
+    let world = World::new();
+    let id = concluding(&world)?;
+    world
+        .claim_store
+        .answer(ORIGIN, FakeClaimStore::waiting(&[]));
+    finished(&world, &id)?;
+    ensure_eq!(
+        world.stage_state(&id, "conclude"),
+        Some(StageState::Finished),
+        "conclude"
+    );
+    Ok(())
+}
+
+fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
     let id = drafting(&world, false)?;
-    delivered_draft(&world, &id, FakeClaimStore::waiting(&[]))?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&[]));
+    world.settle(&id);
     ended_short_naming_the_origin(&world, &id, 0)?;
     let notices: Vec<String> = world
-        .notice_items(CALLER)
+        .terminal
+        .notices(CALLER)
         .into_iter()
         .filter(|item| item.contains("draft"))
         .collect();
+    // The line tells what waits, and the inbox gives how to go on.
     ensure!(
         notices.len() == 1
             && notices[0].contains(&format!("draft found no round of its own on {PAPER}"))
-            && notices[0].contains("clear: flume retry paper--cache"),
+            && world.noticed(CALLER, "clear: flume retry paper--cache") == 1,
         "the notices of draft's end: {notices:?}"
     );
     Ok(())
@@ -1198,9 +1247,7 @@ fn a_resumed_agent_that_proposes_nothing(_: &()) -> Outcome {
     world
         .terminal
         .set_state(&draft_resumed(1, 1), AgentState::Waiting);
-    world.host.advance(60);
-    world.settle(&id);
-    ended_short_naming_the_origin(&world, &id, 1)?;
+    stuck_having_proposed_nothing(&world, &id, 1)?;
     ensure!(
         world.terminal.opened(&draft_resumed(1, 2)).is_none(),
         "draft was resumed a second time"
@@ -1216,14 +1263,7 @@ fn a_round_of_an_earlier_place_of_the_same_name(_: &()) -> Outcome {
     );
     world.host.advance(60 * 60);
     let id = drafting(&world, false)?;
-    world.commit("paper/cache", &["draft.md"]);
-    world.host.advance(60);
-    world.settle(&id);
-    ensure!(
-        world.stage_state(&id, "draft") != Some(StageState::Delivered),
-        "draft was read delivered by an earlier place's round"
-    );
-    ended_short_naming_the_origin(&world, &id, 0)
+    stuck_having_proposed_nothing(&world, &id, 0)
 }
 
 fn two_settles_read_one_accept(_: &()) -> Outcome {
@@ -1264,10 +1304,7 @@ fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
     delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     world.terminal.comes_up(AgentState::Working);
     world.host.advance(60);
-    let answered = world.engine().message(&id, "add the term too", None);
-    if let Some(reason) = answered.refusal() {
-        return Err(format!("the message was refused: {reason}"));
-    }
+    let key = world.message(&id, "ops", "add the term too")?;
     let resumed = draft_resumed(1, 1);
     let draft = stage_of(&world, &id, "draft")?;
     let start = draft.start.clone().ok_or("draft holds no start")?;
@@ -1284,12 +1321,21 @@ fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
     ensure_eq!(
         world.prompt(&id, &resumed),
         Some(format!(
-            "add the term too\n\n{}",
+            "{}\n\n{}",
+            world.carried(&key, &world.address(&id)?)?,
             flume_core::way_to_stop_short(world.agent.as_ref(), &resumed)
         )),
         "the resume's prompt"
     );
     world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "draft").map(StageState::running),
+        Some(true),
+        "whether draft runs while its agent has not confirmed the message"
+    );
+    world.confirm_every(&world.address(&id)?);
     world.host.advance(60);
     let at = world.host.now();
     world.settle(&id);
@@ -1320,7 +1366,7 @@ fn a_callers_drop_while_the_round_goes_on(_: &()) -> Outcome {
             words,
             world.terminal.log.count("close") - closed
         ),
-        ("dropped", None, 0),
+        ("dropped", Some("its caller dropped it".to_string()), 0),
         "the place's end, its words and the agents closed by the drop"
     );
     Ok(())
@@ -1398,9 +1444,11 @@ fn the_origin_kept(_: &()) -> Outcome {
     world.settle(&id);
     world.host.advance(60);
     world.settle(&id);
+    // The first settle reads what draft proposed, then the round that it
+    // waits on; the second reads the round again.
     ensure_eq!(
         world.claim_store.log.of("round"),
-        vec![format!("round {ORIGIN} local"); 2],
+        vec![format!("round {ORIGIN} local"); 3],
         "the reads of the round"
     );
     Ok(())

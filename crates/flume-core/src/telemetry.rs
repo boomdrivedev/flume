@@ -5,11 +5,12 @@
 //! by its facts, and none of its words or paths
 //! (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 
+use crate::machine::state::span_id;
 use flume_seams::telemetry::{self as keys, Value};
 use flume_seams::{
-    Attributes, HeldState, HoldOn, HostReading, IntentKey, Observation, Over, Phase,
-    PlacesStanding, Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, TraceHeld,
-    Verdict, WaitHeld, WaitParty, Waits,
+    Attributes, HeldState, HostReading, IntentKey, Observation, Over, Phase, PlacesStanding,
+    Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, Verdict, WaitHeld, WaitParty,
+    Waits,
 };
 
 /// The resource attributes an agent of flume's is given: its place's
@@ -190,10 +191,6 @@ fn encode(value: &str) -> String {
     encoded
 }
 
-/// The hex digits of a trace's id and of a span's.
-pub(crate) const TRACE_DIGITS: usize = 32;
-pub(crate) const SPAN_DIGITS: usize = 16;
-
 /// A wait a held state reads: whom it waits on, for which move, and on
 /// which stage, none where it waits on the submission or the place.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -240,12 +237,7 @@ pub(crate) fn waits_of(held: &HeldState) -> Vec<WaitRead> {
             });
         }
     }
-    let submission = &held.submission;
-    if submission.made()
-        && !submission.due
-        && submission.verdict.is_none()
-        && !submission.landing_refused
-    {
+    if held.submission.in_merge_queue() {
         waits.push(WaitRead {
             on: WaitParty::MergeQueue,
             for_move: "landing".into(),
@@ -287,20 +279,17 @@ fn word_of(why: Waits) -> String {
 }
 
 /// What a write's signals are made with besides its two states: the
-/// write's time, a new id of so many hex digits from the host's source
-/// of secrets, and the conversation a start's agent runs as the agent
+/// write's time, and the conversation a start's agent runs as the agent
 /// seam reads it.
 pub(crate) struct Tracing<'a> {
     pub now: Seconds,
-    pub id: &'a mut dyn FnMut(usize) -> String,
     pub conversation: &'a dyn Fn(&StartHeld) -> Option<String>,
 }
 
 /// The signals one write makes, from `was`, the state it read, none for
-/// a launch's first write, to `next`, the state it writes, which it
-/// changes as it names them: the place's trace where it has none, from
-/// the write's time; a span for each start that runs and has none, with
-/// a `start` record; each start whose stage left running, or that a fresh
+/// a launch's write, to `next`, the state that it wrote, with the waits that
+/// are open after it: a `start` record for each start that runs from this
+/// write on; each start whose stage left running, or that a fresh
 /// start took over, its span ended with an `end` record; a `stuck` record
 /// for a stage that became stuck; a `hold` record for each hold put and
 /// `hold.ended` for each gone; each wait read gone ended, with its span
@@ -311,30 +300,16 @@ pub(crate) struct Tracing<'a> {
 /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 pub(crate) fn signals_between(
     was: Option<&HeldState>,
-    next: &mut HeldState,
+    next: &HeldState,
     tracing: Tracing<'_>,
-) -> Vec<Signal> {
-    let Tracing {
-        now,
-        id,
-        conversation,
-    } = tracing;
-    if next
-        .trace
-        .as_ref()
-        .is_some_and(|trace| trace.ended.is_some())
-    {
-        return vec![];
-    }
-    let trace = next
-        .trace
-        .get_or_insert_with(|| TraceHeld {
-            trace: id(TRACE_DIGITS),
-            span: id(SPAN_DIGITS),
-            from: now,
-            ended: None,
-        })
-        .clone();
+) -> (Vec<Signal>, Vec<WaitHeld>) {
+    let Tracing { now, conversation } = tracing;
+    // The span of a place that landed goes only once the place is gone, so
+    // what the trace says of its end does not tell whether it went.
+    let ended = was.is_some_and(|was| place_over(&was.phase));
+    let Some(trace) = next.trace.clone().filter(|_| !ended) else {
+        return (vec![], next.waits.clone());
+    };
     let place = place_attributes(next);
     let mut signals = vec![];
     let record = |span: &str, event: &str, mut attributes: Attributes| {
@@ -362,14 +337,15 @@ pub(crate) fn signals_between(
         let was_stage = was.and_then(|was| was.stages.get(index));
         let was_start = was_stage.and_then(|stage| stage.start.as_ref());
         let was_running = was_stage.is_some_and(|stage| stage.state.running());
-        let stage = &mut next.stages[index];
+        let was_ran = was_stage.is_some_and(|stage| stage.state.running() || stage.end.is_some());
+        let stage = &next.stages[index];
         let same = match (was_start, stage.start.as_ref()) {
             (Some(was), Some(now)) => was.n == now.n && was.identity == now.identity,
             _ => false,
         };
         if was_running && !same {
             if let Some(was_start) = was_start {
-                let span_id = was_start.span.clone().unwrap_or_else(|| id(SPAN_DIGITS));
+                let span_id = was_start.span.clone().unwrap_or_default();
                 let attributes = start_attributes(&place, &stage.name, was_start, conversation)
                     .with(keys::START_END, "replaced");
                 signals.push(span(
@@ -389,22 +365,20 @@ pub(crate) fn signals_between(
         let state = stage.state;
         let name = stage.name.clone();
         let end = stage.end.as_ref().and_then(|end| end.needs);
-        let Some(start) = stage.start.as_mut() else {
+        let Some(start) = stage.start.as_ref() else {
             continue;
         };
         let live_now = state.running() && !over;
-        if start.span.is_none() && (state.running() || (was_running && same)) {
-            let named = id(SPAN_DIGITS);
-            start.span = Some(named.clone());
+        let Some(start_span) = start.span.clone() else {
+            continue;
+        };
+        if state.running() && !(same && was_ran) {
             signals.push(record(
-                &named,
+                &start_span,
                 "start",
                 stage_attributes(&place, &name, start.n),
             ));
         }
-        let Some(start_span) = start.span.clone() else {
-            continue;
-        };
         if ((was_running && same) || (!same && state.running())) && !live_now {
             let (end_word, needs) = end_of(state, end);
             let mut attributes = start_attributes(&place, &name, start, conversation)
@@ -477,32 +451,10 @@ pub(crate) fn signals_between(
         }
     }
 
-    let was_holds = was.map(|was| was.holds.as_slice()).unwrap_or_default();
-    let same_hold =
-        |a: &flume_seams::Hold, b: &flume_seams::Hold| a.on == b.on && a.since == b.since;
-    for hold in &next.holds {
-        if !was_holds.iter().any(|was| same_hold(was, hold)) {
-            signals.push(record(
-                &trace.span,
-                "hold",
-                hold_attributes(&place, &hold.on),
-            ));
-        }
-    }
-    for hold in was_holds {
-        if !next.holds.iter().any(|now| same_hold(now, hold)) {
-            signals.push(record(
-                &trace.span,
-                "hold.ended",
-                hold_attributes(&place, &hold.on),
-            ));
-        }
-    }
-
     let read = waits_of(next);
     let outcome = outcome_of(next);
     let mut open = vec![];
-    for wait in std::mem::take(&mut next.waits) {
+    for wait in was.map_or(vec![], |was| was.waits.clone()) {
         if read.iter().any(|read| read.is(&wait)) {
             open.push(wait);
             continue;
@@ -522,12 +474,17 @@ pub(crate) fn signals_between(
             continue;
         }
         let opened = WaitHeld {
-            span: id(SPAN_DIGITS),
+            span: span_id(&format!(
+                "{} {} {} {} {now}",
+                trace.trace,
+                wait.on.word(),
+                wait.for_move,
+                wait.stage.as_deref().unwrap_or_default()
+            )),
             on: wait.on,
             for_move: wait.for_move.clone(),
             stage: wait.stage.clone(),
             since: now,
-            held: false,
             stalled: false,
         };
         signals.push(record(
@@ -539,7 +496,6 @@ pub(crate) fn signals_between(
     }
     let stalled = next.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
     for wait in &mut open {
-        wait.held |= held_over(next, wait);
         wait.stalled |= stalled && wait.on == WaitParty::Caller;
     }
     let was_stalled = was
@@ -556,13 +512,8 @@ pub(crate) fn signals_between(
         }
         signals.push(record(&under, "stall", attributes));
     }
-    next.waits = open;
-
     if over {
         let to = now;
-        if let Some(held) = next.trace.as_mut() {
-            held.ended = Some(to);
-        }
         signals.push(Signal::Span {
             trace: trace.trace.clone(),
             span: trace.span.clone(),
@@ -573,7 +524,7 @@ pub(crate) fn signals_between(
             attributes: place.clone(),
         });
     }
-    signals
+    (signals, open)
 }
 
 /// Whether the place's work is over as its span reads it: dropped or
@@ -631,26 +582,6 @@ fn outcome_of(held: &HeldState) -> Option<&'static str> {
             } => Some("landed"),
             _ => None,
         },
-    }
-}
-
-/// Whether a hold stands over `wait`'s move: a hold on its stage, the
-/// submission's over the merge queue's, and a hold on its caller's move
-/// or the stage its caller's move is on hold for.
-fn held_over(held: &HeldState, wait: &WaitHeld) -> bool {
-    match wait.on {
-        WaitParty::Caller => {
-            held.waiting_hold().is_some()
-                || held
-                    .waiting
-                    .as_ref()
-                    .is_some_and(|waiting| waiting.on.why == Waits::OnHold)
-        }
-        WaitParty::MergeQueue => held.holds.iter().any(|hold| hold.on == HoldOn::Submission),
-        WaitParty::Host | WaitParty::Person => wait
-            .stage
-            .as_deref()
-            .is_some_and(|stage| held.hold_on(stage).is_some()),
     }
 }
 
@@ -766,26 +697,9 @@ fn wait_named(place: &Attributes, wait: &WaitHeld) -> Attributes {
     attributes
 }
 
-/// What a wait's span names: its records' facts, and whether a hold
-/// stood over it and whether it stalled.
+/// What a wait's span names: its records' facts, and whether it stalled.
 fn wait_attributes(place: &Attributes, wait: &WaitHeld) -> Attributes {
-    wait_named(place, wait)
-        .with(keys::WAIT_HELD, wait.held)
-        .with(keys::WAIT_STALLED, wait.stalled)
-}
-
-/// What a hold's record names: the place and the move held, a stage by
-/// its name, never the hold's words
-/// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
-fn hold_attributes(place: &Attributes, on: &HoldOn) -> Attributes {
-    match on {
-        HoldOn::Stage { stage } => place
-            .clone()
-            .with(keys::WAIT_MOVE, "stage")
-            .with(keys::STAGE, stage.clone()),
-        HoldOn::Submission => place.clone().with(keys::WAIT_MOVE, "submission"),
-        HoldOn::Waiting => place.clone().with(keys::WAIT_MOVE, "waiting"),
-    }
+    wait_named(place, wait).with(keys::WAIT_STALLED, wait.stalled)
 }
 
 #[cfg(test)]
@@ -793,9 +707,9 @@ pub(crate) mod tests {
     use super::*;
     use crate::Step;
     use flume_seams::{
-        AccountFrom, AccountHeld, Act, Binding, Dialog, Hold, Host, Identity, Prompt, Readiness,
-        Revision, Secret, Settings, StageEnd, StageHeld, StartRecord, SubmissionHeld, Waiting,
-        WaitingOn, STALL_AFTER,
+        AccountFrom, AccountHeld, Act, Binding, Dialog, Host, Identity, Policy, Prompt, Readiness,
+        Secret, Settings, StageEnd, StageHeld, StartRecord, SubmissionHeld, Waiting, WaitingOn,
+        STALL_AFTER,
     };
     use std::collections::BTreeMap;
 
@@ -830,6 +744,8 @@ pub(crate) mod tests {
                 counts: None,
                 session: None,
                 round: None,
+                sent_back: None,
+                untaken: None,
             }],
             current: Some(0),
             submission: SubmissionHeld::default(),
@@ -839,7 +755,6 @@ pub(crate) mod tests {
             shown: None,
             ends: vec![],
             role: None,
-            holds: vec![],
             waiting: None,
             stall_after: STALL_AFTER,
             unwoken: BTreeMap::new(),
@@ -853,30 +768,48 @@ pub(crate) mod tests {
             waits: vec![],
             chart: None,
             done_moves: vec![],
-            done_controls: vec![],
+            answered_controls: BTreeMap::new(),
             take: flume_seams::TakeHeld::default(),
             start_holds: vec![],
+            asks: vec![],
             contested: None,
         }
     }
 
     /// The stage `code`, delivering commits.
-    fn code_stage() -> flume_seams::Stage {
+    pub(crate) fn code_stage() -> flume_seams::Stage {
         flume_seams::Stage {
             name: "code".into(),
             prompt: "{{brief}}{{needs}}".into(),
-            conversation: false,
+            policy: Policy::Auto,
             deliverables: vec![flume_seams::Deliverable::Commits],
             agents: vec![Settings::default()],
-            waits: false,
             quiet_limit: None,
             send_back_to: None,
             send_back_limit: None,
             makes: vec![],
             repeats: false,
             hibernates: false,
-            proposes: vec![],
         }
+    }
+
+    /// The stage delivered at its current start, else at its first, whose
+    /// agent exited.
+    pub(crate) fn delivered(stage: &mut StageHeld) {
+        let mut start = stage.start.take().unwrap_or_else(|| start(1, 1_000_000));
+        start.opening = None;
+        start.begun_at.get_or_insert(1_000_000);
+        start.observed = Some(flume_seams::Observed {
+            observation: flume_seams::Observation::Exited {
+                exit: flume_seams::Exit::Code { code: 0 },
+            },
+            at: 1_000_000,
+        });
+        stage.starts = stage.starts.max(start.n);
+        stage.start = Some(start);
+        stage.state = StageState::Delivered;
+        stage.end = Some(StageEnd::default());
+        stage.counts = None;
     }
 
     /// Start `n` of `code`, made at `at`, its words and prompt holding
@@ -886,7 +819,7 @@ pub(crate) mod tests {
             command: false,
             n,
             started_at: at,
-            start_head: Revision::new("c1"),
+            start_head: flume_fakes::commit(1),
             made_from: 0,
             words: Some(format!("{PHRASE}: see /home/someone/notes")),
             identity: Identity {
@@ -914,7 +847,7 @@ pub(crate) mod tests {
             },
             begun_at: Some(at),
             first_quiet: None,
-            last_head: Revision::new("c1"),
+            last_head: flume_fakes::commit(1),
             last_head_move: at,
             past_limit: false,
             printed: None,
@@ -932,7 +865,6 @@ pub(crate) mod tests {
             hibernated: None,
             resumes: vec![],
             handing: None,
-            messages: vec![],
             counts: None,
             boom: None,
             asked: None,
@@ -997,16 +929,34 @@ pub(crate) mod tests {
         now: Seconds,
         id: &mut dyn FnMut(usize) -> String,
     ) -> Vec<Signal> {
+        // The trace and the spans are what the events of the write make.
+        next.trace.get_or_insert_with(|| flume_seams::TraceHeld {
+            trace: id(32),
+            span: id(16),
+            from: now,
+            ended: None,
+        });
+        for start in next
+            .stages
+            .iter_mut()
+            .filter_map(|stage| stage.start.as_mut())
+        {
+            start.span.get_or_insert_with(|| id(16));
+        }
         let conversation = |start: &StartHeld| Some(format!("s-{}", start.n));
-        signals_between(
+        let (signals, waits) = signals_between(
             was,
             next,
             Tracing {
                 now,
-                id,
                 conversation: &conversation,
             },
-        )
+        );
+        next.waits = waits;
+        if let (Some(trace), true) = (&mut next.trace, place_over(&next.phase)) {
+            trace.ended.get_or_insert(now);
+        }
+        signals
     }
 
     /// Each signal's event, or `span <name>` for a span.
@@ -1062,7 +1012,7 @@ pub(crate) mod tests {
         assert_eq!(waits_of(&held()), vec![]);
         for (why, word) in [
             (Waits::Answer, "answer"),
-            (Waits::OnHold, "on_hold"),
+            (Waits::KindWaits, "kind_waits"),
             (Waits::Lost, "lost"),
             (Waits::NeverBegun, "never_begun"),
             (Waits::Unready, "unready"),
@@ -1177,6 +1127,32 @@ pub(crate) mod tests {
         assert_eq!(
             (back.waits[0].on, back.waits[0].since),
             (WaitParty::MergeQueue, 3000)
+        );
+    }
+
+    /// telemetry's "The wait passes to the caller".
+    #[test]
+    fn a_wait_on_the_merge_queue_ends_where_it_holds_nothing() {
+        let mut ids = counted();
+        let mut submitted = held();
+        write(None, &mut submitted, 100, &mut ids);
+        let mut queued = running(submitted.clone(), StageState::Delivered, 1, 100);
+        queued.submission.submits = 1;
+        write(Some(&submitted), &mut queued, 1000, &mut ids);
+        let mut unheld = queued.clone();
+        unheld.submission.waiting = Some("the merge queue holds nothing of its submission".into());
+        unheld = waiting(unheld, Waits::Submission, 2000);
+        let signals = write(Some(&queued), &mut unheld, 2000, &mut ids);
+        assert_eq!(
+            named(&signals),
+            ["span wait on merge-queue", "wait.ended", "wait.begun"]
+        );
+        let (_, from, to, _) = span_named(&signals, "wait on merge-queue");
+        assert_eq!((from, to), (1000, 2000));
+        assert_eq!(unheld.waits.len(), 1, "the caller's wait alone");
+        assert_eq!(
+            (unheld.waits[0].on, unheld.waits[0].since),
+            (WaitParty::Caller, 2000)
         );
     }
 
@@ -1303,7 +1279,6 @@ pub(crate) mod tests {
         assert_eq!(parent.as_deref(), Some(trace.span.as_str()));
         assert_eq!(to - from, 40 * 60, "forty minutes on the caller");
         assert_eq!(attributes[keys::WAIT_MOVE], text("answer"));
-        assert_eq!(attributes[keys::WAIT_HELD], Value::Flag(false));
         assert!(retried.waits.is_empty());
 
         let mut delivered = running(retried.clone(), StageState::Delivered, 2, 6160);
@@ -1329,8 +1304,8 @@ pub(crate) mod tests {
     #[test]
     fn a_wait_whose_move_changes_ends_and_another_begins() {
         // A wait whose move changes is a new one: the first ends and the
-        // next begins at the write that read the change; a hold over it
-        // and its stall are named on its span.
+        // next begins at the write that read the change; its stall is
+        // named on its span.
         let mut ids = counted();
         let mut answer = waiting(held(), Waits::Answer, 100);
         write(None, &mut answer, 100, &mut ids);
@@ -1361,39 +1336,16 @@ pub(crate) mod tests {
         );
         assert!(!lost.waits[0].stalled);
 
-        let mut held_on = lost.clone();
-        held_on.holds.push(Hold {
-            on: HoldOn::Waiting,
-            words: Some(format!("{PHRASE} first")),
-            since: 600,
-            bound: None,
-            lapsed: None,
-            by: None,
-        });
-        let signals = write(Some(&lost), &mut held_on, 600, &mut ids);
-        assert_eq!(named(&signals), ["hold"]);
-        let Signal::Record { attributes, .. } = &signals[0] else {
-            panic!("a record");
-        };
-        assert_eq!(attributes[keys::WAIT_MOVE], text("waiting"));
-        assert!(held_on.waits[0].held);
-
-        let mut roomless = held_on.clone();
+        let mut roomless = lost.clone();
         roomless.waiting = None;
-        roomless.holds.clear();
         roomless.stages[0].state = StageState::WaitingForRoom;
-        let signals = write(Some(&held_on), &mut roomless, 700, &mut ids);
+        let signals = write(Some(&lost), &mut roomless, 700, &mut ids);
         assert_eq!(
             named(&signals),
-            [
-                "hold.ended",
-                "span wait on caller",
-                "wait.ended",
-                "wait.begun"
-            ]
+            ["span wait on caller", "wait.ended", "wait.begun"]
         );
         let (_, _, _, attributes) = span_named(&signals, "wait on caller");
-        assert_eq!(attributes[keys::WAIT_HELD], Value::Flag(true));
+        assert_eq!(attributes[keys::WAIT_STALLED], Value::Flag(false));
         assert_eq!(roomless.waits[0].on, WaitParty::Host);
     }
 
@@ -1443,13 +1395,13 @@ pub(crate) mod tests {
         assert_eq!(named(&signals), ["wait.begun"]);
         let mut landed = queued.clone();
         landed.submission.verdict = Some(Verdict::Landed {
-            commit: Revision::new("c9"),
+            commit: flume_fakes::commit(9),
             place_removed: false,
             branch_removed: false,
         });
         landed.phase = Phase::Over {
             over: Over::Landed {
-                commit: Revision::new("c9"),
+                commit: flume_fakes::commit(9),
             },
             kept: None,
         };
@@ -1461,7 +1413,7 @@ pub(crate) mod tests {
         let mut tidied = landed.clone();
         tidied.phase = Phase::Gone {
             over: Over::Landed {
-                commit: Revision::new("c9"),
+                commit: flume_fakes::commit(9),
             },
             at: Some(4100),
         };
@@ -1475,7 +1427,7 @@ pub(crate) mod tests {
     fn no_signal_holds_words_or_a_path() {
         // Every span and record names the place's repository, kind and
         // version, name, base, stream, intent and mark; none holds a word
-        // of a brief, a start's words, a wait's, a hold's or a dialog's,
+        // of a brief, a start's words, a wait's or a dialog's,
         // or a path
         // (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
         let mut ids = counted();
@@ -1500,14 +1452,6 @@ pub(crate) mod tests {
             ..StageEnd::default()
         });
         short = waiting(short, Waits::Answer, 200);
-        short.holds.push(Hold {
-            on: HoldOn::Submission,
-            words: Some(format!("{PHRASE} until /home/someone/ok")),
-            since: 200,
-            bound: None,
-            lapsed: None,
-            by: None,
-        });
         steps.push(short);
         let mut dropped = steps.last().unwrap().clone();
         dropped.phase = Phase::Over {
@@ -1585,12 +1529,14 @@ pub(crate) mod tests {
         pub git: std::sync::Arc<flume_fakes::FakeGit>,
         pub queue: std::sync::Arc<flume_fakes::FakeMergeQueue>,
         pub host: std::sync::Arc<flume_fakes::FakeHost>,
-        pub store: std::sync::Arc<flume_fakes::FakeStore>,
+        pub store: std::sync::Arc<crate::kept::Kept>,
+        pub drives: std::sync::Arc<flume_fakes::FakeDriveStores>,
         pub drive: std::sync::Arc<flume_fakes::FakeDriveStore>,
         pub agent: std::sync::Arc<flume_fakes::FakeAgent>,
         pub terminal: std::sync::Arc<flume_fakes::FakeTerminal>,
         pub telemetry: std::sync::Arc<flume_fakes::FakeTelemetry>,
         pub kinds: std::sync::Arc<flume_fakes::FakeKinds>,
+        pub place: std::sync::Arc<flume_fakes::FakePlace>,
         resolver: std::sync::Arc<flume_fakes::FakeResolver>,
         history: std::sync::Arc<flume_fakes::FakeHistory>,
         /// The host's fetcher each engine of the world reads each act's
@@ -1640,22 +1586,27 @@ pub(crate) mod tests {
             let agent = Arc::new(FakeAgent::new(terminal.clone()));
             let resolver = Arc::new(FakeResolver::new(kinds.clone()));
             resolver.bind_no_tool_place(place.clone());
-            resolver.bind_place("trees", place);
+            resolver.bind_place("trees", place.clone());
             resolver.bind_merge_queue("queue", queue.clone());
             resolver.bind_agent("agent", agent.clone());
             resolver.with_terminal("fake", terminal.clone());
+            let drive = Arc::new(FakeDriveStore::default());
+            let drives = Arc::new(FakeDriveStores::with_local(drive.clone()));
+            let store = crate::kept::Kept::new(FakeStore::default(), drives.clone(), host.clone());
             World {
                 history: Arc::new(FakeHistory::new(git.clone())),
                 fetcher: Arc::new(FakeFetcher::new(git.clone(), host.clone())),
                 git,
                 queue,
                 host,
-                store: Arc::new(FakeStore::default()),
-                drive: Arc::new(FakeDriveStore::default()),
+                store: Arc::new(store),
+                drives,
+                drive,
                 agent,
                 terminal,
                 telemetry: Arc::new(FakeTelemetry::default()),
                 kinds,
+                place,
                 resolver,
             }
         }
@@ -1667,7 +1618,7 @@ pub(crate) mod tests {
                 self.resolver.clone(),
                 self.terminal.clone(),
                 self.store.clone(),
-                std::sync::Arc::new(flume_fakes::FakeDriveStores::with_local(self.drive.clone())),
+                self.drives.clone(),
                 self.history.clone(),
                 self.host.clone(),
                 crate::Defaults {
@@ -1678,6 +1629,7 @@ pub(crate) mod tests {
                     send_backs: 2,
                 },
             )
+            .with_held_states(self.store.states())
             .with_fetcher(self.fetcher.clone())
             .with_telemetry(self.telemetry.clone())
         }
@@ -1764,6 +1716,14 @@ pub(crate) mod tests {
         // sends its signals, and the one refused for its version sends
         // none and, reading again, finds nothing more to send
         // (every-act-of-flume-is-safe-to-repeat).
+        let stuck = |held: &mut HeldState| {
+            let stage = &mut held.stages[0];
+            stage.state = StageState::Stuck;
+            stage.end = Some(StageEnd::default());
+            if let Some(start) = &mut stage.start {
+                start.first_quiet = Some(1_000_000);
+            }
+        };
         let world = World::new();
         let id = world.launch("one");
         world.telemetry.clear();
@@ -1771,14 +1731,14 @@ pub(crate) mod tests {
         let (place, racing) = (id.clone(), world.engine());
         world.store.before_next_write(move || {
             racing.update(&place, |held| {
-                held.stages[0].state = StageState::Stuck;
+                stuck(held);
                 Step::Write(())
             });
         });
         let mut decided = 0;
         engine.update(&id, |held| {
             decided += 1;
-            held.stages[0].state = StageState::Stuck;
+            stuck(held);
             Step::Write(())
         });
         assert_eq!(decided, 2, "read again after the refused write");
@@ -1791,24 +1751,19 @@ pub(crate) mod tests {
 
         world.telemetry.clear();
         world.store.refuse_next_write_of(&id);
-        let mut decided = 0;
-        engine.update(&id, |held| {
-            decided += 1;
-            held.priority = 9;
-            held.holds.push(flume_seams::Hold {
-                on: HoldOn::Submission,
-                words: None,
-                since: 1,
-                bound: None,
-                lapsed: None,
-                by: None,
-            });
-            Step::Write(())
-        });
-        assert_eq!(decided, 2);
+        let lost = || {
+            engine.update(&id, |held| {
+                held.priority = 9;
+                held.stages[0].state = StageState::Lost;
+                Step::Write(())
+            })
+        };
+        assert!(lost().is_none(), "the store refused it");
+        assert_eq!(world.telemetry.events(), Vec::<String>::new());
+        assert!(lost().is_some());
         assert_eq!(
             world.telemetry.events(),
-            ["hold"],
+            ["end", "wait.begun"],
             "once, from the write that landed"
         );
     }
@@ -1831,7 +1786,7 @@ pub(crate) mod tests {
         // (one-observation-says-whether-a-starts-agent-lives).
         let world = World::new();
         let (id, identity) = begun(&world, "one");
-        world.engine().update(&id, |held| {
+        world.store.again(&id, |held| {
             let start = held.stages[0].start.as_mut().unwrap();
             start.account = Some(AccountHeld {
                 pool: "work".into(),
@@ -1844,7 +1799,6 @@ pub(crate) mod tests {
                 from: flume_seams::LabelFrom::Kind,
                 selector: None,
             });
-            Step::Write(())
         });
         world.telemetry.clear();
         world.terminal.lose(&identity);
@@ -2074,7 +2028,6 @@ pub(crate) mod tests {
             on_it.place.branch = format!("fix/{n}");
             on_it.place.base = branch;
             for state in [base, on_it] {
-                let state = crate::tests::seeded(&world.drive, state);
                 world.store.put(&state.place.id.clone(), state);
             }
         }
@@ -2082,17 +2035,17 @@ pub(crate) mod tests {
         let read_once = |by: &str| {
             assert_eq!(
                 (
-                    world.store.log.count("read_every"),
+                    world.drives.host().log.count("registered"),
                     world.drive.log.count("places_of"),
                     world.drive.log.count("places"),
                 ),
-                (1, 1, 0),
+                (1, 0, 0),
                 "the readings of the places by {by}"
             );
-            world.store.log.clear();
+            world.drives.host().log.clear();
             world.drive.log.clear();
         };
-        world.store.log.clear();
+        world.drives.host().log.clear();
         world.drive.log.clear();
         world.telemetry.clear();
         engine.read_host();
@@ -2146,7 +2099,16 @@ pub(crate) mod tests {
             waits.place.name = name.into();
             waits.place.stream.name = "work".into();
             waits.stages[0].state = StageState::EndedShort;
-            let waits = crate::tests::seeded(&world.drive, waits);
+            let mut begun = start(1, world.host.now());
+            begun.identity.place = format!("fix--{name}");
+            waits.stages[0].start = Some(begun);
+            waits.stages[0].starts = 1;
+            waits.stages[0].end = Some(StageEnd {
+                words: Some("which way?".into()),
+                needs: Some(StopKind::NeedsAnswer),
+                ..StageEnd::default()
+            });
+            crate::held::record_ends(&mut waits, world.host.now());
             world.store.put(&waits.place.id.clone(), waits);
         }
         world.telemetry.clear();
@@ -2245,7 +2207,7 @@ pub(crate) mod tests {
             }]
         );
         world.telemetry.clear();
-        world.store.refuse_host_writes(true);
+        world.drives.host().refuse_next_record("the disk is full");
         world.engine().settle_every(60);
         let warnings: Vec<String> = world
             .telemetry

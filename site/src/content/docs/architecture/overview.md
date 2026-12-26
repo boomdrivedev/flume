@@ -1,11 +1,11 @@
 ---
 title: How flume is built
-description: A core that knows git, the seven seams it reaches everything else through, and the profiles that bind each one.
+description: A core that knows git, the eight seams it reaches everything else through, and the profiles that bind each one.
 sidebar:
   order: 1
 ---
 
-A core that knows git, and seven seams it reaches everything else
+A core that knows git, and eight seams it reaches everything else
 through. They say how a place is made, where kinds are declared, how a
 change is read, how an agent is started and read, where it runs, how
 work lands, and where state is kept. Each seam is bound by a profile, so one core
@@ -28,18 +28,19 @@ code.
 ## The core
 
 The core makes places, starts stages, reads their ends, submits,
-delivers ends and tidies, using git alone. It holds nothing between
-commands. Every act reads a place's held state with its version,
-decides, and writes it back at that version; a write refused because
-the version moved is read and decided again. So two commands acting on
-one place at once leave it as one or the other would have, and every
-act is safe to repeat.
+delivers ends and tidies, using git alone. It runs in `flume host`, the
+one flume process on a host, which every command asks. Each place is a
+state machine built from its events in flume's stores. Every act reads
+the place's state, decides, and commits the events that make the next
+one; an act whose place moved on meanwhile reads and decides again. So
+two commands acting on one place at once leave it as one or the other
+would have, and every act is safe to repeat.
 
 A **settle** is the one act that moves places on: it reads every fact
-of a place again and takes each step that is then allowed. It runs
-inside a command, started by an agent going quiet, by a caller keeping
-watch over the host, or by any other caller, never by a terminal or a
-plugin of one, and flume runs no process of its own between commands.
+of a place again and takes each step that is then allowed. `flume host`
+runs it, asked by an agent going quiet, by a caller keeping
+watch over the host, or by any other command, never by a terminal or a
+plugin of one.
 
 ## The seams
 
@@ -51,7 +52,8 @@ plugin of one, and flume runs no process of its own between commands.
 | **the agent** | the command that starts an agent; whether it started, received a prompt, is asking, has work of its own running, ended; its last words; the way it stops short | `claude`: Claude Code with flume's plugin, read through its hooks' records and its transcript |
 | **the terminal** | open an agent in a place; send it text; read its state and screen; close it; deliver a notice to a session; tidy what it made; show a place's clues, its stage and state as the agent's title, the short form of its line as the agent's row, and its base's count | `herdr`, and `printed`, a command printed for a person to run |
 | **the merge queue** | where the base lives; submit a place; collect its outcomes; read the submission of a branch; one round of the base's queue | `sluice` |
-| **the store** | a place's held state with its version; a write from that version; the place's own folder | the host's state directory |
+| **the store** | the place's own folder and its files: what its stages made, its materials and its agents' records | the host's state directory |
+| **the drive store** | the events of each drive's store, and those of the store of the host; a commit of events; the store's order | LiveStore's Rust client, opened by weir-resident |
 
 The repository's `[profiles]` table binds the place, the change and the
 merge queue; the host's configuration binds the terminal; the agent is
@@ -74,9 +76,9 @@ as the readiness and `sluice release` as the teardown, and reads no
 
 | Crate | What it holds |
 |---|---|
-| `flume-events` | flume's store's schema, one folder for each version in weir's form, the Rust that weir writes from it, and the places its events make |
+| `flume-events` | the Rust that weir writes from the published schema of flume's store, which flume pins, and the places its events make |
 | `flume-host-socket` | the Rust that weir writes from the schema of flume host's socket, the published schema that flume pins, one folder for each version in weir's form |
-| `flume-seams` | the seams' interfaces and the types they share: held state, kinds, settings, ends |
+| `flume-seams` | the seams' interfaces and the types they share: a place's state, kinds, settings, ends |
 | `flume-core` | the core: launch, start, settle, submit, deliver, tidy, and every caller's act |
 | `flume-fakes` | a fake of every seam, for the core's tests |
 | `flume-conformance` | the conformance suite: each clause of the statement as scenarios run against the fakes, and the clauses each covers |

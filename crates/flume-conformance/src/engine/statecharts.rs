@@ -24,11 +24,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: both_templates_taken,
         },
         Scenario {
-            name: "statechart: a place held before flume bound `command`, holding the stage template's text alone, reads its statechart back with the stage template and its stage runs as before",
-            cites: &["21", "176"],
-            run: a_place_held_with_the_stage_template_alone,
-        },
-        Scenario {
             name: "statechart: a place settled twice with nothing changed ticks once to start its stage's session, then fires nothing and performs no effect",
             cites: &["74", "176"],
             run: one_tick_over_one_head,
@@ -114,6 +109,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_answer_ends_each_agent_first,
         },
         Scenario {
+            name: "statechart: an answer that the decision does not offer is refused naming those that it takes, and ends no agent; one that it offers is taken at the time that the last agent ended",
+            cites: &["31", "51", "176"],
+            run: an_answer_not_offered_ends_no_agent,
+        },
+        Scenario {
             name: "statechart: a retry naming a session that waits for room ends its wait, its one fresh run waiting anew with the retry's words alone, and once room frees one agent opens with them",
             cites: &["30", "49", "70", "175"],
             run: a_retry_of_a_waiting_session,
@@ -137,11 +137,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "statechart: each session reads its own report, `{{file}}` filled with its file, delivered only where its own is committed",
             cites: &["24", "175"],
             run: each_personas_own_report,
-        },
-        Scenario {
-            name: "statechart: a launch's hold naming a stage's path holds each of its sessions, the place waiting on a retry, and a retry naming the path starts them",
-            cites: &["47", "130", "175"],
-            run: a_hold_on_a_stages_path,
         },
         Scenario {
             name: "statechart: a kind whose build delivers and whose test passes, its top region reaching passed, is submitted through the merge queue once, as after a last stage's delivery",
@@ -264,7 +259,7 @@ fn refused_whole(world: &World, kind: Kind) -> Result<String, String> {
     world.kinds.set_kinds(REPOSITORY, vec![kind]);
     let reason = refused(&world.engine.launch(&launch("one", "a", Some("the work"))))?;
     ensure_eq!(world.place.log.count("make"), 0, "places made");
-    ensure_eq!(world.store.log.count("write"), 0, "held states written");
+    ensure_eq!(world.store.events(), 0, "events written");
     ensure!(world.store.places().is_empty(), "held state was left");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
     Ok(reason)
@@ -367,53 +362,6 @@ fn both_templates_taken(_: &()) -> Outcome {
     ensure!(
         reason.contains("`stage`") && reason.contains("`command`"),
         "the refusal names not both templates: {reason}"
-    );
-    Ok(())
-}
-
-fn a_place_held_with_the_stage_template_alone(_: &()) -> Outcome {
-    let world = World::new();
-    world.kinds.set_kinds(
-        REPOSITORY,
-        vec![one(&one_stage(false, "stage", ON_PASSED), listed(1))],
-    );
-    launched(&world.engine.launch(&launch("one", "a", Some("the work"))))?;
-    let id = World::id("one", "a");
-    // Its held state as flume wrote it before it bound `command`.
-    let mut before = world.held(&id).ok_or("the place holds no state")?;
-    if let Some(chart) = before.chart.as_mut() {
-        chart.template = flume_core::atoms::STAGE_TEMPLATE.to_string();
-    }
-    world.store.put(&id, before);
-    world.settle(&id);
-    ensure_eq!(
-        session(&world, &id, "main.work#1/1").map(|(state, _)| state),
-        Some(StageState::Begun),
-        "the session"
-    );
-    world.commit("one/a", &["work.rs"]);
-    world.settle(&id);
-    ensure_eq!(
-        at(&world, &id, "main.work.run"),
-        Some("passed".to_string()),
-        "the stage's template region once it delivered"
-    );
-    world.settle(&id);
-    ensure_eq!(
-        at(&world, &id, "main"),
-        Some("done".to_string()),
-        "the kind's region at the next settle"
-    );
-    let held = world.held(&id).ok_or("the place holds no state")?;
-    ensure!(
-        held.failures.is_empty(),
-        "the place recorded failures: {:?}",
-        held.failures
-    );
-    ensure_eq!(
-        held.chart.map(|chart| chart.template),
-        Some(flume_core::atoms::STAGE_TEMPLATE.to_string()),
-        "the templates' text it holds"
     );
     Ok(())
 }
@@ -534,10 +482,15 @@ fn a_chart_that_fires_at_every_tick(_: &()) -> Outcome {
         .set_kinds(REPOSITORY, vec![chart_kind("swing", EVERY_TICK, vec![])]);
     launched(&world.engine.launch(&launch("swing", "a", None)))?;
     let id = World::id("swing", "a");
-    let before = world.kinds.log.count("read_statechart");
+    let ticked = || {
+        let events = world.drive.events().into_iter();
+        events
+            .filter(|event| event.name() == "v10.TransitionApplied")
+            .count()
+    };
+    let before = ticked();
     world.settle(&id);
-    // Each tick reads the statechart back once.
-    let ticks = world.kinds.log.count("read_statechart") - before;
+    let ticks = ticked() - before;
     ensure!(
         ticks > 1 && ticks <= SETTLE_STEPS,
         "one settle ticked {ticks} times, where a tick that fired settles the place again within the {SETTLE_STEPS} steps of a settle"
@@ -1036,7 +989,7 @@ fn a_join_of_all_of_any_and_of_a_count(_: &()) -> Outcome {
 
 /// One region `main`: `build`, then `test`, which a session's found work
 /// sends back to `build` up to its bound, stopping past it.
-const BUILD_TEST: &str = r#"[kinds.bt]
+pub const BUILD_TEST: &str = r#"[kinds.bt]
 title = "Build and test"
 
 [kinds.bt.regions.main]
@@ -1131,6 +1084,19 @@ fn found_work_sends_the_stage_back_with_its_words(_: &()) -> Outcome {
         "the test stage's send-backs"
     );
     ensure_eq!(
+        world.sent_backs(),
+        vec![(Some("main.build".into()), "found_work".into(), 1)],
+        "the work sent back, as the events say it"
+    );
+    // The transition alone says which stage found it.
+    world.store.restart();
+    let chart = world.held(&id).and_then(|held| held.chart);
+    ensure_eq!(
+        chart.and_then(|chart| chart.stages.get("main.test").map(|stage| stage.send_backs)),
+        Some(1),
+        "the test stage's send-backs, read from the events"
+    );
+    ensure_eq!(
         session(&world, &id, "main.test#1/1"),
         Some((StageState::EndedShort, false)),
         "the finding session"
@@ -1223,7 +1189,7 @@ fn a_rule_that_matches_no_file(_: &()) -> Outcome {
 
 /// `one`, its `main.work` a stage of `n` listed sessions, each committing
 /// `out/<n>.md`.
-fn listed_sessions(n: usize) -> Kind {
+pub fn listed_sessions(n: usize) -> Kind {
     let stage = chart_stage(
         listed(n),
         Deliverable::CommittedReport {
@@ -1310,7 +1276,6 @@ fn a_session_asks_and_is_answered(_: &()) -> Outcome {
     let answer = world.engine.message_answering(
         &id,
         "The fast one.",
-        None,
         &Answering {
             key: Some(key),
             by: Some("ops".into()),
@@ -1689,6 +1654,88 @@ fn an_answer_ends_each_agent_first(_: &()) -> Outcome {
     Ok(())
 }
 
+/// `decide`'s stage stopped, its agent quiet: an answer of two lines, which
+/// the decision does not offer, ends no agent and records nothing. The one
+/// that it offers ends the agent, which takes a while, and is recorded after
+/// that.
+fn an_answer_not_offered_ends_no_agent(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![decide()]);
+    launched(&world.engine.launch(&launch("decide", "a", None)))?;
+    let id = World::id("decide", "a");
+    world.settle(&id);
+    let first = World::identity("decide", "a", "main.work#1/1", 1);
+    stops_short(
+        &world,
+        ("decide", "a"),
+        "main.work#1/1",
+        "Stuck.",
+        StopKind::FoundWork,
+    )?;
+    world.terminal.set_state(&first, AgentState::Working);
+    settles(&world, &id, 2);
+    world.terminal.set_state(&first, AgentState::Waiting);
+    // So an answer settles nothing first, and it alone ends the agent.
+    world.keep_watch();
+    let given = |answer: &str| world.engine.answer_decision(&id, "main", answer, UNNAMED);
+    let reason = refused(&given("retry\nand read the parser first"))?;
+    ensure!(
+        reason.contains("takes retry"),
+        "the refusal names not the answer that the decision takes: {reason}"
+    );
+    ensure_eq!(
+        live_sessions(&world, &id),
+        vec!["main.work#1/1".to_string()],
+        "the agents that run after an answer that is not offered"
+    );
+    let host = world.host.clone();
+    world.store.before_next_write(move || host.advance(7));
+    let answer = given("retry");
+    ensure!(
+        answer.refusal().is_none(),
+        "the answer was refused: {answer:?}"
+    );
+    ensure!(
+        live_sessions(&world, &id).is_empty(),
+        "an agent runs once the answer is taken"
+    );
+    let chart = world.held(&id).and_then(|held| held.chart);
+    let answers = chart.ok_or("the place holds no statechart")?.answers;
+    ensure_eq!(
+        answers.iter().map(|given| given.at).collect::<Vec<_>>(),
+        vec![world.host.now()],
+        "when the answer was given"
+    );
+    // The decision is asked by its region, of nobody by name, and a caller
+    // that named nobody is named by no event.
+    let mut said = vec![];
+    for event in world.drive.events() {
+        let args = event.args();
+        match event {
+            Event::V10QuestionAsked(of) if of.region_state.is_some() => said.push(vec![
+                args["region_state"]["region"].clone(),
+                args["stage"].clone(),
+                args["answerer_kind"].clone(),
+            ]),
+            Event::DecisionAnswered(_) | Event::V10QuestionAnswered(_) => {
+                said.push(vec![args["answered_by"].clone()]);
+            }
+            _ => {}
+        }
+    }
+    let none = serde_json::Value::Null;
+    ensure_eq!(
+        said,
+        vec![
+            vec!["main".into(), none.clone(), none.clone()],
+            vec![none.clone()],
+            vec![none],
+        ],
+        "who was asked and who answered"
+    );
+    Ok(())
+}
+
 /// The brief's forced order: the host's room held so `main.build#1/1`
 /// waits, then two retries of it with words. Each ends the wait and makes
 /// one fresh run, which waits anew, since the retry's time, with that
@@ -1929,53 +1976,9 @@ fn each_personas_own_report(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_hold_on_a_stages_path(_: &()) -> Outcome {
-    let world = World::new();
-    world.kinds.set_kinds(REPOSITORY, vec![listed_sessions(2)]);
-    let mut held = launch("one", "a", None);
-    held.hold = vec!["main.work".into()];
-    held.hold_words =
-        BTreeMap::from([("main.work".to_string(), "Wait for the review.".to_string())]);
-    launched(&world.engine.launch(&held))?;
-    let id = World::id("one", "a");
-    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
-    for n in 1..=2 {
-        ensure_eq!(
-            session(&world, &id, &format!("main.work#1/{n}")),
-            Some((StageState::OnHold, false)),
-            format!("session {n}")
-        );
-    }
-    let waiting = world
-        .status(&id)?
-        .waiting_on
-        .ok_or("the place waits on nobody")?;
-    ensure_eq!(
-        (waiting.act, waiting.why, waiting.words.as_deref()),
-        (Act::Retry, Waits::OnHold, Some("Wait for the review.")),
-        "the move the place waits on"
-    );
-    let mut refused_launch = launch("one", "b", None);
-    refused_launch.hold = vec!["main.nowhere".into()];
-    let reason = refused(&world.engine.launch(&refused_launch))?;
-    ensure!(
-        reason.contains("main.nowhere") && reason.contains("main.work"),
-        "the refusal names not the hold and the stages: {reason}"
-    );
-    let answer = world
-        .engine
-        .retry(&id, Retry::Stage("main.work".into()), None, false);
-    ensure!(
-        answer.refusal().is_none(),
-        "the retry was refused: {answer:?}"
-    );
-    ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
-    Ok(())
-}
-
 /// `bt` landing, its final state `passed` taking a failed submission back
 /// to `build` where `back`.
-fn landing(back: bool) -> Kind {
+pub fn landing(back: bool) -> Kind {
     let mut text = BUILD_TEST.replace(
         "title = \"Build and test\"\n",
         "title = \"Build and test\"\nlands = true\n",
@@ -1991,7 +1994,7 @@ fn landing(back: bool) -> Kind {
 
 /// `bt`'s place `a` run to its test stage's delivery and the run's end at
 /// `passed`, its submission made in that settle.
-fn to_passed(world: &World) -> Result<PlaceId, String> {
+pub fn to_passed(world: &World) -> Result<PlaceId, String> {
     let id = to_test(world, 1)?;
     world.commit("bt/a", &["report.md"]);
     world.settle(&id);
@@ -2106,6 +2109,11 @@ fn a_failure_taken_back_to_a_stage(_: &()) -> Outcome {
         Some(1),
         "the submission's goings-back"
     );
+    ensure_eq!(
+        world.sent_backs(),
+        vec![(Some("main.build".into()), "submission".into(), 1)],
+        "the work sent back, as the events say it"
+    );
     ensure!(status.waiting_on.is_none(), "the place waits on its caller");
     Ok(())
 }
@@ -2141,6 +2149,7 @@ fn a_failure_nothing_takes(_: &()) -> Outcome {
         "the wait gives not the merge queue's words: {:?}",
         waiting.words
     );
+    ensure_eq!(world.sent_backs(), vec![], "the work sent back");
     let answer = world.engine.retry(&id, Retry::Submission, None, false);
     ensure!(
         answer.refusal().is_none(),

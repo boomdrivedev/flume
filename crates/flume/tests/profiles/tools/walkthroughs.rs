@@ -11,7 +11,8 @@
 //! change@13, through propose, apply and verify; a standing agent under herdr
 //! takes a fix's end; a question for east's ops is answered once by its woken
 //! run; a fix on a stream under Rex lands; a person reaches a fix's agent
-//! under herdr through `flume relay`; a brief that quotes the paste tag is
+//! under herdr through `flume relay`; a notice reaches a standing role's
+//! session with its draft kept, and a fix's agent at work; a brief that quotes the paste tag is
 //! received at its first sending under herdr; flume's store agrees with status at
 //! each step of a fix's life until it lands
 //! (a-place-is-named-in-flumes-store-by-its-trace); and a fix runs through
@@ -19,8 +20,7 @@
 //! flume's launcher and its terminal.
 
 use super::walk::*;
-use flume::profiles::store::state_dir::StateDir;
-use flume_seams::{PlaceId, Store};
+use flume::profiles::terminal::common::address_of;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -135,16 +135,14 @@ fn a_failed_submission_goes_back_to_code_and_lands_on_the_second() {
         stage(status, "code")["starts"] == 2 && !status["agent"].is_null()
     });
     assert_eq!(status["submission"]["send_backs"], 1, "{status}");
-    // The failure flume acted on is confirmed, so the next settle is
-    // handed nothing and sends nothing back again
+    // flume acts on the failure from sluice's inbox, and confirms it then,
+    // or from sluice's record before the inbox gives it, and the failure
+    // stays owed until the next submit collects it. The next settle sends
+    // nothing back again either way
     // (flume-confirms-an-outcome-only-once-it-acted-on-it).
     let first = walk.submissions();
     assert_eq!(first.len(), 1, "{first:?}");
-    let delivery = walk.delivery(&first[0]["id"]);
-    assert_eq!(
-        delivery["state"], "done",
-        "the failure flume acted on, confirmed: {delivery}"
-    );
+    let key = format!("{}:failed", first[0]["id"]);
     walk.settle(&place);
     let status = walk.status(&place);
     assert_eq!(status["submission"]["send_backs"], 1, "{status}");
@@ -153,11 +151,31 @@ fn a_failed_submission_goes_back_to_code_and_lands_on_the_second() {
     // sluice's notice, as sluice words it, names the failure and where
     // to read why.
     assert!(prompt.contains("[sluice] #1 failed on main"), "{prompt}");
+    // flume collects what the inbox owes before it submits anew, so the
+    // failure is confirmed once sluice holds the second submission. That
+    // one's check is held until the delivery is read: a confirm of its own
+    // outcome moves the reader's position past the failure too.
+    walk.hold();
     walk.agent(
         &place,
         json!([{ "bash": "git rm --quiet broken && git commit --quiet -m 'the parser test passes'" }]),
     );
+    walk.until(&place, "submitted a second time", |_| {
+        walk.submissions().len() == 2
+    });
+    let delivery = walk.stored_delivery(&key);
+    assert_eq!(
+        delivery["state"], "done",
+        "the failure flume acted on, confirmed by the second submission: {delivery}"
+    );
+    walk.release();
     until_landed(&walk, &place);
+    let confirms = walk.confirms(&key);
+    assert_eq!(
+        confirms.len(),
+        1,
+        "flume confirmed the failure once: {confirms:?}"
+    );
     let states: Vec<Value> = walk
         .submissions()
         .iter()
@@ -373,7 +391,10 @@ fn a_bare_change_runs_propose_apply_and_verify() {
 /// A standing agent under herdr: a script run as `claude` that tells
 /// herdr it is ready, with the pane's own `HERDR_*` left out, then keeps
 /// each line it takes in `$STANDING_LOG`, what a ctrl+c before it cleared
-/// left out, as an agent a person keeps in its session takes a notice.
+/// left out, as an agent a person keeps in its session takes a notice. At
+/// the line [`READ`] it reads its inbox into `$STANDING_INBOX` by the
+/// command a notice gives and confirms the first key the inbox gives,
+/// naming no recipient, and keeps what the confirm said beside it.
 const STANDING: &str = r#"#!/bin/sh
 pane="$HERDR_PANE_ID"
 env -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_ENV \
@@ -381,15 +402,26 @@ env -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_ENV \
 ctrl_c=$(printf '\003')
 stty -isig 2>/dev/null
 while IFS= read -r line; do
-  printf '%s\n' "${line##*"$ctrl_c"}" >> "$STANDING_LOG"
+  line="${line##*"$ctrl_c"}"
+  if [ "$line" = "read what waits" ]; then
+    PATH="$STANDING_PATH"
+    "$FLUME" inbox --json > "$STANDING_INBOX"
+    key=$(grep -o '"delivery":"[^"]*"' "$STANDING_INBOX" | head -n 1 | cut -d '"' -f 4)
+    "$FLUME" confirm "$key" --json > "$STANDING_INBOX.confirm" 2>&1
+  else
+    printf '%s\n' "$line" >> "$STANDING_LOG"
+  fi
 done
 "#;
+
+/// The line at which [`STANDING`] reads its inbox and confirms.
+const READ: &str = "read what waits";
 
 /// The standing agent `name` started in the session `session` of the
 /// host's herdr, as a person keeps one: the session's server started
 /// headless, a workspace of its own whose shell reads no startup file and
 /// finds [`STANDING`] as `claude`, and `herdr agent start <name>` there;
-/// its pane, `herdr:<pane>@<socket>`, once herdr lists it, and the file it
+/// its pane, `herdr:<pane>@<8 hex>`, once herdr lists it, and the file it
 /// keeps what it takes in.
 fn standing_under_herdr(host: &UnderHerdr, session: &str, name: &str) -> (String, PathBuf) {
     standing_under_herdr_running(host, session, name, STANDING, &[])
@@ -420,6 +452,9 @@ fn standing_under_herdr_running(
         format!("PATH={}:/usr/bin:/bin", scratch.join("bin").display()),
         format!("SHELL={}", shell.display()),
         format!("STANDING_LOG={}", log.display()),
+        format!("STANDING_INBOX={}", scratch.join("inbox.json").display()),
+        format!("STANDING_PATH={}", host.walk.login_path()),
+        format!("FLUME={}", env!("CARGO_BIN_EXE_flume")),
     ];
     variables.extend(env.iter().map(|(name, value)| format!("{name}={value}")));
     let scratch_folder = scratch.to_string_lossy();
@@ -466,7 +501,7 @@ fn standing_under_herdr_running(
         Some(name),
         "herdr agent start {name}: {started}"
     );
-    (format!("herdr:{pane}@{socket}"), log)
+    (address_of("herdr", &pane, Path::new(&socket)), log)
 }
 
 /// The session `session` of the host's herdr started headless in `dir`,
@@ -526,6 +561,8 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
     )
     .expect("acme's source file");
     let (at, took) = standing_under_herdr(&host, "w", "w-planner");
+    // The check is held, so the one end told is code's, no landing's.
+    host.walk.hold();
     let took = || -> Vec<String> {
         std::fs::read_to_string(&took)
             .map(|text| text.lines().map(str::to_string).collect())
@@ -541,7 +578,6 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
             "t",
             "--recipient",
             "w/planner",
-            "--hold-submission",
         ],
     );
     host.walk
@@ -550,10 +586,9 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
         .until(&place, "its end taken by the standing agent", |_| {
             !took().is_empty()
         });
-    // The submission is held, so the place waits on its caller's move and
-    // the notice points at the inbox, and names the recipient and the key
-    // that confirm the end's delivery
-    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    // The notice is one line that says what waits and names the inbox's
+    // command, and neither the end's key nor a confirm, which the inbox
+    // gives (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
     let delivery = host.walk.everything()["places"][0]["ends"]
         .as_array()
         .into_iter()
@@ -561,9 +596,7 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
         .find(|end| end["key"] == "stage/code/1/delivered")
         .and_then(|end| end["delivery"].as_str().map(str::to_string))
         .unwrap_or_else(|| panic!("code's end gives no delivery key"));
-    let notice = format!(
-        "flume: fix--one (fix the parser) code delivered [stage/code/1/delivered]; read: flume inbox; confirm: flume confirm --recipient w/planner {delivery}"
-    );
+    let notice = "flume: 1 waits for w/planner. fix--one (fix the parser) code delivered. Read it: flume inbox --recipient w/planner".to_string();
     assert_eq!(took(), vec![notice.clone()], "what the standing agent took");
     host.walk.settle(&place);
     assert_eq!(took(), vec![notice], "taken again at the next settle");
@@ -618,6 +651,230 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
         host.walk.everything()["places"].as_array().map(Vec::len),
         Some(1),
         "a planner's place made by the wake"
+    );
+
+    // Its inbox, read in its pane, gives the end whole with the confirm of
+    // its delivery; confirmed there with no recipient named, the end is
+    // confirmed as `w/planner` and pending for no one.
+    let pane = at
+        .strip_prefix("herdr:")
+        .and_then(|at| at.split_once('@'))
+        .map(|(pane, _)| pane)
+        .expect("the standing agent's pane");
+    let socket = host.socket_of("w");
+    host.herdr(Some(&socket), &["pane", "send-text", pane, READ]);
+    host.herdr(Some(&socket), &["pane", "send-keys", pane, "enter"]);
+    host.walk.until(
+        &place,
+        "its end confirmed by the standing agent",
+        |status| {
+            status["ends"].as_array().into_iter().flatten().any(|end| {
+                end["key"] == "stage/code/1/delivered"
+                    && end["confirmed"]
+                        .as_array()
+                        .is_some_and(|confirmed| !confirmed.is_empty())
+            })
+        },
+    );
+    let inbox = json_in(&host.signal("standing/inbox.json"));
+    assert_eq!(inbox["inbox"]["recipient"], "w/planner", "{inbox}");
+    assert_eq!(
+        inbox["inbox"]["ends"][0]["end"]["delivery"], delivery,
+        "{inbox}"
+    );
+    let everything = host.walk.everything();
+    let end = everything["places"][0]["ends"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|end| end["key"] == "stage/code/1/delivered")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(end["confirmed"][0]["recipient"], "w/planner", "{end}");
+    assert_eq!(end["pending_for"], json!([]), "{end}");
+}
+
+/// The message `key` as the messages `listed` of an address or a place
+/// give it.
+fn message_of(listed: &Value, key: &str) -> Value {
+    listed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|message| message["key"] == key)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// The words a person typed into the desk's session and did not submit.
+const DRAFT: &str = "a draft its person half typed";
+
+/// What a session is messaged in the walkthroughs of a notice.
+const LOOK: &str = "The nightly job failed: look at its log.";
+
+/// The claude-code-plugin spec's scenario "A notice while words are half
+/// typed".
+#[test]
+fn a_notice_reaches_a_session_with_its_draft_kept() {
+    // The standing role `w/ops` is woken on a host whose settings name
+    // nothing of an inbox; its session rests after its first turn, words
+    // typed into its pane and not submitted. A message for `w/ops` reaches
+    // the session as a notice in its own inbox, with no approval asked: it
+    // reads the message whole by `flume inbox --confirm`, and its input
+    // still holds the words, which an enter then submits as typed
+    // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    let host = Walk::under_herdr("walk-notice");
+    host.configure("", "[streams.w]\npool = \"stand-in\"\n");
+    desk_source(&host.walk);
+    let read = host.signal("inbox.json");
+    host.script(
+        "talk",
+        1,
+        json!([
+            [],
+            [{ "bash": format!("flume inbox --confirm --json > '{}'", read.display()) }],
+            [],
+            [],
+        ]),
+    );
+    host.walk.flume(&["kinds", "lock", "--host", "acme/desk@1"]);
+    host.walk.flume(&["wake", "w/ops"]);
+    let place = location(&host, "desk--w-ops");
+    let turns = || host.log("talk", 1).matches("the turn ended").count();
+    let resting = host.walk.until(&place, "its talk at rest", |status| {
+        turns() == 1 && status["agent"]["state"] == "waiting"
+    });
+    let socket = host.socket_of("w");
+    let pane = host.herdr(Some(&socket), &["pane", "list"])["panes"][0]["pane_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no pane of the desk's: {resting}"))
+        .to_string();
+    host.herdr(Some(&socket), &["pane", "send-text", &pane, DRAFT]);
+
+    let messaged = host.walk.flume(&["message", "w/ops", LOOK]);
+    let key = messaged["messaged"]["key"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no message's key: {messaged}"))
+        .to_string();
+    host.walk.until(&place, "its message read", |status| {
+        turns() == 2 && message_of(&status["messages"], &key)["state"] == "confirmed"
+    });
+    let log = host.log("talk", 1);
+    let notices: Vec<&str> = log
+        .lines()
+        .filter_map(|line| line.strip_prefix("stand-in: took the notice: "))
+        .collect();
+    assert!(
+        notices.len() == 1 && notices[0].contains("flume inbox"),
+        "the notices taken: {log}"
+    );
+    assert!(!log.contains("held for approval"), "{log}");
+    let given = json_in(&read);
+    let message = message_of(&given["inbox"]["messages"], &key);
+    assert_eq!(message["words"], LOOK, "{given}");
+
+    // What stands in its input is the draft alone: submitted, it is the
+    // prompt whole.
+    host.herdr(Some(&socket), &["pane", "send-keys", &pane, "enter"]);
+    host.walk
+        .until(&place, "the draft submitted", |_| turns() == 3);
+    assert_eq!(
+        host.prompts("talk", 1).last().map(String::as_str),
+        Some(DRAFT),
+        "{}",
+        host.log("talk", 1)
+    );
+}
+
+/// The claude-code-plugin spec's scenario "A place's agent at work".
+#[test]
+fn a_notice_reaches_a_fixs_agent_at_work() {
+    // A fix's agent works, its first act not done, when it is messaged, on
+    // a host whose settings name nothing of an inbox. It takes the notice
+    // between that act and the next, reads the message by `flume inbox
+    // --confirm`, which names no recipient, and the fix lands. Its session
+    // stands in a terminal whose own environment names `ops` as the
+    // recipient. The outcome that another place owes `ops` still waits once
+    // the agent confirmed what it read
+    // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    let walk = Walk::new("walk-notice-fix");
+    let (go, read) = (walk.signal("go"), walk.signal("inbox.json"));
+    let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
+    let owes = walk.launch(
+        "fix",
+        "two",
+        &["--brief", "fix the lexer", "--recipient", "ops"],
+    );
+    // Its agent ends with nothing delivered, since the printed command ends
+    // none and a drop waits for no other's.
+    walk.agent(&owes, json!([]));
+    walk.until(&owes, "its wait on its caller", |status| {
+        !status["waiting_on"].is_null()
+    });
+    walk.flume(&["drop", "fix--two", "--force"]);
+    // The tidied place stays while it owes, under its name and the time of
+    // its tidy.
+    let owed = || {
+        let everything = walk.everything();
+        let places = everything["places"].as_array().into_iter().flatten();
+        let tidied = format!("{owes}@");
+        let named = |status: &&Value| {
+            let place = status["place"].as_str();
+            place.is_some_and(|place| place.starts_with(&tidied))
+        };
+        let status = places.clone().find(named).cloned();
+        status.unwrap_or_default()["ends"][0]["pending_for"].clone()
+    };
+    assert_eq!(owed(), json!(["ops"]));
+    let agent = walk.start_agent_with(
+        &place,
+        json!([
+            { "wait_for": go },
+            { "bash": format!("flume inbox --confirm --json > '{}'", read.display()) },
+            { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
+            { "bash": "git add -A && git commit --quiet -m 'fix the parser'" },
+        ]),
+        &[("FLUME_RECIPIENT", "ops")],
+    );
+    walk.until(&place, "its agent at work", |status| {
+        stage(status, "code")["state"] == "begun"
+    });
+    let messaged = walk.flume(&["message", "fix--one", LOOK]);
+    let key = messaged["acted"]["key"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no message's key: {messaged}"))
+        .to_string();
+    walk.until(&place, "its notice posted", |status| {
+        message_of(&status["messages"], &key)["noticed_at"].is_u64()
+    });
+    std::fs::write(&go, "").expect("the signal");
+    let ran = finish(agent);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    let at = |words: &str| {
+        ran.out
+            .find(words)
+            .unwrap_or_else(|| panic!("no {words:?} in: {}", ran.out))
+    };
+    assert!(
+        at("took the prompt: ") < at("took the notice: ")
+            && at("took the notice: ") < at("Bash done: flume inbox --confirm"),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("held for approval"), "{}", ran.out);
+    let given = json_in(&read);
+    assert_eq!(
+        message_of(&given["inbox"]["messages"], &key)["words"],
+        LOOK,
+        "{given}"
+    );
+    let messages = given["inbox"]["messages"].as_array().map(Vec::len);
+    assert_eq!(messages, Some(1), "its own message alone: {given}");
+    assert_eq!(owed(), json!(["ops"]), "ops' outcome");
+    until_landed(&walk, &place);
+    assert_eq!(
+        walk.on_remote("parser.rs").as_deref(),
+        Some("fn parse() {}\n")
     );
 }
 
@@ -761,13 +1018,12 @@ const CONSTRUCT_KEY: &str = "stage/construct/1/ended-short";
 
 #[test]
 fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
-    // A change launched from no session in `east` takes the answerer behind
+    // A change@5 launched from no session in `east` takes the answerer behind
     // east, `east/operator`, as its recipient
     // (the-answerer-behind-a-stream-gets-each-stall-of-its-places). Its
     // construct stops short naming `ops`, so the end goes to `east/ops`
     // alone, whose run is woken in east. The run collects the question with
-    // its key, holds the waiting move and retries naming the key, which
-    // reaches construct's stand-in, kept open for its answer, in its session.
+    // its key and retries naming the key, which reaches construct's stand-in, kept open for its answer, in its session.
     // A second retry naming the key is refused. No run of `east/operator` is
     // launched, and the run of `east/ops` delivers and is tidied with no
     // caller's word.
@@ -775,10 +1031,10 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
     east_with_its_roles(&host);
     let out = host.walk.repository.scratch.path("ops");
     std::fs::create_dir_all(&out).expect("the run's folder");
-    let (inbox, hold, retry) = (
+    let (inbox, retry, confirm) = (
         out.join("inbox.json"),
-        out.join("hold.json"),
         out.join("retry.json"),
+        out.join("confirm.json"),
     );
     host.script(
         "construct",
@@ -795,11 +1051,14 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
             { "bash": format!("flume inbox --json > '{}'", inbox.display()) },
             { "bash": format!(
                 "key=$(grep -o '\"key\":\"stage/construct/[^\"]*\"' '{}' | head -n 1 | cut -d '\"' -f 4) \
-                 && flume hold change--s93 'east/ops has it' --waiting --for 1h --json > '{}' \
                  && flume retry change--s93 --stage construct --answers \"$key\" --words '{OPS_READ}' --json > '{}'",
                 inbox.display(),
-                hold.display(),
                 retry.display()
+            ) },
+            { "bash": format!(
+                "flume confirm \"$(grep -o '\"delivery\":\"change--s93/[^\"]*/stage/construct/[^\"]*\"' '{}' | head -n 1 | cut -d '\"' -f 4)\" --json > '{}'",
+                inbox.display(),
+                confirm.display()
             ) },
             { "write": { "path": "answered.md", "text": "construct's question answered\n" } },
             { "bash": "git add -A && git commit --quiet -m 'answer construct'" },
@@ -809,7 +1068,7 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
         &[
             "launch",
             "--kind",
-            "change",
+            "change@5",
             "--name",
             "s93",
             "--stream",
@@ -862,18 +1121,25 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
         "{inbox}"
     );
 
-    let hold = json_in(&hold);
-    let held = hold["acted"]["status"]["holds"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|held| held["on"] == "waiting")
-        .unwrap_or_else(|| panic!("the run held no waiting move: {hold}"));
-    assert_eq!(
-        (&held["words"], &held["bound"]),
-        (&json!("east/ops has it"), &json!(3600)),
-        "{hold}"
+    // The confirm of the delivery's key the inbox gives, naming no
+    // recipient, is the run's address's.
+    let confirm = json_in(&confirm);
+    assert!(
+        confirm["refused"].is_null() && confirm.to_string().contains("east/ops"),
+        "{confirm}"
     );
+    // A notice the run took is one line that names the inbox's command and
+    // gives neither the question nor its key.
+    for line in host.log("answer", 1).lines() {
+        if let Some(notice) = line.strip_prefix("stand-in: took the notice: ") {
+            assert!(
+                notice.contains("Read it: flume inbox --recipient east/ops")
+                    && !notice.contains(ASKED_OPS)
+                    && !notice.contains(CONSTRUCT_KEY),
+                "{notice}"
+            );
+        }
+    }
 
     let retry = json_in(&retry);
     assert_eq!(retry["acted"]["act"], "retry", "{retry}");
@@ -1133,7 +1399,7 @@ fn a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr(
     // prompt read not received fails here naming the state, never hangs.
     let before = [
         "not_reached",
-        "on_hold",
+        "waiting_on_caller",
         "waiting_on_readiness",
         "waiting_for_room",
         "starting",
@@ -1198,9 +1464,14 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
     host.flume_host();
-    let store = StateDir::at(host.home().join("state/flume"));
-    let id = PlaceId::new(place);
-    let before = store.read(&id).expect("the place's held state").version;
+    let state = host.home().join("state");
+    let stores =
+        crate::common::held::stores_of(&state, &crate::common::resident::user_scratch_of(&state));
+    let held = || {
+        let held = crate::common::held::held_in(&state.join("flume"), stores.clone(), place);
+        held.expect("the place")
+    };
+    let before = held();
 
     let mut relay = host
         .command(env!("CARGO_BIN_EXE_flume"), &host.repository.dir)
@@ -1257,11 +1528,7 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
         "the last line"
     );
     assert!(exit.success(), "{exit:?}");
-    assert_eq!(
-        store.read(&id).expect("the place's held state").version,
-        before,
-        "the relay wrote the held state"
-    );
+    assert_eq!(held(), before, "the relay wrote the held state");
     let state = host.home().join("state/flume");
     assert_eq!(
         files_holding(&state, "relay-marker"),
@@ -1292,7 +1559,6 @@ fn store_and_status(walk: &Walk) -> (DrivePlaces, DrivePlaces) {
     use flume_conformance::engine::drive_store::{
         agreeing, agreeing_with, facts_of_status, status_agreeing_with,
     };
-    use flume_core::drive::held_places;
     let store = |walk: &Walk| -> DrivePlaces {
         let document = walk.flume(&["store"]);
         let stores = document["stores"]
@@ -1325,19 +1591,7 @@ fn store_and_status(walk: &Walk) -> (DrivePlaces, DrivePlaces) {
         let flume_core::Answer::Status { places, .. } = answer else {
             panic!("status answered otherwise: {answer:?}");
         };
-        let read: Vec<_> = places
-            .iter()
-            .filter_map(|place| Some((&place.phase, facts_of_status(place)?)))
-            .collect();
-        let drives: std::collections::BTreeMap<String, String> = read
-            .iter()
-            .map(|(_, (drive, facts))| (facts.id.clone(), drive.clone()))
-            .collect();
-        let given_read: DrivePlaces =
-            held_places(read.into_iter().map(|(phase, (_, facts))| (phase, facts)))
-                .into_values()
-                .map(|facts| (drives[&facts.id].clone(), facts))
-                .collect();
+        let given_read: DrivePlaces = places.iter().filter_map(facts_of_status).collect();
         let mut given: DrivePlaces = given_read
             .iter()
             .map(|(drive, held)| {
@@ -1378,20 +1632,16 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     // Through a fix's life on a real host: after each step of a fix until it
     // lands, `flume store --json` and `flume status --json` give the same
     // places by their store_id with the same facts, each stage's runs and
-    // their ends among them, and each question, the wait on its held
-    // submission's among them (a-place-is-named-in-flumes-store-by-its-trace,
+    // their ends among them, and each question, its agent's stop-short's
+    // among them (a-place-is-named-in-flumes-store-by-its-trace,
     // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone,
     // each-wait-of-a-place-on-its-caller-is-one-question).
     let walk = Walk::new("walk-store");
-    let place = walk.launch(
-        "fix",
-        "one",
-        &["--brief", "fix the parser", "--hold-submission"],
-    );
+    let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
     agree(&walk, "after the launch");
     // flume host claimed the fix's worktree at its launch, so the pinned
     // sluice names it the submitter of `fix/one`; flume host submits the
-    // place at the retry below, and releases the claim at its tidy
+    // place once code delivers, and releases the claim at its tidy
     // (a-worktree-names-its-one-submitter).
     let listed = walk
         .command("sluice", Path::new(&place))
@@ -1417,6 +1667,18 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
         "the stores' places"
     );
 
+    walk.agent(&place, json!([{ "bash": "flume needs 'Which parser?'" }]));
+    walk.settle(&place);
+    agree(&walk, "once code stopped short");
+    let (store, _) = store_and_status(&walk);
+    let asked: Vec<&str> = store
+        .iter()
+        .flat_map(|(_, stored)| &stored.questions)
+        .map(|question| question.key.as_str())
+        .collect();
+    assert_eq!(asked, vec!["stage/code/1/ended-short"], "{store:?}");
+    walk.flume(&["retry", &place, "--words", "The root's."]);
+
     let midway = walk.signal("midway");
     let started = walk.signal("started");
     let agent = walk.start_agent(
@@ -1438,19 +1700,7 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     let ran = finish(agent);
     assert_eq!(ran.code, 0, "the stand-in: {}", ran.out);
     walk.settle(&place);
-    agree(&walk, "once code delivered and its submission was held");
-    let (store, _) = store_and_status(&walk);
-    let waits: Vec<&str> = store
-        .iter()
-        .flat_map(|(_, stored)| &stored.questions)
-        .map(|question| question.key.as_str())
-        .filter(|key| key.starts_with("wait/on_hold/submission/"))
-        .collect();
-    assert_eq!(waits.len(), 1, "the held submission's question: {store:?}");
-
-    walk.flume(&["retry", &place, "--submission"]);
-    walk.settle(&place);
-    agree(&walk, "once its submission was retried");
+    agree(&walk, "once code delivered and its submission was made");
 
     until_landed(&walk, &place);
     agree(&walk, "once it landed and was tidied");
@@ -1462,8 +1712,8 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     let ended = landed.ended.as_ref().expect("the landed place's end");
     assert_eq!(ended.outcome, "landed", "{landed:?}");
     assert!(ended.commit.is_some(), "{landed:?}");
-    // The code stage's one run, with its one end, delivered, as status
-    // gives its starts and its ends.
+    // The code stage's two runs, each with its one end, as status gives its
+    // starts and its ends.
     let code = landed.stage("code").expect("the code stage's runs");
     let runs: Vec<(i64, Vec<&str>)> = code
         .runs
@@ -1473,7 +1723,11 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
             (run.run, ends)
         })
         .collect();
-    assert_eq!(runs, vec![(1, vec!["delivered"])], "{landed:?}");
+    assert_eq!(
+        runs,
+        vec![(1, vec!["ended-short"]), (2, vec!["delivered"])],
+        "{landed:?}"
+    );
 }
 
 /// amp as `a_fix_runs_through_on_amp` runs it: a stand-in that tells herdr

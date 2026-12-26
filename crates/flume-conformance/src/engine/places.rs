@@ -71,7 +71,14 @@ fn a_branch_of_its_own(_: &()) -> Outcome {
         reason.contains("fix/one"),
         "the refusal names not the branch: {reason}"
     );
-    ensure_eq!(world.place.log.count("make"), 3, "makes");
+    let mut sharing = launch("mend", "one", Some("x"));
+    sharing.take_up = world.git.branch_head(REPOSITORY, "fix/one");
+    let reason = refused(&world.engine.launch(&sharing))?;
+    ensure!(
+        reason.contains("fix/one"),
+        "the refusal of a live place's branch at its head names it not: {reason}"
+    );
+    ensure_eq!(world.place.log.count("make"), 2, "makes");
     ensure_eq!(world.store.places().len(), 2, "places held");
     Ok(())
 }
@@ -117,8 +124,8 @@ fn no_branch_moved_but_its_own(_: &()) -> Outcome {
     let world = World::new();
     let base = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
     let id = World::id("fix", "one");
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("x"));
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     launched(&world.engine.launch(&fix))?;
     ensure_eq!(
         world.git.branch_head(REPOSITORY, "fix/one"),
@@ -138,14 +145,11 @@ fn no_branch_moved_but_its_own(_: &()) -> Outcome {
         Some(work.clone()),
         "the place's branch, as its agent left it"
     );
-    ensure_eq!(world.queue.log.count("submit"), 0, "submissions while held");
-    let answer = world
-        .engine
-        .retry(&id, flume_core::Retry::Submission, None, false);
-    ensure!(
-        answer.refusal().is_none(),
-        "the retry was refused: {answer:?}"
-    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    world
+        .queue
+        .decide(REPOSITORY, "fix/one", flume_fakes::Plan::Land);
+    world.settle(&id);
     ensure!(
         world.git.branch_head(REPOSITORY, "main") != Some(base),
         "the merge queue did not land"
@@ -174,7 +178,7 @@ fn no_question_answered(_: &()) -> Outcome {
         world.host.advance(60);
         world.engine().settle(None);
     }
-    let _ = world.engine.message(&id, "yes, go ahead", Some(30));
+    let _ = world.engine.message(&id, "yes, go ahead");
     ensure!(
         world.terminal.sent_to(&code).is_empty(),
         "flume typed into a question: {:?}",

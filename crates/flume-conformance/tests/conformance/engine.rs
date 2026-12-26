@@ -1,0 +1,408 @@
+//! The engine's scenarios over the fakes.
+
+use flume_conformance::engine;
+use flume_conformance::scenario::{pass_all, Scenario};
+
+#[test]
+fn the_engine_passes_its_scenarios() {
+    pass_all("engine", &engine::scenarios(), || ());
+}
+
+#[test]
+fn the_drive_store_agrees_with_status() {
+    pass_all("drive store", &engine::drive_store::scenarios(), || ());
+}
+
+/// flume host as each place's one submitter, run alone as the drive
+/// store's scenarios are (a-worktree-names-its-one-submitter).
+#[test]
+fn each_place_names_flume_host_its_submitter() {
+    pass_all("submitters", &engine::submitters::scenarios(), || ());
+}
+
+/// A stage that proposes, run alone as the drive store's scenarios are
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+#[test]
+fn a_stage_that_proposes_waits_on_the_persons_round() {
+    pass_all(
+        "proposing stages",
+        &engine::proposing_stages::scenarios(),
+        || (),
+    );
+}
+
+/// flume host doing each live control its stores ask, run alone as a stage
+/// that proposes is
+/// (flume-host-does-each-live-control-and-each-host-answers-it).
+#[test]
+fn flume_host_does_each_live_control() {
+    pass_all("live controls", &engine::live_controls::scenarios(), || ());
+}
+
+/// Each agent's processes end with the agent, run alone as the drive
+/// store's scenarios are
+/// (every-process-of-a-stages-agent-ends-with-the-agent).
+#[test]
+fn each_agents_processes_end_with_the_agent() {
+    pass_all(
+        "agent processes",
+        &engine::agent_processes::scenarios(),
+        || (),
+    );
+}
+
+/// A send of notes on what a place proposed, which launches its kind
+/// again, run alone as a stage that proposes is
+/// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
+#[test]
+fn a_send_of_notes_launches_the_kind_again() {
+    pass_all("sent notes", &engine::sent_notes::scenarios(), || ());
+}
+
+/// What flume host does with each launch that planning offers in a
+/// drive's store, run alone as the drive store's scenarios are
+/// (a-launch-is-offered-only-to-hosts-that-can-take-it,
+/// one-host-at-a-time-holds-a-launchs-numbered-lease).
+#[test]
+fn flume_host_takes_the_launches_the_cloud_offers() {
+    pass_all("launch offers", &engine::launch_offers::scenarios(), || ());
+}
+
+/// A launch that its caller asks for by an id of its own, run alone as the
+/// drive store's scenarios are (every-act-of-flume-is-safe-to-repeat).
+#[test]
+fn a_callers_id_makes_one_place() {
+    pass_all("launch ids", &engine::launch_ids::scenarios(), || ());
+}
+
+/// What the end of a launch holds, run alone as the drive store's scenarios
+/// are (a-places-launch-and-end-are-facts-of-flumes-store-alone).
+#[test]
+fn an_end_names_its_launch_and_its_kept_work() {
+    pass_all("launch ends", &engine::launch_ends::scenarios(), || ());
+}
+
+/// An offered launch once a place of it landed, run alone as the drive
+/// store's scenarios are (one-host-at-a-time-holds-a-launchs-numbered-lease).
+#[test]
+fn a_launchs_offers_end_once_its_work_landed() {
+    pass_all(
+        "offered launches",
+        &engine::offered_launches::scenarios(),
+        || (),
+    );
+}
+
+/// A launch that records the default branch its copy lacks, run alone as
+/// the drive store's scenarios are
+/// (a-host-fetches-only-for-an-act-even-under-load).
+#[test]
+fn a_launch_records_the_default_branch_its_copy_lacks() {
+    pass_all(
+        "default branch",
+        &engine::default_branch::scenarios(),
+        || (),
+    );
+}
+
+/// flume host's read of each launch and end past a reader's own position
+/// in a drive's store, run alone as the drive store's scenarios are
+/// (a-reader-keeps-its-own-position).
+#[test]
+fn flume_host_gives_each_launch_and_end_past_a_number() {
+    pass_all("launches", &engine::launches::scenarios(), || ());
+}
+
+/// A launch that takes up the branch of its kind and name, whoever made
+/// it, and the tidy that records a kept one, run alone as the drive
+/// store's scenarios are
+/// (one-live-place-for-each-repository-kind-and-name).
+mod kept_branches {
+    use super::*;
+
+    #[test]
+    fn a_launch_takes_up_the_branch_flume_kept() {
+        pass_all("kept branches", &engine::kept_branches::scenarios(), || ());
+    }
+
+    #[test]
+    fn a_branch_made_by_git_alone_taken_up_at_its_head() {
+        let by_git = named(
+            engine::kept_branches::scenarios(),
+            "A branch made by git alone",
+        );
+        pass_all("kept branches", &by_git, || ());
+    }
+}
+
+/// The scenarios of `all` that `words` names, one at least.
+fn named(all: Vec<Scenario<()>>, words: &str) -> Vec<Scenario<()>> {
+    let named: Vec<_> = all
+        .into_iter()
+        .filter(|scenario| scenario.name.contains(words))
+        .collect();
+    assert!(!named.is_empty(), "no scenario names {words:?}");
+    named
+}
+
+/// What a place waits on its caller for, run by its name for a place at
+/// work (each-wait-names-whom-or-what-it-waits-on).
+mod caller_waits {
+    use super::*;
+
+    #[test]
+    fn a_place_waits_on_its_caller() {
+        pass_all("caller waits", &engine::caller_waits::scenarios(), || ());
+    }
+
+    #[test]
+    fn a_stage_its_kind_has_wait_waits_on_its_caller() {
+        let waits = named(
+            engine::caller_waits::scenarios(),
+            "a stage its kind has wait starts nothing",
+        );
+        pass_all("caller waits", &waits, || ());
+    }
+}
+
+/// A retry of a statechart kind's stage by its path, run by its name for a
+/// place at work (each-wait-names-whom-or-what-it-waits-on).
+#[test]
+fn a_retry_of_a_stages_path_names_its_runs() {
+    let retried = named(
+        engine::statechart_runs::scenarios(),
+        "statechart: a retry of an agent stage's path is refused naming its runs",
+    );
+    pass_all("a retry by a path", &retried, || ());
+}
+
+/// A command stage after a conflict, run alone as the drive store's
+/// scenarios are
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+#[test]
+fn a_script_makes_its_change_again_after_a_conflict() {
+    pass_all(
+        "conflict commands",
+        &engine::conflict_commands::scenarios(),
+        || (),
+    );
+}
+
+/// A kind that reads its command's exit, run alone as the drive store's
+/// scenarios are
+/// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+#[test]
+fn a_kind_reads_its_commands_exit() {
+    pass_all(
+        "a command's exit",
+        &engine::nothing_left::exits_read(),
+        || (),
+    );
+}
+
+/// settling's scenarios of a landing place that holds no change against its
+/// base, and statechart-kinds' of a kind's place that changed nothing: its
+/// work is over as done and nothing is submitted
+/// (a-bump-holds-one-version-and-its-script-makes-it-again-on-a-conflict).
+#[test]
+fn a_landing_place_with_no_change_is_not_submitted() {
+    pass_all(
+        "a landing place with no change",
+        &engine::nothing_left::not_submitted(),
+        || (),
+    );
+}
+
+/// settling's scenarios of a script that merged the revision its place
+/// conflicted with and left no change
+/// (no-pin-goes-back-with-a-channel-and-a-fix-goes-out-as-a-new-version).
+#[test]
+fn two_quick_versions_leave_nothing_to_submit() {
+    pass_all(
+        "two quick versions",
+        &engine::nothing_left::quick_versions(),
+        || (),
+    );
+}
+
+/// end-delivery's scenarios of the end of a place with nothing left to do
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+#[test]
+fn a_launcher_reads_that_nothing_was_left_to_do() {
+    pass_all(
+        "nothing was left to do",
+        &engine::nothing_left::told(),
+        || (),
+    );
+}
+
+/// tidying's scenarios of a branch that stays: one that moved past the
+/// commit its work ended at, one whose end recorded no commit, and a
+/// dropped place's
+/// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+#[test]
+fn a_branch_of_ended_work_goes_only_at_the_commit_compared() {
+    pass_all(
+        "a branch of ended work",
+        &engine::nothing_left::kept_after_the_end(),
+        || (),
+    );
+}
+
+/// seam-fakes' "A world's stores": a world that opens no store holds the
+/// store of `local` alone among its drives, the fake a scenario of one
+/// store reads, beside the fake store of the host, `flume_host`, which is
+/// listed as no drive, and its fake host names no attached drive
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+#[test]
+fn a_world_holds_the_store_of_local_alone() {
+    use flume_seams::{DriveStore, DriveStores, Host, HOST_STORE};
+    let world = engine::world::World::new();
+    assert_eq!(world.drives.drives(), Ok(vec!["local".to_string()]));
+    assert_eq!(world.drives.store("local").id(), world.drive.id());
+    assert!(std::sync::Arc::ptr_eq(&world.drives.local(), &world.drive));
+    assert_eq!(world.drives.store(HOST_STORE).id(), "flume_host");
+    assert_eq!(world.drives.store(HOST_STORE).places(), Ok(vec![]));
+    let open: Vec<String> = world
+        .drives
+        .open_stores()
+        .into_iter()
+        .map(|(drive, _)| drive)
+        .collect();
+    assert_eq!(open, ["local"]);
+    assert!(world.host.attached_drives().is_empty());
+}
+
+/// How each message and end that waits at an address reaches its agent,
+/// run alone as a stage that proposes is
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[test]
+fn each_message_waits_in_the_log_and_its_agent_gets_a_notice() {
+    pass_all(
+        "message delivery",
+        &engine::message_delivery::scenarios(),
+        || (),
+    );
+}
+
+/// What each request does in each state of a place, what one asked while an
+/// act runs is given, and what an act that fails leaves: the tables that
+/// one function takes over, held to today's checks
+/// (flume-decides-each-change-of-a-place-in-one-function).
+#[test]
+fn today_answers_each_request_as_the_table_says() {
+    let differences = engine::requests::differences();
+    assert!(
+        differences.is_empty(),
+        "{} answers are not the table's:\n{}",
+        differences.len(),
+        differences.join("\n")
+    );
+}
+
+/// A request whose turn the store refuses starts no act and leaves the place
+/// as it stood, and its asker gets the store's words
+/// (an-act-is-done-only-after-its-event-is-committed).
+#[test]
+fn a_request_the_store_refuses_answers_the_stores_words() {
+    let found = engine::requests::refused_by_the_store();
+    assert!(
+        found.is_empty(),
+        "{} requests that the store refuses come to something else:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
+/// A request whose act ran, and whose record the store then refuses, gives
+/// its asker the store's words and never says that it was done.
+#[test]
+fn an_act_the_store_does_not_record_answers_the_stores_words() {
+    let found = engine::requests::refused_after_the_act();
+    assert!(
+        found.is_empty(),
+        "{} requests answer something else:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
+/// A request that ended an agent before the store refused it tells its asker
+/// that the agent ended, beside the store's words.
+#[test]
+fn a_refusal_after_an_agents_end_names_the_agent() {
+    let found = engine::requests::refused_after_an_end();
+    assert!(
+        found.is_empty(),
+        "{} requests do not name it:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
+/// Every scenario again, on a clock that moves one second at each reading.
+/// What a scenario comes to is not asked here, since most name their times:
+/// the events of each write give the place as the write left it, so no fact
+/// of a place is read from the clock beside its events
+/// (each-place-is-a-state-machine-built-from-its-events).
+#[test]
+fn a_moving_clock_leaves_each_change_said_by_its_events() {
+    let mut every = engine::scenarios();
+    every.extend(engine::drive_store::scenarios());
+    every.extend(engine::submitters::scenarios());
+    every.extend(engine::proposing_stages::scenarios());
+    every.extend(engine::live_controls::scenarios());
+    every.extend(engine::agent_processes::scenarios());
+    every.extend(engine::sent_notes::scenarios());
+    // Each thread takes the next scenario that none has. The clock and the
+    // lines that hosts log are a thread's own.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |count| count.get().min(8));
+    let unsaid: Vec<String> = std::thread::scope(|scope| {
+        let each: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut unsaid = vec![];
+                    while let Some(scenario) =
+                        every.get(next.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
+                    {
+                        unsaid.extend(unsaid_on_a_moving_clock(scenario));
+                    }
+                    unsaid
+                })
+            })
+            .collect();
+        each.into_iter()
+            .flat_map(|thread| thread.join().expect("a scenario's panic is caught"))
+            .collect()
+    });
+    assert!(
+        unsaid.is_empty(),
+        "{} changes are said by no event on a clock that moves:\n{}",
+        unsaid.len(),
+        unsaid.join("\n")
+    );
+}
+
+/// Each change of `scenario` that no event says, on a clock that moves.
+fn unsaid_on_a_moving_clock(scenario: &flume_conformance::Scenario<()>) -> Vec<String> {
+    flume_fakes::unsaid_changes();
+    let ran = std::panic::catch_unwind(|| {
+        flume_fakes::with_a_clock_that_moves(|| (scenario.run)(&())).err()
+    });
+    let words = match ran {
+        Ok(failure) => failure,
+        Err(panic) => panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(|words| words.to_string())),
+    };
+    let told = words.filter(|words| {
+        words.contains("no event says") || words.contains("alone do not give its state")
+    });
+    flume_fakes::unsaid_changes()
+        .into_iter()
+        .chain(told)
+        .map(|line| format!("  {}: {line}", scenario.name))
+        .collect()
+}

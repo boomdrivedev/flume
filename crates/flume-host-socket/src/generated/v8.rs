@@ -30,7 +30,6 @@ pub enum Default {
 }
 ///A drive of the account, by its id and its name, with the stores the cloud keeps for it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Drive {
     ///The drive's id.
     pub id: ::std::string::String,
@@ -69,7 +68,6 @@ impl ::std::convert::From<::std::string::String> for DriveId {
     Debug
 )]
 #[event(name = "v8.DrivePhases")]
-#[serde(deny_unknown_fields)]
 pub struct DrivePhases {
     pub defaults: DrivePhasesDefaults,
     pub drive: DriveId,
@@ -78,7 +76,6 @@ pub struct DrivePhases {
 }
 ///Each phase's default.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct DrivePhasesDefaults {
     pub construction: Default,
     pub inception: Default,
@@ -86,7 +83,6 @@ pub struct DrivePhasesDefaults {
 }
 ///One exception: a connection, a phase, and what the phase gets there.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct DrivePhasesExceptionsItem {
     pub connection: Connection,
     pub gets: Gets,
@@ -101,7 +97,6 @@ pub struct DrivePhasesExceptionsItem {
     Debug
 )]
 #[event(name = "v8.Drives")]
-#[serde(deny_unknown_fields)]
 pub struct Drives {
     ///Each drive of the account.
     pub drives: ::std::vec::Vec<Drive>,

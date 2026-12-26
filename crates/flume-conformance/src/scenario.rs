@@ -31,14 +31,21 @@ impl<H: ?Sized> Scenario<H> {
 }
 
 /// Runs each scenario over a fresh harness, and gives each failure with
-/// the scenario's name.
+/// the scenario's name. A scenario in which a place would change as no event
+/// says fails, whatever it comes to.
 pub fn failures<H>(scenarios: &[Scenario<H>], fresh: impl Fn() -> H) -> Vec<(String, String)> {
     scenarios
         .iter()
         .filter_map(|scenario| {
-            (scenario.run)(&fresh())
-                .err()
-                .map(|failure| (scenario.name.to_string(), failure))
+            flume_fakes::unsaid_changes();
+            let came = (scenario.run)(&fresh());
+            let unsaid = flume_fakes::unsaid_changes();
+            came.and_then(|()| match unsaid.is_empty() {
+                true => Ok(()),
+                false => Err(unsaid.join("; ")),
+            })
+            .err()
+            .map(|failure| (scenario.name.to_string(), failure))
         })
         .collect()
 }
@@ -150,17 +157,15 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         stages: vec![Stage {
             name: "code".into(),
             prompt: "{{brief}}\n\n{{needs}}".into(),
-            conversation: false,
+            policy: Policy::Auto,
             deliverables: vec![Deliverable::Commits],
             agents: vec![Settings::default()],
-            waits: false,
             quiet_limit: None,
             send_back_to: Some("code".into()),
             send_back_limit: Some(2),
             makes: vec![],
             repeats: false,
             hibernates: false,
-            proposes: vec![],
         }],
         fix: None,
         fix_limit: None,
@@ -170,6 +175,8 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         place: PlaceRecord {
             params: None,
             claims_origin: None,
+            launch_id: None,
+            take_up: None,
             notes_of: None,
             id: id.clone(),
             repository: repository.into(),
@@ -180,8 +187,8 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             name: "one".into(),
             branch: "fix/one".into(),
             base: "main".into(),
-            base_revision: Revision::new("c1"),
-            base_from: None,
+            base_revision: flume_fakes::commit(1),
+            base_from: Some(BaseFrom::Origin),
             location: id.0.clone(),
             binding: Binding::default(),
             brief: Some("mend it".into()),
@@ -190,9 +197,6 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             every_stage: Settings::default(),
             repository_settings: KindSettings::default(),
             repository_agents: Settings::default(),
-            hold: vec![],
-            hold_submission: false,
-            hold_words: BTreeMap::new(),
             recipients: vec![],
             recipients_from: None,
             stream: StreamHeld {
@@ -207,7 +211,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             },
             fix_of: None,
             fixes_as: None,
-            token: None,
+            token: Some("t1".into()),
             checkouts: Vec::new(),
             drive: "local".into(),
         },
@@ -218,7 +222,6 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         unsettled: vec![],
         uncarried: vec![],
         terminals: vec![],
-        holds: vec![],
         waiting: None,
         stall_after: STALL_AFTER,
         phase: Phase::Live,
@@ -238,6 +241,8 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             counts: None,
             session: None,
             round: None,
+            sent_back: None,
+            untaken: None,
         }],
         current: None,
         submission: SubmissionHeld::default(),
@@ -251,9 +256,10 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         forecast: None,
         chart: None,
         done_moves: vec![],
-        done_controls: vec![],
+        answered_controls: Default::default(),
         take: TakeHeld::default(),
         start_holds: vec![],
+        asks: vec![],
         contested: None,
     }
 }

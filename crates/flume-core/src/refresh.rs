@@ -55,7 +55,7 @@ impl Engine {
         let Some(read) = self.held(place) else {
             return Refresh::Kept {
                 command,
-                copies: CopiesStatus::CouldNotRead(format!("no place {place} stands on this host")),
+                copies: CopiesStatus::CouldNotRead(self.no_place(place)),
             };
         };
         let record = &read.state.place;

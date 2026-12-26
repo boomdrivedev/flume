@@ -4,8 +4,8 @@
 // chore's code waits on a new commit, a change's construct on the OpenSpec
 // change written, its code on every task ticked (they tick one by one), and
 // its verify on the change archived. The last stage's delivery submits the
-// place to the merge queue, whose landing ends the track; a hold makes the
-// chore's place wait on you once. Each track runs at its own pace, and a
+// place to the merge queue, whose landing ends the track; the
+// chore's agent asks you once. Each track runs at its own pace, and a
 // landed place is tidied.
 //
 // Timeline, percent of the loop:
@@ -21,7 +21,7 @@ interface Stage {
   waits: string;
   done: string;
   ticks?: number[];
-  // A stretch inside [a, b] where the place waits on you, under a hold.
+  // A stretch inside [a, b] where the place waits on your answer.
   ask?: [number, number];
   // The merge queue's landing, which no agent works.
   queue?: boolean;
@@ -279,7 +279,7 @@ export function kinds(layout: Layout) {
     desc:
       "Three tracks side by side. A fix, on fix/bump-mise from a release tool’s fix key: code waits on a new commit, then the merge queue lands it, and the place is tidied. " +
       "A change, on change/csv-export from an inbox’s send: construct waits on the OpenSpec change written; code waits on every task ticked, and its six tasks tick one by one; " +
-      "verify waits on the change archived; the merge queue lands it; the place is tidied. A chore, on chore/bump-deps from your /launch: code works, its place waits on you once under a hold, works again " +
+      "verify waits on the change archived; the merge queue lands it; the place is tidied. A chore, on chore/bump-deps from your /launch: code works, its place waits on your answer once, works again " +
       "and commits; the merge queue lands it, and the place is tidied. Each stage starts a fresh agent and lights the next only once its deliverable exists. " +
       "A repository or a launch may declare kinds of its own in the same form.",
     still: 92,

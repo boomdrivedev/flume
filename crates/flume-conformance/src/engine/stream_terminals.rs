@@ -274,14 +274,14 @@ fn a_multiplexer_changed_while_a_change_runs(_: &()) -> Outcome {
     world.host.set_display("trial", Some("fake"), None, None);
     other.log.clear();
     world.terminal.log.clear();
-    if let Some(reason) = world.engine().message(&id, "keep it short", None).refusal() {
-        return Err(format!("the message was refused: {reason}"));
-    }
+    let key = world.message(&id, "ops", "keep it short")?;
+    world.settle(&id);
     ensure_eq!(
         other.sent_to(&construct).last().cloned(),
-        Some("keep it short".to_string()),
-        "the message's words through other"
+        Some(world.notice(&world.address(&id)?, &[&key])?),
+        "the message's notice through other"
     );
+    world.reads(&world.address(&id)?);
     write_change(&world, "one");
     world.settle(&id);
     world.settle(&id);
@@ -318,13 +318,15 @@ fn a_start_written_before(_: &()) -> Outcome {
     let other = world.other_terminal("other");
     let fix = fix_on(&world, DEFAULT_STREAM, "one")?;
     let id = World::id("fix", "one");
-    let mut held = world.held(&id).ok_or("no held state")?;
-    for stage in &mut held.stages {
-        if let Some(start) = stage.start.as_mut() {
+    world.store.again(&id, |held| {
+        for start in held
+            .stages
+            .iter_mut()
+            .filter_map(|stage| stage.start.as_mut())
+        {
             start.terminal = None;
         }
-    }
-    world.seed(&id, held);
+    });
     world
         .host
         .set_display(DEFAULT_STREAM, Some("other"), None, None);

@@ -98,6 +98,17 @@ pub trait AgentHarness {
     /// program keeps them.
     fn report_windows(&self, identity: &Identity, taken_at: Seconds, windows: &[UsageWindow]);
 
+    /// The agent's session reports `channel`, a name of the harness's own,
+    /// as the channel its program takes lines by, in place of the one it
+    /// reported before; nothing where the profile gives none.
+    fn report_channel(&self, identity: &Identity, channel: &str);
+
+    /// The channel `channel` that the agent's session reported closes.
+    fn close_channel(&self, identity: &Identity, channel: &str);
+
+    /// Each line the agent's program read at `channel` so far, in order.
+    fn read_at(&self, identity: &Identity, channel: &str) -> Vec<String>;
+
     /// Where the profile builds the windows' part, as its program's
     /// release has it or the harness scripted it, the session `identity`,
     /// a start the harness started, reads its windows with; none where the
@@ -339,9 +350,14 @@ pub fn scenarios<H: AgentHarness>() -> Vec<Scenario<H>> {
             run: model_takes_a_name_or_refuses_it::<H>,
         },
         Scenario {
-            name: "agent: a profile's answers agree with its parts: each part named once, built or degraded; send-back, on-quiet, deliver, windows and the mode's read-back offered exactly where built; and each part not built answering the lesser way",
+            name: "agent: a profile's answers agree with its parts: each part named once, built or degraded; send-back, on-quiet, the notice, windows and the mode's read-back offered exactly where built; and each part not built answering the lesser way",
             cites: &["174", "93"],
             run: answers_agree_with_the_parts::<H>,
+        },
+        Scenario {
+            name: "agent: a notice reaches the channel its session last reported",
+            cites: &["53", "174"],
+            run: a_notice_reaches_the_channel_last_reported::<H>,
         },
     ]
 }
@@ -439,7 +455,6 @@ fn answers_agree_with_the_parts<H: AgentHarness>(harness: &H) -> Outcome {
     for (part, answer) in [
         (Part::SendBack, seam.send_back()),
         (Part::OnQuiet, seam.on_quiet()),
-        (Part::Deliver, seam.deliver()),
         (Part::Windows, seam.reports_windows()),
         (Part::Mode, seam.mode_read_back()),
     ] {
@@ -483,12 +498,57 @@ fn answers_agree_with_the_parts<H: AgentHarness>(harness: &H) -> Outcome {
                 );
                 ensure_eq!(seam.reserved(), Vec::<Reserved>::new(), what);
             }
+            Part::Notice => ensure!(
+                matches!(
+                    seam.post(&folder, &who, "flume: 1 waits."),
+                    Posted::NotReached { .. }
+                ),
+                "{what}: a line was posted"
+            ),
             // Offered or not as the parts say, by the answers above; the
             // instructions are refused by the core, which asks the profile
             // nothing of them.
-            Part::SendBack | Part::OnQuiet | Part::Deliver | Part::Mode | Part::Instructions => {}
+            Part::SendBack | Part::OnQuiet | Part::Mode | Part::Instructions => {}
         }
     }
+    Ok(())
+}
+
+/// The seam-contracts spec's scenario "The seam's scenario" of "The agent
+/// seam's notice part": the line goes to the channel last reported alone,
+/// and the post after it closed is not reached. A profile that gives no
+/// channel reaches none
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+fn a_notice_reaches_the_channel_last_reported<H: AgentHarness>(harness: &H) -> Outcome {
+    let who = started(harness, "code");
+    let folder = harness.folder();
+    let line =
+        "flume: 1 waits for east/ops. ops: \"look\". Read it: flume inbox --recipient east/ops";
+    harness.report_channel(&who, "first");
+    harness.report_channel(&who, "second");
+    let posted = harness.seam().post(&folder, &who, line);
+    if !harness.seam().parts().builds(Part::Notice) {
+        ensure!(
+            matches!(posted, Posted::NotReached { .. }),
+            "a profile that gives no channel posted a line"
+        );
+        return Ok(());
+    }
+    ensure_eq!(posted, Posted::Posted, "the post to the second channel");
+    ensure_eq!(
+        (
+            harness.read_at(&who, "first"),
+            harness.read_at(&who, "second")
+        ),
+        (Vec::<String>::new(), vec![line.to_string()]),
+        "what each channel read"
+    );
+    harness.close_channel(&who, "second");
+    let after = harness.seam().post(&folder, &who, line);
+    ensure!(
+        matches!(&after, Posted::NotReached { why } if !why.is_empty()),
+        "the post after the channel closed: {after:?}"
+    );
     Ok(())
 }
 
@@ -726,10 +786,22 @@ fn the_command_passes_own_settings<H: AgentHarness>(harness: &H) -> Outcome {
         }
         Ok(())
     };
+    // What the command passes past the keys the profile reserves: a
+    // reserved key it passes is flume's, given by no layer.
+    let reserved = harness.seam().reserved();
+    let passed = |command: &AgentCommand| {
+        harness
+            .own_passed(command)
+            .map(|mut passed| {
+                passed.retain(|key, _| reserved.iter().all(|reserved| reserved.key != *key));
+                passed
+            })
+            .filter(|passed| !passed.is_empty())
+    };
     let none = command(&BTreeMap::new());
     within(&none)?;
     ensure_eq!(
-        harness.own_passed(&none),
+        passed(&none),
         None,
         "own settings passed by a command given none"
     );
@@ -741,7 +813,7 @@ fn the_command_passes_own_settings<H: AgentHarness>(harness: &H) -> Outcome {
     let given = command(&a_line());
     within(&given)?;
     ensure_eq!(
-        harness.own_passed(&given),
+        passed(&given),
         Some(a_line()),
         "the own settings the command passes"
     );

@@ -95,7 +95,7 @@ backon = { version = "1.6", default-features = false, features = [
   "tokio-sleep",
 ] }
 # The id of each capacity the socket sends, a random UUID of version 4,
-# and of each message the cloud proof's calls send (tests/cloud.rs).
+# and of each message the cloud proof's calls send (tests/end_to_end/cloud.rs).
 uuid = { version = "1", features = ["v4"] }
 # LiveStore's Rust client, the drive store's one profile: its store, the
 # leader that keeps a store's events in a folder, and the schema its
@@ -131,8 +131,8 @@ path = "tests/profiles/stand-in/claude.rs"
 test = false
 required-features = ["tools"]
 
-# The count of the calls to a remote under load over real git, which the
-# gate runs alone (a-host-fetches-only-for-an-act-even-under-load).
+# The count of the calls to a remote under load over real git
+# (a-host-fetches-only-for-an-act-even-under-load).
 [[test]]
 name = "calls"
 path = "tests/profiles/calls/main.rs"
@@ -166,7 +166,7 @@ command-fds = "0.3.3"
 nix = { version = "0.31", features = ["fs"] }
 # The cloud proof's calls, as a running cloud's stand-in member, to the
 # member's own routes, made as the attachment crate's own proof makes them
-# (tests/cloud.rs).
+# (tests/end_to_end/cloud.rs).
 ureq = { version = "3.5.2", default-features = false }
 # The time the cloud proof asks a sync token at.
 time.workspace = true
@@ -180,6 +180,11 @@ weir-resident = { workspace = true, features = ["kit"] }
 # (tests/profiles/tools/claims_boom.rs). Both are the versions weir-attach
 # already locks.
 ed25519-dalek = "2"
+# The tables of the pinned sluice's store, in which a test of the merge
+# queue's profile damages one branch's document
+# (tests/profiles/tools/merge_queue_sluice.rs), at the version
+# livestore-sqlite takes.
+rusqlite = "0.37.0"
 base64 = "0.22"
 # The main checkouts' tests, as the runner's took them: a property test of
 # every view's facts, and a scratch folder of a test's own.

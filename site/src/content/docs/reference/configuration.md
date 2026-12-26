@@ -322,14 +322,14 @@ never begun, or a fresh start replaced it; a short end says whether it
 needs an answer or found work.
 
 Each wait of the place is a span too, naming whom the place waited on
-and for what. Its caller is waited on for an answer, a hold or another
+and for what. Its caller is waited on for an answer or another
 move, and the host for room. The merge queue is waited on from the
 submission to its landing or its refusal. A person is waited on while
 the agent asks or its program shows a dialog. A wait's span says whether
-a hold stood over it and whether it stalled.
+it stalled.
 
 A record goes at each change: a start, an end, a wait begun or ended, a
-hold, a stall and a stuck stage. Under a start's span go `agent unknown`,
+stall and a stuck stage. Under a start's span go `agent unknown`,
 once a watch on its agent's exit is out of reach, `agent exited`, and
 `agent holds room`, once a settle reads the agent of a start closed
 never begun not quiet. A backend so shows a place as it stands before
@@ -358,7 +358,7 @@ own environment gives there. While traces go, it also gets a
 and what a command the agent runs reports, so names the place and nests
 under the start.
 
-No word of a brief, a prompt, a stop-short, an answer, a hold or a
+No word of a brief, a prompt, a stop-short, an answer or a
 failure leaves the host, and no path does. flume's own warnings go as
 records in its own words, each path replaced by `<path>` and each value
 shaped as a credential by `<set>`.
@@ -654,7 +654,7 @@ settings, each entry named for a program
 | Key | Values | Meaning |
 |---|---|---|
 | `file` | a path | a settings file in the program's own words, JSON where its name ends `.json` and TOML where it ends `.toml`, its top level a table, its keys beneath `settings` |
-| `settings` | a table | the program's own keys as it spells them, each taken whole |
+| `settings` | a table | the program's own keys as it spells them, each taken whole, but for those the program's agent profile reserves, such as Claude Code's `crossSessionInbound`, which flume's notices own ([keys another setting owns](/guides/agent-settings/#keys-another-setting-owns)) |
 
 ```toml
 [agents.programs.claude]
@@ -1135,7 +1135,7 @@ known fields fail, naming every field that does.
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
 | `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |
 | `makes` | a list of names | what it makes besides its deliverable, each recorded as a line of `made.jsonl` | none |
-| `wait` | `true`, `false` | the stage is held before it starts until a retry names it | `false` |
+| `wait` | `true`, `false` | the stage waits for its caller before it starts, until a retry names it | `false` |
 | `quiet` | a whole number then `s`, `m` or `h`, as `"45m"` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short | 30 minutes |
 | `on_fail` | a stage's name | read from the last stage: where a failed or conflicting submission sends the place back, and found work from the last stage where it names a stage before the last; found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | a whole number from 0 | read from the last stage: how many times the place may go back before it waits for you | 3 |
@@ -1168,10 +1168,10 @@ lists what a prompt may ask for.
 | `XDG_CONFIG_HOME` | every command | where the host's configuration lies, with its sources and its lock of kinds, `~/.config` where unset |
 | `XDG_STATE_HOME` | every command | where flume keeps its state, `~/.local/state` where unset |
 | `XDG_DATA_HOME` | every command that starts an agent | where flume writes its Claude Code plugin, `~/.local/share` where unset |
-| `FLUME_RECIPIENT` | `launch`, `wait`, `inbox` | the recipient where a command names none |
+| `FLUME_RECIPIENT` | `launch`, `wait`, `inbox` | the recipient where a command names none; flume sets it on each agent and each command's run to the address of its place's agent, where the place has one |
 | `FLUME_AGENT`, `FLUME_SECRET` | `needs`, `ack`, `hook` | the identity and secret of the agent's start, set by flume on each agent |
 | `FLUME_PLACE`, `FLUME_STAGE` | `hook`, `wait`, `inbox` | the agent's place and stage; a command run in a role's run takes its role from `FLUME_PLACE` |
-| `FLUME_RECORD` | `hook`, `ack started`, `ack received` | the file of the start's record in the place's own folder, set by flume on each agent whose profile reads that it started; where it is unset, the acks ask flume host for the record |
+| `FLUME_RECORD` | `hook`, `ack` | the file of the start's record in the place's own folder, set by flume on each agent and each command's run; an ack is refused where it is unset |
 | `FLUME_BRANCH` | `hook` | the place's branch, set by flume on an agent only where its place has one; the guard refuses a submit, merge or push only where it is set, never in a standing role's session |
 | `HERDR_*` | the herdr terminal | the pane a command runs in, read as its session; stripped from every herdr call flume makes and from every `sluice` command it runs |
 | `REX_BLOCK`, `REX_SERVER` | the Rex terminal | the block a command runs in, on its server, read as its session; every `REX_*` stripped from every Rex call flume makes and from every `sluice` command it runs |

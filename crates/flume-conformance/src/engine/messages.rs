@@ -33,9 +33,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_message_to_an_address_no_source_declares,
         },
         Scenario {
-            name: "message: a message to east/planner with a bound of a minute is refused naming that a bound is how long a message waits for a place's agent, and so is one naming an answer's key, each recording nothing",
+            name: "message: a message to east/planner naming an answer's key is refused, recording nothing",
             cites: &["42", "53"],
-            run: a_bound_with_an_address,
+            run: a_key_with_an_address,
         },
         Scenario {
             name: "message: on a host whose ends_expire is 48h, the pane ops messaging east/planner records in the store of the host one weir-delivery/3 keyed message/east/planner/ and eight hex characters, its readers east/planner alone, its message ops messages east/planner: and the words on the next line, expiring 48 hours after it was recorded, and the store of local holds none of it, a role's messages waiting at its address",
@@ -43,7 +43,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_message_recorded,
         },
         Scenario {
-            name: "message: a command that reads no recipient of its own messaging east/planner records a delivery whose message begins A message to east/planner:",
+            name: "message: a command that reads no recipient of its own messaging east/planner records a delivery whose message begins A message:",
             cites: &["43", "53"],
             run: a_message_from_no_one_the_command_names,
         },
@@ -107,6 +107,7 @@ pub(crate) fn records(world: &World) -> Result<Vec<Record>, String> {
         .drives
         .host()
         .delivery_events(0)?
+        .events
         .into_iter()
         .map(|numbered| numbered.event)
         .collect())
@@ -156,7 +157,7 @@ fn a_message_to_a_role_with_no_run_live(_: &()) -> Outcome {
     let answer =
         world
             .engine
-            .message_address(PLANNER, "the nightly job failed", None, &from(Some("ops")));
+            .message_address(PLANNER, "the nightly job failed", &from(Some("ops")));
     let (key, address, found, run) = messaged(&answer)?;
     ensure!(keyed_for(&key, PLANNER), "the key {key}");
     ensure_eq!(
@@ -175,7 +176,7 @@ fn a_message_to_a_role_with_no_run_live(_: &()) -> Outcome {
     );
     ensure_eq!(
         recorded.message.as_str(),
-        "ops messages east/planner:\nthe nightly job failed",
+        "ops messages:\nthe nightly job failed",
         "the delivery's message"
     );
     ensure_eq!(runs(&world), vec![planner_id()], "the runs launched");
@@ -192,7 +193,7 @@ fn a_message_to_an_address_no_source_declares(_: &()) -> Outcome {
     let before = records(&world)?;
     let answer = world
         .engine
-        .message_address("east/nobody", "words", None, &from(Some("ops")));
+        .message_address("east/nobody", "words", &from(Some("ops")));
     let reason = answer.refusal().ok_or("the message was taken")?;
     ensure!(
         reason.contains("no source of the host declares east/nobody"),
@@ -203,22 +204,12 @@ fn a_message_to_an_address_no_source_declares(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_bound_with_an_address(_: &()) -> Outcome {
+fn a_key_with_an_address(_: &()) -> Outcome {
     let world = World::new();
     configure(
         &world,
         "Read what is pending for you.",
         planner_run(None, None),
-    );
-    let answer = world
-        .engine
-        .message_address(PLANNER, "words", Some(60), &from(Some("ops")));
-    let reason = answer
-        .refusal()
-        .ok_or("the message with a bound was taken")?;
-    ensure!(
-        reason.contains("a bound is how long a message waits for a place's agent"),
-        "the refusal: {reason}"
     );
     let keyed = Answering {
         key: Some(
@@ -229,7 +220,7 @@ fn a_bound_with_an_address(_: &()) -> Outcome {
         by: Some("ops".into()),
         made: None,
     };
-    let answer = world.engine.message_address(PLANNER, "words", None, &keyed);
+    let answer = world.engine.message_address(PLANNER, "words", &keyed);
     let reason = answer.refusal().ok_or("the message with a key was taken")?;
     ensure!(
         reason.contains("goes to the place that asked"),
@@ -252,7 +243,7 @@ fn a_message_recorded(_: &()) -> Outcome {
     let answer =
         world
             .engine
-            .message_address(PLANNER, "the nightly job failed", None, &from(Some("ops")));
+            .message_address(PLANNER, "the nightly job failed", &from(Some("ops")));
     messaged(&answer)?;
     let records = records(&world)?;
     let formats: Vec<&str> = records.iter().map(Record::format).collect();
@@ -268,7 +259,7 @@ fn a_message_recorded(_: &()) -> Outcome {
     ensure_eq!(&recorded.readers, &vec![PLANNER.to_string()], "its readers");
     ensure_eq!(
         recorded.message.as_str(),
-        "ops messages east/planner:\nthe nightly job failed",
+        "ops messages:\nthe nightly job failed",
         "its message"
     );
     ensure_eq!(
@@ -277,7 +268,7 @@ fn a_message_recorded(_: &()) -> Outcome {
         "its expiry"
     );
     ensure_eq!(
-        world.drive.delivery_events(0)?.len(),
+        world.drive.delivery_events(0)?.events.len(),
         0,
         "the deliveries of the store of local"
     );
@@ -291,17 +282,11 @@ fn a_message_from_no_one_the_command_names(_: &()) -> Outcome {
         "Read what is pending for you.",
         planner_run(None, None),
     );
-    messaged(
-        &world
-            .engine
-            .message_address(PLANNER, "look", None, &from(None)),
-    )?;
+    messaged(&world.engine.message_address(PLANNER, "look", &from(None)))?;
     let messages = messages(&world)?;
     ensure_eq!(messages.len(), 1, "the messages recorded");
     ensure!(
-        messages[0]
-            .message
-            .starts_with("A message to east/planner:\n"),
+        messages[0].message.starts_with("A message:\n"),
         "its message: {}",
         messages[0].message
     );
@@ -321,7 +306,6 @@ fn a_message_wakes_the_role(_: &()) -> Outcome {
     let (_, _, found, woken) = messaged(&world.engine.message_address(
         address,
         "look at the nightly job",
-        None,
         &from(Some("ops")),
     ))?;
     ensure_eq!(
@@ -342,7 +326,7 @@ fn a_message_wakes_the_role(_: &()) -> Outcome {
     world.record(
         HOST_STORE,
         "message/east/planner/0a1b2c3d",
-        "A message to east/planner:\nlook",
+        "A message:\nlook",
         &[PLANNER],
     )?;
     ensure_eq!(
@@ -371,7 +355,6 @@ fn a_message_collected(_: &()) -> Outcome {
     let (key, ..) = messaged(&world.engine.message_address(
         PLANNER,
         "the nightly job failed",
-        None,
         &from(Some("ops")),
     ))?;
     let (ends, messages) = match world.engine.inbox(PLANNER, None, false) {
@@ -461,7 +444,6 @@ fn expired_and_kept(_: &()) -> Outcome {
     let (key, ..) = messaged(&world.engine.message_address(
         PLANNER,
         "the nightly job failed",
-        None,
         &from(Some("ops")),
     ))?;
     world.host.advance(2 * 60 * 60);
@@ -508,7 +490,6 @@ fn a_roles_messages_and_the_places_reporting_to_it(_: &()) -> Outcome {
     let (key, _, _, run) = messaged(&world.engine.message_address(
         ops,
         "the nightly job failed\nsince Tuesday",
-        None,
         &from(Some("ops")),
     ))?;
     let status = address_of(&world, ops)?;

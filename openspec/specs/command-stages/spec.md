@@ -44,12 +44,12 @@ A launch SHALL be refused, naming the command stage and making nothing, where th
 
 ### Requirement: A command is filled from the launch's parameters alone
 
-Each word of a command SHALL have `{{params}}` filled with the absolute path of the place's own `params` file, and nothing else filled. flume SHALL put no word of the parameters in a command's words, a prompt, the held document or an event, and SHALL run no word of a command through a shell's reading (`a-launch-carries-parameters-that-flume-never-reads`).
+Each word of a command SHALL have `{{params}}` filled with the absolute path of the place's own `params` file, and nothing else filled. flume SHALL put no word of the parameters in a command's words, a prompt or an event, and SHALL run no word of a command through a shell's reading (`a-launch-carries-parameters-that-flume-never-reads`).
 
 #### Scenario: The run's words
 
 - **WHEN** update@1 is launched with a parameters file
-- **THEN** the run's words are the program's path, `--level` and the path of the place's `params`, and neither the held document, the run's prompt nor any event committed holds the parameters' text
+- **THEN** the run's words are the program's path, `--level` and the path of the place's `params`, and neither the run's prompt nor any event committed holds the parameters' text
 
 ### Requirement: A command's run takes no room, no account and no prompt
 

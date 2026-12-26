@@ -1029,7 +1029,7 @@ fn send_clears_what_is_typed<H: TerminalHarness>(harness: &H) -> Outcome {
 }
 
 fn session_names_the_callers<H: TerminalHarness>(harness: &H) -> Outcome {
-    let session = harness.seam().session();
+    let session = harness.seam().session()?;
     ensure_eq!(session, harness.session(), "the session");
     ensure!(
         session.as_ref().is_none_or(|name| !name.trim().is_empty()),
@@ -1228,8 +1228,12 @@ impl Terminal for Counted {
         self.call().setup()
     }
 
-    fn session(&self) -> Option<String> {
+    fn session(&self) -> Result<Option<String>, String> {
         self.call().session()
+    }
+
+    fn address(&self, named: &str) -> Result<Option<String>, String> {
+        self.call().address(named)
     }
 
     fn attach(&self, session: Option<&str>, view: View) -> Attached {

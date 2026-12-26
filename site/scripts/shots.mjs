@@ -58,7 +58,7 @@ const pages = [
     "kinds",
     "places-and-herdr",
     "claude-code",
-    "callers-and-holds",
+    "callers-and-waits",
     "roles-and-wake",
     "agent-settings",
     "merge-queue",

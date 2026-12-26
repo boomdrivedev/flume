@@ -8,6 +8,9 @@
 //! lets the stop through where no flume host answers. Each hook's logic
 //! is tested in-process over the fakes in `hooks.rs`.
 
+#[path = "../end_to_end/left_messages.rs"]
+mod left_messages;
+
 use super::agent_claude::fixture;
 use crate::common::*;
 use flume::profiles::place::git_worktree;
@@ -39,6 +42,9 @@ struct Agent {
     identity: String,
     secret: String,
     stage: String,
+    /// The place's own address, which the agent's commands act as
+    /// (`FLUME_RECIPIENT`).
+    recipient: String,
     /// The file of the start's record (`FLUME_RECORD`).
     record_file: String,
     plugin: PathBuf,
@@ -93,7 +99,7 @@ lands = false
 [[kinds.talk.stages]]
 name = "chat"
 prompt = "prompts/work.md"
-conversation = true
+policy = "manual"
 agents = [{}]
 "#;
 
@@ -302,6 +308,7 @@ impl Host {
             identity,
             secret: word("FLUME_SECRET"),
             stage,
+            recipient: word("FLUME_RECIPIENT"),
             record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
@@ -444,7 +451,8 @@ impl Host {
     /// Where `flume ack leased` keeps the start's lease.
     fn lease(&self, agent: &Agent) -> PathBuf {
         super::hooks::lease_of(
-            &StateDir::at(self.path("state/flume")),
+            &self.path("state/flume"),
+            crate::common::held::stores_of(&self.path("state"), &self.user),
             &agent.place,
             &agent.identity,
         )
@@ -452,27 +460,33 @@ impl Host {
 
     /// Every file under flume's state directory and its text.
     fn state(&self) -> Vec<(PathBuf, Vec<u8>)> {
-        let mut found = vec![];
-        let mut todo = vec![self.path("state")];
-        while let Some(dir) = todo.pop() {
-            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    todo.push(path);
-                } else {
-                    let text = std::fs::read(&path).unwrap_or_default();
-                    found.push((path, text));
-                }
+        files_under(self.path("state"))
+    }
+}
+
+/// Every file under `dir` and its text.
+fn files_under(dir: PathBuf) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = vec![];
+    let mut todo = vec![dir];
+    while let Some(dir) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                todo.push(path);
+            } else {
+                let text = std::fs::read(&path).unwrap_or_default();
+                found.push((path, text));
             }
         }
-        found.sort();
-        found
     }
+    found.sort();
+    found
 }
 
 impl Agent {
     /// The environment Claude Code gives the agent's hooks: the four
-    /// FLUME_* words, the plugin's root, its `PATH` and `FLUME_RECORD`.
+    /// FLUME_* words, the plugin's root, its `PATH`, `FLUME_RECORD` and
+    /// `FLUME_RECIPIENT`.
     fn env(&self) -> Vec<(String, String)> {
         vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
@@ -485,6 +499,7 @@ impl Agent {
             ),
             ("PATH".into(), self.path.clone()),
             ("FLUME_RECORD".into(), self.record_file.clone()),
+            ("FLUME_RECIPIENT".into(), self.recipient.clone()),
         ]
     }
 }
@@ -681,10 +696,12 @@ fn with_no_flume_host_the_stop_leaves_no_process() {
         json!({ "prompt": agent.prompt }),
     );
     commit_in(&agent.place, "parser.rs");
-    let store = StateDir::at(host.path("state/flume"));
-    let id = PlaceId::new(&agent.place);
-    let before = store.read(&id).expect("the place's held state");
     host.end_flume_host();
+    // No store of this host syncs, so each lies in the data folder
+    // (a-history-that-only-its-host-holds-lives-in-the-data-folder).
+    let stores = || -> Vec<(PathBuf, Vec<u8>)> { files_under(host.path("data/flume/stores")) };
+    let before = stores();
+    assert!(!before.is_empty(), "no store lies in the data folder");
     let (ran, left) = host.hook_leaving(&agent, "stop", json!({ "stop_hook_active": false }));
     assert_eq!(ran.code, 0, "{}", ran.err);
     assert_eq!(decision(&ran), None, "the stop let through");
@@ -695,11 +712,7 @@ fn with_no_flume_host_the_stop_leaves_no_process() {
         "the refusal said once: {}",
         ran.err
     );
-    assert_eq!(
-        store.read(&id).expect("the place's held state"),
-        before,
-        "the place's held state as it was"
-    );
+    assert!(stores() == before, "the hook wrote a store");
 }
 
 /// The record in the place's own folder that the hooks of `agent` write.
@@ -711,21 +724,40 @@ fn record_of(host: &Host, agent: &Agent) -> flume::profiles::agent::claude::reco
     )
 }
 
+/// What a hook says where flume host's socket takes its connection and
+/// answers nothing: what did not come, and the bound of its wait.
+const SILENT: &str = "flume host did not give its hello within 5s";
+
+/// What a hook says where no flume host answers: the socket that it tried.
+const AWAY: &str = ".sock";
+
 /// The hook for `event` run as [`Host::hook`] runs it, which ends within
-/// the time Claude Code gives it and says nothing on its error stream.
-fn hook_in_time(host: &Host, agent: &Agent, event: &str, input: Value) -> Ran {
+/// the time Claude Code gives it, and says once on its error stream that
+/// flume host did not answer, in the words `why`.
+fn hook_in_time(host: &Host, agent: &Agent, event: &str, input: Value, why: &str) -> Ran {
     let began = std::time::Instant::now();
     let ran = host.hook(agent, event, input);
     let took = began.elapsed();
     assert!(took < HOOKS_TIME, "the hook {event} ended after {took:?}");
-    assert_eq!(ran.err, "", "the hook {event}'s error stream");
+    assert!(
+        ran.err.lines().count() == 1 && ran.err.contains(why),
+        "the hook {event}'s error stream: {}",
+        ran.err
+    );
     ran
+}
+
+/// What the hooks of `agent` left that flume host did not take in, by the
+/// word of each.
+fn left_words(host: &Host, agent: &Agent) -> Vec<Value> {
+    let store = StateDir::at(host.path("state/flume"));
+    flume::messages::left_by(&store.folder(&PlaceId::new(&agent.place)), &agent.identity)
 }
 
 #[test]
 fn a_start_goes_on_by_itself_after_flume_host_was_silent() {
     // flume host answers nothing for longer than Claude Code gives a hook.
-    // Both acks are written meanwhile, and once flume host runs again its
+    // Both acks are left meanwhile, and once flume host runs again its
     // own look moves the start on, with no act asked of it
     // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it,
     // flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
@@ -740,17 +772,21 @@ fn a_start_goes_on_by_itself_after_flume_host_was_silent() {
         &agent,
         "session-start",
         json!({ "source": "startup" }),
+        SILENT,
     );
     let ran = hook_in_time(
         &host,
         &agent,
         "user-prompt-submit",
         json!({ "prompt": agent.prompt }),
+        SILENT,
     );
     assert_eq!(decision(&ran), None, "the first prompt let through");
-    let record = record_of(&host, &agent);
-    assert!(record.started().is_some(), "no started ack");
-    assert!(record.received_any(), "no received ack");
+    let left = left_words(&host, &agent);
+    assert!(
+        left.len() == 2 && left[0]["word"] == "started" && left[1]["word"] == "received",
+        "{left:?}"
+    );
     let silent = HOOKS_TIME + Duration::from_secs(1);
     std::thread::sleep(silent.saturating_sub(began.elapsed()));
     drop(held);
@@ -762,8 +798,8 @@ fn a_start_goes_on_by_itself_after_flume_host_was_silent() {
 #[test]
 fn a_start_goes_on_by_itself_after_flume_host_was_away() {
     // The SessionStart hook runs while no flume host answers. Its ack is
-    // written, and a flume host served later over the same state reads it
-    // at its own look
+    // left, and a flume host served later over the same state takes it in
+    // at its start, once
     // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     let host = Host::new("away-host");
     host.every.set(LOOKS_EVERY);
@@ -775,11 +811,9 @@ fn a_start_goes_on_by_itself_after_flume_host_was_away() {
         &agent,
         "session-start",
         json!({ "source": "startup" }),
+        AWAY,
     );
-    assert!(
-        record_of(&host, &agent).started().is_some(),
-        "no started ack"
-    );
+    assert_eq!(left_words(&host, &agent).len(), 1, "no started ack");
     host.serves.set(true);
     let status = until_it_holds(&host, &agent.place, Duration::from_secs(30), |status| {
         status["places"][0]["stages"][0]["state"] != "starting"
@@ -787,6 +821,85 @@ fn a_start_goes_on_by_itself_after_flume_host_was_away() {
     assert_eq!(
         status["places"][0]["stages"][0]["state"], "started",
         "{status}"
+    );
+    assert!(left_words(&host, &agent).is_empty(), "a message stands");
+    assert!(
+        record_of(&host, &agent).started().is_some(),
+        "no started ack"
+    );
+}
+
+#[test]
+fn a_hook_leaves_its_message_with_no_flume_host() {
+    // The command-line spec's "Each message with no flume host" and "Another
+    // start's file", and the place-decisions spec's messages taken in at
+    // flume host's start: each hook with something to say, and the wrapper
+    // of a command's run, leaves one message that the host's user alone
+    // reads, the hooks exiting 0 and the wrapper with its command's exit.
+    use std::os::unix::fs::PermissionsExt;
+    let host = Host::new("messages-no-host");
+    let agent = host.launch("fix");
+    host.hold_lease(&agent);
+    host.end_flume_host();
+    let messages =
+        PathBuf::from(StateDir::at(host.path("state/flume")).folder(&PlaceId::new(&agent.place)))
+            .join(flume::messages::MESSAGES);
+    let standing = || -> Vec<PathBuf> {
+        std::fs::read_dir(&messages)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect()
+    };
+    let env = agent.env();
+    let env: Vec<(&str, &str)> = env
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    let ask = json!({ "tool_name": "AskUserQuestion", "tool_input": {}, "tool_use_id": "toolu_q" });
+    let said = [
+        ("session-start", json!({ "source": "startup" })),
+        ("user-prompt-submit", json!({ "prompt": agent.prompt })),
+        ("pre-tool-use", ask.clone()),
+        ("post-tool-use", ask),
+        ("stop-failure", json!({ "error": "rate_limit" })),
+        ("session-end", json!({ "reason": "other" })),
+    ];
+    for (n, (event, input)) in said.into_iter().enumerate() {
+        let ran = host.hook(&agent, event, input);
+        assert_eq!(ran.code, 0, "{event}: {}", ran.err);
+        assert!(ran.err.contains(".sock"), "{event}: {}", ran.err);
+        assert_eq!(standing().len(), n + 1, "the messages after {event}");
+    }
+    let report = json!({ "rateLimits": [{ "kind": "five_hour", "percentUsed": 7 }] });
+    let ran = host.flume(&["hook", "usage"], &env, &report.to_string());
+    assert_eq!((ran.code, standing().len()), (0, 7), "{}", ran.err);
+    let ran = host.flume(&["ack", "exited", "3"], &env, "");
+    assert_eq!((ran.code, standing().len()), (3, 8), "{}", ran.err);
+    for path in standing() {
+        let mode = std::fs::metadata(&path).expect("a message").permissions();
+        assert_eq!(mode.mode() & 0o777, 0o600, "{}", path.display());
+        let text = std::fs::read_to_string(&path).expect("its text");
+        assert!(!text.contains(&agent.secret), "{text}");
+    }
+    let mut wrong = agent.env();
+    wrong[1].1 = "not-the-secret".into();
+    let start = json!({ "source": "startup" });
+    let ran = host.hook_in(&agent, "session-start", start, &wrong);
+    assert_eq!((ran.code, standing().len()), (0, 8), "{}", ran.err);
+
+    let damaged = messages.join("notes.txt");
+    std::fs::write(&damaged, "no message").expect("a file that is no message");
+    host.serves.set(true);
+    host.status(&agent.place);
+    assert_eq!(standing(), [damaged], "what stands once flume host serves");
+    let record = record_of(&host, &agent);
+    assert!(record.started().is_some() && record.received_any());
+    assert!(record.asking().is_none(), "the answered call reads asked");
+    assert_eq!(
+        record.failure().map(|failed| failed.error),
+        Some("rate_limit".into())
     );
 }
 
@@ -803,6 +916,7 @@ fn a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent() {
         &agent,
         "user-prompt-submit",
         json!({ "prompt": agent.prompt, "permission_mode": "default" }),
+        SILENT,
     );
     let blocked = decision(&ran).expect("the prompt blocked");
     assert_eq!(blocked["decision"], "block", "{blocked}");
@@ -811,16 +925,34 @@ fn a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent() {
         reason.contains("`manual`") && reason.contains("`bypassPermissions`"),
         "{blocked}"
     );
-    let record = record_of(&host, &agent);
-    assert!(!record.received_any(), "the prompt held back was acked");
-    let mode = record
-        .unsettled()
-        .expect("the word that it began otherwise")
-        .unsettled
-        .mode
-        .expect("the modes");
+    let left = left_words(&host, &agent);
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0]["word"], "otherwise", "{left:?}");
+    let mode = &left[0]["otherwise"]["mode"];
     assert_eq!(
-        (mode.asked.as_str(), mode.began.as_deref()),
-        ("bypassPermissions", Some("manual"))
+        (&mode["asked"], &mode["began"]),
+        (&json!("bypassPermissions"), &json!("manual")),
+        "{left:?}"
+    );
+}
+
+/// The plugin's own script passes over the built binary: each hook as
+/// Claude Code runs it, on the inputs that Claude Code handed it.
+#[test]
+fn the_plugins_hooks_pass_their_script() {
+    isolate();
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/claude/tests/hooks.sh"
+    );
+    let ran = Command::new("bash")
+        .args([script, env!("CARGO_BIN_EXE_flume")])
+        .output()
+        .expect("the plugin's script runs");
+    assert!(
+        ran.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr)
     );
 }

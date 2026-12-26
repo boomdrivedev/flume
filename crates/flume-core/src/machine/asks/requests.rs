@@ -1,0 +1,1165 @@
+//! What a caller, an agent or a member asks of a place, and what becomes of
+//! the answers, moves and controls that they gave.
+
+use crate::acts::{keyed, start_under};
+use crate::answer_takes::{mark_sent, same_take, take_words};
+use crate::chart::{decision_at, unapplied};
+use crate::hibernate::hibernating;
+use crate::launch::and_list;
+use crate::live_controls::place_named;
+use crate::machine::decide::{family, Decides, Step};
+use crate::machine::state::{priority_set, stream_set};
+use crate::machine::words::of_host;
+use crate::question_moves::{answer_move, claim, record_move, take_move, MemberMove};
+use crate::start::Starts;
+use flume_seams::*;
+use std::collections::BTreeMap;
+
+family!(Requests:
+    SetPriority,
+    Reprioritised,
+    MoveToStream,
+    ControlRefused,
+    MoveClaimed,
+    MoveTaken,
+    MoveRefused,
+    MoveAnswered,
+    SessionStopped,
+    HibernatedStopped,
+    RetryTaken,
+    ReadinessRead,
+    CallerAsked,
+    DecisionAnswered,
+    StoppedShort,
+    AnswerClaimed,
+    ClaimLetGo,
+    HandingMarked,
+    WordsSent,
+    HandingEnded,
+    TakeSettled,
+    TakeLetGo,
+    SessionAnswered,
+    SessionLetGo,
+    SessionEnded,
+    LeftInPane,
+    KeptForEnds,
+    StillPending,
+    DeliveriesOwed,
+    WorktreeGone,
+    TidyKept,
+    SetupBegins,
+    RolesUnwoken,
+);
+
+/// The refusal of a place whose work is over.
+fn over(held: &HeldState) -> String {
+    format!("the work of the place {} is over", held.place.id)
+}
+
+/// A live control of the place, with what this host's answer of it holds
+/// beside what the turn decides.
+#[derive(Clone, Debug)]
+pub(crate) struct ControlAsked {
+    pub id: String,
+    /// The host's own id for the store's drive.
+    pub host: Option<String>,
+    /// The home folder of the host's user, which no answer names.
+    pub home: Option<String>,
+    pub at: String,
+}
+
+impl ControlAsked {
+    pub fn answer(&self, done: bool, words: &str) -> ControlAnswerFacts {
+        ControlAnswerFacts {
+            done,
+            words: Some(of_host(words, self.home.clone())),
+            host: self.host.clone(),
+            at: self.at.clone(),
+        }
+    }
+
+    /// Does the control by `act` and answers it, in one turn. A control that
+    /// the place holds the answer of gets that answer, and nothing is written
+    /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+    fn decide(
+        &self,
+        held: &mut HeldState,
+        act: impl FnOnce(&mut HeldState) -> Step<Result<String, String>>,
+    ) -> Step<ControlAnswerFacts> {
+        if let Some(answer) = held.answered_controls.get(&self.id) {
+            return Step::Keep(answer.clone());
+        }
+        let did = match held.phase {
+            Phase::Live => act(held).told(),
+            _ => Err(format!(
+                "the work of the place {} is over",
+                place_named(held)
+            )),
+        };
+        let answer = match &did {
+            Ok(words) => self.answer(true, words),
+            Err(why) => self.answer(false, why),
+        };
+        held.answered_controls
+            .insert(self.id.clone(), answer.clone());
+        held.asks.push(CallerAsk::ControlAnswered {
+            id: self.id.clone(),
+            answer: answer.clone(),
+        });
+        Step::Write(answer)
+    }
+}
+
+/// Puts the place at `priority`, by its caller
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+#[derive(Clone, Debug)]
+pub(crate) struct SetPriority {
+    pub priority: i64,
+}
+
+impl SetPriority {
+    /// Sets it, for the live control `control` where one asks.
+    fn set(&self, held: &mut HeldState, control: Option<&str>) -> Step<Result<String, String>> {
+        let priority = self.priority;
+        let name = place_named(held);
+        if held.priority == priority {
+            return Step::Keep(Ok(format!(
+                "the place {name}'s priority stood at {priority} already, so nothing changed"
+            )));
+        }
+        held.priority = priority;
+        held.priority_from = PriorityHeld {
+            from: match control {
+                Some(_) => PriorityFrom::Control,
+                None => PriorityFrom::Caller,
+            },
+            control: control.map(str::to_string),
+        };
+        Step::Write(Ok(priority_set(&name, priority)))
+    }
+}
+
+impl Decides for SetPriority {
+    /// What was done, or why it was refused.
+    type Told = Result<String, String>;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
+        if held.phase != Phase::Live {
+            return Step::Keep(Err(over(held)));
+        }
+        self.set(held, None)
+    }
+}
+
+/// A live control puts the place at `priority`, and is answered.
+#[derive(Clone, Debug)]
+pub(crate) struct Reprioritised {
+    pub control: ControlAsked,
+    pub priority: i64,
+}
+
+impl Decides for Reprioritised {
+    type Told = ControlAnswerFacts;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
+        let priority = self.priority;
+        self.control.decide(held, |held| {
+            SetPriority { priority }.set(held, Some(&self.control.id))
+        })
+    }
+}
+
+/// A live control moves the place to `stream`, and is answered. A place that
+/// runs in `stream` already is done, and one whose stream the host takes not
+/// is not. The place's later agents start in the new stream, and its running
+/// agent stays where it opened
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+#[derive(Clone, Debug)]
+pub(crate) struct MoveToStream {
+    pub control: ControlAsked,
+    pub stream: String,
+    /// The stream as the host takes it for the place's drive, or why the
+    /// host takes it not.
+    pub taken: Result<StreamHeld, String>,
+}
+
+impl Decides for MoveToStream {
+    type Told = ControlAnswerFacts;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
+        self.control.decide(held, |held| {
+            let stream = &self.stream;
+            let name = place_named(held);
+            let from = held.place.stream.name.clone();
+            if from == *stream {
+                return Step::Keep(Ok(format!(
+                    "the place {name} ran in the stream {stream} already, so nothing changed"
+                )));
+            }
+            match &self.taken {
+                Ok(taken) => held.place.stream = taken.clone(),
+                Err(why) => return Step::Keep(Err(why.clone())),
+            }
+            Step::Write(Ok(stream_set(&name, stream, &from)))
+        })
+    }
+}
+
+/// A live control whose own turn the drive's store refused, for `why`, is
+/// answered not done, and nothing else changes.
+#[derive(Clone, Debug)]
+pub(crate) struct ControlRefused {
+    pub control: ControlAsked,
+    pub why: String,
+}
+
+impl Decides for ControlRefused {
+    type Told = ControlAnswerFacts;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
+        self.control
+            .decide(held, |_| Step::Keep(Err(self.why.clone())))
+    }
+}
+
+/// Claims the member's move `made` before its act changes anything else,
+/// only while its question takes it
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+#[derive(Clone, Debug)]
+pub(crate) struct MoveClaimed {
+    pub made: MemberMove,
+}
+
+impl Decides for MoveClaimed {
+    /// Why it was refused; none where it is claimed.
+    type Told = Option<String>;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
+        match claim(held, Some(&self.made), false) {
+            Ok(()) => Step::Write(None),
+            Err(why) => Step::Keep(Some(why)),
+        }
+    }
+}
+
+/// A command stage's session is retried, by the member's move `made` where
+/// one asked it, which the act takes.
+#[derive(Clone, Debug)]
+pub(crate) struct MoveTaken {
+    pub made: Option<MemberMove>,
+}
+
+impl Decides for MoveTaken {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        take_move(held, self.made.as_ref());
+        Step::Write(())
+    }
+}
+
+/// The member's move `id`, which its act took, was refused by the act after
+/// that with `words`. The answer that follows holds them.
+#[derive(Clone, Debug)]
+pub(crate) struct MoveRefused {
+    pub id: String,
+    pub words: String,
+}
+
+impl Decides for MoveRefused {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        for done in held.done_moves.iter_mut().filter(|done| done.id == self.id) {
+            done.words = Some(self.words.clone());
+        }
+        Step::Write(())
+    }
+}
+
+/// The member's move `id` is answered, in a turn of its own.
+#[derive(Clone, Debug)]
+pub(crate) struct MoveAnswered {
+    pub id: String,
+    pub answer: MoveAnswerFacts,
+}
+
+impl Decides for MoveAnswered {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        answer_move(held, &self.id, self.answer.clone());
+        Step::Write(())
+    }
+}
+
+/// The caller's stop ended the agent `identity`. One that was kept open for
+/// its answer is let go by that stop, so its exit reads as the stop's and
+/// never as its own end
+/// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
+#[derive(Clone, Debug)]
+pub(crate) struct SessionStopped {
+    pub identity: Identity,
+}
+
+impl Decides for SessionStopped {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
+        let Some(at) = held.index_of(&self.identity) else {
+            return Step::Keep(());
+        };
+        let stage = &mut held.stages[at];
+        match stage.end.as_mut() {
+            Some(end) if stage.state == StageState::EndedShort && end.closed.is_none() => {
+                end.closed = Some(SessionClosed {
+                    at: now,
+                    by: ClosedBy::Stopped,
+                    ended_at: Some(now),
+                    left_in_pane: false,
+                });
+                Step::Write(())
+            }
+            _ => Step::Keep(()),
+        }
+    }
+}
+
+/// Stops the place's hibernating stage, which has no agent to end: its
+/// hibernation is over and the stage stopped, or, where it waits on its
+/// answer and its agent's close reads hibernated, its close reads stopped.
+#[derive(Clone, Debug)]
+pub(crate) struct HibernatedStopped;
+
+impl Decides for HibernatedStopped {
+    /// Whether a stage hibernated.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        if let Some(index) = hibernating(held) {
+            let stage = &mut held.stages[index];
+            stage.state = StageState::Stopped;
+            if let Some(start) = stage.start.as_mut() {
+                start.hibernated = None;
+            }
+            held.asks.push(stop_of(index));
+            return Step::Write(true);
+        }
+        let Some(index) = held.current.filter(|_| held.phase == Phase::Live) else {
+            return Step::Keep(false);
+        };
+        let stage = &mut held.stages[index];
+        if stage.state != StageState::EndedShort {
+            return Step::Keep(false);
+        }
+        match stage.end.as_mut().and_then(|end| end.closed.as_mut()) {
+            Some(closed) if closed.by == ClosedBy::Hibernated => {
+                closed.by = ClosedBy::Stopped;
+                if let Some(start) = stage.start.as_mut() {
+                    start.hibernated = None;
+                }
+                held.asks.push(stop_of(index));
+                Step::Write(true)
+            }
+            _ => Step::Keep(false),
+        }
+    }
+}
+
+/// The caller's stop of the hibernating stage at `index`.
+fn stop_of(index: usize) -> CallerAsk {
+    CallerAsk::Stop {
+        stage: Some(index),
+        by: None,
+        forced: false,
+    }
+}
+
+/// What a caller asked of a live place, before anything is done for it
+/// (an-act-is-done-only-after-its-event-is-committed).
+#[derive(Clone, Debug)]
+pub(crate) struct CallerAsked {
+    pub ask: CallerAsk,
+}
+
+impl Decides for CallerAsked {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        if held.phase != Phase::Live {
+            return Step::Keep(());
+        }
+        held.asks.push(self.ask.clone());
+        Step::Write(())
+    }
+}
+
+/// A retry is taken, its agents ended: what the stage's fresh agent is
+/// given is kept with the stage, and the answer it carries is recorded on
+/// the stop-short that it answers. The stage is due to run again, and what
+/// followed its last run is over: a settle starts it where this retry's own
+/// start is refused (an-act-is-done-only-after-its-event-is-committed).
+#[derive(Clone, Debug)]
+pub(crate) struct RetryTaken {
+    pub made: Option<MemberMove>,
+    /// The index of the stage retried; none for the submission.
+    pub stage: Option<usize>,
+    pub words: Option<String>,
+    /// Who asked for it, where the caller named one.
+    pub by: Option<String>,
+    pub forced: bool,
+    /// The answer, with the key of the stop-short that it answers.
+    pub answer: Option<(EndKey, AnswerHeld)>,
+    /// The wait for room of a conversation's start that carries its lost
+    /// conversation, or that waits beside the agent left in its last
+    /// start's pane; none for any other start.
+    pub wait: Option<RoomWait>,
+}
+
+impl RetryTaken {
+    /// Whether the place is set up again before the stage at `index` runs:
+    /// its readiness failed, and its kind starts no stage in an unready
+    /// place, or the stage is the first of one that does.
+    fn sets_up(held: &HeldState, index: usize) -> bool {
+        let first = held.chart.is_none() && index == 0;
+        held.unready() || first && held.readiness.failed().is_some()
+    }
+}
+
+impl Decides for RetryTaken {
+    /// Whether the setup of the place begins in the same turn, for the
+    /// asker to run.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let sets_up = self.stage.is_some_and(|index| Self::sets_up(held, index));
+        take_move(held, self.made.as_ref());
+        held.asks.push(CallerAsk::Retry {
+            stage: self.stage,
+            words: self.words.clone(),
+            by: self.by.clone(),
+            forced: self.forced,
+        });
+        if let Some(index) = self.stage {
+            crate::acts::retry_due(held, index, self.words.clone());
+            // A stage that waits on the setup waits for no room meanwhile.
+            if let Some(wait) = self.wait.as_ref().filter(|_| !held.unready()) {
+                let stage = &mut held.stages[index];
+                stage.state = StageState::WaitingForRoom;
+                // Each retry's wait is one of its own.
+                stage.since = Some(now);
+                stage.room = Some(wait.clone());
+            }
+        }
+        if let Some((key, answer)) = &self.answer {
+            if let Some(end) = held
+                .ends
+                .iter_mut()
+                .find(|end| end.answer.is_none() && end.of.end_key() == *key)
+            {
+                answered(end, answer);
+            }
+        }
+        if sets_up {
+            held.asks.push(CallerAsk::Begins(PlaceAct::Setup));
+        }
+        Step::Write(sets_up)
+    }
+}
+
+/// Records `answer` on `end`, given when it was claimed where a claim of it
+/// stands.
+pub(crate) fn answered(end: &mut EndHeld, answer: &AnswerHeld) {
+    let at = end.claim.take().map_or(answer.at, |claim| claim.at);
+    end.answer = Some(AnswerHeld {
+        at,
+        ..answer.clone()
+    });
+}
+
+/// The place was set up again, and its stage waits on readiness where that
+/// failed and the kind starts no stage in an unready place
+/// (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
+#[derive(Clone, Debug)]
+pub(crate) struct ReadinessRead {
+    /// The stage's index.
+    pub stage: usize,
+    pub readiness: Readiness,
+}
+
+impl Decides for ReadinessRead {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        held.readiness = self.readiness.clone();
+        held.asks.push(CallerAsk::Ended(PlaceAct::Setup));
+        if held.phase != Phase::Live {
+            // The work ended while the setup ran: how it ended is recorded,
+            // and no stage goes on.
+        } else if held.unready() {
+            crate::start::end_wait(&mut held.stages[self.stage]);
+            held.stages[self.stage].state = StageState::WaitingOnReadiness;
+        } else {
+            // Every session of a statechart that waited on it goes on.
+            for stage in &mut held.stages {
+                if stage.state == StageState::WaitingOnReadiness {
+                    stage.state = StageState::NotReached;
+                }
+            }
+        }
+        Step::Write(())
+    }
+}
+
+/// Answers the decision that stands at `region`, once
+/// (every-act-of-flume-is-safe-to-repeat), by the member's move `made`
+/// where one gave it
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+#[derive(Clone, Debug)]
+pub(crate) struct DecisionAnswered {
+    pub region: String,
+    pub answer: String,
+    pub by: String,
+    /// When the answer was given, once the place's agents were ended for
+    /// it.
+    pub at: Seconds,
+    pub made: Option<MemberMove>,
+}
+
+impl Decides for DecisionAnswered {
+    /// Why it was refused; none where the answer is taken.
+    type Told = Option<String>;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Self::Told> {
+        if held.phase != Phase::Live {
+            return Step::Keep(Some(over(held)));
+        }
+        let made = self.made.as_ref();
+        if let Err(why) = record_move(held, made) {
+            return Step::Keep(Some(why));
+        }
+        take_move(held, made);
+        let place = &held.place.id;
+        let region = &self.region;
+        if held.chart.is_none() {
+            return Step::Keep(Some(format!(
+                "the place {place}'s kind is no statechart kind, so it has no decision"
+            )));
+        }
+        if decision_at(held, region).is_none() {
+            let standing: Vec<String> = held
+                .chart
+                .iter()
+                .flat_map(|chart| &chart.decisions)
+                .map(|decision| decision.region.clone())
+                .collect();
+            return Step::Keep(Some(format!(
+                "the region {region} of the place {place} carries no decision standing; {}",
+                if standing.is_empty() {
+                    "none stands".to_string()
+                } else {
+                    format!("one stands at {}", and_list(standing))
+                }
+            )));
+        }
+        let Some(chart) = held.chart.as_mut() else {
+            return Step::Keep(None);
+        };
+        if let Some(taken) = unapplied(chart, region) {
+            return Step::Keep(Some(format!(
+                "the decision at {region} of the place {place} was answered {} by {} at {}, and the next settle applies it; an answer is taken once",
+                taken.answer, taken.by, taken.at
+            )));
+        }
+        let n = 1 + chart
+            .answers
+            .iter()
+            .filter(|given| given.region == *region)
+            .count();
+        chart.answers.push(AnswerGiven {
+            id: format!("{region}#{n}"),
+            region: region.clone(),
+            answer: self.answer.clone(),
+            by: self.by.clone(),
+            at: self.at,
+        });
+        // The act ends with this turn, so its move is answered in it.
+        if let Some(made) = made {
+            let answer = MoveAnswerFacts {
+                done: true,
+                words: None,
+                host: made.host.clone(),
+                at: rfc3339_of(now),
+            };
+            answer_move(held, &made.id, answer);
+        }
+        Step::Write(None)
+    }
+}
+
+/// The agent `identity` stops short, saying why
+/// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
+#[derive(Clone, Debug)]
+pub(crate) struct StoppedShort {
+    pub identity: Identity,
+    /// The agent's record that read its prompt received, where no settle
+    /// had read it before.
+    pub receipt: Option<String>,
+    pub words: String,
+    pub kind: StopKind,
+    pub addressee: Option<String>,
+    pub made: Vec<Made>,
+    pub group: Option<GroupHeld>,
+    /// How long after this stop the agent is kept open for its answer; none
+    /// where it is not kept open.
+    pub keep_open: Option<Seconds>,
+}
+
+impl Decides for StoppedShort {
+    /// Whether the stage ran and so ended short.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let Some(index) = held.index_of(&self.identity) else {
+            return Step::Keep(false);
+        };
+        let stage = &mut held.stages[index];
+        if !stage.state.running() {
+            return Step::Keep(false);
+        }
+        if let (Some(record), Some(start)) = (&self.receipt, stage.start.as_mut()) {
+            if start.prompt.received_at.is_none() {
+                super::runs::received(start, Some(record), now);
+            }
+        }
+        // The agent stops short on words that it read.
+        stage.untaken = None;
+        stage.state = StageState::EndedShort;
+        stage.end = Some(StageEnd {
+            words: Some(self.words.clone()),
+            needs: Some(self.kind),
+            addressee: self.addressee.clone(),
+            made: self.made.clone(),
+            group: self.group.clone().map(Box::new),
+            open_until: self.keep_open.map(|of| now.saturating_add(of)),
+            ..StageEnd::default()
+        });
+        Step::Write(true)
+    }
+}
+
+/// Claims the answer to the stop-short `key` for a command, only while the
+/// place waits on it, it is unanswered and no other answer's take holds
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+#[derive(Clone, Debug)]
+pub(crate) struct AnswerClaimed {
+    pub key: EndKey,
+    pub claim: AnswerClaim,
+    /// For a base place, the count of the live places on its branch.
+    pub on_branch: Option<usize>,
+}
+
+impl Decides for AnswerClaimed {
+    /// Why it was refused, where it was.
+    type Told = Result<(), String>;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Self::Told> {
+        let key = &self.key;
+        let place = &held.place.id;
+        if let Err(reason) = keyed(held, self.on_branch, place, key, None, true) {
+            return Step::Keep(Err(reason));
+        }
+        let Some(end) = held.ends.iter_mut().find(|end| end.of.end_key() == *key) else {
+            return Step::Keep(Err(format!("the place {place} holds no stop-short {key}")));
+        };
+        if let Some(other) = end.claim.as_ref().filter(|other| now < other.until) {
+            return Step::Keep(Err(format!(
+                "an answer to the stop-short {key} of the place {place} is being taken, {}: an answer is taken once, and nothing was typed",
+                take_words(other)
+            )));
+        }
+        end.claim = Some(self.claim.clone());
+        Step::Write(Ok(()))
+    }
+}
+
+/// The command that wrote `claim` lets go of it, its sendings marked on it
+/// or not, where it still stands.
+#[derive(Clone, Debug)]
+pub(crate) struct ClaimLetGo {
+    pub key: EndKey,
+    pub claim: AnswerClaim,
+}
+
+impl Decides for ClaimLetGo {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        match held.ends.iter_mut().find(|end| {
+            end.of.end_key() == self.key
+                && end
+                    .claim
+                    .as_ref()
+                    .is_some_and(|held| same_take(held, &self.claim))
+        }) {
+            Some(end) => {
+                end.claim = None;
+                Step::Write(())
+            }
+            None => Step::Keep(()),
+        }
+    }
+}
+
+/// A message is being handed to the agent `identity`, until `until`, so no
+/// settle hibernates the agent.
+#[derive(Clone, Debug)]
+pub(crate) struct HandingMarked {
+    pub identity: Identity,
+    pub until: Seconds,
+}
+
+impl Decides for HandingMarked {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        match start_under(held, &self.identity) {
+            Some(start) => {
+                start.handing = Some(self.until);
+                Step::Write(())
+            }
+            None => Step::Keep(()),
+        }
+    }
+}
+
+/// Words are about to be sent to the agent `identity` by the command
+/// `command`: its waiting starts afresh, and the command's take of the
+/// stop-short's answer, where it hands one, is marked sent.
+#[derive(Clone, Debug)]
+pub(crate) struct WordsSent {
+    pub identity: Identity,
+    pub command: String,
+    /// When the sending began.
+    pub sent_at: Seconds,
+}
+
+impl Decides for WordsSent {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        if let Some(start) = start_under(held, &self.identity) {
+            start.waiting_read = None;
+        }
+        mark_sent(held, &self.identity, &self.command, self.sent_at);
+        Step::Write(())
+    }
+}
+
+/// The hand of a message to the agent `identity` ended, whatever it came
+/// to, so its mark goes where it still stands as written.
+#[derive(Clone, Debug)]
+pub(crate) struct HandingEnded {
+    pub identity: Identity,
+    pub until: Seconds,
+}
+
+impl Decides for HandingEnded {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        match start_under(held, &self.identity) {
+            Some(start) if start.handing == Some(self.until) => {
+                start.handing = None;
+                Step::Write(())
+            }
+            _ => Step::Keep(()),
+        }
+    }
+}
+
+/// What a take's words came to where they reached the agent kept open.
+#[derive(Clone, Debug)]
+pub(crate) struct TakenAnswer {
+    /// When the words were last sent.
+    pub sent: Seconds,
+    /// The agent kept open, as it was read.
+    pub kept: crate::open_sessions::Kept,
+    /// The ask that the answer makes.
+    pub ask: flume_seams::Ask,
+}
+
+/// The command of `take`, on the answer to the stop-short `key`, ended
+/// before it settled the take: the take goes, and its words are recorded as
+/// the answer where they reached the agent
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+#[derive(Clone, Debug)]
+pub(crate) struct TakeSettled {
+    pub key: EndKey,
+    pub take: AnswerClaim,
+    /// The index of the stage, and the agent, that the words were handed
+    /// to.
+    pub handed: Option<(usize, Identity)>,
+    pub answer: Option<TakenAnswer>,
+    /// When the agent was read for the words.
+    pub read_at: Seconds,
+}
+
+impl Decides for TakeSettled {
+    /// Whether the take stood as read, and was settled.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        let Some(end) = standing(held, &self.key, &self.take) else {
+            return Step::Keep(false);
+        };
+        end.claim = None;
+        if let Some((index, identity)) = &self.handed {
+            if let Some(own) = held.stages[*index]
+                .start
+                .as_mut()
+                .filter(|own| own.identity == *identity)
+            {
+                own.handing = None;
+            }
+        }
+        if let Some(TakenAnswer { sent, kept, ask }) = &self.answer {
+            let answer = answer_of(&self.take, *sent, self.read_at);
+            kept.carry_on(held, answer, ask.clone());
+        }
+        Step::Write(true)
+    }
+}
+
+/// `take`, on the answer to the stop-short `key`, is past the time that it
+/// holds until, so it goes.
+#[derive(Clone, Debug)]
+pub(crate) struct TakeLetGo {
+    pub key: EndKey,
+    pub take: AnswerClaim,
+}
+
+impl Decides for TakeLetGo {
+    /// Whether the take stood as read, and went.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        match standing(held, &self.key, &self.take) {
+            Some(end) => {
+                end.claim = None;
+                Step::Write(true)
+            }
+            None => Step::Keep(false),
+        }
+    }
+}
+
+/// The end `key` of `held`, where `take` still stands on it as read.
+fn standing<'a>(
+    held: &'a mut HeldState,
+    key: &EndKey,
+    take: &AnswerClaim,
+) -> Option<&'a mut EndHeld> {
+    held.ends
+        .iter_mut()
+        .find(|end| end.of.end_key() == *key && end.claim.as_ref().is_some_and(|held| held == take))
+}
+
+/// The answer `take` gave, recorded as its giver gave it at its time, its
+/// words sent at `sent` and read received at `read_at`.
+fn answer_of(take: &AnswerClaim, sent: Seconds, read_at: Seconds) -> AnswerHeld {
+    AnswerHeld {
+        words: take.words.clone().unwrap_or_default(),
+        act: take.act.unwrap_or(Act::Retry),
+        at: take.at,
+        session: Some(Handed {
+            sent_at: sent,
+            received_at: read_at,
+        }),
+        by: take.by.clone(),
+        key: take.key.clone(),
+    }
+}
+
+/// The agent `kept` took `answer` in its session: the answer is recorded on
+/// its stop-short, and the stage goes on under the same start
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open,
+/// a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+#[derive(Clone, Debug)]
+pub(crate) struct SessionAnswered {
+    pub kept: crate::open_sessions::Kept,
+    pub answer: AnswerHeld,
+    pub ask: flume_seams::Ask,
+    pub made: Option<MemberMove>,
+}
+
+impl Decides for SessionAnswered {
+    /// Whether the answer is recorded, the stage not having moved on.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let mut answer = self.answer.clone();
+        if let Some(session) = &mut answer.session {
+            session.received_at = now;
+        }
+        if !self.kept.carry_on(held, answer, self.ask.clone()) {
+            return Step::Keep(false);
+        }
+        take_move(held, self.made.as_ref());
+        Step::Write(true)
+    }
+}
+
+/// The agent `kept` is kept open no more, by `by`: for its stage to
+/// hibernate, its start is claimed for that
+/// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume,
+/// an-agent-that-needs-an-answer-is-kept-open-for-a-time).
+#[derive(Clone, Debug)]
+pub(crate) struct SessionLetGo {
+    pub kept: crate::open_sessions::Kept,
+    pub by: ClosedBy,
+    /// Whether an agent the terminal brought back bare is left in its
+    /// conversation's pane.
+    pub left_in_pane: bool,
+}
+
+impl Decides for SessionLetGo {
+    /// Whether this ask let it go, and none before it.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let Some(end) = self.kept.end_in(held) else {
+            return Step::Keep(false);
+        };
+        if end.closed.is_some() {
+            return Step::Keep(false);
+        }
+        end.closed = Some(SessionClosed {
+            at: now,
+            by: self.by,
+            ended_at: None,
+            left_in_pane: self.left_in_pane,
+        });
+        let at = held.index_of(&self.kept.start.identity);
+        let start = at.and_then(|at| held.stages[at].start.as_mut());
+        if let Some(start) = start.filter(|_| self.by == ClosedBy::Hibernated) {
+            start.hibernated.get_or_insert(HibernationHeld {
+                since: now,
+                why: HibernatedBy::KeptOpen,
+                account: start.account.as_ref().map(|account| account.name.clone()),
+            });
+        }
+        Step::Write(true)
+    }
+}
+
+/// The agent `kept`, let go before, ended
+/// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
+#[derive(Clone, Debug)]
+pub(crate) struct SessionEnded {
+    pub kept: crate::open_sessions::Kept,
+}
+
+impl Decides for SessionEnded {
+    /// Whether this ask recorded the end, and none before it.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let Some(index) = held.index_of(&self.kept.start.identity) else {
+            return Step::Keep(false);
+        };
+        let Some(closed) = self
+            .kept
+            .end_in(held)
+            .and_then(|end| end.closed.as_mut())
+            .filter(|closed| closed.ended_at.is_none())
+        else {
+            return Step::Keep(false);
+        };
+        closed.ended_at = Some(now);
+        let hibernated = closed.by == ClosedBy::Hibernated;
+        if let Some(start) = held.stages[index].start.as_mut() {
+            // It hibernates from when its agent ended.
+            if let Some(of) = start.hibernated.as_mut().filter(|_| hibernated) {
+                of.since = now;
+            }
+            start.first_quiet = None;
+            start.past_limit = false;
+        }
+        Step::Write(true)
+    }
+}
+
+/// An agent that the terminal brought back bare is left in the pane of the
+/// conversation of `kept`, let go before
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+#[derive(Clone, Debug)]
+pub(crate) struct LeftInPane {
+    pub kept: crate::open_sessions::Kept,
+}
+
+impl Decides for LeftInPane {
+    /// Whether this ask recorded it, and none before it.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        match self.kept.end_in(held).and_then(|end| end.closed.as_mut()) {
+            Some(closed) if !closed.left_in_pane && closed.ended_at.is_none() => {
+                closed.left_in_pane = true;
+                Step::Write(true)
+            }
+            _ => Step::Keep(false),
+        }
+    }
+}
+
+/// The place's worktree and branch are gone, and the place is kept under
+/// `id` for the ends that stand pending for `pending`, or for a member's
+/// move or a live control that it records.
+#[derive(Clone, Debug)]
+pub(crate) struct KeptForEnds {
+    pub id: PlaceId,
+    pub over: Over,
+    /// When the place was tidied, which `id` names.
+    pub at: Seconds,
+    pub pending: Vec<String>,
+}
+
+impl Decides for KeptForEnds {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
+        held.place.id = self.id.clone();
+        // The tidy ended every hold of the place before it kept this.
+        held.start_holds.clear();
+        held.phase = Phase::Tidied {
+            over: self.over.clone(),
+            at: self.at,
+            pending_for: self.pending.clone(),
+        };
+        // The made lines go with the place's folder, so none of them is
+        // kept for its ends
+        // (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+        // Its tidy ended every agent of it, so no start kept is live
+        // (one-observation-says-whether-a-starts-agent-lives).
+        for stage in &mut held.stages {
+            if let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) {
+                start.observed = Some(Observed {
+                    observation: Observation::Exited { exit: Exit::Ended },
+                    at: now,
+                });
+            }
+            if let Some(end) = stage.end.as_mut() {
+                end.made.clear();
+            }
+        }
+        Step::Write(())
+    }
+}
+
+/// The ends of a tidied place stand pending for `pending` still.
+#[derive(Clone, Debug)]
+pub(crate) struct StillPending {
+    pub pending: Vec<String>,
+}
+
+impl Decides for StillPending {
+    /// Whether the place named other recipients before.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        match &mut held.phase {
+            Phase::Tidied { pending_for, .. } if *pending_for != self.pending => {
+                pending_for.clone_from(&self.pending);
+                Step::Write(true)
+            }
+            _ => Step::Keep(false),
+        }
+    }
+}
+
+/// An end of the place has a delivery to record, which the write of this
+/// ask commits
+/// (an-ends-delivery-is-committed-with-the-write-that-records-the-end).
+#[derive(Clone, Debug)]
+pub(crate) struct DeliveriesOwed;
+
+impl Decides for DeliveriesOwed {
+    type Told = ();
+
+    fn decide(&self, _: &mut HeldState, _: Seconds) -> Step<()> {
+        Step::Write(())
+    }
+}
+
+/// The tidy removed the worktree of the place, whose work is over, and its
+/// branch and held state are still to go.
+#[derive(Clone, Debug)]
+pub(crate) struct WorktreeGone {
+    pub over: Over,
+}
+
+impl Decides for WorktreeGone {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
+        held.phase = Phase::Gone {
+            over: self.over.clone(),
+            at: Some(now),
+        };
+        Step::Write(())
+    }
+}
+
+/// The tidy keeps the place, whose work is over, for `why`
+/// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
+#[derive(Clone, Debug)]
+pub(crate) struct TidyKept {
+    pub why: Kept,
+    /// Whether the remove ran, and was refused for it.
+    pub tried: bool,
+}
+
+/// The setup of the place begins, by its event
+/// (an-act-is-done-only-after-its-event-is-committed).
+#[derive(Clone, Debug)]
+pub(crate) struct SetupBegins;
+
+impl Decides for SetupBegins {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        held.asks.push(CallerAsk::Begins(PlaceAct::Setup));
+        Step::Write(())
+    }
+}
+
+impl Decides for TidyKept {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        if let Phase::Over { kept, .. } = &mut held.phase {
+            *kept = Some(self.why.clone());
+            if self.tried {
+                held.asks.push(CallerAsk::Ended(PlaceAct::Remove));
+            }
+        }
+        Step::Write(())
+    }
+}
+
+/// The addresses of roles that a settle could not wake, each with why
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+#[derive(Clone, Debug)]
+pub(crate) struct RolesUnwoken {
+    pub unwoken: BTreeMap<String, String>,
+}
+
+impl Decides for RolesUnwoken {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        held.unwoken.clone_from(&self.unwoken);
+        Step::Write(())
+    }
+}

@@ -153,7 +153,7 @@ short. The core SHALL end no agent for any of these (44, 45, 118,
 
 #### Scenario: Quiet after an answer
 
-- **WHEN** a code agent answered in its session through its deliver part works five minutes and then stays quiet with nothing delivered, under the watch's settles
+- **WHEN** a code agent answered in its session by its terminal works five minutes and then stays quiet with nothing delivered, under the watch's settles
 - **THEN** it is read quiet from the first settle that reads it so, and the settle at its 30-minute limit ends code short in flume's words, its agent kept open and not ended (42, 44, 118)
 
 ### Requirement: A conversation ends on its caller's finish
@@ -397,9 +397,10 @@ question and the answer its words (45, 49, 51, 77, 179, 198, 207).
 
 A fresh start the core makes on its own of a stage, after a spent
 account its program carries no conversation from or after a start
-begun without its settings, SHALL carry after flume's own words the
-words its earlier start was given and each answer that start took in
-its session, in order (42, 146, 161).
+begun without its settings, SHALL carry the words the stage was sent
+back with, then flume's own words, then the other words its earlier
+start was given and each answer that start took in its session, in
+order (42, 146, 161).
 
 #### Scenario: Spent after an answer
 
@@ -503,13 +504,7 @@ hibernating stage SHALL hold no room and no account (44, 45, 70, 118,
 
 ### Requirement: A stage counts from the first of its starts since it last delivered
 
-A stage SHALL have started, for its deliverable, at the first of its
-starts since it last delivered: a retry, the start after a spent account
-and any other start of a stage that has not delivered since that first
-start SHALL count what an earlier start of the stage made, so an agent
-that finds its stage's work already committed ends it delivered with no
-commit of its own (25, 49, 146). A fix round or a retry that goes back
-to a stage before it SHALL leave its count as it stands (25, 49).
+A stage SHALL have started, for its deliverable, at the first of its starts since it last delivered: any start of a stage that has not delivered since SHALL count what an earlier start of the stage made, so an agent that finds its work already committed ends it delivered with no commit of its own (25, 49, 146). Each delivery, an agent's and a command's alike, SHALL let go of the stage's count. A fix round or a retry that goes back to a stage before it SHALL leave its count as it stands (25, 49).
 
 #### Scenario: An answered stop-short delivers what its start committed
 
@@ -531,28 +526,10 @@ to a stage before it SHALL leave its count as it stands (25, 49).
 - **WHEN** a change place's code agent ticks every task and commits, then stops short needing an answer, and the caller retries construct, whose agent commits a change to the design, every task left ticked, and delivers
 - **THEN** code's next agent, making no commit, goes quiet and code delivers, since code has not delivered since its first start (25, 49)
 
-### Requirement: A fix round and a delivered stage's retry start the stage afresh
+#### Scenario: A command's delivery lets go of its stage's count
 
-A fix round, by failed submission or by finding, and a retry of a stage
-that has delivered, SHALL start the stage afresh, counting only what is
-made after it (25, 112, 131, S52). A stage whose held state, written
-before stages kept their count, holds none SHALL count from its next
-start (25).
-
-#### Scenario: A fix round counts only what is made after it
-
-- **WHEN** a fix place whose code delivered on an earlier start's commit is submitted, the submission fails, and the fix round's code agent makes no commit and goes quiet
-- **THEN** code is not delivered and the stop check names the commit it lacks, and once the agent stops short and the caller retries the submission, the same head is submitted again with no agent started (25, 49, 112, S52, S131)
-
-#### Scenario: A retry of a stage that has delivered starts afresh
-
-- **WHEN** a construct stage has delivered, and the caller retries construct and its fresh agent makes no commit and goes quiet
-- **THEN** construct is not delivered, and the stop check names the change it lacks (25, 49)
-
-#### Scenario: A stage written before counts from its next start
-
-- **WHEN** a place's held state, written before a stage kept its count, holds a code start that committed and stopped short, and the caller retries code, whose agent makes no commit and goes quiet
-- **THEN** code is not delivered, counting from the retry's start as flume did (25)
+- **WHEN** a command stage delivers, and a later start of the stage runs its command again
+- **THEN** the later start counts only what is made after it, as after an agent's delivery
 
 ### Requirement: A receipt is recorded only while its start runs
 
@@ -568,15 +545,12 @@ recorded after the first settle read the stage (35, 38, 75).
 
 ### Requirement: A stop-short records its prompt's receipt
 
-Where no settle recorded a start's prompt received, the core SHALL read
-the receipt from the agent when it takes the agent's stop-short. It
-SHALL record the receipt with the end. The agent's deliver part then
-takes the answer that the agent waits for (38, 42, 215).
+Where no settle recorded a start's prompt received, the core SHALL read the receipt from the agent when it takes the agent's stop-short. It SHALL record the receipt with the end. The terminal then hands the answer that the agent waits for, once it waits, as a prompt is sent (38, 42, 53).
 
 #### Scenario: A stop-short before any settle read the prompt received
 
-- **WHEN** a code agent with deliver takes its prompt and stops short before any settle reads the receipt, and a retry answers `notes.md`
-- **THEN** the stop-short records the receipt, the deliver part takes the answer, and code reads begun under its first start (S4, 38, 42, 215)
+- **WHEN** a code agent takes its prompt and stops short before any settle reads the receipt, and a retry answers `notes.md`
+- **THEN** the stop-short records the receipt, the fake terminal hands the answer to the agent kept open, and code reads begun under its first start (S4, 38, 42)
 
 ### Requirement: A stuck stage ends short in flume's words
 
@@ -600,15 +574,12 @@ as for an agent's own stop-short (41, 42, 44, 198).
 
 ### Requirement: A stuck stage's end is its one notice
 
-The end short of a stuck stage SHALL be the one end of that quiet
-spell, sent once to each of the place's recipients. Its notice SHALL
-add `clear:` and the command that clears it. No stuck end SHALL be
-recorded beside it (43, 44).
+The end short of a stuck stage SHALL be the one end of that quiet spell, delivered once to each of the place's recipients. Its message, as the inbox gives it, SHALL add `clear:` and the command that clears it. No stuck end SHALL be recorded beside it (43, 44).
 
 #### Scenario: An idle agent's stage ends short with one notice
 
-- **WHEN** a fix's code agent, with no way to send back, stays quiet past the 30-minute limit with nothing delivered, and the place is settled again and again
-- **THEN** code ends short with flume's words naming the agent and `flume retry fix--one`, `ops` gets one notice that adds `clear: flume retry fix--one`, the agent is not ended, and the place waits on that stop-short (41, 43, 44)
+- **WHEN** a fix's code agent, with no way to send back, stays quiet past the 30-minute limit with nothing delivered, and the place is settled again and again, `ops`'s inbox reading what its notice names
+- **THEN** code ends short with flume's words naming the agent and `flume retry fix--one`, `ops` gets one notice that code ended short, its inbox gives the end with `clear: flume retry fix--one`, the agent is not ended, and the place waits on that stop-short (41, 43, 44)
 
 ### Requirement: A sending the terminal answers counts from its answer
 
@@ -648,8 +619,8 @@ A settle that reads a live start's agent neither quiet nor working, asking or wa
 
 #### Scenario: An agent unread past its limit
 
-- **WHEN** a fix's code agent, launched for `ops`, has a state the terminal cannot read from its beginning, with nothing delivered, and the place is settled again and again for an hour
-- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent unread past its limit`, `the agent's state` and `unread/code/1`; code stays begun and no agent is ended (31, 43, 44, 118)
+- **WHEN** a fix's code agent, launched for `ops`, has a state the terminal cannot read from its beginning, with nothing delivered, and the place is settled again and again for an hour, `ops`'s inbox reading what its notice names
+- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent unread past its limit`, and its inbox gives the end with `the agent's state` and `unread/code/1`; code stays begun and no agent is ended (31, 43, 44, 118)
 
 ### Requirement: An unread report goes once per start
 
@@ -657,7 +628,7 @@ A start SHALL record one unread report at most, however many settles read its ag
 
 #### Scenario: Settled again and again
 
-- **WHEN** the agent unread past its limit is settled every five minutes for the rest of the hour
+- **WHEN** the agent unread past its limit is settled every five minutes for the rest of the hour, `ops`'s inbox having read the report
 - **THEN** `ops` gets no second notice and the place holds one unread report (43)
 
 #### Scenario: An agent read before its limit
@@ -705,12 +676,21 @@ A settle that reads a live start's agent waiting, asking no one, with its own wo
 
 ### Requirement: An agent waiting on its own work past its limit is reported
 
-A settle that reads an agent waiting on its own work at or past its stage's working limit, counted from the latest of its first reading so, the stage's beginning, its last answer and the head's last move, SHALL record an end of the place for that start, keyed `own-work/<stage>/<start>`, naming each task its profile names. A conversation's agent SHALL NOT be reported so (`a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended`).
+A settle that reads an agent waiting on its own work at or past its stage's working limit SHALL record an end of the place for that start, keyed `own-work/<stage>/<start>`, naming each task by its id alone. The limit SHALL count from the latest of that first reading, the stage's beginning, its last answer and the head's last move. No conversation's agent SHALL be reported so (`a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended`).
 
 #### Scenario: An agent waiting on its own work past its limit
 
-- **WHEN** a fix's code agent, launched for `ops`, delivers its commits and is read waiting with its own work running, the task `b1` described `run the suite`, and the place is settled again and again for an hour
-- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent waiting on its own work past its limit`, `the task b1 (run the suite)` and `own-work/code/1`; code stays begun and no agent is ended
+- **WHEN** a fix's code agent, launched for `ops`, delivers its commits and is read waiting with its own work running, the task `b1` described `run the suite`, and the place is settled again and again for an hour, `ops`'s inbox reading what its notice names
+- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent waiting on its own work past its limit`, and its inbox gives the end with `the task b1` and `own-work/code/1`, and nothing of `run the suite`, the agent's own words, which stay in the start's folder on its computer and which `flume status` reads there; code stays begun and no agent is ended
+
+### Requirement: The words of an agent's own work stay on its computer
+
+What an agent said that each task of its own work is SHALL stand in the start's folder on its computer, where `flume status` reads it, and in no event.
+
+#### Scenario: A task's words in no event
+
+- **WHEN** the agent of the scenario "An agent waiting on its own work past its limit" is reported, its task `b1` described `run the suite`
+- **THEN** the end names `b1` and holds nothing of `run the suite`, which `flume status` gives
 
 ### Requirement: An own-work report goes once per start
 
@@ -718,7 +698,7 @@ A start SHALL record one own-work report at most, however many settles read its 
 
 #### Scenario: Settled again and again on its own work
 
-- **WHEN** the agent waiting on its own work past its limit is settled every five minutes for the rest of the hour
+- **WHEN** the agent waiting on its own work past its limit is settled every five minutes for the rest of the hour, `ops`'s inbox having read the report
 - **THEN** `ops` gets no second notice and the place holds one own-work report
 
 ### Requirement: A stage that waits for room counts from its entry
@@ -782,33 +762,19 @@ A `commits` deliverable SHALL count only where the place's tree, read through it
 - **WHEN** the conformance scenario "a change written counts with a tracked file changed" has a construct agent commit the change, its planning complete, and leave `README.md` changed
 - **THEN** construct delivers, since only `commits` reads the tree (24, 25)
 
-### Requirement: A report is read in the place's own folder
-
-A `report:{{state}}/<path>` deliverable SHALL be read at `<path>` under the place's own folder, outside the place's tree, and the prompt's `{{report}}` SHALL name that path. A place launched before this rule, whose stage delivers a report inside its tree, SHALL read the report there, as its launch read its kind (24, 128; `a-steps-report-is-written-where-no-gate-reads`, `a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
-
-#### Scenario: A report in the place's own folder
-
-- **WHEN** a stage that delivers `report:{{state}}/notes.md` is launched, and its agent writes the file at the path its prompt's `{{report}}` names and goes quiet
-- **THEN** that path lies under the place's own folder and outside the place, and the stage delivers with that report (24, 25, 128)
-
-#### Scenario: A place launched before, its report inside it
-
-- **WHEN** a place held with a stage that delivers `report:notes.md`, as an earlier flume launched it, is settled, and its agent writes `notes.md` in the place and goes quiet
-- **THEN** the stage delivers with the report at `notes.md` inside the place (21, 24)
-
 ### Requirement: An agent that outlives its start past its limit is said once
 
 Where the agent of a start closed never begun has stayed not quiet, or unread, for its stage's working limit since a settle first read it so, that settle SHALL record one end of the place for the start, keyed `outlives/<stage>/<start>`, owed to each of the place's recipients, and none after it. The agent SHALL NOT be ended (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`, `flume-never-ends-an-agent-that-is-not-quiet-unless-forced`).
 
 #### Scenario: A late agent that never goes quiet
 
-- **WHEN** the engine scenario `late opens: a late agent that never goes quiet is said once and not ended` launches a fix for `ops` whose open goes unanswered and whose agent comes up late and works, and settles the place every five minutes for an hour
-- **THEN** `ops` gets no notice of it short of the 30-minute limit and one past it, naming the agent, that it holds room and `outlives/code/1`; the place holds one such end, and the terminal's log holds no close
+- **WHEN** the engine scenario `late opens: a late agent that never goes quiet is said once and not ended` launches a fix for `ops` whose open goes unanswered and whose agent comes up late and works, and settles the place every five minutes for an hour, `ops`'s inbox reading what its notice names
+- **THEN** `ops` gets no notice of it short of the 30-minute limit and one past it, and its inbox gives the end, naming the agent, that it holds room and `outlives/code/1`; the place holds one such end, and the terminal's log holds no close
 
 #### Scenario: A terminal that never answers
 
 - **WHEN** the engine scenario `late opens: a terminal that never answers is said once` runs the same fix while the fake terminal never answers for the start
-- **THEN** `ops` gets one notice past the limit, saying that the terminal has not answered whether the agent runs and that there is nothing to run, and naming no command that ends it; a forced stop is refused, and the start still holds its room
+- **THEN** `ops` gets one notice past the limit and no second once its inbox read it, and the end the inbox gives says that the terminal has not answered whether the agent runs and that there is nothing to run, and names no command that ends it; a forced stop is refused, and the start still holds its room
 
 #### Scenario: An agent that goes quiet before its limit
 
@@ -836,14 +802,93 @@ Where an agent said that it is up while flume host was slow or away, flume host 
 
 ### Requirement: A notice names a forced end only where flume takes it
 
-The notice of an agent that outlives its start SHALL name the command that ends the agent by force only where flume would take it. While the terminal has not answered for an unanswered start of the place, whichever start the end is of, it SHALL name none and say that there is nothing to run (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
+The message of the end of an agent that outlives its start, as the inbox gives it, SHALL name the command that ends the agent by force only where flume would take it. While the terminal has not answered for an unanswered start of the place, whichever start the end is of, it SHALL name none and say that there is nothing to run (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
 
 #### Scenario: An answered start whose watch is lost
 
 - **WHEN** the engine scenario `late opens: an answered start whose watch is lost is said with the forced end, which flume takes` closes a fix's code never begun while its agent works, its open answered, and then loses the watch on the agent past the limit
-- **THEN** `ops` gets one notice naming `flume stop fix--one --force`, and flume takes that command and closes the agent
+- **THEN** `ops` gets one notice, its inbox gives the end naming `flume stop fix--one --force`, and flume takes that command and closes the agent
 
 #### Scenario: A busy agent beside an unanswered start
 
 - **WHEN** the engine scenario `late opens: a busy agent beside an unanswered start is said with no command` runs a statechart stage of two sessions past the limit, the agent of one working after its start closed never begun and the open of the other unanswered
-- **THEN** the notice of the working agent says that there is nothing to run, naming the unanswered start and no command that ends the agent, and a forced stop and a forced retry are each refused naming the unanswered start
+- **THEN** the message of the working agent's end says that there is nothing to run, naming the unanswered start and no command that ends the agent, and a forced stop and a forced retry are each refused naming the unanswered start
+
+### Requirement: A send-back's words stand until others replace them
+
+The words a stage was sent back with SHALL stand through a start that never began, a wait for room, a stop-short, each repetition of the stage and its delivery. Only a later send-back SHALL replace them, one past the kind's bound too, and only a retry of an earlier stage SHALL clear them (`a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound`).
+
+#### Scenario: Each repetition
+
+- **WHEN** the engine scenario "repeating stages: each repetition of a stage sent back gets the words" has verify untick a task of each of two groups and find work
+- **THEN** the prompt of each of code's two repetitions holds the findings
+
+#### Scenario: Past the kind's bound
+
+- **WHEN** the engine scenario "fix round: a retry past the bound gets the last failure's words" fails a place's submission once more than its kind allows, with other words, and its caller retries the fix stage
+- **THEN** the fresh agent's prompt holds the last failure's words and none of the one before
+
+### Requirement: A fresh agent reads the send-back, the question and the answer in order
+
+A fresh agent's words SHALL be, in order, the words its stage was sent back with, flume's own where flume makes the start, the question that the stage's last agent stopped with, and the retry's words. An agent still open, and one resumed in its session, SHALL get the question with the answer alone (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: A fresh agent takes the answer
+
+- **WHEN** the engine scenario "fix round: a fresh agent after a stop-short gets the send-back, the question and the answer" has a fix round's agent stop short needing an answer, let go at its time, and its caller retry with an answer
+- **THEN** the fresh agent's prompt holds the merge queue's words, then the question, then the answer, each once
+
+#### Scenario: The agent kept open takes it
+
+- **WHEN** the engine scenario "fix round: an agent kept open gets the answer alone" has the caller answer while that agent is kept open
+- **THEN** the words typed into its session hold the question and the answer, and none of the merge queue's
+
+### Requirement: Work sent back keeps the words that sent it back
+
+A stage that a failed or conflicting submission or found work sent back SHALL keep those words, held by the place from the write that sends it back. Each fresh agent of the stage, whoever starts it, SHALL get them first in its words, once (`a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound`, `a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: A conflict, and a start that never began
+
+- **WHEN** the engine scenario "fix round: a conflict's words outlive a start that never began" puts a fix's submission in conflict, has the start of its fix round never begin, and its caller retries the stage with no words
+- **THEN** the fresh agent's prompt holds the merge queue's words whole, the files contested and the base's revision tested against, once
+
+#### Scenario: Found work, and a start that never began
+
+- **WHEN** the engine scenario "fix round: a finding's words outlive a start that never began" has a change's verify find work, the start of code never begin, and its caller retry code with no words
+- **THEN** the fresh agent's prompt holds the findings, once
+
+#### Scenario: flume's own fresh start
+
+- **WHEN** the engine scenario "fix round: flume's own fresh start keeps the words of a send-back" has the fix round's agent stop at its account's usage limit, its conversation not carried
+- **THEN** the next agent's prompt holds the merge queue's words once, then flume's words
+
+### Requirement: A fix round and the retry of a delivered stage start the stage afresh
+
+A fix round, by failed submission or by finding, and a retry of a stage that has delivered, SHALL start the stage afresh, counting only what is made after it (25, 112, 131, S52).
+
+#### Scenario: A fix round counts only what is made after it
+
+- **WHEN** a fix place whose code delivered on an earlier start's commit is submitted, the submission fails, and the fix round's code agent makes no commit and goes quiet
+- **THEN** code is not delivered and the stop check names the commit it lacks, and once the agent stops short and the caller retries the submission, the same head is submitted again with no agent started (25, 49, 112, S52, S131)
+
+#### Scenario: A retry of a stage that has delivered starts afresh
+
+- **WHEN** a construct stage has delivered, and the caller retries construct and its fresh agent makes no commit and goes quiet
+- **THEN** construct is not delivered, and the stop check names the change it lacks (25, 49)
+
+### Requirement: A report is read under the place's own folder
+
+A `report:{{state}}/<path>` deliverable SHALL be read at `<path>` under the place's own folder, outside the place's tree, and the prompt's `{{report}}` SHALL name that path (24, 128; `a-steps-report-is-written-where-no-gate-reads`, `a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
+
+#### Scenario: A report in the place's own folder
+
+- **WHEN** a stage that delivers `report:{{state}}/notes.md` is launched, and its agent writes the file at the path its prompt's `{{report}}` names and goes quiet
+- **THEN** that path lies under the place's own folder and outside the place, and the stage delivers with that report (24, 25, 128)
+
+### Requirement: The words that a stage keeps
+
+A held stage SHALL carry the words it was sent back with, and the question and the words of a retry whose start has not begun, each left out of the JSON where none (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: Round trips
+
+- **WHEN** the unit test `a_stages_kept_words_round_trip` writes to JSON and reads back a stage with each, and one with neither
+- **THEN** each equals the value written, and the second's JSON holds no key for them

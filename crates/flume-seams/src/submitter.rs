@@ -5,6 +5,8 @@
 //! merge queue takes a place's work only from flume host
 //! (a-worktree-names-its-one-submitter). It names no tool.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::PlaceId;
@@ -54,11 +56,44 @@ impl SubmitterAct {
     }
 }
 
+/// Why an act of a place's submitter is not known to be made, with the
+/// words: refused, so it was not made, or given no answer, so whether it
+/// was made is not known yet
+/// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotMade {
+    Refused(String),
+    Unanswered(String),
+}
+
+impl NotMade {
+    /// The words, as they were given.
+    pub fn words(&self) -> &str {
+        match self {
+            NotMade::Refused(words) | NotMade::Unanswered(words) => words,
+        }
+    }
+}
+
+/// A refusal's words as they are, and those of no answer saying that
+/// whether the act was made is not known yet.
+impl fmt::Display for NotMade {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NotMade::Refused(words) => f.write_str(words),
+            NotMade::Unanswered(words) => {
+                write!(f, "whether it was made is not known yet: {words}")
+            }
+        }
+    }
+}
+
 /// The submitter seam. flume host's client asks flume host's socket for
 /// each act, and the fakes record each act; flume host's own engine holds
 /// none and makes each act itself.
 pub trait Submitter: Send + Sync {
     /// `act` made by flume host, with the checks the core makes for it,
-    /// answered once it is made, or with the words why it was not.
-    fn act(&self, act: &SubmitterAct) -> Result<(), String>;
+    /// answered once it is made, or refused with the words why it was
+    /// not, or unanswered, never one for the other.
+    fn act(&self, act: &SubmitterAct) -> Result<(), NotMade>;
 }

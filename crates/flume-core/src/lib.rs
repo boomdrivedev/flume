@@ -13,6 +13,7 @@
 mod accounts;
 mod acts;
 pub mod address;
+mod again;
 mod agent_acts;
 mod answer;
 mod answer_takes;
@@ -26,6 +27,7 @@ mod clues;
 pub mod command;
 mod deliver;
 pub mod deliveries;
+pub mod doors;
 pub mod drive;
 mod end;
 mod ends;
@@ -37,11 +39,13 @@ mod holds;
 mod joined;
 mod kinds_lock;
 mod launch;
+mod launch_ids;
 mod launches;
 mod line;
 mod list;
 mod live;
 mod live_controls;
+pub mod machine;
 pub mod message;
 mod notes;
 mod observe;
@@ -57,6 +61,7 @@ mod readings;
 mod refresh;
 mod relay;
 mod repository;
+mod requests;
 mod room;
 mod round;
 mod settings;
@@ -72,7 +77,9 @@ mod take;
 mod telemetry;
 mod terminals;
 mod tidy;
+mod turned;
 mod uncarried;
+mod unread;
 mod unsettled;
 mod wait;
 mod wake;
@@ -85,10 +92,10 @@ pub use answer::*;
 pub use answer_takes::take_words;
 pub use base_settles::BaseSettles;
 pub use deliveries::DeliveriesRead;
-pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
+pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
-pub use joined::HeldStates;
+pub use joined::{Clock, HeldStates, Joined, Read, SharedState, Standing, Writes};
 pub use kinds_lock::{KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
@@ -105,10 +112,11 @@ pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use settle::WatchBegun;
 pub use start_record::{
     read_record, record_path, variable_digest, AGENT_VARIABLE, CONFLICT_REVISION_VARIABLE,
-    PLACE_ID_VARIABLE, PLACE_VARIABLE, RECORD_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN,
-    TERMINALS_OWN,
+    OF_ONE_START, PLACE_ID_VARIABLE, PLACE_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,
+    STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
 };
-pub use wait::{session_words, WaitFor, WAIT_POLL};
+pub use turned::TAKE_GONE;
+pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
 pub use worktree_claims::WorktreeClaims;
 
 use flume_seams::{
@@ -153,9 +161,9 @@ pub const RECEIVED_WITHIN: Seconds = 60;
 /// own work (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 pub const OWN_WORK_AFTER: Seconds = 60;
 
-/// How long a message waits for its agent where its caller gives no bound
-/// (a-message-reaches-a-waiting-agent-or-nothing-at-all).
-pub const MESSAGE_BOUND: Seconds = 10 * 60;
+/// How long an answer waits for the agent kept open to take it
+/// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+pub const ANSWER_BOUND: Seconds = 10 * 60;
 
 /// How often a command that waits on an agent reads it again.
 pub const POLL: Seconds = 5;
@@ -181,8 +189,6 @@ pub struct Engine {
     /// read of a place goes through (each-event-of-a-place-holds-its-own-facts,
     /// a-read-document-gives-no-fact-of-flumes-store-before-its-join).
     store: Arc<joined::Joined>,
-    /// The store seam's profile, which the join reads the documents of.
-    profile: Arc<dyn Store>,
     /// flume's stores of the drives the host serves, which the join reads
     /// each place of in the store of its drive, and which the core commits
     /// each place's events to, in the store of its drive
@@ -239,6 +245,9 @@ pub struct Engine {
     /// builds, or the engine's own
     /// (an-agent-lives-until-its-machine-sends-its-exit).
     watches: Arc<Watches>,
+    /// The queues of flume host's places, which take each turn of a place;
+    /// none in an engine that takes them itself.
+    turns: Option<Arc<dyn machine::queue::Turns>>,
     /// The memo of each start's life that the status this engine answers
     /// now reads through, so it reads each start's watch once; none
     /// outside a status (one-observation-says-whether-a-starts-agent-lives).
@@ -328,6 +337,30 @@ pub(crate) struct Bound {
     pub claims: Option<Arc<dyn ClaimStore>>,
 }
 
+/// What reads the decisions that stand in a statechart's state, and whether
+/// its run is over, by the kind's own files.
+fn standing_by(resolver: &Arc<dyn Resolver>) -> joined::Standing {
+    let resolver = resolver.clone();
+    Arc::new(move |kind, held| {
+        let of = kind.statechart.as_ref()?;
+        let charts = resolver.kinds().read_statechart(of, &held.template).ok()?;
+        let state = held.state.state();
+        let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &state).ok()?;
+        let over = chart::is_over(&charts.chart, &state);
+        Some((flume_seams::DecisionHeld::of(&decisions), over))
+    })
+}
+
+/// The time of `host`, an id that it draws for each change, and the home
+/// folder of its user.
+fn clock_of(host: &Arc<dyn Host>) -> Clock {
+    let host = host.clone();
+    Arc::new(move || {
+        let drawn = machine::materials::fingerprint(&host.secret().0);
+        (host.now(), drawn[..32].to_string(), host.login("HOME"))
+    })
+}
+
 impl Engine {
     /// The engine over its seams: `store`, the store seam's profile,
     /// read joined with `drives`, flume's stores of the host's drives,
@@ -342,11 +375,12 @@ impl Engine {
         host: Arc<dyn Host>,
         defaults: Defaults,
     ) -> Engine {
+        let standing = standing_by(&resolver);
+        let joined = Joined::new(store, drives.clone(), standing, clock_of(&host));
         Engine {
             resolver,
             terminal,
-            store: Arc::new(joined::Joined::new(store.clone(), drives.clone())),
-            profile: store,
+            store: Arc::new(joined),
             drives,
             history,
             host,
@@ -362,6 +396,7 @@ impl Engine {
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
             watches: Arc::default(),
+            turns: None,
             seen: Mutex::default(),
         }
     }
@@ -459,9 +494,16 @@ impl Engine {
     /// `states`, flume host's one memory, shared by every engine it builds,
     /// so a place whose document and facts stand is joined once.
     pub fn with_held_states(self, states: Arc<HeldStates>) -> Engine {
-        let store = joined::Joined::new(self.profile.clone(), self.drives.clone());
         Engine {
-            store: Arc::new(store.with_states(states)),
+            store: Arc::new(self.store.with_states(states)),
+            ..self
+        }
+    }
+
+    /// The engine whose turns of places the queues `turns` take.
+    pub fn with_turns(self, turns: Arc<dyn machine::queue::Turns>) -> Engine {
+        Engine {
+            turns: Some(turns),
             ..self
         }
     }
@@ -559,125 +601,29 @@ impl Engine {
     }
 }
 
+/// This crate by the name that the file of the tests' places knows it by.
+#[cfg(test)]
+extern crate self as flume_core;
+
+#[cfg(test)]
+// The conformance suite uses more of it than these tests.
+#[allow(dead_code)]
+#[path = "../../flume-conformance/src/kept.rs"]
+pub(crate) mod kept;
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use flume_fakes::*;
-    use flume_seams::{Binding, Declared, Kind, KindSettings, PlaceId, Readiness, Revision};
+    use flume_seams::{Binding, Declared, Kind, KindSettings, PlaceId, Readiness};
     use std::collections::BTreeMap;
-
-    /// `held` as a launch leaves it in flume's store `drive`: a trace
-    /// named, of its id's digest where it names none, and its launch, its
-    /// end where its work is over, and its stages' runs and their ends
-    /// committed to the store where it lacks them, so a test that puts its
-    /// document directly reads it as a place.
-    pub(crate) fn seeded(
-        drive: &FakeDriveStore,
-        mut held: flume_seams::HeldState,
-    ) -> flume_seams::HeldState {
-        use flume_seams::{Over, Phase, TraceHeld};
-        use sha2::{Digest, Sha256};
-        if held.trace.is_none() {
-            let digest = Sha256::digest(held.place.id.0.as_bytes());
-            let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-            held.trace = Some(TraceHeld {
-                trace: hex[..32].to_string(),
-                span: hex[32..48].to_string(),
-                from: 1_000_000,
-                ended: None,
-            });
-        }
-        let speaks = flume_seams::DriveStore::speaks(drive, crate::drive::WAITS);
-        let mut events = vec![crate::drive::launched_of(&held, speaks).expect("a launch")];
-        if let Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } =
-            &held.phase
-        {
-            let commit = match over {
-                Over::Landed { commit } => Some(commit),
-                Over::Dropped | Over::Done => None,
-            };
-            events.extend(crate::drive::ended_of(
-                &held,
-                over.word(),
-                commit,
-                1_000_000,
-            ));
-        }
-        events.extend(runs_of(&held));
-        drive.seed(&events);
-        held
-    }
-
-    /// The events of `held`'s runs and their ends, as the starts and the
-    /// writes that record them commit them: for each stage, its runs from
-    /// 1 to the most of its count of starts, its start's number and the
-    /// starts its ends name, each under an id of its place, stage and
-    /// number; then each end of a run, numbered in order within its run,
-    /// at its time.
-    pub(crate) fn runs_of(held: &flume_seams::HeldState) -> Vec<flume_seams::Event> {
-        use flume_seams::EndOf;
-        let trace = held
-            .trace
-            .as_ref()
-            .map(|trace| trace.trace.clone())
-            .unwrap_or_default();
-        let run_id = |stage: &str, run: u32| {
-            crate::drive::run_id_of(&format!("{trace}/{stage}/{run}"), 1_000_000)
-        };
-        let ended = |end: &flume_seams::EndHeld| match &end.of {
-            EndOf::Stage {
-                stage,
-                start,
-                state,
-                ..
-            } if state.ends_a_run() => Some((stage.clone(), *start, *state, end.read_at)),
-            _ => None,
-        };
-        let mut events = vec![];
-        for stage in &held.stages {
-            let runs = held
-                .ends
-                .iter()
-                .filter_map(ended)
-                .filter(|(name, ..)| name == &stage.name)
-                .map(|(_, start, ..)| start)
-                .chain(stage.start.as_ref().map(|start| start.n))
-                .fold(stage.starts, u32::max);
-            for run in 1..=runs {
-                let at = stage
-                    .start
-                    .as_ref()
-                    .filter(|start| start.n == run)
-                    .map_or(1_000_000, |start| start.started_at);
-                events.extend(crate::drive::started_of(
-                    held,
-                    &stage.name,
-                    run,
-                    &run_id(&stage.name, run),
-                    at,
-                ));
-            }
-        }
-        let mut numbered: std::collections::BTreeMap<(String, u32), u32> =
-            std::collections::BTreeMap::new();
-        for (stage, start, state, read_at) in held.ends.iter().filter_map(ended) {
-            let end = numbered.entry((stage.clone(), start)).or_default();
-            *end += 1;
-            events.extend(crate::drive::stage_ended_of(
-                held,
-                &run_id(&stage, start),
-                *end,
-                state,
-                read_at,
-            ));
-        }
-        events
-    }
 
     pub(crate) fn record(binding: Binding) -> PlaceRecord {
         PlaceRecord {
             params: None,
             claims_origin: None,
+            launch_id: None,
+            take_up: None,
             notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),
@@ -700,7 +646,7 @@ mod tests {
             name: "one".into(),
             branch: "fix/one".into(),
             base: "main".into(),
-            base_revision: Revision::new("c1"),
+            base_revision: flume_fakes::commit(1),
             base_from: None,
             location: "/r/places/fix--one".into(),
             binding,
@@ -710,9 +656,6 @@ mod tests {
             every_stage: Settings::default(),
             repository_settings: KindSettings::default(),
             repository_agents: Settings::default(),
-            hold: vec![],
-            hold_submission: false,
-            hold_words: BTreeMap::new(),
             recipients: vec![],
             recipients_from: None,
             stream: flume_seams::StreamHeld {

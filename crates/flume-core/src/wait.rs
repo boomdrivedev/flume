@@ -21,17 +21,21 @@
 //! (flume-host-decides-each-places-events-in-turn). A recipient that no
 //! pane holds collects its ends so, a drop's or a done's among them
 //! (flume-keeps-only-the-live-state-of-its-places). A recipient's default
-//! is the caller's environment's, else the role a role's run serves,
-//! else the address the standing agent the command runs in holds, else
+//! is the caller's environment's, else the address of the agent of the
+//! place the command runs in, a role's or the place's own, else the
+//! address the standing agent the command runs in holds, else
 //! the calling session as the terminal names it, as a launch's
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 
 use crate::held::stop_short_waited;
 use crate::joined::SharedState;
 use crate::{
-    end_words, to_role, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, WaitingPlace,
+    end_words, to_role, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, NotHanded,
+    StoreUnread, WaitingPlace,
 };
+use flume_seams::limits::Address;
 use flume_seams::*;
+use std::collections::BTreeMap;
 
 /// How often a wait reads the host's state again.
 pub const WAIT_POLL: Seconds = 2;
@@ -45,8 +49,11 @@ pub enum WaitFor {
 
 impl Engine {
     /// The recipient a command that takes one acts as where it names
-    /// none, in order: the caller's environment's; else the role of the
-    /// place `here` names where that place is a role's run; else the
+    /// none, in order: the caller's environment's; else the address of the
+    /// agent of the place `here` names, the role's where that place is a
+    /// role's run and the place's own otherwise
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice);
+    /// else the
     /// address a source gives the standing agent the command runs in,
     /// where the command's pane holds exactly one, and the refusal,
     /// naming the agent, each address sorted, and `--recipient`, where it
@@ -54,19 +61,28 @@ impl Engine {
     /// host binds that names one names it; else none
     /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
     pub fn recipient(&self, here: Option<&PlaceId>) -> Result<Option<String>, String> {
-        if let Some(recipient) = self.host.recipient() {
+        if let Some(recipient) = self.recipient_set()? {
             return Ok(Some(recipient));
         }
-        if let Some(role) = here
-            .and_then(|place| self.store.read(place))
-            .and_then(|read| read.state.role.clone())
-        {
-            return Ok(Some(role));
-        }
-        if let Some(address) = self.standing_here(self.standing()).address()? {
+        if let Some((address, _)) = self.address_here(here) {
             return Ok(Some(address));
         }
-        Ok(self.caller_session())
+        if let Some(address) = self.standing_here(self.standing())?.address()? {
+            return Ok(Some(address));
+        }
+        self.caller_session()
+    }
+
+    /// Who gives an answer or asks for a stop, as its event names them: the
+    /// recipient that the command acts as. It only says who asked, so it
+    /// refuses nothing: a name that no event could hold is cleaned and
+    /// shortened, and none is given where none is read.
+    pub fn giver(&self, here: Option<&PlaceId>) -> Option<String> {
+        let named = match self.host.recipient() {
+            Some(named) => Some(self.addressed(&named).unwrap_or(named)),
+            None => self.recipient(here).ok().flatten(),
+        };
+        named.map(|named| Address::told(&named).to_string())
     }
 
     /// Waits on the place's stage or submission as `recipient`, for up to
@@ -127,7 +143,7 @@ impl Engine {
         confirms: bool,
     ) -> Result<Option<Answer>, String> {
         let Some(held) = self.document(place) else {
-            return Err(format!("no place {place} stands on this host"));
+            return Err(self.no_place(place));
         };
         let Some(key) = newest(&held, of)? else {
             let over = !matches!(held.phase, Phase::Live | Phase::Making { .. });
@@ -208,7 +224,9 @@ impl Engine {
     /// on places, so while no caller keeps watch it settles every place
     /// first; a name's documents are read before that settle, so it
     /// collects what the name read and nothing a settle tidied since, a
-    /// document it removed giving nothing
+    /// document it removed giving nothing. A store it could not read is
+    /// named with why, and so is each delivery it read and could not hand
+    /// over
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     pub fn inbox(&self, recipient: &str, place: Option<&PlaceId>, confirms: bool) -> Answer {
         self.inbox_by(recipient, place, DeliveredBy::Inbox, confirms)
@@ -232,7 +250,7 @@ impl Engine {
                     .map(|held| held.place.id.clone())
                     .collect();
                 if named.is_empty() {
-                    return Answer::refused(format!("no place {id} stands on this host"));
+                    return Answer::refused(self.no_place(id));
                 }
                 Some(named)
             }
@@ -311,8 +329,9 @@ impl Engine {
             })
             .collect();
         let mut ends = vec![];
+        let mut not_handed: Vec<NotHanded> = vec![];
         for ((held, end, key), expired) in pending.into_iter().zip(expired_before) {
-            if key.is_some() {
+            if let Some(key) = key {
                 match handed_ends.next() {
                     Some(Ok(true)) => {}
                     Some(Ok(false)) | None => continue,
@@ -321,6 +340,7 @@ impl Engine {
                             "an end of {} was not handed to {recipient} by the inbox: {why}",
                             held.place.id
                         ));
+                        not_handed.push(NotHanded::of(key, &why));
                         continue;
                     }
                 }
@@ -350,6 +370,7 @@ impl Engine {
                         "the message {} was not handed to {recipient} by the inbox: {why}",
                         delivery.key
                     ));
+                    not_handed.push(NotHanded::of(delivery.key, &why));
                     continue;
                 }
             }
@@ -382,8 +403,43 @@ impl Engine {
             waiting,
             messages,
             left_owed: left_owed.into_iter().map(|(_, key)| key).collect(),
+            not_handed,
+            cannot_read: stores_unread(&[&owing_before, &owing]),
         }
     }
+}
+
+impl NotHanded {
+    /// The delivery under `key` with `why` its hand-over was refused, less
+    /// the key the refusal begins with.
+    fn of(key: String, why: &str) -> NotHanded {
+        let why = why
+            .strip_prefix(key.as_str())
+            .and_then(|why| why.strip_prefix(": "))
+            .unwrap_or(why)
+            .to_string();
+        NotHanded { key, why }
+    }
+}
+
+/// Each store that any of `readings` could not read, once, with why as the
+/// first of them gives it: the list of the drives first, then by drive.
+fn stores_unread(readings: &[&Owing]) -> Vec<StoreUnread> {
+    let mut unread: BTreeMap<Option<String>, String> = BTreeMap::new();
+    for reading in readings {
+        let drives = reading.drives_unread.iter().map(|why| (None, why));
+        let stores = reading
+            .unread
+            .iter()
+            .map(|(drive, why)| (Some(drive.clone()), why));
+        for (drive, why) in drives.chain(stores) {
+            unread.entry(drive).or_insert_with(|| why.clone());
+        }
+    }
+    unread
+        .into_iter()
+        .map(|(drive, why)| StoreUnread { drive, why })
+        .collect()
 }
 
 impl Engine {
@@ -408,7 +464,7 @@ impl Engine {
             Ok(store) => store,
             Err(why) => return Answer::refused(why),
         };
-        let read = match weir_delivery::read_after(&store.events, after, Some(recipient)) {
+        let read = match weir_delivery::read_after(store.settled(), after, Some(recipient)) {
             Ok(read) => read,
             Err(refusal) => {
                 return Answer::refused(format!(
@@ -447,7 +503,7 @@ impl Engine {
                 DeliveryRead {
                     drive: drive.clone(),
                     number: numbered.number.get(),
-                    message: numbered.event.message().to_string(),
+                    message: crate::message::shown(&key, &numbered.event.message().to_string()),
                     end: end_of(&key),
                     key,
                 }
@@ -486,19 +542,22 @@ impl Engine {
     /// the caller's environment's recipient or a role's run's address, so a
     /// person's session never takes a role's ends. None where no terminal
     /// the host binds names one, as under the printed command.
-    pub fn session_inbox(&self) -> Option<Answer> {
+    pub fn session_inbox(&self) -> Result<Option<Answer>, String> {
         let session = self.caller_session()?;
-        Some(self.inbox_by(&session, None, DeliveredBy::SessionStart, true))
+        Ok(session.map(|session| self.inbox_by(&session, None, DeliveredBy::SessionStart, true)))
     }
 }
 
 /// The words a session flume did not start is given at its start, as its
 /// added context, from the inbox it ran there: each end the inbox
 /// collected, and each place that waits on the session with the
-/// question, its key, its agent kept open and until when, and the three
+/// question, its key, its agent kept open and until when, and the two
 /// ways on: answer it with the key, by a retry or, while its agent is kept
-/// open, a message; hold the move with words; or leave it to the answerer
-/// behind its stream at its stall. None where the inbox gives nothing
+/// open, a message; or leave it to the answerer
+/// behind its stream at its stall; and, beside those, each delivery it
+/// could not hand over and each store it could not read. None where the
+/// inbox gives nothing, a store unread or not, as where flume does not
+/// answer
 /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 pub fn session_words(answer: &Answer) -> Option<String> {
     let Answer::Inbox {
@@ -506,12 +565,14 @@ pub fn session_words(answer: &Answer) -> Option<String> {
         ends,
         waiting,
         messages,
+        not_handed,
+        cannot_read,
         ..
     } = answer
     else {
         return None;
     };
-    if ends.is_empty() && waiting.is_empty() && messages.is_empty() {
+    if ends.is_empty() && waiting.is_empty() && messages.is_empty() && not_handed.is_empty() {
         return None;
     }
     let mut lines = vec![format!(
@@ -540,6 +601,11 @@ pub fn session_words(answer: &Answer) -> Option<String> {
             ));
         }
     }
+    let unread = unread_lines(recipient, not_handed, cannot_read);
+    if !unread.is_empty() {
+        lines.push(String::new());
+        lines.extend(unread);
+    }
     for place in waiting {
         lines.push(String::new());
         lines.extend(waiting_words(place));
@@ -547,9 +613,33 @@ pub fn session_words(answer: &Answer) -> Option<String> {
     Some(lines.join("\n"))
 }
 
+/// What an inbox for `recipient` says it could not give: a line for each
+/// delivery it could not hand over, and one for each store it could not
+/// read; none where it gave all that is owed
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+pub fn unread_lines(
+    recipient: &str,
+    not_handed: &[NotHanded],
+    cannot_read: &[StoreUnread],
+) -> Vec<String> {
+    let left = not_handed.iter().map(|left| {
+        format!(
+            "not handed over, and owed to {recipient} still: [{}]: {}",
+            left.key, left.why
+        )
+    });
+    let unread = cannot_read.iter().map(|store| {
+        format!(
+            "more may be owed to {recipient} than this inbox gives: {}",
+            store.why
+        )
+    });
+    left.chain(unread).collect()
+}
+
 /// One waiting place in [`session_words`]: what it waits on and since
 /// when, the question by its key, its agent kept open or let go, its hold,
-/// and the three ways on.
+/// and the ways on.
 fn waiting_words(place: &WaitingPlace) -> Vec<String> {
     let short = format!("{}--{}", place.kind, place.name);
     let on = &place.waiting_on;
@@ -598,17 +688,6 @@ fn waiting_words(place: &WaitingPlace) -> Vec<String> {
             closed.at
         ));
     }
-    if let Some(hold) = &place.hold {
-        let bound = hold
-            .bound
-            .map(|bound| format!(" for {bound} seconds"))
-            .unwrap_or_default();
-        lines.push(format!(
-            "The move is on hold since {}{bound}: {}",
-            hold.since,
-            hold.words.as_deref().unwrap_or("(no words)")
-        ));
-    }
     lines.push("Ways on:".into());
     let answers = place
         .stop_short
@@ -640,9 +719,6 @@ fn waiting_words(place: &WaitingPlace) -> Vec<String> {
             lines.push(format!("- make the move: flume retry {short} --submission"));
         }
     }
-    lines.push(format!(
-        "- hold the move with your words, saying who has it: flume hold {short} \"<words>\" --waiting --for <time>"
-    ));
     lines.push("- leave it: once it stalls, the answerer behind its stream has it.".into());
     lines
 }
@@ -665,7 +741,7 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
         .and_then(|stop_short| stop_short.addressee.as_deref())
         == Some(recipient);
     // A stall of this move, not of one the place made before it: its
-    // since is the move's, or a lapsed hold's after it.
+    // since is the move's.
     let answered = held.ends.iter().any(|end| {
         matches!(
             &end.of,
@@ -685,14 +761,14 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
         brief: place.brief_line().map(str::to_string),
         waiting_on: on.clone(),
         stop_short,
-        hold: held.waiting_hold().cloned(),
     })
 }
 
 /// The key of the newest end of what a wait waits on: of the stage's
 /// current start since the last answer it took in its session, or of the
-/// place's current submission, or that the place ended with nothing left
-/// to submit; none where it has none yet, refused where
+/// place's current submission, an earlier one's and a held branch's never
+/// answering it, or that the place ended with nothing left to submit; none where it has
+/// none yet, refused where
 /// the place has no such stage or its kind does not land.
 fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
     let place = &held.place.id;
@@ -726,7 +802,9 @@ fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
             }
             let submit = held.submission.submits;
             ends.iter().rev().find(|end| match &end.of {
-                EndOf::Submission { submit: n, .. } => *n == submit,
+                EndOf::Submission {
+                    submit: n, earlier, ..
+                } => !earlier && *n == submit,
                 EndOf::Nothing { .. } => true,
                 _ => false,
             })
@@ -746,6 +824,114 @@ fn what(of: &WaitFor) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Defaults;
+    use flume_fakes::*;
+    use serde_json::{json, to_value};
+    use std::sync::Arc;
+
+    #[test]
+    fn an_agents_default_recipient_is_its_places_address() {
+        // message-delivery's "Each place's agent has an address": the
+        // place `$FLUME_PLACE` names, after `$FLUME_RECIPIENT` and before
+        // the terminal's session
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let host = Arc::new(FakeHost::default());
+        let terminal = Arc::new(FakeTerminal::new(host.clone()));
+        terminal.set_session(Some("pane"));
+        let local = Arc::new(FakeDriveStore::default());
+        let drives = Arc::new(FakeDriveStores::with_local(local));
+        let kept = crate::kept::Kept::new(FakeStore::default(), drives.clone(), host.clone());
+        let store = Arc::new(kept);
+        let engine = Engine::new(
+            Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
+            terminal,
+            store.clone(),
+            drives,
+            Arc::new(FakeHistory::new(FakeGit::new())),
+            host.clone(),
+            Defaults {
+                settings: Settings::default(),
+                send_backs: 2,
+            },
+        );
+        let place = |name: &str, token: &str, role: Option<&str>, lands: bool| {
+            let mut place = crate::tests::record(Binding::default());
+            place.id = PlaceId::new(format!("/r/places/fix--{name}"));
+            place.location = place.id.0.clone();
+            place.name = name.into();
+            place.token = Some(token.into());
+            // A kind that lands and has no stages is a base place's.
+            place.kind.lands = lands;
+            let held: HeldState = serde_json::from_value(json!({
+                "place": to_value(&place).unwrap(),
+                "phase": to_value(Phase::Live).unwrap(),
+                "readiness": to_value(Readiness::default()).unwrap(),
+                "stages": [],
+                "current": null,
+                "submission": to_value(SubmissionHeld::default()).unwrap(),
+                "failures": [],
+                "moves": [],
+                "unsettled": [],
+                "role": role,
+            }))
+            .unwrap();
+            store.put(&place.id, held);
+            place.id
+        };
+        let fix = place("one", "0a1b2c3d", None, false);
+        let run = place("two", "0a1b2c3e", Some("east/ops"), false);
+        let base = place("four", "0a1b2c3f", None, true);
+        let gone = PlaceId::new("/r/places/fix--gone");
+        let as_of = |here: Option<&PlaceId>| engine.recipient(here).unwrap();
+        assert_eq!(as_of(Some(&fix)).unwrap(), "place/fix--one/0a1b2c3d");
+        assert_eq!(as_of(Some(&run)).unwrap(), "east/ops");
+        for here in [Some(&base), Some(&gone), None] {
+            assert_eq!(as_of(here).unwrap(), "pane");
+        }
+        host.set_recipient(Some("ops"));
+        for here in [Some(&fix), Some(&run), None] {
+            assert_eq!(as_of(here).unwrap(), "ops");
+        }
+    }
+
+    /// Who gives an answer is named as its event can hold it, with no path of
+    /// the computer and no secret, and no such name refuses the answer.
+    #[test]
+    fn an_answers_giver_is_named_as_its_event_holds_it() {
+        let host = Arc::new(FakeHost::default());
+        let terminal = Arc::new(FakeTerminal::new(host.clone()));
+        let pane = "term:w1:p2@0a1b2c3d";
+        terminal.set_session(Some(pane));
+        let engine = Engine::new(
+            Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
+            terminal,
+            Arc::new(FakeStore::default()),
+            Arc::new(FakeDriveStores::default()),
+            Arc::new(FakeHistory::new(FakeGit::new())),
+            host.clone(),
+            Defaults {
+                settings: Settings::default(),
+                send_backs: 2,
+            },
+        );
+        assert_eq!(engine.recipient(None), Ok(Some(pane.into())));
+        assert_eq!(engine.giver(None).as_deref(), Some(pane));
+        host.set_recipient(Some("ops"));
+        assert_eq!(engine.giver(None).as_deref(), Some("ops"));
+        let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+        for unfit in [
+            "/Users/someone/ops",
+            "ops at /Users/someone/ops",
+            "two\nlines",
+            &format!("ops with {token}"),
+            &"o".repeat(201),
+        ] {
+            host.set_recipient(Some(unfit));
+            let given = engine.giver(None).expect("a name");
+            assert_ne!(given, unfit);
+            assert!(Address::asked("the giver", &given).is_ok(), "{given}");
+        }
+    }
 
     #[test]
     fn a_sessions_words_hand_found_work_to_its_role() {
@@ -775,10 +961,11 @@ mod tests {
                     key: "stage/construct/1/ended-short".parse().unwrap(),
                     addressee: Some("east/ops".into()),
                 }),
-                hold: None,
             }],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         let words = session_words(&answer).expect("the session's words");
         assert!(
@@ -787,5 +974,76 @@ mod tests {
             "{words}"
         );
         assert!(!words.contains("asking"), "{words}");
+    }
+
+    /// end-delivery's "A wait during a hold".
+    #[test]
+    fn a_wait_on_the_submission_passes_a_held_branch() {
+        let mut held = crate::telemetry::tests::held();
+        held.place.kind.lands = true;
+        held.submission.submits = 1;
+        let end = |of| EndHeld {
+            of,
+            read_at: 100,
+            delivery_recorded: false,
+            answer: None,
+            claim: None,
+        };
+        held.ends = vec![end(EndOf::BranchHeld {
+            branch: "main".into(),
+            check: "root:format".into(),
+            file: "src/lib.rs".into(),
+            since: 90,
+        })];
+        assert_eq!(newest(&held, &WaitFor::Submission), Ok(None));
+        held.ends.push(end(EndOf::Submission {
+            submit: 1,
+            verdict: Verdict::Landed {
+                commit: flume_fakes::commit(9),
+                place_removed: false,
+                branch_removed: false,
+            },
+            earlier: false,
+        }));
+        held.ends.rotate_left(1);
+        assert_eq!(
+            newest(&held, &WaitFor::Submission),
+            Ok(Some("submission 1 landed".into())),
+            "the landing, though the held branch's end was read after it"
+        );
+    }
+
+    /// end-delivery's "A wait on the submission waits on the last one".
+    #[test]
+    fn a_wait_on_the_submission_passes_an_earlier_ones_end() {
+        let mut held = crate::telemetry::tests::held();
+        held.place.kind.lands = true;
+        // The end is told by the write that claims the next submit, whose
+        // count still names the earlier one.
+        let failed = |earlier| EndHeld {
+            of: EndOf::Submission {
+                submit: 1,
+                verdict: Verdict::Failed {
+                    words: "test x failed".into(),
+                },
+                earlier,
+            },
+            read_at: 100,
+            delivery_recorded: false,
+            answer: None,
+            claim: None,
+        };
+        held.ends = vec![failed(true)];
+        for submits in [1, 2] {
+            held.submission.submits = submits;
+            assert_eq!(newest(&held, &WaitFor::Submission), Ok(None), "{submits}");
+        }
+        held.submission.submits = 1;
+        held.ends = vec![failed(false)];
+        assert_eq!(
+            newest(&held, &WaitFor::Submission),
+            Ok(Some("submission 1 failed".into())),
+            "the last one's own end"
+        );
     }
 }

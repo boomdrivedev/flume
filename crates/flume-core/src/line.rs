@@ -9,7 +9,7 @@
 //! Nothing here writes, sends or starts anything
 //! (status-reads-each-fact-where-it-lives-and-changes-nothing).
 
-use crate::base::submission_open;
+use crate::base::queue_has;
 use crate::clues::word;
 use crate::held::waiting_now;
 use crate::joined::SharedState;
@@ -32,7 +32,7 @@ pub(crate) const SEPARATOR: &str = " · ";
 /// (each-wait-of-a-place-on-its-caller-is-one-question).
 pub fn wait_word(why: Waits) -> &'static str {
     match why {
-        Waits::OnHold => "held",
+        Waits::KindWaits => "waiting for a retry",
         Waits::Answer => "waiting on an answer",
         Waits::Dialog => "asking",
         Waits::Lost => "lost",
@@ -61,7 +61,7 @@ impl Engine {
             Some(id) => {
                 let held = self.held_for_line(id);
                 if held.is_empty() {
-                    return Answer::refused(format!("no place {id} stands on this host"));
+                    return Answer::refused(self.no_place(id));
                 }
                 held
             }
@@ -134,7 +134,7 @@ impl Engine {
         })
     }
 
-    /// The place's documents as status reads them: its own, else each
+    /// The place's held states as status reads them: its own, else each
     /// tidied one kept for its pending ends.
     fn held_for_line(&self, place: &PlaceId) -> Vec<SharedState> {
         match self.store.read(place) {
@@ -299,8 +299,9 @@ fn its_agent(held: &HeldState, identity: &Identity) -> bool {
 
 /// The place's state in words, the first that holds, each read from its
 /// held state or its live agent's asking mark, never the terminal or the
-/// merge queue: `submitted` is flume's own count of its submits and
-/// `landed` its own record of the work over, which the merge queue's
+/// merge queue: `submitted` is said only while the merge queue has the
+/// place's submission, as the last settle left it, and `landed` is
+/// flume's own record of the work over, which the merge queue's
 /// record moves at the next settle; a stage waiting for room while a
 /// process runs the conversation its start would carry reads `waiting on
 /// its session`, as the last settle left its wait; the list gives a place
@@ -332,7 +333,7 @@ pub(crate) fn state_words(
         Phase::Live => {}
     }
     if let Some(count) = on_branch.filter(|count| *count > 0) {
-        if !submission_open(held) {
+        if !queue_has(held) {
             return format!("{count} on its branch{SEPARATOR}open");
         }
     }
@@ -346,7 +347,7 @@ pub(crate) fn state_words(
     if crate::answer_takes::answer_take(held).is_some() {
         return "answer being taken".into();
     }
-    // A hibernating stage, after a stall and before a hold: its agent is
+    // A hibernating stage, after a stall: its agent is
     // ended and its session kept for a resume
     // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     // One that hibernates by the person's round says so
@@ -381,7 +382,7 @@ pub(crate) fn state_words(
             "asking"
         } else if state == StageState::Stuck {
             "stuck"
-        } else if held.declared(index).conversation {
+        } else if held.declared(index).talk() {
             "in conversation"
         } else if start.unread_since.is_some() {
             // The last settle could not read the agent, which is then not
@@ -393,11 +394,7 @@ pub(crate) fn state_words(
         }
         .into();
     }
-    let submission = &held.submission;
-    if submission.made()
-        && !submission.due
-        && !held.stages.iter().any(|stage| stage.state.running())
-    {
+    if held.submission.in_merge_queue() && !held.stages.iter().any(|stage| stage.state.running()) {
         return "submitted".into();
     }
     match at {
@@ -418,6 +415,8 @@ mod tests {
         let place = PlaceRecord {
             params: None,
             claims_origin: None,
+            launch_id: None,
+            take_up: None,
             notes_of: None,
             id: PlaceId::new("/d/places/1/train--spring"),
             repository: "/r".into(),
@@ -440,7 +439,7 @@ mod tests {
             name: "spring".into(),
             branch: "train/spring".into(),
             base: "main".into(),
-            base_revision: Revision::new("c1"),
+            base_revision: flume_fakes::commit(1),
             base_from: None,
             location: "/d/places/1/train--spring".into(),
             binding: Binding::default(),
@@ -450,9 +449,6 @@ mod tests {
             every_stage: Settings::default(),
             repository_settings: KindSettings::default(),
             repository_agents: Settings::default(),
-            hold: vec![],
-            hold_submission: false,
-            hold_words: BTreeMap::new(),
             recipients: vec![],
             recipients_from: None,
             stream: StreamHeld {
@@ -559,10 +555,54 @@ mod tests {
         assert_eq!(line(&refused, 0).short, "landing refused");
         held.phase = Phase::Over {
             over: Over::Landed {
-                commit: Revision::new("c9"),
+                commit: flume_fakes::commit(9),
             },
             kept: None,
         };
         assert_eq!(line(&held, 0).short, "landed");
+    }
+
+    /// place-line's "Submitted, and not".
+    #[test]
+    fn a_line_says_submitted_only_while_the_merge_queue_has_it() {
+        let submitted = |change: fn(&mut SubmissionHeld)| {
+            let mut held = spring();
+            held.submission.submits = 1;
+            change(&mut held.submission);
+            line(&held, 0).short
+        };
+        for (what, short) in [
+            (
+                "being submitted",
+                submitted(|ours| {
+                    ours.submits = 0;
+                    ours.submitting = true;
+                }),
+            ),
+            (
+                "an open entry",
+                submitted(|ours| ours.id = Some("7".into())),
+            ),
+            (
+                "an open request",
+                submitted(|ours| ours.request = Some("56".into())),
+            ),
+        ] {
+            assert_eq!(short, "submitted", "{what}");
+        }
+        for (what, short) in [
+            (
+                "a verdict",
+                submitted(|ours| ours.verdict = Some(Verdict::Withdrawn)),
+            ),
+            (
+                "nothing in the merge queue",
+                submitted(|ours| {
+                    ours.waiting = Some("the merge queue holds nothing of its submission".into());
+                }),
+            ),
+        ] {
+            assert_ne!(short, "submitted", "{what}");
+        }
     }
 }

@@ -129,7 +129,7 @@ impl FlumeHost {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        let start = Call::new("flume host", command).with_limit(limit);
+        let start = Call::new("flume host", command, limit);
         let (ready, readied) = std::sync::mpsc::channel::<Result<u32, String>>();
         let (end, ended) = tokio::sync::oneshot::channel::<Ending>();
         let log = folder.join("host.log");

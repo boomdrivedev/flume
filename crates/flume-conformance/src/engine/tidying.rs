@@ -8,7 +8,7 @@
 use super::carried_conversations::{by_hand, talk, talking};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, Retry, Tidied};
+use flume_core::{Answer, KeptPlace, Retry, Tidied};
 use flume_fakes::Plan;
 use flume_seams::*;
 
@@ -33,6 +33,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "tidy: nothing is removed while the merge queue cannot be read",
             cites: &["68", "99"],
             run: the_merge_queue_unreadable,
+        },
+        Scenario {
+            name: "tidy: a removal that a store refuses to record names the place kept with the store's words, and the next tidy removes it",
+            cites: &["62", "64"],
+            run: a_removal_not_recorded,
         },
         Scenario {
             name: "tidy: a teardown the fake place refuses keeps the place, after its one remove",
@@ -129,6 +134,16 @@ fn a_kept_document_let_go(_: &()) -> Outcome {
         kept_documents(&world).is_empty(),
         "a document kept with nothing pending, after the watch's settle"
     );
+    ensure_eq!(
+        world.place.log.count("remove_branch"),
+        1,
+        "how often its branch was cleaned"
+    );
+    ensure_eq!(
+        world.terminal.log.count("tidy"),
+        1,
+        "how often its tabs were closed"
+    );
     Ok(())
 }
 
@@ -184,6 +199,84 @@ fn s10_kept_places(_: &()) -> Outcome {
     let tidy = tidied(world.engine.tidy(None))?;
     ensure_eq!(tidy.removed.len(), 2, "places removed once mended");
     Ok(())
+}
+
+/// Each record of a removal that a store refuses: that it begins, that the
+/// place is tidied, and that this computer registers it no more. Whoever
+/// asks for the tidy gets the store's words, and the next tidy goes on
+/// (an-act-is-done-only-after-its-event-is-committed).
+fn a_removal_not_recorded(_: &()) -> Outcome {
+    const FULL: &str = "the store's disk is full";
+    // The place's agent runs, and the store refuses that its close begins, or
+    // how it ended: its caller hears first that the work is over, and then
+    // what of the agent is not.
+    for (refused, closes, says) in [
+        ("v10.ActStarted", 0, "did not end: "),
+        ("v10.ActEnded", 1, " ended, "),
+    ] {
+        for done in [false, true] {
+            let world = World::new();
+            let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+            world.drive.refuse_holding(refused, Some(FULL));
+            let answer = match done {
+                true => world.engine.done(&id, true),
+                false => world.engine.drop_place(&id, true),
+            };
+            let reason = super::world::refused(&answer)?;
+            let agent = World::identity("build", "one", "work", 1);
+            let over = format!("the work of the place {id} is over, and the agent {agent}");
+            ensure!(
+                reason.starts_with(&over) && reason.contains(says) && reason.contains(FULL),
+                "{refused}: it says {reason}"
+            );
+            ensure_eq!(world.terminal.log.count("close"), closes, "the closes");
+            let ends = world.drive.events().into_iter();
+            let ends = ends.filter(|event| event.name() == "v10.PlaceEnded");
+            ensure_eq!(ends.count(), 1, "the place's ends");
+            world.drive.refuse_holding(refused, None);
+            let tidy = tidied(world.engine.tidy(None))?;
+            ensure!(tidy.kept.is_empty(), "{refused}: then kept {:?}", tidy.kept);
+            ensure_eq!(
+                world.terminal.log.count("close"),
+                1,
+                "the closes once tidied"
+            );
+        }
+    }
+    for refused in ["v10.ActStarted", "v10.PlaceTidied", "the registration"] {
+        let world = World::new();
+        let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+        let place = world.drive.places()?.pop().ok_or("no place")?.id;
+        // The close of its agent is an act too, and is over before.
+        taken(world.engine.stop(&id, true))?;
+        if refused == "the registration" {
+            // Its ends are confirmed, so the tidy lets go of what is kept.
+            taken(world.engine.drop_place(&id, true))?;
+            world.drives.host().refuse_place(&place, Some(FULL));
+            world.confirm_every(CALLER);
+        } else {
+            world.drive.refuse_holding(refused, Some(FULL));
+            taken(world.engine.drop_place(&id, true))?;
+        }
+        let tidy = tidied(world.engine.tidy(None))?;
+        ensure!(
+            matches!(tidy.kept.as_slice(), [KeptPlace { why: Kept::Teardown { words, .. }, .. }]
+                if words.contains(FULL)),
+            "{refused}: the places kept: {:?}",
+            tidy.kept
+        );
+        ensure!(tidy.removed.is_empty(), "{refused}: {:?}", tidy.removed);
+        world.drives.host().refuse_place(&place, None);
+        world.drive.refuse_holding(refused, None);
+        let tidy = tidied(world.engine.tidy(None))?;
+        ensure!(tidy.kept.is_empty(), "{refused}: then kept {:?}", tidy.kept);
+    }
+    Ok(())
+}
+
+/// The act was taken.
+fn taken(answer: Answer) -> Outcome {
+    answer.refusal().map_or(Ok(()), |why| Err(why.to_string()))
 }
 
 fn s18_a_done_round(_: &()) -> Outcome {
@@ -314,6 +407,12 @@ fn an_agent_still_working(_: &()) -> Outcome {
         over: Over::Done,
         kept: None,
     };
+    let of = EndOf::Over {
+        over: Over::Done,
+        words: None,
+        head: None,
+    };
+    held.ends.push(end_read(of, world.host.now()));
     world.seed(&id, held);
     let tidy = tidied(world.engine.tidy(Some(&id)))?;
     ensure!(
@@ -601,12 +700,12 @@ fn the_waking_command_gone(_: &()) -> Outcome {
     // The wake's command died having made the first checkout alone.
     let (blueprints, _) = checkout_at(&world, &id, "blueprints");
     world.place.vanish(&blueprints);
-    let mut held = world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
-    held.phase = Phase::Making { by: by.clone() };
-    let held = world.seed(&id, held);
+    let held = world.making_no_stage(&id, by.clone());
     world.host.end_command(&by);
-    world.engine().settle(None);
+    // This place alone: the settle of the place whose end woke the role
+    // wakes it again, since no run read that end.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the place's held state stands");
     ensure_eq!(
         world.ended(&held),

@@ -35,10 +35,10 @@
 //! its answer still.
 
 use crate::acts::{asked, Answering, Taking};
-use crate::question_moves::take_move;
+use crate::machine::asks::requests::{LeftInPane, SessionAnswered, SessionEnded, SessionLetGo};
 use crate::reading::AgentReading;
 use crate::start::Starts;
-use crate::{Answer, Engine, Step, MESSAGE_BOUND};
+use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 
 impl Engine {
@@ -66,7 +66,7 @@ impl Engine {
 
     /// Hands `words`, the answer to the question the agent `kept` holds
     /// open stopped short with, to its session as a message is handed,
-    /// within `bound`, the question then the answer; once received, in
+    /// the question then the answer; once received, in
     /// one write, records it on the stop-short's end with `act`, when it
     /// was sent and received, and who gave it and the key it named as
     /// `answering` names them, raises its start's count of answers,
@@ -83,7 +83,6 @@ impl Engine {
         kept: &Kept,
         words: &str,
         act: Act,
-        bound: Option<Seconds>,
         answering: &Answering,
     ) -> Answer {
         let at = self.host.now();
@@ -104,25 +103,18 @@ impl Engine {
             handed: true,
             asks: true,
         };
-        let claimed =
-            match self.claim_answer(id, &key, answering, bound.unwrap_or(MESSAGE_BOUND), &taking) {
-                Ok(claimed) => claimed,
-                Err(reason) => return Answer::refused(reason),
-            };
+        let claimed = match self.claim_answer(id, &key, answering, ANSWER_BOUND, &taking) {
+            Ok(claimed) => claimed,
+            Err(reason) => return Answer::refused(reason),
+        };
         let ask = match claimed.ask() {
             Some(ask) => ask.clone(),
             None => match self.store.read(id) {
                 Some(read) => self.ask_now(&read.state, kept.index),
-                None => return Answer::refused(format!("no place {id} stands on this host")),
+                None => return Answer::refused(self.no_place(id)),
             },
         };
-        let handed = match self.hand(
-            id,
-            &kept.start,
-            &asked(&question, words),
-            bound,
-            answering.by.as_deref(),
-        ) {
+        let handed = match self.hand(id, &kept.start, &asked(&question, words)) {
             Ok(handed) => handed,
             Err(reason) => return Answer::refused(reason),
         };
@@ -134,15 +126,24 @@ impl Engine {
             by: answering.by.clone(),
             key: answering.key.clone(),
         };
-        let recorded = self
-            .update(id, |held| {
-                if !kept.carry_on(held, answer.clone(), ask.clone()) {
-                    return Step::Keep(false);
-                }
-                take_move(held, answering.made.as_ref());
-                Step::Write(true)
-            })
-            .unwrap_or(false);
+        let recorded = self.ask_or_why(
+            id,
+            SessionAnswered {
+                kept: kept.clone(),
+                answer,
+                ask,
+                made: answering.made.clone(),
+            },
+        );
+        let recorded = match recorded {
+            Ok(recorded) => recorded.unwrap_or(false),
+            Err(why) => {
+                return Answer::refused(format!(
+                "the agent of the stage {} of {id} took the answer, which was not recorded: {why}",
+                kept.stage
+            ))
+            }
+        };
         if !recorded {
             return Answer::refused(format!(
                 "the stage {} of {id} moved on before its answer was recorded",
@@ -181,24 +182,16 @@ impl Engine {
         let Some(by) = self.let_go_by(id, kept, &reading, hibernates) else {
             return false;
         };
-        let conversation = held.declared(kept.index).conversation;
+        let conversation = held.declared(kept.index).talk();
         let left = conversation && self.bare(id, start, &reading).is_some();
-        let now = self.host.now();
-        self.update(id, |held| {
-            let Some(end) = kept.end_in(held) else {
-                return Step::Keep(false);
-            };
-            if end.closed.is_some() {
-                return Step::Keep(false);
-            }
-            end.closed = Some(SessionClosed {
-                at: now,
+        self.ask(
+            id,
+            SessionLetGo {
+                kept: kept.clone(),
                 by,
-                ended_at: None,
                 left_in_pane: left,
-            });
-            Step::Write(true)
-        })
+            },
+        )
         .unwrap_or(false)
     }
 
@@ -237,7 +230,9 @@ impl Engine {
     /// hold it spent now, another agent of the account having reached its
     /// limit
     /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
-    /// A start under no account is spent never.
+    /// A start under no account is spent never. While the documents cannot
+    /// be read, no agent is let go of for its account, and flume's log says
+    /// why.
     fn account_spent(&self, id: &PlaceId, start: &StartHeld) -> bool {
         let Some(account) = &start.account else {
             return false;
@@ -249,7 +244,12 @@ impl Engine {
                 return true;
             }
         }
-        self.spent_now(account)
+        self.spent_now(account).unwrap_or_else(|why| {
+            self.log(&format!(
+                "whether the account of the agent of {id} is spent cannot be read: {why}"
+            ));
+            false
+        })
     }
 
     /// Ends the agent of a stage ended short whose letting go is
@@ -273,7 +273,7 @@ impl Engine {
         }
         let reading = self.read_agent(id, start);
         if let Some(stands) = self.bare(id, start, &reading) {
-            if held.declared(kept.index).conversation {
+            if held.declared(kept.index).talk() {
                 // An agent the terminal brought back in a conversation's
                 // pane is left there, sent nothing and never ended by a
                 // settle: a person may be at it
@@ -283,8 +283,7 @@ impl Engine {
             if !reading.quiet_as(stands) {
                 return false;
             }
-            if let Closed::Refused { reason } = self.agent_on(start).close() {
-                self.failed_end(id, &start.identity, &reason);
+            if self.close_agent(id, start).is_err() {
                 return false;
             }
             return self.ended_let_go(id, &kept);
@@ -298,8 +297,7 @@ impl Engine {
         if !reading.quiet() {
             return false;
         }
-        if let Closed::Refused { reason } = self.agent_on(start).close() {
-            self.failed_end(id, &start.identity, &reason);
+        if self.close_agent(id, start).is_err() {
             return false;
         }
         self.ended_let_go(id, &kept)
@@ -330,50 +328,16 @@ impl Engine {
     /// start's hibernation since now, why `kept_open`, where none is
     /// recorded; true when this write took it.
     fn ended_let_go(&self, id: &PlaceId, kept: &Kept) -> bool {
-        let now = self.host.now();
-        self.update(id, |held| {
-            let Some(index) = held.index_of(&kept.start.identity) else {
-                return Step::Keep(false);
-            };
-            let Some(closed) = kept
-                .end_in(held)
-                .and_then(|end| end.closed.as_mut())
-                .filter(|closed| closed.ended_at.is_none())
-            else {
-                return Step::Keep(false);
-            };
-            closed.ended_at = Some(now);
-            let hibernated = closed.by == ClosedBy::Hibernated;
-            if let Some(start) = held.stages[index].start.as_mut() {
-                start.first_quiet = None;
-                start.past_limit = false;
-                if hibernated && start.hibernated.is_none() {
-                    start.hibernated = Some(HibernationHeld {
-                        since: now,
-                        why: HibernatedBy::KeptOpen,
-                        account: start.account.as_ref().map(|account| account.name.clone()),
-                    });
-                }
-            }
-            Step::Write(true)
-        })
-        .unwrap_or(false)
+        self.ask(id, SessionEnded { kept: kept.clone() })
+            .unwrap_or(false)
     }
 
     /// The close of the agent `kept` holds records an agent the terminal
     /// brought back bare left in its conversation's pane; true when this
     /// write took it.
     fn left_in_pane(&self, id: &PlaceId, kept: &Kept) -> bool {
-        self.update(id, |held| {
-            match kept.end_in(held).and_then(|end| end.closed.as_mut()) {
-                Some(closed) if !closed.left_in_pane && closed.ended_at.is_none() => {
-                    closed.left_in_pane = true;
-                    Step::Write(true)
-                }
-                _ => Step::Keep(false),
-            }
-        })
-        .unwrap_or(false)
+        self.ask(id, LeftInPane { kept: kept.clone() })
+            .unwrap_or(false)
     }
 }
 
@@ -471,10 +435,11 @@ pub(crate) fn told(held: &HeldState, start: &StartHeld) -> Option<String> {
 /// A place's current stage ended short needing an answer whose end gives
 /// the time its agent is kept open until, as one read of its held state
 /// gives it.
+#[derive(Clone, Debug)]
 pub(crate) struct Kept {
     pub(crate) index: usize,
     stage: String,
-    start: StartHeld,
+    pub(crate) start: StartHeld,
     end: StageEnd,
 }
 
@@ -499,7 +464,7 @@ impl Kept {
     /// The same stage's end in `held`, as a write decides it: none where
     /// the place moved on, its stage no longer ended short under the same
     /// start, or its end no longer the one kept open.
-    fn end_in<'a>(&self, held: &'a mut HeldState) -> Option<&'a mut StageEnd> {
+    pub(crate) fn end_in<'a>(&self, held: &'a mut HeldState) -> Option<&'a mut StageEnd> {
         // A simple kind's place has moved on once another stage is its
         // current one; a statechart kind's sessions stand side by side.
         let moved_on = !held.place.kind.is_statechart() && held.current != Some(self.index);
@@ -558,8 +523,7 @@ impl Kept {
         }) else {
             return false;
         };
-        end.answer = Some(answer);
-        end.claim = None;
+        crate::machine::asks::requests::answered(end, &answer);
         let stage = &mut held.stages[self.index];
         if let Some(start) = stage.start.as_mut() {
             start.answered += 1;
@@ -569,10 +533,8 @@ impl Kept {
             start.unread_since = None;
             start.own_work_since = None;
         }
-        stage.state = StageState::Begun;
+        stage.begun();
         stage.end = None;
-        let on = HoldOn::Stage { stage: name };
-        held.holds.retain(|hold| hold.on != on);
         true
     }
 }
