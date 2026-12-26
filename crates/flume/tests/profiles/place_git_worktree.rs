@@ -554,6 +554,36 @@ fn a_places_work_is_what_git_status_names() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A teardown that hangs is ended at its bound with every process that it
+/// began, so its place's settle goes on, and the place is kept.
+#[test]
+fn a_teardown_that_hangs_is_ended_at_its_bound() {
+    let repository = Repository::new("hangs");
+    let child = repository.scratch.path("child");
+    let hangs = format!("sleep 300 & echo $! > '{}'; wait", child.display());
+    let data = PlaceData {
+        teardown: vec![Step::run("pre-remove", &hangs)],
+        ..PlaceData::default()
+    };
+    let profile =
+        profile(data, &repository.scratch).with_steps_bound(std::time::Duration::from_secs(1));
+    let place = made(&profile, &repository, "hangs");
+    match profile.remove(&place) {
+        Removed::Refused { step, words } => {
+            assert_eq!(step, "pre-remove");
+            assert!(words.contains("flume ended it"), "{words}");
+        }
+        other => panic!("a place whose teardown hangs was {other:?}"),
+    }
+    let child = std::fs::read_to_string(&child).expect("the child's id");
+    let stands = std::process::Command::new("kill")
+        .args(["-0", child.trim()])
+        .output()
+        .expect("kill runs");
+    assert!(!stands.status.success(), "the child {child} still runs");
+    assert!(matches!(profile.read(&place), PlaceRead::Live { .. }));
+}
+
 #[test]
 fn s10_an_untracked_file_and_a_failed_teardown_keep_their_places() {
     let repository = Repository::new("s10");

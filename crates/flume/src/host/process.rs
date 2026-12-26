@@ -16,6 +16,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// What a program run under a bound answered: whether it exited
@@ -50,16 +51,38 @@ pub fn run_bounded_read(
     run_under(command, bound, true)
 }
 
+/// What a thread of its own reads of a child's pipe.
+struct Reading {
+    read: Arc<Mutex<Vec<u8>>>,
+    ended: mpsc::Receiver<()>,
+}
+
+impl Reading {
+    /// What was read once the pipe ended, or by `deadline`: a process that
+    /// the child left running can hold the pipe for as long as it runs.
+    fn by(self, deadline: Instant) -> String {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let _ = self.ended.recv_timeout(left);
+        let read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
+        String::from_utf8_lossy(&read).into_owned()
+    }
+}
+
 /// A pipe of a child's read to its end on a thread of its own.
-fn read_on_thread(
-    pipe: Option<impl Read + Send + 'static>,
-) -> Option<std::thread::JoinHandle<String>> {
+fn read_on_thread(pipe: Option<impl Read + Send + 'static>) -> Option<Reading> {
     pipe.map(|mut pipe| {
+        let read = Arc::new(Mutex::new(vec![]));
+        let (ends, ended) = mpsc::channel();
+        let into = read.clone();
         std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = pipe.read_to_string(&mut text);
-            text
-        })
+            let mut some = [0; 8192];
+            while let Ok(count @ 1..) = pipe.read(&mut some) {
+                let mut into = into.lock().unwrap_or_else(PoisonError::into_inner);
+                into.extend_from_slice(&some[..count]);
+            }
+            let _ = ends.send(());
+        });
+        Reading { read, ended }
     })
 }
 
@@ -82,10 +105,8 @@ fn run_under(
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let errors = errors
-                    .map(|read| read.join().unwrap_or_default())
-                    .unwrap_or_default();
-                let output = output.map(|read| read.join().unwrap_or_default());
+                let errors = errors.map(|read| read.by(deadline)).unwrap_or_default();
+                let output = output.map(|read| read.by(deadline));
                 return Ok((
                     Bounded::Exited {
                         success: status.success(),

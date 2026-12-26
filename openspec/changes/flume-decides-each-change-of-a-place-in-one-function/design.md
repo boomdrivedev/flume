@@ -186,7 +186,9 @@ Each act has one kind, `ActStarted` before it and `ActEnded` after it (`an-act-i
 | `close_agent` | ends an agent | 60 s |
 | `submit` | gives the branch to the merge queue | 10 min |
 | `take_base` | asks for the base's changes in a base place | 10 min |
-| `remove_place` | runs the teardown, removes the worktree, the branch and the place's folders | 60 min |
+| `remove_place` | runs the teardown, removes the worktree and the branch | 60 min |
+
+The steps of one setup or one teardown run for at most 55 minutes together. Flume then ends the step's process group, by its id, and the act ends as failed with the step's name. So a step that hangs never holds its place's settle past the act.
 
 Where a call has a shorter limit in its profile, that one ends the call. An act past its limit ends `timed_out`, but for an open, a close and a hand of words: whoever asked for one still makes its call, so at the limit nothing is written, and the asker writes the end once the call answers. Where the store refuses that write of an open, or the asker broke, the place's next settle writes the open as one with no answer. The published `act_kind` has more words, such as `end_processes` and `launch_place`. Flume writes the eight above alone.
 
