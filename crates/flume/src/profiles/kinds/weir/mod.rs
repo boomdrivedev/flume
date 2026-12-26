@@ -2620,7 +2620,10 @@ agents = [{ instructions = "keep it short" }]
         let feat = Some("feat".to_string());
         assert_eq!(
             given(&declaring_trained(&trained("lands_as = \"feat\""))),
-            BTreeMap::from([("mend".to_string(), None), ("train".to_string(), feat.clone())]),
+            BTreeMap::from([
+                ("mend".to_string(), None),
+                ("train".to_string(), feat.clone())
+            ]),
             "a simple kind that gives it and one that does not"
         );
         let repository = declaring_persona("lands-as");

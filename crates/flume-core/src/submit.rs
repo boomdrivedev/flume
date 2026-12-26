@@ -45,6 +45,12 @@
 //! place's base, where its submission is: the record and the inbox of
 //! every other branch are still read and acted on.
 //!
+//! Each place but a base place is submitted under a subject, the type that
+//! its kind lands as and its launch's title ([`crate::subject`]), which the
+//! merge queue writes as the landing's first line. A base place's
+//! submission and a take give none
+//! (flume-lands-a-place-under-its-title-and-its-kinds-type).
+//!
 //! A base place's submission is made only by its caller's retry
 //! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
 //! Its branch is submitted by name at the revision where the merge queue
@@ -78,6 +84,7 @@ use crate::machine::asks::merges::{
 };
 use crate::machine::words::{check_name, of_host};
 use crate::start::Starts;
+use crate::subject::{subject, typed, FIX};
 use crate::Engine;
 use flume_seams::*;
 
@@ -846,6 +853,27 @@ impl Engine {
         }
     }
 
+    /// The subject that `place` is submitted under, none for a base place.
+    /// The default branch is read only for a fix whose title has no type of
+    /// its own, from this host's copy alone. Where it cannot be read the
+    /// type stays, since a wrong type costs one line of notes and a held
+    /// submission costs the landing
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    fn subject_of(&self, place: &PlaceRecord) -> Option<String> {
+        if base_place(&place.kind) {
+            return None;
+        }
+        let title = place.title.as_deref();
+        let lands_as = place.kind.lands_as.as_deref();
+        let released = lands_as != Some(FIX)
+            || title.is_some_and(typed)
+            || self
+                .history
+                .default_branch(&place.repository)
+                .map_or(true, |branch| branch == place.base);
+        Some(subject(title, &place.name, lands_as, released))
+    }
+
     /// Submits the place's branch at its head to its base, holding no
     /// wait on the verdict
     /// (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict):
@@ -1090,6 +1118,7 @@ impl Engine {
                 },
             },
             number: claimed.number,
+            subject: self.subject_of(&place),
         };
         let mut answered = queue.submit(&place.place_ref(), &of, &head, priority);
         // A number that a submit whose answer was lost used for an earlier

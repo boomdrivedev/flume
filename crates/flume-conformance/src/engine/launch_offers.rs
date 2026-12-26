@@ -1388,6 +1388,7 @@ fn a_submit_names_its_place_and_its_launch(_: &()) -> Outcome {
             place: place.ok_or("status names the place's id in the store not")?,
             launch: launch_by,
             number: 1,
+            subject: Some("chore: one".into()),
         };
         ensure_eq!(world.queue.asked_as(), vec![of], "whose the submits were");
     }

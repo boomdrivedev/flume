@@ -2464,6 +2464,31 @@ mod tests {
         );
     }
 
+    /// merge-queue-profile's "A subject, and none".
+    #[test]
+    fn a_submit_names_its_subject_and_a_take_none() {
+        let (seam, host, _) = StandInHost::new(Some("0.122.0"), answers_each);
+        let place = host.place();
+        let titled = SubmissionOf {
+            subject: Some("feat: a place keeps its launch".into()),
+            ..a_submission()
+        };
+        let by_name = SubmitHead::Branch {
+            branch: "train/a".into(),
+            revision: Revision::new("aaa111"),
+        };
+        seam.submit(&place, &titled, &from_its_worktree(), 0);
+        seam.submit(&place, &a_submission(), &by_name, 0);
+        seam.take(&place, &Revision::new("bbb222"), 0);
+        let asked: Vec<Option<Value>> = host
+            .asks()
+            .iter()
+            .map(|ask| ask.get("subject").cloned())
+            .collect();
+        let subject = serde_json::json!(["feat: a place keeps its launch"]);
+        assert_eq!(asked, [Some(subject), None, None]);
+    }
+
     /// merge-queue-profile's "The entry that the answer names".
     #[test]
     fn a_submit_follows_the_entry_that_the_answer_names() {
