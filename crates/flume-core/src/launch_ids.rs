@@ -245,7 +245,14 @@ impl Engine {
         match self.stand_worktree(place, seam.as_ref()) {
             Stood::Stands => {}
             Stood::Unread(why) => return left(&why),
-            Stood::Refused(why) => return self.undo(held, &why),
+            // Somebody else's work can stand there since the launch was
+            // recorded, so nothing of it is taken for made.
+            Stood::Refused(why) => {
+                if let Some(id) = crate::drive::store_id(held.trace.as_ref()) {
+                    self.store.keep_unmade(&id);
+                }
+                return self.undo(held, &why);
+            }
         }
         if place.take_up.is_some() {
             self.forget_kept(place);

@@ -63,6 +63,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_asks_with_one_id_make_one_place,
         },
         Scenario {
+            name: "launch ids: a worktree that somebody made at the location after a launch was recorded and flume host stopped stays, and the launch ends refused",
+            cites: &["8", "17"],
+            run: a_worktree_made_after_a_stop_stays,
+        },
+        Scenario {
             name: "launch ids: a_launch_with_an_id_is_finished: a place whose maker is gone before its worktree, before its readiness or after its first stage started is finished by its settle, once",
             cites: &["2"],
             run: a_launch_with_an_id_is_finished,
@@ -518,6 +523,23 @@ fn a_launch_with_an_id_is_finished(_: &()) -> Outcome {
     }
     // The first's worktree and the third's, each once.
     ensure_eq!(world.place.log.count("make"), makes + 2, "makes");
+    Ok(())
+}
+
+fn a_worktree_made_after_a_stop_stays(_: &()) -> Outcome {
+    let world = World::new();
+    let id = left_making(&world, "try-one", "one", None)?;
+    let at = world.held(&id).ok_or("no place")?.place;
+    let made = world
+        .place
+        .make(REPOSITORY, &at.base_revision, "theirs", &at.location);
+    ensure_eq!(made, MakeOutcome::Made, "what somebody made meanwhile");
+    for _ in 0..2 {
+        world.engine().settle(None);
+    }
+    ensure!(world.held(&id).is_none(), "the launch did not end");
+    ensure!(world.place.exists(&at.location), "their worktree went");
+    ensure_eq!(world.place.log.count("remove"), 0, "the removes asked");
     Ok(())
 }
 

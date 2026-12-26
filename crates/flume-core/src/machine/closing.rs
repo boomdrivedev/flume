@@ -8,7 +8,6 @@ use super::changes::CLOSES;
 use super::queue::{ActCame, Asks, Standing};
 use super::state::{OpenAct, PlaceState};
 use crate::joined::Changed;
-use crate::observe::Look;
 use crate::start::Starts;
 use crate::Engine;
 use flume_events::v10::{ActKind, ActResult};
@@ -109,7 +108,7 @@ impl Engine {
         };
         let agent = self.agent_on(start);
         let refused = match agent.close() {
-            Closed::Refused { .. } if self.has_ended(place, start) => None,
+            Closed::Refused { .. } if self.stands(place, start) == AgentState::Stopped => None,
             Closed::Refused { reason } => Some(reason),
             _ => None,
         };
@@ -122,16 +121,6 @@ impl Engine {
             (Some(reason), None) => Err(reason),
             (Some(reason), Some(why)) => Err(format!("{reason}, which was not recorded: {why}")),
         }
-    }
-
-    /// Whether the agent of `start` ended: its terminal reads it stopped, or
-    /// its watch heard its exit, as of a command that ran in a terminal that
-    /// flume only printed it for and cannot ask.
-    fn has_ended(&self, place: &PlaceId, start: &StartHeld) -> bool {
-        if self.agent_on(start).state() == AgentState::Stopped {
-            return true;
-        }
-        self.observe(place, start, Look::Life).exited()
     }
 
     /// Records `came`, how a close of the place ended, or keeps it for the

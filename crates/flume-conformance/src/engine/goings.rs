@@ -332,20 +332,16 @@ fn a_command_that_no_terminal_reads(_: &()) -> Outcome {
     let id = begun_move(&world, "a")?;
     let run = World::identity("update", "a", "main.move#1/1", 1);
     world.terminal.refuse_close(&run);
-    world.terminal.set_state(&run, AgentState::Unknown);
+    world.terminal.holds_nothing();
     let stopped = world.engine().stop(&id, false);
     ensure!(
         stopped.refusal().is_some(),
         "the stop while it runs: {stopped:?}"
     );
     world.terminal.send_exit(&run, Exit::Code { code: 2 });
-    world.terminal.set_state(&run, AgentState::Unknown);
-    let stopped = world.engine().stop(&id, false);
-    ensure!(
-        stopped.refusal().is_none(),
-        "the stop after it: {stopped:?}"
-    );
     world.settle(&id);
-    ensure_eq!(world.queue_running(), 0, "the runs that hold room");
+    let held = world.held(&id).ok_or("no place")?;
+    let live = held.live_start().map(|(_, start)| start.identity.clone());
+    ensure!(live != Some(run), "the run is live once its exit was heard");
     Ok(())
 }

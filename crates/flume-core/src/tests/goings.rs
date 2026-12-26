@@ -60,26 +60,27 @@ fn an_agent_of_no_place_is_not_closed() {
 
 /// A terminal that flume only prints a command for neither closes it nor reads
 /// it, so the agent of a stage that still runs has ended once its watch heard
-/// its exit.
+/// its exit. In a terminal that holds its agents, one that stands under the
+/// identity after that exit is a copy, which has not ended.
 #[test]
-fn an_agent_whose_exit_was_heard_has_ended() {
-    let world = World::new();
-    let place = world.launch("one");
-    let held = world.store.held(&place).expect("the place");
-    let start = held.stages[0].start.clone().expect("its start");
-    world.terminal.refuse_close(&start.identity);
-    world
-        .terminal
-        .set_state(&start.identity, AgentState::Unknown);
-    let engine = world.engine();
-    let closed = engine.close_agent(&place, &start);
-    closed.expect_err("the close while it runs");
-    world
-        .terminal
-        .send_exit(&start.identity, Exit::Code { code: 2 });
-    world
-        .terminal
-        .set_state(&start.identity, AgentState::Unknown);
-    let closed = engine.close_agent(&place, &start);
-    assert_eq!(closed, Ok(None), "the close once it exited");
+fn an_agent_whose_exit_was_heard_has_ended_where_its_terminal_holds_none() {
+    for holds in [false, true] {
+        let world = World::new();
+        let place = world.launch("one");
+        let held = world.store.held(&place).expect("the place");
+        let start = held.stages[0].start.clone().expect("its start");
+        let terminal = &world.terminal;
+        terminal.refuse_close(&start.identity);
+        if !holds {
+            terminal.holds_nothing();
+        }
+        let engine = world.engine();
+        let closed = engine.close_agent(&place, &start);
+        closed.expect_err("the close while it runs");
+        terminal.send_exit(&start.identity, Exit::Code { code: 2 });
+        assert!(engine.observe(&place, &start, crate::Look::Life).exited());
+        terminal.set_state(&start.identity, AgentState::Waiting);
+        let closed = engine.close_agent(&place, &start);
+        assert_eq!(closed.is_ok(), !holds, "holds agents {holds}: {closed:?}");
+    }
 }
