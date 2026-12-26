@@ -2081,8 +2081,8 @@ fn asks_nothing_it_may_not(prompt: &str) {
 }
 
 /// Whether `words` ask for a merge: "merge" anywhere but in "merge queue",
-/// which the verify of change@12 and change@13 names as the tool whose record its report
-/// keeps clear of (a-steps-report-is-written-where-no-gate-reads).
+/// which the verify of change@12 to change@14 names as the tool whose record its
+/// report keeps clear of (a-steps-report-is-written-where-no-gate-reads).
 fn asks_a_merge(words: &str) -> bool {
     words
         .to_lowercase()
@@ -2093,11 +2093,11 @@ fn asks_a_merge(words: &str) -> bool {
 #[test]
 fn no_prompt_of_flumes_own_asks_to_submit() {
     // Every prompt of fix@1, chore@1, change@1 to change@5, and change@6's
-    // to change@13's propose, apply and verify among them, rendered for a
-    // place; change@12's and change@13's verify name the merge queue and
+    // to change@14's propose, apply and verify among them, rendered for a
+    // place; change@12's to change@14's verify name the merge queue and
     // ask no merge.
     let mut prompts = vec![];
-    for version in 1..=13 {
+    for version in 1..=14 {
         let world = world_with_own_kinds(version);
         fix_begun(&world, "one").expect("a fix begun");
         prompts.push(opened(&world, "fix", "one", "code", 1));
