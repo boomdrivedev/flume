@@ -112,33 +112,58 @@ fn windows(count: usize) -> Result<usize, String> {
 /// None where a value past the form goes into the state as it is, for words
 /// that their event cuts.
 pub fn of(event: &str, field: &str, definition: &str) -> Option<Door> {
-    let last = field.trim_end_matches("/*").rsplit('/').next().unwrap_or_default();
+    let last = field
+        .trim_end_matches("/*")
+        .rsplit('/')
+        .next()
+        .unwrap_or_default();
     Some(match (event, field) {
-        ("DecisionAnswered", "/answer_id") | ("TransitionApplied", "/transition") => Refuses(PATH + 2, answer),
+        ("DecisionAnswered", "/answer_id") | ("TransitionApplied", "/transition") => {
+            Refuses(PATH + 2, answer)
+        }
         // A kind's own (kinds/weir, `doors::chart` and `doors::kind`).
         _ if definition == "stage" => Refuses(PATH, path),
-        ("DecisionAnswered", "/answer") | ("TransitionApplied", "/counters/*/name") => Refuses(200, configured),
+        ("DecisionAnswered", "/answer") | ("TransitionApplied", "/counters/*/name") => {
+            Refuses(200, configured)
+        }
         ("TransitionApplied", "/regions" | "/counters" | "/returnable_states") => Counts(whole),
         // The host's configuration and its sources' roles.
-        (_, "/pool" | "/account" | "/from_account" | "/to_account" | "/session_name") => Refuses(200, configured),
-        ("PlaceStreamChanged" | "StreamPaused" | "StreamDrained" | "StreamResumed", "/stream") => Refuses(200, configured),
+        (_, "/pool" | "/account" | "/from_account" | "/to_account" | "/session_name") => {
+            Refuses(200, configured)
+        }
+        ("PlaceStreamChanged" | "StreamPaused" | "StreamDrained" | "StreamResumed", "/stream") => {
+            Refuses(200, configured)
+        }
         ("StageStarted", "/label") => Fits(doors::label),
         ("StageStarted", "/setting_sources" | "/allowed_addressees") => Counts(first),
-        ("StageStarted", "/allowed_addressees/*") | ("RoleWakeFailed", "/role") | ("WaitStalled", "/answerer") => Refuses(200, role),
+        ("StageStarted", "/allowed_addressees/*")
+        | ("RoleWakeFailed", "/role")
+        | ("WaitStalled", "/answerer") => Refuses(200, role),
         // A caller, who only says who asked.
         (_, "/answered_by" | "/requested_by") => Fits(giver),
         // The merge queue.
-        _ if last == "queue_entry" || last == "previous_queue_entry" || field.ends_with("queue_entries/*/id") => Refuses(64, entry_id),
+        _ if last == "queue_entry"
+            || last == "previous_queue_entry"
+            || field.ends_with("queue_entries/*/id") =>
+        {
+            Refuses(64, entry_id)
+        }
         _ if last == "queue_entries" && !field.ends_with('*') => Counts(entries),
         _ if field.ends_with("queue_entries/*/branch") => Fits(branch),
         ("WaitBegan", "/blocked_branch/check") => Fits(check_name),
         // An agent and its program.
         ("AccountRead", "/session") => Refuses(200, session),
         ("AccountRead", "/windows") => Counts(windows),
-        ("AccountRead", "/windows/*/name") | (_, "/usage_window" | "/window") => Fits(doors::window),
-        ("ConversationProcessesRead", "/processes") | ("WaitBegan", "/agent_tasks") => Counts(first),
+        ("AccountRead", "/windows/*/name") | (_, "/usage_window" | "/window") => {
+            Fits(doors::window)
+        }
+        ("ConversationProcessesRead", "/processes") | ("WaitBegan", "/agent_tasks") => {
+            Counts(first)
+        }
         ("StageEnded", "/undelivered_commits") => Counts(first),
-        _ if field.ends_with("/missing_variables") || field.ends_with("/differing_variables") => Counts(first),
+        _ if field.ends_with("/missing_variables") || field.ends_with("/differing_variables") => {
+            Counts(first)
+        }
         _ if field.contains("_variables/*") || last == "actual_mode" => Fits(told),
         ("WaitBegan", "/agent_tasks/*/id") | ("ReadinessStepFinished", "/step") => Fits(told),
         (_, "/group/written_number") => Fits(doors::group_number),

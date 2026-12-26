@@ -15,11 +15,7 @@
 //! place is built from its events alone, as after a restart of flume host,
 //! and must be the place that was decided.
 
-// A case is one line of the table.
-#[rustfmt::skip]
 mod cases;
-// And so is a door.
-#[rustfmt::skip]
 mod doors;
 mod forms;
 
