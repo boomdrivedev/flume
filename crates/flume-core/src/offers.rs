@@ -717,12 +717,15 @@ impl Engine {
                     ))
                 })?
             }
-            None => self.launch_default_branch(&folder).map_err(|reason| {
-                Lack::Repository.of(format!(
-                    "the clone of {} at {folder} names no default branch, and the offer names no base: {reason}",
-                    offered.repository
-                ))
-            })?,
+            None => self
+                .launch_default_branch(&folder)
+                .map_err(|unmade| Lacking {
+                    passes: unmade.passes,
+                    ..Lack::Repository.of(format!(
+                        "the clone of {} at {folder} names no default branch, and the offer names no base: {}",
+                        offered.repository, unmade.words
+                    ))
+                })?,
         };
         if offered.hold_submission {
             return Err(Lack::Kind.of(

@@ -950,18 +950,32 @@ fn an_offer_waits_for_the_merge_queue(_: &()) -> Outcome {
 }
 
 /// launch-offers' "The fetcher away as a take is launched". A base that its
-/// remote holds no more ends the take.
+/// remote holds no more ends the take. A copy that names no default branch
+/// asks for it before the base, whether the offer names its base or none.
 fn a_take_waits_for_the_fetcher(_: &()) -> Outcome {
     let away = "the fetcher is away";
-    for gone in [false, true] {
+    let main = || Some("main".to_string());
+    for (gone, unrecorded, base) in [
+        (false, false, main()),
+        (true, false, main()),
+        (false, true, main()),
+        (false, true, None),
+    ] {
         let world = World::new();
         world.keep_clone();
         let store = world.offers_drive();
-        world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
+        world.bring_offer(&Offer {
+            base,
+            ..Offer::new("launch-a", 1, half_an_hour(&world))
+        });
         ensure_eq!(world.decide_offers()?.taken.len(), 1, "the takes");
         store.settle();
         world.base_on_the_queues_remote("main")?;
-        world.fetcher.refuse(REPOSITORY, QUEUE_REMOTE, away);
+        let remote = if unrecorded { ORIGIN } else { QUEUE_REMOTE };
+        if unrecorded {
+            world.git.default_unrecorded(REPOSITORY);
+        }
+        world.fetcher.refuse(REPOSITORY, remote, away);
         for _ in 0..3 {
             let decided = world.decide_offers()?;
             store.settle();
@@ -977,7 +991,7 @@ fn a_take_waits_for_the_fetcher(_: &()) -> Outcome {
         let said = said.iter().filter(|line| line.contains(away)).count();
         ensure_eq!(said, 1, "the lines of the log that say it waits");
 
-        world.fetcher.answer(REPOSITORY, QUEUE_REMOTE);
+        world.fetcher.answer(REPOSITORY, remote);
         if gone {
             world
                 .git

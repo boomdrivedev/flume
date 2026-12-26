@@ -4,7 +4,7 @@
 
 ### Requirement: A fix waits while the merge queue cannot be read
 
-A fix whose launch is refused since the merge queue could not be read, or since the host's fetcher refused the head of its base, SHALL stay its base place's live fix, with no other launched beside it. Each later settle SHALL launch it again, and flume's log SHALL say once why it waits.
+A fix whose launch is refused since the merge queue could not be read, or since the host's fetcher refused the head of its base or the record of the repository's default branch, SHALL stay its base place's live fix, with no other launched beside it. Each later settle SHALL launch it again, and flume's log SHALL say once why it waits.
 
 #### Scenario: The merge queue away as a fix is launched
 

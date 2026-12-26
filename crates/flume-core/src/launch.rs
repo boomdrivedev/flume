@@ -873,12 +873,20 @@ impl Engine {
     /// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
     /// a-host-fetches-only-for-an-act-even-under-load,
     /// flumes-reads-start-no-git-process).
-    pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, String> {
+    ///
+    /// A record that the fetcher refuses says nothing of the repository, so
+    /// it [passes](Lacking::passes), as the refusal of a base's head does.
+    pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, Unmade> {
         if let Ok(branch) = self.history.default_branch(repository) {
             return Ok(branch);
         }
-        self.fetcher()?.record_default_branch(repository)?;
-        self.decided_branch(repository)
+        self.fetcher()?
+            .record_default_branch(repository)
+            .map_err(|words| Unmade {
+                words,
+                passes: true,
+            })?;
+        Ok(self.decided_branch(repository)?)
     }
 
     /// The branch an offer's decision reads the repository at, with no
@@ -937,11 +945,14 @@ impl Engine {
             // binding is read at it, so a launch never fails only because
             // the copy names none (a-host-fetches-only-for-an-act-even-under-load).
             Resolving::Asked | Resolving::Taken => {
-                self.launch_default_branch(repository).map_err(|reason| {
-                    Lack::Repository.of(format!(
-                        "{repository} names no default branch, and a launch could not record it: {reason}"
-                    ))
-                })?;
+                self.launch_default_branch(repository)
+                    .map_err(|unmade| Lacking {
+                        passes: unmade.passes,
+                        ..Lack::Repository.of(format!(
+                            "{repository} names no default branch, and a launch could not record it: {}",
+                            unmade.words
+                        ))
+                    })?;
                 kinds.read_binding(repository)
             }
         };
@@ -1918,7 +1929,7 @@ pub struct Lacking {
 }
 
 /// Why a launch made no place, and whether it [passes](Lacking::passes).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Unmade {
     pub words: String,
     pub passes: bool,
@@ -2890,7 +2901,8 @@ mod tests {
             .engine
             .launch_default_branch("/r")
             .expect_err("no record is asked of no fetcher");
-        assert!(refused.contains("no fetcher"), "{refused}");
+        assert!(refused.words.contains("no fetcher"), "{refused:?}");
+        assert!(!refused.passes, "a host with no fetcher has none later");
     }
 
     /// A launch's default branch where the copy names none: one record
@@ -2933,8 +2945,11 @@ mod tests {
             .refuse("/t", "origin", "could not read from remote");
         assert_eq!(
             world.engine.launch_default_branch("/t"),
-            Err("could not read from remote".into()),
-            "refused for the fetcher's words"
+            Err(super::Unmade {
+                words: "could not read from remote".into(),
+                passes: true,
+            }),
+            "refused for the fetcher's words, which pass"
         );
     }
 

@@ -4,7 +4,7 @@
 
 ### Requirement: A launch for notes waits while the merge queue cannot be read
 
-A launch for notes that is refused since the merge queue could not be read, or since the host's fetcher refused the head of its base, SHALL stay owed and be asked again at each settle, and flume's log SHALL say once that it waits, naming the new place and the entry.
+A launch for notes that is refused since the merge queue could not be read, or since the host's fetcher refused the head of its base or the record of the repository's default branch, SHALL stay owed and be asked again at each settle, and flume's log SHALL say once that it waits, naming the new place and the entry.
 
 #### Scenario: The merge queue away
 

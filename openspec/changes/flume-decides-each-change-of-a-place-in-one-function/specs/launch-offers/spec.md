@@ -4,7 +4,7 @@
 
 ### Requirement: An offer waits while the merge queue cannot be read
 
-While the merge queue cannot be read for an offer's branch, flume host SHALL leave the offer untaken and undeclined, and SHALL leave a settled take with no place and no end. A settled take SHALL be left so too while the host's fetcher refuses the head of its base; a base that its remote lacks SHALL end it refused. Each later look SHALL decide it again under its lease, and flume host's log SHALL say once why it waits.
+While the merge queue cannot be read for an offer's branch, flume host SHALL leave the offer untaken and undeclined, and SHALL leave a settled take with no place and no end. A settled take SHALL be left so too while the host's fetcher refuses the head of its base or the record of the repository's default branch; a base that its remote lacks SHALL end it refused. Each later look SHALL decide it again under its lease, and flume host's log SHALL say once why it waits.
 
 #### Scenario: The merge queue away for some minutes
 
@@ -13,7 +13,7 @@ While the merge queue cannot be read for an offer's branch, flume host SHALL lea
 
 #### Scenario: The fetcher away as a take is launched
 
-- **WHEN** the engine's scenario "launch offers: while the fetcher refuses the head of its base" looks three times at a settled take while the fetcher refuses, and again once it answers
+- **WHEN** the engine's scenario "launch offers: while the fetcher refuses the head of its base" looks three times at a settled take while the fetcher refuses the head of its base, or the default branch that the host's copy lacks, and again once it answers
 - **THEN** the store holds no end while it refuses, the log says once why, and the next look launches one place, or ends the take refused where the remote holds the base no more
 
 ### Requirement: An offer that asks for a hold is refused
@@ -25,6 +25,20 @@ flume SHALL refuse an offer whose `hold_submission` is true, with the words that
 - **THEN** no place is made, and the refusal says that work has no hold
 
 ## MODIFIED Requirements
+
+### Requirement: An offer's decision records no default branch
+
+An offer's decision SHALL record no default branch. Where the offer names no base and the host's copy names no default branch, the decision SHALL read the binding and the base at a branch the copy names, with no git process, and SHALL NOT decline the offer for that lack alone. The launch from the won take SHALL read the default branch as every launch does, and the take SHALL wait while the host's fetcher refuses to record it (`flumes-reads-start-no-git-process`).
+
+#### Scenario: A decision over a copy that names no default branch
+
+- **WHEN** the engine scenario `a_decision_records_no_default_branch` brings an offer naming no base, of a clone whose copy names no default branch, into a stream bound at no agent, and decides the drive's offers three times
+- **THEN** the decisions read the binding at the clone's `main` alone, the host declines the offer once, naming `room`, and the fake fetcher logs no ask: no `record_default_branch` and no `head`
+
+#### Scenario: A lack the take's launch finds
+
+- **WHEN** the engine scenario `a_take_waits_for_the_default_branch_it_cannot_record` brings an offer naming no base, of a clone whose copy names no default branch and whose `origin` is out of reach, decides the offers, settles the take and decides them twice more
+- **THEN** the first decision takes the offer and records nothing, each later one leaves the take with no place and no end, and the log says once that it waits, naming `remote set-head origin`
 
 ### Requirement: A replaced lease drops its place
 

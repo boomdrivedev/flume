@@ -48,9 +48,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_decision_records_no_default_branch,
         },
         Scenario {
-            name: "default-branch: A lack the take's launch finds: the take of an offer naming no base, of a clone whose copy names no default branch and whose origin is out of reach, ends its place refused under the lease, naming remote set-head origin",
+            name: "default-branch: A lack the take's launch finds: the take of an offer naming no base, of a clone whose copy names no default branch and whose origin is out of reach, waits with no place and no end, and the log says so once, naming remote set-head origin",
             cites: &["20", "126"],
-            run: a_lack_the_takes_launch_finds_ends_refused,
+            run: a_take_waits_for_the_default_branch_it_cannot_record,
         },
         Scenario {
             name: "default-branch: A role naming no base: a role whose entry names no base, woken in a repository whose copy names no default branch, has its run cut from main, recorded by one call",
@@ -249,11 +249,11 @@ fn a_decision_records_no_default_branch(_: &()) -> Outcome {
     Ok(())
 }
 
-/// launch-offers' "A lack the take's launch finds": the decision records
-/// nothing and takes the offer; its launch records the default branch,
-/// which origin out of reach refuses, so the place ends refused under the
-/// lease.
-fn a_lack_the_takes_launch_finds_ends_refused(_: &()) -> Outcome {
+/// launch-offers' "A lack the take's launch finds": the
+/// decision records nothing and takes the offer; its launch asks for the
+/// default branch, which origin out of reach refuses, so the take waits.
+fn a_take_waits_for_the_default_branch_it_cannot_record(_: &()) -> Outcome {
+    let command = "remote set-head origin";
     let world = World::new();
     world.keep_clone();
     world.git.default_unrecorded(REPOSITORY);
@@ -269,30 +269,26 @@ fn a_lack_the_takes_launch_finds_ends_refused(_: &()) -> Outcome {
     ensure_eq!(taken.taken.len(), 1, format!("the decision: {taken:?}"));
     ensure_eq!(records(&world), 0, "the decision's records");
     store.settle();
-    let decided = world.decide_offers()?;
-    ensure_eq!(
-        decided.refused.len(),
-        1,
-        format!("the decision: {decided:?}")
-    );
-    ensure!(
-        decided.refused[0].1.contains("remote set-head origin"),
-        "the refusal names not the command: {}",
-        decided.refused[0].1
-    );
-    ensure_eq!(records(&world), 1, "the launch's records");
+    for looks in 1..=2 {
+        let decided = world.decide_offers()?;
+        ensure!(
+            decided.refused.is_empty()
+                && decided.launched.is_empty()
+                && decided.left.iter().any(|left| left.2.contains(command)),
+            "the look at the take: {decided:?}"
+        );
+        ensure_eq!(records(&world), looks, "the launch's records");
+    }
+    let said = world.host.logged.calls();
+    let said = said.iter().filter(|line| line.contains(command)).count();
+    ensure_eq!(said, 1, "the lines of the log that say it waits");
     let place = taken.taken[0].2.clone();
-    let outcomes: Vec<(String, serde_json::Value)> = store
+    let of_place = store
         .events()
         .into_iter()
         .filter(|event| event.place() == Some(place.as_str()))
-        .map(|event| (event.name().to_string(), event.args()["outcome"].clone()))
-        .collect();
-    ensure_eq!(
-        outcomes,
-        vec![("v10.PlaceEnded".to_string(), serde_json::json!("refused")),],
-        "the place's events"
-    );
+        .count();
+    ensure_eq!(of_place, 0, "the place's events");
     ensure!(
         world.store.places().is_empty(),
         "a place stands on the host"

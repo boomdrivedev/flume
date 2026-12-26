@@ -141,10 +141,10 @@ impl Engine {
             (None, Some(base)) => base.clone(),
             (None, None) => self
                 .launch_default_branch(&run.repository)
-                .map_err(|reason| {
+                .map_err(|unmade| {
                     format!(
-                        "the role {address} names no base, and git names no default branch of {}: {reason}",
-                        run.repository
+                        "the role {address} names no base, and git names no default branch of {}: {}",
+                        run.repository, unmade.words
                     )
                 })?,
         };

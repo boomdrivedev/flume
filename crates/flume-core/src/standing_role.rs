@@ -119,8 +119,8 @@ impl Engine {
                 let unread = |why: String| {
                     format!("the standing role {address}'s repository {repository} {why}")
                 };
-                let base = self.launch_default_branch(repository).map_err(|reason| {
-                    unread(format!("has no default branch git names: {reason}"))
+                let base = self.launch_default_branch(repository).map_err(|unmade| {
+                    unread(format!("has no default branch git names: {}", unmade.words))
                 })?;
                 let binding = match kinds.read_binding(repository) {
                     BindingRead::Read { binding } => binding,
