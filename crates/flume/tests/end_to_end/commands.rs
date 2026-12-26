@@ -35,6 +35,11 @@ use std::time::Duration;
 /// The stand-in agent program's name.
 const STAND_IN: &str = "stand-in";
 
+/// The record that the stand-in agent keeps of its session: an absolute
+/// path, as each agent program's profile names one, since the computer's own
+/// store takes no other (`v1.AgentRecordFound`).
+const STAND_IN_RECORD: &str = "/stand-in/record.jsonl";
+
 /// The recipient a launch's environment names, `$FLUME_RECIPIENT`, where
 /// the test gives none of its own: a launch from no session that names
 /// none and finds no role behind its stream is refused.
@@ -126,7 +131,7 @@ impl Agent for StandInAgent {
     }
     fn received(&self, _folder: &str, _agent: &Identity, _text: &str) -> Received {
         Received::Received {
-            record: STAND_IN.into(),
+            record: STAND_IN_RECORD.into(),
         }
     }
     fn asking(&self, _folder: &str, _agent: &Identity) -> Reading {

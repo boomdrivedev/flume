@@ -1093,8 +1093,9 @@ fn examples_in(version: u32, event: &str) -> Vec<Value> {
 /// (each-event-of-a-place-holds-its-own-facts,
 /// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
 /// Then drive-store-profile's "Events that change no table": the store takes
-/// each example of versions 6, 7 and 9, and gives the places, offers and
-/// moves it gave before them.
+/// each example of versions 6, 7 and 9 that a host writes, and gives the
+/// places, offers and moves it gave before them. A `v9.MoveSigned` is the
+/// cloud's alone to write, so [`a_signed_move_that_the_sync_brings`] holds it.
 #[test]
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
@@ -1365,7 +1366,6 @@ fn the_tables_give_what_the_events_mean() {
             (9, "Handover"),
             (9, "Confirmation"),
             (9, "Known"),
-            (9, "MoveSigned"),
         ] {
             for example in examples_in(version, event) {
                 idle.push(read(&format!("v{version}.{event}"), example));
@@ -1388,6 +1388,110 @@ fn the_tables_give_what_the_events_mean() {
                 assert_eq!(given(), before, "what the store gives after them");
             })
             .await;
+    });
+}
+
+/// drive-store-profile's "Events that change no table", of `v9.MoveSigned`:
+/// the store's object writes it, after the `v1.MoveMade` that it names, and
+/// no host does, so it reaches the store by its sync and by no commit. The
+/// store of a drive that syncs with weir's fake cloud takes each signed move,
+/// and gives the places, offers and moves of the events before them. The
+/// launch written after them says that the store took them, since a sync
+/// takes its events in their order. The fake cloud answers over a real
+/// socket, so the test runs on the system's clock.
+#[test]
+fn a_signed_move_that_the_sync_brings() {
+    const WAITS: std::time::Duration = std::time::Duration::from_secs(60);
+    let scratch = crate::common::Scratch::new("signed-moves");
+    let folders = folders(&scratch.root);
+    std::fs::create_dir_all(&folders.data).expect("the data folder");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        let cloud = kit::Cloud::serve().await;
+        let attached = cloud.attached(&scratch.root, "acct-1");
+        let mut file = weir_attach::read_attachment(&attached.host_toml)
+            .expect("the file reads")
+            .expect("the fake cloud's host.toml");
+        file.drives.push(weir_attach::Drive {
+            id: ATTACHED.into(),
+            name: None,
+            stores: vec!["flume".into()],
+        });
+        weir_attach::write_attachment(&attached.host_toml, &file).expect("host.toml");
+        let tasks = Tasks::new();
+        let drive = Arc::new(
+            drive_store(&folders, ATTACHED, Some(attached), &tasks, Arc::default())
+                .await
+                .expect("the store opens"),
+        );
+
+        let given = || {
+            let reading = drive.clone();
+            tasks.core(move |_| {
+                (
+                    reading.places().expect("the places"),
+                    reading.offers().expect("the offers"),
+                    reading.unanswered().expect("the moves with no answer"),
+                )
+            })
+        };
+        let holds = |count: usize| async move {
+            let read = async {
+                loop {
+                    let held = given().await;
+                    if held.0.len() == count {
+                        return held;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            };
+            tokio::time::timeout(WAITS, read)
+                .await
+                .unwrap_or_else(|_| panic!("the store held no {count} places within {WAITS:?}"))
+        };
+        let write = |name: &str, example: Value| {
+            Event::read(name, example.clone()).expect("an event");
+            cloud.write(name, example);
+        };
+
+        // The last launch of each part is what the test waits for.
+        let launches = examples_in(1, "PlaceLaunched");
+        let (last, first) = launches.split_last().expect("the launches");
+        write("v1.PlaceLaunched", first[0].clone());
+        for event in ["QuestionAsked", "MoveMade"] {
+            for example in examples_in(1, event) {
+                if example["place"] == first[0]["place"] {
+                    write(&format!("v1.{event}"), example);
+                }
+            }
+        }
+        write("v1.PlaceLaunched", last.clone());
+        let before = holds(2).await;
+        assert!(!before.2.is_empty(), "no move waits: {before:?}");
+
+        let signed = examples_in(9, "MoveSigned");
+        assert!(
+            signed.iter().any(|signed| before
+                .2
+                .iter()
+                .any(|made| signed["move"] == made.id.as_str())),
+            "no signed move is of a move that waits"
+        );
+        for example in signed {
+            write("v9.MoveSigned", example);
+        }
+        let mut after = examples_in(3, "PlaceLaunched").remove(0);
+        after["place"] = STREAMED[0].into();
+        write("v3.PlaceLaunched", after);
+        let mut then = holds(3).await;
+        then.0.retain(|place| place.id != STREAMED[0]);
+        assert_eq!(then, before, "what the store gives after them");
+        drop(drive);
+        stopped(&tasks).await;
     });
 }
 
