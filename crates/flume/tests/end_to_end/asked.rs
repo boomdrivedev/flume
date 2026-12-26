@@ -101,7 +101,7 @@ fn a_command_with_no_flume_host_is_refused_and_writes_nothing() {
     let every: [&[&str]; 11] = [
         &["list"],
         &["prompt", &place, "code"],
-        &["launches"],
+        &["launches", "--after", "0"],
         &["drop", &place, "--force"],
         &["message", &place, "go on"],
         &["retry", &place],

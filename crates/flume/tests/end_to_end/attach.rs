@@ -140,7 +140,7 @@ fn an_attach_writes_each_drives_stores_through_weirs_call() {
         Ok(&store),
     ));
     let (line, request) = served.join().expect("the stand-in's thread");
-    assert_eq!(line, "POST /host/v3/attach HTTP/1.1", "{request}");
+    assert_eq!(line, "POST /host/v7/attach HTTP/1.1", "{request}");
     assert_eq!(request["machine"], "studio", "{request}");
     let Answer::Attached { file, .. } = &answer else {
         panic!("not attached: {}", answer.to_json());

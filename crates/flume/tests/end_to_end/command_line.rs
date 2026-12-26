@@ -755,7 +755,7 @@ fn each_commands_help_says_its_words() {
         ("inbox", "an end the inbox gives stays owed until its recipient confirms it or a later delivery"),
         ("inbox", "`--after` reads past a reader's own position in a drive's store, recording nothing"),
         ("inbox", "--drive <DRIVE>"),
-        ("inbox", "a tidied document's `<place>@<at>` naming that one alone"),
+        ("inbox", "once it was tidied, those kept for it, each as `<place>@<at>`, which names that one alone"),
         ("confirm", "<KEY>..."),
         ("confirm", "--recipient <RECIPIENT>"),
         ("confirm", "a hand-over delivers nothing until its recipient confirms it"),

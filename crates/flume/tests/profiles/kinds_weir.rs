@@ -4395,13 +4395,13 @@ fn package_refused(kinds_dir: &Path, name: &str, version: u32) -> String {
 }
 
 /// A statechart kind `<name>` at `version`, its one stage `build` naming
-/// `deliverable` and the prompt `prompts/build.md`.
-fn charting(name: &str, version: u32, deliverable: &str) -> String {
+/// `deliverable`, the prompt `prompts/build.md` and `policy`, who ends it.
+fn charting(name: &str, version: u32, deliverable: &str, policy: &str) -> String {
     format!(
         "[kinds.{name}]\nversion = {version}\ntitle = \"Chart\"\nbranch = \"{name}\"\nlands = true\n\n\
          [kinds.{name}.regions.stages]\ninitial = \"build\"\n\n\
          [kinds.{name}.regions.stages.states.build]\nmachine = \"stage\"\n\
-         params = {{ agents = [{{}}], join = \"all\", deliverables = [\"{deliverable}\"], prompt = \"prompts/build.md\" }}\n\
+         params = {{ agents = [{{}}], join = \"all\", deliverables = [\"{deliverable}\"], prompt = \"prompts/build.md\", policy = \"{policy}\" }}\n\
          transitions = [{{ when = {{ final = \"passed\" }}, to = \"passed\" }}, {{ when = {{ final = \"stopped\" }}, to = \"passed\" }}]\n\n\
          [kinds.{name}.regions.stages.states.passed]\nfinal = true\n"
     )
@@ -4418,7 +4418,7 @@ fn a_statechart_kinds_package_is_read_with_its_statechart() {
     write_package(
         &kinds_dir,
         "chart@1",
-        &charting("chart", 1, "commits"),
+        &charting("chart", 1, "commits", "auto"),
         &[("prompts/build.md", "Build. {{brief}}")],
     );
     let package = match Weir.read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
@@ -4437,13 +4437,15 @@ fn a_statechart_kinds_package_is_read_with_its_statechart() {
 
 #[test]
 fn a_claims_deliverable_of_a_statechart() {
-    // `each-deliverable-is-one-of-seven-forms-read-where-it-lives`.
+    // `each-deliverable-is-one-of-seven-forms-read-where-it-lives`. A person
+    // answers claims, so the stage is manual
+    // (a-stages-end-takes-the-policy-auto-or-manual).
     let scratch = Scratch::new("packaged-claims");
     let kinds_dir = scratch.path("kinds/acme");
     write_package(
         &kinds_dir,
         "chart@1",
-        &charting("chart", 1, "claims"),
+        &charting("chart", 1, "claims", "manual"),
         &[("prompts/build.md", "Propose. {{brief}}")],
     );
     let package = match Weir.read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
