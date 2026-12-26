@@ -471,7 +471,7 @@ pub(crate) fn train_on(world: &World, name: &str, base: &str) -> Result<PlaceId,
 
 /// The repository's kind that lands with one code stage delivering
 /// commits, the kind a base place's kind names for its fixes.
-fn mend() -> Kind {
+pub(crate) fn mend() -> Kind {
     kind(
         "mend",
         true,
@@ -481,7 +481,7 @@ fn mend() -> Kind {
 
 /// `train` naming `fix` the kind of its fixes, with `limit` its bound
 /// where one is given.
-fn train_naming(fix: &str, limit: Option<u32>) -> Kind {
+pub(crate) fn train_naming(fix: &str, limit: Option<u32>) -> Kind {
     Kind {
         fix: Some(fix.into()),
         fix_limit: limit,

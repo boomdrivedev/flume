@@ -238,9 +238,9 @@ impl Engine {
     /// the place tidied
     /// (a-host-has-no-runner, a-launch-granted-again-starts-from-its-base).
     /// A place that this computer does not register is another host's, and
-    /// is left. False where a place cannot be read here, which is said: the
-    /// offer waits for a decision that reads it, so no new place is launched
-    /// beside one that stands.
+    /// is left. False where a place cannot be read or dropped here, which is
+    /// said: the offer waits for a decision that drops it, so no new place is
+    /// launched beside one that stands.
     fn drop_replaced(
         &self,
         of: &str,
@@ -252,7 +252,7 @@ impl Engine {
             "planning offered its launch {} again, at lease {}",
             offer.launch, offer.lease
         );
-        let mut read = true;
+        let mut clear = true;
         for place in working_on(&offer.launch, places) {
             if !place
                 .lease
@@ -270,7 +270,7 @@ impl Engine {
                         offer.lease,
                         format!("a place whose lease was replaced was not dropped: {why}"),
                     ));
-                    read = false;
+                    clear = false;
                     continue;
                 }
             };
@@ -284,7 +284,7 @@ impl Engine {
                     offer.lease,
                     format!("the place {id}, whose lease was replaced, is still being made"),
                 ));
-                read = false;
+                clear = false;
                 continue;
             }
             match answer.refusal() {
@@ -295,14 +295,17 @@ impl Engine {
                     ));
                     decided.dropped.push(place.id.clone());
                 }
-                Some(why) => decided.left.push((
-                    offer.launch.clone(),
-                    offer.lease,
-                    format!("the place {id}, whose lease was replaced, was not dropped: {why}"),
-                )),
+                Some(why) => {
+                    decided.left.push((
+                        offer.launch.clone(),
+                        offer.lease,
+                        format!("the place {id}, whose lease was replaced, was not dropped: {why}"),
+                    ));
+                    clear = false;
+                }
             }
         }
-        read
+        clear
     }
 
     /// Drops each place of this host's in the drive `of` that `places`, the

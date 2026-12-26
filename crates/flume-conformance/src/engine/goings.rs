@@ -2,8 +2,9 @@
 //! of it is lost, and no other place waits for it
 //! (an-act-is-done-only-after-its-event-is-committed, places-are-independent).
 
-use super::base_places::{forecast_conflict, mend_fix, spring_mended};
+use super::base_places::{forecast_conflict, mend, mend_fix, spring_mended, train_naming};
 use super::command_stages::begun_move;
+use super::launch_offers::launched_from;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, Retry};
@@ -42,6 +43,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "goings: a place that does not read holds its base place's submission and drop; its caller's forced drop records its end alone, and the base place is submitted",
             cites: &["77", "203", "204"],
             run: a_place_that_does_not_read_is_dropped_by_force,
+        },
+        Scenario {
+            name: "goings: a base place whose launch is offered again stands, and the newer lease waits, while a place on its branch does not read",
+            cites: &["52", "204"],
+            run: a_newer_lease_waits_for_a_place_that_does_not_read,
         },
         Scenario {
             name: "goings: a base place's fix that landed and then stops reading has landed on its base place",
@@ -362,6 +368,58 @@ fn a_place_that_does_not_read_is_dropped_by_force(_: &()) -> Outcome {
     ensure!(submitted.refusal().is_none(), "the submit: {submitted:?}");
     world.settle(&spring);
     ensure_eq!(world.queue.log.count("submit"), submits + 1, "the submits");
+    Ok(())
+}
+
+fn a_newer_lease_waits_for_a_place_that_does_not_read(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![train_naming("mend", None), mend()]);
+    let half_an_hour = 30 * 60;
+    let first = Offer {
+        kind: "train".into(),
+        name: "spring".into(),
+        ..Offer::new("launch-a", 1, world.host.now() + half_an_hour)
+    };
+    let spring = launched_from(&world, &first)?;
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.settle(&spring);
+    let fix = mend_fix(1);
+    let held = world.held(&fix).ok_or("no fix")?;
+    let one = held.trace.ok_or("no trace")?.trace;
+    let store = world.offers_drive();
+    for drive in [&world.drives.host(), &store] {
+        drive.unreadable_place(&one, Some("an event of a later flume"));
+    }
+
+    world.bring_offer(&Offer { lease: 2, ..first });
+    for _ in 0..2 {
+        let decided = world.decide_offers()?;
+        let done = (decided.dropped.len(), decided.taken.len());
+        ensure_eq!(done, (0, 0), format!("the decision: {decided:?}"));
+        let why = &decided.left.first().ok_or("nothing was left")?.2;
+        ensure!(why.contains("mend--spring-1 --force"), "{decided:?}");
+    }
+    ensure!(
+        world.git.branch_head(REPOSITORY, "train/spring").is_some(),
+        "the base place's branch went"
+    );
+
+    let dropped = world.engine().drop_place(&fix, true);
+    ensure!(dropped.refusal().is_none(), "the forced drop: {dropped:?}");
+    let mut decided = world.decide_offers()?;
+    ensure_eq!(decided.dropped.len(), 1, format!("the drop: {decided:?}"));
+    store.settle();
+    for _ in 0..3 {
+        if decided.taken.is_empty() {
+            decided = world.decide_offers()?;
+        }
+    }
+    ensure_eq!(decided.taken.len(), 1, format!("the take: {decided:?}"));
     Ok(())
 }
 
