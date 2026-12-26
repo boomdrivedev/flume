@@ -181,6 +181,8 @@ The asker runs the act that its ask begins, since it waits for the answer. An ag
 
 Retry, stop and finish are recorded as requests, `RetryRequested`, `StopRequested` and `FinishRequested`, before the act that they ask for. So the agent's end that follows is read as asked for, and not as a loss.
 
+**A removal and a setup begin by their event.** The queue commits `ActStarted` in a turn of its own, and only then does the asker remove the worktree or run the steps. A removal that is refused ends as failed, naming its step and its words, and the next try is an act of its own.
+
 ### 10. What happens to an act that a stop cut off
 
 An act with a start and no end belongs to a run of `flume host` that is gone. The queue ends it as failed with its words, and the next settle reads what is true (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated@a7a4a351f5bc`). An act that gave a file of its own, as an open of an agent or words handed over does, is left to the place's settle, which knows how to look at it.
@@ -266,6 +268,9 @@ A question is asked by one event, with its id, its key, its words, its moves and
 
 - **An agent left in its pane.** `AgentLeft` is the close of a session whose conversation was let go before. Else it is the stage's end, with the end that it owes.
 - **A wait for room** is an event for a place that is being made as for a live one. A place whose work is over has none.
+- **A retry that starts a waiting stage over** says `RoomWaitEnded` for each wait for room that it ends, before its `RetryRequested`.
+- **An agent that hibernates because its kept-open time passed** counts as hibernated from when its agent ended.
+- **A tidied place that waits for its readers** keeps the name that its first tidy gave it. A later tidy lets go of it only once no end is owed.
 - **A stage that Flume ended for its idle agent.** `SessionIdled` says since when the agent was idle, and the end that is owed holds that time too.
 - **A session that never started** is stopped by the `TransitionApplied` of the tick that ends its stage, so nothing of it starts later.
 - **What named a terminal** is what named it at the first start that opened in it.
