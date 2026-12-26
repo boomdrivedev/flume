@@ -319,13 +319,7 @@ Each terminal profile SHALL name the session a command of flume's runs
 in, for a launch's default recipient: under herdr the pane it runs in,
 under Rex the block it runs in, from the command's `REX_BLOCK` and
 `REX_SERVER`, both set, with no call made, and under the printed command
-none (7). A session's address SHALL be `<terminal>:<id>@<8 hex>`, the
-first eight hex digits of the SHA-256 of its server's socket's path, and
-hold no path. flume SHALL keep the socket that an address stands for on
-the computer before it first uses the address, and take an address with
-no such record as a session that is gone. A recipient, or a pane to open
-beside, given as `<terminal>:<id>@<socket>` SHALL be made into that
-address where it enters.
+none (7).
 
 #### Scenario: A launch from a herdr pane
 
@@ -336,6 +330,15 @@ address where it enters.
 
 - **WHEN** a launch names no recipient and `FLUME_RECIPIENT` is unset, run with `REX_BLOCK` and `REX_SERVER` set on a host that declares a stream under Rex, no Rex server running
 - **THEN** the place's recipient is `rex:<block>@<8 hex>`, and no Rex server is started
+
+### Requirement: A session's address holds no path
+
+A session's address SHALL be `<terminal>:<id>@<8 hex>`, the first eight hex digits of the SHA-256 of its server's socket's path, and hold no path. Flume SHALL keep the socket that an address stands for on the computer before it first uses the address, and take an address with no such record as a session that is gone. A recipient, or a pane to open beside, given as `<terminal>:<id>@<socket>` SHALL be made into that address where it enters.
+
+#### Scenario: An address and its socket
+
+- **WHEN** the test `an_address_holds_no_path_and_its_socket_is_kept_under_it` gives a session by its id and its server's socket
+- **THEN** its address holds eight hex digits and no path, and the computer's record under that address gives the socket
 
 ### Requirement: The printed command
 
