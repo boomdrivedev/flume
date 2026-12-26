@@ -801,37 +801,57 @@ fn an_unread_places_end_keeps_a_branch_only_where_it_has_one() {
     }
 }
 
+/// A place that delivered, whose submission the merge queue has.
+fn submitted(world: &World) -> HeldState {
+    let mut held = at_work(world);
+    held.stages[0].state = StageState::Delivered;
+    held.stages[0].since = Some(world.host.now());
+    held.submission.submits = 1;
+    held.submission.id = Some("5".into());
+    held
+}
+
+/// What the write of `verdict` makes of the place, with the entries `with`
+/// that the merge queue named.
+fn ends_as(next: &mut HeldState, verdict: Verdict, with: Vec<Contester>, now: Seconds) {
+    use crate::machine::asks::merges::VerdictGiven;
+    use crate::machine::decide::{Decides, Step};
+    let conflict = matches!(verdict, Verdict::Conflict { .. });
+    let given = VerdictGiven {
+        verdict,
+        onto: conflict.then(|| flume_fakes::commit(3)),
+        with,
+        limit: 2,
+        places: crate::fixes::FixPlaces {
+            before: String::new(),
+        },
+        kept: None,
+    };
+    assert!(matches!(given.decide(next, now), Step::Write(Some(_))));
+}
+
 /// A conflict that the merge queue named an entry in, of a place that is no
 /// base place, names it in the submission's end.
 #[test]
 fn a_conflicts_entries_are_named_for_any_place() {
     let world = World::new();
-    let mut before = held();
-    before.submission.submits = 1;
-    before.submission.id = Some("5".into());
-    before.stages[0].since = Some(world.host.now());
-    let id = before.place.id.clone();
-    world.store.put(&id, before);
-    let outcome = SubmissionOutcome::Conflict {
-        files: vec!["README.md".into()],
-        base: flume_fakes::commit(3),
-        words: "they conflict".into(),
-        with: vec![Contester {
+    reads_back(&world, &submitted(&world), |next| {
+        let verdict = Verdict::Conflict {
+            files: vec!["README.md".into()],
+            words: "they conflict".into(),
+        };
+        let with = vec![Contester {
             id: "4".into(),
             from: "fix/two".into(),
-        }],
-    };
-    assert!(world.engine().outcome(&id, outcome, || {}));
+        }];
+        ends_as(next, verdict, with, world.host.now());
+    });
     let ended = the_one(&world, |event| match event {
         Event::SubmissionEnded(of) => Some(of),
         _ => None,
     });
-    let named: Vec<_> = ended
-        .queue_entries
-        .iter()
-        .map(|of| of.id.to_string())
-        .collect();
-    assert_eq!(named, ["4"]);
+    let named = ended.queue_entries.iter().map(|of| of.id.to_string());
+    assert_eq!(named.collect::<Vec<_>>(), ["4"]);
 }
 
 /// The caller's wait says whom it waits on: a role that the question names,
@@ -910,15 +930,13 @@ fn work_says_what_sent_it_back_and_only_where_it_went_back() {
             .collect()
     };
     let world = World::new();
-    let mut before = held();
-    before.submission.submits = 1;
-    before.submission.id = Some("5".into());
-    before.stages[0].since = Some(world.host.now());
+    let before = submitted(&world);
     let id = before.place.id.clone();
-    world.store.put(&id, before);
+    reads_back(&world, &before, |next| {
+        let words = "a check failed".to_string();
+        ends_as(next, Verdict::Failed { words }, vec![], world.host.now());
+    });
     let engine = world.engine();
-    let words = "a check failed".to_string();
-    engine.verdict(&id, Verdict::Failed { words });
     let found = engine.turned(&id, |next| {
         next.submission.send_backs = 2;
         next.submission.waiting = None;
@@ -955,6 +973,9 @@ fn work_says_what_sent_it_back_and_only_where_it_went_back() {
     before.stages[0].state = StageState::Delivered;
     before.stages[0].end = Some(StageEnd::default());
     before.stages.push(last);
+    for stage in &mut before.stages {
+        stage.since = Some(world.host.now());
+    }
     before.current = Some(1);
     let id = before.place.id.clone();
     world.store.put(&id, before);

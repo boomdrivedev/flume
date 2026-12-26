@@ -1263,11 +1263,10 @@ fn the_landed_base_place_tidied(_: &()) -> Outcome {
         vec!["close train/spring into main".to_string()],
         "the merge queue's closes"
     );
-    ensure!(
-        world.place.log.calls().is_empty(),
-        "the place seam was asked: {:?}",
-        world.place.log.calls()
-    );
+    // Whether the branch holds what its base lacks is read for the end.
+    let mut asked = world.place.log.calls();
+    asked.retain(|call| !call.starts_with("unmerged_head "));
+    ensure!(asked.is_empty(), "the place seam was asked: {asked:?}");
     ensure!(
         world.held(&spring).is_none(),
         "the base place's held state stays"
