@@ -1,0 +1,3 @@
+--- stdout ---
+schema-generated: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-keeps-every-fact-of-a-place-in-its-store+2F2/crates/flume-events/src/generated is what weir writes from the pinned schema
+schema-generated: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-keeps-every-fact-of-a-place-in-its-store+2F2/crates/flume-events/src/generated-host is what weir writes from the pinned schema
