@@ -49,11 +49,16 @@ fn acts(events: &[Event], kind: &str) -> Vec<Acted> {
         .iter()
         .filter(|act| act["kind"] == kind)
         .map(|act| {
-            let end = ends.iter().find(|end| end["act"] == act["act"]);
+            let end = ends.iter().find(|end| end["act_id"] == act["act_id"]);
             (
-                text(&act["act"]),
+                text(&act["act_id"]),
                 act["limit_seconds"].as_u64().unwrap_or_default(),
-                end.map(|end| (text(&end["result"]), text(&end["words"]["words"]))),
+                end.map(|end| {
+                    (
+                        text(&end["outcome"]),
+                        text(&end["external_message"]["text"]),
+                    )
+                }),
             )
         })
         .collect()

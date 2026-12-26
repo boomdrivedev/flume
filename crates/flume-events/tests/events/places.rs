@@ -1598,18 +1598,18 @@ fn a_launchs_id_and_an_ends_reason_and_head_fold() {
     let mut folded = 0;
     for launched in examples(10, "PlaceLaunched") {
         let fields = launched.args();
-        let place = fields["place"].as_str().expect("the place").to_string();
+        let place = fields["place_id"].as_str().expect("the place").to_string();
         for ended in examples(10, "PlaceEnded") {
             let mut end = ended.args();
-            end["place"] = json!(place);
+            end["place_id"] = json!(place);
             let ended = Event::read("v10.PlaceEnded", end.clone()).expect("an end");
             let places = Places::of([&launched, &ended]);
             let facts = places.get(&place).expect("the place").clone();
             let read = facts.ended.expect("the place's end");
-            assert_eq!(json!(facts.launch.launch_id), fields["launch"]);
-            assert_eq!(json!(read.launch_id), end["launch"]);
-            assert_eq!(json!(read.head), end["head"]);
-            let words = end["words"].get("words").cloned().unwrap_or(Value::Null);
+            assert_eq!(json!(facts.launch.launch_id), fields["launch_id"]);
+            assert_eq!(json!(read.launch_id), end["launch_id"]);
+            assert_eq!(json!(read.head), end["kept_branch_head"]);
+            let words = end["reason"].get("text").cloned().unwrap_or(Value::Null);
             assert_eq!(json!(read.reason), words);
             folded += 1;
         }

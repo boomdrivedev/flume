@@ -276,7 +276,7 @@ fn a_commands_start_says_it_runs_a_command(_: &()) -> Outcome {
         .map(|event| event.args())
         .map(|start| {
             let stage = start["stage"].as_str().unwrap_or_default().to_string();
-            (stage, start["command"].as_bool())
+            (stage, start["runs_command"].as_bool())
         })
         .collect();
     ensure_eq!(
@@ -299,7 +299,7 @@ fn runs_committed(world: &World) -> Vec<i64> {
         .filter(|event| event.name() == STAGE_STARTED)
         .map(|event| event.args())
         .filter(|json| json["stage"] == "main.move#1/1")
-        .filter_map(|json| json["run"].as_i64())
+        .filter_map(|json| json["run_number"].as_i64())
         .collect()
 }
 
@@ -905,7 +905,7 @@ fn a_failed_run_in_the_store(_: &()) -> Outcome {
         .find(|event| event.name() == STAGE_ENDED)
         .ok_or("no v10.StageEnded committed")?;
     ensure_eq!(
-        ended.args()["end"],
+        ended.args()["end_number"],
         serde_json::json!(1),
         "the end's number"
     );

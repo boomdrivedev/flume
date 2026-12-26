@@ -528,7 +528,7 @@ fn a_making_whose_first_stage_started_is_finished(_: &()) -> Outcome {
         world.queue.plan_submits(vec![Plan::Hold]);
         world
             .drive
-            .refuse_holding("v10.PlaceCreated", Some("the store is shut"));
+            .refuse_holding("v10.WorktreeCreated", Some("the store is shut"));
         launched(&world.engine().launch(&launch("fix", "one", Some("x"))))?;
         let id = World::id("fix", "one");
         ensure!(
@@ -539,7 +539,7 @@ fn a_making_whose_first_stage_started_is_finished(_: &()) -> Outcome {
             "the place is made though its write was refused"
         );
         let head = world.commit("fix/one", &["fixed.rs"]);
-        world.drive.refuse_holding("v10.PlaceCreated", None);
+        world.drive.refuse_holding("v10.WorktreeCreated", None);
         if restarts {
             world.restart();
         }

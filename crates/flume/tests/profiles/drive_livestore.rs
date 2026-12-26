@@ -376,7 +376,7 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
         // examples give them.
         let of_version_ten = |event: &str| {
             let mut example = examples_in(10, event).remove(0);
-            example["place"] = DECIDED_PLACE.into();
+            example["place_id"] = DECIDED_PLACE.into();
             Event::read(&format!("v10.{event}"), example).expect("an event of version 10")
         };
         let launches: Vec<Event> = launches

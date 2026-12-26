@@ -91,7 +91,7 @@ const BEHIND: std::ops::RangeInclusive<u32> = 1..=9;
 const ACT_STARTED: &str = "v10.ActStarted";
 const ACT_ENDED: &str = "v10.ActEnded";
 const PLACE_ENDED: &str = "v10.PlaceEnded";
-const PLACE_REMOVED: &str = "v10.PlaceRemoved";
+const PLACE_REMOVED: &str = "v10.WorktreeRemoved";
 const STAGE_ENDED: &str = "v10.StageEnded";
 const STAGE_STARTED: &str = "v10.StageStarted";
 
@@ -117,15 +117,15 @@ fn acts(events: &[Event], kind: &str) -> Vec<Did> {
         .filter(|event| event.name() == ACT_STARTED && text(event, "kind") == kind);
     begun
         .map(|event| {
-            let id = text(event, "act");
+            let id = text(event, "act_id");
             let end = events
                 .iter()
-                .find(|event| event.name() == ACT_ENDED && text(event, "act") == id);
+                .find(|event| event.name() == ACT_ENDED && text(event, "act_id") == id);
             Did {
                 ended: end.map(|end| {
-                    let words = end.args()["words"]["words"].clone();
+                    let words = end.args()["external_message"]["text"].clone();
                     (
-                        text(end, "result"),
+                        text(end, "outcome"),
                         words.as_str().unwrap_or_default().to_string(),
                     )
                 }),
@@ -423,7 +423,7 @@ fn a_drop_during_an_act(_: &()) -> Outcome {
         event.name() == PLACE_ENDED
     })?;
     let act = one_at(&events, "the submit's end", |event| {
-        event.name() == ACT_ENDED && text(event, "act") == open[0].id
+        event.name() == ACT_ENDED && text(event, "act_id") == open[0].id
     })?;
     let gone = one_at(&events, "the place's removal", |event| {
         event.name() == PLACE_REMOVED

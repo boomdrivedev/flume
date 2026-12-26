@@ -267,11 +267,12 @@ fn whole(files: Files, words: &str, file: &Option<String>) -> String {
 }
 
 fn text(files: Files, of: &v10::Text) -> String {
-    whole(files, &of.words, &of.file)
+    whole(files, &of.text, &of.full_text_file)
 }
 
 fn text_of(files: Files, of: &v10::TextOrNone) -> Option<String> {
-    of.as_ref().map(|of| whole(files, &of.words, &of.file))
+    of.as_ref()
+        .map(|of| whole(files, &of.text, &of.full_text_file))
 }
 
 /// A material's JSON as `T`.
@@ -296,11 +297,11 @@ fn contesters(entries: &[v10::Entry]) -> Vec<Contester> {
 }
 
 fn cause_of(cause: &v10::FixCause) -> FixCause {
-    let submission = || cause.entry.0.clone().unwrap_or_default();
+    let submission = || cause.queue_entry.0.clone().unwrap_or_default();
     match cause.kind {
         v10::FixCauseKind::Forecast => FixCause::Forecast {
-            head: revision(cause.head.as_deref().unwrap_or_default()),
-            onto: revision(cause.onto.as_deref().unwrap_or_default()),
+            head: revision(cause.branch_head.as_deref().unwrap_or_default()),
+            onto: revision(cause.base_revision.as_deref().unwrap_or_default()),
         },
         v10::FixCauseKind::SubmissionFailed => FixCause::Failed {
             submission: submission(),
@@ -348,12 +349,20 @@ fn verdict(files: Files, of: &Ending) -> Verdict {
 
 fn settings_differ(of: &v10::SettingsDifference, mode: Option<ModeBegan>) -> Unsettled {
     Unsettled {
-        missing: of.missing.iter().map(|name| name.to_string()).collect(),
-        different: of.different.iter().map(|name| name.to_string()).collect(),
-        program: *of.program,
-        session: *of.session,
+        missing: of
+            .missing_variables
+            .iter()
+            .map(|name| name.to_string())
+            .collect(),
+        different: of
+            .differing_variables
+            .iter()
+            .map(|name| name.to_string())
+            .collect(),
+        program: *of.program_differs,
+        session: *of.session_differs,
         mode,
-        process: *of.process,
+        process: *of.process_differs,
     }
 }
 
@@ -383,14 +392,14 @@ fn binding(of: &v10::Binding) -> Binding {
 /// The recipient's source. `source` is a file on the host that the launch
 /// ran on, or the stream's answerer.
 fn recipients_from(of: &v10::RecipientsSource) -> RecipientsFrom {
-    let source = || of.source.0.clone().unwrap_or_default();
-    match of.from {
+    let source = || of.address_source.0.clone().unwrap_or_default();
+    match of.source_kind {
         v10::RecipientsFrom::Launch => RecipientsFrom::Launch,
         v10::RecipientsFrom::Environment => RecipientsFrom::Environment,
         v10::RecipientsFrom::Session => RecipientsFrom::Session,
         v10::RecipientsFrom::Answerer => RecipientsFrom::Answerer { source: source() },
         v10::RecipientsFrom::Standing => RecipientsFrom::Standing {
-            agent: of.agent.0.clone().unwrap_or_default(),
+            agent: of.standing_agent.0.clone().unwrap_or_default(),
             source: source(),
         },
         v10::RecipientsFrom::BasePlace => RecipientsFrom::BasePlace,
@@ -429,10 +438,10 @@ fn stage_held(name: &str) -> StageHeld {
 
 fn counted(of: &v10::CountedOrNoneInner) -> Counted {
     Counted {
-        start: count(*of.run),
-        at: at(&of.at),
-        head: revision(&of.head),
-        made_from: size(*of.made_count),
+        start: count(*of.run_number),
+        at: at(&of.started_at),
+        head: revision(&of.branch_head),
+        made_from: size(*of.recorded_item_count),
         boom: of.boom_entry.map(boom_entry),
     }
 }
@@ -470,7 +479,7 @@ impl PlaceState {
             None => (unread_kind(of), None),
         };
         let launched_at = at(&of.at);
-        let id = of.place.to_string();
+        let id = of.place_id.to_string();
         let chart = of.template_file.as_deref().map(|file| ChartHeld {
             state: ObjectHeld::default(),
             template: files.file(file).unwrap_or_default(),
@@ -488,9 +497,9 @@ impl PlaceState {
                 kind,
                 declared: same(&of.declared_by).unwrap_or(Declared::Launch),
                 kind_from,
-                name: of.name.to_string(),
+                name: of.place_name.to_string(),
                 branch: of.branch.to_string(),
-                base: of.base.to_string(),
+                base: of.base_branch.to_string(),
                 base_revision: revision(&of.base_revision),
                 base_from: settings.base_from.or_else(|| same(&of.base_source)),
                 location: String::new(),
@@ -512,35 +521,35 @@ impl PlaceState {
                 intent: settings.intent.unwrap_or_else(|| {
                     let intent = of.intent.as_ref();
                     IntentKey::Launch {
-                        name: intent.map_or(of.name.to_string(), |of| of.name.to_string()),
+                        name: intent.map_or(of.place_name.to_string(), |of| of.name.to_string()),
                         digest: intent.map_or(String::new(), |of| of.digest.to_string()),
                     }
                 }),
                 fixes_as: settings.fixes_as,
-                fix_of: of.fix_of.as_ref().map(|of| FixOf {
+                fix_of: of.fix_reference.as_ref().map(|of| FixOf {
                     place: settings
                         .of_place
                         .clone()
-                        .unwrap_or(PlaceId(of.place.to_string())),
-                    number: count(*of.fix),
+                        .unwrap_or(PlaceId(of.place_id.to_string())),
+                    number: count(*of.fix_number),
                     cause: cause_of(&of.cause),
                 }),
-                notes_of: of.notes_of.as_ref().map(|of| NotesOf {
+                notes_of: of.notes_reference.as_ref().map(|of| NotesOf {
                     place: settings
                         .of_place
                         .clone()
-                        .unwrap_or(PlaceId(of.place.to_string())),
-                    origin: of.origin.to_string(),
+                        .unwrap_or(PlaceId(of.place_id.to_string())),
+                    origin: of.claims_origin.to_string(),
                     entry: u64::try_from(*of.entry).unwrap_or_default(),
-                    notes: u64::try_from(*of.notes).unwrap_or_default(),
-                    stem: of.stem.to_string(),
+                    notes: u64::try_from(*of.note_count).unwrap_or_default(),
+                    stem: of.place_name_stem.to_string(),
                 }),
-                token: Some(of.token.to_string()),
+                token: Some(of.delivery_key_random_part.to_string()),
                 checkouts: vec![],
                 drive: drive.to_string(),
                 params: settings.params,
                 claims_origin: of.claims_origin.0.clone(),
-                launch_id: of.launch.0.clone(),
+                launch_id: of.launch_id.0.clone(),
                 take_up: settings.take_up,
             },
             phase: Phase::Making { by: String::new() },
@@ -581,7 +590,7 @@ impl PlaceState {
             done_moves: vec![],
             done_controls: vec![],
             take: TakeHeld {
-                follows: *of.follows_takes,
+                follows: *of.takes_base_after_landing,
                 ..TakeHeld::default()
             },
             start_holds: vec![],
@@ -591,8 +600,8 @@ impl PlaceState {
             id,
             held,
             lease: of.lease.as_ref().map(|lease| LeaseHeld {
-                launch: lease.launch.to_string(),
-                number: *lease.number,
+                launch: lease.launch_id.to_string(),
+                number: *lease.lease_number,
             }),
             registered: false,
             runs: BTreeMap::new(),
@@ -721,13 +730,13 @@ impl PlaceState {
                 self.stand_unready(at(&of.at));
                 at(&of.at)
             }
-            PlaceCreated(of) => {
+            WorktreeCreated(of) => {
                 self.held.phase = Phase::Live;
                 self.held.place.base_revision = revision(&of.revision);
                 at(&of.at)
             }
             V10PlaceEnded(of) => self.ended(of, files),
-            PlaceRemoved(of) => {
+            WorktreeRemoved(of) => {
                 if let Some(over) = over_of(&self.held.phase) {
                     self.held.phase = Phase::Gone {
                         over,
@@ -792,9 +801,9 @@ impl PlaceState {
             CheckoutAdded(of) => {
                 self.held.place.checkouts.push(CheckoutHeld {
                     repository: String::new(),
-                    address: of.address.0.clone(),
+                    address: of.repository.0.clone(),
                     folder: String::new(),
-                    base: of.base.to_string(),
+                    base: of.base_branch.to_string(),
                     binding: binding(&of.binding),
                     revision: revision(&of.revision),
                     base_from: same(&of.source),
@@ -804,7 +813,7 @@ impl PlaceState {
                 at(&of.at)
             }
             CheckoutMoved(of) => {
-                if let Some(checkout) = self.checkout(*of.checkout) {
+                if let Some(checkout) = self.checkout(*of.checkout_number) {
                     checkout.revision = revision(&of.revision);
                     checkout.base_from = same(&of.source);
                     checkout.moved_at = Some(at(&of.at));
@@ -813,11 +822,11 @@ impl PlaceState {
                 at(&of.at)
             }
             CheckoutMoveFailed(of) => {
-                let reason = text(files, &of.words);
-                if let Some(checkout) = self.checkout(*of.checkout) {
+                let reason = text(files, &of.reason);
+                if let Some(checkout) = self.checkout(*of.checkout_number) {
                     checkout.unmoved = Some(Unmoved {
                         at: at(&of.at),
-                        tip: revision_of(&of.tip.0),
+                        tip: revision_of(&of.target_revision.0),
                         reason,
                     });
                 }
@@ -887,7 +896,7 @@ impl PlaceState {
                         id: of.answer_id.to_string(),
                         region: of.region.to_string(),
                         answer: of.answer.to_string(),
-                        by: of.by.to_string(),
+                        by: of.answered_by.to_string(),
                         at: at(&of.at),
                     });
                 }
@@ -910,7 +919,7 @@ impl PlaceState {
             WaitChanged(of) => self.wait_changed(of, files),
             WaitEnded(of) => self.wait_ended(of),
             WaitLimitPassed(of) => {
-                let wait = self.waits.iter_mut().find(|wait| wait.id == *of.wait);
+                let wait = self.waits.iter_mut().find(|wait| wait.id == *of.wait_id);
                 let reports = wait.and_then(|wait| {
                     wait.limit_passed = true;
                     wait.reports.clone()
@@ -922,13 +931,13 @@ impl PlaceState {
             }
             WaitStalled(of) => self.wait_stalled(of, files),
             StageRefused(of) => {
-                let words = text(files, &of.words);
+                let words = text(files, &of.reason);
                 if let Some(index) = self.stage_at(&of.stage) {
                     self.held.current = Some(index);
                     let stage = &mut self.held.stages[index];
                     put(stage, StageState::Refused, at(&of.at));
-                    stage.refused_part = of.part.0.clone().map(|_| words.clone());
-                    stage.refused_setting = of.setting.0.clone().map(|_| words);
+                    stage.refused_part = of.unfilled_part.0.clone().map(|_| words.clone());
+                    stage.refused_setting = of.missing_setting.0.clone().map(|_| words);
                 }
                 at(&of.at)
             }
@@ -968,9 +977,9 @@ impl PlaceState {
                 self.stand(&of.run_id, StageState::Begun, at(&of.at));
                 at(&of.at)
             }
-            AgentHeadMoved(of) => {
+            BranchHeadMoved(of) => {
                 if let Some(start) = self.start_of(&of.run_id) {
-                    start.last_head = revision(&of.head);
+                    start.last_head = revision(&of.branch_head);
                     start.last_head_move = at(&of.at);
                 }
                 at(&of.at)
@@ -996,11 +1005,11 @@ impl PlaceState {
                 at(&of.at)
             }
             WorkSaved(of) => {
-                self.saved = Some((revision(&of.head), of.stage.to_string()));
+                self.saved = Some((revision(&of.branch_head), of.stage.to_string()));
                 at(&of.at)
             }
             StageStuck(of) => {
-                let words = text_of(files, &of.words);
+                let words = text_of(files, &of.reason);
                 if let Some(stage) = self.running(&of.run_id) {
                     if let Some(start) = &mut stage.start {
                         start.first_quiet = Some(at(&of.quiet_since_at));
@@ -1042,12 +1051,13 @@ impl PlaceState {
             StartSettingsDiffered(of) => {
                 if let Some(run) = self.runs.get(&*of.run_id).copied() {
                     let stage = &self.held.stages[run.stage];
-                    let mode = mode_began(&of.difference.mode.0, stage.start.as_ref());
+                    let mode =
+                        mode_began(&of.settings_difference.actual_mode.0, stage.start.as_ref());
                     self.held.unsettled.push(UnsettledStart {
                         stage: stage.name.clone(),
                         start: run.n,
                         at: at(&of.at),
-                        unsettled: settings_differ(&of.difference, mode),
+                        unsettled: settings_differ(&of.settings_difference, mode),
                     });
                 }
                 at(&of.at)
@@ -1058,7 +1068,7 @@ impl PlaceState {
                         stage: self.held.stages[run.stage].name.clone(),
                         start: run.n,
                         at: at(&of.at),
-                        words: text(files, &of.words),
+                        words: text(files, &of.reason),
                     });
                 }
                 at(&of.at)
@@ -1067,7 +1077,7 @@ impl PlaceState {
                 // A move that the state holds is a stage's: an event that
                 // names no stage adds none.
                 if let Some(stage) = &of.stage.0 {
-                    let why = same(&of.why).unwrap_or(MoveWhy::Spent);
+                    let why = same(&of.reason).unwrap_or(MoveWhy::Spent);
                     // It says so of a start that goes on from an earlier
                     // agent's conversation, and of no other.
                     let goes_on = self.stage_at(stage).is_some_and(|index| {
@@ -1078,13 +1088,13 @@ impl PlaceState {
                         on: MoveOn::Stage {
                             stage: stage.clone(),
                         },
-                        from: of.from.to_string(),
-                        to: of.to.to_string(),
+                        from: of.from_account.to_string(),
+                        to: of.to_account.to_string(),
                         why,
                         at: at(&of.at),
-                        carried: goes_on.then_some(*of.carried),
-                        window: of.window.0.clone(),
-                        until: at_of(&of.until_at.0),
+                        carried: goes_on.then_some(*of.conversation_carried),
+                        window: of.usage_window.0.clone(),
+                        until: at_of(&of.account_full_until_at.0),
                     });
                 }
                 at(&of.at)
@@ -1118,8 +1128,8 @@ impl PlaceState {
             SessionClosed(of) => {
                 let closed = flume_seams::SessionClosed {
                     at: at(&of.at),
-                    by: same(&of.by).unwrap_or(ClosedBy::Time),
-                    ended_at: of.hibernated_by.is_some().then_some(at(&of.at)),
+                    by: same(&of.reason).unwrap_or(ClosedBy::Time),
+                    ended_at: of.hibernation_reason.is_some().then_some(at(&of.at)),
                     left_in_pane: false,
                 };
                 let mut stopped = false;
@@ -1140,7 +1150,7 @@ impl PlaceState {
                         start.hibernated = None;
                     }
                 }
-                if let Some(why) = of.hibernated_by.as_deref().and_then(word) {
+                if let Some(why) = of.hibernation_reason.as_deref().and_then(word) {
                     // It hibernates from when its agent ended.
                     if let Some(start) = self.start_of(&of.run_id) {
                         start.hibernated = None;
@@ -1150,7 +1160,7 @@ impl PlaceState {
                 at(&of.at)
             }
             StageHibernated(of) => {
-                let why = same(&of.why).unwrap_or(HibernatedBy::Caller);
+                let why = same(&of.reason).unwrap_or(HibernatedBy::Caller);
                 self.hibernates(&of.run_id, at(&of.at), why);
                 self.stand(&of.run_id, StageState::Hibernating, at(&of.at));
                 at(&of.at)
@@ -1160,7 +1170,7 @@ impl PlaceState {
             StopRequested(of) => at(&of.at),
             FinishRequested(of) => at(&of.at),
             RetryRequested(of) => {
-                let words = text_of(files, &of.words);
+                let words = text_of(files, &of.instructions);
                 if let Some(index) = of.stage.0.as_deref().and_then(|name| self.stage_at(name)) {
                     let were: Vec<_> = self.held.stages.iter().map(|of| of.state).collect();
                     for at in 0..self.held.stages.len() {
@@ -1191,14 +1201,14 @@ impl PlaceState {
             SubmissionBlocked(of) => {
                 let submission = &mut self.held.submission;
                 submission.due = false;
-                submission.waiting = Some(text(files, &of.words));
+                submission.waiting = Some(text(files, &of.reason));
                 submission.waiting_since = Some(at(&of.at));
                 submission.landing_refused = false;
                 at(&of.at)
             }
             LandingRefused(of) => {
-                let words = text(files, &of.words);
-                match of.of {
+                let words = text(files, &of.reason);
+                match of.refused_operation {
                     v10::LandingOf::Submission => {
                         let submission = &mut self.held.submission;
                         submission.waiting = Some(words);
@@ -1217,11 +1227,11 @@ impl PlaceState {
             }
             TakeQueued(of) => {
                 let take = &mut self.held.take;
-                take.takes = count(*of.take);
-                take.id = of.entry.0.clone();
-                take.request = of.request.0.clone();
-                take.before = of.previous_entry.0.clone();
-                take.revision = revision_of(&of.revision.0);
+                take.takes = count(*of.take_number);
+                take.id = of.queue_entry.0.clone();
+                take.request = of.queue_request_id.0.clone();
+                take.before = of.previous_queue_entry.0.clone();
+                take.revision = revision_of(&of.base_revision.0);
                 take.verdict = None;
                 take.held = None;
                 take.cut_off = false;
@@ -1230,14 +1240,14 @@ impl PlaceState {
             }
             TakeEnded(of) => {
                 let take = &mut self.held.take;
-                take.takes = count(*of.take);
+                take.takes = count(*of.take_number);
                 take.verdict = Some(verdict(
                     files,
                     &Ending {
                         outcome: &of.outcome,
-                        commit: &of.commit.0,
-                        words: &of.words,
-                        files_file: &of.files_file.0,
+                        commit: &of.landed_revision.0,
+                        words: &of.merge_queue_message,
+                        files_file: &of.conflict_paths_file.0,
                         place_removed: false,
                         branch_removed: false,
                     },
@@ -1246,7 +1256,7 @@ impl PlaceState {
                 take.held = None;
                 take.asking = false;
                 take.cut_off = false;
-                if let Some(onto) = revision_of(&of.onto.0) {
+                if let Some(onto) = revision_of(&of.base_revision.0) {
                     take.revision = Some(onto);
                 }
                 at(&of.at)
@@ -1254,27 +1264,27 @@ impl PlaceState {
             ForecastChanged(of) => self.forecast(of, files),
             FixLaunched(of) => {
                 self.held.fixes.push(BaseFix {
-                    number: count(*of.fix),
-                    name: of.name.to_string(),
-                    place: PlaceId::new(of.name.to_string()),
+                    number: count(*of.fix_number),
+                    name: of.place_name.to_string(),
+                    place: PlaceId::new(of.place_name.to_string()),
                     cause: cause_of(&of.fix_cause),
                     launched: at(&of.at),
-                    onto: revision_of(&of.onto.0),
+                    onto: revision_of(&of.base_revision.0),
                     ended: flume_seams::FixEnded::Live,
                 });
                 self.place_fixes();
                 at(&of.at)
             }
             FixEnded(of) => {
-                let words = text_of(files, &of.words).unwrap_or_default();
+                let words = text_of(files, &of.reason).unwrap_or_default();
                 let ended = match of.outcome {
                     v10::FixOutcome::Landed => flume_seams::FixEnded::Landed {
-                        commit: revision(of.commit.as_deref().unwrap_or_default()),
+                        commit: revision(of.landed_revision.as_deref().unwrap_or_default()),
                     },
                     v10::FixOutcome::Dropped => flume_seams::FixEnded::Dropped,
                     v10::FixOutcome::Refused => flume_seams::FixEnded::Refused { reason: words },
                 };
-                let number = count(*of.fix);
+                let number = count(*of.fix_number);
                 let fixes = &mut self.held.fixes;
                 if let Some(fix) = fixes.iter_mut().find(|fix| fix.number == number) {
                     fix.ended = ended;
@@ -1282,7 +1292,7 @@ impl PlaceState {
                 at(&of.at)
             }
             RoleWakeFailed(of) => {
-                let words = text(files, &of.words);
+                let words = text(files, &of.reason);
                 self.held.unwoken.insert(of.role.to_string(), words);
                 at(&of.at)
             }
@@ -1292,22 +1302,22 @@ impl PlaceState {
             }
             V10QuestionAsked(of) => {
                 let question = Question {
-                    id: of.id.to_string(),
+                    id: of.question_id.to_string(),
                     answered: false,
                 };
-                self.questions.insert(of.question.to_string(), question);
+                self.questions.insert(of.question_key.to_string(), question);
                 at(&of.at)
             }
             V10QuestionAnswered(of) => {
-                self.question_answered(&of.question);
+                self.question_answered(&of.question_id);
                 at(&of.at)
             }
             MoveClaimed(of) => {
-                self.move_done(&of.made).taken |= *of.taken;
+                self.move_done(&of.move_id).taken |= *of.place_changed;
                 at(&of.at)
             }
-            MoveTaken(of) => {
-                self.move_done(&of.made).taken = true;
+            MoveApplied(of) => {
+                self.move_done(&of.move_id).taken = true;
                 at(&of.at)
             }
             MoveAnswered(of) => {
@@ -1509,7 +1519,7 @@ impl PlaceState {
     }
 
     fn act_started(&mut self, of: &v10::ActStarted, files: Files) -> Seconds {
-        let given = &of.given_file.0;
+        let given = &of.input_file.0;
         let kind = spelled(&of.kind);
         let prompt = kind == "hand_words" && read::<Sending>(files, given).is_some();
         match (kind.as_str(), of.run_id.0.as_deref()) {
@@ -1555,7 +1565,7 @@ impl PlaceState {
             }
             ("create_place", _) => {
                 self.held.phase = Phase::Making {
-                    by: of.act.to_string(),
+                    by: of.act_id.to_string(),
                 }
             }
             ("hand_words", Some(run_id)) if given.is_some() => {
@@ -1582,7 +1592,7 @@ impl PlaceState {
                 }
             }
             ("open_agent", Some(run_id)) => {
-                let act = of.act.to_string();
+                let act = of.act_id.to_string();
                 if let Some(start) = self.start_of(run_id) {
                     start.opening = Some(act);
                 }
@@ -1590,7 +1600,7 @@ impl PlaceState {
             _ => {}
         }
         self.acts.push(OpenAct {
-            id: of.act.to_string(),
+            id: of.act_id.to_string(),
             kind,
             stage: of.stage.0.clone(),
             run_id: of.run_id.0.clone(),
@@ -1604,9 +1614,9 @@ impl PlaceState {
     }
 
     fn act_ended(&mut self, of: &v10::ActEnded, files: Files) -> Seconds {
-        let done = matches!(of.result, v10::ActResult::Done);
-        let words = text_of(files, &of.words);
-        let Some(index) = self.acts.iter().position(|act| act.id == *of.act) else {
+        let done = matches!(of.outcome, v10::ActResult::Done);
+        let words = text_of(files, &of.external_message);
+        let Some(index) = self.acts.iter().position(|act| act.id == *of.act_id) else {
             return at(&of.at);
         };
         let act = self.acts.remove(index);
@@ -1648,7 +1658,10 @@ impl PlaceState {
                 }
             }
             ("open_agent", Some(run_id)) => {
-                let file = of.words.as_ref().and_then(|of| of.file.0.clone());
+                let file = of
+                    .external_message
+                    .as_ref()
+                    .and_then(|of| of.full_text_file.0.clone());
                 let passed = read::<Passed>(files, &file).map(|of| of.passed);
                 if let Some(start) = self.start_of(run_id) {
                     start.opening = None;
@@ -1660,7 +1673,10 @@ impl PlaceState {
             ("close_agent", _) if !done => self.held.failures.extend(words.clone()),
             ("remove_place", _) if !done => {
                 if let Phase::Over { kept, .. } = &mut self.held.phase {
-                    let step = of.words.as_ref().and_then(|of| of.file.0.clone());
+                    let step = of
+                        .external_message
+                        .as_ref()
+                        .and_then(|of| of.full_text_file.0.clone());
                     *kept = words.clone().map(|words| {
                         read::<Kept>(files, &step).unwrap_or(Kept::Unreadable { reason: words })
                     });
@@ -1679,17 +1695,17 @@ impl PlaceState {
         }
         let over = match of.outcome {
             v10::Ended::Landed => Over::Landed {
-                commit: revision(of.commit.as_deref().unwrap_or_default()),
+                commit: revision(of.landed_revision.as_deref().unwrap_or_default()),
             },
             v10::Ended::Done => Over::Done,
             v10::Ended::Dropped | v10::Ended::Refused => Over::Dropped,
         };
-        let words = text_of(files, &of.words);
+        let words = text_of(files, &of.reason);
         // A landing place that is done ended by itself, with nothing left to
         // land: no caller says that one is done. Its end names the head that
         // it was read at, and any other end that of the branch flume keeps.
         if let Some(words) = words {
-            let head = revision_of(&of.head.0);
+            let head = revision_of(&of.kept_branch_head.0);
             let of = match (&over, head) {
                 (Over::Done, head @ Some(_)) if self.held.place.kind.lands => {
                     EndOf::Nothing { words, head }
@@ -1716,9 +1732,9 @@ impl PlaceState {
     }
 
     fn sent_back(&mut self, of: &v10::WorkSentBack, files: Files) -> Seconds {
-        let words = text_of(files, &of.words);
-        let n = count(*of.count);
-        match of.source {
+        let words = text_of(files, &of.correction_needed);
+        let n = count(*of.sent_back_count);
+        match of.sent_back_by {
             v10::SentBackSource::Submission => {
                 if let Some(chart) = &mut self.held.chart {
                     self.held.submission.send_backs = n;
@@ -1785,7 +1801,7 @@ impl PlaceState {
         let Some(index) = self.stage_at(&of.stage) else {
             return began;
         };
-        let carry = of.carry.as_ref().map(|carry| CarryFrom {
+        let carry = of.earlier_conversation.as_ref().map(|carry| CarryFrom {
             start: Identity {
                 repository: self.repository.clone(),
                 place: self.held.place.short(),
@@ -1793,19 +1809,19 @@ impl PlaceState {
                 start: self.runs.get(&*carry.run_id).map_or(0, |run| run.n),
                 resume: count(*carry.resume),
             },
-            cause: same(&carry.cause).unwrap_or_default(),
-            carry: *carry.carried,
-            why: text_of(files, &carry.words),
+            cause: same(&carry.reason).unwrap_or_default(),
+            carry: *carry.conversation_carried,
+            why: text_of(files, &carry.carry_failure_reason),
             resumed_by: carry.resumed_by.as_deref().and_then(word),
         });
         self.held.current = Some(index);
         let stage = &mut self.held.stages[index];
-        stage.counts = of.counted.as_ref().map(counted);
+        stage.counts = of.deliverable_baseline.as_ref().map(counted);
         put(stage, StageState::WaitingForRoom, began);
         // A stage that waits already waits since then.
         stage.wait_recorded = stage.since;
         stage.room = Some(RoomWait {
-            words: Some(text(files, &of.words)).filter(|words| !words.is_empty()),
+            words: Some(text(files, &of.instructions)).filter(|words| !words.is_empty()),
             carry,
             ..RoomWait::default()
         });
@@ -1813,9 +1829,9 @@ impl PlaceState {
     }
 
     fn wait_began(&mut self, of: &v10::WaitBegan, files: Files) -> Seconds {
-        let since = at(&of.since_at);
-        let words = text_of(files, &of.words);
-        let on = spelled(&of.on);
+        let since = at(&of.waiting_since_at);
+        let words = text_of(files, &of.reason);
+        let on = spelled(&of.waiting_on);
         match on.as_str() {
             "round" => {
                 if let Some(index) = of.stage.0.as_deref().and_then(|name| self.stage_at(name)) {
@@ -1823,7 +1839,8 @@ impl PlaceState {
                     let stage = &mut self.held.stages[index];
                     let taken = stage.round.as_ref().and_then(|round| round.taken);
                     stage.round = Some(RoundHeld {
-                        began: u64::try_from(of.round_from.unwrap_or_default()).unwrap_or_default(),
+                        began: u64::try_from(of.round_start_boom_entry.unwrap_or_default())
+                            .unwrap_or_default(),
                         since,
                         waiting: vec![],
                         unread: None,
@@ -1835,27 +1852,27 @@ impl PlaceState {
                 if let Some(contest) = of.contest.as_ref() {
                     self.held.contested = Some(ContestedHeld {
                         cause: cause_of(&contest.cause),
-                        queue: contest.queue.to_string(),
-                        with: contesters(&of.entries),
-                        onto: revision_of(&contest.onto.0),
-                        files: lines(files, &contest.files_file.0),
+                        queue: contest.queue_branch.to_string(),
+                        with: contesters(&of.queue_entries),
+                        onto: revision_of(&contest.base_revision.0),
+                        files: lines(files, &contest.conflict_paths_file.0),
                         words: words.clone().unwrap_or_default(),
                         since,
                     });
-                } else if of.work.is_none() && of.run_id.is_none() && on == "work" {
+                } else if of.prerequisite.is_none() && of.run_id.is_none() && on == "work" {
                     self.held.take.fix_waits = true;
                 }
             }
             _ => {}
         }
         self.waits.push(OpenWait {
-            id: of.wait.to_string(),
+            id: of.wait_id.to_string(),
             stage: of.stage.0.clone(),
-            question: of.question.0.clone(),
-            work: of.work.as_ref().map(|work| Work {
+            question: of.question_id.0.clone(),
+            work: of.prerequisite.as_ref().map(|work| Work {
                 name: work.name.to_string(),
                 repository: work.repository.0.clone(),
-                place: work.place.0.clone(),
+                place: work.place_id.0.clone(),
                 installation: work.installation.0.clone(),
                 channel: work.channel.0.clone(),
                 soak_time: work.soak_time.0.clone(),
@@ -1864,7 +1881,7 @@ impl PlaceState {
             stalled: false,
             limit_passed: false,
             contests: of.contest.is_some(),
-            fix_waits: on == "work" && of.work.is_none() && of.run_id.is_none(),
+            fix_waits: on == "work" && of.prerequisite.is_none() && of.run_id.is_none(),
             blocked: self.held.submission.waiting.is_some(),
             reports: self.reported(of, words, since),
             on: on.clone(),
@@ -1889,26 +1906,26 @@ impl PlaceState {
             return Some(EndOf::BranchHeld {
                 branch: blocked.branch.to_string(),
                 check: blocked.check.to_string(),
-                file: blocked.path.words.to_string(),
+                file: blocked.path.text.to_string(),
                 since,
             });
         }
         let run = self.runs.get(of.run_id.0.as_deref()?)?;
         let stage = self.held.stages.get(run.stage)?.name.clone();
         let start = run.n;
-        Some(match (&of.on, words) {
+        Some(match (&of.waiting_on, words) {
             (v10::WaitOn::Work, words) => EndOf::OwnWork {
                 stage,
                 start,
                 since,
                 tasks: of
-                    .tasks
+                    .agent_tasks
                     .iter()
                     .zip(words.unwrap_or_default().split('\n'))
                     .map(|(task, said)| OwnTask {
                         id: task.id.to_string(),
                         description: Some(said.to_string()).filter(|said| !said.is_empty()),
-                        since: at_of(&task.since_at.0),
+                        since: at_of(&task.running_since_at.0),
                     })
                     .collect(),
             },
@@ -1940,8 +1957,13 @@ impl PlaceState {
     }
 
     fn wait_changed(&mut self, of: &v10::WaitChanged, files: Files) -> Seconds {
-        let words = text_of(files, &of.words);
-        let Some(wait) = self.waits.iter().find(|wait| wait.id == *of.wait).cloned() else {
+        let words = text_of(files, &of.reason);
+        let Some(wait) = self
+            .waits
+            .iter()
+            .find(|wait| wait.id == *of.wait_id)
+            .cloned()
+        else {
             return at(&of.at);
         };
         match wait.on.as_str() {
@@ -1949,9 +1971,9 @@ impl PlaceState {
                 let index = wait.stage.as_deref().and_then(|name| self.stage_at(name));
                 if let Some(round) = index.and_then(|at| self.held.stages[at].round.as_mut()) {
                     round.unread = words;
-                    if of.waiting.is_some() {
+                    if of.unanswered_claim_count.is_some() {
                         round.waiting = of
-                            .entries
+                            .queue_entries
                             .iter()
                             .map(|entry| entry.id.to_string())
                             .collect();
@@ -1960,7 +1982,7 @@ impl PlaceState {
             }
             "work" | "merge_queue" => {
                 if let Some(contested) = &mut self.held.contested {
-                    contested.with = contesters(&of.entries);
+                    contested.with = contesters(&of.queue_entries);
                     if let Some(words) = words {
                         contested.words = words;
                     }
@@ -1972,7 +1994,7 @@ impl PlaceState {
     }
 
     fn wait_ended(&mut self, of: &v10::WaitEnded) -> Seconds {
-        let Some(index) = self.waits.iter().position(|wait| wait.id == *of.wait) else {
+        let Some(index) = self.waits.iter().position(|wait| wait.id == *of.wait_id) else {
             return at(&of.at);
         };
         let wait = self.waits.remove(index);
@@ -1981,7 +2003,7 @@ impl PlaceState {
                 let index = wait.stage.as_deref().and_then(|name| self.stage_at(name));
                 if let Some(index) = index {
                     let stage = &mut self.held.stages[index];
-                    match of.taken.0 {
+                    match of.round_end_boom_entry.0 {
                         Some(taken) => {
                             if let Some(round) = &mut stage.round {
                                 round.taken = u64::try_from(taken).ok();
@@ -2013,7 +2035,7 @@ impl PlaceState {
 
     fn wait_stalled(&mut self, of: &v10::WaitStalled, files: Files) -> Seconds {
         let stalled_at = at(&of.at);
-        let Some(wait) = self.waits.iter_mut().find(|wait| wait.id == *of.wait) else {
+        let Some(wait) = self.waits.iter_mut().find(|wait| wait.id == *of.wait_id) else {
             return stalled_at;
         };
         wait.stalled = true;
@@ -2029,7 +2051,7 @@ impl PlaceState {
             waiting: on.move_words(),
             answerer: of.answerer.0.clone(),
             stop_short: stop_short.map(Box::new),
-            answerer_read: text_of(files, &of.answerer_words).is_none(),
+            answerer_read: text_of(files, &of.answerer_unknown_reason).is_none(),
         };
         self.report(of, stalled_at);
         stalled_at
@@ -2040,14 +2062,14 @@ impl PlaceState {
         let Some(index) = self.stage_at(&of.stage) else {
             return began;
         };
-        let n = count(*of.run);
+        let n = count(*of.run_number);
         let run_id = of.run_id.to_string();
         self.runs.insert(run_id.clone(), Run { stage: index, n });
         let file: StartFile = read(files, &Some(of.start_file.to_string())).unwrap_or_default();
         let from = match file.from.is_empty() {
             false => file.from,
             true => of
-                .settings_from
+                .setting_sources
                 .iter()
                 .filter_map(|of| {
                     let layer = word(&of.source)?;
@@ -2070,15 +2092,15 @@ impl PlaceState {
                 .unwrap_or(AccountFrom::Strategy),
             pool_from: file.pool_from,
         });
-        let counts = of.counted.as_ref().map(counted);
-        let head = revision(&of.start_head);
+        let counts = of.deliverable_baseline.as_ref().map(counted);
+        let head = revision(&of.branch_head);
         self.held.current = Some(index);
         self.repository.clone_from(&file.repository);
         let own = Counted {
             start: n,
             at: began,
             head: head.clone(),
-            made_from: size(*of.made_count),
+            made_from: size(*of.recorded_item_count),
             boom: file.boom.clone(),
         };
         let identity = Identity {
@@ -2105,12 +2127,12 @@ impl PlaceState {
             named.or_insert(of.from);
         }
         stage.start = Some(StartHeld {
-            command: *of.command,
+            command: *of.runs_command,
             n,
             started_at: began,
             start_head: head.clone(),
-            made_from: size(*of.made_count),
-            words: text_of(files, &of.words),
+            made_from: size(*of.recorded_item_count),
+            words: text_of(files, &of.instructions),
             identity,
             secret: Secret::default(),
             program: file.program,
@@ -2133,19 +2155,26 @@ impl PlaceState {
             group: file.group.or_else(|| {
                 of.group.as_ref().map(|group| GroupHeld {
                     index: size(*group.index),
-                    number: group.number.0.clone(),
+                    number: group.written_number.0.clone(),
                     ..GroupHeld::default()
                 })
             }),
-            may_name: of.may_name.iter().map(|name| name.to_string()).collect(),
+            may_name: of
+                .allowed_addressees
+                .iter()
+                .map(|name| name.to_string())
+                .collect(),
             opening: None,
             dialog: None,
-            conversation: of.conversation.as_ref().map(|carried| Conversation {
-                from: count(*carried.run),
-                cause: same(&carried.cause).unwrap_or_default(),
-                carried: *carried.carried,
-                why: text_of(files, &carried.words),
-            }),
+            conversation: of
+                .earlier_conversation
+                .as_ref()
+                .map(|carried| Conversation {
+                    from: count(*carried.run_number),
+                    cause: same(&carried.reason).unwrap_or_default(),
+                    carried: *carried.conversation_carried,
+                    why: text_of(files, &carried.carry_failure_reason),
+                }),
             // An agent opened beside a pane opens in no session of its own.
             session: file.settings.beside.is_none().then(|| SessionHeld {
                 name: of.session_name.0.clone(),
@@ -2184,12 +2213,12 @@ impl PlaceState {
 
     fn stage_ended(&mut self, of: &v10::StageEnded, files: Files) -> Seconds {
         let ended = at(&of.at);
-        self.run_ends.insert(of.run_id.to_string(), *of.end);
+        self.run_ends.insert(of.run_id.to_string(), *of.end_number);
         let Some(stage) = self.running(&of.run_id) else {
             return ended;
         };
         let state = match of.outcome {
-            v10::Outcome::Delivered if *of.repeats => StageState::Repeating,
+            v10::Outcome::Delivered if *of.runs_again => StageState::Repeating,
             v10::Outcome::Delivered => StageState::Delivered,
             v10::Outcome::EndedShort => StageState::EndedShort,
             v10::Outcome::Finished => StageState::Finished,
@@ -2198,16 +2227,16 @@ impl PlaceState {
             v10::Outcome::Failed => StageState::Failed,
         };
         let group = stage.start.as_ref().and_then(|start| start.group.clone());
-        let unsettled = of.settings_missing.as_ref().map(|missing| {
+        let unsettled = of.settings_difference.as_ref().map(|missing| {
             let difference = v10::SettingsDifference {
-                different: missing.different.clone(),
-                missing: missing.missing.clone(),
-                mode: missing.mode.clone(),
-                process: missing.process.clone(),
-                program: missing.program.clone(),
-                session: missing.session.clone(),
+                differing_variables: missing.differing_variables.clone(),
+                missing_variables: missing.missing_variables.clone(),
+                actual_mode: missing.actual_mode.clone(),
+                process_differs: missing.process_differs.clone(),
+                program_differs: missing.program_differs.clone(),
+                session_differs: missing.session_differs.clone(),
             };
-            let mode = mode_began(&missing.mode.0, stage.start.as_ref());
+            let mode = mode_began(&missing.actual_mode.0, stage.start.as_ref());
             Box::new(settings_differ(&difference, mode))
         });
         let ran = (of.exit_code.is_some() || of.output_file.is_some()).then(|| Ran {
@@ -2219,25 +2248,29 @@ impl PlaceState {
                 .unwrap_or_default(),
         });
         stage.end = Some(StageEnd {
-            head: revision_of(&of.head.0),
+            head: revision_of(&of.branch_head.0),
             report: of.report_file.as_deref().and_then(|file| files.file(file)),
-            words: text_of(files, &of.words),
-            needs: of.needs.as_deref().and_then(word),
+            words: text_of(files, &of.closing_message),
+            needs: of.stop_short_reason.as_deref().and_then(word),
             addressee: of.addressee.0.clone(),
             last_words: of
                 .last_words_file
                 .as_deref()
                 .and_then(|file| files.file(file)),
-            commits: of.commits.iter().map(|commit| revision(commit)).collect(),
+            commits: of
+                .undelivered_commits
+                .iter()
+                .map(|commit| revision(commit))
+                .collect(),
             screen: None,
-            made: read(files, &of.made_file.0).unwrap_or_default(),
+            made: read(files, &of.recorded_items_file.0).unwrap_or_default(),
             group: of.group.as_ref().and(group).map(Box::new),
             unsettled,
             left_in_pane: false,
             open_until: None,
             closed: None,
             idle_since: None,
-            no_round_on: of.no_round_on.0.clone(),
+            no_round_on: of.claims_origin_without_round.0.clone(),
             ran,
         });
         if matches!(state, StageState::Delivered | StageState::Finished) {
@@ -2253,7 +2286,7 @@ impl PlaceState {
 
     fn resumed(&mut self, of: &v10::StageResumed, files: Files) -> Seconds {
         let began = at(&of.at);
-        let by = same(&of.by).unwrap_or(ResumedBy::Caller);
+        let by = same(&of.resumed_by).unwrap_or(ResumedBy::Caller);
         let resume = count(*of.resume);
         let file: ResumeFile = read(files, &Some(of.start_file.to_string())).unwrap_or_default();
         if let Some(of) = &file.start.terminal {
@@ -2398,18 +2431,18 @@ impl PlaceState {
 
     fn answer_received(&mut self, of: &v10::AnswerReceived, files: Files) -> Seconds {
         let received = at(&of.at);
-        let words = text(files, &of.words);
-        let act = match of.act {
+        let words = text(files, &of.answer_text);
+        let act = match of.delivery_method {
             v10::AnswerAct::Message => Act::Message,
             v10::AnswerAct::Retry => Act::Retry,
         };
         let asked = Ask {
-            at: at(&of.counted.at),
-            head: revision(&of.counted.head),
-            made_from: size(*of.counted.made_count),
-            boom: of.counted.boom_entry.map(boom_entry),
+            at: at(&of.deliverable_baseline.started_at),
+            head: revision(&of.deliverable_baseline.branch_head),
+            made_from: size(*of.deliverable_baseline.recorded_item_count),
+            boom: of.deliverable_baseline.boom_entry.map(boom_entry),
         };
-        self.question_answered(&of.question);
+        self.question_answered(&of.question_id);
         let Some(run) = self.runs.get(&*of.run_id).copied() else {
             return received;
         };
@@ -2419,7 +2452,7 @@ impl PlaceState {
             matches!(&end.of, EndOf::Stage { stage, start, .. } if *stage == name && *start == run.n)
         });
         if let Some(end) = answered {
-            let key = of.key.as_ref().map(|_| end.of.end_key());
+            let key = of.end_key.as_ref().map(|_| end.of.end_key());
             // It was given when it was claimed.
             let given = end.claim.take().map_or(received, |claim| claim.at);
             end.answer = Some(AnswerHeld {
@@ -2430,7 +2463,7 @@ impl PlaceState {
                     sent_at,
                     received_at: received,
                 }),
-                by: of.by.0.clone(),
+                by: of.answered_by.0.clone(),
                 key,
             });
         }
@@ -2464,17 +2497,17 @@ impl PlaceState {
         let submission = &mut self.held.submission;
         submission
             .earlier
-            .retain(|one| Some(&one.id) != of.entry.0.as_ref());
+            .retain(|one| Some(&one.id) != of.queue_entry.0.as_ref());
         // One that the merge queue refused takes the place of none.
-        if of.entry.is_some() || of.request.is_some() {
+        if of.queue_entry.is_some() || of.queue_request_id.is_some() {
             for one in &mut submission.earlier {
                 one.replaced = true;
             }
         }
-        submission.submits = count(*of.submission);
-        submission.id = of.entry.0.clone();
-        submission.request = of.request.0.clone();
-        submission.before = of.previous_entry.0.clone();
+        submission.submits = count(*of.submission_number);
+        submission.id = of.queue_entry.0.clone();
+        submission.request = of.queue_request_id.0.clone();
+        submission.before = of.previous_queue_entry.0.clone();
         submission.verdict = None;
         submission.onto = None;
         submission.waiting = None;
@@ -2483,7 +2516,7 @@ impl PlaceState {
         submission.due = false;
         submission.cut_off = false;
         submission.unread = None;
-        submission.request_read = of.request.as_ref().map(|_| at(&of.at));
+        submission.request_read = of.queue_request_id.as_ref().map(|_| at(&of.at));
         at(&of.at)
     }
 
@@ -2492,14 +2525,14 @@ impl PlaceState {
             files,
             &Ending {
                 outcome: &of.outcome,
-                commit: &of.commit.0,
-                words: &of.words,
-                files_file: &of.files_file.0,
-                place_removed: *of.place_removed,
+                commit: &of.landed_revision.0,
+                words: &of.merge_queue_message,
+                files_file: &of.conflict_paths_file.0,
+                place_removed: *of.worktree_removed,
                 branch_removed: *of.branch_removed,
             },
         );
-        let submit = count(*of.submission);
+        let submit = count(*of.submission_number);
         let submission = &mut self.held.submission;
         let earlier = submission.earlier.iter().any(|one| one.submit == submit);
         if earlier || submit != submission.submits {
@@ -2523,7 +2556,7 @@ impl PlaceState {
             }
             return at(&of.at);
         }
-        submission.onto = revision_of(&of.onto.0);
+        submission.onto = revision_of(&of.base_revision.0);
         submission.verdict = Some(read);
         submission.waiting = None;
         submission.waiting_since = None;
@@ -2533,17 +2566,17 @@ impl PlaceState {
     }
 
     fn forecast(&mut self, of: &v10::ForecastChanged, files: Files) -> Seconds {
-        let head = revision(&of.head);
-        let onto = revision(&of.onto);
-        let entries = contesters(&of.entries);
-        let forecast = match of.result {
+        let head = revision(&of.branch_head);
+        let onto = revision(&of.base_revision);
+        let entries = contesters(&of.queue_entries);
+        let forecast = match of.forecast {
             v10::Forecast::Clear => Forecast::Clear { head, onto },
             v10::Forecast::Conflict => Forecast::Conflict {
                 head,
                 onto,
-                files: lines(files, &of.files_file.0),
+                files: lines(files, &of.conflict_paths_file.0),
                 with: entries.iter().map(Contester::named).collect(),
-                words: text_of(files, &of.words).unwrap_or_default(),
+                words: text_of(files, &of.merge_queue_message).unwrap_or_default(),
                 entries,
             },
         };
@@ -2814,7 +2847,7 @@ fn transition(state: &mut ObjectHeld, of: &v10::TransitionApplied) {
         })
         .collect();
     state.set_aside = BTreeMap::new();
-    for aside in &of.set_aside {
+    for aside in &of.returnable_states {
         state
             .set_aside
             .entry(aside.region.to_string())
@@ -2831,7 +2864,7 @@ fn unread_kind(of: &v10::PlaceLaunched) -> Kind {
         version: 1,
         branch_prefix: String::new(),
         starts_unready: false,
-        lands: *of.lands,
+        lands: *of.uses_merge_queue,
         agents: KindSettings::default(),
         stages: of
             .stages

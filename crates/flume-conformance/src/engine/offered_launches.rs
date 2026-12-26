@@ -143,7 +143,7 @@ fn a_landing_drops_the_launchs_other_places(_: &()) -> Outcome {
         serde_json::json!("dropped"),
         "the place's end"
     );
-    let words = ends[0].args()["words"]["words"].to_string();
+    let words = ends[0].args()["reason"]["text"].to_string();
     ensure!(
         words.contains(&commit(9).0),
         "the end names not the commit that landed: {words}"
@@ -206,7 +206,7 @@ fn a_place_that_landed_is_not_dropped(_: &()) -> Outcome {
     ensure_eq!(
         (
             ends[0].args()["outcome"].clone(),
-            ends[0].args()["commit"].clone()
+            ends[0].args()["landed_revision"].clone()
         ),
         (serde_json::json!("landed"), serde_json::json!(own.0)),
         "the place's end"

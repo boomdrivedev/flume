@@ -2414,11 +2414,11 @@ pub fn waits_on_caller(events: &[Event], place: &str, stage: &str) -> Vec<String
         .iter()
         .filter_map(|event| match event {
             Event::WaitBegan(began)
-                if began.place.as_str() == place
-                    && matches!(began.on, v10::WaitOn::Person)
+                if began.place_id.as_str() == place
+                    && matches!(began.waiting_on, v10::WaitOn::Person)
                     && began.stage.0.as_deref() == Some(stage) =>
             {
-                Some(began.wait.to_string())
+                Some(began.wait_id.to_string())
             }
             _ => None,
         })
@@ -2427,9 +2427,9 @@ pub fn waits_on_caller(events: &[Event], place: &str, stage: &str) -> Vec<String
 
 /// Where `events` end the wait `wait`.
 pub fn wait_ended_at(events: &[Event], wait: &str) -> Option<usize> {
-    events
-        .iter()
-        .position(|event| matches!(event, Event::WaitEnded(ended) if ended.wait.as_str() == wait))
+    events.iter().position(
+        |event| matches!(event, Event::WaitEnded(ended) if ended.wait_id.as_str() == wait),
+    )
 }
 
 /// The questions the store holds of its one place, each by its key, with
@@ -3359,7 +3359,7 @@ fn a_runs_start_says_it_runs_an_agent(_: &()) -> Outcome {
             (
                 event.name(),
                 start["stage"].clone(),
-                start["command"].clone(),
+                start["runs_command"].clone(),
             )
         })
         .collect();

@@ -5194,7 +5194,7 @@ mod tests {
                 .iter()
                 .filter(|event| {
                     matches!(event, flume_seams::Event::V10PlacePriorityChanged(changed)
-                        if *changed.place == place && *changed.priority == 5)
+                        if *changed.place_id == place && *changed.priority == 5)
                 })
                 .count();
             assert_eq!(changed, 1, "the PlacePriorityChanged of the control");

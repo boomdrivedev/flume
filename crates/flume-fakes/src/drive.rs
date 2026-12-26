@@ -151,14 +151,14 @@ impl DriveState {
         };
         let begins = events.iter().find_map(|event| match event {
             Event::ActStarted(of) if discriminant(&of.kind) == discriminant(kind) => {
-                Some(of.act.to_string())
+                Some(of.act_id.to_string())
             }
             _ => None,
         });
         let stops = match (*at, taken) {
             (StopAt::BeforeItsEvent, false) | (StopAt::BeforeItsRun, true) => begins.is_some(),
             (StopAt::BeforeItsEnd, false) => events.iter().any(|event| {
-                matches!(event, Event::ActEnded(of) if began.as_deref() == Some(of.act.as_str()))
+                matches!(event, Event::ActEnded(of) if began.as_deref() == Some(of.act_id.as_str()))
             }),
             _ => false,
         };

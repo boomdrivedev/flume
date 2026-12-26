@@ -1054,25 +1054,25 @@ impl Places {
                 }
             }
             Event::V10PlaceLaunched(launched) => {
-                if !self.places.contains_key(launched.place.as_str()) {
+                if !self.places.contains_key(launched.place_id.as_str()) {
                     let lease = launched.lease.0.as_ref().map(|lease| LeaseFacts {
-                        launch: lease.launch.0.clone(),
-                        number: *lease.number,
+                        launch: lease.launch_id.0.clone(),
+                        number: *lease.lease_number,
                     });
                     let place =
-                        PlaceFacts::launched(&launched.place, lease, launch_of_v10(launched));
+                        PlaceFacts::launched(&launched.place_id, lease, launch_of_v10(launched));
                     self.places.insert(place.id.clone(), place);
                 }
             }
             Event::PlaceEnded(ended) => self.place_ended(&ended.place, ended_of(ended)),
-            Event::V10PlaceEnded(ended) => self.place_ended(&ended.place, ended_of_v10(ended)),
+            Event::V10PlaceEnded(ended) => self.place_ended(&ended.place_id, ended_of_v10(ended)),
             Event::V10PlacePriorityChanged(changed) => {
-                if let Some(place) = self.places.get_mut(changed.place.as_str()) {
+                if let Some(place) = self.places.get_mut(changed.place_id.as_str()) {
                     place.priority = Some(*changed.priority);
                 }
             }
             Event::PlaceStreamChanged(changed) => {
-                if let Some(place) = self.places.get_mut(changed.place.as_str()) {
+                if let Some(place) = self.places.get_mut(changed.place_id.as_str()) {
                     place.stream = Some(changed.stream.0.clone());
                 }
             }
@@ -1085,13 +1085,13 @@ impl Places {
                 self.wait_began(&began.place, &began.stage, &began.began_at);
             }
             Event::V10RoomWaitBegan(began) => {
-                self.wait_began(&began.place, &began.stage, &began.at);
+                self.wait_began(&began.place_id, &began.stage, &began.at);
             }
             Event::RoomWaitEnded(ended) => {
                 self.wait_ended(&ended.place, &ended.stage, &ended.ended_at);
             }
             Event::V10RoomWaitEnded(ended) => {
-                self.wait_ended(&ended.place, &ended.stage, &ended.at);
+                self.wait_ended(&ended.place_id, &ended.stage, &ended.at);
             }
             Event::StageStarted(_) | Event::V8StageStarted(_) | Event::V10StageStarted(_) => {
                 let started = run_start_of(event).expect("a run's start");
@@ -1182,21 +1182,25 @@ impl Places {
                 }
             }
             Event::V10QuestionAsked(asked) => {
-                let Some(place) = self.places.get_mut(asked.place.as_str()) else {
+                let Some(place) = self.places.get_mut(asked.place_id.as_str()) else {
                     return;
                 };
                 let held = place
                     .questions
-                    .binary_search_by(|held| held.key.as_str().cmp(&asked.question));
+                    .binary_search_by(|held| held.key.as_str().cmp(&asked.question_key));
                 if let Err(at) = held {
                     let question = QuestionFacts {
-                        key: asked.question.to_string(),
-                        id: asked.id.0.clone(),
+                        key: asked.question_key.to_string(),
+                        id: asked.question_id.0.clone(),
                         stage: asked.stage.0.clone(),
-                        words: asked.words.0.as_ref().map(|words| words.words.to_string()),
+                        words: asked
+                            .question_text
+                            .0
+                            .as_ref()
+                            .map(|words| words.text.to_string()),
                         addressee: asked.addressee.0.clone(),
                         asked_at: asked.at.0.clone(),
-                        moves: asked.moves.iter().map(word).collect(),
+                        moves: asked.allowed_moves.iter().map(word).collect(),
                         hold: None,
                         answer: None,
                     };
@@ -1205,19 +1209,21 @@ impl Places {
             }
             // A stop-short's answer is said by its agent's event alone.
             Event::AnswerReceived(answered) => {
-                if let Some(question) = self.question_mut(&answered.place, &answered.question) {
+                if let Some(question) = self.question_mut(&answered.place_id, &answered.question_id)
+                {
                     question.answer.get_or_insert_with(|| AnswerFacts {
-                        words: answered.words.words.to_string(),
-                        by: answered.by.0.clone(),
+                        words: answered.answer_text.text.to_string(),
+                        by: answered.answered_by.0.clone(),
                         at: answered.at.0.clone(),
                     });
                 }
             }
             Event::V10QuestionAnswered(answered) => {
-                if let Some(question) = self.question_mut(&answered.place, &answered.question) {
+                if let Some(question) = self.question_mut(&answered.place_id, &answered.question_id)
+                {
                     question.answer.get_or_insert_with(|| AnswerFacts {
-                        words: answered.words.words.to_string(),
-                        by: answered.by.0.clone(),
+                        words: answered.answer_text.text.to_string(),
+                        by: answered.answered_by.0.clone(),
                         at: answered.at.0.clone(),
                     });
                 }
@@ -1301,7 +1307,7 @@ impl Places {
             | Event::ActStarted(_)
             | Event::AgentDialogClosed(_)
             | Event::AgentDialogOpened(_)
-            | Event::AgentHeadMoved(_)
+            | Event::BranchHeadMoved(_)
             | Event::AgentOpened(_)
             | Event::AgentStarted(_)
             | Event::BaseRevisionChanged(_)
@@ -1316,9 +1322,9 @@ impl Places {
             | Event::ForecastChanged(_)
             | Event::LandingRefused(_)
             | Event::MoveClaimed(_)
-            | Event::MoveTaken(_)
-            | Event::PlaceCreated(_)
-            | Event::PlaceRemoved(_)
+            | Event::MoveApplied(_)
+            | Event::WorktreeCreated(_)
+            | Event::WorktreeRemoved(_)
             | Event::PlaceTidied(_)
             | Event::PromotionPolicyRaised(_)
             | Event::PromptReceived(_)
@@ -1700,9 +1706,9 @@ fn run_start_of(event: &Event) -> Option<RunStart<'_>> {
         }),
         Event::V10StageStarted(started) => Some(RunStart {
             run_id: &started.run_id,
-            place: &started.place,
+            place: &started.place_id,
             stage: &started.stage,
-            run: *started.run,
+            run: *started.run_number,
             started_at: &started.at,
         }),
         _ => None,
@@ -1735,8 +1741,10 @@ fn run_end_of(event: &Event) -> Option<RunEnd<'_>> {
         }),
         Event::V10StageEnded(ended) => Some(RunEnd {
             run_id: &ended.run_id,
-            end: *ended.end,
-            outcome: word(&ended.outcome),
+            end: *ended.end_number,
+            // A place's facts hold one word for an outcome, as the versions
+            // before version 10 spell it.
+            outcome: word(&ended.outcome).replace('_', "-"),
             ended_at: &ended.at,
         }),
         _ => None,
@@ -1840,25 +1848,25 @@ fn ended_of(ended: &v1::PlaceEnded) -> EndedFacts {
 
 fn launch_of_v10(launched: &v10::PlaceLaunched) -> LaunchFacts {
     LaunchFacts {
-        name: launched.name.to_string(),
+        name: launched.place_name.to_string(),
         kind: launched.kind_source.identity.to_string(),
         repository: launched.repository.0.clone(),
         branch: launched.branch.to_string(),
-        base: launched.base.to_string(),
+        base: launched.base_branch.to_string(),
         launched_at: launched.at.0.clone(),
         stream: Some(launched.stream.to_string()),
         priority: Some(*launched.priority),
-        launch_id: launched.launch.0.clone(),
+        launch_id: launched.launch_id.0.clone(),
     }
 }
 
 fn ended_of_v10(ended: &v10::PlaceEnded) -> EndedFacts {
     EndedFacts {
         outcome: word(&ended.outcome),
-        commit: ended.commit.0.clone(),
+        commit: ended.landed_revision.0.clone(),
         ended_at: ended.at.0.clone(),
-        launch_id: ended.launch.0.clone(),
-        reason: ended.words.as_ref().map(|of| of.words.to_string()),
-        head: ended.head.0.clone(),
+        launch_id: ended.launch_id.0.clone(),
+        reason: ended.reason.as_ref().map(|of| of.text.to_string()),
+        head: ended.kept_branch_head.0.clone(),
     }
 }

@@ -68,7 +68,7 @@ fn ends(store: &FakeDriveStore, id: &str) -> Vec<(&'static str, String, i64)> {
     let of_place = events.iter().filter(|event| event.place() == Some(id));
     of_place
         .filter_map(|event| {
-            let number = event.args()["lease"]["number"].as_i64();
+            let number = event.args()["lease"]["lease_number"].as_i64();
             Some((event.name(), event.end()?.outcome, number.unwrap_or(0)))
         })
         .collect()

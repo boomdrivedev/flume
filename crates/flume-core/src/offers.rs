@@ -520,19 +520,19 @@ impl Engine {
         let ended = v10::PlaceEnded {
             at: at.into(),
             cause: self.new_id(32).into(),
-            commit: None::<String>.into(),
-            head: None::<String>.into(),
-            launch: Some(lease.launch.clone()).into(),
+            landed_revision: None::<String>.into(),
+            kept_branch_head: None::<String>.into(),
+            launch_id: Some(lease.launch.clone()).into(),
             lease: Some(v10::LeaseOrNoneInner {
-                launch: lease.launch.clone().into(),
-                number: lease.number.into(),
+                launch_id: lease.launch.clone().into(),
+                lease_number: lease.number.into(),
             })
             .into(),
             outcome: v10::Ended::Refused,
-            place: place.to_string().into(),
-            words: Some(v10::TextOrNoneInner {
-                file: None::<String>.into(),
-                words: clean(words, &known).words.into(),
+            place_id: place.to_string().into(),
+            reason: Some(v10::TextOrNoneInner {
+                full_text_file: None::<String>.into(),
+                text: clean(words, &known).words.into(),
             })
             .into(),
         };

@@ -475,8 +475,8 @@ fn a_refused_take_names_the_stream_it_would_have_asked() {
         let launch = events[0].args();
         assert_eq!(launch["priority"], 4, "the offer's priority");
         let end = events[1].args();
-        assert_eq!(end["words"]["words"], "no room", "why it was refused");
-        assert_eq!(end["launch"], lease.launch.as_str(), "the launch's id");
+        assert_eq!(end["reason"]["text"], "no room", "why it was refused");
+        assert_eq!(end["launch_id"], lease.launch.as_str(), "the launch's id");
         launch["stream"].clone()
     };
     assert_eq!(asked("drv-a", Some("work")), "work", "the offer's stream");

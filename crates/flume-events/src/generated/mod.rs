@@ -60,11 +60,11 @@ pub const NAMES: &[&str] = &[
     "v10.ActStarted",
     "v10.AgentDialogClosed",
     "v10.AgentDialogOpened",
-    "v10.AgentHeadMoved",
     "v10.AgentOpened",
     "v10.AgentStarted",
     "v10.AnswerReceived",
     "v10.BaseRevisionChanged",
+    "v10.BranchHeadMoved",
     "v10.CheckoutAdded",
     "v10.CheckoutMoveFailed",
     "v10.CheckoutMoved",
@@ -75,13 +75,11 @@ pub const NAMES: &[&str] = &[
     "v10.FixLaunched",
     "v10.ForecastChanged",
     "v10.LandingRefused",
+    "v10.MoveApplied",
     "v10.MoveClaimed",
-    "v10.MoveTaken",
-    "v10.PlaceCreated",
     "v10.PlaceEnded",
     "v10.PlaceLaunched",
     "v10.PlacePriorityChanged",
-    "v10.PlaceRemoved",
     "v10.PlaceStreamChanged",
     "v10.PlaceTidied",
     "v10.PromotionPolicyRaised",
@@ -126,6 +124,8 @@ pub const NAMES: &[&str] = &[
     "v10.WaitStalled",
     "v10.WorkSaved",
     "v10.WorkSentBack",
+    "v10.WorktreeCreated",
+    "v10.WorktreeRemoved",
 ];
 /// The text of each version's files.
 const SCHEMA: &[::weir_instance::Version<'static>] = &[
@@ -155,7 +155,7 @@ pub fn check(
 /// and a reader that does not know it stops at it.
 pub const SKIPPABLE: &[&str] = &[
     "v10.AccountChanged",
-    "v10.AgentHeadMoved",
+    "v10.BranchHeadMoved",
     "v10.CheckoutMoveFailed",
     "v10.RoleWakeFailed",
     "v10.RoleWoken",
@@ -210,11 +210,11 @@ pub enum Event {
     ActStarted(v10::ActStarted),
     AgentDialogClosed(v10::AgentDialogClosed),
     AgentDialogOpened(v10::AgentDialogOpened),
-    AgentHeadMoved(v10::AgentHeadMoved),
     AgentOpened(v10::AgentOpened),
     AgentStarted(v10::AgentStarted),
     AnswerReceived(v10::AnswerReceived),
     BaseRevisionChanged(v10::BaseRevisionChanged),
+    BranchHeadMoved(v10::BranchHeadMoved),
     CheckoutAdded(v10::CheckoutAdded),
     CheckoutMoveFailed(v10::CheckoutMoveFailed),
     CheckoutMoved(v10::CheckoutMoved),
@@ -225,13 +225,11 @@ pub enum Event {
     FixLaunched(v10::FixLaunched),
     ForecastChanged(v10::ForecastChanged),
     LandingRefused(v10::LandingRefused),
+    MoveApplied(v10::MoveApplied),
     MoveClaimed(v10::MoveClaimed),
-    MoveTaken(v10::MoveTaken),
-    PlaceCreated(v10::PlaceCreated),
     V10PlaceEnded(v10::PlaceEnded),
     V10PlaceLaunched(v10::PlaceLaunched),
     V10PlacePriorityChanged(v10::PlacePriorityChanged),
-    PlaceRemoved(v10::PlaceRemoved),
     PlaceStreamChanged(v10::PlaceStreamChanged),
     PlaceTidied(v10::PlaceTidied),
     PromotionPolicyRaised(v10::PromotionPolicyRaised),
@@ -276,6 +274,8 @@ pub enum Event {
     WaitStalled(v10::WaitStalled),
     WorkSaved(v10::WorkSaved),
     WorkSentBack(v10::WorkSentBack),
+    WorktreeCreated(v10::WorktreeCreated),
+    WorktreeRemoved(v10::WorktreeRemoved),
 }
 impl ::std::convert::From<v1::LaunchOffered> for Event {
     fn from(event: v1::LaunchOffered) -> Self {
@@ -502,11 +502,6 @@ impl ::std::convert::From<v10::AgentDialogOpened> for Event {
         Event::AgentDialogOpened(event)
     }
 }
-impl ::std::convert::From<v10::AgentHeadMoved> for Event {
-    fn from(event: v10::AgentHeadMoved) -> Self {
-        Event::AgentHeadMoved(event)
-    }
-}
 impl ::std::convert::From<v10::AgentOpened> for Event {
     fn from(event: v10::AgentOpened) -> Self {
         Event::AgentOpened(event)
@@ -525,6 +520,11 @@ impl ::std::convert::From<v10::AnswerReceived> for Event {
 impl ::std::convert::From<v10::BaseRevisionChanged> for Event {
     fn from(event: v10::BaseRevisionChanged) -> Self {
         Event::BaseRevisionChanged(event)
+    }
+}
+impl ::std::convert::From<v10::BranchHeadMoved> for Event {
+    fn from(event: v10::BranchHeadMoved) -> Self {
+        Event::BranchHeadMoved(event)
     }
 }
 impl ::std::convert::From<v10::CheckoutAdded> for Event {
@@ -577,19 +577,14 @@ impl ::std::convert::From<v10::LandingRefused> for Event {
         Event::LandingRefused(event)
     }
 }
+impl ::std::convert::From<v10::MoveApplied> for Event {
+    fn from(event: v10::MoveApplied) -> Self {
+        Event::MoveApplied(event)
+    }
+}
 impl ::std::convert::From<v10::MoveClaimed> for Event {
     fn from(event: v10::MoveClaimed) -> Self {
         Event::MoveClaimed(event)
-    }
-}
-impl ::std::convert::From<v10::MoveTaken> for Event {
-    fn from(event: v10::MoveTaken) -> Self {
-        Event::MoveTaken(event)
-    }
-}
-impl ::std::convert::From<v10::PlaceCreated> for Event {
-    fn from(event: v10::PlaceCreated) -> Self {
-        Event::PlaceCreated(event)
     }
 }
 impl ::std::convert::From<v10::PlaceEnded> for Event {
@@ -605,11 +600,6 @@ impl ::std::convert::From<v10::PlaceLaunched> for Event {
 impl ::std::convert::From<v10::PlacePriorityChanged> for Event {
     fn from(event: v10::PlacePriorityChanged) -> Self {
         Event::V10PlacePriorityChanged(event)
-    }
-}
-impl ::std::convert::From<v10::PlaceRemoved> for Event {
-    fn from(event: v10::PlaceRemoved) -> Self {
-        Event::PlaceRemoved(event)
     }
 }
 impl ::std::convert::From<v10::PlaceStreamChanged> for Event {
@@ -832,6 +822,16 @@ impl ::std::convert::From<v10::WorkSentBack> for Event {
         Event::WorkSentBack(event)
     }
 }
+impl ::std::convert::From<v10::WorktreeCreated> for Event {
+    fn from(event: v10::WorktreeCreated) -> Self {
+        Event::WorktreeCreated(event)
+    }
+}
+impl ::std::convert::From<v10::WorktreeRemoved> for Event {
+    fn from(event: v10::WorktreeRemoved) -> Self {
+        Event::WorktreeRemoved(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -884,11 +884,11 @@ impl Event {
             Event::ActStarted(_) => "v10.ActStarted",
             Event::AgentDialogClosed(_) => "v10.AgentDialogClosed",
             Event::AgentDialogOpened(_) => "v10.AgentDialogOpened",
-            Event::AgentHeadMoved(_) => "v10.AgentHeadMoved",
             Event::AgentOpened(_) => "v10.AgentOpened",
             Event::AgentStarted(_) => "v10.AgentStarted",
             Event::AnswerReceived(_) => "v10.AnswerReceived",
             Event::BaseRevisionChanged(_) => "v10.BaseRevisionChanged",
+            Event::BranchHeadMoved(_) => "v10.BranchHeadMoved",
             Event::CheckoutAdded(_) => "v10.CheckoutAdded",
             Event::CheckoutMoveFailed(_) => "v10.CheckoutMoveFailed",
             Event::CheckoutMoved(_) => "v10.CheckoutMoved",
@@ -899,13 +899,11 @@ impl Event {
             Event::FixLaunched(_) => "v10.FixLaunched",
             Event::ForecastChanged(_) => "v10.ForecastChanged",
             Event::LandingRefused(_) => "v10.LandingRefused",
+            Event::MoveApplied(_) => "v10.MoveApplied",
             Event::MoveClaimed(_) => "v10.MoveClaimed",
-            Event::MoveTaken(_) => "v10.MoveTaken",
-            Event::PlaceCreated(_) => "v10.PlaceCreated",
             Event::V10PlaceEnded(_) => "v10.PlaceEnded",
             Event::V10PlaceLaunched(_) => "v10.PlaceLaunched",
             Event::V10PlacePriorityChanged(_) => "v10.PlacePriorityChanged",
-            Event::PlaceRemoved(_) => "v10.PlaceRemoved",
             Event::PlaceStreamChanged(_) => "v10.PlaceStreamChanged",
             Event::PlaceTidied(_) => "v10.PlaceTidied",
             Event::PromotionPolicyRaised(_) => "v10.PromotionPolicyRaised",
@@ -950,6 +948,8 @@ impl Event {
             Event::WaitStalled(_) => "v10.WaitStalled",
             Event::WorkSaved(_) => "v10.WorkSaved",
             Event::WorkSentBack(_) => "v10.WorkSentBack",
+            Event::WorktreeCreated(_) => "v10.WorktreeCreated",
+            Event::WorktreeRemoved(_) => "v10.WorktreeRemoved",
         }
     }
     /// The number of the event's version.
@@ -1000,11 +1000,11 @@ impl Event {
             Event::ActStarted(_) => 10,
             Event::AgentDialogClosed(_) => 10,
             Event::AgentDialogOpened(_) => 10,
-            Event::AgentHeadMoved(_) => 10,
             Event::AgentOpened(_) => 10,
             Event::AgentStarted(_) => 10,
             Event::AnswerReceived(_) => 10,
             Event::BaseRevisionChanged(_) => 10,
+            Event::BranchHeadMoved(_) => 10,
             Event::CheckoutAdded(_) => 10,
             Event::CheckoutMoveFailed(_) => 10,
             Event::CheckoutMoved(_) => 10,
@@ -1015,13 +1015,11 @@ impl Event {
             Event::FixLaunched(_) => 10,
             Event::ForecastChanged(_) => 10,
             Event::LandingRefused(_) => 10,
+            Event::MoveApplied(_) => 10,
             Event::MoveClaimed(_) => 10,
-            Event::MoveTaken(_) => 10,
-            Event::PlaceCreated(_) => 10,
             Event::V10PlaceEnded(_) => 10,
             Event::V10PlaceLaunched(_) => 10,
             Event::V10PlacePriorityChanged(_) => 10,
-            Event::PlaceRemoved(_) => 10,
             Event::PlaceStreamChanged(_) => 10,
             Event::PlaceTidied(_) => 10,
             Event::PromotionPolicyRaised(_) => 10,
@@ -1066,6 +1064,8 @@ impl Event {
             Event::WaitStalled(_) => 10,
             Event::WorkSaved(_) => 10,
             Event::WorkSentBack(_) => 10,
+            Event::WorktreeCreated(_) => 10,
+            Event::WorktreeRemoved(_) => 10,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -1117,11 +1117,11 @@ impl Event {
             Event::ActStarted(event) => ::serde_json::to_value(event),
             Event::AgentDialogClosed(event) => ::serde_json::to_value(event),
             Event::AgentDialogOpened(event) => ::serde_json::to_value(event),
-            Event::AgentHeadMoved(event) => ::serde_json::to_value(event),
             Event::AgentOpened(event) => ::serde_json::to_value(event),
             Event::AgentStarted(event) => ::serde_json::to_value(event),
             Event::AnswerReceived(event) => ::serde_json::to_value(event),
             Event::BaseRevisionChanged(event) => ::serde_json::to_value(event),
+            Event::BranchHeadMoved(event) => ::serde_json::to_value(event),
             Event::CheckoutAdded(event) => ::serde_json::to_value(event),
             Event::CheckoutMoveFailed(event) => ::serde_json::to_value(event),
             Event::CheckoutMoved(event) => ::serde_json::to_value(event),
@@ -1132,13 +1132,11 @@ impl Event {
             Event::FixLaunched(event) => ::serde_json::to_value(event),
             Event::ForecastChanged(event) => ::serde_json::to_value(event),
             Event::LandingRefused(event) => ::serde_json::to_value(event),
+            Event::MoveApplied(event) => ::serde_json::to_value(event),
             Event::MoveClaimed(event) => ::serde_json::to_value(event),
-            Event::MoveTaken(event) => ::serde_json::to_value(event),
-            Event::PlaceCreated(event) => ::serde_json::to_value(event),
             Event::V10PlaceEnded(event) => ::serde_json::to_value(event),
             Event::V10PlaceLaunched(event) => ::serde_json::to_value(event),
             Event::V10PlacePriorityChanged(event) => ::serde_json::to_value(event),
-            Event::PlaceRemoved(event) => ::serde_json::to_value(event),
             Event::PlaceStreamChanged(event) => ::serde_json::to_value(event),
             Event::PlaceTidied(event) => ::serde_json::to_value(event),
             Event::PromotionPolicyRaised(event) => ::serde_json::to_value(event),
@@ -1183,6 +1181,8 @@ impl Event {
             Event::WaitStalled(event) => ::serde_json::to_value(event),
             Event::WorkSaved(event) => ::serde_json::to_value(event),
             Event::WorkSentBack(event) => ::serde_json::to_value(event),
+            Event::WorktreeCreated(event) => ::serde_json::to_value(event),
+            Event::WorktreeRemoved(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -1439,11 +1439,6 @@ impl Event {
                     .map(Event::AgentDialogOpened)
                     .map_err(|_| unread())
             }
-            "v10.AgentHeadMoved" => {
-                ::serde_json::from_value(args)
-                    .map(Event::AgentHeadMoved)
-                    .map_err(|_| unread())
-            }
             "v10.AgentOpened" => {
                 ::serde_json::from_value(args)
                     .map(Event::AgentOpened)
@@ -1462,6 +1457,11 @@ impl Event {
             "v10.BaseRevisionChanged" => {
                 ::serde_json::from_value(args)
                     .map(Event::BaseRevisionChanged)
+                    .map_err(|_| unread())
+            }
+            "v10.BranchHeadMoved" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BranchHeadMoved)
                     .map_err(|_| unread())
             }
             "v10.CheckoutAdded" => {
@@ -1512,19 +1512,14 @@ impl Event {
                     .map(Event::LandingRefused)
                     .map_err(|_| unread())
             }
+            "v10.MoveApplied" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MoveApplied)
+                    .map_err(|_| unread())
+            }
             "v10.MoveClaimed" => {
                 ::serde_json::from_value(args)
                     .map(Event::MoveClaimed)
-                    .map_err(|_| unread())
-            }
-            "v10.MoveTaken" => {
-                ::serde_json::from_value(args)
-                    .map(Event::MoveTaken)
-                    .map_err(|_| unread())
-            }
-            "v10.PlaceCreated" => {
-                ::serde_json::from_value(args)
-                    .map(Event::PlaceCreated)
                     .map_err(|_| unread())
             }
             "v10.PlaceEnded" => {
@@ -1540,11 +1535,6 @@ impl Event {
             "v10.PlacePriorityChanged" => {
                 ::serde_json::from_value(args)
                     .map(Event::V10PlacePriorityChanged)
-                    .map_err(|_| unread())
-            }
-            "v10.PlaceRemoved" => {
-                ::serde_json::from_value(args)
-                    .map(Event::PlaceRemoved)
                     .map_err(|_| unread())
             }
             "v10.PlaceStreamChanged" => {
@@ -1767,6 +1757,16 @@ impl Event {
                     .map(Event::WorkSentBack)
                     .map_err(|_| unread())
             }
+            "v10.WorktreeCreated" => {
+                ::serde_json::from_value(args)
+                    .map(Event::WorktreeCreated)
+                    .map_err(|_| unread())
+            }
+            "v10.WorktreeRemoved" => {
+                ::serde_json::from_value(args)
+                    .map(Event::WorktreeRemoved)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -1919,9 +1919,6 @@ impl Event {
                 Event::AgentDialogOpened(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
-                Event::AgentHeadMoved(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
                 Event::AgentOpened(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
@@ -1932,6 +1929,9 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::BaseRevisionChanged(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::BranchHeadMoved(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::CheckoutAdded(event) => {
@@ -1964,13 +1964,10 @@ impl Event {
                 Event::LandingRefused(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
+                Event::MoveApplied(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
                 Event::MoveClaimed(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
-                Event::MoveTaken(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
-                Event::PlaceCreated(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::V10PlaceEnded(event) => {
@@ -1980,9 +1977,6 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::V10PlacePriorityChanged(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
-                Event::PlaceRemoved(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::PlaceStreamChanged(event) => {
@@ -2115,6 +2109,12 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::WorkSentBack(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::WorktreeCreated(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::WorktreeRemoved(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

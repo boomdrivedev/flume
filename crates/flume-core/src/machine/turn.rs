@@ -92,7 +92,7 @@ macro_rules! drive {
             at: rfc3339_of($turn.given.now).into(),
             cause: $turn.given.cause.clone().into(),
             lease: $turn.lease_field(),
-            place: $turn.state.id.clone().into(),
+            place_id: $turn.state.id.clone().into(),
             $($field: $field.into(),)*
         }};
         $turn.write(event.into())
@@ -195,10 +195,10 @@ pub fn fix_cause(of: &FixCause) -> v10::FixCause {
         }
     };
     v10::FixCause {
-        entry: entry.cloned().filter(|entry| !entry.is_empty()).into(),
-        head: head.into(),
+        queue_entry: entry.cloned().filter(|entry| !entry.is_empty()).into(),
+        branch_head: head.into(),
         kind,
-        onto: onto.into(),
+        base_revision: onto.into(),
     }
 }
 
@@ -207,7 +207,7 @@ pub fn work(of: &Work) -> v10::Work {
         channel: of.channel.clone().into(),
         installation: of.installation.clone().into(),
         name: of.name.clone().into(),
-        place: of.place.clone().into(),
+        place_id: of.place.clone().into(),
         repository: of.repository.clone().into(),
         soak_time: of.soak_time.clone().into(),
     }
@@ -263,9 +263,9 @@ fn ending(verdict: &Verdict) -> Ending {
 fn difference(of: &Unsettled) -> v10::SettingsDifference {
     let names = |of: &[String]| of.iter().map(|of| name(of).into()).collect();
     v10::SettingsDifference {
-        different: names(&of.different),
-        missing: names(&of.missing),
-        mode: of
+        differing_variables: names(&of.different),
+        missing_variables: names(&of.missing),
+        actual_mode: of
             .mode
             .as_ref()
             .map(|mode| {
@@ -274,9 +274,9 @@ fn difference(of: &Unsettled) -> v10::SettingsDifference {
                     .unwrap_or(super::state::NO_MODE.to_string())
             })
             .into(),
-        process: of.process.into(),
-        program: of.program.into(),
-        session: of.session.into(),
+        process_differs: of.process.into(),
+        program_differs: of.program.into(),
+        session_differs: of.session.into(),
     }
 }
 
@@ -309,8 +309,8 @@ impl Texts {
         let cleaned = clean(words, &self.known);
         let file = cleaned.differs.then(|| self.hidden(words));
         v10::TextOrNoneInner {
-            file: file.into(),
-            words: cleaned.words.into(),
+            full_text_file: file.into(),
+            text: cleaned.words.into(),
         }
     }
 }
@@ -341,9 +341,9 @@ fn digest(of: &str) -> String {
 /// caller's environment there, and the settings' file says which.
 fn recipients_source(of: Option<&RecipientsFrom>) -> v10::RecipientsSource {
     let named = |from, agent: Option<&String>, source: Option<&String>| v10::RecipientsSource {
-        agent: agent.map(|agent| name(agent)).into(),
-        from,
-        source: source.map(|source| name(source)).into(),
+        standing_agent: agent.map(|agent| name(agent)).into(),
+        source_kind: from,
+        address_source: source.map(|source| name(source)).into(),
     };
     match of {
         None | Some(RecipientsFrom::Launch) => named(v10::RecipientsFrom::Launch, None, None),
@@ -400,7 +400,7 @@ fn launch_event(
     let known = |of: &Option<String>| of.as_deref().map(digest);
     v10::PlaceLaunched {
         at: rfc3339_of(next.trace.as_ref().map_or(given.now, |trace| trace.from)).into(),
-        base: place.base.clone().into(),
+        base_branch: place.base.clone().into(),
         base_revision: place.base_revision.0.clone().into(),
         base_source: enumed(&base_from),
         binding: binding(&place.binding),
@@ -414,20 +414,20 @@ fn launch_event(
             .as_ref()
             .map(|of| name(&of.identity.spelled))
             .into(),
-        fix_of: place
+        fix_reference: place
             .fix_of
             .as_ref()
             .map(|of| v10::FixRefOrNoneInner {
                 cause: fix_cause(&of.cause),
-                fix: i64::from(of.number).into(),
-                place: given
+                fix_number: i64::from(of.number).into(),
+                place_id: given
                     .of_place
                     .clone()
                     .unwrap_or_else(|| given_id(&of.place))
                     .into(),
             })
             .into(),
-        follows_takes: next.take.follows.into(),
+        takes_base_after_landing: next.take.follows.into(),
         intent: Some(v10::IntentOrNoneInner {
             digest: digest(intent_digest).into(),
             name: name(intent).into(),
@@ -449,33 +449,33 @@ fn launch_event(
                 .into(),
             source: name(from.map_or(place.kind.name.as_str(), |from| &from.source)).into(),
         },
-        lands: place.kind.lands.into(),
-        launch: place.launch_id.clone().into(),
+        uses_merge_queue: place.kind.lands.into(),
+        launch_id: place.launch_id.clone().into(),
         lease: lease
             .map(|lease| v10::LeaseOrNoneInner {
-                launch: lease.launch.clone().into(),
-                number: lease.number.into(),
+                launch_id: lease.launch.clone().into(),
+                lease_number: lease.number.into(),
             })
             .into(),
         mark: place.mark.as_deref().map(name).into(),
-        name: name(&place.name).into(),
-        notes_of: place
+        place_name: name(&place.name).into(),
+        notes_reference: place
             .notes_of
             .as_ref()
             .map(|of| v10::NotesRefOrNoneInner {
                 entry: big(of.entry).into(),
-                notes: big(of.notes).into(),
-                origin: name(&of.origin).into(),
-                place: given
+                note_count: big(of.notes).into(),
+                claims_origin: name(&of.origin).into(),
+                place_id: given
                     .of_place
                     .clone()
                     .unwrap_or_else(|| given_id(&of.place))
                     .into(),
-                stem: name(&of.stem).into(),
+                place_name_stem: name(&of.stem).into(),
             })
             .into(),
         params_file: params.map(fingerprint).into(),
-        place: id.to_string().into(),
+        place_id: id.to_string().into(),
         planned_work: None.into(),
         priority: next.priority.into(),
         priority_control: next.priority_from.control.clone().into(),
@@ -518,8 +518,8 @@ fn launch_event(
             .as_ref()
             .map(|chart| texts.material(&chart.template))
             .into(),
-        token: place.token.clone().unwrap_or_default().into(),
-        variables: vec![],
+        delivery_key_random_part: place.token.clone().unwrap_or_default().into(),
+        variable_names: vec![],
     }
 }
 
@@ -687,8 +687,8 @@ impl<'a> Turn<'a> {
             .lease
             .as_ref()
             .map(|lease| v10::LeaseOrNoneInner {
-                launch: lease.launch.clone().into(),
-                number: lease.number.into(),
+                launch_id: lease.launch.clone().into(),
+                lease_number: lease.number.into(),
             })
             .into()
     }
@@ -745,8 +745,8 @@ impl<'a> Turn<'a> {
     fn text(&mut self, words: &str) -> v10::Text {
         let text = self.cleaned(words);
         v10::Text {
-            file: text.file.into(),
-            words: text.words.into(),
+            full_text_file: text.file.into(),
+            text: text.words.into(),
         }
     }
 
@@ -755,8 +755,8 @@ impl<'a> Turn<'a> {
             .map(|words| {
                 let text = self.cleaned(words);
                 v10::TextOrNoneInner {
-                    file: text.file.into(),
-                    words: text.words.into(),
+                    full_text_file: text.file.into(),
+                    text: text.words.into(),
                 }
             })
             .into()
@@ -808,11 +808,11 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             ActStarted {
-                act: act.clone(),
+                act_id: act.clone(),
                 kind: kind,
                 stage: named,
                 run_id: run_id,
-                given_file: given,
+                input_file: given,
                 limit_seconds: big(limit),
             }
         );
@@ -879,9 +879,9 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             ActEnded {
-                act: act.to_string(),
-                result: result,
-                words: words,
+                act_id: act.to_string(),
+                outcome: result,
+                external_message: words,
             }
         );
     }
@@ -893,15 +893,15 @@ impl<'a> Turn<'a> {
             passed: passed.to_string(),
         });
         let words = v10::TextOrNone(Some(v10::TextOrNoneInner {
-            file: Some(file).into(),
-            words: "its command passed settings of its own".to_string().into(),
+            full_text_file: Some(file).into(),
+            text: "its command passed settings of its own".to_string().into(),
         }));
         drive!(
             self,
             ActEnded {
-                act: act.to_string(),
-                result: result,
-                words: words,
+                act_id: act.to_string(),
+                outcome: result,
+                external_message: words,
             }
         );
     }
@@ -911,15 +911,15 @@ impl<'a> Turn<'a> {
     pub fn act_kept(&mut self, act: &str, kept: &Kept, words: &str) {
         let file = self.json(kept);
         let words = v10::TextOrNone(Some(v10::TextOrNoneInner {
-            file: Some(file).into(),
-            words: clean(words, &self.given.known).words.into(),
+            full_text_file: Some(file).into(),
+            text: clean(words, &self.given.known).words.into(),
         }));
         drive!(
             self,
             ActEnded {
-                act: act.to_string(),
-                result: v10::ActResult::Failed,
-                words: words,
+                act_id: act.to_string(),
+                outcome: v10::ActResult::Failed,
+                external_message: words,
             }
         );
     }
@@ -929,7 +929,7 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             ReadinessStepFinished {
-                act: act.to_string(),
+                act_id: act.to_string(),
                 step: name(&step.step),
                 passed: step.passed,
                 output_file: output,
@@ -942,8 +942,8 @@ impl<'a> Turn<'a> {
     pub fn created(&mut self, act: &str, revision: &Revision) {
         drive!(
             self,
-            PlaceCreated {
-                act: act.to_string(),
+            WorktreeCreated {
+                act_id: act.to_string(),
                 revision: revision.0.clone(),
             }
         );
@@ -976,11 +976,11 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             PlaceEnded {
-                commit: commit,
-                head: revision_or(head),
-                launch: launch,
+                landed_revision: commit,
+                kept_branch_head: revision_or(head),
+                launch_id: launch,
                 outcome: outcome,
-                words: words,
+                reason: words,
             }
         );
     }
@@ -988,8 +988,8 @@ impl<'a> Turn<'a> {
     pub fn removed(&mut self, act: &str) {
         drive!(
             self,
-            PlaceRemoved {
-                act: act.to_string()
+            WorktreeRemoved {
+                act_id: act.to_string()
             }
         );
     }
@@ -1039,10 +1039,10 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             CheckoutAdded {
-                address: checkout.address.clone(),
-                base: checkout.base.clone(),
+                repository: checkout.address.clone(),
+                base_branch: checkout.base.clone(),
                 binding: binding(&checkout.binding),
-                checkout: whole(at),
+                checkout_number: whole(at),
                 revision: checkout.revision.0.clone(),
                 source: enumed::<v10::BaseSource>(&from),
             }
@@ -1053,7 +1053,7 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             CheckoutMoved {
-                checkout: whole(checkout),
+                checkout_number: whole(checkout),
                 revision: revision.0.clone(),
                 source: enumed::<v10::BaseSource>(&from),
             }
@@ -1065,9 +1065,9 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             CheckoutMoveFailed {
-                checkout: whole(checkout),
-                tip: revision_or(tip),
-                words: words,
+                checkout_number: whole(checkout),
+                target_revision: revision_or(tip),
+                reason: words,
             }
         );
     }
@@ -1109,7 +1109,7 @@ impl<'a> Turn<'a> {
                 transition: id.to_string(),
                 regions: regions,
                 counters: counters,
-                set_aside: set_aside,
+                returnable_states: set_aside,
             }
         );
     }
@@ -1120,7 +1120,7 @@ impl<'a> Turn<'a> {
             StageEntered {
                 stage: stage.to_string(),
                 entry: i64::from(entry),
-                made_count: whole(made),
+                recorded_item_count: whole(made),
             }
         );
     }
@@ -1150,9 +1150,9 @@ impl<'a> Turn<'a> {
             DecisionAnswered {
                 answer: given.answer.clone(),
                 answer_id: given.id.clone(),
-                by: given.by.clone(),
+                answered_by: given.by.clone(),
                 region: given.region.clone(),
-                waits: waits.iter().map(work).collect::<Vec<_>>(),
+                prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
             }
         );
     }
@@ -1169,9 +1169,9 @@ impl<'a> Turn<'a> {
             self,
             WorkSentBack {
                 stage: stage.map(str::to_string),
-                source: source,
-                count: i64::from(count),
-                words: words,
+                sent_back_by: source,
+                sent_back_count: i64::from(count),
+                correction_needed: words,
             }
         );
     }
@@ -1188,28 +1188,28 @@ impl<'a> Turn<'a> {
         let carry = carry.map(|(carry, run_id)| {
             let words = self.text_or(carry.why.as_deref());
             v10::CarryOrNoneInner {
-                carried: carry.carry.into(),
-                cause: enumed(&carry.cause),
+                conversation_carried: carry.carry.into(),
+                reason: enumed(&carry.cause),
                 resume: i64::from(carry.start.resume).into(),
                 resumed_by: carry.resumed_by.map(|by| spelled(&by)).into(),
                 run_id: run_id.into(),
-                words,
+                carry_failure_reason: words,
             }
         });
         let counted = counts.map(|of| v10::CountedOrNoneInner {
-            at: time(of.at).into(),
+            started_at: time(of.at).into(),
             boom_entry: read_entry(of.boom.as_ref()).into(),
-            head: of.head.0.clone().into(),
-            made_count: whole(of.made_from).into(),
-            run: i64::from(of.start.max(1)).into(),
+            branch_head: of.head.0.clone().into(),
+            recorded_item_count: whole(of.made_from).into(),
+            run_number: i64::from(of.start.max(1)).into(),
         });
         drive!(
             self,
             RoomWaitBegan {
                 stage: stage.clone(),
-                counted: counted,
-                words: words,
-                carry: carry,
+                deliverable_baseline: counted,
+                instructions: words,
+                earlier_conversation: carry,
             }
         );
         local!(
@@ -1240,9 +1240,9 @@ impl<'a> Turn<'a> {
             let files = self.lines(&contest.files);
             v10::ContestOrNoneInner {
                 cause: fix_cause(&contest.cause),
-                files_file: files.into(),
-                onto: revision_or(contest.onto.as_ref()).into(),
-                queue: contest.queue.clone().into(),
+                conflict_paths_file: files.into(),
+                base_revision: revision_or(contest.onto.as_ref()).into(),
+                queue_branch: contest.queue.clone().into(),
             }
         });
         let blocked = wait.blocked.map(|(branch, check, path)| {
@@ -1258,7 +1258,7 @@ impl<'a> Turn<'a> {
             .iter()
             .map(|task| v10::OwnTask {
                 id: name(&task.id).into(),
-                since_at: time_or(task.since).into(),
+                running_since_at: time_or(task.since).into(),
             })
             .collect();
         let on: v10::WaitOn = enumed(&wait.on);
@@ -1266,28 +1266,28 @@ impl<'a> Turn<'a> {
             channel: of.channel.clone().into(),
             installation: of.installation.clone().into(),
             name: of.name.clone().into(),
-            place: of.place.clone().into(),
+            place_id: of.place.clone().into(),
             repository: of.repository.clone().into(),
             soak_time: of.soak_time.clone().into(),
         });
         drive!(
             self,
             WaitBegan {
-                wait: id.clone(),
-                on: on,
-                work: named,
-                question: wait.question,
+                wait_id: id.clone(),
+                waiting_on: on,
+                prerequisite: named,
+                question_id: wait.question,
                 stage: wait.stage,
                 run_id: wait.run_id,
-                move_: wait.on_move.map(str::to_string),
-                since_at: time(wait.since),
-                words: words,
-                tasks: tasks,
-                entries: entries(&wait.entries),
+                awaited_move: wait.on_move.map(str::to_string),
+                waiting_since_at: time(wait.since),
+                reason: words,
+                agent_tasks: tasks,
+                queue_entries: entries(&wait.entries),
                 contest: contest,
                 blocked_branch: blocked,
-                round_from: wait.round_from.map(big),
-                origin: wait.origin,
+                round_start_boom_entry: wait.round_from.map(big),
+                claims_origin: wait.origin,
             }
         );
         id
@@ -1304,10 +1304,10 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             WaitChanged {
-                wait: wait.to_string(),
-                words: words,
-                waiting: waiting.map(whole),
-                entries: entries(on),
+                wait_id: wait.to_string(),
+                reason: words,
+                unanswered_claim_count: waiting.map(whole),
+                queue_entries: entries(on),
             }
         );
     }
@@ -1325,9 +1325,9 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             WaitEnded {
-                wait: wait.to_string(),
-                work_end: end,
-                taken: taken.map(big),
+                wait_id: wait.to_string(),
+                prerequisite_end: end,
+                round_end_boom_entry: taken.map(big),
             }
         );
     }
@@ -1336,7 +1336,7 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             WaitLimitPassed {
-                wait: wait.to_string()
+                wait_id: wait.to_string()
             }
         );
     }
@@ -1352,10 +1352,10 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             WaitStalled {
-                wait: wait.to_string(),
-                question: question,
+                wait_id: wait.to_string(),
+                question_id: question,
                 answerer: answerer,
-                answerer_words: words,
+                answerer_unknown_reason: words,
             }
         );
     }
@@ -1375,9 +1375,9 @@ impl<'a> Turn<'a> {
             self,
             StageRefused {
                 stage: stage,
-                part: part.map(name),
-                setting: setting.map(name),
-                words: words,
+                unfilled_part: part.map(name),
+                missing_setting: setting.map(name),
+                reason: words,
             }
         );
     }
@@ -1394,23 +1394,23 @@ impl<'a> Turn<'a> {
         let carried = start.conversation.as_ref().map(|of| {
             let words = self.text_or(of.why.as_deref());
             v10::ConversationOrNoneInner {
-                carried: of.carried.into(),
-                cause: enumed(&of.cause),
-                run: i64::from(of.from).into(),
-                words,
+                conversation_carried: of.carried.into(),
+                reason: enumed(&of.cause),
+                run_number: i64::from(of.from).into(),
+                carry_failure_reason: words,
             }
         });
         let counted = start.counts.as_ref().map(|of| v10::CountedOrNoneInner {
-            at: time(of.at).into(),
+            started_at: time(of.at).into(),
             boom_entry: read_entry(of.boom.as_ref()).into(),
-            head: of.head.0.clone().into(),
-            made_count: whole(of.made_from).into(),
-            run: i64::from(of.start.max(1)).into(),
+            branch_head: of.head.0.clone().into(),
+            recorded_item_count: whole(of.made_from).into(),
+            run_number: i64::from(of.start.max(1)).into(),
         });
         let group = start.file.group.as_ref().map(|of| v10::GroupOrNoneInner {
             index: whole(of.index).into(),
-            number: of.number.clone().into(),
-            tasks: whole(of.tasks.len()).into(),
+            written_number: of.number.clone().into(),
+            task_count: whole(of.tasks.len()).into(),
         });
         let settings_from: Vec<v10::SettingSource> = start
             .file
@@ -1436,32 +1436,32 @@ impl<'a> Turn<'a> {
             StageStarted {
                 run_id: run_id.clone(),
                 stage: stage,
-                run: i64::from(start.run),
-                command: start.command,
+                run_number: i64::from(start.run),
+                runs_command: start.command,
                 program: name(&start.program),
-                settings_from: settings_from,
+                setting_sources: settings_from,
                 start_file: file,
                 pool: account.map(|of| of.pool.clone()),
                 account: account.map(|of| of.name.clone()),
                 account_source: account.map(|of| spelled(&of.from)),
-                start_head: start.head.0.clone(),
-                made_count: whole(start.made_from),
-                counted: counted,
+                branch_head: start.head.0.clone(),
+                recorded_item_count: whole(start.made_from),
+                deliverable_baseline: counted,
                 boom_entry: read_entry(start.file.boom.as_ref()),
-                words: words,
+                instructions: words,
                 group: group,
-                may_name: start
+                allowed_addressees: start
                     .may_name
                     .iter()
                     .map(|of| of.clone().into())
                     .collect::<Vec<_>>(),
-                conversation: carried,
+                earlier_conversation: carried,
                 session_name: session.and_then(|of| of.name.clone()),
                 session_source: session.map_or(v10::SessionSource::Own, |of| enumed(&of.from)),
                 label: label.map(|of| of.name.clone()),
                 label_source: label.map(|of| spelled(&of.from).replace('-', "_")),
                 stream: start.stream,
-                own_settings: own,
+                program_settings_status: own,
             }
         );
         run_id
@@ -1472,7 +1472,7 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             AgentOpened {
-                act: act.to_string(),
+                act_id: act.to_string(),
                 run_id: run_id,
                 resume: resume,
             }
@@ -1520,9 +1520,9 @@ impl<'a> Turn<'a> {
         let run_id = self.run(index);
         drive!(
             self,
-            AgentHeadMoved {
+            BranchHeadMoved {
                 run_id: run_id,
-                head: head.0.clone()
+                branch_head: head.0.clone()
             }
         );
     }
@@ -1570,7 +1570,7 @@ impl<'a> Turn<'a> {
             StageStuck {
                 run_id: run_id,
                 quiet_since_at: time(quiet_since),
-                words: words,
+                reason: words,
             }
         );
     }
@@ -1621,45 +1621,45 @@ impl<'a> Turn<'a> {
         let missing = end.unsettled.as_ref().map(|of| {
             let of = difference(of);
             v10::SettingsDifferenceOrNoneInner {
-                different: of.different,
-                missing: of.missing,
-                mode: of.mode,
-                process: of.process,
-                program: of.program,
-                session: of.session,
+                differing_variables: of.differing_variables,
+                missing_variables: of.missing_variables,
+                actual_mode: of.actual_mode,
+                process_differs: of.process_differs,
+                program_differs: of.program_differs,
+                session_differs: of.session_differs,
             }
         });
         let group = end.group.as_ref().map(|of| v10::GroupOrNoneInner {
             index: whole(of.index).into(),
-            number: of.number.clone().into(),
-            tasks: whole(of.tasks.len()).into(),
+            written_number: of.number.clone().into(),
+            task_count: whole(of.tasks.len()).into(),
         });
         drive!(
             self,
             StageEnded {
-                repeats: state == StageState::Repeating,
+                runs_again: state == StageState::Repeating,
                 run_id: run_id,
                 stage: stage,
-                end: whole(before + 1),
+                end_number: whole(before + 1),
                 outcome: outcome,
-                head: revision_or(end.head.as_ref()),
+                branch_head: revision_or(end.head.as_ref()),
                 report_file: report,
-                words: words,
-                needs: end.needs.map(|needs| spelled(&needs)),
+                closing_message: words,
+                stop_short_reason: end.needs.map(|needs| spelled(&needs)),
                 addressee: end.addressee.clone(),
                 last_words_file: last_words,
-                commits: end
+                undelivered_commits: end
                     .commits
                     .iter()
                     .map(|of| of.0.clone().into())
                     .collect::<Vec<_>>(),
-                made_file: made,
+                recorded_items_file: made,
                 group: group,
                 exit_code: end.ran.as_ref().and_then(|ran| ran.exit).map(i64::from),
                 output_file: output,
-                settings_missing: missing,
-                answers: i64::from(answered),
-                no_round_on: end.no_round_on.clone(),
+                settings_difference: missing,
+                answer_count: i64::from(answered),
+                claims_origin_without_round: end.no_round_on.clone(),
             }
         );
     }
@@ -1670,7 +1670,7 @@ impl<'a> Turn<'a> {
             self,
             StartSettingsDiffered {
                 run_id: run_id,
-                difference: difference(of)
+                settings_difference: difference(of)
             }
         );
     }
@@ -1684,7 +1684,7 @@ impl<'a> Turn<'a> {
             self,
             ConversationCarryFailed {
                 run_id: run_id,
-                words: words
+                reason: words
             }
         );
     }
@@ -1694,15 +1694,15 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             AccountChanged {
-                on: v10::AccountOn::Stage,
+                changed_for: v10::AccountOn::Stage,
                 stage: Some(stage.clone()),
                 pool: pool.to_string(),
-                from: of.from.clone(),
-                to: of.to.clone(),
-                why: enumed::<v10::AccountWhy>(&of.why),
-                carried: of.carried.unwrap_or_default(),
-                window: of.window.clone(),
-                until_at: time_or(of.until),
+                from_account: of.from.clone(),
+                to_account: of.to.clone(),
+                reason: enumed::<v10::AccountWhy>(&of.why),
+                conversation_carried: of.carried.unwrap_or_default(),
+                usage_window: of.window.clone(),
+                account_full_until_at: time_or(of.until),
             }
         );
     }
@@ -1737,8 +1737,8 @@ impl<'a> Turn<'a> {
             self,
             SessionClosed {
                 run_id: run_id,
-                by: enumed::<v10::ClosedBy>(&by),
-                hibernated_by: why.map(|why| spelled(&why)),
+                reason: enumed::<v10::ClosedBy>(&by),
+                hibernation_reason: why.map(|why| spelled(&why)),
             }
         );
     }
@@ -1749,7 +1749,7 @@ impl<'a> Turn<'a> {
             self,
             StageHibernated {
                 run_id: run_id,
-                why: enumed::<v10::HibernatedBy>(&why)
+                reason: enumed::<v10::HibernatedBy>(&why)
             }
         );
     }
@@ -1762,7 +1762,7 @@ impl<'a> Turn<'a> {
             StageResumed {
                 run_id: run_id,
                 resume: resume,
-                by: enumed::<v10::ResumedBy>(&by),
+                resumed_by: enumed::<v10::ResumedBy>(&by),
                 start_file: file,
             }
         );
@@ -1786,13 +1786,13 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             QuestionAsked {
-                id: id.to_string(),
-                question: key.to_string(),
+                question_id: id.to_string(),
+                question_key: key.to_string(),
                 stage: stage,
-                words: words,
-                answered_by: by,
+                question_text: words,
+                answerer_kind: by,
                 addressee: addressee,
-                moves: moves,
+                allowed_moves: moves,
             }
         );
     }
@@ -1802,10 +1802,10 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             QuestionAnswered {
-                question: question.to_string(),
-                words: words,
-                waits: waits.iter().map(work).collect::<Vec<_>>(),
-                by: by,
+                question_id: question.to_string(),
+                answer_text: words,
+                prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
+                answered_by: by,
             }
         );
     }
@@ -1839,24 +1839,24 @@ impl<'a> Turn<'a> {
             _ => v10::AnswerAct::Message,
         };
         let counted = v10::Counted {
-            at: time(ask.at).into(),
+            started_at: time(ask.at).into(),
             boom_entry: read_entry(ask.boom.as_ref()).into(),
-            head: ask.head.0.clone().into(),
-            made_count: whole(ask.made_from).into(),
-            run: i64::from(n).into(),
+            branch_head: ask.head.0.clone().into(),
+            recorded_item_count: whole(ask.made_from).into(),
+            run_number: i64::from(n).into(),
         };
         drive!(
             self,
             AnswerReceived {
-                question: question,
+                question_id: question,
                 run_id: run_id,
-                act: act,
-                key: key,
-                words: words,
-                waits: Vec::<v10::Work>::new(),
-                by: answer.by.clone(),
+                delivery_method: act,
+                end_key: key,
+                answer_text: words,
+                prerequisites: Vec::<v10::Work>::new(),
+                answered_by: answer.by.clone(),
                 sent_at: time_or(answer.session.as_ref().map(|session| session.sent_at)),
-                counted: counted,
+                deliverable_baseline: counted,
             }
         );
     }
@@ -1873,8 +1873,8 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             MoveClaimed {
-                made: made.to_string(),
-                taken: taken
+                move_id: made.to_string(),
+                place_changed: taken
             }
         );
     }
@@ -1882,8 +1882,8 @@ impl<'a> Turn<'a> {
     pub fn move_taken(&mut self, made: &str) {
         drive!(
             self,
-            MoveTaken {
-                made: made.to_string()
+            MoveApplied {
+                move_id: made.to_string()
             }
         );
     }
@@ -1933,8 +1933,8 @@ impl<'a> Turn<'a> {
             RetryRequested {
                 target: target,
                 stage: stage.map(str::to_string),
-                words: words,
-                waits: waits.iter().map(work).collect::<Vec<_>>(),
+                instructions: words,
+                prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
                 forced: forced,
             }
         );
@@ -1946,7 +1946,7 @@ impl<'a> Turn<'a> {
             self,
             StopRequested {
                 run_id: run_id,
-                by: by,
+                requested_by: by,
                 forced: forced
             }
         );
@@ -1959,7 +1959,7 @@ impl<'a> Turn<'a> {
             self,
             FinishRequested {
                 run_id: run_id,
-                words: words,
+                instructions: words,
                 forced: forced
             }
         );
@@ -1982,18 +1982,18 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             SubmissionQueued {
-                act: act.to_string(),
-                submission: i64::from(submission),
-                entry: entry,
-                request: request,
-                previous_entry: before,
+                act_id: act.to_string(),
+                submission_number: i64::from(submission),
+                queue_entry: entry,
+                queue_request_id: request,
+                previous_queue_entry: before,
             }
         );
     }
 
     pub fn submission_blocked(&mut self, words: &str) {
         let words = self.text(words);
-        drive!(self, SubmissionBlocked { words: words });
+        drive!(self, SubmissionBlocked { reason: words });
     }
 
     pub fn landing_refused(&mut self, of: v10::LandingOf, words: &str) {
@@ -2001,8 +2001,8 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             LandingRefused {
-                of: of,
-                words: words
+                refused_operation: of,
+                reason: words
             }
         );
     }
@@ -2020,14 +2020,14 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             SubmissionEnded {
-                submission: i64::from(submission),
+                submission_number: i64::from(submission),
                 outcome: of.outcome,
-                onto: revision_or(onto),
-                commit: of.commit,
-                words: words,
-                files_file: files,
-                entries: entries(with),
-                place_removed: of.place_removed,
+                base_revision: revision_or(onto),
+                landed_revision: of.commit,
+                merge_queue_message: words,
+                conflict_paths_file: files,
+                queue_entries: entries(with),
+                worktree_removed: of.place_removed,
                 branch_removed: of.branch_removed,
             }
         );
@@ -2037,7 +2037,7 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             TakeRequested {
-                take: i64::from(take)
+                take_number: i64::from(take)
             }
         );
     }
@@ -2054,12 +2054,12 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             TakeQueued {
-                act: act.to_string(),
-                take: i64::from(take),
-                entry: entry,
-                request: request,
-                previous_entry: before,
-                revision: revision_or(revision),
+                act_id: act.to_string(),
+                take_number: i64::from(take),
+                queue_entry: entry,
+                queue_request_id: request,
+                previous_queue_entry: before,
+                base_revision: revision_or(revision),
             }
         );
     }
@@ -2079,13 +2079,13 @@ impl<'a> Turn<'a> {
             self,
             TakeEnded {
                 branch_head: revision_or(branch),
-                take: i64::from(take),
+                take_number: i64::from(take),
                 outcome: of.outcome,
-                onto: revision_or(onto),
-                commit: of.commit,
-                words: words,
-                files_file: files,
-                entries: entries(with),
+                base_revision: revision_or(onto),
+                landed_revision: of.commit,
+                merge_queue_message: words,
+                conflict_paths_file: files,
+                queue_entries: entries(with),
             }
         );
     }
@@ -2119,12 +2119,12 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             ForecastChanged {
-                head: head.0.clone(),
-                onto: onto.0.clone(),
-                result: result,
-                files_file: files,
-                entries: entries(&with),
-                words: words,
+                branch_head: head.0.clone(),
+                base_revision: onto.0.clone(),
+                forecast: result,
+                conflict_paths_file: files,
+                queue_entries: entries(&with),
+                merge_queue_message: words,
             }
         );
     }
@@ -2134,11 +2134,11 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             FixLaunched {
-                fix: i64::from(fix.number),
-                name: fix.name.clone(),
+                fix_number: i64::from(fix.number),
+                place_name: fix.name.clone(),
                 fix_place: id,
                 fix_cause: fix_cause(&fix.cause),
-                onto: revision_or(fix.onto.as_ref()),
+                base_revision: revision_or(fix.onto.as_ref()),
             }
         );
     }
@@ -2154,10 +2154,10 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             FixEnded {
-                fix: i64::from(fix),
+                fix_number: i64::from(fix),
                 outcome: outcome,
-                commit: revision_or(commit),
-                words: words,
+                landed_revision: revision_or(commit),
+                reason: words,
             }
         );
     }
@@ -2168,7 +2168,7 @@ impl<'a> Turn<'a> {
             self,
             RoleWakeFailed {
                 role: role.to_string(),
-                words: words
+                reason: words
             }
         );
     }

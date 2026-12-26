@@ -815,7 +815,7 @@ fn a_waiting_place_reprioritised(_: &()) -> Outcome {
     let events = world.drive.events();
     let changed = events.iter().position(|event| {
         matches!(event, Event::V10PlacePriorityChanged(changed)
-            if *changed.place == place && *changed.priority == 7)
+            if *changed.place_id == place && *changed.priority == 7)
     });
     let answered = events.iter().position(|event| {
         matches!(event, Event::LiveControlAnswered(answered)
@@ -936,7 +936,7 @@ fn stored_id(world: &World, id: &PlaceId) -> Result<String, String> {
             .iter()
             .rev()
             .find_map(|event| match event {
-                Event::V10PlaceEnded(ended) => Some(ended.place.to_string()),
+                Event::V10PlaceEnded(ended) => Some(ended.place_id.to_string()),
                 _ => None,
             })
             .ok_or(why)

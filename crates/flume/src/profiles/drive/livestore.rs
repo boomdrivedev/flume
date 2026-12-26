@@ -1171,7 +1171,7 @@ const IDENTIFIER_FIELDS: [&str; 9] = [
     "key",
     "launch",
     "question",
-    "request",
+    "queue_request_id",
     "session",
 ];
 
@@ -1548,77 +1548,77 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v9::MergeStatusChanged, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v9::PlaceLaunched, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v9::PlaceEnded, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v10::AccountChanged, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::ActEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::ActStarted, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::AgentDialogClosed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::AgentDialogOpened, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::AgentHeadMoved, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::AgentOpened, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::AgentStarted, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::AnswerReceived, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::BaseRevisionChanged, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::CheckoutAdded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::CheckoutMoveFailed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::CheckoutMoved, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::ConversationCarryFailed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::DecisionAnswered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::FinishRequested, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::FixEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::FixLaunched, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::ForecastChanged, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::LandingRefused, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::MoveClaimed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::MoveTaken, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PlaceCreated, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PlaceEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PlaceLaunched, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PlacePriorityChanged, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PlaceRemoved, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PlaceStreamChanged, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PlaceTidied, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PromotionPolicyRaised, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PromptReceived, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::PromptSent, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::QuestionAnswered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::QuestionAsked, _>(|e, _| kept_making(&e.place, &e.id, &e))
-        .materialize::<v10::ReadinessStepFinished, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::RetryRequested, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::RoleWakeFailed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::RoleWoken, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::RoomWaitBegan, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::RoomWaitEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::SessionAdded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::SessionClosed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::SessionIdled, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::SessionKeptOpen, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageEntered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageHibernated, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageLimitPassed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageRecovered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageRefused, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageResumed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageStarted, _>(|e, _| kept_making(&e.place, &e.run_id, &e))
-        .materialize::<v10::StageStopped, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageStuck, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StartSettingsDiffered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StopRequested, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::SubmissionBlocked, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::SubmissionEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::SubmissionQueued, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::SubmissionRequested, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::TakeEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::TakeQueued, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::TakeRequested, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::TransitionApplied, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::WaitBegan, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::WaitChanged, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::WaitEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::WaitLimitPassed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::WaitStalled, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::WorkSaved, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::WorkSentBack, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::AccountChanged, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::ActEnded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::ActStarted, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::AgentDialogClosed, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::AgentDialogOpened, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::BranchHeadMoved, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::AgentOpened, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::AgentStarted, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::AnswerReceived, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::BaseRevisionChanged, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::CheckoutAdded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::CheckoutMoveFailed, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::CheckoutMoved, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::ConversationCarryFailed, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::DecisionAnswered, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::FinishRequested, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::FixEnded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::FixLaunched, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::ForecastChanged, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::LandingRefused, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::MoveClaimed, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::MoveApplied, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::WorktreeCreated, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::PlaceEnded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::PlaceLaunched, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::PlacePriorityChanged, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::WorktreeRemoved, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::PlaceStreamChanged, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::PlaceTidied, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::PromotionPolicyRaised, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::PromptReceived, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::PromptSent, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::QuestionAnswered, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::QuestionAsked, _>(|e, _| kept_making(&e.place_id, &e.question_id, &e))
+        .materialize::<v10::ReadinessStepFinished, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::RetryRequested, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::RoleWakeFailed, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::RoleWoken, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::RoomWaitBegan, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::RoomWaitEnded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::SessionAdded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::SessionClosed, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::SessionIdled, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::SessionKeptOpen, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StageEnded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StageEntered, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StageHibernated, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StageLimitPassed, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StageRecovered, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StageRefused, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StageResumed, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StageStarted, _>(|e, _| kept_making(&e.place_id, &e.run_id, &e))
+        .materialize::<v10::StageStopped, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StageStuck, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StartSettingsDiffered, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::StopRequested, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::SubmissionBlocked, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::SubmissionEnded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::SubmissionQueued, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::SubmissionRequested, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::TakeEnded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::TakeQueued, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::TakeRequested, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::TransitionApplied, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::WaitBegan, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::WaitChanged, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::WaitEnded, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::WaitLimitPassed, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::WaitStalled, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::WorkSaved, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::WorkSentBack, _>(|e, _| kept(&e.place_id, &e))
         // A lease's first take in the store's order takes its row, and a
         // later take of the same lease changes nothing. A rebase applies
         // the log again in the order the cloud fixed, so the row names the
@@ -2014,9 +2014,9 @@ mod tests {
             ("v1.LeaseTaken", "/launch"),
             ("v4.Delivery", "/key"),
             ("v8.StageStarted", "/lease/launch"),
-            ("v10.PlaceLaunched", "/token"),
-            ("v10.StageStarted", "/lease/launch"),
-            ("v10.WaitBegan", "/entries/*/id"),
+            ("v10.PlaceLaunched", "/delivery_key_random_part"),
+            ("v10.StageStarted", "/lease/launch_id"),
+            ("v10.WaitBegan", "/queue_entries/*/id"),
         ] {
             assert!(drive.identifiers.contains(&field), "{field:?}");
         }
@@ -2113,12 +2113,19 @@ mod tests {
                 drive,
                 10,
                 "SubmissionEnded",
-                "/entries/0/branch",
+                "/queue_entries/0/branch",
                 branch,
             ),
-            (DRIVE, drive, 10, "PlaceLaunched", "/base", branch),
+            (DRIVE, drive, 10, "PlaceLaunched", "/base_branch", branch),
             (DRIVE, drive, 10, "PlaceLaunched", "/branch", branch),
-            (DRIVE, drive, 10, "PlaceLaunched", "/name", &branch[8..]),
+            (
+                DRIVE,
+                drive,
+                10,
+                "PlaceLaunched",
+                "/place_name",
+                &branch[8..],
+            ),
             (HOST, host, 1, "AgentRecordFound", "/record_path", record),
         ] {
             let (_, file) = files

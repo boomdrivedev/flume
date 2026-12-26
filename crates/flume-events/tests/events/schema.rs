@@ -425,11 +425,11 @@ const TEN: [&str; 71] = [
     "ActStarted",
     "AgentDialogClosed",
     "AgentDialogOpened",
-    "AgentHeadMoved",
     "AgentOpened",
     "AgentStarted",
     "AnswerReceived",
     "BaseRevisionChanged",
+    "BranchHeadMoved",
     "CheckoutAdded",
     "CheckoutMoveFailed",
     "CheckoutMoved",
@@ -440,13 +440,11 @@ const TEN: [&str; 71] = [
     "FixLaunched",
     "ForecastChanged",
     "LandingRefused",
+    "MoveApplied",
     "MoveClaimed",
-    "MoveTaken",
-    "PlaceCreated",
     "PlaceEnded",
     "PlaceLaunched",
     "PlacePriorityChanged",
-    "PlaceRemoved",
     "PlaceStreamChanged",
     "PlaceTidied",
     "PromotionPolicyRaised",
@@ -491,6 +489,8 @@ const TEN: [&str; 71] = [
     "WaitStalled",
     "WorkSaved",
     "WorkSentBack",
+    "WorktreeCreated",
+    "WorktreeRemoved",
 ];
 
 /// The events of the computer's own store, version 1, as that design lists
@@ -567,7 +567,12 @@ fn names(files: &[(String, serde_json::Value)]) -> Vec<&str> {
 #[test]
 fn version_10_holds_the_designs_events() {
     let lists: [(pinned::Store, u32, &[&str], &[&str]); 2] = [
-        (pinned::DRIVE, 10, &TEN, &["place", "lease", "cause", "at"]),
+        (
+            pinned::DRIVE,
+            10,
+            &TEN,
+            &["place_id", "lease", "cause", "at"],
+        ),
         (pinned::HOST, 1, &HOST_ONE, &["cause", "at"]),
     ];
     for (store, version, listed, shared) in lists {
@@ -601,7 +606,7 @@ fn version_10_marks_only_the_designs_events_skippable() {
         flume_events::SKIPPABLE,
         [
             "v10.AccountChanged",
-            "v10.AgentHeadMoved",
+            "v10.BranchHeadMoved",
             "v10.CheckoutMoveFailed",
             "v10.RoleWakeFailed",
             "v10.RoleWoken",

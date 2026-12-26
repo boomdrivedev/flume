@@ -359,7 +359,7 @@ impl Places {
                 return None;
             };
             let mut open = changed.state.acts.iter();
-            open.find(|open| open.id == *of.act).map(act_of)
+            open.find(|open| open.id == *of.act_id).map(act_of)
         };
         let mut decision = Decision::new();
         let mut acts = vec![];
