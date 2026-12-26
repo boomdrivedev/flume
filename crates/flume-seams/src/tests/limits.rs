@@ -236,6 +236,8 @@ fn words_with_a_file_are_compared_by_their_whole() {
     assert_eq!(read.expect("words").whole(), Some(&*past));
     let wrong = KeptWords::held(&event.text, &event.full_text_file, Some("other".into()));
     assert!(wrong.is_err(), "the text of another file");
+    let unnamed = v10::FileOrNone(Some("../a file".into()));
+    assert!(KeptWords::held(&event.text, &unnamed, None).is_err());
     let json = serde_json::to_string(&one).expect("JSON");
     assert_eq!(
         serde_json::from_str::<KeptWords>(&json).expect("words"),

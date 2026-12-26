@@ -247,6 +247,12 @@ impl KeptWords {
         file: &v10::FileOrNone,
         whole: Option<String>,
     ) -> Result<KeptWords, String> {
+        let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+        if let Some(file) = &file.0 {
+            if file.len() != 64 || !file.bytes().all(hex) {
+                return Err("the file of a text is named by no fingerprint".into());
+            }
+        }
         if let (Some(file), Some(whole)) = (&file.0, &whole) {
             if fingerprint(whole) != *file {
                 return Err(format!("the text of the file {file} is another"));
