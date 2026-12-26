@@ -61,13 +61,16 @@
 - [ ] 5.11 flume host learns the drives of its places from the store of the host. Check: `sluice exec <base> -- moon run flume:test-files -- flume_host_opens_the_store_of_each_drive_it_serves`.
 - [ ] 5.12 flume host runs a queue, takes up an unfinished act and gives room only for the places that its own store of the host registers. Of any other place it reads the events and does nothing. Check: `sluice exec <base> -- moon run conformance:test`, whose scenario "decisions: a host reads the events of the places that another host made on its drive …" runs two hosts on one drive.
 - [ ] 5.13 A slow act of one place holds neither its own queue nor another's. Check: `sluice exec <base> -- moon run flume:test-files -- a_launchs_readiness_runs_beside_its_places_task`, `sluice exec <base> -- moon run flume:test-files -- a_place_held_at_its_merge_queue_holds_no_other_place` and `sluice exec <base> -- moon run flume:test-files -- a_place_held_at_its_confirm_holds_no_other_place`.
-- [ ] 5.14 A place waits on the work that an answer names, and goes on once each piece ended. This is put off until Flume is on main, since no work that lands before then needs it. The events hold the fields already, and Flume writes the list empty.
-- [ ] 5.15 An answer whose named work leads back to the place is refused as a circle, and so is one that names work with no place in the drive's store. This is put off until Flume is on main, since no work that lands before then needs it.
-- [ ] 5.16 A base place has one wait for each live place on its branch, by name. This is put off until Flume is on main, since no work that lands before then needs it. Until then a base place waits on its caller, and the retry of its submission is refused while a place on its branch is live, naming it.
 - [x] 5.17 A launch that names a head takes up the branch that its kind and its name give, where the branch stands at that head, whoever made it. The record of a kept branch goes with it where there is one. A head that the branch does not stand at, a head with no such branch, and a branch of nobody's that stands with no head named are each refused before anything is made. The words of `--take-up` and of the MCP tool's `take_up` say so. No launch begins at a later stage. Check: `sluice exec <base> -- moon run conformance:test-files -- --test conformance kept_branches::`, which gains `a_branch_made_by_git_alone_taken_up_at_its_head`.
-- [ ] 5.18 A launch of the drive with no head named takes up the branch of its own launch, or of an earlier launch of its unit. This is put off until Flume is on main, since no work that lands before then needs it. Until then such a launch is refused, naming the branch and its head, and its caller takes the branch up by them.
-- [ ] 5.19 A launch of the drive whose name is held by a kept branch of another unit moves that branch aside with every commit. This is put off until Flume is on main, since no work that lands before then needs it. Until then such a launch is refused, naming the branch and its head.
 - [ ] 5.20 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
+
+Put off until Flume is on main, since no work that lands before then needs it:
+
+- A place waits on the work that an answer names, and goes on once each piece ended. The events hold the fields already, and Flume writes the list empty.
+- An answer whose named work leads back to the place is refused as a circle, and so is one that names work with no place in the drive's store.
+- A base place has one wait for each live place on its branch, by name. Until then a base place waits on its caller, and the retry of its submission is refused while a place on its branch is live, naming it.
+- A launch of the drive with no head named takes up the branch of its own launch, or of an earlier launch of its unit. Until then such a launch is refused, naming the branch and its head, and its caller takes the branch up by them.
+- A launch of the drive whose name is held by a kept branch of another unit moves that branch aside with every commit. Until then such a launch is refused, naming the branch and its head.
 
 ## 6. The four stops, on Flume's own function
 
