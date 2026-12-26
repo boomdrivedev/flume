@@ -914,6 +914,8 @@ impl Engine {
         let repository = &launch.repository;
         limits::Name::asked("the launch's name", &launch.name)
             .map_err(|words| Lack::Kind.of(words))?;
+        limits::Branch::asked("the launch's base", &launch.base)
+            .map_err(|words| Lack::Repository.of(words))?;
         let kinds = self.resolver.kinds();
         let read = match resolving {
             // A decision records nothing: it reads the binding at the

@@ -211,7 +211,7 @@ fn a_launch_in_a_repository_of_an_owner_that_no_form_holds() {
     assert_eq!(held.place.address, None);
 }
 
-/// A launch whose name or whose recipient no event could hold is refused
+/// A launch whose name, base or recipient no event could hold is refused
 /// with words, before anything is made.
 #[test]
 fn a_launch_of_a_name_that_no_form_holds_is_refused() {
@@ -221,10 +221,13 @@ fn a_launch_of_a_name_that_no_form_holds_is_refused() {
     let unaddressed = launch(&"n".repeat(181));
     let mut asked = launch("one");
     asked.recipients = vec!["ops\nplanner".into()];
+    let mut based = launch("one");
+    based.base = "b".repeat(301);
     for (launch, what) in [
         (named, "the launch's name has"),
         (unaddressed, "the launch's name has"),
         (asked, "--recipient has"),
+        (based, "the launch's base has"),
     ] {
         let answer = world.engine().launch(&launch);
         let reason = answer.refusal().unwrap_or_else(|| panic!("{answer:?}"));
