@@ -27,8 +27,8 @@
 //! A prompt is a path relative to its declaration's file, read beside it:
 //! at the same revision for a repository's, on disk for a launch's, and
 //! from the binary for flume's own, whose versions are each a declaration
-//! of its own with its prompts beside it, change@1 to change@13, chore@1
-//! to chore@3, and fix@1 to fix@3 side by side, change@6 to change@13
+//! of its own with its prompts beside it, change@1 to change@14, chore@1
+//! to chore@3, and fix@1 to fix@3 side by side, change@6 to change@14
 //! statechart kinds.
 //!
 //! A statechart kind, a table holding `regions`, is read by weir-kinds into
@@ -142,13 +142,13 @@ const KIND_TOML: &str = "kind.toml";
 
 /// flume's own kinds, one declaration per version, each in a directory of
 /// its own under `own/`, `<name>@<version>/kind.toml` with its prompts
-/// beside it under `prompts/`: change@1 to change@13 side by side, then
+/// beside it under `prompts/`: change@1 to change@14 side by side, then
 /// chore@1 to chore@3, then fix@1 to fix@3, each name's versions in
-/// ascending order so its last is its newest. change@4 to change@13, chore@2,
+/// ascending order so its last is its newest. change@4 to change@14, chore@2,
 /// chore@3, fix@2 and fix@3 give each stage's agent `full` and say in each prompt that
 /// stopping short is its one way to ask
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5
-/// to change@13 work each change through OpenSpec's own commands,
+/// to change@14 work each change through OpenSpec's own commands,
 /// change@6 is change@5 as a statechart kind, its stages propose, apply and
 /// verify
 /// (each-next-version-of-a-family-kind-is-a-statechart-kind), change@7
@@ -173,10 +173,15 @@ const KIND_TOML: &str = "kind.toml";
 /// unambiguous to me"), change@12 is change@11 whose verify writes
 /// nothing inside the place while the checks run, its report among it
 /// (a-steps-report-is-written-where-no-gate-reads),
-/// and change@13 is change@12 whose stages each give their agent's program
+/// change@13 is change@12 whose stages each give their agent's program
 /// its own auto-compact window, a larger one for propose and verify, which
 /// compare, than for apply, which builds
-/// (each-stage-of-a-kind-declares-its-agents-window). chore@3 and fix@3 are
+/// (each-stage-of-a-kind-declares-its-agents-window),
+/// and change@14 is change@13 whose agents make one commit for the proposal,
+/// one for each task and one for the archive
+/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick), and whose
+/// landing is a `feat`
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type). chore@3 and fix@3 are
 /// chore@2 and fix@2 whose prompt has its agent leave to the merge queue
 /// what the merge queue checks.
 /// A released version's content never changes
@@ -413,6 +418,24 @@ const OWN: &[Own] = &[
             (
                 "prompts/verify.md",
                 include_str!("own/change@13/prompts/verify.md"),
+            ),
+        ],
+    },
+    Own {
+        identity: "flume/change@14",
+        declaration: include_str!("own/change@14/kind.toml"),
+        prompts: &[
+            (
+                "prompts/propose.md",
+                include_str!("own/change@14/prompts/propose.md"),
+            ),
+            (
+                "prompts/apply.md",
+                include_str!("own/change@14/prompts/apply.md"),
+            ),
+            (
+                "prompts/verify.md",
+                include_str!("own/change@14/prompts/verify.md"),
             ),
         ],
     },
@@ -2862,13 +2885,13 @@ agents = [{ instructions = "keep it short" }]
     /// conflict's fix merges the revision the merge queue names, which the
     /// host's clone holds
     /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs); change@1
-    /// to change@13, chore@1 to chore@3 and fix@1 to fix@3 among them.
+    /// to change@14, chore@1 to chore@3 and fix@1 to fix@3 among them.
     #[test]
     fn no_own_kind_tells_an_agent_to_call_a_remote() {
         let read: Vec<&str> = OWN.iter().map(|own| own.identity).collect();
         assert!(
-            read.contains(&"flume/change@13"),
-            "change@13 among the versions read: {read:?}"
+            read.contains(&"flume/change@14"),
+            "change@14 among the versions read: {read:?}"
         );
         for own in OWN {
             let files =

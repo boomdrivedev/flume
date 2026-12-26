@@ -358,12 +358,12 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// release that holds it, change@9 as the release that holds it,
 /// change@10 as the release that holds it, change@11 as the release that
 /// holds it, change@12 as the release that holds it, change@13 as the
-/// release that holds it, and chore@3 and fix@3 as the release that holds
-/// them. A version keeps its content in every later
-/// release, so a change to what one holds is a version of its own, as
-/// change@13 is of change@12
+/// release that holds it, change@14 as the release that holds it, and
+/// chore@3 and fix@3 as the release that holds them. A version keeps its
+/// content in every later release, so a change to what one holds is a
+/// version of its own, as change@14 is of change@13
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN_HASHES: [(&str, &str); 19] = [
+const OWN_HASHES: [(&str, &str); 20] = [
     (
         "flume/change@1",
         "sha256:2dbf6a11e877872619f56a51c192292b306dc7a8f1b7c2728cccdb8992e7d883",
@@ -415,6 +415,10 @@ const OWN_HASHES: [(&str, &str); 19] = [
     (
         "flume/change@13",
         "sha256:3bc2242fa93226b317ecac3c8070641ae88cd9c6f26fe52374463c7f32b02b02",
+    ),
+    (
+        "flume/change@14",
+        "sha256:1badcca99e96ac4b50455ae6cd99702020fd7c0332b118e0ba932efe4b968a71",
     ),
     (
         "flume/chore@1",
@@ -562,6 +566,52 @@ fn flumes_own_kinds_declare_no_label() {
         read += 1;
     }
     assert_eq!(read, own.len(), "a declaration for each kind built in");
+}
+
+#[test]
+fn flumes_own_change_lands_as_feat() {
+    // change@14 gives the type its landing's subject takes, `feat`, beside
+    // `lands = true`, and no other version of flume's own gives one, since
+    // what a version holds never changes
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch). Each
+    // declaration is read as TOML, since the seam carries no such key.
+    let own_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
+    let mut gives = vec![];
+    let mut read = 0;
+    for entry in std::fs::read_dir(&own_dir).expect("flume's own kinds' directory") {
+        let at = entry.expect("an entry").path().join("kind.toml");
+        let text = std::fs::read_to_string(&at)
+            .unwrap_or_else(|error| panic!("{}: {error}", at.display()));
+        let declaration: toml::Table = text
+            .parse()
+            .unwrap_or_else(|error| panic!("{}: {error}", at.display()));
+        let kinds = declaration["kinds"].as_table().expect("the kinds' table");
+        for (name, kind) in kinds {
+            if let Some(lands_as) = kind.get("lands_as") {
+                gives.push((
+                    format!("{name}@{}", kind["version"]),
+                    lands_as.as_str().map(str::to_string),
+                    kind.get("lands").and_then(toml::Value::as_bool),
+                ));
+            }
+        }
+        read += 1;
+    }
+    assert_eq!(
+        read,
+        Weir.flumes_own().len(),
+        "a declaration for each kind built in"
+    );
+    assert_eq!(
+        gives,
+        [(
+            "change@14".to_string(),
+            Some("feat".to_string()),
+            Some(true)
+        )],
+        "the versions that name their landing's type"
+    );
 }
 
 /// The report the walk of 2026-11-26 lacked: a repository with no
