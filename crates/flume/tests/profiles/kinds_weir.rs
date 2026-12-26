@@ -1374,6 +1374,58 @@ const COVER_ALL_OR_STOP_SHORT: &str = "Write a change whose tasks cover all that
 /// (a-steps-report-is-written-where-no-gate-reads).
 const WRITE_NOTHING_WHILE_THE_CHECKS_RUN: &str = "While the checks run, write nothing inside this place, your report among it: the merge queue records their run only where the place holds exactly the head that the run read. Wait for the run to end before you write the report.";
 
+/// The paragraph each of change@14's prompts holds directly before the
+/// paragraph that gives its way to stop short, byte for byte: a stage hands
+/// on what it wrote, never what its agent remembers.
+const HANDS_ON: &str = "A stage hands on what it wrote, never what its agent remembers: the next agent starts fresh and reads the branch, not your session. Before you are quiet, see that what it needs is written there, and that `git status` shows nothing of yours left uncommitted.";
+
+/// What change@14's prompts say of commits, byte for byte, by the stage's
+/// path: change@13's words, then change@14's in their place
+/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick).
+const COMMITS_WORDS: [(&str, &[(&str, &str)]); 3] = [
+    (
+        "main.propose",
+        &[(
+            "Commit the change on {{branch}} only once the strict check and the archive check both pass.",
+            "Commit the change on {{branch}} only once the strict check and the archive check both pass, in one commit that holds its proposal, specs, design and tasks. Where you are started again with the change already committed, what you mend is one commit more. Each commit's message is a Conventional Commit that says what the commit does.",
+        )],
+    ),
+    (
+        "main.apply",
+        &[
+            (
+                "Commit as you go on {{branch}}.",
+                "Once a task is ticked, commit it on {{branch}} in one commit that holds its code, its test and its tick, before you begin the next. Never commit a tick, a report or a document alone, unless it is all that the task made. Never squash or amend a commit, and never rebase. Each commit's message is a Conventional Commit that says what the commit does.",
+            ),
+            (
+                "Commit what you wrote only once each check passes.",
+                "Commit what you wrote with the task it serves, and only once each check passes.",
+            ),
+            (
+                "ticked once that check passes.",
+                "ticked once that check passes, and commit the fix, its test and that task in one commit.",
+            ),
+        ],
+    ),
+    (
+        "main.verify",
+        &[
+            (
+                "the checks' outcome and OpenSpec's among it, and commit it on {{branch}}.",
+                "the checks' outcome and OpenSpec's among it, and leave it uncommitted until you know which of the two commits below holds it.",
+            ),
+            (
+                "commit the archive on {{branch}}, the report and every spec it wrote with it.",
+                "make one commit on {{branch}} that holds the archive, the report and every spec the archive wrote. Its message is a Conventional Commit that says what the commit does.",
+            ),
+            (
+                "archive nothing, leaving {{branch}} as your report's commit left it: stop short",
+                "archive nothing, and commit the report alone on {{branch}}, its message a Conventional Commit that says what the commit does: stop short",
+            ),
+        ],
+    ),
+];
+
 /// change@1's code prompt as flume held it before change@2.
 const CHANGE_1_CODE: &str = "You are the code stage of the change {{name}}, working in the place {{place}} on the branch {{branch}}, which was cut from {{base}}.\n\n{{#words}}This stage has been sent back to you with these words:\n\n{{words}}\n\nWhere the words name files contested and the base's revision the merge queue tested against, take that revision in before anything else: run `git merge <the revision the words name>` in this place, which merges it into {{branch}}, resolve each of the files contested, and commit the merge. Never rebase, and never rewrite a commit already on {{branch}}.\n\nWhere the change has been archived on {{branch}}, move it back out of the archive to {{change}} first. Then fix what the words name, and record the fix as a task of the change, ticked.\n\n{{/words}}Build the change at {{change}}: work through its tasks in order, tick each task in its tasks file as it is done, and commit as you go on {{branch}}. Your deliverable is the tasks ticked: the stage is done once a commit on {{branch}} holds every task of the change ticked and you are quiet. Leave the branch where your last commit puts it; what happens to it after this stage is not yours to do.\n\nIf you cannot go on without an answer, stop short: {{needs}}\n";
 
@@ -1401,7 +1453,8 @@ fn each_versions_prompts_are_its_own() {
     // is change@10's, its apply change@10's with no `partial:` line and its
     // propose adds to change@10's, change@12's propose and apply are
     // change@11's and its verify adds to change@11's, change@13's three are
-    // change@12's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
+    // change@12's, change@14's three are change@13's with its commits' words
+    // and the paragraph on handing on, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
     // taken out of its last line and the one way to ask after it
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
@@ -1415,7 +1468,7 @@ fn each_versions_prompts_are_its_own() {
                 .into_owned()
         })
         .collect();
-    // By name, then by version as a number, so change@10 to change@13
+    // By name, then by version as a number, so change@10 to change@14
     // follow change@9.
     versions.sort_by_key(|version| {
         let (name, number) = version.split_once('@').expect("<name>@<version>");
@@ -1440,6 +1493,7 @@ fn each_versions_prompts_are_its_own() {
             "change@11",
             "change@12",
             "change@13",
+            "change@14",
             "chore@1",
             "chore@2",
             "fix@1",
@@ -1771,10 +1825,57 @@ fn each_versions_prompts_are_its_own() {
         })
         .collect();
     assert_eq!(
-        thirteen.stages.into_iter().collect::<Vec<_>>(),
+        thirteen.stages.clone().into_iter().collect::<Vec<_>>(),
         expected,
         "change@13's stages are change@12's with their windows"
     );
+    // change@14's stages are change@13's, each prompt change@13's once its
+    // commits' words are put back and its paragraph on handing on, which
+    // lies directly before the one that gives its way to stop short, is cut
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let fourteen = own("change", 14);
+    let fourteen = fourteen.statechart.expect("change@14's statechart");
+    assert_eq!(
+        fourteen.stages.keys().collect::<Vec<_>>(),
+        thirteen.stages.keys().collect::<Vec<_>>(),
+        "change@14's stages"
+    );
+    for (path, words) in COMMITS_WORDS {
+        let stage = &fourteen.stages[path];
+        let prompt = stage.prompt.as_deref().expect("a prompt");
+        let paragraph = format!("{HANDS_ON}\n\n");
+        assert_eq!(
+            prompt.matches(&paragraph).count(),
+            1,
+            "change@14's {path} holds the paragraph on handing on once: {prompt}"
+        );
+        let following = prompt
+            .split(&paragraph)
+            .nth(1)
+            .and_then(|after| after.split("\n\n").next());
+        assert!(
+            following.is_some_and(|following| following.contains("{{needs}}")),
+            "change@14's {path} hands on directly before its way to stop short: {prompt}"
+        );
+        let mut put_back = prompt.replacen(&paragraph, "", 1);
+        for (earlier, words) in words {
+            assert_eq!(
+                put_back.matches(words).count(),
+                1,
+                "change@14's {path} holds {words:?} once: {prompt}"
+            );
+            put_back = put_back.replacen(words, earlier, 1);
+        }
+        assert_eq!(
+            ChartStage {
+                prompt: Some(put_back),
+                ..stage.clone()
+            },
+            thirteen.stages[path],
+            "change@14's {path} is change@13's with its commits' words and one paragraph added"
+        );
+    }
     assert_eq!(
         own("fix", 1).stages[0].prompt,
         own("chore", 1).stages[0].prompt
