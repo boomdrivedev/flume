@@ -199,6 +199,9 @@ pub struct PlaceState {
     /// The stages of the statechart whose found work or failure its last
     /// transition took, by their paths, until a `WorkSentBack` counts each.
     pub finders: Vec<String>,
+    /// The cause of the newest failure of a submission whose words the place
+    /// keeps.
+    pub failure_cause: Option<String>,
     /// Each question asked, by its key.
     pub questions: BTreeMap<String, Question>,
     pub promotion: String,
@@ -646,6 +649,7 @@ impl PlaceState {
             setup: LastSetup::None,
             waits: vec![],
             finders: vec![],
+            failure_cause: None,
             questions: BTreeMap::new(),
             promotion: spelled(&of.promotion_policy),
             written: 1,
@@ -1235,8 +1239,11 @@ impl PlaceState {
             SubmissionQueued(of) => self.queued(of),
             SubmissionBlocked(of) => {
                 // Found work past the bound of its kind goes back to no
-                // stage, and the stage of the fix round keeps its words.
+                // stage, and the stage of the fix round keeps its words. A
+                // submission that failed by the same cause gave it newer ones.
+                let failed = self.failure_cause.as_deref() == Some(of.cause.to_string().as_str());
                 let last = self.held.stages.len().checked_sub(1);
+                let last = last.filter(|_| !failed);
                 let finder = last.filter(|last| crate::submit::sent_back_by(&self.held, *last));
                 if let Some(finder) = finder {
                     let end = self.held.stages[finder].end.as_ref();
@@ -2662,14 +2669,14 @@ impl PlaceState {
         submission.waiting_since = None;
         submission.landing_refused = false;
         submission.cut_off = false;
-        self.failure_kept();
+        self.failure_kept(&of.cause.to_string());
         at(&of.at)
     }
 
     /// The words of the submission's failure that a live place keeps: a
     /// statechart's for the stage that it enters next, any other kind's at
     /// the stage of its fix round.
-    fn failure_kept(&mut self) {
+    fn failure_kept(&mut self, cause: &str) {
         let words = match &self.held.submission.verdict {
             Some(Verdict::Failed { words } | Verdict::Conflict { words, .. }) => words.clone(),
             _ => return,
@@ -2677,6 +2684,7 @@ impl PlaceState {
         if self.held.phase != Phase::Live {
             return;
         }
+        self.failure_cause = Some(cause.to_string());
         if let Some(chart) = &mut self.held.chart {
             chart.words = crate::chart::failure_words(&self.held.submission);
         } else if !crate::base::base_place(&self.held.place.kind) {

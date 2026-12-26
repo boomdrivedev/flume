@@ -828,7 +828,7 @@ fn ends_as(next: &mut HeldState, verdict: Verdict, with: Vec<Contester>, now: Se
         },
         kept: None,
     };
-    assert!(matches!(given.decide(next, now), Step::Write(Some(_))));
+    assert!(matches!(given.decide(next, now), Step::Write(_)));
 }
 
 /// A conflict that the merge queue named an entry in, of a place that is no
@@ -988,5 +988,22 @@ fn work_says_what_sent_it_back_and_only_where_it_went_back() {
     assert!(read.submission.waiting.is_some());
     let kept = read.stages[0].sent_back.as_deref();
     assert_eq!(kept, Some("a case is left out"));
+    assert_eq!(backs(&world), []);
+
+    // Its caller lands it all the same, and the merge queue fails it.
+    let mut again = read;
+    again.waiting = None;
+    again.submission.waiting = None;
+    again.submission.waiting_since = None;
+    again.submission.submits = 1;
+    again.submission.id = Some("5".into());
+    let read = reads_back(&world, &again, |next| {
+        let words = "a check failed".to_string();
+        ends_as(next, Verdict::Failed { words }, vec![], world.host.now());
+    });
+    let why = read.submission.waiting.as_deref().expect("the wait");
+    assert!(why.contains("a check failed"), "{why}");
+    let kept = read.stages[0].sent_back.as_deref();
+    assert_eq!(kept, Some("a check failed"));
     assert_eq!(backs(&world), []);
 }
