@@ -85,6 +85,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_members_answer_to_a_decision,
         },
         Scenario {
+            name: "question moves: a member's answer to a decision that the store refuses is answered not done with the store's words, and the decision holds no answer",
+            cites: &["176", "130"],
+            run: a_members_answer_the_store_refuses,
+        },
+        Scenario {
             name: "question moves: a member's retry of a lost stage starts its run 2 as flume retry does, and is answered done",
             cites: &["45", "49"],
             run: a_members_retry_of_a_lost_stage,
@@ -660,6 +665,24 @@ fn a_claim_the_store_refuses(_: &()) -> Outcome {
     answer_moves(&world)?;
     answered_not_done(&world, &made, &["the disk is full"])?;
     ensure_eq!(code_runs(&world, &id)?, 1, "the code stage's runs");
+    Ok(())
+}
+
+/// The member gets the words of the store that refused the answer, and is
+/// never told that no such place stands
+/// (an-act-is-done-only-after-its-event-is-committed).
+fn a_members_answer_the_store_refuses(_: &()) -> Outcome {
+    const FULL: &str = "the store's disk is full";
+    let world = World::new();
+    let id = super::statecharts::to_decision(&world)?;
+    let made = make_on(&world, &id, "main#1", "answer", Some("retry"), 1)?;
+    let refused = "v10.DecisionAnswered";
+    world.drive.refuse_holding(refused, Some(FULL));
+    answer_moves(&world)?;
+    answered_not_done(&world, &made, &[FULL])?;
+    let chart = world.held(&id).and_then(|held| held.chart);
+    let answers = chart.map(|chart| chart.answers.len());
+    ensure_eq!(answers, Some(0), "the answers that the decision holds");
     Ok(())
 }
 
