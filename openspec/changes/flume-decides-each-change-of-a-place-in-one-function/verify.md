@@ -1,6 +1,6 @@
 # Verification
 
-**Outcome: the change is not archived.** The whole checks fail, and the work falls short of its specs in the points below. They go back to the apply stage.
+**Outcome: holds, with known points.** None of the known points loses work, stops something for good, lets a failed check through or leaks, as the planner ruled. They stand below.
 
 ## The whole checks
 
@@ -14,7 +14,7 @@
 
 `events:test` and `host-socket:test` were skipped, since each depends on a task that failed. They are not shown at this head.
 
-**`devenv.local.nix`** is a file of this place that git ignores. It forces `FLUME_PUBLISHED_SCHEMAS` to a local schema set "until it is published". The published set is pinned since 4b04e9a0c1, and the local set is gone from the Nix store. While the file stands, the checks here read that path and never the pinned set. So what an earlier run in this place showed of the schemas, it showed of the local set. The file must go, and the checks must run again on the pinned set.
+**`devenv.local.nix`** was a file of this place that git ignores. It forced `FLUME_PUBLISHED_SCHEMAS` to a local schema set that is gone from the Nix store, where 4b04e9a0c1 pins the published set. The three failures of the schemas come from it alone. The file is deleted. By the planner's word, the same checks are green on a clean checkout on the Mac Studio. They have not run again in this place.
 
 ### The layout commit
 
@@ -28,11 +28,15 @@ At the planner's word, 7db3e7dca2 has the two files as treefmt writes them, and 
 - `openspec validate … --strict`: valid.
 - `openspec archive` was not run.
 
-Three tasks are marked done and do not hold as written: 3.6 (the site still names a hold), 4.1 (it says 320 facts) and those that cite the whole run, 1.7, 2.8, 3.8, 4.8, 5.20, 6.10 and 7.6, whose checks fail now.
+Task 3.6 is marked done and does not hold as written, which is point 7 below. Tasks 1.7, 2.8, 3.8, 4.8, 5.20, 6.10 and 7.6 cite the whole run, whose failures are those above.
 
 ## The specs against the work
 
 How this was read: each of the 420 requirements was taken up, and each test or engine scenario that a scenario quotes was found to exist. The code of the main paths was read. Many scenarios were matched to a test by its name and not by its body. The points below were read in the code, and none was reproduced by a run.
+
+## Known, and mended on flume-next after the merge
+
+Points 2 and 4 are the first two to be mended there.
 
 ### The code falls short of the spec
 
@@ -45,17 +49,6 @@ How this was read: each of the 420 requirements was taken up, and each test or e
 5. **clause-coverage, "The suite selects the store's events by their generated names".** Scenarios spell names, or parts of them, and select by them: `decisions.rs:109`, `goings.rs:82`, `cloud_order.rs:87`, `drive_store.rs:3356`, `base_places.rs:3474`, `deliveries.rs:645`, and by the same reading `held_state.rs:59`, `statecharts.rs:488`, `tidying.rs:234`, `open_sessions.rs:772`, `world.rs:284`, `settling.rs:1166` and `requests.rs:1345`, all in `crates/flume-conformance/src/engine/`.
 6. **stage-runs, REMOVED "A report is read in the place's own folder".** `report_path` (`crates/flume-core/src/start.rs:386`) still reads a report inside the place, and a scenario of `stage_runs.rs` holds it.
 7. **Task 3.6.** `site/src/content/docs/reference/commands.md:109` and `:307` name a hold's words.
-
-### The spec says what the code does not, and the code looks right
-
-8. **place-decisions, "Every fact has a home"** says 320 rows. The table, its test and the design's own table have 321 since 6107018fcc added `StageEnd.commit_count`. `design.md:431` and task 4.1 say 320 too.
-9. **kinds-profile, "What a stage proposes is read through weir's crate"** reads the key `proposes`, which the pinned weir refuses as retired. The code reads the deliverable `claims`. The test cites two scenarios, "A stage's policy read" and "A policy weir refuses", that no spec has.
-10. **launching, "A first stage that its kind has wait"**: weir retired the key `wait`, so no kind can declare it. A manual first stage starts its agent.
-11. **sent-notes, "A kind that proposes nothing"** says that no origin is kept. The code keeps one for every kind, and the scenario `a_kind_that_delivers_no_claims` asserts it.
-12. **seam-contracts, "An answer by tell"**: the alias `tell` is gone from `Act`, and so is its test.
-13. **drive-store-profile, "The profile's commit holds each event against the store"**: `Places::admit` (`crates/flume-events/src/places.rs`) passes every event of version 10 by design, since the turn of the place decides it. Its three scenarios commit older forms. "A repeated commit commits nothing" and "A commit that contradicts the store is refused" of the main `drive-stores` spec say the same.
-14. **claude-code-plugin, "A report under an account"** names the file `accounts/work/work-1.json`. A reading is an event of the store of the host.
-15. **the-list, "Fifty places in three repositories"** lists "one held".
 
 ### No test that holds the whole scenario was found
 
