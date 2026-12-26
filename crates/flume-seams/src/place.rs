@@ -158,6 +158,14 @@ pub trait Place: Send + Sync {
     /// there later is its own.
     fn stands(&self, location: &str) -> bool;
 
+    /// Where a make of `place` was cut off in the middle and what it left
+    /// still stands at its location: that, and what a person runs to clear it,
+    /// in words. None for anything else that stands there, which can be
+    /// somebody's work, and where nothing does.
+    fn cut_off(&self, _place: &PlaceRef) -> Option<String> {
+        None
+    }
+
     /// A worktree at `location` on a new branch at `revision`.
     fn make(
         &self,

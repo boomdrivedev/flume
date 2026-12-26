@@ -163,6 +163,20 @@ The seams SHALL give a place's agent's address, `place/<kind>--<name>/<token>`, 
 - **WHEN** the unit test `a_places_address_is_never_a_roles` gives the address of a place `fix--one` whose token is `0a1b2c3d`, reads it back, and asks the same of `east/planner` and of a place with no token
 - **THEN** it is `place/fix--one/0a1b2c3d`, read back to its two parts and not read as a role's; `east/planner` reads as no place's address, and the last gives none
 
+### Requirement: A make that was cut off is said with its way out
+
+The place seam SHALL say of a location whether what stands there was left by a make that was cut off, and then in words how a person clears it. It SHALL say nothing of anything else there, since a forced removal would throw away somebody's work. The refusal of a launch at that location SHALL hold these words, and so SHALL status where the place that was being made still stands (`a-launch-makes-one-place-whole-or-leaves-nothing`).
+
+#### Scenario: A worktree that git was adding
+
+- **WHEN** the test `a_make_that_was_cut_off_says_how_to_clear_it` kills `git worktree add` as it writes the files, runs the commands that the words name, and asks the same of a worktree that a person locked
+- **THEN** the two commands clear the worktree and its branch, the name can be made again, nothing is said of the other, and no command removes a branch that holds changes its base lacks
+
+#### Scenario: The refusal of the next launch
+
+- **WHEN** the test `a_make_that_a_stop_cut_off_is_no_made_place` launches a name whose make was cut off, with an id and with none, and one whose location holds somebody else's worktree
+- **THEN** the refusal, or status where the place still stands, says that a make was cut off there, and says it of nobody else's worktree
+
 ## MODIFIED Requirements
 
 ### Requirement: The types the seams pass

@@ -401,9 +401,12 @@ impl Engine {
                 let new = place.take_up.as_ref().unwrap_or(&place.base_revision);
                 return match self.stood_made(&place.id) || !holds.any() && head == *new {
                     true => Stood::Stands,
-                    false => Stood::Refused(format!(
-                        "something already stands at {location}, with work that this launch did not make"
-                    )),
+                    false => Stood::Refused(match seam.cut_off(&place.place_ref()) {
+                        Some(_) => crate::launch::already_stands(seam, place),
+                        None => format!(
+                            "something already stands at {location}, with work that this launch did not make"
+                        ),
+                    }),
                 };
             }
             PlaceRead::Live { branch: on, .. } => {

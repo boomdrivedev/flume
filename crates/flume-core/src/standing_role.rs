@@ -175,7 +175,7 @@ impl Engine {
         let made = seam.make_checkouts(location, &checkouts(&held.place));
         let refused = match made {
             MakeOutcome::Made => None,
-            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
+            MakeOutcome::LocationExists => Some(crate::launch::already_stands(seam, &held.place)),
             MakeOutcome::BranchExists => Some(format!(
                 "the checkouts at {location} could not be made: the place seam named a branch, and \
                  a standing role's checkouts are on none"

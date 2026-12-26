@@ -525,6 +525,14 @@ impl Place for BoundPlace {
         self.bound(PlaceData::default()).stands(location)
     }
 
+    fn cut_off(&self, place: &PlaceRef) -> Option<String> {
+        // The merge queue names the base's remote, which only what was cut
+        // off needs.
+        self.bound(PlaceData::default()).cut_off(place)?;
+        let data = self.data(&place.base, None).unwrap_or_default();
+        self.bound(data).cut_off(place)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         self.bound(PlaceData::default()).location(repository, place)
     }

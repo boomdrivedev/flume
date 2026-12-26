@@ -2029,3 +2029,79 @@ fn checkouts_removed_to_the_group_folder() {
         "a second remove"
     );
 }
+
+/// `git worktree add` with `args`, killed with every process of its own once
+/// git has locked the worktree and begun to write its files, as a stop of the
+/// computer leaves it.
+fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
+    use std::os::unix::process::CommandExt;
+    repository.git(&["config", "filter.stuck.smudge", "sleep 600"]);
+    let mut add = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&repository.dir)
+        .args(["worktree", "add", "--quiet", &place.location])
+        .args(args)
+        .process_group(0)
+        .spawn()
+        .expect("git runs");
+    let location = Path::new(&place.location);
+    let list = || repository.git(&["worktree", "list", "--porcelain"]);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !(location.join(".git").exists() && list().contains("locked initializing")) {
+        assert!(std::time::Instant::now() < until, "git added nothing");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    // SAFETY: killpg signals the group that this child alone leads.
+    unsafe { libc::killpg(add.id() as libc::pid_t, libc::SIGKILL) };
+    add.wait().expect("git ended");
+    assert!(list().contains("locked initializing"), "{}", list());
+}
+
+/// What a make that was cut off left is said with the commands that clear it,
+/// and they do. The branch's own is named only where the base holds each
+/// change of it, and nothing is said of a worktree that somebody else locked.
+#[test]
+fn a_make_that_was_cut_off_says_how_to_clear_it() {
+    let repository = Repository::new("cut-off");
+    repository.write(".gitattributes", "* filter=stuck\n");
+    repository.commit("files that a filter writes");
+    let seam = profile(PlaceData::default(), &repository.scratch);
+    let of = |name: &str| PlaceRef {
+        repository: repository.name(),
+        location: seam
+            .location(&repository.name(), &format!("fix--{name}"))
+            .expect("the place's location"),
+        branch: format!("fix/{name}"),
+        base: "main".into(),
+        drive: "local".into(),
+    };
+
+    let one = of("one");
+    cut_off(&repository, &one, &["-b", "fix/one", "main"]);
+    let words = seam.cut_off(&one).expect("the make that was cut off");
+    let commands: Vec<&str> = words.split('`').skip(1).step_by(2).collect();
+    assert_eq!(commands.len(), 2, "{words}");
+    for command in commands {
+        let ran = std::process::Command::new("sh")
+            .args(["-c", command])
+            .output()
+            .expect("sh runs");
+        assert!(ran.status.success(), "{command}: {ran:?}");
+    }
+    repository.git(&["config", "--unset", "filter.stuck.smudge"]);
+    let made = made(&seam, &repository, "one");
+    assert_eq!(seam.cut_off(&made), None, "a whole worktree");
+    repository.git(&["worktree", "lock", "--reason", "mine", &made.location]);
+    assert_eq!(seam.cut_off(&made), None, "a worktree that a person locked");
+
+    let two = of("two");
+    repository.git(&["checkout", "--quiet", "-b", "fix/two"]);
+    repository.write("work", "of somebody\n");
+    repository.commit("work that main lacks");
+    repository.git(&["checkout", "--quiet", "main"]);
+    cut_off(&repository, &two, &["fix/two"]);
+    let words = seam.cut_off(&two).expect("the make that was cut off");
+    assert!(words.contains("worktree remove -f -f"), "{words}");
+    assert!(!words.contains("branch -D"), "{words}");
+    assert!(words.contains("holds changes that main lacks"), "{words}");
+}

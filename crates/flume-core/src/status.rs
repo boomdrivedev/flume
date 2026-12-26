@@ -420,6 +420,11 @@ impl Engine {
             .filter(|index| held.stages[*index].start.is_some() && !held.declared(*index).talk());
         let base = base_place(&place.kind);
         let mut failures = held.failures.clone();
+        // A make that was cut off, and what a person runs to clear it.
+        if matches!(&held.phase, Phase::Making { by } if !self.host.alive(by)) {
+            let cut_off = |bound: &Bound| crate::launch::cut_off(bound.place.as_ref(), place);
+            failures.extend(bound.as_ref().and_then(cut_off));
+        }
         // The newer lease of its launch that waits for the place to go.
         if let Some(launch) = &place.launch_id {
             for (lease, words) in self.store.left_of(&place.drive, launch) {

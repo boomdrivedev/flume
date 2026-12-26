@@ -242,6 +242,15 @@ impl Place for FakePlace {
             || state.occupied.iter().any(|held| at(held))
     }
 
+    fn cut_off(&self, place: &PlaceRef) -> Option<String> {
+        match self.read(place) {
+            PlaceRead::Live { holds, .. } if holds.lock.as_deref() == Some("initializing") => {
+                Some("a make was cut off there".into())
+            }
+            _ => None,
+        }
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         let state = lock(&self.state);
         match &state.unlocated {

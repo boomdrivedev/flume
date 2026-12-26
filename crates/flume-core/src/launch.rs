@@ -1567,7 +1567,7 @@ impl Engine {
             (false, _) => {
                 let location = &held.place.location;
                 let stands = place_seam.stands(location);
-                stands.then(|| format!("something already stands at {location}"))
+                stands.then(|| already_stands(place_seam.as_ref(), &held.place))
             }
         })?;
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
@@ -1763,6 +1763,24 @@ impl Engine {
     }
 }
 
+/// The words that something stands at the location of `place`, and where a make
+/// was cut off there, how a person clears it.
+pub(crate) fn already_stands(seam: &dyn Place, place: &PlaceRecord) -> String {
+    let stands = format!("something already stands at {}", place.location);
+    let cut_off = cut_off(seam, place);
+    cut_off.map_or(stands.clone(), |words| format!("{stands}; {words}"))
+}
+
+/// What the place seam says of a make of `place` that was cut off: of its
+/// worktree, or of a standing role's checkouts.
+pub(crate) fn cut_off(seam: &dyn Place, place: &PlaceRecord) -> Option<String> {
+    if !place.standing_role() {
+        return seam.cut_off(&place.place_ref());
+    }
+    let of = |checkout: &CheckoutHeld| seam.cut_off(&checkout.place_ref(&place.location));
+    place.checkouts.iter().find_map(of)
+}
+
 /// Makes the worktree of `place` through `seam`, and answers why it could
 /// not: on its branch taken up at `head` where it is given, touching neither
 /// the branch nor a record of it where that is refused, else on its branch
@@ -1778,7 +1796,7 @@ pub(crate) fn worktree_refused(
         return match seam.make(repository, &place.base_revision, branch, location) {
             MakeOutcome::Made => None,
             MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
-            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
+            MakeOutcome::LocationExists => Some(already_stands(seam, place)),
             MakeOutcome::Refused { reason } => {
                 Some(format!("the place could not be made: {reason}"))
             }
@@ -1792,7 +1810,7 @@ pub(crate) fn worktree_refused(
         TakenUp::NotAt { head: None } => {
             Some(format!("no branch {branch} stands to take up at {head}"))
         }
-        TakenUp::LocationExists => Some(format!("something already stands at {location}")),
+        TakenUp::LocationExists => Some(already_stands(seam, place)),
         TakenUp::Refused { reason } => Some(format!("the place could not be made: {reason}")),
     }
 }

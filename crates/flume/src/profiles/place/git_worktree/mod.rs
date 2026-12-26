@@ -67,7 +67,7 @@
 
 use crate::git::{ChildCall, Git, Reader, Worktree};
 use crate::host::process::Bounded;
-use crate::shell::tail;
+use crate::shell::{quote, tail};
 use flume_seams::{
     BranchRemoved, Checkout, HoldEnded, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef,
     Readiness, ReadyStep, Removed, Revision, TakenUp,
@@ -731,9 +731,42 @@ fn canonical(path: &Path) -> PathBuf {
     }
 }
 
+/// The words of the lock that git holds on a worktree while it adds it.
+const ADDING: &str = "initializing";
+
 impl Place for GitWorktree {
     fn stands(&self, location: &str) -> bool {
         Path::new(location).symlink_metadata().is_ok()
+    }
+
+    /// Only git's own lock of a worktree that it adds says so: the forced
+    /// removal would throw away anybody else's work. The branch's own is named
+    /// only where the base holds each change of it.
+    fn cut_off(&self, place: &PlaceRef) -> Option<String> {
+        let (repository, branch) = (&place.repository, &place.branch);
+        let entry = self.entry(repository, &place.location).ok()??;
+        if entry.lock.as_deref() != Some(ADDING) {
+            return None;
+        }
+        let at = quote(repository);
+        let remove = format!(
+            "`git -C {at} worktree remove -f -f {}`",
+            quote(&place.location)
+        );
+        let clears = match branch_head(repository, branch) {
+            None => format!("{remove} clears it"),
+            Some(_) if self.kept_for(repository, branch, &place.base).is_some() => format!(
+                "{remove} clears it, and the branch {branch} holds changes that {} lacks",
+                place.base
+            ),
+            Some(_) => format!(
+                "{remove} and then `git -C {at} branch -D {}` clear it",
+                quote(branch)
+            ),
+        };
+        Some(format!(
+            "a make of a worktree was cut off there, and what it left keeps the name taken: {clears}"
+        ))
     }
 
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
