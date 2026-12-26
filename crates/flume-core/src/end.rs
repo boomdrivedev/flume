@@ -245,7 +245,9 @@ impl Engine {
     /// agent took in its session and the head's last move, so an agent's
     /// work before its wait counts for none of it. The report is an end of
     /// the place owed to each of its recipients, naming `tasks`, each task
-    /// of its own work its profile named. The agent is not quiet, so its
+    /// of its own work its profile named, by its id alone: what the agent
+    /// said that the task is are its own words, which stay on its computer,
+    /// and `flume status` reads them there. The agent is not quiet, so its
     /// stage is not ended or read stuck and the agent is not ended. A start
     /// whose own work a reading saw end before its limit, or that has its
     /// report, records none
@@ -266,7 +268,13 @@ impl Engine {
                 identity: identity.clone(),
                 at: now,
                 limit,
-                tasks: tasks.to_vec(),
+                tasks: tasks
+                    .iter()
+                    .map(|task| OwnTask {
+                        description: None,
+                        ..task.clone()
+                    })
+                    .collect(),
             },
         );
     }

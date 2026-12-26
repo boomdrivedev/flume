@@ -1046,11 +1046,10 @@ fn reported(turn: &mut Turn, next: &HeldState) {
                 since,
                 tasks,
             } => Wait {
-                on: "work",
+                on: "agent_tasks",
                 stage: Some(stage.clone()),
                 run_id: run(stage, *start),
                 since: *since,
-                words: Some(tasks.iter().map(said).collect::<Vec<_>>().join("\n")),
                 tasks: tasks.clone(),
                 ..Wait::default()
             },
@@ -1081,14 +1080,6 @@ fn reported(turn: &mut Turn, next: &HeldState) {
         let id = turn.wait(wait);
         turn.wait_limit_passed(&id);
     }
-}
-
-/// What the agent said its own work is, on one line.
-fn said(task: &OwnTask) -> String {
-    task.description
-        .as_deref()
-        .unwrap_or_default()
-        .replace(['\r', '\n'], " ")
 }
 
 /// The facts beside the stages: the fixes and the forecast of a base place,

@@ -1940,17 +1940,16 @@ impl PlaceState {
         let stage = self.held.stages.get(run.stage)?.name.clone();
         let start = run.n;
         Some(match (&of.waiting_on, words) {
-            (v10::WaitOn::Work, words) => EndOf::OwnWork {
+            (v10::WaitOn::AgentTasks, _) => EndOf::OwnWork {
                 stage,
                 start,
                 since,
                 tasks: of
                     .agent_tasks
                     .iter()
-                    .zip(words.unwrap_or_default().split('\n'))
-                    .map(|(task, said)| OwnTask {
+                    .map(|task| OwnTask {
                         id: task.id.to_string(),
-                        description: Some(said.to_string()).filter(|said| !said.is_empty()),
+                        description: None,
                         since: at_of(&task.running_since_at.0),
                     })
                     .collect(),

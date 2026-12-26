@@ -829,7 +829,7 @@ fn an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once(_: &()) -> O
     world.settle(&id);
     let message = notice(
         "one",
-        "code agent waiting on its own work past its limit: the task b1 (run the suite), so flume neither reads it quiet nor ends it",
+        "code agent waiting on its own work past its limit: the task b1, so flume neither reads it quiet nor ends it",
         "own-work/code/1",
         "flume status fix--one",
     );
@@ -856,10 +856,18 @@ fn an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once(_: &()) -> O
             stage: "code".into(),
             start: 1,
             since: waiting_from,
-            tasks: vec![task],
+            tasks: vec![OwnTask {
+                description: None,
+                ..task
+            }],
         }],
         "the place's ends an hour on"
     );
+    // What the agent said that its task is stays on its computer.
+    for event in world.drive.events() {
+        let args = event.args().to_string();
+        ensure!(!args.contains("run the suite"), "{}: {args}", event.name());
+    }
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
