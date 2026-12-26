@@ -53,7 +53,7 @@ gix = { version = "0.89", default-features = false, features = [
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# weir's crates, taken at 7df0de0c, whose weir-resident is the one writer of
+# weir's crates, taken at 3c735231, whose weir-resident is the one writer of
 # a tool's stores and checks each event before it is written, and gives
 # each thing of a tool its queue, with the types of a decision in weir-decide
 # (weir-resident-gives-each-tool-its-queues-and-runs-its-acts). Its
@@ -120,22 +120,22 @@ serde_json = "1"
 # flume gives them (a-host-has-no-runner); and weir-bounded, for the Halt
 # that the attach call takes; and weir-words, which alone knows what a
 # secret and a path of a computer look like in words, and cleans them.
-weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
-weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
-weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
-weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
+weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
+weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
+weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
+weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
 # weir's generator and check of a store's schema, at the revision of
 # weir's other crates: flume-events holds its committed Rust to what it
 # writes (each-stores-events-have-one-schema-and-one-generator).
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
 # weir's one check of a value against its version, which the generated
 # Rust of flume-events and of flume-host-socket calls, at the revision of
 # weir's other crates
 # (weir-instance-holds-the-one-check-of-a-value-against-its-version).
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
 # weir's skeleton of a resident, at the revision of weir's other crates:
 # the opening of a tool's store for a drive, its runtime and the tasks it
 # tracks, the kit its tests run in, a tool's version and its order, and
@@ -146,11 +146,11 @@ weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce
 # a-tool-reads-its-version-from-the-package-that-installed-it,
 # an-older-client-never-ends-a-newer-resident,
 # a-resident-writes-why-it-ends).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
 # The types of a decision, which flume-core's one function takes and gives, in
 # a crate with no dependency
 # (decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database).
-weir-decide = { git = "https://github.com/boomdrivedev/weir", rev = "7df0de0ce4ddd54535615b5bda21eefe4e3a2f28" }
+weir-decide = { git = "https://github.com/boomdrivedev/weir", rev = "3c7352310a399e53885c3398c9b71da34f2a32e9" }
 # LiveStore's Rust client, at the source and revision weir takes it from,
 # afterthought's livestore-contrib at edeedc8, so that weir-resident's
 # store and flume's are one crate: no crate of it is on crates.io, so each

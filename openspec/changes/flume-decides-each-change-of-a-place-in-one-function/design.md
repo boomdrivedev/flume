@@ -236,7 +236,7 @@ An end's delivery is an event of the drive's store, in the write that records th
 
 A reader with no storage of its own reads the ends that this computer wrote from their commit, in the order written, and the cloud is not asked. So a caller gets its end with the cloud away.
 
-A read of a store gives its events and the number up to which the cloud has settled the order. The cache keeps the settled part and reads the rest again each time. A reader's position is found by the key of its confirmation, so an end that the cloud's order gives another number is not handed over twice. `flume inbox --after <n>` reads the settled order alone. weir-delivery keeps one position for each writer (weir's commit `7df0de0c`).
+A read of a store gives its events and the number up to which the cloud has settled the order. The cache keeps the settled part and reads the rest again each time. A reader's position is found by the key of its confirmation, so an end that the cloud's order gives another number is not handed over twice. `flume inbox --after <n>` reads the settled order alone. weir-delivery keeps one position for each writer (weir's commit `3c7352310a`).
 
 A hibernated stop-short that has its answer is no end again while it waits for its resume.
 

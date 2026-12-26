@@ -15,7 +15,7 @@ use flume_conformance::engine::settling::deliver_fix;
 use flume_conformance::engine::world::{halted, launch, launched, World};
 use flume_core::{Engine, HeldStates, Retry};
 use flume_fakes::Plan;
-use flume_seams::{DriveStore, Event, Halted, StageState, LOCAL_DRIVE};
+use flume_seams::{DriveStore, Event, Halted, HostRecords, StageState, LOCAL_DRIVE};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -75,6 +75,8 @@ pub(super) struct Queued {
     states: Arc<HeldStates>,
     drive: Arc<OpenDrive>,
     host: Arc<OpenDrive>,
+    /// Moved by each event of a place that stands.
+    changed: watch::Sender<u64>,
     tasks: Tasks,
 }
 
@@ -114,6 +116,7 @@ impl Queued {
             states,
             drive,
             host,
+            changed: watch::channel(0).0,
             tasks,
         };
         queued.open_queues().await;
@@ -123,7 +126,7 @@ impl Queued {
     /// Opens the queues, as flume host does each time that it opens the
     /// drive's store.
     async fn open_queues(&self) {
-        let (changed, _) = watch::channel(0);
+        let changed = self.changed.clone();
         let (states, reads) = (self.states.clone(), self.reads.clone());
         let opened = self.queues.open(
             LOCAL_DRIVE,
@@ -403,4 +406,48 @@ fn an_act_that_an_earlier_run_began_ends_as_a_look_finds_it() {
             queued.shut().await;
         });
     }
+}
+
+/// What a look reads of an agent, such as its exit, is an event of the
+/// computer's own store alone. Whoever waits for a place to change hears each
+/// such event from the queue, as it hears those of the drive's store
+/// (flume-host-decides-each-places-events-in-turn).
+#[test]
+fn each_event_of_a_place_wakes_whoever_waits_for_it_to_change() {
+    kit::run(Setup::default(), |kit| async move {
+        let queued = Queued::open(kit).await;
+        let (drive, host) = (queued.drive.clone(), queued.host.clone());
+        let written = move |place: &str| {
+            let own = host.records_of(place).expect("the records").len();
+            (own, drive.events_of(place).expect("the events").len())
+        };
+        let wrote = written.clone();
+        let place = queued.core(move |_, engine| {
+            launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+            let place = engine().places_of_drive(LOCAL_DRIVE).expect("the places")[0].clone();
+            (wrote(&place), place)
+        });
+        let (before, place) = place.await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let heard = *queued.changed.borrow();
+
+        let after = queued.core(move |of, engine| {
+            of.terminal.kill(&World::identity("fix", "one", "code", 1));
+            engine().settle(Some(&World::id("fix", "one")));
+            written(&place)
+        });
+        let after = after.await;
+        assert!(after.0 > before.0, "the exit is in the computer's store");
+        let events = (after.0 - before.0 + after.1 - before.1) as u64;
+        let mut hears = queued.changed.subscribe();
+        let all = hears.wait_for(|count| *count >= heard + events);
+        let came = tokio::time::timeout(Duration::from_secs(60), all).await;
+        let came = matches!(came, Ok(Ok(_)));
+        assert!(
+            came,
+            "of {events} events, {} were heard",
+            *queued.changed.borrow() - heard
+        );
+        queued.shut().await;
+    });
 }

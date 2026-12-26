@@ -393,7 +393,7 @@ impl Decide for Places {
                 };
                 Ok(self.writes(id, act.id(), standing, changed, vec![]))
             }
-            Message::Stored(_) | Message::News => Ok(Decision::new()),
+            Message::Stored(_) | Message::News | Message::EventsConfirmed => Ok(Decision::new()),
         }
     }
 
