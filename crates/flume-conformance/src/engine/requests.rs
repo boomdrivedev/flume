@@ -1356,9 +1356,12 @@ pub fn refused_after_the_act() -> Vec<String> {
 /// after, and gives each whose asker is not told that the agent ended.
 pub fn refused_after_an_end() -> Vec<String> {
     type Case = (&'static str, fn() -> Result<(), String>);
-    let cases: [Case; 3] = [
+    let cases: [Case; 6] = [
         ("a retry", a_retry_unrecorded),
         ("a stop", a_second_stop_unrecorded),
+        ("a stop over a full store", a_stop_over_a_full_store),
+        ("a drop of an agent let go", a_drop_of_an_agent_let_go),
+        ("a stop of an agent left in a pane", a_stop_of_an_agent_left),
         ("an answer to a decision", a_decision_unrecorded),
     ];
     let of = |(name, case): Case| -> Box<dyn FnOnce() -> Option<String> + Send> {
@@ -1388,14 +1391,63 @@ fn a_retry_unrecorded() -> Result<(), String> {
     names_the_end(why, &World::identity("patch", "one", "code", 1))
 }
 
-/// A stop of an agent that was let go to hibernate and still works: the stop
-/// is recorded, the agent ends, and the stop of its hibernation is refused.
-fn a_second_stop_unrecorded() -> Result<(), String> {
+/// A patch whose agent was let go to hibernate and still works.
+fn let_go() -> Result<(World, PlaceId, Identity), String> {
     let (world, id) = standing(Of::Patch, State::Short)?;
     let agent = World::identity("patch", "one", "code", 1);
     world.terminal.set_state(&agent, AgentState::Working);
     world.host.advance(flume_core::KEEP_OPEN + 60);
     world.settle(&id);
+    Ok((world, id, agent))
+}
+
+/// A stop of an agent that was let go to hibernate, over a store that takes
+/// nothing from its close on: its hibernation stands, so the asker hears why
+/// the stop of that is refused, and never that the end is recorded.
+fn a_stop_over_a_full_store() -> Result<(), String> {
+    let (world, id, agent) = let_go()?;
+    let drive = world.drive.clone();
+    let refuses = move || drive.refuse_every(Some(FULL));
+    world.terminal.during_next_close(refuses);
+    let why = asked(&world, &world.engine, &id, Of::Patch, "stop!");
+    in_the_stores_words(why.clone())?;
+    names_the_end(why, &agent)
+}
+
+/// A drop of an agent that was let go to hibernate, where the store refuses
+/// how its close ended: no other write says that it ended.
+fn a_drop_of_an_agent_let_go() -> Result<(), String> {
+    let (world, id, agent) = let_go()?;
+    world.drive.refuse_holding(ACT_ENDED, Some(FULL));
+    let why = asked(&world, &world.engine, &id, Of::Patch, "drop!");
+    nothing_says_the_end(why, &agent)
+}
+
+/// A stop of an agent that the terminal brought back and flume left in its
+/// conversation's pane, where the store refuses how its close ended.
+fn a_stop_of_an_agent_left() -> Result<(), String> {
+    let world = World::new();
+    let id = super::restart::brought_back_bare(&world)?;
+    world.drive.refuse_holding(ACT_ENDED, Some(FULL));
+    let why = asked(&world, &world.engine(), &id, Of::Talk, "stop");
+    nothing_says_the_end(why, &World::identity("research", "one", "talk", 1))
+}
+
+/// The words `why` say that `agent` ended and that this was not recorded.
+fn nothing_says_the_end(why: Option<String>, agent: &Identity) -> Result<(), String> {
+    in_the_stores_words(why.clone())?;
+    let says = format!("the agent {agent} ended, which was not recorded: ");
+    ensure!(
+        why.as_deref().is_some_and(|why| why.contains(&says)),
+        "what is recorded is not told right: {why:?}"
+    );
+    Ok(())
+}
+
+/// A stop of an agent that was let go to hibernate and still works: the stop
+/// is recorded, the agent ends, and the stop of its hibernation is refused.
+fn a_second_stop_unrecorded() -> Result<(), String> {
+    let (world, id, agent) = let_go()?;
     let drive = world.drive.clone();
     world.terminal.during_next_close(move || {
         drive.refuse_holding("v10.StopRequested", Some(FULL));

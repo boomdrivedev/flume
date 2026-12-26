@@ -225,6 +225,18 @@ impl Engine {
             return Ok(AgentEnded::default());
         };
         let identity = start.identity.clone();
+        // Whether a write from here on says that it ended: not where its
+        // stage was over before, but that a stop is the end of a session let
+        // go to hibernate, which that stop records next.
+        let stage = &read.state.stages[index];
+        let let_go = stage.end.as_ref().and_then(|end| end.closed);
+        let says = match (stage.state, let_go) {
+            (StageState::EndedShort, Some(closed)) => {
+                asked.is_some() && closed.by == ClosedBy::Hibernated
+            }
+            (StageState::EndedShort, None) => true,
+            (state, _) => state.running(),
+        };
         let record = || match &asked {
             Some(ask) => self
                 .ask_or_why(id, CallerAsked { ask: ask.clone() })
@@ -242,7 +254,7 @@ impl Engine {
             let what = format!("the run {identity}");
             let ended = self.end_start_or_why(id, &identity, StartEnds::Stopped, None);
             return Ok(AgentEnded {
-                unrecorded: unrecorded(&what, ended.err(), closed),
+                unrecorded: unrecorded(&what, ended.err(), closed, says),
                 what: Some(what),
             });
         }
@@ -274,7 +286,7 @@ impl Engine {
         let ended = self.end_start_or_why(id, &identity, StartEnds::StoppedByCaller, starting);
         let what = format!("the agent {identity}");
         Ok(AgentEnded {
-            unrecorded: unrecorded(&what, stopped.and(ended).err(), closed),
+            unrecorded: unrecorded(&what, stopped.and(ended).err(), closed, says),
             what: (reading.state != AgentState::Stopped).then_some(what),
         })
     }
@@ -296,7 +308,8 @@ impl Engine {
         }
         let what = format!("the agent {}", start.identity);
         match self.close_agent(id, start) {
-            Ok(closed) => unrecorded(&what, None, closed).map_or(Ok(()), Err),
+            // No other write says that it ended.
+            Ok(closed) => unrecorded(&what, None, closed, false).map_or(Ok(()), Err),
             Err(reason) => Err(format!("{what} did not end: {reason}")),
         }
     }
@@ -880,8 +893,9 @@ impl Engine {
         let stopped = self.stop_hibernated(place);
         let what: Vec<String> = ended.what.into_iter().collect();
         match (ended.unrecorded, stopped) {
-            (Some(why), _) => Answer::refused(why),
-            (None, Err(why)) => Answer::refused(after_ends(&what, why)),
+            // The hibernation stands, so this is told before all else.
+            (_, Err(why)) => Answer::refused(after_ends(&what, why)),
+            (Some(why), Ok(_)) => Answer::refused(why),
             (None, Ok(_)) => self.acted(Act::Stop, place),
         }
     }
@@ -1197,7 +1211,7 @@ impl Engine {
             None,
         );
         let what = format!("the conversation {}", held.stages[index].name);
-        if let Some(why) = unrecorded(&what, ended.err(), closed) {
+        if let Some(why) = unrecorded(&what, ended.err(), closed, true) {
             return Answer::refused(why);
         }
         self.settle_place(place);
@@ -1649,11 +1663,18 @@ impl Drop for Handing<'_> {
 }
 
 /// What is not recorded of `what`, which ended: its end, for `ended`, or, where
-/// that stands, only how its agent's close ended, for `closed`. None where the
-/// store took both.
-fn unrecorded(what: &str, ended: Option<String>, closed: Option<String>) -> Option<String> {
+/// a write that the store took `says` that end, only how its close ended, for
+/// `closed`. Where none says it, the close's end was all that would. None where
+/// the store took both.
+fn unrecorded(
+    what: &str,
+    ended: Option<String>,
+    closed: Option<String>,
+    says: bool,
+) -> Option<String> {
     match (ended, closed) {
         (Some(why), _) => Some(format!("{what} ended, which was not recorded: {why}")),
+        (None, Some(why)) if !says => Some(format!("{what} ended, which was not recorded: {why}")),
         (None, Some(why)) => Some(format!(
             "{what} ended, which is recorded, but not the end of its close: {why}"
         )),
