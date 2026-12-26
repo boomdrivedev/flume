@@ -179,7 +179,7 @@ impl Engine {
         };
         let claimed = self.ask_or_why(place, MoveClaimed { made: made.clone() })?;
         match claimed {
-            None => Err(format!("no place {place} stands on this host")),
+            None => Err(self.no_place(place)),
             Some(Some(why)) => Err(why),
             Some(None) => Ok(()),
         }

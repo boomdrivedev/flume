@@ -130,7 +130,7 @@ impl Engine {
         confirms: bool,
     ) -> Result<Option<Answer>, String> {
         let Some(held) = self.document(place) else {
-            return Err(format!("no place {place} stands on this host"));
+            return Err(self.no_place(place));
         };
         let Some(key) = newest(&held, of)? else {
             let over = !matches!(held.phase, Phase::Live | Phase::Making { .. });
@@ -237,7 +237,7 @@ impl Engine {
                     .map(|held| held.place.id.clone())
                     .collect();
                 if named.is_empty() {
-                    return Answer::refused(format!("no place {id} stands on this host"));
+                    return Answer::refused(self.no_place(id));
                 }
                 Some(named)
             }

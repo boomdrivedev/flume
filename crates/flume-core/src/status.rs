@@ -205,7 +205,7 @@ impl Engine {
             (Some(id), None) => tidied_in(&every.held, id).collect(),
         };
         if let (Some(id), []) = (place, held.as_slice()) {
-            return Answer::refused(format!("no place {id} stands on this host"));
+            return Answer::refused(self.no_place(id));
         }
         let owing = self.owing();
         // The queue is read once, before the places and from the same

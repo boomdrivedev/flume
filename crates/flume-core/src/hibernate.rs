@@ -64,7 +64,7 @@ impl Engine {
     pub fn hibernate(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         if held.phase != Phase::Live {
@@ -100,7 +100,7 @@ impl Engine {
     pub fn resume(&self, place: &PlaceId) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         let nothing = || {
@@ -156,7 +156,7 @@ impl Engine {
         answering: &Answering,
     ) -> Answer {
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         let Some(key) = waited_key(&held) else {
@@ -268,7 +268,7 @@ impl Engine {
             Start::Unanswered(words) => Err(words),
             Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => Err(reason),
             Start::Unresolved(reason) => Err(reason),
-            Start::NoPlace => Err(format!("no place {place} stands on this host")),
+            Start::NoPlace => Err(self.no_place(place)),
         }
     }
 

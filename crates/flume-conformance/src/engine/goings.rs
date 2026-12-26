@@ -190,6 +190,10 @@ fn a_place_whose_records_do_not_read(_: &()) -> Outcome {
     ensure_eq!(named, vec![(one.as_str(), unread)], "the unread places");
     let stopped = world.engine().stop(&two, true);
     ensure!(stopped.refusal().is_none(), "the other's stop: {stopped:?}");
+
+    let dropped = world.engine().drop_place(&World::id("build", "one"), true);
+    let why = dropped.refusal().unwrap_or_default();
+    ensure!(why.contains(unread), "the drop of the one: {dropped:?}");
     Ok(())
 }
 

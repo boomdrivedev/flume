@@ -73,7 +73,7 @@ impl Engine {
         let targets: Vec<PlaceId> = match place {
             Some(id) => {
                 if self.store.read(id).is_none() && !tidy.removed.contains(id) {
-                    return Answer::refused(format!("no place {id} stands on this host"));
+                    return Answer::refused(self.no_place(id));
                 }
                 vec![id.clone()]
             }

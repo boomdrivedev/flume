@@ -61,7 +61,7 @@ impl Engine {
             Some(id) => {
                 let held = self.held_for_line(id);
                 if held.is_empty() {
-                    return Answer::refused(format!("no place {id} stands on this host"));
+                    return Answer::refused(self.no_place(id));
                 }
                 held
             }

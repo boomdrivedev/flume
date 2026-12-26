@@ -1713,7 +1713,7 @@ impl Engine {
     fn set_priority(&self, place: &PlaceId, priority: i64) -> Result<String, String> {
         let over = || format!("the work of the place {place} is over");
         let Some(read) = self.store.read(place) else {
-            return Err(format!("no place {place} stands on this host"));
+            return Err(self.no_place(place));
         };
         if read.state.phase != Phase::Live {
             return Err(over());

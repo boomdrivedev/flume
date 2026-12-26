@@ -111,7 +111,7 @@ impl Engine {
             Some(ask) => ask.clone(),
             None => match self.store.read(id) {
                 Some(read) => self.ask_now(&read.state, kept.index),
-                None => return Answer::refused(format!("no place {id} stands on this host")),
+                None => return Answer::refused(self.no_place(id)),
             },
         };
         let handed = match self.hand(id, &kept.start, &asked(&question, words)) {

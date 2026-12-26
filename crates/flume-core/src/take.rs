@@ -71,7 +71,7 @@ impl Engine {
     pub(crate) fn take_here(&self, place: &PlaceId) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         if !base_place(&held.place.kind) {

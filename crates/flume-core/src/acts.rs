@@ -78,7 +78,7 @@ impl Engine {
     /// program can run it.
     pub fn prompt(&self, place: &PlaceId, stage: &str) -> Answer {
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         let Some(index) = held.stages.iter().position(|held| held.name == stage) else {
@@ -475,7 +475,7 @@ impl Engine {
         }
         self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         if held.phase != Phase::Live {
@@ -792,7 +792,7 @@ impl Engine {
     pub fn stop(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_ending(place);
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         if hibernating(&read.state).is_some() || hibernated_waiting(&read.state).is_some() {
             return match self.stop_hibernated(place) {
@@ -867,6 +867,9 @@ impl Engine {
         made: Option<&MemberMove>,
         words: &str,
     ) -> Answer {
+        if self.store.read_or_why(place).is_err() {
+            return Answer::refused(self.no_place(place));
+        }
         if let Some(read) = self.store.read(place) {
             let held = read.state;
             if base_place(&held.place.kind) && held.phase == Phase::Live {
@@ -1013,7 +1016,7 @@ impl Engine {
     pub fn finish(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         let current = held.current.filter(|index| {
@@ -1192,7 +1195,7 @@ impl Engine {
             },
         );
         match refused {
-            None => Answer::refused(format!("no place {place} stands on this host")),
+            None => Answer::refused(self.no_place(place)),
             Some(Some(reason)) => Answer::refused(reason),
             Some(None) => self.acted(Act::Decide, place),
         }
@@ -1235,7 +1238,7 @@ impl Engine {
         let Some(read) = self.store.read(place) else {
             return Answer::refused(match tidied_in(&self.every_held(), place).next() {
                 Some(_) => over(place),
-                None => format!("no place {place} stands on this host"),
+                None => self.no_place(place),
             });
         };
         if let Some(key) = &answering.key {
@@ -2000,7 +2003,7 @@ impl Engine {
         answering: &Answering,
     ) -> Answer {
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(self.no_place(place));
         };
         let held = read.state;
         let name = held.stages[index].name.clone();
@@ -2041,7 +2044,7 @@ impl Engine {
             | Start::Unresolved(reason)
             | Start::Lapsed(reason)
             | Start::Over(reason) => Answer::refused(reason),
-            Start::NoPlace => Answer::refused(format!("no place {place} stands on this host")),
+            Start::NoPlace => Answer::refused(self.no_place(place)),
         }
     }
 }
