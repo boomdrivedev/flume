@@ -1,11 +1,62 @@
 //! The engine's scenarios over the fakes.
 
 use flume_conformance::engine;
-use flume_conformance::scenario::{pass_all, Scenario};
+use flume_conformance::scenario::{failures, pass_all, Scenario};
 
+/// The engine's scenarios beside each other, each over a world of its own.
+/// The lines that hosts log of a change no event says are a thread's own, so
+/// each is read on the thread that ran its scenario.
 #[test]
 fn the_engine_passes_its_scenarios() {
-    pass_all("engine", &engine::scenarios(), || ());
+    let every = engine::scenarios();
+    let failed = beside_each_other(&every, |scenario| {
+        failures(std::slice::from_ref(scenario), || ())
+            .into_iter()
+            .map(|(name, failure)| format!("  {name}: {failure}"))
+            .collect()
+    });
+    assert!(
+        failed.is_empty(),
+        "{} of {} engine scenarios failed:\n{}",
+        failed.len(),
+        every.len(),
+        failed.join("\n")
+    );
+}
+
+/// What `run` gives of each of `scenarios`, in their order. Each thread
+/// takes the next scenario that none has.
+fn beside_each_other(
+    scenarios: &[Scenario<()>],
+    run: impl Fn(&Scenario<()>) -> Vec<String> + Sync,
+) -> Vec<String> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |count| count.get().min(8));
+    let mut given: Vec<(usize, Vec<String>)> = std::thread::scope(|scope| {
+        let each: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut given = vec![];
+                    loop {
+                        let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let Some(scenario) = scenarios.get(at) else {
+                            return given;
+                        };
+                        given.push((at, run(scenario)));
+                    }
+                })
+            })
+            .collect();
+        each.into_iter()
+            .flat_map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    });
+    given.sort_by_key(|(at, _)| *at);
+    given.into_iter().flat_map(|(_, words)| words).collect()
 }
 
 #[test]
@@ -273,6 +324,14 @@ fn a_world_holds_the_store_of_local_alone() {
     assert!(world.host.attached_drives().is_empty());
 }
 
+/// The title that a launch gives its place, and the subject that the place
+/// is submitted under, run alone as the drive store's scenarios are
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+#[test]
+fn titles_are_kept_and_submitted() {
+    pass_all("titles", &engine::titles::scenarios(), || ());
+}
+
 /// How each message and end that waits at an address reaches its agent,
 /// run alone as a stage that proposes is
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
@@ -354,28 +413,8 @@ fn a_moving_clock_leaves_each_change_said_by_its_events() {
     every.extend(engine::live_controls::scenarios());
     every.extend(engine::agent_processes::scenarios());
     every.extend(engine::sent_notes::scenarios());
-    // Each thread takes the next scenario that none has. The clock and the
-    // lines that hosts log are a thread's own.
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(1, |count| count.get().min(8));
-    let unsaid: Vec<String> = std::thread::scope(|scope| {
-        let each: Vec<_> = (0..threads)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut unsaid = vec![];
-                    while let Some(scenario) =
-                        every.get(next.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
-                    {
-                        unsaid.extend(unsaid_on_a_moving_clock(scenario));
-                    }
-                    unsaid
-                })
-            })
-            .collect();
-        each.into_iter()
-            .flat_map(|thread| thread.join().expect("a scenario's panic is caught"))
-            .collect()
-    });
+    // The clock and the lines that hosts log are a thread's own.
+    let unsaid = beside_each_other(&every, unsaid_on_a_moving_clock);
     assert!(
         unsaid.is_empty(),
         "{} changes are said by no event on a clock that moves:\n{}",

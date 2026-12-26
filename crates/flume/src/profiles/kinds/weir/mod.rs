@@ -15,6 +15,9 @@
 //! spells it, which the core resolves at its place's launch as a launch's
 //! name
 //! (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats). A
+//! kind's `lands_as`, the type that its places' work lands as, is given as
+//! weir's crate reads it in both formats, and none where the kind gives
+//! none (flume-lands-a-place-under-its-title-and-its-kinds-type). A
 //! kind's `agents` table, and a `[kinds.<kind>]` table that gives settings
 //! to a kind declared elsewhere, are weir's too: each is mapped onto the
 //! seam's settings for every stage and for each stage it names, the latter
@@ -27,8 +30,8 @@
 //! A prompt is a path relative to its declaration's file, read beside it:
 //! at the same revision for a repository's, on disk for a launch's, and
 //! from the binary for flume's own, whose versions are each a declaration
-//! of its own with its prompts beside it, change@1 to change@13, chore@1
-//! and chore@2, and fix@1 and fix@2 side by side, change@6 to change@13
+//! of its own with its prompts beside it, change@1 to change@14, chore@1
+//! to chore@3, and fix@1 to fix@3 side by side, change@6 to change@14
 //! statechart kinds.
 //!
 //! A statechart kind, a table holding `regions`, is read by weir-kinds into
@@ -142,13 +145,13 @@ const KIND_TOML: &str = "kind.toml";
 
 /// flume's own kinds, one declaration per version, each in a directory of
 /// its own under `own/`, `<name>@<version>/kind.toml` with its prompts
-/// beside it under `prompts/`: change@1 to change@13 side by side, then
-/// chore@1 and chore@2, then fix@1 and fix@2, each name's versions in
-/// ascending order so its last is its newest. change@4 to change@13, chore@2
-/// and fix@2 give each stage's agent `full` and say in each prompt that
+/// beside it under `prompts/`: change@1 to change@14 side by side, then
+/// chore@1 to chore@3, then fix@1 to fix@3, each name's versions in
+/// ascending order so its last is its newest. change@4 to change@14, chore@2,
+/// chore@3, fix@2 and fix@3 give each stage's agent `full` and say in each prompt that
 /// stopping short is its one way to ask
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5
-/// to change@13 work each change through OpenSpec's own commands,
+/// to change@14 work each change through OpenSpec's own commands,
 /// change@6 is change@5 as a statechart kind, its stages propose, apply and
 /// verify
 /// (each-next-version-of-a-family-kind-is-a-statechart-kind), change@7
@@ -173,10 +176,17 @@ const KIND_TOML: &str = "kind.toml";
 /// unambiguous to me"), change@12 is change@11 whose verify writes
 /// nothing inside the place while the checks run, its report among it
 /// (a-steps-report-is-written-where-no-gate-reads),
-/// and change@13 is change@12 whose stages each give their agent's program
+/// change@13 is change@12 whose stages each give their agent's program
 /// its own auto-compact window, a larger one for propose and verify, which
 /// compare, than for apply, which builds
-/// (each-stage-of-a-kind-declares-its-agents-window).
+/// (each-stage-of-a-kind-declares-its-agents-window),
+/// and change@14 is change@13 whose agents make one commit for the proposal,
+/// one for each task and one for the archive
+/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick), and whose
+/// landing is a `feat`
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type). chore@3 and fix@3 are
+/// chore@2 and fix@2 whose prompt has its agent leave to the merge queue
+/// what the merge queue checks.
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[
@@ -415,6 +425,24 @@ const OWN: &[Own] = &[
         ],
     },
     Own {
+        identity: "flume/change@14",
+        declaration: include_str!("own/change@14/kind.toml"),
+        prompts: &[
+            (
+                "prompts/propose.md",
+                include_str!("own/change@14/prompts/propose.md"),
+            ),
+            (
+                "prompts/apply.md",
+                include_str!("own/change@14/prompts/apply.md"),
+            ),
+            (
+                "prompts/verify.md",
+                include_str!("own/change@14/prompts/verify.md"),
+            ),
+        ],
+    },
+    Own {
         identity: "flume/chore@1",
         declaration: include_str!("own/chore@1/kind.toml"),
         prompts: &[(
@@ -431,6 +459,14 @@ const OWN: &[Own] = &[
         )],
     },
     Own {
+        identity: "flume/chore@3",
+        declaration: include_str!("own/chore@3/kind.toml"),
+        prompts: &[(
+            "prompts/code.md",
+            include_str!("own/chore@3/prompts/code.md"),
+        )],
+    },
+    Own {
         identity: "flume/fix@1",
         declaration: include_str!("own/fix@1/kind.toml"),
         prompts: &[("prompts/code.md", include_str!("own/fix@1/prompts/code.md"))],
@@ -439,6 +475,11 @@ const OWN: &[Own] = &[
         identity: "flume/fix@2",
         declaration: include_str!("own/fix@2/kind.toml"),
         prompts: &[("prompts/code.md", include_str!("own/fix@2/prompts/code.md"))],
+    },
+    Own {
+        identity: "flume/fix@3",
+        declaration: include_str!("own/fix@3/kind.toml"),
+        prompts: &[("prompts/code.md", include_str!("own/fix@3/prompts/code.md"))],
     },
 ];
 
@@ -495,7 +536,7 @@ impl Kinds for Weir {
     /// weir-kinds' package reader over its declaration and prompts by
     /// their paths within its version's directory, at the identity it is
     /// held at, with its content's hash over those paths and bytes; thirteen
-    /// versions of `change` and two each of `chore` and `fix` among them.
+    /// versions of `change` and three each of `chore` and `fix` among them.
     fn flumes_own(&self) -> Vec<Packaged> {
         OWN.iter()
             .map(|own| {
@@ -1139,6 +1180,7 @@ fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>)
         branch_prefix: kind.branch.clone(),
         starts_unready: kind.starts_unready,
         lands: kind.lands,
+        lands_as: kind.lands_as.clone(),
         agents: map_agents(&kind.agents, &format!("{at}.agents"), beside, problems),
         stages: kind
             .stages
@@ -1215,6 +1257,7 @@ fn map_statechart(
         branch_prefix: kind.branch.clone(),
         starts_unready: false,
         lands: kind.lands,
+        lands_as: kind.lands_as.clone(),
         agents: KindSettings::default(),
         stages: vec![],
         label: kind.label.clone(),
@@ -2602,6 +2645,35 @@ agents = [{ instructions = "keep it short" }]
         );
     }
 
+    /// kinds-profile's "Both formats, given and left out".
+    #[test]
+    fn a_kind_gives_what_it_lands_as() {
+        let given = |repository: &Tree| match repository.read() {
+            KindsRead::Read { kinds, .. } => kinds
+                .into_iter()
+                .map(|kind| (kind.name, kind.lands_as))
+                .collect::<BTreeMap<_, _>>(),
+            other => panic!("the declaration read as {other:?}"),
+        };
+        let feat = Some("feat".to_string());
+        assert_eq!(
+            given(&declaring_trained(&trained("lands_as = \"feat\""))),
+            BTreeMap::from([
+                ("mend".to_string(), None),
+                ("train".to_string(), feat.clone())
+            ]),
+            "a simple kind that gives it and one that does not"
+        );
+        let repository = declaring_persona("lands-as");
+        assert_eq!(given(&repository)["persona"], None, "a statechart kind's");
+        repository.write(
+            DECLARATION,
+            &PERSONA.replacen("lands = true\n", "lands = true\nlands_as = \"feat\"\n", 1),
+        );
+        repository.commit("persona lands as a feature");
+        assert_eq!(given(&repository)["persona"], feat, "a statechart kind's");
+    }
+
     #[test]
     fn a_landing_fix_weir_refuses_is_named_in_weirs_words() {
         // A bare name, a name with no version, and either field on a kind
@@ -2847,13 +2919,13 @@ agents = [{ instructions = "keep it short" }]
     /// conflict's fix merges the revision the merge queue names, which the
     /// host's clone holds
     /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs); change@1
-    /// to change@13, chore@1, chore@2, fix@1 and fix@2 among them.
+    /// to change@14, chore@1 to chore@3 and fix@1 to fix@3 among them.
     #[test]
     fn no_own_kind_tells_an_agent_to_call_a_remote() {
         let read: Vec<&str> = OWN.iter().map(|own| own.identity).collect();
         assert!(
-            read.contains(&"flume/change@13"),
-            "change@13 among the versions read: {read:?}"
+            read.contains(&"flume/change@14"),
+            "change@14 among the versions read: {read:?}"
         );
         for own in OWN {
             let files =

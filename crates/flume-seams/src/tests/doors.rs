@@ -17,6 +17,7 @@ fn simple(name: &str) -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -48,6 +49,7 @@ fn a_kind_that_no_event_could_hold_is_refused_where_it_is_read() {
     };
     for (length, fits) in [(300, true), (301, false), (400, false)] {
         let of = Kind {
+            lands_as: None,
             statechart: Some(KindStatechart {
                 title: "t".into(),
                 text: String::new(),

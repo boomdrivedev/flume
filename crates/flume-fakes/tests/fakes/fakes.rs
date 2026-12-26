@@ -3118,6 +3118,7 @@ fn kind_at(name: &str, version: u32) -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -3449,6 +3450,7 @@ fn kind_named(name: &str) -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -3993,6 +3995,7 @@ fn the_fake_kinds_reads_a_held_statechart() {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: Some(statechart.clone()),
     };
     kinds.set_kinds("/r", vec![review.clone()]);
@@ -5200,6 +5203,27 @@ fn the_fake_merge_queue_gives_an_open_entry_back() {
     let second = worktree(git.commit("/r", "fix/one", &["b"]));
     assert_ne!(submit(&second), entry, "a new head's entry");
     assert_eq!(queue.submissions("/r", "fix/one").len(), 2);
+}
+
+/// The fake keeps the subject that each submission was given, and tells one
+/// submission from another by its place, launch and number, never by the
+/// subject (flume-lands-a-place-under-its-title-and-its-kinds-type).
+#[test]
+fn the_fake_merge_queue_tells_submissions_apart_without_their_subject() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    let queue = FakeMergeQueue::new(git.clone());
+    queue.reads_numbers();
+    let head = worktree(git.commit("/r", "fix/one", &["a"]));
+    let under = |subject: &str| SubmissionOf {
+        subject: Some(subject.into()),
+        ..a_submission()
+    };
+    let submit = |of: &SubmissionOf| submitted(queue.submit(&place_ref(), of, &head, 0)).id;
+    let first = submit(&under("fix: one"));
+    assert_eq!(submit(&under("chore: one")), first, "asked again");
+    assert_eq!(queue.asked_as(), [under("fix: one"), under("chore: one")]);
 }
 
 /// seam-fakes' "Another priority at the same head".

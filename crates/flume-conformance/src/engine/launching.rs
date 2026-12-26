@@ -130,9 +130,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_change_name_taken,
         },
         Scenario {
-            name: "launch: a change launched naming no version runs change@13, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@13",
+            name: "launch: a change launched naming no version runs change@14, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@14",
             cites: &["22", "154", "19", "162"],
             run: no_version_named,
+        },
+        Scenario {
+            name: "launch: a change launched as change@13 runs change@13, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@13",
+            cites: &["22", "154", "19", "162"],
+            run: change_13_named,
         },
         Scenario {
             name: "launch: a change launched as change@12 runs change@12, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@12",
@@ -190,7 +195,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_1_named,
         },
         Scenario {
-            name: "launch: a launch naming change@14 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13, nothing made",
+            name: "launch: a launch naming change@15 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 14, nothing made",
             cites: &["4", "22", "154"],
             run: a_version_flume_does_not_hold,
         },
@@ -200,7 +205,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_version_the_repository_does_not_hold,
         },
         Scenario {
-            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@13 by status, one named change@12 flume/change@12, one named change@11 flume/change@11, one named change@10 flume/change@10, one named change@9 flume/change@9, one named change@8 flume/change@8, one named change@7 flume/change@7, one named change@6 flume/change@6, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
+            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@14 by status, one named change@13 flume/change@13, one named change@12 flume/change@12, one named change@11 flume/change@11, one named change@10 flume/change@10, one named change@9 flume/change@9, one named change@8 flume/change@8, one named change@7 flume/change@7, one named change@6 flume/change@6, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
             cites: &["22", "154", "19"],
             run: the_identity_status_names,
         },
@@ -621,11 +626,17 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
 
 fn the_identity_status_names(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let thirteen = launched_as(&world, "change", "thirteen")?;
+    let fourteen = launched_as(&world, "change", "fourteen")?;
+    ensure_eq!(
+        fourteen.identity.as_deref(),
+        Some("flume/change@14"),
+        "the identity of a change named with no version"
+    );
+    let thirteen = launched_as(&world, "change@13", "thirteen")?;
     ensure_eq!(
         thirteen.identity.as_deref(),
         Some("flume/change@13"),
-        "the identity of a change named with no version"
+        "the identity of change@13"
     );
     let twelve = launched_as(&world, "change@12", "twelve")?;
     ensure_eq!(
@@ -729,7 +740,11 @@ fn launched_as(world: &World, kind: &str, name: &str) -> Result<flume_core::Plac
 }
 
 fn no_version_named(_: &()) -> Outcome {
-    a_chart_change_launched("change", 13)
+    a_chart_change_launched("change", 14)
+}
+
+fn change_13_named(_: &()) -> Outcome {
+    a_chart_change_launched("change@13", 13)
 }
 
 fn change_12_named(_: &()) -> Outcome {
@@ -926,10 +941,10 @@ fn change_1_named(_: &()) -> Outcome {
 
 fn a_version_flume_does_not_hold(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let reason = refused(&world.engine.launch(&launch("change@14", "plan", Some("x"))))?;
+    let reason = refused(&world.engine.launch(&launch("change@15", "plan", Some("x"))))?;
     ensure!(
-        reason.contains("change@14")
-            && reason.contains("versions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13"),
+        reason.contains("change@15")
+            && reason.contains("versions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14"),
         "the refusal names not the version and the versions held: {reason}"
     );
     nothing_made(&world)

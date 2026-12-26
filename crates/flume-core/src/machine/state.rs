@@ -588,6 +588,7 @@ impl PlaceState {
                 claims_origin: of.claims_origin.0.clone(),
                 launch_id: of.launch_id.0.clone(),
                 take_up: settings.take_up,
+                title: settings.title,
             },
             phase: Phase::Making { by: String::new() },
             readiness: Readiness::default(),

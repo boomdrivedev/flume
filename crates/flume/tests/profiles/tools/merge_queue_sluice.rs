@@ -1843,6 +1843,34 @@ fn a_queue_the_settles_never_step_is_decided_by_sluices_host_process() {
     );
 }
 
+/// merge-queue-profile's "The landing's line in the pinned sluice": a
+/// sluice of before 23 December 2026 writes the subject after
+/// `chore(land): #<n> `, so the line is held to hold it, not to be it
+/// (a-landing-writes-one-commit-per-entry-naming-its-work-and-its-verdict).
+#[test]
+fn a_landing_names_its_places_subject() {
+    let subject = "feat: a place keeps its launch";
+    let harness = Harness::new();
+    let (place, head) = harness.place();
+    let of = SubmissionOf {
+        subject: Some(subject.into()),
+        ..submission_of(&place)
+    };
+    harness.release();
+    let Submitted::Submitted { .. } = harness.seam.submit(&place, &of, &from_worktree(&head), 0)
+    else {
+        panic!("the submit was refused");
+    };
+    let landed = read_until_decided(&harness.seam, &place.repository, "main", &place.branch);
+    let SubmissionState::Landed { commit } = &landed.state else {
+        panic!("the entry came to {landed:?}");
+    };
+    let line = harness
+        .repository
+        .git(&["log", "-1", "--format=%s", &commit.0]);
+    assert!(line.contains(subject), "the landing's first line: {line}");
+}
+
 #[test]
 fn a_conflicts_base_revision_and_words_are_sluices() {
     let harness = Harness::new();

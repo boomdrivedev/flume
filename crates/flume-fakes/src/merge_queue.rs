@@ -24,6 +24,7 @@ pub fn a_submission() -> SubmissionOf {
         place: "01jh0000000000000000000000".into(),
         launch: LaunchedBy::Caller { launch: None },
         number: 1,
+        subject: None,
     }
 }
 
@@ -1468,7 +1469,7 @@ impl FakeMergeQueue {
             SubmitHead::Branch { revision, .. } => revision,
         };
         let numbered = queue.numbered.iter().flatten();
-        let mut numbered = numbered.filter(|(made_as, _)| made_as == of);
+        let mut numbered = numbered.filter(|(made_as, _)| made_as.same_as(of));
         if let Some((_, submission)) = numbered.next().cloned() {
             return match submission.head.as_ref() == Some(at) {
                 true => Submitted::Submitted { submission },

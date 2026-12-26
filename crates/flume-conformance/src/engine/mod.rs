@@ -81,6 +81,7 @@ pub mod submitters;
 pub mod telemetry;
 pub mod terminal_readings;
 pub mod tidying;
+pub mod titles;
 pub mod world;
 
 use crate::Scenario;
@@ -154,5 +155,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(cloud_order::scenarios());
     every.extend(decisions::scenarios());
     every.extend(clones::scenarios());
+    every.extend(titles::scenarios());
     every
 }

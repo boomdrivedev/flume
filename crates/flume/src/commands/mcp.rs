@@ -91,6 +91,7 @@ fn tools() -> Value {
                 "properties": {
                     "kind": text("The kind, by its name or identity."),
                     "name": text("The place's name."),
+                    "title": text("The line that the work lands under, after the type that its kind lands as, for a reader of the release notes: one line of 1 to 200 characters. The place's name in words where none is given; a title with a type of its own, such as `fix: `, keeps it."),
                     "brief": text("The brief, as text."),
                     "base": text("The base the place is cut from and lands on."),
                     "recipient": texts("Each recipient of the place's ends: a session's name or a role's address."),
@@ -174,6 +175,7 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
             for (key, long) in [
                 ("kind", "kind"),
                 ("name", "name"),
+                ("title", "title"),
                 ("brief", "brief"),
                 ("base", "base"),
                 ("mark", "mark"),
@@ -772,6 +774,34 @@ mod tests {
             ),
             Some(
                 ["launch", "--kind", "fix", "--name", "one", "--drive", "drv-a"]
+                    .map(str::to_string)
+                    .to_vec()
+            )
+        );
+    }
+
+    /// command-line's "A title over MCP": the `launch` tool's input takes
+    /// `title`, a string, which the tool turns into `--title`
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[test]
+    fn the_launch_tools_input_takes_a_title() {
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .expect("the launch tool");
+        assert_eq!(
+            launch["inputSchema"]["properties"]["title"]["type"],
+            "string"
+        );
+        let title = "A settle reads each place once";
+        let asked = json!({"kind": "fix", "name": "one", "title": title});
+        assert_eq!(
+            words("launch", &asked),
+            Some(
+                ["launch", "--kind", "fix", "--name", "one", "--title", title]
                     .map(str::to_string)
                     .to_vec()
             )

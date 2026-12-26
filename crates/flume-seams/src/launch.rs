@@ -72,6 +72,13 @@ pub struct Launch {
     /// (one-live-place-for-each-repository-kind-and-name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take_up: Option<Revision>,
+    /// The title of the work: one line of 1 to 200 characters that a reader
+    /// of the release notes understands, which the work lands under. It is
+    /// none when the caller gives none, and the title is then the place's
+    /// name in words
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// The id that the caller gives the launch: 1 to 64 letters, digits,
     /// `_` and `-`. A launch starts once for its id, and an ask with the
     /// same id is answered with the work that stands. An offer's launch

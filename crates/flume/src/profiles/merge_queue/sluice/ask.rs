@@ -13,7 +13,11 @@
 //! place's from its worktree, a base place's by name or a take, names its
 //! folder, its branch, its head where it has one, its drive, `no_wait` and
 //! `json`, and no `caller`, and but for a take its `launch`, whose
-//! submission it is; sluice host
+//! submission it is. A submission given a subject names it as the one line
+//! of `subject`, which sluice writes as the landing's first line, and a
+//! base place's and a take, given none, name none
+//! (a-landing-writes-one-commit-per-entry-naming-its-work-and-its-verdict).
+//! sluice host
 //! answers `stdout` and `stderr` lines while it runs, then `submitted`,
 //! whose `output` is read as a command's. A `claim` of a place's worktree
 //! for flume host's socket, and its `release-claim`, are answered `ok`
@@ -270,7 +274,9 @@ pub fn ask(socket: &Path, ask: &Value, bounds: Bounds) -> Result<Output, Failed>
 /// the submitter and no session. The priority is named whatever it is,
 /// zero too (a-submission-carries-its-places-priority).
 /// A place's submission names whose it is as `launch`
-/// ([`launch`]); a take, which is none of its place, gives none.
+/// ([`launch`]); a take, which is none of its place, gives none. Its
+/// subject, where it has one, is the one line of `subject`, a list with a
+/// line for each worktree, as given.
 pub fn submit(
     folder: &str,
     branch: &str,
@@ -293,6 +299,9 @@ pub fn submit(
     }
     if let Some(of) = of {
         ask["launch"] = launch(of);
+        if let Some(subject) = &of.subject {
+            ask["subject"] = json!([subject]);
+        }
     }
     ask
 }
