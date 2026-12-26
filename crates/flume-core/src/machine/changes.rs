@@ -1266,11 +1266,16 @@ fn over(turn: &mut Turn, next: &HeldState) {
             EndOf::Over { words, head, .. } => Some((words.as_ref()?, head, false)),
             _ => None,
         });
+        // An end with no words, as a landing's, holds no head itself.
+        let kept = next.asks.iter().find_map(|ask| match ask {
+            CallerAsk::BranchKept(head) => Some(head),
+            _ => None,
+        });
         match said {
             Some((words, head, nothing)) => {
                 turn.ended(&over, Some(words), head.as_ref(), nothing);
             }
-            None => turn.ended(&over, None, None, false),
+            None => turn.ended(&over, None, kept, false),
         }
     }
     let kept = |phase: &Phase| match phase {

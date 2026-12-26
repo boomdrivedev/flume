@@ -1295,9 +1295,13 @@ impl Engine {
             }
             (_, onto) => onto,
         };
+        let kept = matches!(verdict, Verdict::Landed { .. })
+            .then(|| self.kept_head(&read.state.place))
+            .flatten();
         let back = self.ask(
             id,
             VerdictGiven {
+                kept,
                 verdict,
                 onto,
                 with,
@@ -1386,7 +1390,7 @@ impl Engine {
     /// change against its base is over by it too, as done, `with`
     /// recording the end that stands in place of a done's. False where
     /// `with` does not
-    /// hold, as where the place's work is over already. An end with words
+    /// hold, as where the place's work is over already. The end
     /// names the head of the branch that flume keeps of the place, as it
     /// stands before the write ([`Engine::kept_head`]).
     pub(crate) fn over_when(
@@ -1407,7 +1411,7 @@ impl Engine {
         words: Option<String>,
         with: OverWith,
     ) -> Result<bool, String> {
-        let read = words.as_ref().and_then(|_| self.store.read(id));
+        let read = self.store.read(id);
         let ended = WorkOver {
             head: read.and_then(|read| self.kept_head(&read.state.place)),
             over,

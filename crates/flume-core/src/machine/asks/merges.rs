@@ -549,6 +549,8 @@ pub(crate) struct VerdictGiven {
     /// flume's bound on going back, for a kind that gives none.
     pub limit: u32,
     pub places: FixPlaces,
+    /// The head of the branch that flume keeps of a place whose work landed.
+    pub kept: Option<Revision>,
 }
 
 /// What follows a verdict's write: the place's fix round started at a
@@ -588,6 +590,8 @@ impl Decides for VerdictGiven {
                 // merge queue gives the outcome again
                 // (flume-confirms-an-outcome-only-once-it-acted-on-it).
                 if held.phase == Phase::Live {
+                    held.asks
+                        .extend(self.kept.clone().map(CallerAsk::BranchKept));
                     held.phase = Phase::Over {
                         over: Over::Landed {
                             commit: commit.clone(),
@@ -775,6 +779,8 @@ impl Decides for WorkOver {
         if !self.with.holds(held, now) {
             return Step::Keep(false);
         }
+        held.asks
+            .extend(self.head.clone().map(CallerAsk::BranchKept));
         held.phase = Phase::Over {
             over: self.over.clone(),
             kept: None,

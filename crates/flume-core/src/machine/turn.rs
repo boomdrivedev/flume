@@ -1984,7 +1984,7 @@ impl<'a> Turn<'a> {
                 self.place_act(*act);
             }
             // What the turn holds of it says how it ended.
-            CallerAsk::Ended(_) | CallerAsk::NoRecord(_) => {}
+            CallerAsk::Ended(_) | CallerAsk::NoRecord(_) | CallerAsk::BranchKept(_) => {}
             CallerAsk::MoveAnswered { id, answer } => self.move_answered(id, answer),
             CallerAsk::ControlAnswered { id, answer } => self.write(answer.event(id)),
         }

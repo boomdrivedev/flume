@@ -625,3 +625,32 @@ fn a_guess_that_stands_stays_a_guess() {
         .collect();
     assert_eq!(sources, ["guess", "guess"]);
 }
+
+/// The end of a place whose work landed or was dropped says that flume keeps
+/// its branch, where the branch holds what its base lacks.
+#[test]
+fn an_end_with_no_words_says_whether_the_branch_is_kept() {
+    for (commits, landed) in [(true, true), (true, false), (false, false)] {
+        let world = World::new();
+        let id = world.launch("one");
+        let head = match commits {
+            true => Some(world.git.commit(REPOSITORY, "fix/one", &["notes.md"])),
+            false => None,
+        };
+        let over = match landed {
+            true => Over::Landed {
+                commit: flume_fakes::commit(7),
+            },
+            false => Over::Dropped,
+        };
+        assert!(world.engine().over(&id, over));
+        let ended = the_one(&world, |event| match event {
+            Event::V10PlaceEnded(of) => Some(of),
+            _ => None,
+        });
+        assert_eq!(
+            (ended.branch_head.0.clone(), *ended.is_branch_kept),
+            (head.map(|head| head.0), commits)
+        );
+    }
+}

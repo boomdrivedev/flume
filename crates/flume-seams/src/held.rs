@@ -193,6 +193,9 @@ pub enum CallerAsk {
     /// The merge queue holds no record any more of the place's earlier
     /// submission of this number.
     NoRecord(u32),
+    /// The place's work ended, and flume keeps its branch, which stands at
+    /// this head.
+    BranchKept(Revision),
     /// The member's move `id` is answered, which ends its claim.
     MoveAnswered { id: String, answer: MoveAnswerFacts },
     /// The live control `id` of the place is answered.
