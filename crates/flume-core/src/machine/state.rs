@@ -750,9 +750,15 @@ impl PlaceState {
             }
             PlaceTidied(of) => {
                 if let Some(over) = over_of(&self.held.phase) {
+                    // The place is named by when its worktree went, however
+                    // late this is recorded.
+                    let gone = match &self.held.phase {
+                        Phase::Gone { at, .. } => *at,
+                        _ => None,
+                    };
                     self.held.phase = Phase::Tidied {
                         over,
-                        at: at(&of.at),
+                        at: gone.unwrap_or(at(&of.at)),
                         pending_for: vec![],
                     };
                 }
