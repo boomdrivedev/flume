@@ -142,6 +142,16 @@ impl Collector {
         paths
     }
 
+    /// The paths asked, once they are `expected`, or as they stand after
+    /// [`WITHIN`]: flume host sends a command's signals after its answer.
+    fn paths_once(&self, expected: &[&str]) -> Vec<String> {
+        let until = Instant::now() + WITHIN;
+        while self.paths() != expected && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.paths()
+    }
+
     fn clear(&self) {
         self.requests.lock().unwrap().clear();
     }
@@ -573,7 +583,7 @@ fn a_callers_collector_is_never_flumes() {
     );
     assert!(printed.contains("TRACEPARENT"), "{printed}");
     assert_eq!(
-        ours.paths(),
+        ours.paths_once(&["/v1/logs", "/v1/metrics", "/v1/traces"]),
         ["/v1/logs", "/v1/metrics", "/v1/traces"],
         "every signal at the table's collector; flume said {:?} and {:?}",
         launched.errors,
@@ -621,7 +631,8 @@ fn otels_variables_turn_signals_off_and_never_on() {
     let place = host.place();
     collector.clear();
     host.retry(&place, &[]);
-    assert_eq!(collector.paths(), ["/v1/logs", "/v1/metrics"]);
+    let sent = ["/v1/logs", "/v1/metrics"];
+    assert_eq!(collector.paths_once(&sent), sent);
 
     let host = Host::new("telemetry-disabled");
     host.sending_to(&collector, "");
@@ -639,8 +650,7 @@ fn otels_variables_turn_signals_off_and_never_on() {
     host.launch(&[]);
     let place = host.place();
     host.retry(&place, &[]);
-    assert!(!collector.paths().contains(&"/v1/traces".to_string()));
-    assert!(!collector.paths().is_empty());
+    assert_eq!(collector.paths_once(&sent), sent);
 }
 
 /// The answers of a launch, a list, a retry and a list of every place on
