@@ -223,6 +223,11 @@ impl Engine {
                 }
             }
         }
+        for (launch, lease, words) in self.store.newly_left(of, &decided.left) {
+            self.log(&format!(
+                "lease {lease} of the launch {launch} is left for a later look: {words}"
+            ));
+        }
         Ok(decided)
     }
 
@@ -375,6 +380,11 @@ impl Engine {
         // ask of a launch with an id does ([`Engine::launch_once`]).
         let turn = PlaceId::new(format!("launch {}", offer.launch));
         let _turn = self.host.settle_lock(&turn, true);
+        // The lease can have run out while this look waited.
+        let live = offer.expires_at(offer.lease);
+        if !live.is_some_and(|at| after(at, self.host.now())) {
+            return Ok(());
+        }
         let drive = self.drives.store(of);
         let launched = || {
             let read = drive.place(place).map(|place| place.is_some());

@@ -86,6 +86,10 @@ pub struct Read {
     pub state: SharedState,
 }
 
+/// A take that a look at the offers left: its launch, its lease's number and
+/// why.
+type LeftTake = (String, i64, String);
+
 /// A place that does not read, by its path, or by its id where that does not
 /// read either, and why.
 pub(crate) type Unread = (String, String);
@@ -126,6 +130,8 @@ pub struct HeldStates {
     closes: Mutex<Vec<(PlaceId, Closing)>>,
     /// Each place that did not read as flume's log last said it, and why.
     unread: Mutex<BTreeMap<String, String>>,
+    /// The takes that the last look at each drive's offers left, and why.
+    takes_left: Mutex<BTreeMap<String, Vec<LeftTake>>>,
     /// The secrets of the starts of every place.
     secrets: Arc<LiveSecrets>,
     /// The computer's own documents.
@@ -608,6 +614,18 @@ impl Joined {
     }
 
     /// Those of `left`, the takes of the drive `drive` that a look left with
+    /// why, that nobody was told of since the last look that left them so.
+    pub(crate) fn newly_left(&self, drive: &str, left: &[LeftTake]) -> Vec<LeftTake> {
+        let told = self.kept.takes_left.lock();
+        let mut told = told.unwrap_or_else(PoisonError::into_inner);
+        let was = told.insert(drive.to_string(), left.to_vec());
+        let was = was.unwrap_or_default();
+        left.iter()
+            .filter(|of| !was.contains(of))
+            .cloned()
+            .collect()
+    }
+
     /// The place whose id is `id`, where this computer registers it. Or why
     /// its own store cannot be read.
     fn registered_as(&self, id: &str) -> Result<Option<Registered>, String> {
