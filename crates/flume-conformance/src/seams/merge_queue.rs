@@ -8,6 +8,7 @@
 //! (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_fakes::a_submission;
 use flume_seams::*;
 
 pub trait MergeQueueHarness {
@@ -114,7 +115,7 @@ fn submitted<H: MergeQueueHarness>(
     head: &Revision,
 ) -> Result<Submission, String> {
     let head = SubmitHead::Worktree { head: head.clone() };
-    match harness.seam().submit(place, &head, 0) {
+    match harness.seam().submit(place, &a_submission(), &head, 0) {
         Submitted::Submitted { submission } => Ok(submission),
         other => Err(format!("submit answered {other:?}")),
     }
@@ -413,7 +414,7 @@ fn submit_carries_its_priority<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, head) = harness.place();
     harness.will_hold();
     let at = SubmitHead::Worktree { head: head.clone() };
-    let submission = match harness.seam().submit(&place, &at, 7) {
+    let submission = match harness.seam().submit(&place, &a_submission(), &at, 7) {
         Submitted::Submitted { submission } => submission,
         other => return Err(format!("submit answered {other:?}")),
     };
@@ -930,6 +931,7 @@ fn a_submit_by_name<H: MergeQueueHarness>(harness: &H) -> Outcome {
     harness.will_hold();
     let submission = match harness.seam().submit(
         &base_place,
+        &a_submission(),
         &SubmitHead::Branch {
             branch: OPENED.into(),
             revision,

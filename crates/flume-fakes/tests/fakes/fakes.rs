@@ -1200,7 +1200,7 @@ fn submit_holds_no_wait_and_a_step_decides() {
     let at = place_ref();
     git.set_branch("/r", "fix/one", &base);
     let head = worktree(git.commit("/r", "fix/one", &["a"]));
-    let submission = submitted(queue.submit(&at, &head, 0));
+    let submission = submitted(queue.submit(&at, &a_submission(), &head, 0));
     assert!(submission.state.open());
     assert_eq!(outcomes(queue.inbox(&at)), vec![]);
     assert_eq!(queue.step("/r", "main"), Stepped::Stepped);
@@ -1374,7 +1374,7 @@ fn the_fake_merge_queue_names_a_conflicts_entries_and_reads_one_by_its_id() {
         format!("conflict on main: README.md with #{}", ahead.id),
         vec![entry.clone()],
     )]);
-    submitted(queue.submit(&at, &head, 0));
+    submitted(queue.submit(&at, &a_submission(), &head, 0));
     queue.run_round("/r", "main");
     let SubmissionRead::Found { submission } = queue.read_submission("/r", "bolt/b").read else {
         panic!("bolt/b's record");
@@ -1441,7 +1441,7 @@ fn the_merge_queues_outcomes_are_planned() {
         Plan::Hold,
     ]);
     for _ in 0..3 {
-        submitted(queue.submit(&at, &head, 0));
+        submitted(queue.submit(&at, &a_submission(), &head, 0));
         queue.step("/r", "main");
     }
     assert_eq!(
@@ -1469,7 +1469,7 @@ fn the_merge_queues_outcomes_are_planned() {
         }
     ));
     assert_eq!(
-        queue.submit(&at, &head, 0),
+        queue.submit(&at, &a_submission(), &head, 0),
         Submitted::Refused {
             reason: "no such base".into()
         }
@@ -1477,7 +1477,7 @@ fn the_merge_queues_outcomes_are_planned() {
     for given in handed(queue.inbox(&at)) {
         queue.confirm(&at, &given.key.expect("a key"));
     }
-    submitted(queue.submit(&at, &head, 0));
+    submitted(queue.submit(&at, &a_submission(), &head, 0));
     queue.step("/r", "main");
     assert_eq!(outcomes(queue.inbox(&at)), vec![], "a held submission");
     queue.decide("/r", "fix/one", Plan::Land);
@@ -1738,7 +1738,7 @@ fn a_conflict_at_submit_is_answered_and_owed_until_confirmed() {
         submission,
         outcome,
         key,
-    } = queue.submit(&at, &head, 0)
+    } = queue.submit(&at, &a_submission(), &head, 0)
     else {
         panic!("a conflict at submit was not answered decided");
     };
@@ -1997,6 +1997,7 @@ fn a_submission_by_name_is_decided_in_the_record() {
     queue.plan_submits(vec![Plan::Land]);
     let submission = submitted(queue.submit(
         &base_place,
+        &a_submission(),
         &SubmitHead::Branch {
             branch: "train/z".into(),
             revision: work.clone(),
@@ -2039,7 +2040,7 @@ fn a_request_is_an_entry_only_once_taken_in_and_its_outcome_goes_to_the_request(
         request(Plan::Land, false),
     ]);
     assert_eq!(
-        queue.submit(&at, &head, 0),
+        queue.submit(&at, &a_submission(), &head, 0),
         Submitted::Requested {
             request: "1".into()
         }
@@ -2073,7 +2074,7 @@ fn a_request_is_an_entry_only_once_taken_in_and_its_outcome_goes_to_the_request(
     );
     queue.confirm(&at, left[0].key.as_deref().expect("a key"));
     assert_eq!(
-        queue.submit(&at, &head, 0),
+        queue.submit(&at, &a_submission(), &head, 0),
         Submitted::Requested {
             request: "1".into()
         },
@@ -5122,7 +5123,7 @@ fn a_gate_halts_the_calls_held_at_it() {
         let gate = queue.hold_submits();
         let (asked, head) = (queue.clone(), head.clone());
         let held = halted(move || {
-            asked.submit(&place_ref(), &head, 0);
+            asked.submit(&place_ref(), &a_submission(), &head, 0);
         });
         while gate.waiting() == 0 {
             std::thread::yield_now();
@@ -5174,7 +5175,7 @@ fn the_fake_merge_queue_gives_an_open_entry_back() {
     git.set_branch("/r", "fix/one", &base);
     let queue = FakeMergeQueue::new(git.clone());
     queue.give_open_entries_back();
-    let submit = |head: &SubmitHead| match queue.submit(&place_ref(), head, 0) {
+    let submit = |head: &SubmitHead| match queue.submit(&place_ref(), &a_submission(), head, 0) {
         Submitted::Submitted { submission } => submission.id,
         other => panic!("the submit answered {other:?}"),
     };
@@ -5195,7 +5196,12 @@ fn the_fake_merge_queue_keeps_each_priority() {
     let queue = FakeMergeQueue::new(git.clone());
     queue.give_open_entries_back();
     let head = git.commit("/r", "fix/one", &["a"]);
-    let submit = |priority| match queue.submit(&place_ref(), &worktree(head.clone()), priority) {
+    let submit = |priority| match queue.submit(
+        &place_ref(),
+        &a_submission(),
+        &worktree(head.clone()),
+        priority,
+    ) {
         Submitted::Submitted { submission } => submission,
         other => panic!("the submit answered {other:?}"),
     };
@@ -5242,9 +5248,15 @@ fn the_fake_merge_queue_holds_a_branch() {
         branch: "train/x".into(),
         ..place_ref()
     };
-    let one = submitted(queue.submit(&at, &worktree(git.commit("/r", "fix/one", &["a"])), 0));
+    let one = submitted(queue.submit(
+        &at,
+        &a_submission(),
+        &worktree(git.commit("/r", "fix/one", &["a"])),
+        0,
+    ));
     let by_name = submitted(queue.submit(
         &named,
+        &a_submission(),
         &SubmitHead::Branch {
             branch: "train/x".into(),
             revision: git.commit("/r", "train/x", &["b"]),
@@ -5348,7 +5360,7 @@ fn the_fake_merge_queue_scripts_how_an_entry_ends() {
     git.set_branch("/r", "fix/one", &base);
     let queue = FakeMergeQueue::new(git.clone());
     let head = worktree(git.commit("/r", "fix/one", &["a"]));
-    let submit = || match queue.submit(&place_ref(), &head, 0) {
+    let submit = || match queue.submit(&place_ref(), &a_submission(), &head, 0) {
         Submitted::Submitted { submission } => submission.id,
         other => panic!("the submit answered {other:?}"),
     };
@@ -5397,7 +5409,7 @@ fn the_fake_merge_queue_scripts_how_an_entry_ends() {
 
     queue.plan_submits(vec![Plan::AnswerLost(Box::new(Plan::Land))]);
     assert!(matches!(
-        queue.submit(&place_ref(), &head, 0),
+        queue.submit(&place_ref(), &a_submission(), &head, 0),
         Submitted::Refused { .. }
     ));
     let made = queue.submissions("/r", "fix/one").pop().expect("an entry");

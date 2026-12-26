@@ -386,10 +386,23 @@ pub(crate) struct SubmissionClaimed {
     pub before: Option<String>,
 }
 
+/// What a submit is asked by, once it is claimed.
+#[derive(Debug)]
+pub(crate) struct Claimed {
+    pub place: PlaceRecord,
+    /// The place's submission before the claim.
+    pub prior: SubmissionHeld,
+    pub priority: i64,
+    /// The submission's number in its place, which the write of the merge
+    /// queue's answer counts it by. A claim counts nothing, so a submit
+    /// that is asked again with no answer recorded has the same one. It is
+    /// the next one where the merge queue has it for another commit.
+    pub number: u32,
+}
+
 impl Decides for SubmissionClaimed {
-    /// The place, its submission before the claim and its priority; none
-    /// where nothing was claimed.
-    type Told = Option<(PlaceRecord, SubmissionHeld, i64)>;
+    /// None where nothing was claimed.
+    type Told = Option<Claimed>;
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
         if held.phase != Phase::Live || !(self.retried || held.submission.due) {
@@ -426,7 +439,12 @@ impl Decides for SubmissionClaimed {
         // decides anew
         // (a-base-place-whose-named-entries-left-the-queue-unlanded-waits-for-its-callers-retry).
         held.contested = None;
-        Step::Write(Some((held.place.clone(), prior, held.priority)))
+        Step::Write(Some(Claimed {
+            place: held.place.clone(),
+            number: prior.submits + 1,
+            prior,
+            priority: held.priority,
+        }))
     }
 }
 
@@ -463,6 +481,8 @@ impl Decides for MadeBeforeTheEnd {
 #[derive(Clone, Debug)]
 pub(crate) struct StaysOpen {
     pub open: Submission,
+    /// The number that the submit was asked by.
+    pub number: u32,
     /// The place's submission before the submit was claimed.
     pub prior: SubmissionHeld,
 }
@@ -474,7 +494,7 @@ impl Decides for StaysOpen {
         let (open, prior) = (&self.open, &self.prior);
         let ours = &mut held.submission;
         ours.submitting = false;
-        ours.submits += 1;
+        ours.submits = self.number;
         ours.id = Some(open.id.clone());
         ours.request = open.request.clone().or_else(|| prior.request.clone());
         ours.before = prior.before.clone();
@@ -490,6 +510,8 @@ impl Decides for StaysOpen {
 #[derive(Clone, Debug)]
 pub(crate) struct SubmitAnswered {
     pub submission: Option<Submission>,
+    /// The number that the merge queue took it under.
+    pub number: u32,
     pub request: Option<String>,
     /// The place's submission before the submit was claimed.
     pub prior: SubmissionHeld,
@@ -506,7 +528,7 @@ impl Decides for SubmitAnswered {
         let submission = self.submission.as_ref();
         held.submission.submitting = false;
         held.submission.request_read = self.request.as_ref().map(|_| now);
-        held.submission.submits += 1;
+        held.submission.submits = self.number;
         match &self.refused {
             Some(reason) => refuse(&mut held.submission, reason),
             None => replaced_by(
@@ -715,7 +737,8 @@ pub(crate) enum OverWith {
     },
     /// The count of a submit that the merge queue refused, the branch
     /// landed already.
-    SubmitCounted,
+    /// The submit is counted, by the number that it was asked by.
+    SubmitCounted(u32),
     /// The person's round that the stage at `index` waits on, its newest
     /// act in `entry`, only where it is not taken yet
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
@@ -754,9 +777,9 @@ impl OverWith {
                 });
                 true
             }
-            OverWith::SubmitCounted => {
+            OverWith::SubmitCounted(number) => {
                 held.submission.submitting = false;
-                held.submission.submits += 1;
+                held.submission.submits = *number;
                 true
             }
             OverWith::RoundTaken { index, entry } => crate::round::take(held, *index, *entry),

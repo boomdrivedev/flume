@@ -144,6 +144,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_past_its_leases_expiry_submits_nothing,
         },
         Scenario {
+            name: "launch offers: a submit names its place by the store's id, and its launch: the lease's by its number, a caller's by the id it gave, and none where it gave none",
+            cites: &["102"],
+            run: a_submit_names_its_place_and_its_launch,
+        },
+        Scenario {
             name: "launch offers: a_replaced_lease_drops_its_place: an offer of a place's launch at the next lease drops the place as a drop does, its end committed under its own lease before any take of the next",
             cites: &["102"],
             run: a_replaced_lease_drops_its_place,
@@ -1223,6 +1228,46 @@ fn a_place_past_its_leases_expiry_submits_nothing(_: &()) -> Outcome {
         1,
         "the submissions once renewed"
     );
+    Ok(())
+}
+
+/// merge-queue-profile's "Whose the submissions of three places are".
+fn a_submit_names_its_place_and_its_launch(_: &()) -> Outcome {
+    let by = |launch: Option<&str>| LaunchedBy::Caller {
+        launch: launch.map(String::from),
+    };
+    let lease = LaunchedBy::Lease {
+        launch: "launch-a".into(),
+        number: 3,
+    };
+    for launch_by in [lease, by(Some("unit-7f3a")), by(None)] {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = match &launch_by {
+            LaunchedBy::Lease { launch, number } => {
+                world.keep_clone();
+                launched_from(&world, &Offer::new(launch, *number, half_an_hour(&world)))?
+            }
+            LaunchedBy::Caller { launch: given } => {
+                let asked = Launch {
+                    id: given.clone(),
+                    ..launch("fix", "one", Some("x"))
+                };
+                let id = launched(&world.engine.launch(&asked))?.place;
+                world.settle(&id);
+                id
+            }
+        };
+        deliver_fix(&world, &id);
+        world.settle(&id);
+        let place = world.status(&id)?.store_id;
+        let of = SubmissionOf {
+            place: place.ok_or("status names the place's id in the store not")?,
+            launch: launch_by,
+            number: 1,
+        };
+        ensure_eq!(world.queue.asked_as(), vec![of], "whose the submits were");
+    }
     Ok(())
 }
 

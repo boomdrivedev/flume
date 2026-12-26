@@ -192,7 +192,13 @@ impl Agent for StandInAgent {
 struct StandInQueue;
 
 impl MergeQueue for StandInQueue {
-    fn submit(&self, _place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
+    fn submit(
+        &self,
+        _place: &PlaceRef,
+        _of: &SubmissionOf,
+        _head: &SubmitHead,
+        _priority: i64,
+    ) -> Submitted {
         Submitted::Refused {
             reason: "the stand-in queue takes nothing".into(),
         }
@@ -293,7 +299,13 @@ impl HoldingQueue {
 }
 
 impl MergeQueue for HoldingQueue {
-    fn submit(&self, place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
+    fn submit(
+        &self,
+        place: &PlaceRef,
+        _of: &SubmissionOf,
+        _head: &SubmitHead,
+        _priority: i64,
+    ) -> Submitted {
         Self::record(&format!("submit {}", place.branch));
         while Self::gate(&Self::log()).exists() {
             std::thread::sleep(Duration::from_millis(20));

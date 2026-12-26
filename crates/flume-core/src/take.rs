@@ -131,7 +131,10 @@ impl Engine {
             },
         };
         let (id, request, outcome) = match answer {
-            Submitted::Submitted { submission } => (Some(submission.id), submission.request, None),
+            // A take is asked for by no number, so none is another's.
+            Submitted::Submitted { submission } | Submitted::Another { submission } => {
+                (Some(submission.id), submission.request, None)
+            }
             Submitted::Requested { request } => (None, Some(request), None),
             Submitted::Decided {
                 submission,

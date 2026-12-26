@@ -736,3 +736,117 @@ fn a_submits_turn_cut_before_its_commit_does_not_count() {
         queued.shut().await;
     });
 }
+
+/// merge-queue-profile's "Asked twice, its first answer lost": flume host
+/// ends while the merge queue has a submit that it gave no answer to. The
+/// next flume host asks for the same submission by the same number, which is
+/// the one that the event of the answer holds. A refused submission is
+/// counted, so the one after it has a number of its own.
+#[test]
+fn a_submission_asked_twice_carries_one_number() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut queued = Queued::open(kit).await;
+        let asked = queued.core(|of, engine| {
+            let id = World::id("fix", "one");
+            of.queue
+                .plan_submits(vec![Plan::Refuse("not now".into()), Plan::Hold]);
+            launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+            engine().settle(Some(&id));
+            deliver_fix(of, &id);
+            engine().settle(Some(&id));
+            of.queue.hold_submits().halt(NEVER_ANSWERS);
+            halted(|| engine().retry(&id, Retry::Submission, None, false))
+                .expect("the submit is asked")
+        });
+        assert_eq!(asked.await, NEVER_ANSWERS);
+
+        queued.world.host.restart();
+        queued.starts_again().await;
+        let drive = queued.drive.clone();
+        let queued_as = queued.core(move |of, engine| {
+            let id = World::id("fix", "one");
+            of.queue.hold_none();
+            for _ in 0..3 {
+                engine().settle(Some(&id));
+                of.host.advance(1);
+            }
+            let places = engine().places_of_drive(LOCAL_DRIVE).expect("the places");
+            let events = drive.events_of(&places[0]).expect("the events");
+            let queued = events
+                .iter()
+                .filter(|event| event.name() == "v10.SubmissionQueued");
+            queued
+                .map(|event| event.args()["submission_number"].clone())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(queued_as.await, [2], "the number that its event holds");
+        let asked = queued.world.queue.asked_as();
+        let numbers: Vec<u32> = asked.iter().map(|of| of.number).collect();
+        assert_eq!(numbers, [1, 2, 2], "the submits asked: {asked:?}");
+        assert_eq!(asked[1], asked[2], "the one submission's two asks");
+        queued.shut().await;
+    });
+}
+
+/// merge-queue-profile's "A commit made after a submit that a stop cut off":
+/// the merge queue made an entry of the submit, and nobody heard its answer.
+/// The branch has a commit more once flume host starts again, whether the
+/// entry is queued or landed by then. The next submission has that commit,
+/// under the next number, and the earlier entry's landing ends nothing.
+#[test]
+fn a_commit_after_a_cut_off_submit_is_submitted_under_the_next_number() {
+    for landed in [false, true] {
+        kit::run(Setup::default(), move |kit| async move {
+            let mut queued = Queued::open(kit).await;
+            let asked = queued.core(|of, engine| {
+                let id = World::id("fix", "one");
+                of.queue.reads_numbers();
+                of.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+                launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+                engine().settle(Some(&id));
+                deliver_fix(of, &id);
+                of.queue.halted_makes_its_entry(true);
+                of.queue.hold_submits().halt(NEVER_ANSWERS);
+                halted(|| engine().settle(Some(&id))).expect("the submit is asked")
+            });
+            assert_eq!(asked.await, NEVER_ANSWERS);
+
+            queued.world.host.restart();
+            queued.starts_again().await;
+            let drive = queued.drive.clone();
+            let after = queued.core(move |of, engine| {
+                let id = World::id("fix", "one");
+                of.queue.hold_none();
+                // The queue lands the head that the branch has by then.
+                if landed {
+                    of.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+                }
+                let head = of.commit("fix/one", &["src/later.rs"]);
+                for _ in 0..3 {
+                    engine().settle(Some(&id));
+                    of.host.advance(1);
+                }
+                let held = engine().held(&id).expect("the place").state;
+                let own = held.submission.id.clone().expect("its submission");
+                let entries = of.queue.submissions(REPOSITORY, "fix/one");
+                let at = entries.iter().find(|entry| entry.id == own);
+                assert_eq!(entries.len(), 2, "the entries: {entries:?}");
+                assert_eq!(at.and_then(|entry| entry.head.clone()), Some(head));
+                assert_eq!(held.submission.submits, 2, "the submission's number");
+                let places = engine().places_of_drive(LOCAL_DRIVE).expect("the places");
+                let events = drive.events_of(&places[0]).expect("the events");
+                let queued = events
+                    .iter()
+                    .filter(|event| event.name() == "v10.SubmissionQueued");
+                queued
+                    .map(|event| event.args()["submission_number"].clone())
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(after.await, [2], "the number that its event holds");
+            let asked = queued.world.queue.asked_as();
+            let numbers: Vec<u32> = asked.iter().map(|of| of.number).collect();
+            assert_eq!(numbers, [1, 1, 2], "the submits asked: {asked:?}");
+            queued.shut().await;
+        });
+    }
+}

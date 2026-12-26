@@ -71,7 +71,7 @@
 
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::machine::asks::merges::{
-    After, BackInQueue, BranchHoldRead, EarlierEnd, EarlierEnded, InboxRead, InboxUnread,
+    After, BackInQueue, BranchHoldRead, Claimed, EarlierEnd, EarlierEnded, InboxRead, InboxUnread,
     LandingHeld, MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith, ReadAfterRefusal,
     RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn, UnheldEnded,
     VerdictGiven, WorkFound, WorkOver,
@@ -883,14 +883,26 @@ impl Engine {
         let own = newest
             .clone()
             .filter(|newest| held.submission.before.as_ref() != Some(&newest.id));
+        // A submit that a stop cut off made an entry of the head as it was.
+        // Work committed since is in no entry, so that one stands neither
+        // for the place's submission nor for the end of its work.
+        let outdated = cut_off
+            && own.as_ref().is_some_and(|own| {
+                let made_at = own.head.as_ref();
+                let now = self.head_held(&held.place, queue.as_ref());
+                made_at.is_some_and(|made_at| now.is_some_and(|now| now != *made_at))
+            });
         if let Some(commit) = own
             .as_ref()
             .and_then(|own| landed_on(own, &held.place.base))
         {
-            return landed(commit);
+            if !outdated || self.nothing_left(&held, queue.as_ref()).is_some() {
+                return landed(commit);
+            }
         }
         if cut_off {
-            if let Some(made) = own.as_ref().filter(|own| own.target == held.place.base) {
+            let made = own.as_ref().filter(|_| !outdated);
+            if let Some(made) = made.filter(|own| own.target == held.place.base) {
                 return written(self.made_before_the_end(id, made));
             }
             if lapsed {
@@ -918,6 +930,9 @@ impl Engine {
                 return written(self.ends_with_nothing(id, retried, nothing));
             }
         }
+        let Some(state) = self.store.place_state(id) else {
+            return Err(none());
+        };
         let before = newest.map(|newest| newest.id);
         self.collect_before(id, retried);
         let claimed = self.ask_or_why(
@@ -929,30 +944,35 @@ impl Engine {
                 before: before.clone(),
             },
         );
-        let (place, prior, priority) = match claimed {
+        let mut claimed = match claimed {
             Ok(Some(Some(claimed))) => claimed,
             Ok(Some(None)) => return Err(none()),
             Ok(None) => return written(Ok(false)),
             Err(why) => return written(Err(why)),
         };
-        let head = if base_place(&place.kind) {
-            match self.base_place_head(&place, queue.as_ref()) {
-                Ok(revision) => SubmitHead::Branch {
+        let place = claimed.place.clone();
+        let read_head = || match base_place(&place.kind) {
+            true => {
+                let head = self.base_place_head(&place, queue.as_ref());
+                head.map(|revision| SubmitHead::Branch {
                     branch: place.branch.clone(),
                     revision,
-                },
-                Err(reason) => {
-                    let reason =
-                        format!("the head of {} could not be read: {reason}", place.branch);
-                    return self.submitted(id, None, None, &prior, before, Some(reason));
-                }
+                })
+                .map_err(|reason| {
+                    format!("the head of {} could not be read: {reason}", place.branch)
+                })
             }
-        } else {
-            SubmitHead::Worktree {
+            false => Ok(SubmitHead::Worktree {
                 head: self
                     .history
                     .head(&place.repository, &place.branch)
                     .unwrap_or_else(|| place.base_revision.clone()),
+            }),
+        };
+        let mut head = match read_head() {
+            Ok(head) => head,
+            Err(reason) => {
+                return self.submitted(id, None, None, &claimed, before, Some(reason));
             }
         };
         // The place's own live entry at this head keeps its priority, which
@@ -960,25 +980,59 @@ impl Engine {
         // priority it was made at, and otherwise makes a new one behind
         // those already queued (a-submission-carries-its-places-priority,
         // a-submit-at-its-live-entrys-head-gives-that-entry-back).
-        let sent = match &head {
-            SubmitHead::Worktree { head } => head,
-            SubmitHead::Branch { revision, .. } => revision,
-        };
         let priority = own
             .as_ref()
-            .filter(|own| own.state.open() && own.head.as_ref() == Some(sent))
+            .filter(|own| own.state.open() && own.head.as_ref() == Some(sent(&head)))
             .and_then(|own| own.priority)
-            .unwrap_or(priority);
-        match queue.submit(&place.place_ref(), &head, priority) {
-            Submitted::Submitted { submission } => {
-                self.submitted(id, Some(&submission), None, &prior, before, None)
+            .unwrap_or(claimed.priority);
+        let mut of = SubmissionOf {
+            place: state.id.clone(),
+            launch: match &state.lease {
+                Some(lease) => LaunchedBy::Lease {
+                    launch: lease.launch.clone(),
+                    number: lease.number,
+                },
+                None => LaunchedBy::Caller {
+                    launch: place.launch_id.clone(),
+                },
+            },
+            number: claimed.number,
+        };
+        let mut answered = queue.submit(&place.place_ref(), &of, &head, priority);
+        // A number that a submit whose answer was lost used for an earlier
+        // commit is passed over for the next one. The head is read again, as
+        // the entry can have the one that the branch came to meanwhile.
+        while let Submitted::Another { submission } = &answered {
+            head = match read_head() {
+                Ok(head) => head,
+                Err(reason) => {
+                    return self.submitted(id, None, None, &claimed, before, Some(reason));
+                }
+            };
+            if submission.head.as_ref() == Some(sent(&head)) {
+                break;
+            }
+            if claimed.number - claimed.prior.submits >= PASSED_NUMBERS {
+                let reason = format!(
+                    "the merge queue has other commits under each of the {PASSED_NUMBERS} numbers up to {}, the last one {}, and takes nothing of {}",
+                    claimed.number, submission.id, place.branch
+                );
+                return self.submitted(id, None, None, &claimed, before, Some(reason));
+            }
+            claimed.number += 1;
+            of.number = claimed.number;
+            answered = queue.submit(&place.place_ref(), &of, &head, priority);
+        }
+        match answered {
+            Submitted::Submitted { submission } | Submitted::Another { submission } => {
+                self.submitted(id, Some(&submission), None, &claimed, before, None)
             }
             // The request the place's open entry was taken in from, opened
             // again: the entry stands in the queue, and stays the place's.
             Submitted::Requested { request } => {
                 match own.filter(|own| own.state.open() && own.request.as_ref() == Some(&request)) {
-                    Some(open) => self.stays_open(id, &open, &prior),
-                    None => self.submitted(id, None, Some(request), &prior, before, None),
+                    Some(open) => self.stays_open(id, &open, &claimed),
+                    None => self.submitted(id, None, Some(request), &claimed, before, None),
                 }
             }
             Submitted::Decided {
@@ -986,7 +1040,7 @@ impl Engine {
                 outcome,
                 key,
             } => {
-                self.submitted(id, Some(&submission), None, &prior, before, None)?;
+                self.submitted(id, Some(&submission), None, &claimed, before, None)?;
                 self.outcome(id, outcome, || {
                     if let Some(key) = &key {
                         let _ = queue.confirm(&place.place_ref(), key);
@@ -995,8 +1049,18 @@ impl Engine {
                 Ok(())
             }
             Submitted::Refused { reason } => {
-                self.refused_at_submit(id, queue.as_ref(), &place, &prior, before, reason)
+                self.refused_at_submit(id, queue.as_ref(), &claimed, before, reason)
             }
+        }
+    }
+
+    /// The head of `place`'s branch, as the host's copy holds it: a base
+    /// place's where its merge queue says it lives; none where it cannot be
+    /// read.
+    fn head_held(&self, place: &PlaceRecord, queue: &dyn MergeQueue) -> Option<Revision> {
+        match base_place(&place.kind) {
+            true => self.base_place_held(place, queue).ok(),
+            false => self.history.head(&place.repository, &place.branch),
         }
     }
 
@@ -1078,11 +1142,11 @@ impl Engine {
         &self,
         id: &PlaceId,
         queue: &dyn MergeQueue,
-        place: &PlaceRecord,
-        prior: &SubmissionHeld,
+        claimed: &Claimed,
         before: Option<String>,
         reason: String,
     ) -> Result<(), String> {
+        let (place, prior) = (&claimed.place, &claimed.prior);
         let own = match on_base(
             &place.base,
             queue.read_submission(&place.repository, &place.branch),
@@ -1095,14 +1159,15 @@ impl Engine {
             _ => None,
         };
         if let Some(commit) = own.as_ref().and_then(|own| landed_on(own, &place.base)) {
+            let counted = OverWith::SubmitCounted(claimed.number);
             return self
-                .over_or_why(id, Over::Landed { commit }, None, OverWith::SubmitCounted)
+                .over_or_why(id, Over::Landed { commit }, None, counted)
                 .map(drop)
                 .map_err(|why| self.unrecorded(id, why));
         }
         match own.filter(|own| own.state.open()) {
-            Some(open) => self.stays_open(id, &open, prior),
-            None => self.submitted(id, None, None, prior, before, Some(reason)),
+            Some(open) => self.stays_open(id, &open, claimed),
+            None => self.submitted(id, None, None, claimed, before, Some(reason)),
         }
     }
 
@@ -1122,17 +1187,13 @@ impl Engine {
     /// its id, its request or the place's before the submit, and the
     /// place's earlier entry it never reads as its own as it stood before
     /// the submit, so a settle reads `open` again until it is decided.
-    fn stays_open(
-        &self,
-        id: &PlaceId,
-        open: &Submission,
-        prior: &SubmissionHeld,
-    ) -> Result<(), String> {
+    fn stays_open(&self, id: &PlaceId, open: &Submission, claimed: &Claimed) -> Result<(), String> {
         self.ask_or_why(
             id,
             StaysOpen {
                 open: open.clone(),
-                prior: prior.clone(),
+                number: claimed.number,
+                prior: claimed.prior.clone(),
             },
         )
         .map(drop)
@@ -1173,14 +1234,14 @@ impl Engine {
     /// caller with the merge queue's words. An entry the merge queue gave
     /// back, the branch's newest before the submit, is the place's own and
     /// never held as the one before it: the earlier entry stays the one
-    /// `prior`, the submission before the claim, held
+    /// that the submission before the claim held
     /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
     fn submitted(
         &self,
         id: &PlaceId,
         submission: Option<&Submission>,
         request: Option<String>,
-        prior: &SubmissionHeld,
+        claimed: &Claimed,
         before: Option<String>,
         refused: Option<String>,
     ) -> Result<(), String> {
@@ -1188,8 +1249,9 @@ impl Engine {
             id,
             SubmitAnswered {
                 submission: submission.cloned(),
+                number: claimed.number,
                 request,
-                prior: prior.clone(),
+                prior: claimed.prior.clone(),
                 before,
                 refused,
             },
@@ -1427,6 +1489,18 @@ impl Engine {
         };
         let ended = self.ask_or_why(id, ended);
         Ok(ended?.unwrap_or(false))
+    }
+}
+
+/// How many numbers a submit passes over at most, each one that the merge
+/// queue has for another commit.
+const PASSED_NUMBERS: u32 = 20;
+
+/// The revision that `head` is submitted at.
+fn sent(head: &SubmitHead) -> &Revision {
+    match head {
+        SubmitHead::Worktree { head } => head,
+        SubmitHead::Branch { revision, .. } => revision,
     }
 }
 

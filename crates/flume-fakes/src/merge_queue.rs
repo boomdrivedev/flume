@@ -1,10 +1,10 @@
 use crate::{lock, FakeGit, FakeHost, Gate, Log};
 use flume_seams::{
     BaseLives, BaseRevision, BranchClosed, BranchHold, BranchOpened, Confirmed, Contester,
-    CopiesRead, Forecast, Halted, Host, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver,
-    PlaceRef, ReadAcross, RepositoryRead, RequestRead, Revision, Seconds, Stepped, Submission,
-    SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
-    WorktreeReleased,
+    CopiesRead, Forecast, Halted, Host, Inbox, LandsOn, LastRead, LaunchedBy, MergeQueue, Owed,
+    PassedOver, PlaceRef, ReadAcross, RepositoryRead, RequestRead, Revision, Seconds, Stepped,
+    Submission, SubmissionOf, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead,
+    Submitted, WorktreeClaimed, WorktreeReleased,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -16,6 +16,16 @@ pub const HELD_WITHOUT_WORDS: &str =
 
 /// The words a submit whose answer is lost is refused with.
 pub const ANSWER_LOST: &str = "the merge queue's answer to the submit could not be read";
+
+/// The first submission of a place that a caller launched with no id, for a
+/// test in which it is of no matter whose submission it is.
+pub fn a_submission() -> SubmissionOf {
+    SubmissionOf {
+        place: "01jh0000000000000000000000".into(),
+        launch: LaunchedBy::Caller { launch: None },
+        number: 1,
+    }
+}
 
 /// What the fake merge queue does with a submission: refused or decided
 /// at submit, or held and decided by the round that next reaches it.
@@ -256,6 +266,12 @@ struct QueueState {
     submits: VecDeque<Plan>,
     /// The place each submit was given, in order, its drive among it.
     given: Vec<PlaceRef>,
+    /// Whose submission each submit was asked as, in order, those among them
+    /// that had no answer.
+    asked_as: Vec<SubmissionOf>,
+    /// The entry that each submission was given, by the queue's reading of
+    /// whose it is; none where it reads none.
+    numbered: Option<Vec<(SubmissionOf, Submission)>>,
     submissions: BTreeMap<(String, String), Vec<Submission>>,
     /// Each submission's plan and the place it came from, by id.
     plans: BTreeMap<String, (Plan, Option<String>)>,
@@ -391,6 +407,18 @@ impl FakeMergeQueue {
     /// its drive among it (a-submissions-drive-is-the-one-its-caller-names).
     pub fn given(&self) -> Vec<PlaceRef> {
         lock(&self.state).given.clone()
+    }
+
+    /// A submission asked again is the one that it made at first from now
+    /// on, whatever its head, as a merge queue that reads whose each is.
+    pub fn reads_numbers(&self) {
+        lock(&self.state).numbered = Some(vec![]);
+    }
+
+    /// Whose submission each submit was asked as, in order, those among them
+    /// that had no answer.
+    pub fn asked_as(&self) -> Vec<SubmissionOf> {
+        lock(&self.state).asked_as.clone()
     }
 
     /// What the next submissions come to, in order; each one not planned
@@ -1365,7 +1393,13 @@ impl FakeMergeQueue {
     }
 
     /// A submit past its gate.
-    fn submit_now(&self, place: &PlaceRef, head: &SubmitHead, priority: i64) -> Submitted {
+    fn submit_now(
+        &self,
+        place: &PlaceRef,
+        of: &SubmissionOf,
+        head: &SubmitHead,
+        priority: i64,
+    ) -> Submitted {
         // A submission by name comes from no worktree, so its outcome is
         // left in no place's inbox.
         let (branch, location) = match head {
@@ -1398,6 +1432,14 @@ impl FakeMergeQueue {
             SubmitHead::Worktree { head } => head,
             SubmitHead::Branch { revision, .. } => revision,
         };
+        let numbered = queue.numbered.iter().flatten();
+        let mut numbered = numbered.filter(|(made_as, _)| made_as == of);
+        if let Some((_, submission)) = numbered.next().cloned() {
+            return match submission.head.as_ref() == Some(at) {
+                true => Submitted::Submitted { submission },
+                false => Submitted::Another { submission },
+            };
+        }
         let open = queue
             .submissions
             .get(&(place.repository.clone(), branch.clone()))
@@ -1420,6 +1462,10 @@ impl FakeMergeQueue {
             planned.made().clone(),
             (at, priority),
         );
+        if let (Some(numbered), Submitted::Submitted { submission }) = (&mut queue.numbered, &made)
+        {
+            numbered.push((of.clone(), submission.clone()));
+        }
         match planned {
             Plan::AnswerLost(_) => Submitted::Refused {
                 reason: ANSWER_LOST.into(),
@@ -1513,17 +1559,24 @@ impl FakeMergeQueue {
 }
 
 impl MergeQueue for FakeMergeQueue {
-    fn submit(&self, place: &PlaceRef, head: &SubmitHead, priority: i64) -> Submitted {
+    fn submit(
+        &self,
+        place: &PlaceRef,
+        of: &SubmissionOf,
+        head: &SubmitHead,
+        priority: i64,
+    ) -> Submitted {
+        lock(&self.state).asked_as.push(of.clone());
         let halted = lock(&self.submit_gate)
             .clone()
             .and_then(|gate| gate.wait().err());
         if let Some(words) = halted {
             if lock(&self.state).halted_makes {
-                self.submit_now(place, head, priority);
+                self.submit_now(place, of, head, priority);
             }
             Halted::end(words);
         }
-        self.submit_now(place, head, priority)
+        self.submit_now(place, of, head, priority)
     }
 
     fn inbox(&self, place: &PlaceRef) -> Inbox {

@@ -47,7 +47,7 @@ pub use inbox::FakeInbox;
 pub use kinds::{kind_identity, package_dir, packaged, FakeKinds};
 pub use log::Log;
 pub use merge_queue::{
-    FakeMergeQueue, Plan, RequestIs, ANSWER_LOST, HELD_WITHOUT_WORDS, QUEUE_REMOTE,
+    a_submission, FakeMergeQueue, Plan, RequestIs, ANSWER_LOST, HELD_WITHOUT_WORDS, QUEUE_REMOTE,
 };
 pub use place::{place_location, FakePlace};
 pub use resolver::FakeResolver;

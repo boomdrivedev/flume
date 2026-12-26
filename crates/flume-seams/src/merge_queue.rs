@@ -177,6 +177,12 @@ pub enum Submitted {
     Requested {
         request: String,
     },
+    /// The submission's number was used before, for another commit than the
+    /// one asked for, which `submission` has at its head. Nothing of the one
+    /// asked for is submitted.
+    Another {
+        submission: Submission,
+    },
     /// The merge queue decided the submission as it took it in, and its
     /// answer gave the outcome, with the key the place confirms it by
     /// once it has acted on it, none when the merge queue keeps nothing
@@ -519,6 +525,27 @@ pub enum WorktreeReleased {
     NotOffered,
 }
 
+/// Whose submission a submit is, so the merge queue's record says it, and
+/// one asked again, since its answer was lost, is told from a new one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubmissionOf {
+    /// The place's id in the stores.
+    pub place: String,
+    pub launch: LaunchedBy,
+    /// The submission's number in its place, from 1, as the event of the
+    /// merge queue's answer holds it.
+    pub number: u32,
+}
+
+/// What launched a place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LaunchedBy {
+    /// A caller, by the id that it gave the launch, if any.
+    Caller { launch: Option<String> },
+    /// A lease of a launch of the drive, by its number.
+    Lease { launch: String, number: i64 },
+}
+
 /// The merge queue seam, bound once for each repository. Landed is said
 /// only of a submission of that branch that the merge queue itself
 /// landed, never inferred from what the base holds. The merge queue
@@ -536,8 +563,15 @@ pub trait MergeQueue: Send + Sync {
     /// at its revision, from the repository
     /// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait). It goes
     /// with `priority` as given, a higher one first, zero and a negative
-    /// one too (a-submission-carries-its-places-priority).
-    fn submit(&self, place: &crate::PlaceRef, head: &SubmitHead, priority: i64) -> Submitted;
+    /// one too (a-submission-carries-its-places-priority). `of` says whose
+    /// submission it is, the same each time that one is asked.
+    fn submit(
+        &self,
+        place: &crate::PlaceRef,
+        of: &SubmissionOf,
+        head: &SubmitHead,
+        priority: i64,
+    ) -> Submitted;
 
     /// The outcomes of the place's submissions pending for it, each
     /// given again until the place confirms it.
@@ -765,7 +799,13 @@ mod tests {
     struct Required;
 
     impl MergeQueue for Required {
-        fn submit(&self, _place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
+        fn submit(
+            &self,
+            _place: &PlaceRef,
+            _of: &SubmissionOf,
+            _head: &SubmitHead,
+            _priority: i64,
+        ) -> Submitted {
             Submitted::Refused {
                 reason: "not asked".into(),
             }

@@ -45,6 +45,7 @@ use flume::profiles::place::git_worktree::{GitWorktree, Login};
 use flume::profiles::place_data;
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::merge_queue::{self, MergeQueueHarness};
+use flume_fakes::a_submission;
 use flume_seams::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -920,7 +921,10 @@ fn a_base_places_branch_over_a_scratch_repository() {
         drive: "local".into(),
     };
     let head = Revision::new(git(&fix, &["rev-parse", "HEAD"]));
-    let Submitted::Submitted { .. } = harness.seam.submit(&fix_place, &from_worktree(&head), 0)
+    let Submitted::Submitted { .. } =
+        harness
+            .seam
+            .submit(&fix_place, &a_submission(), &from_worktree(&head), 0)
     else {
         panic!("the fix's submit to train/a was refused");
     };
@@ -959,6 +963,7 @@ fn a_base_places_branch_over_a_scratch_repository() {
     };
     let submission = match seam.submit(
         &base_place,
+        &a_submission(),
         &SubmitHead::Branch {
             branch: "train/a".into(),
             revision: Revision::new(train.clone()),
@@ -1083,7 +1088,10 @@ fn a_base_places_branch_forecast_over_a_scratch_repository() {
             drive: "local".into(),
         };
         let head = Revision::new(git(&location, &["rev-parse", "HEAD"]));
-        let Submitted::Submitted { .. } = harness.seam.submit(&place, &from_worktree(&head), 0)
+        let Submitted::Submitted { .. } =
+            harness
+                .seam
+                .submit(&place, &a_submission(), &from_worktree(&head), 0)
         else {
             panic!("{name}'s submit to {from} was refused");
         };
@@ -1234,7 +1242,11 @@ fn lands(harness: &Harness, name: &str, from: &str, file: &str, text: &str) {
         drive: "local".into(),
     };
     let head = Revision::new(git(&location, &["rev-parse", "HEAD"]));
-    let Submitted::Submitted { .. } = harness.seam.submit(&place, &from_worktree(&head), 0) else {
+    let Submitted::Submitted { .. } =
+        harness
+            .seam
+            .submit(&place, &a_submission(), &from_worktree(&head), 0)
+    else {
         panic!("{name}'s submit to {from} was refused");
     };
     let landed = read_until_decided(&harness.seam, &repository, from, name);
@@ -1509,7 +1521,9 @@ fn a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session() {
         .with_env("HERDR_ENV", Some("1"))
         .with_env("TMUX", Some("/nowhere/tmux,1,0"))
         .with_env("TMUX_PANE", Some("%1"));
-    let Submitted::Submitted { submission } = seam.submit(&place, &from_worktree(&head), 0) else {
+    let Submitted::Submitted { submission } =
+        seam.submit(&place, &a_submission(), &from_worktree(&head), 0)
+    else {
         panic!("the submit was refused");
     };
     assert_eq!(submission.state, SubmissionState::Waiting, "the answer");
@@ -1557,7 +1571,9 @@ fn a_submission_from_a_rex_block_names_no_session() {
             "REX_BLOCK",
             Some("block:01a1d7f4-c986-716b-904e-a3b017e8d18f"),
         );
-    let Submitted::Submitted { submission } = seam.submit(&place, &from_worktree(&head), 0) else {
+    let Submitted::Submitted { submission } =
+        seam.submit(&place, &a_submission(), &from_worktree(&head), 0)
+    else {
         panic!("the submit was refused");
     };
     assert_eq!(submission.state, SubmissionState::Waiting, "the answer");
@@ -1594,7 +1610,9 @@ fn a_failed_entry_is_given_with_sluices_notice_until_it_is_confirmed() {
     let harness = Harness::new();
     let (place, head) = harness.place();
     harness.will_fail("test x failed");
-    harness.seam.submit(&place, &from_worktree(&head), 0);
+    harness
+        .seam
+        .submit(&place, &a_submission(), &from_worktree(&head), 0);
     harness.decide("fix/one");
     let record = harness.record("fix/one").expect("sluice's entry");
     let Inbox::Outcomes { outcomes, .. } = harness.seam.inbox(&place) else {
@@ -1650,6 +1668,7 @@ fn every_branch_asked_at_once_is_read_from_sluice_hosts_socket_with_no_sluice_co
     let two_head = Revision::new(git(Path::new(&two.location), &["rev-parse", "HEAD"]));
     let submitted = |place: &PlaceRef, head: &Revision| match harness.seam.submit(
         place,
+        &a_submission(),
         &from_worktree(head),
         0,
     ) {
@@ -1725,7 +1744,9 @@ fn a_queue_the_settles_never_step_is_decided_by_sluices_host_process() {
     let (place, head) = harness.place();
     let (seam, asked) = harness.counting();
     harness.hold();
-    let Submitted::Submitted { .. } = seam.submit(&place, &from_worktree(&head), 0) else {
+    let Submitted::Submitted { .. } =
+        seam.submit(&place, &a_submission(), &from_worktree(&head), 0)
+    else {
         panic!("the submit was refused");
     };
     match seam.read_submission(&place.repository, &place.branch).read {
@@ -1781,7 +1802,9 @@ fn a_conflicts_base_revision_and_words_are_sluices() {
     let harness = Harness::new();
     let (place, head) = harness.place();
     let base = harness.on_main("work.rs", "the base's own\n");
-    harness.seam.submit(&place, &from_worktree(&head), 0);
+    harness
+        .seam
+        .submit(&place, &a_submission(), &from_worktree(&head), 0);
     harness.decide("fix/one");
     let record = harness.record("fix/one").expect("sluice's entry");
     let Inbox::Outcomes { outcomes, .. } = harness.seam.inbox(&place) else {
@@ -1827,7 +1850,7 @@ fn a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal() {
         &["submit", "main", "--no-wait", "--json"],
     );
     let seam = harness.deciding(&place);
-    let answer = seam.submit(&place, &from_worktree(&head), 0);
+    let answer = seam.submit(&place, &a_submission(), &from_worktree(&head), 0);
     let record = harness.record("fix/one").expect("sluice's entry");
     assert_eq!(record["state"], "conflict", "{record}");
     let Submitted::Decided {
@@ -1896,7 +1919,7 @@ fn a_settle_beside_the_stand_ins_submit_collects_at_most_the_outcome_its_answer_
     harness.on_main("work.rs", "the base's own\n");
     let seam = harness.deciding(&place);
     let (answer, collected) = std::thread::scope(|scope| {
-        let submit = scope.spawn(|| seam.submit(&place, &from_worktree(&head), 0));
+        let submit = scope.spawn(|| seam.submit(&place, &a_submission(), &from_worktree(&head), 0));
         let mut collected = vec![];
         while !submit.is_finished() {
             if let Inbox::Outcomes { outcomes, .. } = seam.inbox(&place) {
@@ -1963,7 +1986,7 @@ fn a_pull_request_with_no_entry_is_held_and_the_entry_taken_in_from_it_is_read_t
     });
     let request = super::walk::PULL_REQUEST.to_string();
     assert_eq!(
-        seam.submit(&place, &from_worktree(&head), 0),
+        seam.submit(&place, &a_submission(), &from_worktree(&head), 0),
         Submitted::Requested {
             request: request.clone()
         }
@@ -2041,7 +2064,9 @@ fn a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_coll
     let harness = Harness::new();
     let (place, head) = harness.place();
     let other = harness.refuse_another_owing(&place);
-    harness.seam.submit(&place, &from_worktree(&head), 0);
+    harness
+        .seam
+        .submit(&place, &a_submission(), &from_worktree(&head), 0);
     harness.decide("fix/one");
     let landed = harness.record("fix/one").expect("the entry decided");
     assert_eq!(landed["state"], "landed", "{landed}");
