@@ -824,3 +824,24 @@ fn a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent() {
         ("bypassPermissions", Some("manual"))
     );
 }
+
+/// The plugin's own script passes over the built binary: each hook as
+/// Claude Code runs it, on the inputs that Claude Code handed it.
+#[test]
+fn the_plugins_hooks_pass_their_script() {
+    isolate();
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/claude/tests/hooks.sh"
+    );
+    let ran = Command::new("bash")
+        .args([script, env!("CARGO_BIN_EXE_flume")])
+        .output()
+        .expect("the plugin's script runs");
+    assert!(
+        ran.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr)
+    );
+}
