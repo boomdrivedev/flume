@@ -176,7 +176,9 @@ fn made(turn: &mut Turn, next: &HeldState) {
     let making = matches!(turn.phase, Phase::Making { .. });
     if making && !matches!(next.phase, Phase::Making { .. }) && next.phase == Phase::Live {
         let act = turn.made();
-        turn.created(&act, &next.place.base_revision);
+        let place = &next.place;
+        let at = place.take_up.as_ref().unwrap_or(&place.base_revision);
+        turn.created(&act, at);
     }
 }
 
@@ -316,7 +318,7 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
     if let Some((_, end)) = answered {
         if let Some(answer) = &end.answer {
             let given = answer.session.is_some() || start.asked != held.asked;
-            let ask = start.asked.clone().filter(|_| given);
+            let ask = start.asked.as_ref().filter(|_| given);
             turn.answer_taken(index, &end.of, answer, ask);
         }
     }
@@ -598,7 +600,8 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
         turn.head_moved(index, &start.last_head);
     }
     if start.past_limit && !turn.limit_told(index) {
-        turn.limit_passed(index, 0);
+        let limit = turn.declared(index).quiet_limit;
+        turn.limit_passed(index, limit.unwrap_or(crate::QUIET_LIMIT));
     }
     match (&was.dialog, &start.dialog) {
         (Some(_), None) => turn.dialog_closed(index),
@@ -701,17 +704,23 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             turn.act_ended(&act, v10::ActResult::Done, None);
         }
     }
-    let contested = next
-        .contested
-        .as_ref()
-        .map(|of| of.with.clone())
-        .unwrap_or_default();
+    // The entries that contest the submission, or those that contest the take.
+    let contested = |takes: bool| {
+        let of = next.contested.as_ref().filter(|of| {
+            let of_a_take = matches!(
+                of.cause,
+                FixCause::TakeConflicted { .. } | FixCause::TakeFailed { .. }
+            );
+            of_a_take == takes
+        });
+        of.map(|of| of.with.clone()).unwrap_or_default()
+    };
     if let Some(verdict) = ours
         .verdict
         .as_ref()
         .filter(|_| turn.submission.verdict != ours.verdict)
     {
-        turn.submission_ended(ours.submits, verdict, ours.onto.as_ref(), &contested);
+        turn.submission_ended(ours.submits, verdict, ours.onto.as_ref(), &contested(false));
     }
     // Where a submit begins, what it takes the place of ends after that.
     if !(ours.submitting && !turn.submission.submitting) {
@@ -746,7 +755,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             take.takes,
             verdict,
             take.revision.as_ref(),
-            &contested,
+            &contested(true),
             take.failed_at.as_ref(),
         );
     }
@@ -1155,8 +1164,7 @@ fn beside(turn: &mut Turn, next: &HeldState) {
     }
     let known = turn.failures.len();
     for words in next.failures.iter().skip(known) {
-        let act = turn.act_started(v10::ActKind::CloseAgent, None, CLOSES);
-        turn.act_ended(&act, v10::ActResult::Failed, Some(words));
+        turn.problem_found(words);
     }
     if let Some(shown) = next.shown.as_ref().filter(|_| turn.shown != next.shown) {
         turn.clues_shown(shown);
@@ -1185,6 +1193,34 @@ fn at_run(next: &HeldState, stage: &str, _: u32) -> Option<usize> {
     next.stages.iter().position(|held| held.name == stage)
 }
 
+/// What keeps a place whose work is over.
+fn kept_words(kept: &Kept) -> String {
+    match kept {
+        Kept::Holds { holds } => {
+            let mut held = vec![];
+            if !holds.uncommitted.is_empty() || !holds.untracked.is_empty() {
+                let files = holds.uncommitted.len() + holds.untracked.len();
+                held.push(format!("work that is not committed, in {files} files"));
+            }
+            if holds.lock.is_some() {
+                held.push("a lock on its worktree".to_string());
+            }
+            format!("the place holds {}", held.join(" and "))
+        }
+        Kept::Teardown { step, words } => format!("{step}: {words}"),
+        Kept::AgentLive { identity } => format!("its agent {identity} still runs"),
+        Kept::Unreadable { reason } => reason.clone(),
+        Kept::SessionRuns {
+            unread: Some(reason),
+            ..
+        } => format!("whether its session still runs could not be read: {reason}"),
+        Kept::SessionRuns { processes, .. } => {
+            let count = processes.len();
+            format!("its session still runs, in {count} processes of this computer")
+        }
+    }
+}
+
 /// The end of the place's work, and of the place.
 fn over(turn: &mut Turn, next: &HeldState) {
     let of = |phase: &Phase| match phase {
@@ -1198,12 +1234,16 @@ fn over(turn: &mut Turn, next: &HeldState) {
     };
     if of(&turn.phase).is_none() {
         let said = next.ends.iter().rev().find_map(|end| match &end.of {
-            EndOf::Nothing { words, head } => Some((words.clone(), head.clone())),
-            EndOf::Over { words, head, .. } => words.clone().map(|words| (words, head.clone())),
+            EndOf::Nothing { words, head } => Some((words, head, true)),
+            EndOf::Over { words, head, .. } => Some((words.as_ref()?, head, false)),
             _ => None,
         });
-        let (words, head) = said.map_or((None, None), |(words, head)| (Some(words), head));
-        turn.ended(&over, words.as_deref(), head.as_ref());
+        match said {
+            Some((words, head, nothing)) => {
+                turn.ended(&over, Some(words), head.as_ref(), nothing);
+            }
+            None => turn.ended(&over, None, None, false),
+        }
     }
     let kept = |phase: &Phase| match phase {
         Phase::Over { kept, .. } => kept.clone(),
@@ -1214,12 +1254,7 @@ fn over(turn: &mut Turn, next: &HeldState) {
     if tried || was != now {
         let act = turn.place_act(PlaceAct::Remove);
         if let Some(kept) = &now {
-            let words = match kept {
-                Kept::Teardown { step, words } => format!("{step}: {words}"),
-                Kept::Unreadable { reason } => reason.clone(),
-                _ => "something keeps the place".to_string(),
-            };
-            turn.act_kept(&act, kept, &words);
+            turn.act_kept(&act, kept, &kept_words(kept));
         }
     }
     let gone = matches!(next.phase, Phase::Gone { .. } | Phase::Tidied { .. });
@@ -1266,7 +1301,7 @@ fn waits(turn: &mut Turn, next: &HeldState) {
             true => {
                 let since = turn.now();
                 turn.wait(Wait {
-                    on: "work",
+                    on: "places_on_branch",
                     since,
                     ..Wait::default()
                 });
@@ -1309,10 +1344,19 @@ fn waits(turn: &mut Turn, next: &HeldState) {
     if stalled && !turn.waiting.as_ref().is_some_and(|waiting| waiting.stalled) {
         if let Some(id) = open(turn, |wait| wait.on == "person") {
             let stall = next.ends.iter().rev().find_map(|end| match &end.of {
-                EndOf::Stall { answerer, .. } => Some(answerer.clone()),
+                EndOf::Stall {
+                    answerer,
+                    answerer_read,
+                    ..
+                } => Some((answerer.clone(), *answerer_read)),
                 _ => None,
             });
-            turn.wait_stalled(&id, None, stall.flatten(), None);
+            let (answerer, read) = stall.unwrap_or((None, true));
+            let unread =
+                (!read).then_some("the roles that the host's sources declare were not read");
+            let asked = turn.waits.iter().find(|wait| wait.id == id);
+            let question = asked.and_then(|wait| wait.question.clone());
+            turn.wait_stalled(&id, question, answerer, unread);
         }
     }
 }

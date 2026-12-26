@@ -137,7 +137,7 @@ fn a_kept_branch_recorded(_: &()) -> Outcome {
     ensure_eq!(
         record(&world, "fix/one"),
         Some(KeptBranch {
-            kind: "fix".into(),
+            kind: "flume/fix@1".into(),
             name: "one".into(),
             head,
             kept_at: world.host.now(),

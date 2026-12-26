@@ -751,9 +751,12 @@ impl PlaceState {
                 });
                 at(&of.at)
             }
+            PlaceProblemFound(of) => {
+                self.held.failures.extend(text_of(files, &of.error_text));
+                at(&of.at)
+            }
             WorktreeCreated(of) => {
                 self.held.phase = Phase::Live;
-                self.held.place.base_revision = revision(&of.revision);
                 at(&of.at)
             }
             V10PlaceEnded(of) => self.ended(of, files),
@@ -1680,11 +1683,7 @@ impl PlaceState {
                 }
             }
             ("open_agent", Some(run_id)) => {
-                let file = of
-                    .external_message
-                    .as_ref()
-                    .and_then(|of| of.full_text_file.0.clone());
-                let passed = read::<Passed>(files, &file).map(|of| of.passed);
+                let passed = read::<Passed>(files, &of.result_file.0).map(|of| of.passed);
                 if let Some(start) = self.start_of(run_id) {
                     start.opening = None;
                     if let (Some(own), Some(passed)) = (&mut start.own, passed) {
@@ -1693,15 +1692,11 @@ impl PlaceState {
                 }
             }
             ("close_agent", Some(_)) if !done => self.not_closed(words),
-            ("close_agent", None) if !done => self.held.failures.extend(words),
             ("remove_place", _) if !done => {
                 if let Phase::Over { kept, .. } = &mut self.held.phase {
-                    let step = of
-                        .external_message
-                        .as_ref()
-                        .and_then(|of| of.full_text_file.0.clone());
-                    *kept = words.clone().map(|words| {
-                        read::<Kept>(files, &step).unwrap_or(Kept::Unreadable { reason: words })
+                    *kept = words.map(|words| {
+                        let kept = read::<Kept>(files, &of.result_file.0);
+                        kept.unwrap_or(Kept::Unreadable { reason: words })
                     });
                 }
             }
@@ -1724,16 +1719,13 @@ impl PlaceState {
             v10::Ended::Dropped | v10::Ended::Refused => Over::Dropped,
         };
         let words = text_of(files, &of.reason);
-        // A landing place that is done ended by itself, with nothing left to
-        // land: no caller says that one is done. Its end names the head that
-        // it was read at, and any other end that of the branch flume keeps.
+        // One with nothing to land names the head that it was read at, and any
+        // other end that of the branch flume keeps.
         if let Some(words) = words {
             let head = revision_of(&of.branch_head.0);
-            let of = match (&over, head) {
-                (Over::Done, head @ Some(_)) if self.held.place.kind.lands => {
-                    EndOf::Nothing { words, head }
-                }
-                (_, head) => EndOf::Over {
+            let of = match *of.had_nothing_to_land {
+                true => EndOf::Nothing { words, head },
+                false => EndOf::Over {
                     over: over.clone(),
                     words: Some(words),
                     head,
@@ -1874,7 +1866,8 @@ impl PlaceState {
                     });
                 }
             }
-            "work" | "merge_queue" => {
+            "places_on_branch" => self.held.take.fix_waits = true,
+            "merge_queue" => {
                 if let Some(contest) = of.contest.as_ref() {
                     self.held.contested = Some(ContestedHeld {
                         cause: cause_of(&contest.cause),
@@ -1885,8 +1878,6 @@ impl PlaceState {
                         words: words.clone().unwrap_or_default(),
                         since,
                     });
-                } else if of.prerequisite.is_none() && of.run_id.is_none() && on == "work" {
-                    self.held.take.fix_waits = true;
                 }
             }
             _ => {}
@@ -1907,7 +1898,7 @@ impl PlaceState {
             stalled: false,
             limit_passed: false,
             contests: of.contest.is_some(),
-            fix_waits: on == "work" && of.prerequisite.is_none() && of.run_id.is_none(),
+            fix_waits: on == "places_on_branch",
             blocked: self.held.submission.waiting.is_some(),
             reports: self.reported(of, words, since),
             on: on.clone(),
@@ -2005,7 +1996,7 @@ impl PlaceState {
                     }
                 }
             }
-            "work" | "merge_queue" => {
+            "merge_queue" => {
                 if let Some(contested) = &mut self.held.contested {
                     contested.with = contesters(&of.queue_entries);
                     if let Some(words) = words {
@@ -2038,11 +2029,10 @@ impl PlaceState {
                     }
                 }
             }
-            "work" | "merge_queue" if wait.work.is_none() => {
-                if self.held.contested.take().is_none() {
-                    self.held.take.fix_waits = false;
-                    self.held.take.failed_at = None;
-                }
+            "merge_queue" if wait.contests => self.held.contested = None,
+            "places_on_branch" => {
+                self.held.take.fix_waits = false;
+                self.held.take.failed_at = None;
             }
             "person" => {
                 if wait.blocked {

@@ -30,6 +30,10 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use weir_bounded::Halt;
 
+/// The priorities that flume's store holds: whole numbers up to 2^53 - 1,
+/// above and below zero.
+const PRIORITIES: std::ops::RangeInclusive<i64> = -9_007_199_254_740_991..=9_007_199_254_740_991;
+
 /// The variable an agent flume started is named in
 /// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
 pub const AGENT: &str = "FLUME_AGENT";
@@ -283,7 +287,7 @@ enum Command {
     /// Set the place's priority.
     Priority {
         place: String,
-        #[arg(allow_negative_numbers = true)]
+        #[arg(allow_negative_numbers = true, value_parser = clap::value_parser!(i64).range(PRIORITIES))]
         priority: i64,
     },
     /// From an agent program's hook: what the hook for `event` does with
@@ -632,7 +636,7 @@ struct LaunchArgs {
     recipient: Vec<String>,
     #[arg(long)]
     mark: Option<String>,
-    #[arg(long, allow_negative_numbers = true)]
+    #[arg(long, allow_negative_numbers = true, value_parser = clap::value_parser!(i64).range(PRIORITIES))]
     priority: Option<i64>,
     /// How long the place may wait on its caller before it is
     /// stalled, as `<n>`, `<n>s`, `<n>m` or `<n>h`; five
@@ -2080,6 +2084,22 @@ pub fn quiet(core: &Engine, place: &PlaceId) -> bool {
 mod tests {
     use super::*;
     use crate::git::tests::{cloned, records, waits_on, while_it_waits, Release, Scratch};
+
+    /// A priority that flume's store does not hold is refused at the command.
+    #[test]
+    fn a_priority_past_the_stores_bound_is_refused() {
+        let most = PRIORITIES.end();
+        for (priority, taken) in [
+            (*most, true),
+            (-most, true),
+            (most + 1, false),
+            (-most - 1, false),
+        ] {
+            let said = priority.to_string();
+            let read = Cli::try_parse_from(["flume", "priority", "fix--one", &said]);
+            assert_eq!(read.is_ok(), taken, "{said}");
+        }
+    }
 
     /// The agent-launcher spec's scenario "A program found past the
     /// launcher itself": a link of `amp` to the launcher's own binary first

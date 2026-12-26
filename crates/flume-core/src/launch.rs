@@ -1422,10 +1422,16 @@ impl Engine {
             (Some(head), _) => refused(format!(
                 "the branch {branch} stands at {standing}, not at {head}; {only}"
             )),
-            (None, Some((_, kept))) => refused(format!(
-                "the branch {branch} that flume kept for {}--{} stands at {standing}; {only}",
-                kept.kind, kept.name
-            )),
+            (None, Some((_, kept))) => {
+                // Its kind's whole identity, `<source>/<name>@<version>`, of
+                // which a place's name has the kind's name alone.
+                let kind = kept.kind.rsplit('/').next().unwrap_or_default();
+                let kind = kind.split('@').next().unwrap_or_default();
+                refused(format!(
+                    "the branch {branch} that flume kept for {kind}--{} stands at {standing}; {only}",
+                    kept.name
+                ))
+            }
             (None, None) if crate::base::base_place(kind) || self.store.read(id).is_some() => {
                 Ok(None)
             }

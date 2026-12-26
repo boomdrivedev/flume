@@ -859,7 +859,7 @@ impl Engine {
         }
         let stop = CallerAsk::Stop {
             stage: read.state.live_start().map(|(index, _)| index),
-            by: None,
+            by: self.giver(None).ok().flatten(),
             forced: force,
         };
         let ended = match self.end_agent(place, force, Some(stop)) {

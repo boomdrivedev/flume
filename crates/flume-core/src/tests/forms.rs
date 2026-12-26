@@ -235,3 +235,131 @@ fn a_name_made_of_a_long_stem_fits() {
     }
     assert_eq!(name_of("steady", "-notes-7"), "steady-notes-7");
 }
+
+/// The one event that `of` picks among those of the drive.
+fn the_one<T>(world: &World, of: impl Fn(Event) -> Option<T>) -> T {
+    let mut found: Vec<T> = world.drive.events().into_iter().filter_map(of).collect();
+    assert_eq!(found.len(), 1, "the events of its kind");
+    found.remove(0)
+}
+
+/// An end with nothing to land says so itself, also where no head was read;
+/// and a launch that gives an intent's name alone names no document of it.
+#[test]
+fn an_end_with_nothing_to_land_says_so() {
+    let world = World::new();
+    let of = EndOf::Nothing {
+        words: "nothing is left to land".into(),
+        head: None,
+    };
+    let read = reads_back(&world, &at_work(&world), |next| {
+        next.phase = Phase::Over {
+            over: Over::Done,
+            kept: None,
+        };
+        next.ends.push(EndHeld {
+            of: of.clone(),
+            read_at: world.host.now(),
+            delivery_recorded: false,
+            answer: None,
+            claim: None,
+        });
+    });
+    assert_eq!(read.ends[0].of, of);
+    let ended = the_one(&world, |event| match event {
+        Event::V10PlaceEnded(of) => Some(of),
+        _ => None,
+    });
+    assert!(*ended.had_nothing_to_land && !*ended.is_branch_kept);
+    let launched = the_one(&world, |event| match event {
+        Event::V10PlaceLaunched(of) => Some(of),
+        _ => None,
+    });
+    let intent = launched.intent.as_ref().expect("the intent");
+    assert_eq!(intent.digest.0, None);
+}
+
+/// A failure of the place is an event of its own, and begins no act.
+#[test]
+fn a_failure_of_a_place_is_no_act() {
+    let world = World::new();
+    let words = "the hook of the place failed".to_string();
+    let read = reads_back(&world, &at_work(&world), |next| {
+        next.failures.push(words.clone());
+    });
+    assert_eq!(read.failures, [words]);
+    let closes = world.drive.events().into_iter().any(|event| {
+        matches!(event, Event::ActStarted(of) if matches!(of.kind, v10::ActKind::CloseAgent))
+    });
+    assert!(!closes, "an act that closes an agent");
+}
+
+/// What keeps a finished place stands in words, beside the file that holds it
+/// whole.
+#[test]
+fn a_kept_place_says_what_keeps_it() {
+    let world = World::new();
+    let mut before = at_work(&world);
+    before.stages[0].state = StageState::Stopped;
+    before.phase = Phase::Over {
+        over: Over::Dropped,
+        kept: None,
+    };
+    before.ends = vec![EndHeld {
+        of: EndOf::Over {
+            over: Over::Dropped,
+            words: None,
+            head: None,
+        },
+        read_at: world.host.now(),
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    }];
+    let kept = Kept::Holds {
+        holds: Holds {
+            uncommitted: vec!["notes.md".into(), "src/lib.rs".into()],
+            untracked: vec![],
+            lock: None,
+        },
+    };
+    let read = reads_back(&world, &before, |next| {
+        next.phase = Phase::Over {
+            over: Over::Dropped,
+            kept: Some(kept.clone()),
+        };
+    });
+    let Phase::Over { kept: read, .. } = read.phase else {
+        panic!("{:?}", read.phase);
+    };
+    assert_eq!(read, Some(kept));
+    let said = the_one(&world, |event| match event {
+        Event::ActEnded(of) if of.result_file.is_some() => Some(of),
+        _ => None,
+    });
+    let said = said.external_message.0.expect("the words").text;
+    assert!(said.contains("not committed"), "{said:?}");
+}
+
+/// A stage past its limit names the limit, and a base place's fix waits for
+/// the places on its branch and for no other work.
+#[test]
+fn a_limit_and_a_wait_for_the_places_on_a_branch_are_named() {
+    let world = World::new();
+    let read = reads_back(&world, &at_work(&world), |next| {
+        let start = next.stages[0].start.as_mut();
+        start.expect("the start").past_limit = true;
+        next.take.fix_waits = true;
+    });
+    assert!(read.take.fix_waits);
+    let limit = the_one(&world, |event| match event {
+        Event::StageLimitPassed(of) => Some(*of.limit_seconds),
+        _ => None,
+    });
+    assert_eq!(u64::try_from(limit), Ok(crate::QUIET_LIMIT));
+    let on = the_one(&world, |event| match event {
+        Event::WaitBegan(of) => Some(of.waiting_on),
+        _ => None,
+    });
+    assert!(matches!(on, v10::WaitOn::PlacesOnBranch), "{on:?}");
+}

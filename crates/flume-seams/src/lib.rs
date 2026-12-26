@@ -128,7 +128,8 @@ pub fn is_local_drive(drive: &str) -> bool {
 /// A span of time as a person writes it, `<n>`, `<n>s`, `<n>m` or `<n>h`,
 /// `<n>` digits, in seconds: a launch's stall bound and an agent's time
 /// kept open for an answer are written so. Any other form is refused in
-/// words naming the four.
+/// words naming the four, and one of more than
+/// [`limits::LONGEST_SPAN`] in words naming that, so no time that is counted from it passes what a store holds.
 pub fn read_span(given: &str) -> Result<Seconds, String> {
     let (number, scale) = match given.as_bytes().last() {
         Some(b's') => (&given[..given.len() - 1], 1),
@@ -141,6 +142,10 @@ pub fn read_span(given: &str) -> Result<Seconds, String> {
         .and_then(|number| number.parse::<Seconds>().ok())
         .and_then(|number| number.checked_mul(scale))
         .ok_or_else(|| format!("{given} is no time: it is <n>, <n>s, <n>m or <n>h"))
+        .and_then(|span| match span <= limits::LONGEST_SPAN {
+            true => Ok(span),
+            false => Err(format!("{given} is more than 365 days, the longest time")),
+        })
 }
 
 #[cfg(test)]
@@ -157,6 +162,8 @@ mod tests {
         assert_eq!(read_span("10m"), Ok(600));
         assert_eq!(read_span("1h"), Ok(3600));
         assert_eq!(read_span("0"), Ok(0), "no time at all");
+        assert_eq!(read_span("8760h"), Ok(limits::LONGEST_SPAN), "365 days");
+        assert!(read_span("8761h").unwrap_err().contains("365 days"));
     }
 
     #[test]

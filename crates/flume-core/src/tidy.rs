@@ -455,7 +455,7 @@ impl Engine {
             .head(&place.repository, &place.branch)
             .ok_or_else(|| format!("the head of {} could not be read", place.branch))?;
         let record = HostDocument::Kept(KeptBranch {
-            kind: place.kind.name.clone(),
+            kind: crate::drive::kind_identity(place),
             name: place.name.clone(),
             head,
             kept_at: self.host.now(),

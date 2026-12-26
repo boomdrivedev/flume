@@ -383,10 +383,6 @@ fn launch_event(
         base_from: place.base_from,
         take_up: place.take_up.clone(),
     };
-    let (intent, intent_digest) = match &place.intent {
-        IntentKey::Launch { name, digest } => (name, digest),
-        IntentKey::Base { base, digest, .. } => (base, digest),
-    };
     let known = |of: &Option<String>| of.as_deref().map(digest);
     v10::PlaceLaunched {
         at: rfc3339_of(next.trace.as_ref().map_or(given.now, |trace| trace.from)).into(),
@@ -418,10 +414,14 @@ fn launch_event(
             })
             .into(),
         takes_base_after_landing: next.take.follows.into(),
-        intent: Some(v10::IntentOrNoneInner {
-            digest: Some(digest(intent_digest)).into(),
-            name: name(intent).into(),
-        })
+        // A launch gives an intent by its name alone, and no document of it.
+        intent: match &place.intent {
+            IntentKey::Launch { name: intent, .. } => Some(v10::IntentOrNoneInner {
+                digest: None.into(),
+                name: name(intent).into(),
+            }),
+            IntentKey::Base { .. } => None,
+        }
         .into(),
         kind: name(&place.kind.name).into(),
         kind_file: texts
@@ -896,17 +896,13 @@ impl<'a> Turn<'a> {
         let file = self.json(&Passed {
             passed: passed.to_string(),
         });
-        let words = v10::TextOrNone(Some(v10::TextOrNoneInner {
-            full_text_file: Some(file).into(),
-            text: "its command passed settings of its own".to_string().into(),
-        }));
         drive!(
             self,
             ActEnded {
                 act_id: act.to_string(),
                 outcome: result,
-                external_message: words,
-                result_file: None,
+                external_message: None,
+                result_file: Some(file),
             }
         );
     }
@@ -915,19 +911,25 @@ impl<'a> Turn<'a> {
     /// its end.
     pub fn act_kept(&mut self, act: &str, kept: &Kept, words: &str) {
         let file = self.json(kept);
-        let words = v10::TextOrNone(Some(v10::TextOrNoneInner {
-            full_text_file: Some(file).into(),
-            text: clean(words, &self.given.known).words.into(),
-        }));
+        let words = self.text(words);
         drive!(
             self,
             ActEnded {
                 act_id: act.to_string(),
                 outcome: v10::ActResult::Failed,
-                external_message: words,
-                result_file: None,
+                external_message: Some(v10::TextOrNoneInner {
+                    full_text_file: words.full_text_file,
+                    text: words.text,
+                }),
+                result_file: Some(file),
             }
         );
+    }
+
+    /// Something of the place's work failed, which its status shows.
+    pub fn problem_found(&mut self, words: &str) {
+        let words = self.text_or(Some(words));
+        drive!(self, PlaceProblemFound { error_text: words });
     }
 
     pub fn readiness_step(&mut self, act: &str, step: &ReadyStep) {
@@ -957,6 +959,8 @@ impl<'a> Turn<'a> {
         act
     }
 
+    /// The place's worktree was made at `revision`: at its base, or at the
+    /// head of the branch that it took up.
     pub fn created(&mut self, act: &str, revision: &Revision) {
         drive!(
             self,
@@ -967,19 +971,28 @@ impl<'a> Turn<'a> {
         );
     }
 
-    pub fn ended(&mut self, over: &Over, words: Option<&str>, head: Option<&Revision>) {
+    /// The end of the place's work, with the branch's `head` where one was
+    /// read. With `nothing` to land the place ended by itself, and any other
+    /// end names the head of the branch that flume keeps.
+    pub fn ended(
+        &mut self,
+        over: &Over,
+        words: Option<&str>,
+        head: Option<&Revision>,
+        nothing: bool,
+    ) {
         let (outcome, commit) = match over {
             Over::Landed { commit } => (v10::Ended::Landed, Some(commit.0.clone())),
             Over::Dropped => (v10::Ended::Dropped, None),
             Over::Done => (v10::Ended::Done, None),
         };
-        self.end_as(outcome, commit, words, head);
+        self.end_as(outcome, commit, words, head, nothing);
     }
 
     /// The end of a launch that made no place, for `why`, with `head`, that
     /// of the branch that flume keeps.
     pub fn refuse(&mut self, why: &str, head: Option<&Revision>) {
-        self.end_as(v10::Ended::Refused, None, Some(why), head);
+        self.end_as(v10::Ended::Refused, None, Some(why), head, false);
     }
 
     fn end_as(
@@ -988,6 +1001,7 @@ impl<'a> Turn<'a> {
         commit: Option<String>,
         words: Option<&str>,
         head: Option<&Revision>,
+        nothing: bool,
     ) {
         let words = self.text_or(words);
         let launch = self.state.held.place.launch_id.clone();
@@ -996,8 +1010,8 @@ impl<'a> Turn<'a> {
             PlaceEnded {
                 landed_revision: commit,
                 branch_head: revision_or(head),
-                is_branch_kept: head.is_some(),
-                had_nothing_to_land: false,
+                is_branch_kept: head.is_some() && !nothing,
+                had_nothing_to_land: nothing,
                 launch_id: launch,
                 outcome: outcome,
                 reason: words,
@@ -1434,6 +1448,11 @@ impl<'a> Turn<'a> {
             }
             Some(_) => v10::OwnSettings::Passed,
         };
+        // A command is named by its file, whose folder is of this computer.
+        let program = match (start.command, start.program.rsplit_once('/')) {
+            (true, Some((_, file))) => file,
+            _ => start.program.as_str(),
+        };
         let account = start.account.as_ref();
         let session = start.session.as_ref();
         let label = start.file.label.as_ref();
@@ -1444,7 +1463,7 @@ impl<'a> Turn<'a> {
                 stage: stage,
                 run_number: i64::from(start.run),
                 runs_command: start.command,
-                program: name(&start.program),
+                program: name(program),
                 setting_sources: settings_from,
                 start_file: file,
                 pool: account.map(|of| of.pool.clone()),
@@ -1827,16 +1846,10 @@ impl<'a> Turn<'a> {
         index: usize,
         of: &EndOf,
         answer: &AnswerHeld,
-        ask: Option<Ask>,
+        ask: Option<&Ask>,
     ) {
         let key = answer.key.as_ref().map(ToString::to_string);
         let question = self.question(&of.end_key().to_string());
-        let ask = ask.unwrap_or_else(|| Ask {
-            at: answer.at,
-            head: self.state.held.place.base_revision.clone(),
-            made_from: 0,
-            boom: None,
-        });
         let run_id = self.run(index);
         let n = self.state.held.stages[index]
             .start
@@ -1847,12 +1860,14 @@ impl<'a> Turn<'a> {
             Act::Retry => v10::AnswerAct::Retry,
             _ => v10::AnswerAct::Message,
         };
-        let counted = self.counted(&Counted {
-            start: n,
-            at: ask.at,
-            head: ask.head,
-            made_from: ask.made_from,
-            boom: ask.boom,
+        let counted = ask.map(|ask| {
+            self.counted(&Counted {
+                start: n,
+                at: ask.at,
+                head: ask.head.clone(),
+                made_from: ask.made_from,
+                boom: ask.boom.clone(),
+            })
         });
         drive!(
             self,
@@ -1865,7 +1880,7 @@ impl<'a> Turn<'a> {
                 prerequisites: Vec::<v10::Work>::new(),
                 answered_by: answer.by.clone(),
                 sent_at: time_or(answer.session.as_ref().map(|session| session.sent_at)),
-                deliverable_baseline: Some(counted),
+                deliverable_baseline: counted,
             }
         );
     }

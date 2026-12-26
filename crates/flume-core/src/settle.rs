@@ -28,6 +28,7 @@ use crate::base::{base_place, on_branch_in};
 use crate::fixes::fix_standing_in;
 use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::runs::{role_run_over, CluesShown, NextStage, RoleRunOver, StallRead};
+use crate::machine::words::{clean, Known};
 use crate::pending::{forecasts, pending, waits_on_a_wake, BaseRead};
 use crate::start::Starts;
 use crate::{Answer, BaseSettles, Engine, Tidied};
@@ -643,6 +644,13 @@ impl Engine {
             "{} · {}; {}; {}",
             clues.stage, clues.state, clues.line, clues.base
         );
+        // As the event that says so holds it, so what is compared is what was
+        // stored.
+        let host = Known {
+            home: self.host.login("HOME"),
+            ..Known::default()
+        };
+        let key = clean(&key, &crate::joined::known(&held, &host)).words;
         if held.shown.as_ref() == Some(&key) {
             return;
         }
