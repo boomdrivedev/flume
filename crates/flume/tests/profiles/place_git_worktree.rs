@@ -932,7 +932,10 @@ fn s16_readiness_that_fails_at_its_toolchain() {
 
     let env = std::fs::read_to_string(&seen).expect("the step's environment");
     let shells = ["PWD", "SHLVL", "OLDPWD", "_", "BASH_EXECUTION_STRING"];
-    let given = ["HOME", "PATH", "LANG"];
+    // The mark of the place's setup is flume's own.
+    let given = ["HOME", "PATH", "LANG", flume::host::mark::SETUP];
+    let mark = format!("{}={}", flume::host::mark::SETUP, place.location);
+    assert!(env.lines().any(|line| line == mark), "no mark: {env}");
     for name in names(&env) {
         assert!(
             given.contains(&name.as_str()) || shells.contains(&name.as_str()),
