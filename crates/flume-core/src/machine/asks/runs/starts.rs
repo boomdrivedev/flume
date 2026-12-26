@@ -2,8 +2,10 @@
 //! opens came to, their prompts, and the stages that start afresh or resume.
 
 use super::on_start;
+use crate::joined::known;
 use crate::live::LiveRead;
 use crate::machine::decide::{Decides, Step};
+use crate::machine::words::{clean, Known};
 use crate::question_moves::{take_move, MemberMove};
 use crate::start::{end_wait, holding, Start, Starts};
 use flume_seams::*;
@@ -654,7 +656,7 @@ fn live(
     terminal: &ProfileHeld,
     hold: &StartHold,
 ) {
-    let recorded = hold_held(&start.identity, &start.secret, hold);
+    let recorded = hold_held(held, &start, hold);
     let stage = &mut held.stages[index];
     stage.state = StageState::Starting;
     stage.starts = stage.starts.max(start.n);
@@ -678,13 +680,16 @@ fn live(
 /// records the start, before its terminal opens it, and not ended, with
 /// why the host made no scope where it says why
 /// (every-process-of-a-stages-agent-ends-with-the-agent,
-/// a-memory-kill-ends-only-the-work-it-kills-in).
-fn hold_held(identity: &Identity, secret: &Secret, hold: &StartHold) -> HoldHeld {
+/// a-memory-kill-ends-only-the-work-it-kills-in). That why can name a path
+/// of the computer, which no store takes in an event's words, so it is held
+/// cleaned, as the event says it.
+fn hold_held(held: &HeldState, start: &StartHeld, hold: &StartHold) -> HoldHeld {
+    let known = known(held, &Known::default());
     HoldHeld {
-        identity: identity.clone(),
-        secret: secret.clone(),
+        identity: start.identity.clone(),
+        secret: start.secret.clone(),
         scope: hold.scope.clone(),
-        unscoped: hold.unscoped.clone(),
+        unscoped: hold.unscoped.as_ref().map(|why| clean(why, &known).words),
         ended_at: None,
     }
 }
