@@ -134,7 +134,7 @@ A start of a stage's run SHALL commit `v10.StageStarted`, whose `command` SHALL 
 
 ### Requirement: A launch that makes no place is ended refused
 
-A launch that committed its `PlaceLaunched` and then makes no place SHALL commit `PlaceEnded` `refused` before anything of the place is removed: where the place seam cannot make its worktree or a standing role's checkouts; where the merge queue will not open a base place's branch; and where a settle undoes a launch with no id whose maker is gone. The place SHALL stand until its removal is recorded.
+A launch that committed its `PlaceLaunched` and then makes no place SHALL commit `PlaceEnded` `refused` before anything of the place is removed: where the place seam cannot make its worktree or a standing role's checkouts; where the merge queue will not open a base place's branch; and where a settle undoes a launch with no id whose maker is gone and whose first stage was not started, and which is no base place's fix. The place SHALL stand until its removal is recorded.
 
 #### Scenario: A make that is refused
 

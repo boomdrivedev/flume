@@ -947,13 +947,34 @@ impl Joined {
     /// Keeps the waits of the place's trace that are open, while the process
     /// runs.
     pub(crate) fn keep_waits(&self, place: &PlaceId, waits: Vec<WaitHeld>) {
+        self.remember(place, |held| held.waits = waits);
+    }
+
+    /// Names no maker of the place any more, where it is still being made,
+    /// so its next settle takes the making over. Only this process knows a
+    /// place's maker, so it needs no store, which may be the one that
+    /// refused the maker's write.
+    pub(crate) fn let_go_making(&self, place: &PlaceId) {
+        self.remember(place, |held| {
+            if let Phase::Making { by } = &mut held.phase {
+                by.clear();
+            }
+        });
+    }
+
+    /// Changes what this process alone knows of the place
+    /// ([`changes::unsaid`]).
+    fn remember(&self, place: &PlaceId, change: impl FnOnce(&mut HeldState)) {
         let mut kept = self.kept.lock();
         let one = kept.values_mut().find(|kept| kept.held.place.id == *place);
-        let Some(one) = one.filter(|kept| kept.held.waits != waits) else {
+        let Some(one) = one else {
             return;
         };
         let mut state = (*one.state).clone();
-        state.held.waits = waits;
+        change(&mut state.held);
+        if state.held == one.state.held {
+            return;
+        }
         one.held = state.held.clone().into();
         one.state = Arc::new(state);
     }

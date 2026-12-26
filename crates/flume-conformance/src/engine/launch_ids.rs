@@ -12,6 +12,7 @@ use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Answer;
+use flume_fakes::Plan;
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -65,6 +66,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch ids: a_launch_with_an_id_is_finished: a place whose maker is gone before its worktree, before its readiness or after its first stage started is finished by its settle, once",
             cites: &["2"],
             run: a_launch_with_an_id_is_finished,
+        },
+        Scenario {
+            name: "launch ids: a_making_whose_first_stage_started_is_finished: a launch with no id whose place's last write the store refused is finished by its settle, in the same run of flume host and after a start of it, its agent left at its work and its commit kept",
+            cites: &["2"],
+            run: a_making_whose_first_stage_started_is_finished,
         },
         Scenario {
             name: "launch ids: a_launch_with_an_id_is_finished: on a kept branch, at the head that its launch named, the branch's record gone",
@@ -512,6 +518,40 @@ fn a_launch_with_an_id_is_finished(_: &()) -> Outcome {
     }
     // The first's worktree and the third's, each once.
     ensure_eq!(world.place.log.count("make"), makes + 2, "makes");
+    Ok(())
+}
+
+fn a_making_whose_first_stage_started_is_finished(_: &()) -> Outcome {
+    for restarts in [false, true] {
+        let world = World::new();
+        // The commit is submitted and stays queued, so the place stands.
+        world.queue.plan_submits(vec![Plan::Hold]);
+        world
+            .drive
+            .refuse_holding("v10.PlaceCreated", Some("the store is shut"));
+        launched(&world.engine().launch(&launch("fix", "one", Some("x"))))?;
+        let id = World::id("fix", "one");
+        ensure!(
+            matches!(
+                world.held(&id).map(|held| held.phase),
+                Some(Phase::Making { .. })
+            ),
+            "the place is made though its write was refused"
+        );
+        let head = world.commit("fix/one", &["fixed.rs"]);
+        world.drive.refuse_holding("v10.PlaceCreated", None);
+        if restarts {
+            world.restart();
+        }
+        world.settle(&id);
+        whole(&world, &id)?;
+        ensure_eq!(
+            world.git.branch_head(REPOSITORY, "fix/one"),
+            Some(head),
+            "the branch's head"
+        );
+        ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    }
     Ok(())
 }
 

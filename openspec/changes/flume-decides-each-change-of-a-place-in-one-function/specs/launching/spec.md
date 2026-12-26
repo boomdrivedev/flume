@@ -91,12 +91,17 @@ A launch with an id on an attached drive SHALL be refused, since another host ca
 
 ### Requirement: A launch with an id is finished by flume host
 
-Where flume host stopped while it made the place of a launch with an id, it SHALL finish that place after its start, or end it refused with why where it cannot. A launch with no id SHALL be undone and ended refused (`a-launch-makes-one-place-whole-or-leaves-nothing`).
+Where flume host stopped while it made the place of a launch with an id, it SHALL finish that place after its start, or end it refused with why where it cannot. So SHALL it finish a base place's fix, and a place whose first stage was started, whether its launch has an id or none. Any other launch with no id SHALL be undone and ended refused (`a-launch-makes-one-place-whole-or-leaves-nothing`).
 
 #### Scenario: Finished
 
 - **WHEN** the engine scenario `a_launch_with_an_id_is_finished` leaves a launch half made, and settles
 - **THEN** the place is whole, made once, and its first stage starts
+
+#### Scenario: Its first stage started
+
+- **WHEN** the engine scenario `a_making_whose_first_stage_started_is_finished` has the store refuse the last write of a launch with no id, whose agent then commits, and settles, once with flume host started again and once without
+- **THEN** the place is whole, its branch holds the commit, and no second agent is opened
 
 #### Scenario: One with no id
 

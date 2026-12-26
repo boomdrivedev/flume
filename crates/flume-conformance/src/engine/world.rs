@@ -329,6 +329,27 @@ impl World {
         self.held(place).expect("the place that was put")
     }
 
+    /// The launched place `place` as `by` left it before its first stage
+    /// started: still being made, with no start.
+    pub fn making_no_stage(&self, place: &PlaceId, by: String) -> HeldState {
+        self.store.again(place, |held| {
+            for stage in &mut held.stages {
+                stage.state = StageState::NotReached;
+                stage.start = None;
+                stage.starts = 0;
+                stage.since = None;
+                stage.room = None;
+                stage.wait_recorded = None;
+                stage.counts = None;
+            }
+            held.start_holds = vec![];
+            held.current = None;
+            held.waiting = None;
+            held.phase = Phase::Making { by };
+        });
+        self.held(place).expect("the place that was put")
+    }
+
     /// A fake terminal of its own, which the resolver gives by `name` and
     /// the fake agent reads its agents in.
     pub fn other_terminal(&self, name: &str) -> Arc<FakeTerminal> {

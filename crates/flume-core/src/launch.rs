@@ -62,6 +62,7 @@
 
 use crate::machine::asks::requests::ActBegins;
 use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
+use crate::machine::decide::Decides;
 use crate::own::Table;
 use crate::reading::reads_change;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
@@ -1581,7 +1582,7 @@ impl Engine {
         if self.beside.is_some() {
             return Ok(held);
         }
-        self.ask_or_why(id, ActBegins(PlaceAct::Setup))?;
+        self.making_written(id, ActBegins(PlaceAct::Setup))?;
         let readiness = seam.ready(&held.place.place_ref(), base);
         self.conclude_ready(id, readiness)
     }
@@ -1598,8 +1599,8 @@ impl Engine {
         if !matches!(read.state.phase, Phase::Making { .. }) {
             return;
         }
-        if self.ask(id, ActBegins(PlaceAct::Setup)).is_none() {
-            return;
+        if let Err(why) = self.making_written(id, ActBegins(PlaceAct::Setup)) {
+            return self.log(&why);
         }
         let readiness = match self.bound(&read.state.place) {
             Ok(bound) => bound.place.ready(&read.state.place.place_ref(), base),
@@ -1620,7 +1621,8 @@ impl Engine {
     /// live and settled once, its first tick starting its first stage; for
     /// any other, its first stage started unless that readiness failed and
     /// the kind waits on it, or the kind has the stage wait for its caller,
-    /// and the place live. It gives the place's held state.
+    /// and the place live. It gives the place's held state. Where a store
+    /// refuses one of these writes, the place's settle takes the making over.
     fn conclude_ready(&self, id: &PlaceId, readiness: Readiness) -> Result<HeldState, String> {
         let held = self
             .store
@@ -1634,7 +1636,7 @@ impl Engine {
             // A statechart place's first stage starts at its first tick, in
             // the one settle that its launch runs
             // (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
-            self.ask(&id, ReadyAndLive { readiness });
+            self.making_written(&id, ReadyAndLive { readiness })?;
             self.settle_place(&id);
             return self
                 .store
@@ -1643,15 +1645,34 @@ impl Engine {
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let waits = failed && !kind.starts_unready;
-        self.ask(&id, PlaceReadied { readiness, waits });
+        self.making_written(&id, PlaceReadied { readiness, waits })?;
         if !failed || kind.starts_unready {
             self.start_stage(&id, 0, None);
         }
-        self.ask(&id, PlaceLive);
+        // Its stage was started, so the launch stands, and a settle ends it.
+        if let Err(why) = self.making_written(&id, PlaceLive) {
+            self.log(&why);
+        }
         self.store
             .read(&id)
             .map(|read| read.state.into_owned())
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
+    }
+
+    /// Asks `ask`, a write of the making of the place `id`. Where it was not
+    /// written, this command makes the place no more: its next settle
+    /// finishes or undoes it, as one whose maker is gone. Or why it was not
+    /// (an-act-is-done-only-after-its-event-is-committed).
+    pub(crate) fn making_written<A: Decides>(&self, id: &PlaceId, ask: A) -> Result<(), String> {
+        let why = match self.ask_or_why(id, ask) {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => "the place did not take it".to_string(),
+            Err(why) => why,
+        };
+        self.store.let_go_making(id);
+        Err(format!(
+            "the making of the place {id} was not written, and is left to its settle: {why}"
+        ))
     }
 }
 

@@ -14,7 +14,9 @@
 //! A launch with an id whose maker is gone is finished by the place's next
 //! settle, since its caller asks again for the same work
 //! (an-act-is-done-only-after-its-event-is-committed). So is a base
-//! place's fix, whose id in the store its base's record of it names.
+//! place's fix, whose id in the store its base's record of it names, and a
+//! launch with neither whose first stage was started, since its agent may
+//! work already.
 
 use crate::drive::LOCAL_DRIVE;
 use crate::machine::asks::runs::{MakingClaimed, PlaceLive};
@@ -183,15 +185,17 @@ impl Engine {
     }
 
     /// Whether the making of `held`, whose maker is gone, is finished and
-    /// not undone: its launch has an id, or it is a base place's fix, whose
-    /// number gives one id in the store; it was not refused, and it is no
-    /// base place and no standing role, whose making is one ask that
-    /// cannot be read back.
+    /// not undone. It was not refused, and either its first stage is past
+    /// not reached, so all before it was made and an agent may work there,
+    /// or its launch has an id, or it is a base place's fix, whose number
+    /// gives one id in the store, and it is no base place and no standing
+    /// role, whose making is one ask that cannot be read back.
     pub(crate) fn finishes(&self, held: &HeldState) -> bool {
         let place = &held.place;
-        (place.launch_id.is_some() || place.fix_of.is_some())
+        let goes_on = (place.launch_id.is_some() || place.fix_of.is_some())
             && !crate::base::base_place(&place.kind)
-            && !place.standing_role()
+            && !place.standing_role();
+        (goes_on || first_stage_reached(held))
             && !self
                 .store
                 .place_state(&place.id)
@@ -199,15 +203,23 @@ impl Engine {
     }
 
     /// Finishes the making of a place whose maker is gone, from what
-    /// stands: the worktree made, taken up or found on the place's branch;
-    /// then the readiness and the first stage as a launch gives them, or
-    /// the place live where its first stage was started or waits on the
-    /// readiness read. A worktree that cannot stand ends the launch as
-    /// refused, with its reason, and what was made is removed. What cannot
-    /// be read is left to the next settle. True when it changed something.
+    /// stands: the place live where its first stage was started or waits on
+    /// the readiness read, its worktree left as its agent has it and
+    /// claimed; else the worktree made, taken up or found on the place's branch, then the
+    /// readiness and the first stage as a launch gives them. A worktree
+    /// that cannot stand ends the launch as refused, with its reason, and
+    /// what was made is removed. What cannot be read is left to the next
+    /// settle. True when it changed something.
     pub(crate) fn finish_launch(&self, held: &HeldState) -> bool {
         let place = &held.place;
         let id = &place.id;
+        if first_stage_reached(held) {
+            let live = self.ask(id, PlaceLive).is_some();
+            if live {
+                self.claim_worktree(id);
+            }
+            return live;
+        }
         let left = |why: &str| {
             self.log(&format!(
                 "the place {id}, whose maker is gone, was not finished yet: {why}"
@@ -230,16 +242,15 @@ impl Engine {
             self.forget_kept(place);
         }
         self.claim_worktree(id);
-        let first = held.stages.first();
-        if first.is_some_and(|stage| stage.state != StageState::NotReached) {
-            return self.ask(id, PlaceLive).is_some();
-        }
         let by = self.host.command();
         if self.ask(id, MakingClaimed { by }) != Some(true) {
             return false;
         }
         if let Err(why) = self.make_ready(id, &place.base_revision, seam.as_ref()) {
+            // A making that the store refused is this settle's no more: the
+            // next one goes on with it.
             self.log(&why);
+            return false;
         }
         true
     }
@@ -270,6 +281,12 @@ impl Engine {
             Some(why) => Stood::Refused(why),
         }
     }
+}
+
+/// Whether the first stage of a place in the making was started, or waits.
+fn first_stage_reached(held: &HeldState) -> bool {
+    let first = held.stages.first();
+    first.is_some_and(|stage| stage.state != StageState::NotReached)
 }
 
 /// What became of a worktree that a settle finishes.

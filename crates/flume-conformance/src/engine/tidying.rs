@@ -608,9 +608,11 @@ fn the_waking_command_gone(_: &()) -> Outcome {
     let (blueprints, _) = checkout_at(&world, &id, "blueprints");
     world.place.vanish(&blueprints);
     let by = world.host.another_command();
-    let held = world.making(&id, by.clone());
+    let held = world.making_no_stage(&id, by.clone());
     world.host.end_command(&by);
-    world.engine().settle(None);
+    // This place alone: the settle of the place whose end woke the role
+    // wakes it again, since no run read that end.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the place's held state stands");
     ensure_eq!(
         world.ended(&held),

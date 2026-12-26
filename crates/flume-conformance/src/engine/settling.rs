@@ -121,7 +121,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_settle_repeated,
         },
         Scenario {
-            name: "settle: a place whose launching command died is undone",
+            name: "settle: a place whose launching command died before its first stage started is undone",
             cites: &["2", "76"],
             run: a_launch_that_died,
         },
@@ -691,7 +691,7 @@ fn a_launch_that_died(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    let held = world.making(&id, world.host.another_command());
+    let held = world.making_no_stage(&id, world.host.another_command());
     world.settle(&id);
     ensure!(
         world.held(&id).is_some(),

@@ -185,7 +185,9 @@ impl Engine {
             return Err(self.refuse_launch(id, reason));
         }
         self.start_stage(id, 0, None);
-        self.ask(id, RoleMade);
+        if let Err(why) = self.making_written(id, RoleMade) {
+            self.log(&why);
+        }
         self.store
             .read(id)
             .map(|read| read.state.into_owned())
