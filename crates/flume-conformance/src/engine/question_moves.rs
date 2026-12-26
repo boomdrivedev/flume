@@ -90,6 +90,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_members_retry_of_a_lost_stage,
         },
         Scenario {
+            name: "question moves: a retry whose claim the store refuses is answered not done with the store's words, and starts no agent",
+            cites: &["45", "49"],
+            run: a_claim_the_store_refuses,
+        },
+        Scenario {
             name: "question moves: a member's hold is answered not done, with the words that work has no hold, and the question takes retry and drop as before",
             cites: &["49", "130"],
             run: a_members_hold,
@@ -642,6 +647,19 @@ fn a_members_answer_to_a_decision(_: &()) -> Outcome {
         turn.contains(&"v10.QuestionAnswered") && turn.contains(&"v10.MoveClaimed"),
         "the turn of the move's answer: {turn:?}"
     );
+    Ok(())
+}
+
+fn a_claim_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_lost(&world, "one")?;
+    let made = make_on(&world, &id, "wait/lost/code/", "retry", None, 1)?;
+    world
+        .drive
+        .refuse_holding("v10.MoveClaimed", Some("the disk is full"));
+    answer_moves(&world)?;
+    answered_not_done(&world, &made, &["the disk is full"])?;
+    ensure_eq!(code_runs(&world, &id)?, 1, "the code stage's runs");
     Ok(())
 }
 
