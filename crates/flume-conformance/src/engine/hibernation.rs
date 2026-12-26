@@ -88,7 +88,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_code_stage_kept_open_its_hour,
         },
         Scenario {
-            name: "hibernation: Stopped once let go: the same code agent still works when its hour is over, and its caller's stop ends it before its exit is heard; flume host starts anew, and a later answer resumes nothing",
+            name: "hibernation: Stopped once let go: the same code agent still works when its hour is over, and its caller's stop ends it before its exit is heard; flume host starts anew, and a later answer resumes nothing, also where the store refused once how the close ended",
             cites: &["39", "212", "213"],
             run: a_stop_of_an_agent_let_go,
         },
@@ -771,6 +771,16 @@ fn a_code_stage_kept_open_its_hour(_: &()) -> Outcome {
 }
 
 fn a_stop_of_an_agent_let_go(_: &()) -> Outcome {
+    // The store takes all of the stop, or refuses once what became of the
+    // close that it asked for.
+    stops_an_agent_let_go(None)?;
+    stops_an_agent_let_go(Some("the store's disk is full"))
+}
+
+/// Stops the agent of a stage that was let go to hibernate, whose close's end
+/// the store refuses once in `full` where it is given, and answers the stage
+/// after its exit and a restart.
+fn stops_an_agent_let_go(full: Option<&'static str>) -> Outcome {
     let world = World::new();
     let who = patch_code("one", 1);
     world.agent.set_session(&who, "s-1");
@@ -794,7 +804,16 @@ fn a_stop_of_an_agent_let_go(_: &()) -> Outcome {
         "code's close and whether it hibernates, once let go"
     );
     world.terminal.hold_exit(&who);
-    taken(&world.engine().stop(&id, true))?;
+    if let Some(full) = full {
+        let drive = world.drive.clone();
+        world
+            .terminal
+            .during_next_close(move || drive.refuse_next(full));
+        let reason = refused(&world.engine().stop(&id, true))?;
+        ensure!(reason.contains(full), "{reason}");
+    } else {
+        taken(&world.engine().stop(&id, true))?;
+    }
     let stopped = (ClosedBy::Stopped, false);
     ensure_eq!(closed_by("once stopped")?, stopped, "once stopped");
     world.terminal.send_exit(&who, Exit::Gone);

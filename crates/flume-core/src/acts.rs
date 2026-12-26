@@ -69,6 +69,15 @@ pub struct Answering {
     pub made: Option<MemberMove>,
 }
 
+/// What became of an agent or a run that an act ended.
+#[derive(Default)]
+struct AgentEnded {
+    /// What ended, named as an agent or a run; none where none ran.
+    what: Option<String>,
+    /// The words of the store that refused a record of it, which say so.
+    unrecorded: Option<String>,
+}
+
 impl Engine {
     /// The exact prompt the stage would be sent at its next start,
     /// rendered with nothing started, sent, settled or written. A stage
@@ -194,26 +203,26 @@ impl Engine {
         id: &PlaceId,
         force: bool,
         asked: Option<CallerAsk>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<AgentEnded, String> {
         self.end_agent_at(id, None, force, asked)
     }
 
     /// Ends the live agent of the stage at `at` of a statechart place, a
     /// session's, as [`Engine::end_agent`] ends the place's; a simple
-    /// kind's place's agent, whatever `at` names. It names the agent or the
-    /// run that it ended, none where none ran.
+    /// kind's place's agent, whatever `at` names. Or why the agent or
+    /// the run did not end.
     fn end_agent_at(
         &self,
         id: &PlaceId,
         at: Option<usize>,
         force: bool,
         asked: Option<CallerAsk>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<AgentEnded, String> {
         let Some(read) = self.store.read(id) else {
-            return Ok(None);
+            return Ok(AgentEnded::default());
         };
         let Some((index, start)) = live_at(&read.state, at) else {
-            return Ok(None);
+            return Ok(AgentEnded::default());
         };
         let identity = start.identity.clone();
         let record = || match &asked {
@@ -230,11 +239,13 @@ impl Engine {
             let closed = self
                 .close_agent(id, start)
                 .map_err(|reason| format!("the run {identity} did not end: {reason}"))?;
-            return self
-                .end_start_or_why(id, &identity, StartEnds::Stopped, None)
-                .and(closed.map_or(Ok(()), Err))
-                .map(|()| Some(format!("the run {identity}")))
-                .map_err(|why| format!("the run {identity} ended, which was not recorded: {why}"));
+            let ended = self.end_start_or_why(id, &identity, StartEnds::Stopped, None);
+            let unrecorded = ended.err().or(closed);
+            return Ok(AgentEnded {
+                what: Some(format!("the run {identity}")),
+                unrecorded: unrecorded
+                    .map(|why| format!("the run {identity} ended, which was not recorded: {why}")),
+            });
         }
         let reading = self.read_agent(id, start);
         let starting = (read.state.stages[index].state == StageState::Starting)
@@ -262,14 +273,13 @@ impl Engine {
             },
         );
         let ended = self.end_start_or_why(id, &identity, StartEnds::StoppedByCaller, starting);
-        stopped
-            .and(ended)
-            .and(closed.map_or(Ok(()), Err))
-            .map(|()| {
-                let ran = reading.state != AgentState::Stopped;
-                ran.then(|| format!("the agent {identity}"))
-            })
-            .map_err(|why| format!("the agent {identity} ended, which was not recorded: {why}"))
+        let unrecorded = stopped.and(ended).err().or(closed);
+        let ran = reading.state != AgentState::Stopped;
+        Ok(AgentEnded {
+            what: ran.then(|| format!("the agent {identity}")),
+            unrecorded: unrecorded
+                .map(|why| format!("the agent {identity} ended, which was not recorded: {why}")),
+        })
     }
 
     /// Ends the agent flume left in the pane of `start`, a lost
@@ -427,8 +437,12 @@ impl Engine {
         let mut ended = vec![];
         for at in ending {
             match self.end_agent_at(id, Some(at), force, None) {
-                Ok(one) => ended.extend(one),
-                Err(why) => return Err(after_ends(&ended, why)),
+                Ok(AgentEnded {
+                    unrecorded: Some(why),
+                    ..
+                })
+                | Err(why) => return Err(after_ends(&ended, why)),
+                Ok(one) => ended.extend(one.what),
             }
         }
         Ok(ended)
@@ -862,16 +876,19 @@ impl Engine {
             by: None,
             forced: force,
         };
+        let ended = match self.end_agent(place, force, Some(stop)) {
+            Ok(ended) => ended,
+            Err(reason) => return Answer::refused(reason),
+        };
         // An agent kept open whose close read hibernated, not yet ended: its
-        // caller's stop is the cause now.
-        let stopped = self.end_agent(place, force, Some(stop)).and_then(|ended| {
-            let ended: Vec<String> = ended.into_iter().collect();
-            self.stop_hibernated(place)
-                .map_err(|why| after_ends(&ended, why))
-        });
-        match stopped {
-            Ok(_) => self.acted(Act::Stop, place),
-            Err(reason) => Answer::refused(reason),
+        // caller's stop is the cause now, also where the store refused what
+        // came of the close, so no answer resumes what its caller stopped.
+        let stopped = self.stop_hibernated(place);
+        let what: Vec<String> = ended.what.into_iter().collect();
+        match (ended.unrecorded, stopped) {
+            (Some(why), _) => Answer::refused(why),
+            (None, Err(why)) => Answer::refused(after_ends(&what, why)),
+            (None, Ok(_)) => self.acted(Act::Stop, place),
         }
     }
 
@@ -1031,8 +1048,15 @@ impl Engine {
             if let Err(why) = ended {
                 return Answer::refused(why);
             }
-            if let Err(reason) = self.end_agent(place, force, None) {
-                return Answer::refused(reason);
+            match self.end_agent(place, force, None) {
+                Ok(AgentEnded {
+                    unrecorded: None, ..
+                }) => {}
+                Ok(AgentEnded {
+                    unrecorded: Some(why),
+                    ..
+                })
+                | Err(why) => return Answer::refused(why),
             }
         }
         tidy.add(self.settle_place(place));
