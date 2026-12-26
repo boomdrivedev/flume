@@ -3950,19 +3950,25 @@ fn printed_line(host: &Host, place: &str, session: &str) -> String {
 
 /// The identity of the start of the first stage of the place `place`,
 /// waited for at most `within`: a launch answers with its stage waiting
-/// where its start was not made at once. Panics with the place's whole
-/// state and what flume host said where `within` passes first.
+/// where its start was not made at once. The start is made once its record
+/// stands too: its identity is held from its claim, before the record is
+/// written. Panics with the place's whole state and what flume host said
+/// where `within` passes first.
 fn made_start(host: &Host, place: &str, within: Duration) -> Identity {
     let until = std::time::Instant::now() + within;
     loop {
         let held = held_of(host, place);
         let identity = &held["stages"][0]["start"]["identity"];
         if !identity.is_null() {
-            return serde_json::from_value(identity.clone()).expect("the start's identity");
+            let identity: Identity =
+                serde_json::from_value(identity.clone()).expect("the start's identity");
+            if Path::new(&flume_core::record_path(&host.folder(place), &identity)).exists() {
+                return identity;
+            }
         }
         assert!(
             std::time::Instant::now() < until,
-            "no start of {place} was made within {within:?}: {held}\nflume host said: {}",
+            "no start of {place} was made, its record written, within {within:?}: {held}\nflume host said: {}",
             host.flume_host_said()
         );
         std::thread::sleep(Duration::from_millis(50));
