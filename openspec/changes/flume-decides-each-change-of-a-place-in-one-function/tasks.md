@@ -11,6 +11,7 @@
 - [x] 1.5 The store of the host opens with the events of `flume-host-store` beside the four delivery events, in the form that Flume writes by then. Check: `sluice exec <base> -- moon run flume:test-files -- the_host_store_holds_its_own_schema_and_deliveries`.
 - [x] 1.6 Only the schema `flume-host-store` types a host path. Check: `sluice exec <base> -- moon run events:test-files -- only_the_host_schema_types_a_path`.
 - [x] 1.7 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`. Shown by the one whole run: `check-fast` with 2,291 tests and `check-tools` with 194 at 4b04e9a0c1, `check-static` and `check-openspec` with 32 tasks at e9ad3a57ef.
+- [x] 1.8 The comment over the `schemas` input of `devenv.yaml` says that its commit is on the main branch of boomdrivedev/schemas, which has no stable branch yet. Check: `sluice exec <base> -- moon run events:schema-generated host-socket:schema-generated`.
 
 ## 2. One writer for every event
 
