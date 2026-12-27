@@ -13,7 +13,9 @@
 
 use crate::machine::asks::runs::{RunBegun, StartEnds};
 use crate::Engine;
-use flume_seams::{Identity, PlaceId, Ran, Secret, StageEnd, StageState, StartHeld, StartRecord};
+use flume_seams::{
+    Identity, PlaceId, Ran, Secret, StageEnd, StageHeld, StageState, StartHeld, StartRecord,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -214,14 +216,16 @@ pub struct Launch {
 }
 
 impl Engine {
-    /// The live command start `identity` names, its place and its folder,
-    /// given only with that start's secret.
+    /// The start of the command's run that `identity` names and that still
+    /// takes its exit ([`StageHeld::takes_exit`]), and its place, given only
+    /// with that start's secret.
     fn run_start(&self, identity: &str, secret: &str) -> Result<(PlaceId, StartHeld), String> {
-        let (place, start) = self.live_start(identity, secret)?;
-        if !start.command {
-            return Err(format!("no live command's run is {identity}"));
-        }
-        Ok((place, start))
+        self.start_where(identity, secret, StageHeld::takes_exit)
+            .map_err(|refused| {
+                refused.unwrap_or_else(|| {
+                    format!("no command's run that takes its exit is {identity}")
+                })
+            })
     }
 
     /// The place of the live start `identity` names, its own folder,
@@ -242,21 +246,34 @@ impl Engine {
     /// The live start `identity` names, a command's run or an agent's, its
     /// place, given only with that start's secret.
     fn live_start(&self, identity: &str, secret: &str) -> Result<(PlaceId, StartHeld), String> {
+        let live = |stage: &StageHeld| stage.start.as_ref().is_some_and(|start| !start.exited());
+        self.start_where(identity, secret, live)
+            .map_err(|refused| refused.unwrap_or_else(|| format!("no live start is {identity}")))
+    }
+
+    /// The start `identity` names of a stage that `takes` answers for, and
+    /// its place, given only with that start's secret: why it is refused,
+    /// or none where no such start stands.
+    fn start_where(
+        &self,
+        identity: &str,
+        secret: &str,
+        takes: impl Fn(&StageHeld) -> bool,
+    ) -> Result<(PlaceId, StartHeld), Option<String>> {
         let found = self.store.read_every().into_iter().find_map(|read| {
             let start = read
                 .state
                 .stages
                 .iter()
+                .filter(|stage| takes(stage))
                 .filter_map(|stage| stage.start.as_ref())
-                .find(|start| !start.exited() && start.identity.to_string() == identity)
+                .find(|start| start.identity.to_string() == identity)
                 .cloned()?;
             Some((read.state.place.id.clone(), start))
         });
-        let Some((place, start)) = found else {
-            return Err(format!("no live start is {identity}"));
-        };
+        let (place, start) = found.ok_or(None)?;
         if start.secret.0 != secret {
-            return Err(format!("the secret is not {identity}'s start's"));
+            return Err(Some(format!("the secret is not {identity}'s start's")));
         }
         Ok((place, start))
     }
@@ -312,8 +329,10 @@ impl Engine {
     /// A command's run's exit `code`, told by its script's `flume ack
     /// exited` with the start's secret: written to `exit.json` of the
     /// run's folder, `{"exit": <code>}`, and the place it is of given,
-    /// for its settle to be asked. Refused, writing nothing, for a secret
-    /// that is not the start's or a run that is not live.
+    /// for its settle to be asked. One told once the run was judged with no
+    /// exit recorded is written too, for status to give, and judges nothing
+    /// again. Refused, writing nothing, for a secret that is not the
+    /// start's or a run that is over with its exit.
     pub fn exited(&self, identity: &str, secret: &str, code: i32) -> Result<PlaceId, String> {
         let (place, start) = self.run_start(identity, secret)?;
         let path = format!(
@@ -327,20 +346,61 @@ impl Engine {
     }
 }
 
+/// The end of a run judged with no exit recorded as status gives it, once
+/// `exit` was told after: its words keep how the run was judged, and say the
+/// exit after them.
+fn told_since(end: &StageEnd, exit: i32) -> StageEnd {
+    let mut end = end.clone();
+    if let Some(ran) = end.ran.as_mut() {
+        ran.exit = Some(exit);
+    }
+    let late = format!("it exited with {exit}, which was told only once it was judged");
+    end.words = Some(match end.words.take() {
+        Some(words) => format!("{words}; {late}"),
+        None => late,
+    });
+    end
+}
+
 impl Engine {
+    /// The exit that the file `path` of a run's folder holds; none where
+    /// none was told.
+    fn exit_at(&self, id: &PlaceId, path: &str) -> Option<i32> {
+        let text = self.store.read_file(id, path)?;
+        let word: ExitWord = serde_json::from_str(&text).ok()?;
+        Some(word.exit)
+    }
+
+    /// The end of `stage` as status gives it: the end it holds, with the
+    /// exit that its run's folder holds where the run was judged with none
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing). The end
+    /// held stands as it was judged.
+    pub(crate) fn end_given(&self, id: &PlaceId, stage: &StageHeld) -> Option<StageEnd> {
+        let end = stage.end.as_ref()?;
+        let late = end
+            .ran
+            .as_ref()
+            .filter(|ran| ran.exit.is_none())
+            .and_then(|ran| ran.output.strip_suffix(OUTPUT))
+            .and_then(|ran| self.exit_at(id, &format!("{ran}{EXIT}")));
+        Some(late.map_or_else(|| end.clone(), |exit| told_since(end, exit)))
+    }
+
     /// Steps the command's run of the session at `index`, in place of an
     /// agent's delivery and end: its launcher's word and its exit read
     /// from the run's folder, and its state through the terminal that ran
-    /// it. It takes the first of these that holds: an exit 0 with a
-    /// commit on the place's branch since the run started, delivered; any
-    /// other exit, or an exit 0 with nothing committed, failed; the
-    /// launcher's word that the start began otherwise, failed; the
-    /// launcher's word that it matched and no exit, begun; the run read
-    /// stopped with no exit recorded, failed. An unknown reading fails
-    /// nothing. At an end, the run's exit and its output's path are
-    /// recorded with words that say how it ended and never what its
-    /// output holds, and its pane or block is closed. True when it
-    /// changed something.
+    /// it. Where it reads no exit and then hears the run's program gone,
+    /// it takes in what the run left and reads the exit again, since the
+    /// run can tell its exit and end between the two. It takes the first
+    /// of these that holds: an exit 0 with a commit on the place's branch
+    /// since the run started, delivered; any other exit, or an exit 0 with
+    /// nothing committed, failed; the launcher's word that the start began
+    /// otherwise, failed; the launcher's word that it matched and no exit,
+    /// begun; the run read stopped, and no exit recorded at a read after
+    /// that, failed. An unknown reading fails nothing. At an end, the
+    /// run's exit and its output's path are recorded with words that say
+    /// how it ended and never what its output holds, and its pane or block
+    /// is closed. True when it changed something.
     pub(crate) fn read_run(&self, id: &PlaceId, index: usize) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -357,15 +417,20 @@ impl Engine {
         let session = stage.name.clone();
         let ran = run_folder(&self.store.folder(id), &start.identity);
         let output = format!("{ran}/{OUTPUT}");
+        let told = format!("{ran}/{EXIT}");
+        let mut exit = self.exit_at(id, &told);
+        // A run stops once its watch hears its program's exit
+        // (an-agent-lives-until-its-machine-sends-its-exit). Its own exit was
+        // told before that, so only a read after it says that none was.
+        let gone = exit.is_none() && self.observe(id, &start, crate::Look::Life).exited();
+        if gone {
+            self.take_left(id);
+            exit = self.exit_at(id, &told);
+        }
         let launched: Option<LaunchedWord> = self
             .store
             .read_file(id, &format!("{ran}/{LAUNCHED}"))
             .and_then(|text| serde_json::from_str(&text).ok());
-        let exit = self
-            .store
-            .read_file(id, &format!("{ran}/{EXIT}"))
-            .and_then(|text| serde_json::from_str::<ExitWord>(&text).ok())
-            .map(|word| word.exit);
         let otherwise = launched.as_ref().filter(|word| !word.matched).map(|word| {
             let mut how: Vec<String> = word
                 .differed
@@ -424,9 +489,7 @@ impl Engine {
                     self.ask(id, RunBegun { identity: start.identity.clone() });
                     return true;
                 }
-                // A run stops with no exit recorded once its watch hears its
-                // program's exit (an-agent-lives-until-its-machine-sends-its-exit).
-                if !self.observe(id, &start, crate::Look::Life).exited() {
+                if !gone {
                     return false;
                 }
                 (
