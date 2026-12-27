@@ -2003,6 +2003,11 @@ pub struct PlaceRecord {
     /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The rules that the launch named for the work, each as
+    /// `<name>@<version>`, as given and in its order. Nothing after the
+    /// launch changes them (a-launch-fixes-what-its-place-runs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its

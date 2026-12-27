@@ -116,6 +116,7 @@ pub const HOMES: &[Fact] = &[
     row(339, "PlaceRecord", "launch_id", Home::Drive, "PlaceLaunched.launch_id", "3"),
     row(340, "PlaceRecord", "take_up", Home::Material, "PlaceLaunched.settings_file", "2"),
     row(343, "PlaceRecord", "title", Home::Material, "PlaceLaunched.settings_file", ""),
+    row(345, "PlaceRecord", "rules", Home::Material, "PlaceLaunched.settings_file", ""),
     row(55, "CheckoutHeld", "repository", Home::Host, "CheckoutRegistered.repository_path", "5"),
     row(56, "CheckoutHeld", "folder", Home::Host, "CheckoutRegistered.folder_path", "5"),
     row(57, "CheckoutHeld", "address", Home::Drive, "CheckoutAdded.repository", "2"),

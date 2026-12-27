@@ -179,6 +179,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             launch_id: None,
             take_up: None,
             title: None,
+            rules: vec![],
             notes_of: None,
             id: id.clone(),
             repository: repository.into(),

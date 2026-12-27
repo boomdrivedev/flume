@@ -48,6 +48,8 @@ pub struct SettingsFile {
     pub take_up: Option<Revision>,
     /// The title that the launch gave the place's work.
     pub title: Option<String>,
+    /// The rules that the launch named for the place's work.
+    pub rules: Vec<String>,
     /// The newest entry of the branch that the merge queue held at the
     /// launch.
     pub before: Option<String>,

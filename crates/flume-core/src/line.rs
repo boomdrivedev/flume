@@ -418,6 +418,7 @@ mod tests {
             launch_id: None,
             take_up: None,
             title: None,
+            rules: vec![],
             notes_of: None,
             id: PlaceId::new("/d/places/1/train--spring"),
             repository: "/r".into(),

@@ -1319,6 +1319,7 @@ impl Engine {
                 launch_id: launch.id.clone(),
                 take_up: launch.take_up.clone(),
                 title: launch.title.clone(),
+                rules: launch.rules.clone(),
             },
             phase: Phase::Making {
                 by: self.host.command(),

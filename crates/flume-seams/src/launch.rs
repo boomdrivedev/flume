@@ -79,6 +79,12 @@ pub struct Launch {
     /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The rules that the work must keep, each as `<name>@<version>`, in
+    /// the order that its agents get them. The caller names each one, and
+    /// flume takes none from the brief's words
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
     /// The id that the caller gives the launch: 1 to 64 letters, digits,
     /// `_` and `-`. A launch starts once for its id, and an ask with the
     /// same id is answered with the work that stands. An offer's launch

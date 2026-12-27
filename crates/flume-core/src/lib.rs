@@ -659,6 +659,7 @@ mod tests {
             launch_id: None,
             take_up: None,
             title: None,
+            rules: vec![],
             notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),

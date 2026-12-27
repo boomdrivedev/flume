@@ -280,6 +280,7 @@ pub(crate) fn held() -> HeldState {
             launch_id: None,
             take_up: None,
             title: None,
+            rules: vec![],
             id: PlaceId::new("/r/places/bump--one"),
             repository: "/r".into(),
             address: Some("acme/acme".into()),
@@ -799,6 +800,7 @@ fn a_launch() {
         drive: Some("drv-a".into()),
         take_up: Some(Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e")),
         title: Some("A settle reads each place once".into()),
+        rules: vec!["b-rule@2".into(), "a-rule@1".into()],
         priority_from: PriorityFrom::Launch,
         id: Some("unit-7f3a".into()),
     });
@@ -859,6 +861,28 @@ fn a_launchs_title_round_trips() {
     assert!(json.get("title").is_none(), "{json}");
     round_trips(place.clone());
     place.title = title;
+    round_trips(place);
+}
+
+/// A launch and a place that name no rule write none, so one kept before
+/// rules reads as one that names none.
+#[test]
+fn a_launchs_rules_round_trip() {
+    let rules = vec!["b-rule@2".to_string(), "a-rule@1".to_string()];
+    let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
+    assert!(json.get("rules").is_none(), "{json}");
+    round_trips(Launch::default());
+    round_trips(Launch {
+        rules: rules.clone(),
+        ..Launch::default()
+    });
+    let mut place = held().place;
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert!(json.get("rules").is_none(), "{json}");
+    round_trips(place.clone());
+    place.rules = rules;
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert_eq!(json["rules"], serde_json::json!(["b-rule@2", "a-rule@1"]));
     round_trips(place);
 }
 
