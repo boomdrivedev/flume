@@ -2,13 +2,27 @@
 
 ## Purpose
 
-The rules that a launch names for its work: how the full text of each reaches the agent at each start, and what a stage does while one cannot be read.
+The rules that a launch names for its work: how the full text of each reaches the agent of a stage that asks for them at each start, and what such a stage does while one cannot be read.
 
 ## ADDED Requirements
 
+### Requirement: A stage asks for the rules of the work
+
+Only a stage whose kind declares `work_rules = true` SHALL get the rules that the launch named. A stage that does not SHALL start as it does in a place with no rule: its prompt holds no word of them, no command is run for it, and it never waits on one (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`).
+
+#### Scenario: A change's proposal and its verify hold them, and its apply does not
+
+- **WHEN** the engine scenario "piece rules: only a stage that asks gets them" launches a place with two rules, of a kind whose first and last stage ask and whose middle stage does not, and the command fails while the middle stage starts
+- **THEN** the first stage's prompt holds both rules whole after the brief, the middle stage starts with no word on rules and no command run for it, and the last, whose prompt has no brief, starts with both rules whole
+
+#### Scenario: A statechart's stages
+
+- **WHEN** the engine scenario "piece rules: a statechart's stage asks" launches a place with a rule, of a statechart kind whose first stage asks and whose second does not
+- **THEN** the first stage's agent holds the rule whole, and the second's prompt holds no word on rules
+
 ### Requirement: Each rule of the work stands whole after the brief
 
-The prompt of each fresh start of an agent SHALL hold the text of each rule that the launch named, in the launch's order, directly after the brief. Each text SHALL stand byte for byte as the repository's command printed it, under a line that names the rule and its version. Where the stage's prompt does not ask for the brief, the rules SHALL stand before the prompt's first word (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`).
+The prompt of each fresh start of an agent of a stage that asks for them SHALL hold the text of each rule that the launch named, in the launch's order, directly after the brief. Each text SHALL stand byte for byte as the repository's command printed it, under a line that names the rule and its version. Where the stage's prompt does not ask for the brief, the rules SHALL stand before the prompt's first word (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`).
 
 #### Scenario: Two rules after the brief
 
@@ -17,7 +31,7 @@ The prompt of each fresh start of an agent SHALL hold the text of each rule that
 
 #### Scenario: A stage that does not ask for the brief
 
-- **WHEN** the engine scenario "piece rules: a stage with no brief starts with them" starts a stage whose prompt has no `{{brief}}`, in a place whose launch named a rule
+- **WHEN** the engine scenario "piece rules: a stage with no brief starts with them" starts a stage that asks for them and whose prompt has no `{{brief}}`, in a place whose launch named a rule
 - **THEN** its prompt starts with the rules, and the whole of the stage's own prompt follows
 
 #### Scenario: A launch that names none
@@ -27,7 +41,7 @@ The prompt of each fresh start of an agent SHALL hold the text of each rule that
 
 ### Requirement: The rules are read at each fresh start
 
-Flume SHALL run the repository's command for one rule in the place, once for each rule, at each fresh start of an agent, with the rule's `<name>@<version>` as its last word. The command SHALL be the one that the default branch names at that start. A start that goes on with its agent's conversation, and a command stage's run, SHALL read none.
+Flume SHALL run the repository's command for one rule in the place, once for each rule, at each fresh start of an agent of a stage that asks for them, with the rule's `<name>@<version>` as its last word. The command SHALL be the one that the default branch names at that start. A start that goes on with its agent's conversation, and a command stage's run, SHALL read none.
 
 #### Scenario: A retry reads them again
 
@@ -41,7 +55,7 @@ Flume SHALL run the repository's command for one rule in the place, once for eac
 
 ### Requirement: A stage waits while a rule cannot be read
 
-Where one rule of a fresh start cannot be read, no agent SHALL start and the stage SHALL wait, holding no room of the host, its stream or an account and keeping back no other stage. A rule is not read where the command exits other than 0, prints nothing or no whole UTF-8 text, or does not end in 30 seconds, or where the default branch names no command. No prompt SHALL go out with a rule missing or cut.
+Where one rule of a fresh start that asks for them cannot be read, no agent SHALL start and the stage SHALL wait, holding no room of the host, its stream or an account and keeping back no other stage. A rule is not read where the command exits other than 0, prints nothing or no whole UTF-8 text, or does not end in 30 seconds, or where the default branch names no command. No prompt SHALL go out with a rule missing or cut.
 
 #### Scenario: A rule that fails
 
@@ -74,9 +88,9 @@ Flume SHALL read the rules again at the first settle of the host that finds room
 
 ### Requirement: flume prompt shows the rules
 
-`flume prompt` SHALL read the rules as a fresh start would and give the prompt with each text in its place, starting and writing nothing. Where a rule cannot be read, it SHALL be refused, naming the rule and why.
+`flume prompt` SHALL read the rules as a fresh start would and give the prompt of a stage that asks for them with each text in its place, starting and writing nothing. Where a rule cannot be read, it SHALL be refused, naming the rule and why.
 
 #### Scenario: The prompt of a place with rules
 
-- **WHEN** the engine scenario "piece rules: flume prompt shows them" asks for the prompt of a stage of a place whose launch named a rule, then again while the command fails
+- **WHEN** the engine scenario "piece rules: flume prompt shows them" asks for the prompt of a stage that asks for the rules, of a place whose launch named one, then again while the command fails
 - **THEN** the first answer holds the rule's text after the brief, the second is refused naming the rule with the command's words, and no event is written by either
