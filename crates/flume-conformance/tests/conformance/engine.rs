@@ -332,6 +332,14 @@ fn titles_are_kept_and_submitted() {
     pass_all("titles", &engine::titles::scenarios(), || ());
 }
 
+/// The rules that a launch names for its work, run alone as the drive
+/// store's scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn each_rule_of_a_piece_stands_whole() {
+    pass_all("piece rules", &engine::piece_rules::scenarios(), || ());
+}
+
 /// How each message and end that waits at an address reaches its agent,
 /// run alone as a stage that proposes is
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).

@@ -602,6 +602,11 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if let Some(params) = &place.params {
         lines.push(format!("  parameters: {params}"));
     }
+    // The rules that its launch named for the work
+    // (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    if !place.rules.is_empty() {
+        lines.push(format!("  rules: {}", place.rules.join(", ")));
+    }
     lines.extend(copies_lines(place.copies.as_ref(), "  "));
     lines.extend(last_read_line(place.last_read.as_ref(), "  "));
     // The origin its stages that propose name each claim with
@@ -6500,6 +6505,7 @@ mod tests {
             mark: None,
             brief: None,
             params: None,
+            rules: vec![],
             lands: true,
             phase: Phase::Live,
             readiness: Readiness::default(),
@@ -8534,6 +8540,24 @@ mod tests {
         );
     }
 
+    /// place-status's "Rules in the person's form": a place with two rules
+    /// gives them on one line in the launch's order, and one with none gives
+    /// no such line.
+    #[test]
+    fn a_places_rules_line() {
+        let place = PlaceStatus {
+            rules: vec!["b-rule@2".into(), "a-rule@1".into()],
+            ..a_place()
+        };
+        let lines = place_lines(&place);
+        assert!(
+            lines.contains(&"  rules: b-rule@2, a-rule@1".to_string()),
+            "{lines:?}"
+        );
+        let bare = place_lines(&a_place());
+        assert!(!bare.iter().any(|line| line.contains("rules:")), "{bare:?}");
+    }
+
     /// place-status's "A stage's reason in the person's form": a code stage
     /// that its kind has wait gives its caller's retry after `waits:`, and one waiting its
     /// turn how many stages ahead of it can start.
@@ -8698,6 +8722,10 @@ mod tests {
                 }],
                 unread: None,
             },
+            RoomWanted::Rule {
+                rule: "a-rule@1".into(),
+                why: "it exited 2:\nno claim has the name a-rule".into(),
+            },
             RoomWanted::Paused {
                 stream: "work".into(),
                 drive: "local".into(),
@@ -8728,6 +8756,7 @@ mod tests {
             lines,
             [
                 "its conversation, which process 4242 still runs",
+                "the rule a-rule@1, which flume could not read: it exited 2: no claim has the name a-rule",
                 "a pause, the live control ctl-1 paused the stream work for the drive local's places",
                 "room, the stream work at its bound of 5",
                 "room, the stream work's room left, held reserved for operation",

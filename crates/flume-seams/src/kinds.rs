@@ -1030,6 +1030,21 @@ pub enum BindingRead {
     CouldNotRead { reason: String },
 }
 
+/// The command by which a repository prints one rule, `one` of its
+/// `[rules]`, as its words, or none where it names none; or why it could
+/// not be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RulesRead {
+    Read {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        one: Option<Vec<String>>,
+    },
+    CouldNotRead {
+        reason: String,
+    },
+}
+
 /// Where a binding held by the repository was read: its default branch
 /// as its remote `origin` was last fetched, or its own branch when it has
 /// no `origin` or holds no copy of origin's.
@@ -1111,6 +1126,15 @@ pub trait Kinds: Send + Sync {
     fn read_binding_held(&self, _repository: &str) -> BindingHeld {
         BindingHeld::CouldNotRead {
             reason: "its kinds profile reads no binding the repository holds".into(),
+        }
+    }
+
+    /// The repository's command for one rule, read where and as
+    /// [`Kinds::read_binding`] reads its binding, with no call to a remote.
+    /// A profile that reads none refuses.
+    fn read_rules(&self, _repository: &str) -> RulesRead {
+        RulesRead::CouldNotRead {
+            reason: "its kinds profile reads no command for a rule".into(),
         }
     }
 

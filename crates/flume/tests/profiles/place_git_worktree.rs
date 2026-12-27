@@ -27,7 +27,7 @@ use flume_conformance::engine::world::{kind, launch, launched, World};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::place::{self, Pinned, PlaceHarness};
 use flume_seams::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -153,6 +153,15 @@ impl Place for Bound {
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.profile().ready(place, revision)
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.profile().answer(place, words, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {
@@ -586,6 +595,84 @@ fn a_teardown_that_hangs_is_ended_at_its_bound() {
         .expect("kill runs");
     assert!(!stands.status.success(), "the child {child} still runs");
     assert!(matches!(profile.read(&place), PlaceRead::Live { .. }));
+}
+
+/// A stand-in at `<folder>/<name>` that runs `lines` under `sh`: its path.
+fn stand_in(folder: &Path, name: &str, lines: &str) -> String {
+    let program = folder.join(name);
+    std::fs::write(&program, format!("#!/bin/sh\n{lines}\n")).expect("the stand-in");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+        .expect("the stand-in made executable");
+    program.to_string_lossy().into_owned()
+}
+
+/// place-profile's "What it printed" and "No text".
+#[test]
+fn a_command_of_the_repository_answers_in_its_place() {
+    let repository = Repository::new("answers");
+    let scratch = &repository.scratch;
+    let profile = profile(PlaceData::default(), scratch);
+    let place = made(&profile, &repository, "one");
+    let core = BTreeMap::from([("RULES_DRIVE".to_string(), "acme".to_string())]);
+    let answer = |profile: &GitWorktree, words: &[&str]| {
+        let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+        profile.answer(&place, &words, &core)
+    };
+
+    // Cargo gives each test this variable, and the login here lacks it.
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let long = "x".repeat(300_000);
+    let file = scratch.path("long");
+    std::fs::write(&file, &long).expect("the long text");
+    let prints = stand_in(
+        &scratch.root,
+        "prints",
+        &format!(
+            "pwd -P\necho \"$1\"\necho \"$RULES_DRIVE\"\necho \"[$CARGO_MANIFEST_DIR]\"\ncat '{}'",
+            file.display()
+        ),
+    );
+    let folder = std::fs::canonicalize(&place.location).expect("the place's folder");
+    let word = "two words and $HOME";
+    assert_eq!(
+        answer(&profile, &[&prints, word]),
+        Answered::Printed {
+            text: format!("{}\n{word}\nacme\n[]\n{long}", folder.display()),
+        }
+    );
+
+    let why = |profile: &GitWorktree, words: &[&str]| match answer(profile, words) {
+        Answered::Not { why } => why,
+        Answered::Printed { text } => panic!("{words:?} answered {text:?}"),
+    };
+    let fails = "echo half a text\necho no claim has that name >&2\nexit 2";
+    let said = why(&profile, &[&stand_in(&scratch.root, "fails", fails)]);
+    assert!(said.contains("exited 2"), "{said}");
+    assert!(said.contains("no claim has that name"), "{said}");
+    let bytes = stand_in(&scratch.root, "bytes", r"printf 'a\377b'");
+    let said = why(&profile, &[&bytes]);
+    assert!(said.contains("UTF-8"), "{said}");
+    let said = why(&profile, &["a-program-that-no-folder-holds"]);
+    assert!(said.contains("could not run"), "{said}");
+
+    let child = scratch.path("child");
+    let id = || std::fs::read_to_string(&child).expect("the child's id");
+    let begins = format!("sleep 300 & echo $! > '{}'", child.display());
+    let said = why(&profile, &[&stand_in(&scratch.root, "leaves", &begins)]);
+    let _ = std::process::Command::new("kill").arg(id().trim()).output();
+    assert!(said.contains("to its end"), "{said}");
+
+    let hangs = format!("echo waits for the drive >&2\n{begins}\nwait");
+    let hangs = stand_in(&scratch.root, "hangs", &hangs);
+    let bounded = profile.with_answer_bound(std::time::Duration::from_secs(1));
+    let said = why(&bounded, &[&hangs]);
+    assert!(said.contains("flume ended it"), "{said}");
+    assert!(said.contains("waits for the drive"), "{said}");
+    let stands = std::process::Command::new("kill")
+        .args(["-0", id().trim()])
+        .output()
+        .expect("kill runs");
+    assert!(!stands.status.success(), "a process of it still runs");
 }
 
 /// What a setup left running, as a stop of flume host leaves it, ends before
@@ -1716,6 +1803,15 @@ impl Place for Asked {
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.ask("ready").ready(place, revision)
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.ask("answer").answer(place, words, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {

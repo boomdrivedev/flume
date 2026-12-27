@@ -281,15 +281,16 @@ pub struct Listed {
 /// hold reserved past its label's share, which status names `kept-free`,
 /// or its pool's. A stage whose stream a live control paused for its drive
 /// lacks its stream's. A stage short of the host's room lacks the host's
-/// whatever bound it names, and a stage waiting its turn or on a process
-/// of its conversation lacks the host's too: version 4 of the cloud's
-/// schema names no other room for either, and the schema is the cloud's to
-/// publish.
+/// whatever bound it names, and a stage waiting its turn, on a process of
+/// its conversation or on a rule that could not be read lacks the host's
+/// too: version 4 of the cloud's schema names no other room for any of
+/// them, and the schema is the cloud's to publish.
 pub fn lacks(wants: &RoomWanted) -> v4::WaitingStageLacks {
     match wants {
-        RoomWanted::Host { .. } | RoomWanted::Turn { .. } | RoomWanted::Conversation { .. } => {
-            v4::WaitingStageLacks::Host
-        }
+        RoomWanted::Host { .. }
+        | RoomWanted::Turn { .. }
+        | RoomWanted::Conversation { .. }
+        | RoomWanted::Rule { .. } => v4::WaitingStageLacks::Host,
         RoomWanted::Stream { .. } => v4::WaitingStageLacks::Stream,
         RoomWanted::KeptFree { .. } => v4::WaitingStageLacks::Label,
         RoomWanted::Pool { .. } => v4::WaitingStageLacks::Pool,

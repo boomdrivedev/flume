@@ -627,6 +627,16 @@ struct LaunchArgs {
     /// A declaration of kinds the launch carries.
     #[arg(long, value_name = "FILE")]
     kinds: Option<PathBuf>,
+    /// A rule that the work must keep, `<name>@<version>`, once for each, in
+    /// the order that the agent gets them. The agent of each stage gets the
+    /// full text of each at its start, after the brief, as the repository's
+    /// own command, `one` under `[rules]` of its `.config/flume.toml`,
+    /// prints it in the place. While one of them cannot be read, no agent
+    /// starts: the stage waits, `flume status` says for which rule and why,
+    /// and flume reads it again by itself. flume takes no rule from the
+    /// brief's words.
+    #[arg(long, value_name = "NAME@VERSION")]
+    rule: Vec<String>,
     /// A recipient of the place's ends: a terminal's session by its name,
     /// or a role's address, `<stream>/<role>`, of any stream, whose run is
     /// woken for them. A name no pane holds is sent no notice: its ends,
@@ -2058,6 +2068,7 @@ fn launch_at(
         drive: args.drive.clone(),
         take_up: args.take_up.clone().map(Revision::new),
         title: args.title.clone(),
+        rules: args.rule.clone(),
         priority_from: flume_seams::PriorityFrom::Launch,
         id: args.id.clone(),
     })
@@ -2216,6 +2227,34 @@ mod tests {
         assert_eq!(named.take_up, Some(Revision::new(head)));
         let none = launched(&["flume", "launch", "--kind", "fix", "--name", "one"]);
         assert_eq!(none.take_up, None);
+    }
+
+    /// command-line's "Rules on the command line": the launch the core is
+    /// given names each `--rule`, as given and in the order given, and none
+    /// with no `--rule`
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[test]
+    fn launch_passes_its_rules_to_the_core() {
+        use clap::Parser;
+        let launched = |more: &[&str]| {
+            let words = ["flume", "launch", "--kind", "fix", "--name", "one"];
+            let cli = Cli::try_parse_from(words.iter().chain(more)).expect("the words parse");
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {more:?}");
+            };
+            launch_at(
+                args,
+                &Caller::of_process(&|_| None),
+                "/r".into(),
+                "main".into(),
+            )
+            .expect("a launch")
+        };
+        assert_eq!(
+            launched(&["--rule", "b-rule@2", "--rule", "a-rule@1"]).rules,
+            ["b-rule@2", "a-rule@1"]
+        );
+        assert_eq!(launched(&[]).rules, Vec::<String>::new());
     }
 
     /// command-line's "A title on the command line": the launch the core is

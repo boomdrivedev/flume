@@ -66,7 +66,7 @@ The answer: The root's README.
 
 ## What flume adds
 
-flume adds three things to a prompt, the first two only where the
+flume adds four things to a prompt, the first two only where the
 template does not place them itself:
 
 - **The way to stop short.** Every prompt carries it. Where the
@@ -85,6 +85,31 @@ template does not place them itself:
   whose readiness failed, carries what `{{unready}}` gives. Where the
   template has no `{{unready}}`, flume appends it.
 
+- **The rules of the work.** Where the launch named rules with
+  [`--rule`](/reference/commands/#flume-launch), their text stands
+  directly after the first `{{brief}}`, or before the first word of a
+  prompt that has none. Each text is what the repository's command
+  printed, byte for byte, and flume fills no part in it:
+
+  ```text
+  The rules that this work must keep, each whole as this repository keeps
+  it. You hold them from here on. To read one again later, run
+  `cat-rule --whole <name>@<version>`.
+
+  === Rule 1 of 2: names-are-lowercase@3 ===
+
+  Each file's name is in lowercase.
+
+  === Rule 2 of 2: a-page-has-one-heading@1 ===
+
+  Each page has one heading of the first level.
+
+  === End of the rules ===
+  ```
+
+  flume reads them at each fresh start of an agent. A start that goes on
+  with its agent's conversation is sent none, since its agent holds them.
+
 - **The roles it may ask.** Where a source of the host declares roles
   with words of what they answer, flume appends, after everything else,
   each role the agent may name with `flume needs --to`: the place's own
@@ -93,6 +118,6 @@ template does not place them itself:
   start, so the list comes after every part a stage's repetitions share
   ([asking a role](/guides/callers-and-waits/#asking-a-role)).
 
-flume adds nothing between a prompt's parts, and nothing that differs
-from start to start beyond what the parts fill and the roles a source
-declares at that start.
+flume adds nothing else between a prompt's parts, and nothing that
+differs from start to start beyond what the parts fill, a rule whose text
+the command prints anew, and the roles a source declares at that start.

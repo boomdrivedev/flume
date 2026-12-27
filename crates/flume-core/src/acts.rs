@@ -21,6 +21,7 @@ use crate::machine::asks::requests::{
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
+use crate::rules::{RuleUnread, RulesWanted};
 use crate::start::{Start, Starts};
 use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
@@ -104,13 +105,11 @@ impl Engine {
         };
         let identity = self.next_identity(&held, index);
         let declared = held.declared(index);
-        let agent = self
-            .resolve(&held.place, declared, None)
-            .ok()
-            .and_then(|resolved| {
-                self.agent_on_pool(&held.place, declared, &resolved)
-                    .or_else(|| self.agent_for(&resolved, stage).ok())
-            });
+        let resolved = self.resolve(&held.place, declared, None);
+        let agent = resolved.as_ref().ok().and_then(|resolved| {
+            self.agent_on_pool(&held.place, declared, resolved)
+                .or_else(|| self.agent_for(resolved, stage).ok())
+        });
         let head = self
             .history
             .head(&held.place.repository, &held.place.branch)
@@ -118,6 +117,23 @@ impl Engine {
         let group = self.group_at(&held, index, &head);
         let listed = self.may_name(&held);
         let kinds = self.kinds_named(&held);
+        // Read as a fresh start reads them, and nothing kept of it.
+        let rules = match held.place.rules.first() {
+            None => None,
+            Some(_) => {
+                let wanted =
+                    resolved.and_then(|resolved| RulesWanted::of(&held.place, stage, &resolved));
+                match wanted.map(|wanted| self.read_rules(&wanted)) {
+                    Ok(Ok(text)) => Some(text),
+                    Ok(Err(RuleUnread { rule, why })) => {
+                        return Answer::refused(format!(
+                            "the stage {stage}'s prompt holds the rule {rule}, which flume could not read: {why}"
+                        ))
+                    }
+                    Err(why) => return Answer::refused(why),
+                }
+            }
+        };
         match self.fill(
             &held,
             index,
@@ -132,6 +148,7 @@ impl Engine {
             &listed,
             &kinds,
             None,
+            rules.as_deref(),
         ) {
             Ok(text) => Answer::Prompt {
                 place: place.clone(),

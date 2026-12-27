@@ -7,6 +7,7 @@ use crate::live::LiveRead;
 use crate::machine::decide::{Decides, Step};
 use crate::machine::words::{clean, Known};
 use crate::question_moves::{take_move, MemberMove};
+use crate::rules::RuleUnread;
 use crate::start::{end_wait, holding, Start, Starts};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -189,6 +190,12 @@ pub(crate) struct StageClaimed {
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     pub made_from: usize,
     pub boom: Option<BoomEntry>,
+    /// Whether it goes on with a conversation, which was given the place's
+    /// rules at its own start.
+    pub carries: bool,
+    /// Whether each rule that the place names was read for this start, or
+    /// the one that was not; none where none was read yet.
+    pub rules: Option<Result<(), RuleUnread>>,
     pub prompt: Option<PromptRead>,
     pub opening: Option<AgentOpening>,
 }
@@ -199,6 +206,9 @@ pub(crate) enum Claimed {
     /// Nothing is written: the claim wants the prompt read for the state as
     /// it stands now.
     ReadPrompt,
+    /// Nothing is written: nothing else refuses the start or has it wait,
+    /// and the claim wants the rules that its place names read.
+    ReadRules,
     /// Nothing is written: the claim wants what the start opens with read.
     ReadOpening,
     /// The start is not made, for this.
@@ -317,9 +327,13 @@ impl Decides for StageClaimed {
             }
         };
         let (identity, head) = (&prompt.identity, &prompt.head);
+        // No prompt goes out with a rule missing: the stage waits, as one
+        // with no usable account does
+        // (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+        let short = self.no_account || matches!(self.rules, Some(Err(_)));
         match self.order {
-            None if self.no_account => return waits(),
-            Some(order) if self.no_account || prompt.waits => {
+            None if short => return waits(),
+            Some(order) if short || prompt.waits => {
                 let stage = &mut held.stages[index];
                 self.wait(stage, order);
                 if self.resumes.is_none() {
@@ -334,6 +348,9 @@ impl Decides for StageClaimed {
                 return waits();
             }
             _ => {}
+        }
+        if self.rules.is_none() && !self.carries && !held.place.rules.is_empty() {
+            return Step::Keep(Claimed::ReadRules);
         }
         let Some(opening) = &self.opening else {
             return Step::Keep(Claimed::ReadOpening);

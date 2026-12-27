@@ -237,6 +237,35 @@ pub(crate) fn session_part(part: PromptPart, session: Option<&ChartSession>) -> 
     }
 }
 
+/// One rule of a launch, `<name>@<version>`, and its text as the
+/// repository's command printed it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RuleText {
+    pub rule: String,
+    pub text: String,
+}
+
+/// The rules that a launch named for its work, as an agent's prompt gives
+/// them: each text byte for byte under a line that names its rule, and the
+/// repository's own `command`, by which the agent reads one again
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+pub(crate) fn rules_text(command: &[String], rules: &[RuleText]) -> String {
+    let mut text = format!(
+        "The rules that this work must keep, each whole as this repository keeps it. You hold them from here on. To read one again later, run `{} <name>@<version>`.\n\n",
+        command.join(" ")
+    );
+    for (at, RuleText { rule, text: whole }) in rules.iter().enumerate() {
+        let ends = if whole.ends_with('\n') { "\n" } else { "\n\n" };
+        text.push_str(&format!(
+            "=== Rule {} of {}: {rule} ===\n\n{whole}{ends}",
+            at + 1,
+            rules.len()
+        ));
+    }
+    text.push_str("=== End of the rules ===");
+    text
+}
+
 /// Whether `template` asks for `part` bare.
 pub(crate) fn asks(template: &str, part: PromptPart) -> bool {
     template.contains(&format!("{{{{{}}}}}", part.name()))
@@ -244,10 +273,16 @@ pub(crate) fn asks(template: &str, part: PromptPart) -> bool {
 
 /// The template with every part filled by `fill`, or the first part it
 /// asks for with nothing to fill it
-/// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+/// (a-prompt-is-filled-whole-and-never-sent-with-a-blank). The place's
+/// `rules`, as [`rules_text`] gives them, stand after the first brief, and
+/// before the first word of a prompt that has none, so what differs between
+/// a stage's repetitions still stands last
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name,
+/// a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
 pub(crate) fn render(
     template: &str,
     fill: impl Fn(PromptPart) -> Option<String>,
+    mut rules: Option<&str>,
 ) -> Result<String, PromptPart> {
     let words = fill(PromptPart::Words);
     let mut sectioned = String::new();
@@ -279,19 +314,53 @@ pub(crate) fn render(
         };
         let name = &after[..close];
         match PromptPart::named(name) {
-            Some(part) => text.push_str(&fill(part).ok_or(part)?),
+            Some(part) => {
+                text.push_str(&fill(part).ok_or(part)?);
+                if part == PromptPart::Brief {
+                    if let Some(rules) = rules.take() {
+                        text.push_str("\n\n");
+                        text.push_str(rules);
+                    }
+                }
+            }
             None => text.push_str(&rest[open..open + 2 + close + 2]),
         }
         rest = &after[close + 2..];
     }
     text.push_str(rest);
-    Ok(text)
+    Ok(match rules {
+        Some(rules) => format!("{rules}\n\n{text}"),
+        None => text,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use flume_seams::Policy;
+
+    /// piece-rules' "Each rule of the work stands whole after the brief".
+    #[test]
+    fn each_rules_text_stands_as_printed() {
+        let rule = |rule: &str, text: &str| RuleText {
+            rule: rule.into(),
+            text: text.into(),
+        };
+        let command = ["rules".to_string(), "print".to_string()];
+        let rules = [
+            rule("b-rule@2", "# B\n\n  Keep `{{words}}`.\t\n"),
+            rule("a-rule@1", "A line.\r\nThe last, \u{e9}"),
+        ];
+        assert_eq!(
+            rules_text(&command, &rules),
+            "The rules that this work must keep, each whole as this repository keeps it. You hold them from here on. To read one again later, run `rules print <name>@<version>`.\n\n\
+             === Rule 1 of 2: b-rule@2 ===\n\n\
+             # B\n\n  Keep `{{words}}`.\t\n\n\
+             === Rule 2 of 2: a-rule@1 ===\n\n\
+             A line.\r\nThe last, \u{e9}\n\n\
+             === End of the rules ==="
+        );
+    }
 
     fn fill(words: Option<&str>) -> impl Fn(PromptPart) -> Option<String> + '_ {
         move |part| match part {
@@ -329,21 +398,25 @@ mod tests {
         };
         let template = "Session {{session}} tests {{file}}.";
         assert_eq!(
-            render(template, |part| session_part(part, Some(&session))),
+            render(template, |part| session_part(part, Some(&session)), None),
             Ok("Session 3 tests personas/c.md.".into())
         );
         assert_eq!(
-            render(template, |part| session_part(part, None)),
+            render(template, |part| session_part(part, None), None),
             Err(PromptPart::Session)
         );
         assert_eq!(
-            render("{{file}}", |part| session_part(
-                part,
-                Some(&ChartSession {
-                    file: None,
-                    ..session.clone()
-                })
-            )),
+            render(
+                "{{file}}",
+                |part| session_part(
+                    part,
+                    Some(&ChartSession {
+                        file: None,
+                        ..session.clone()
+                    })
+                ),
+                None
+            ),
             Err(PromptPart::File),
             "a session its stage's entries gave no file"
         );
@@ -354,7 +427,7 @@ mod tests {
     #[test]
     fn every_part_asked_for_is_filled() {
         assert_eq!(
-            render("{{brief}} / {{needs}}", fill(None)),
+            render("{{brief}} / {{needs}}", fill(None), None),
             Ok("the brief, whole / stop short so".into())
         );
     }
@@ -362,17 +435,23 @@ mod tests {
     #[test]
     fn a_words_section_renders_only_with_words() {
         let template = "a{{#words}} [{{words}}]{{/words}} b";
-        assert_eq!(render(template, fill(None)), Ok("a b".into()));
-        assert_eq!(render(template, fill(Some("w"))), Ok("a [w] b".into()));
+        assert_eq!(render(template, fill(None), None), Ok("a b".into()));
+        assert_eq!(
+            render(template, fill(Some("w")), None),
+            Ok("a [w] b".into())
+        );
     }
 
     #[test]
     fn a_part_with_nothing_to_fill_it_is_named() {
         assert_eq!(
-            render("{{brief}} {{words}}", fill(None)),
+            render("{{brief}} {{words}}", fill(None), None),
             Err(PromptPart::Words)
         );
-        assert_eq!(render("{{change}}", fill(None)), Err(PromptPart::Change));
+        assert_eq!(
+            render("{{change}}", fill(None), None),
+            Err(PromptPart::Change)
+        );
     }
 
     #[test]
@@ -393,7 +472,7 @@ mod tests {
             _ => None,
         };
         assert_eq!(
-            render("Build it.\n\n{{group}}", fill),
+            render("Build it.\n\n{{group}}", fill, None),
             Ok(format!("Build it.\n\n{text}"))
         );
         let above = GroupHeld {
@@ -428,11 +507,11 @@ mod tests {
             _ => None,
         };
         assert_eq!(
-            render("Read {{notes}} first.", fill),
+            render("Read {{notes}} first.", fill, None),
             Ok("Read /f/notes/code.md first.".into())
         );
-        assert_eq!(render("{{notes}}", |_| None), Err(PromptPart::Notes));
-        assert_eq!(render("{{group}}", |_| None), Err(PromptPart::Group));
+        assert_eq!(render("{{notes}}", |_| None, None), Err(PromptPart::Notes));
+        assert_eq!(render("{{group}}", |_| None, None), Err(PromptPart::Group));
     }
 
     fn role(address: &str, answers: &str) -> AnsweringRole {
@@ -563,7 +642,7 @@ mod tests {
     #[test]
     fn what_is_no_part_is_left_as_written() {
         assert_eq!(
-            render("{{other}} {{brief", fill(None)),
+            render("{{other}} {{brief", fill(None), None),
             Ok("{{other}} {{brief".into())
         );
         assert!(asks("x {{brief}}", PromptPart::Brief));

@@ -110,8 +110,8 @@ use flume_seams::doors;
 use flume_seams::{
     Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, CommandProgram,
     Deliverable, HeldFrom, Join, Kind, KindIdentity, KindNamed, KindSettings, KindStatechart,
-    Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged, Revision, Settings, SourceRead,
-    Stage, StageCommand,
+    Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged, Revision, RulesRead, Settings,
+    SourceRead, Stage, StageCommand,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -588,6 +588,16 @@ impl Kinds for Weir {
         }
     }
 
+    /// `.config/flume.toml`'s `[rules]` at the default branch as the host's
+    /// copy holds it, with no call to a remote
+    /// (flumes-reads-start-no-git-process).
+    fn read_rules(&self, repository: &str) -> RulesRead {
+        match rules_held(repository) {
+            Ok(one) => RulesRead::Read { one },
+            Err(reason) => RulesRead::CouldNotRead { reason },
+        }
+    }
+
     /// The held text and the stage template's, each read by weir-kinds to
     /// exactly one statechart kind, the template keyed by its name; refused
     /// naming which could not be read and why.
@@ -933,17 +943,27 @@ fn map_identity(identity: &weir_kinds::Identity, problems: &mut Vec<String>) -> 
 /// call to a remote, read in flume's own process with no git process
 /// (flumes-reads-start-no-git-process).
 fn binding_held(repository: &str) -> Result<BindingHeld, String> {
+    let (reader, branch) = at_default(repository)?;
+    binding_on(&reader, branch)
+}
+
+/// A reader of `repository` and its default branch.
+fn at_default(repository: &str) -> Result<(git::Reader, String), String> {
     let reader = git::Reader::at(repository);
     let branch = reader
         .default_branch()
         .map_err(|reason| format!("{repository} names no default branch: {reason}"))?;
-    binding_on(&reader, branch)
+    Ok((reader, branch))
 }
 
-/// `.config/flume.toml`'s `[profiles]` read at `branch` as the copy holds
-/// it: `origin`'s as the copy last fetched it, else the repository's own
-/// branch, with no call to a remote.
-fn binding_on(reader: &git::Reader, branch: String) -> Result<BindingHeld, String> {
+/// The declaration read at `branch` as the copy holds it, `origin`'s as the
+/// copy last fetched it, else the repository's own branch, with no call to a
+/// remote: the revision, which of the two it is, and the text, none where
+/// the revision holds no declaration.
+fn declared_on(
+    reader: &git::Reader,
+    branch: &str,
+) -> Result<(Revision, HeldFrom, Option<String>), String> {
     let tracking = format!("refs/remotes/{REMOTE}/{branch}");
     let origin = reader.remotes()?.iter().any(|remote| remote == REMOTE);
     let (revision, from) = match reader.commit(&tracking) {
@@ -953,8 +973,14 @@ fn binding_on(reader: &git::Reader, branch: String) -> Result<BindingHeld, Strin
             HeldFrom::Local,
         ),
     };
-    let revision = Revision(revision);
-    let text = reader.file(&revision.0, DECLARATION)?;
+    let text = reader.file(&revision, DECLARATION)?;
+    Ok((Revision(revision), from, text))
+}
+
+/// `.config/flume.toml`'s `[profiles]` read at `branch`, as [`declared_on`]
+/// reads the declaration.
+fn binding_on(reader: &git::Reader, branch: String) -> Result<BindingHeld, String> {
+    let (revision, from, text) = declared_on(reader, &branch)?;
     let binding = match &text {
         Some(text) => {
             profiles(text).map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))?
@@ -970,13 +996,56 @@ fn binding_on(reader: &git::Reader, branch: String) -> Result<BindingHeld, Strin
     })
 }
 
+/// `.config/flume.toml`'s command for one rule read at the default branch,
+/// as [`declared_on`] reads the declaration.
+fn rules_held(repository: &str) -> Result<Option<Vec<String>>, String> {
+    let (reader, branch) = at_default(repository)?;
+    let (revision, _, text) = declared_on(&reader, &branch)?;
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    one_rule(&text).map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))
+}
+
+/// The words of `one` in a declaration's `[rules]` table. The table is
+/// flume's own, beside the kinds, as `[profiles]` is.
+fn one_rule(text: &str) -> Result<Option<Vec<String>>, String> {
+    let root = root_of(text)?;
+    let Some(table) = root.get("rules") else {
+        return Ok(None);
+    };
+    let Some(table) = table.as_table() else {
+        return Err("rules: must be a table that gives rules.one".into());
+    };
+    let Some(one) = table.get("one") else {
+        return Ok(None);
+    };
+    let words: Option<Vec<String>> = one.as_array().and_then(|words| {
+        words
+            .iter()
+            .map(|word| word.as_str().filter(|word| !word.is_empty()))
+            .map(|word| word.map(str::to_string))
+            .collect()
+    });
+    words
+        .filter(|words| !words.is_empty())
+        .map(Some)
+        .ok_or_else(|| {
+            "rules.one: must be a list of the command's words, one at least and none empty".into()
+        })
+}
+
+/// A declaration's tables.
+fn root_of(text: &str) -> Result<Table, String> {
+    text.parse()
+        .map_err(|error: weir_kinds::toml::de::Error| error.message().trim().to_string())
+}
+
 /// The binding a declaration's `[profiles]` table names. The table is
 /// flume's own, beside the kinds, so it is read whether or not the kinds
 /// read.
 fn profiles(text: &str) -> Result<Binding, String> {
-    let root: Table = text
-        .parse()
-        .map_err(|error: weir_kinds::toml::de::Error| error.message().trim().to_string())?;
+    let root = root_of(text)?;
     let Some(table) = root.get("profiles") else {
         return Ok(Binding::default());
     };

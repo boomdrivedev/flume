@@ -102,6 +102,7 @@ flume launch --kind <kind> --name <name> [--title <title>] [--brief <text> | --b
 | `--title <title>` | The line that the work lands under, for a reader of the release notes: one line of 1 to 200 characters, kept with the place as given. flume submits the place as `<type>: <title>`, the type the one its [kind lands as](/guides/kinds/#a-kinds-fields). A title that starts with a type of its own, such as `fix: `, keeps it. Where none is given, the title is the place's name in words ([the line a place lands under](/guides/merge-queue/#the-line-a-place-lands-under)). |
 | `--brief <text>` | What the work is, given whole to every stage whose prompt asks for `{{brief}}`. |
 | `--brief-file <file>` | The brief, read from a file once at the launch. |
+| `--rule <name>@<version>` | A rule that the work must keep. The agent of each stage gets its full text at its start, after the brief, as the repository's own command prints it ([`[rules]`](/reference/configuration/#rules)). While one cannot be read, no agent starts and the stage waits ([a stage that waits on a rule](/guides/callers-and-waits/#a-stage-that-waits-on-a-rule)). Repeatable, up to 100, in the order that the agent gets them. The place keeps them as given, and flume takes none from the brief's words. |
 | `--params-file <file>` | The launch's parameters, read whole from a file once at the launch. flume keeps the file in the place's own folder as `params`, and reads, rewrites and runs no word of it; a command stage's `{{params}}` is its path ([command stages](/guides/kinds/#command-stages)). A file that cannot be read, or is not UTF-8 text, refuses the launch before anything is made. |
 | `--kinds <file>` | A declaration of kinds the launch carries, read from disk with its prompts beside it. |
 | `--recipient <name>` | A recipient of the place's ends: a terminal's session by its name, or a role's address, `<stream>/<role>`, of any stream, whose run is woken for them. A name no pane holds is sent no notice: its ends wait for it, the place's record kept once it is tidied, until it collects them by `flume inbox` or `flume wait` as that name and confirms them ([the end of a place's work](/guides/callers-and-waits/#the-end-of-a-places-work)). Repeatable. With none, `$FLUME_RECIPIENT`, else the address a standing agent holds where the launch runs in its pane ([the agent's own commands](/guides/roles-and-wake/#the-agents-own-commands)), else the terminal session the launch runs in, else the answerer behind the place's stream ([who answers a place](/guides/callers-and-waits/#who-answers-a-place)). Every stall reaches that answerer too. |
@@ -131,6 +132,14 @@ nothing it made, when:
 - its `--title` is blank, holds a line break or another control
   character, or has more than 200 characters: the refusal names the title
   and what is wrong with it;
+- a `--rule` is not one name, one `@` and one version, each of 1 to 200
+  letters, digits, `-`, `_`, `.`, `:` and `/` that starts with a letter or
+  a digit, two of them have one name, or there are more than 100: the
+  refusal names the rule and what is wrong with it;
+- it gives a `--rule` and the repository names no command that prints
+  one, `rules.one`;
+- its brief or a rule holds a secret, or a value shaped as one: the
+  refusal does not repeat it;
 - the kind resolves to no declaration, or a declaration cannot be read;
 - the kind names a source the host does not declare, or one whose file
   cannot be read, or a version its source does not hold;
@@ -176,6 +185,8 @@ $ flume launch --kind deploy --name x --brief x
 refused: the kind deploy resolves to no declaration
 $ flume launch --kind chore --name 'bad..name' --brief x
 refused: the name bad..name gives no valid branch: chore/bad..name
+$ flume launch --kind fix --name one --brief x --rule names-are-lowercase
+refused: the launch's rule "names-are-lowercase" names no version: a rule is <name>@<version>, and a launch names each once
 ```
 
 A launch whose branch, `<prefix>/<name>`, stands already is refused until
@@ -210,9 +221,10 @@ in this ask, and the place's status while this host holds it. With
 the place's id in flume's store; `drive`; `launch` and `end`, as
 [`flume launches`](#flume-launches) gives them, `end` null while the work
 goes on; `status`, null where this host holds the place no more;
-`mismatched_fields`, each of `repository`, `kind`, `name`, `base` and
-`brief` in which the ask differs; and `brief_compared`, `false` where the
-place is held no more, so its brief could not be compared.
+`mismatched_fields`, each of `repository`, `kind`, `name`, `base`,
+`brief` and `rules` in which the ask differs; and `brief_compared`,
+`false` where the place is held no more, so neither its brief nor its
+rules could be compared.
 
 A refusal before anything is made leaves the id free. After any end the
 id is spent, and a new try takes a new id.
@@ -547,7 +559,10 @@ flume prompt <place> <stage>
 
 The exact prompt the stage would be sent at its next start, every part
 filled, with nothing started, sent, settled or written. A prompt that
-asks for a part with nothing to fill it is refused, naming the part.
+asks for a part with nothing to fill it is refused, naming the part. The
+prompt of a place whose launch named rules holds the text of each, read
+now as a start reads it; where one cannot be read, the answer is a
+refusal that names the rule and why.
 
 ## `flume message`
 
@@ -1978,7 +1993,7 @@ Serves MCP on standard input and output with six tools. `status` takes
 an optional place, answers as `flume status --json` does and settles
 nothing. `message`, with `target`, `words` and `answers`;
 `launch`, with `kind`, `name`, `brief` and the command's other
-switches by their long names, `base`, `recipient`, `mark`, `priority`, `stall_after`, `agent`, `stream`,
+switches by their long names, `rule`, `base`, `recipient`, `mark`, `priority`, `stall_after`, `agent`, `stream`,
 `intent`, `drive`, `take_up` and `id`, a list where the switch is given again
 and again;
 `wake`, with `address`; `hibernate`, with `place` and `force`; and

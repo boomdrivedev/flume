@@ -2027,7 +2027,9 @@ caller:`, the earliest first. Each gives `waits:` and the one reason
 that holds it, the first of these: its caller's retry, as its kind says;
 its place's readiness, which failed and waits on its
 caller's retry, with the step; its conversation, which a process still
-runs; a pause of the stream for its drive; room, under the stream's
+runs; a rule of its launch that flume could not read, with why
+([a stage that waits on a rule](/guides/callers-and-waits/#a-stage-that-waits-on-a-rule));
+a pause of the stream for its drive; room, under the stream's
 bound, past its other labels' reserved share or under the host's
 bound, with that bound; an account, none of its pool usable, with the
 soonest time one is free; else its turn, with how many stages ahead of

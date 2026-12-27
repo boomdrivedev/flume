@@ -28,7 +28,9 @@ use crate::joined::EveryPlace;
 use crate::joined::SharedState;
 use crate::live::waits_on_session;
 use crate::machine::asks::requests::SetPriority;
+use crate::rules::{RuleUnread, RuleWait, RulesWanted};
 use crate::spent::account_document;
+use crate::start::{Claim, Unclaimed};
 use crate::status::expired;
 use crate::{
     AccountPast, AccountStatus, Act, Answer, CallerWait, Engine, HoldingAccount, HoldingStart,
@@ -648,6 +650,9 @@ pub struct WaitingStage {
     pub wants: RoomWanted,
 }
 
+/// A stage that waits: its place and its index there.
+type Waits = (PlaceId, usize);
+
 /// A stage waiting for room.
 pub(crate) struct Waiting {
     pub place: PlaceId,
@@ -682,11 +687,15 @@ pub(crate) struct Waiting {
     /// Whether its stream's word for where its kind or its stage opens
     /// refuses it.
     pub session_refused: bool,
+    /// The rule of its place that the last read could not give.
+    pub rule: Option<RuleWait>,
+    /// Whether its place's rules are read now, for its start.
+    pub reads_rules: bool,
 }
 
 impl Waiting {
     /// The stage that waits: its place and its index there.
-    fn key(&self) -> (PlaceId, usize) {
+    fn key(&self) -> Waits {
         (self.place.clone(), self.index)
     }
 
@@ -709,7 +718,8 @@ impl Waiting {
 
     /// What holds it now short of its turn, none when it could start: a
     /// process of its conversation first, since nothing of the host's frees
-    /// it while one runs; then its stream's resume, where a live control
+    /// it while one runs; then a rule of its place that could not be read,
+    /// for the same reason; then its stream's resume, where a live control
     /// paused the stream for its place's drive; then the room its queue
     /// reads it short of
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
@@ -718,6 +728,12 @@ impl Waiting {
             return Some(RoomWanted::Conversation {
                 processes: self.live.clone(),
                 unread: self.live_unread.clone(),
+            });
+        }
+        if let Some(wait) = &self.rule {
+            return Some(RoomWanted::Rule {
+                rule: wait.unread.rule.clone(),
+                why: wait.unread.why.clone(),
             });
         }
         queue.paused(&self.stream, &self.drive).or_else(|| {
@@ -999,7 +1015,8 @@ impl Queue {
     /// How many stages of places other than `place` wait before `standing`
     /// in the order stages start and could start now: each one's pool
     /// holds an account of a program that can run it, no process last read
-    /// running the conversation it would carry, and it wants no room. The
+    /// running the conversation it would carry, no rule of its place unread
+    /// or read now, and it wants no room. The
     /// start and status read this one count, so the turn status gives is
     /// the one that held the start
     /// (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
@@ -1019,7 +1036,10 @@ impl Queue {
             .take_while(|&index| index < others.len())
             .filter(|&index| {
                 let other = others[index];
-                other.runs(self) && !other.session && other.wants(self).is_none()
+                other.runs(self)
+                    && !other.session
+                    && !other.reads_rules
+                    && other.wants(self).is_none()
             })
             .count();
         u32::try_from(ahead).unwrap_or(u32::MAX)
@@ -1378,7 +1398,10 @@ impl Engine {
                         let session_refused = as_read
                             .session_of(&stream, &held.place.kind.name, &stage.name, &settings)
                             .is_err();
+                        let of = (held.place.id.clone(), index);
                         Waiting {
+                            rule: self.unread_rules.wait_of(&of),
+                            reads_rules: self.unread_rules.reads(&of),
                             place: held.place.id.clone(),
                             store_id: crate::drive::store_id(held.trace.as_ref()),
                             drive: crate::drive::drive_of(&held.place).to_string(),
@@ -1422,7 +1445,11 @@ impl Engine {
     /// the host has. For each stage waiting while a process runs the
     /// conversation its start would carry, it asks the agent profile's live
     /// again. It passes the stage over while the process runs, and claims
-    /// it, room allowing, once live reads none.
+    /// it, room allowing, once live reads none. The rules that a stage's
+    /// place names are read under no lock, and its claim is then made only
+    /// where its turn still stands. A stage with a rule that could not be
+    /// read is passed over for a minute, and read again after it once the
+    /// room that it needs is free.
     pub(crate) fn start_waiting(&self) {
         let any = self.store.read_every().iter().any(|read| {
             read.state
@@ -1434,8 +1461,26 @@ impl Engine {
             return;
         }
         let mut tried = BTreeMap::new();
-        while let Some((place, claim)) = self.claim_waiting(&mut tried) {
-            self.open(&place, claim);
+        let mut rules = BTreeMap::new();
+        while let Some((of, claim)) = self.claim_waiting(&mut tried, &rules) {
+            match claim {
+                Ok(claim) => {
+                    self.open(&of.0, claim);
+                }
+                Err(wanted) => {
+                    // Another settle's run of it may read them now.
+                    let Some(_reads) = self.unread_rules.begin(&of) else {
+                        continue;
+                    };
+                    let read = self.rules_of(&of, &wanted);
+                    // One whose rule was not read keeps its wait, and this
+                    // run of it reads none of its rules again.
+                    if read.is_ok() {
+                        tried.remove(&of);
+                        rules.insert(of, read);
+                    }
+                }
+            }
         }
     }
 
@@ -1443,11 +1488,13 @@ impl Engine {
     /// [`Engine::start_waiting`] orders them, under the room lock. `tried`
     /// holds each stage that this run of it saw, with whether a process runs
     /// the conversation that its start would carry, or none once its claim
-    /// was tried, which is once.
+    /// was tried, which is once. `rules` holds the rules that it read for a
+    /// stage, and what a claim wants read of them is given in place of it.
     fn claim_waiting(
         &self,
-        tried: &mut BTreeMap<(PlaceId, usize), Option<bool>>,
-    ) -> Option<(PlaceId, crate::start::Claim)> {
+        tried: &mut BTreeMap<Waits, Option<bool>>,
+        rules: &BTreeMap<Waits, Result<String, RuleUnread>>,
+    ) -> Option<(Waits, Result<Claim, Box<RulesWanted>>)> {
         let _room = self.host.room();
         let mut queue = self.queue();
         let (mut runs, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.waiting)
@@ -1455,10 +1502,16 @@ impl Engine {
             .filter(|waiting| tried.get(&waiting.key()) != Some(&None))
             .partition(|waiting| waiting.runs(&queue));
         let claim = |waiting: Waiting, tried: &mut BTreeMap<_, _>| {
-            tried.insert(waiting.key(), None);
+            let of = waiting.key();
+            tried.insert(of.clone(), None);
             let admit = Admit::Waiting(&queue);
-            let claim = self.claim(&waiting.place, waiting.index, waiting.words, admit);
-            Some((waiting.place, claim.ok()?))
+            let read = rules.get(&of);
+            let claim = self.claim(&waiting.place, waiting.index, waiting.words, admit, read);
+            match claim {
+                Ok(claim) => Some((of, Ok(claim))),
+                Err(Unclaimed::Rules(wanted)) => Some((of, Err(wanted))),
+                Err(Unclaimed::Not(_)) => None,
+            }
         };
         for waiting in refused {
             if let Some(claimed) = claim(waiting, tried) {
@@ -1473,6 +1526,11 @@ impl Engine {
                 .entry(waiting.key())
                 .or_insert_with(|| Some(self.session_again(waiting, &queue)));
             waiting.session = read.unwrap_or(true);
+        }
+        let now = self.host.now();
+        runs.retain(|waiting| !waiting.reads_rules);
+        for waiting in &mut runs {
+            waiting.rule = waiting.rule.take().filter(|rule| !rule.due(now));
         }
         while queue.room() != Some(0) {
             runs = queue.ordered(runs);
@@ -1979,6 +2037,8 @@ mod tests {
             },
             live_unread: None,
             session_refused: false,
+            rule: None,
+            reads_rules: false,
         }
     }
 

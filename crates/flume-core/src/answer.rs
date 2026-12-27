@@ -559,6 +559,11 @@ pub struct PlaceStatus {
     /// none (a-launch-carries-parameters-that-flume-never-reads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<String>,
+    /// The rules that its launch named for the work, each as
+    /// `<name>@<version>`, in the launch's order; none where it named none
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
     pub lands: bool,
     pub phase: Phase,
     /// Each readiness step's outcome and words.
@@ -1871,6 +1876,14 @@ pub enum RoomWanted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unread: Option<String>,
     },
+    /// The rule of its place, `<name>@<version>`, that the repository's
+    /// command could not give whole, with why. The host reads it again by
+    /// itself
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    Rule {
+        rule: String,
+        why: String,
+    },
     /// Its turn: its room and its account are free, and `ahead` stages of
     /// other places stand before it in the order stages start and can
     /// start now; at none, the next settle starts it
@@ -1910,6 +1923,13 @@ impl RoomWanted {
                     )
                 ),
             },
+            RoomWanted::Rule { rule, why } => {
+                // A command's words may stand on several lines, and a reason
+                // is one.
+                let why: Vec<&str> = why.split_whitespace().collect();
+                let why = why.join(" ");
+                format!("the rule {rule}, which flume could not read: {why}")
+            }
             RoomWanted::Paused {
                 stream,
                 drive,

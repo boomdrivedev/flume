@@ -228,6 +228,7 @@ fn place_status() -> PlaceStatus {
         mark: Some("team-a".into()),
         brief: Some("Mend the parser.\n\nIt drops a field.".into()),
         params: Some("/d/places/1/fix--one/params".into()),
+        rules: vec!["b-rule@2".into(), "a-rule@1".into()],
         lands: true,
         phase: Phase::Over {
             over: Over::Landed {
@@ -2212,6 +2213,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].mark",
             "status.places[].name",
             "status.places[].params",
+            "status.places[].rules",
             "status.places[].phase",
             "status.places[].phase.over",
             "status.places[].phase.over.kept",

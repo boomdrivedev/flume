@@ -5436,6 +5436,19 @@ fn a_binding() {
     round_trips(BindingRead::Read {
         binding: held().place.binding,
     });
+    round_trips(Answered::Printed {
+        text: "a rule\n".into(),
+    });
+    round_trips(Answered::Not {
+        why: "it exited 2".into(),
+    });
+    round_trips(RulesRead::Read { one: None });
+    round_trips(RulesRead::Read {
+        one: Some(vec!["rules".into(), "print".into()]),
+    });
+    round_trips(RulesRead::CouldNotRead {
+        reason: "no such repository".into(),
+    });
     round_trips(BindingRead::CouldNotRead {
         reason: "fetch failed".into(),
     });

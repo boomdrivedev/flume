@@ -93,6 +93,7 @@ fn tools() -> Value {
                     "name": text("The place's name."),
                     "title": text("The line that the work lands under, after the type that its kind lands as, for a reader of the release notes: one line of 1 to 200 characters. The place's name in words where none is given; a title with a type of its own, such as `fix: `, keeps it."),
                     "brief": text("The brief, as text."),
+                    "rule": texts("Each rule that the work must keep, as `<name>@<version>`, in the order that the agent gets them. The agent of each stage gets the full text of each at its start, as the repository's own command prints it, and the stage waits while one cannot be read. flume takes none from the brief's words."),
                     "base": text("The base the place is cut from and lands on."),
                     "recipient": texts("Each recipient of the place's ends: a session's name or a role's address."),
                     "mark": text("The caller's mark."),
@@ -188,7 +189,11 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
             ] {
                 flag(&mut words, key, long);
             }
-            for (key, long) in [("recipient", "recipient"), ("agent", "agent")] {
+            for (key, long) in [
+                ("rule", "rule"),
+                ("recipient", "recipient"),
+                ("agent", "agent"),
+            ] {
                 for value in arguments[key].as_array().into_iter().flatten() {
                     if let Some(value) = value.as_str() {
                         words.extend([format!("--{long}"), value.to_string()]);
@@ -776,6 +781,36 @@ mod tests {
                 ["launch", "--kind", "fix", "--name", "one", "--drive", "drv-a"]
                     .map(str::to_string)
                     .to_vec()
+            )
+        );
+    }
+
+    /// command-line's "Rules over MCP": the `launch` tool's input takes
+    /// `rule`, a list of strings, which the tool turns into one `--rule`
+    /// each, in order
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[test]
+    fn the_launch_tools_input_takes_rules() {
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .expect("the launch tool");
+        let rule = &launch["inputSchema"]["properties"]["rule"];
+        assert_eq!(rule["type"], "array");
+        assert_eq!(rule["items"]["type"], "string");
+        let asked = json!({"kind": "fix", "name": "one", "rule": ["b-rule@2", "a-rule@1"]});
+        assert_eq!(
+            words("launch", &asked),
+            Some(
+                [
+                    "launch", "--kind", "fix", "--name", "one", "--rule", "b-rule@2", "--rule",
+                    "a-rule@1",
+                ]
+                .map(str::to_string)
+                .to_vec()
             )
         );
     }

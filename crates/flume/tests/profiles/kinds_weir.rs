@@ -1100,6 +1100,78 @@ fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() 
     }
 }
 
+/// The kinds-profile spec's "A command named" and "No command, and one of
+/// another form": the command for one rule is the default branch's, a
+/// repository's kinds and binding read as they do without it, and a value
+/// that is no command could not be read.
+#[test]
+fn a_repositorys_command_for_one_rule_is_read() {
+    let declared = |rules: &str| {
+        format!("[profiles]\nplace = \"git-worktree\"\n\n[agents]\nmodel = \"one\"\n{rules}")
+    };
+    let repository = Repository::new("rules");
+    repository.write(DECLARATION, &declared(""));
+    let bare = Revision::new(repository.commit("no command"));
+    let name = repository.name();
+    let kinds = Weir.read_kinds(&name, &bare);
+    assert!(matches!(kinds, KindsRead::Read { .. }), "{kinds:?}");
+    let binding = Weir.read_binding(&name);
+    assert_eq!(
+        Weir.read_rules(&name),
+        RulesRead::Read { one: None },
+        "no [rules]"
+    );
+    let named = |one: &str| declared(&format!("\n[rules]\none = {one}\n"));
+    repository.write(DECLARATION, &named("[\"boom\", \"show\"]"));
+    let at = Revision::new(repository.commit("a command"));
+    repository.git(&["checkout", "--quiet", "-b", "other"]);
+    repository.write(DECLARATION, &named("[\"another\"]"));
+    repository.commit("another command on a branch");
+    assert_eq!(
+        Weir.read_rules(&name),
+        RulesRead::Read {
+            one: Some(vec!["boom".into(), "show".into()])
+        },
+        "the default branch's"
+    );
+    assert_eq!(Weir.read_kinds(&name, &at), kinds, "the kinds beside it");
+    assert_eq!(Weir.read_binding(&name), binding, "the binding beside it");
+    repository.git(&["checkout", "--quiet", "main"]);
+    for one in ["\"boom show\"", "[]", "[\"boom\", \"\"]"] {
+        repository.write(DECLARATION, &named(one));
+        repository.commit("no command's form");
+        match Weir.read_rules(&name) {
+            RulesRead::CouldNotRead { reason } => assert!(
+                reason.contains(DECLARATION) && reason.contains("rules.one"),
+                "{one}: {reason}"
+            ),
+            read => panic!("{one} read as {read:?}"),
+        }
+    }
+}
+
+/// This repository's own `.config/flume.toml` names the command that prints
+/// one of its rules, read through the profile at a default branch that holds
+/// that file.
+#[test]
+fn this_repository_names_its_command_for_one_rule() {
+    let own = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(DECLARATION);
+    let repository = Repository::new("own-rules");
+    repository.write(
+        DECLARATION,
+        &std::fs::read_to_string(own).expect("this repository's declaration"),
+    );
+    repository.commit("this repository's declaration");
+    assert_eq!(
+        Weir.read_rules(&repository.name()),
+        RulesRead::Read {
+            one: Some(vec!["boom".into(), "show".into()])
+        }
+    );
+}
+
 /// The kinds-profile spec's "A repository that binds boom", "A repository
 /// that binds no claims profile" and "A claims profile that is no name":
 /// the binding takes `claims` from the `[profiles]` table as it takes

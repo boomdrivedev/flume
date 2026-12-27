@@ -329,6 +329,32 @@ Once the last stage delivers, the submission is made. It waits on
 nothing but its merge queue, the policy that queue lands by, or a
 question to its caller.
 
+## A stage that waits on a rule
+
+A launch can name the rules that its work must keep, by
+[`--rule`](/reference/commands/#flume-launch), and each fresh agent gets
+the full text of each. flume starts no agent with a rule missing. Where
+the repository's [command](/reference/configuration/#rules) does not give
+one whole, the stage waits for room, and `flume status` says which rule
+and why:
+
+```text
+waiting for room: ~/.local/share/flume/places/f5f5e14159a8/fix--one's code in default, priority 0, waits: the rule names-are-lowercase@3, which flume could not read: cat-rule: it exited 2: no rule has that name
+```
+
+The wait asks nothing of the caller and never stalls. It holds no room of
+the host, its stream or an account, and keeps back no other stage. It ends
+by itself: once a minute has passed since the read that failed, and the
+host has room for the stage, flume reads the rules again, and starts the
+agent when it has each. So mend what the words name:
+
+- a command that is wrong, on the repository's default branch, which each
+  read takes it from;
+- a program or a store that the host lacks, on the host;
+- a rule or a version that does not exist, by a new launch. A place keeps
+  the rules of its launch, so [drop it](#the-other-acts) and launch it
+  again with the right ones.
+
 ## Stopping short
 
 An agent that cannot deliver says why, from inside the place:

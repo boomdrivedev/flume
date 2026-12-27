@@ -724,6 +724,7 @@ impl Engine {
             base_from: place.base_from,
             mark: place.mark.clone(),
             brief: place.brief.clone(),
+            rules: place.rules.clone(),
             params: place.params.clone(),
             lands: place.kind.lands,
             phase: held.phase.clone(),

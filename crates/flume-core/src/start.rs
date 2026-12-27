@@ -23,6 +23,7 @@ use crate::prompt::{
     after_roles, asks, group_text, may_name, notes_path, render, session_part, way_to_stop_short,
 };
 use crate::room::Admit;
+use crate::rules::{RuleUnread, RulesWanted};
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
 use crate::start_record::{record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE};
 use crate::{repository_id, Engine};
@@ -40,6 +41,20 @@ pub(crate) enum Claim {
     Agent(Box<AgentClaim>),
     /// A command stage's run, which is no agent.
     Run(Box<RunClaim>),
+}
+
+/// Why a claim wrote no start as live.
+pub(crate) enum Unclaimed {
+    Not(Start),
+    /// Nothing is written: the start wants its place's rules read first, by
+    /// a caller that has left the lock of the host's room.
+    Rules(Box<RulesWanted>),
+}
+
+impl From<Start> for Unclaimed {
+    fn from(start: Start) -> Unclaimed {
+        Unclaimed::Not(start)
+    }
 }
 
 /// A command stage's run written as live, its script still to run: its
@@ -455,7 +470,7 @@ impl Engine {
     /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
     /// The start's `batch`, what waits at the address of the place's agent,
     /// comes just before the way to stop short, wherever its template puts
-    /// that way.
+    /// that way. The place's `rules`, once read, stand after its brief.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
         &self,
@@ -468,6 +483,7 @@ impl Engine {
         listed: &[AnsweringRole],
         kinds: &BTreeMap<String, String>,
         batch: Option<&str>,
+        rules: Option<&str>,
     ) -> Result<String, PromptPart> {
         let place = &held.place;
         let stage = held.declared(index);
@@ -529,7 +545,7 @@ impl Engine {
                 PromptPart::Checks => checks.clone(),
             }
         };
-        let mut text = render(&stage.prompt, fill)?;
+        let mut text = render(&stage.prompt, fill, rules)?;
         if !asks(&stage.prompt, PromptPart::Needs) {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
@@ -589,16 +605,29 @@ impl Engine {
     /// two settles at once never start past the bound
     /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
     /// The agent is opened once the lock is released. Otherwise the stage
-    /// waits for room with its words.
+    /// waits for room with its words. The rules that its place names are read
+    /// once the lock is released too, and the room is then judged anew, so a
+    /// slow command holds up no other place's start.
     pub(crate) fn start_stage(&self, id: &PlaceId, index: usize, words: Option<String>) -> Start {
-        let claimed = {
-            let _room = self.host.room();
-            let queue = self.queue();
-            self.claim(id, index, words, Admit::Queue(&queue))
-        };
-        match claimed {
-            Ok(claim) => self.open(id, claim),
-            Err(start) => start,
+        let of = (id.clone(), index);
+        // What an earlier start of the stage waited on is not this one's.
+        self.unread_rules.keep(&of, None);
+        let mut rules = None;
+        loop {
+            let claimed = {
+                let _room = self.host.room();
+                let queue = self.queue();
+                let admit = Admit::Queue(&queue);
+                self.claim(id, index, words.clone(), admit, rules.as_ref())
+            };
+            match claimed {
+                Ok(claim) => return self.open(id, claim),
+                Err(Unclaimed::Not(start)) => return start,
+                Err(Unclaimed::Rules(wanted)) => {
+                    let _reads = self.unread_rules.begin(&of);
+                    rules = Some(self.rules_of(&of, &wanted));
+                }
+            }
         }
     }
 
@@ -632,18 +661,23 @@ impl Engine {
     /// words, then the way to stop short. When it does not carry, it is the
     /// next start, with the stage's prompt and flume's words before the
     /// resume's (a-resume-goes-on-with-the-hibernating-stages-own-session).
+    /// A fresh start in a place that names rules is claimed with `rules`,
+    /// their text or the one that could not be read. Claimed with none, it
+    /// writes nothing and gives what it wants read, once nothing else refuses
+    /// it or has it wait. With one unread, its stage waits for room.
     pub(crate) fn claim(
         &self,
         id: &PlaceId,
         index: usize,
         words: Option<String>,
         admit: Admit<'_>,
-    ) -> Result<Claim, Start> {
+        rules: Option<&Result<String, RuleUnread>>,
+    ) -> Result<Claim, Unclaimed> {
         let Some(read) = self.store.read(id) else {
-            return Err(Start::NoPlace);
+            return Err(Start::NoPlace.into());
         };
         if let Some(words) = self.lease_lapsed(&read.state) {
-            return Err(Start::Lapsed(words));
+            return Err(Start::Lapsed(words).into());
         }
         // A session of a statechart stage's entry that is over starts no
         // agent, whatever would start it: a retry, a wait for room, or the
@@ -652,7 +686,7 @@ impl Engine {
         // a stop with no force would, so none works on beside it
         // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
         if let Some(words) = crate::chart::over(&read.state, index) {
-            return Err(Start::Over(words));
+            return Err(Start::Over(words).into());
         }
         if read.state.chart.is_some() {
             self.end_over_agents(id, &read.state, index);
@@ -664,7 +698,7 @@ impl Engine {
             .as_ref()
             .is_some_and(|session| !session.command.is_empty())
         {
-            return self.claim_run(id, index, admit.queue());
+            return Ok(self.claim_run(id, index, admit.queue())?);
         }
         // Before an agent's start opens, each copy the terminal brought
         // back under an earlier start of the place whose exit was heard is
@@ -1032,6 +1066,7 @@ impl Engine {
                         &listed,
                         &kinds,
                         batch,
+                        rules.and_then(|rules| rules.as_deref().ok()),
                     )
                     .map(|text| (text, fresh.clone())),
             };
@@ -1150,14 +1185,16 @@ impl Engine {
             resumed_by,
             made_from,
             boom,
+            carries: resume.is_some(),
+            rules: rules.map(|rules| rules.as_ref().map(drop).map_err(Clone::clone)),
             prompt: None,
             opening: None,
         };
-        let mut claimed = Err(Start::NoPlace);
+        let mut claimed = Err(Start::NoPlace.into());
         for _ in 0..CLAIMS {
             let told = match self.ask_or_why(id, ask.clone()) {
                 Ok(Some(Claimed::Not(start))) => {
-                    claimed = Err(start);
+                    claimed = Err(start.into());
                     break;
                 }
                 Ok(Some(told)) => told,
@@ -1165,15 +1202,23 @@ impl Engine {
                 // The store refused the events of the claim's write, a wait
                 // for room's among them, so nothing of it is written.
                 Err(why) => {
-                    claimed = Err(Start::Unrecorded(format!(
-                        "{why}; the stage starts again at the next settle"
-                    )));
+                    let why = format!("{why}; the stage starts again at the next settle");
+                    claimed = Err(Start::Unrecorded(why).into());
                     break;
                 }
             };
             let Ok((resolution, (terminal, named), opens_in)) = &resolution else {
                 break;
             };
+            if told == Claimed::ReadRules {
+                claimed = Err(
+                    match RulesWanted::of(place, stage_name, &resolution.resolved) {
+                        Ok(wanted) => Unclaimed::Rules(Box::new(wanted)),
+                        Err(why) => Start::Unrecorded(why).into(),
+                    },
+                );
+                break;
+            }
             // What the start is given is read of the place as it stands
             // now, once the claim says that the start may be made.
             if told != Claimed::Live {
@@ -1217,7 +1262,7 @@ impl Engine {
             })));
             break;
         }
-        if let Err(Start::Unrecorded(why)) = &claimed {
+        if let Err(Unclaimed::Not(Start::Unrecorded(why))) = &claimed {
             self.log(&format!(
                 "the start of {id}'s stage {stage_name} was not made: {why}"
             ));
@@ -2037,6 +2082,7 @@ mod tests {
                 None,
                 &[],
                 &BTreeMap::new(),
+                None,
                 None,
             )
         };

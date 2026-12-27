@@ -405,6 +405,14 @@ impl Place for Inside {
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.0.ready(place, revision)
     }
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.0.answer(place, words, env)
+    }
     fn read(&self, place: &PlaceRef) -> PlaceRead {
         self.0.read(place)
     }

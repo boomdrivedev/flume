@@ -726,6 +726,8 @@ impl Engine {
             priority: held.priority,
             priority_from: PriorityFrom::Origin,
             recipients: place.recipients.clone(),
+            // A base place has no agent, and its fixes work for the same piece.
+            rules: place.rules.clone(),
             stall_after: Some(held.stall_after),
             drive: Some(place.drive.clone()),
             intent: match &place.intent {

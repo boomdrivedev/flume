@@ -25,13 +25,21 @@ $ARGUMENTS
    after a quote`. The work lands under it, after the type its kind lands
    as. A title that starts with a type of its own, such as `fix: `, keeps
    it.
-4. Run `flume launch --kind <kind> --name <name> --title "<title>"
-   --brief "<brief>" --json` in the repository, the brief whole. Pass
+4. Where the repository's `.config/flume.toml` names a command that prints
+   one rule, `one` under `[rules]`, find the rules that bind this work and
+   pass each that you know to bind it as `--rule <name>@<version>`, with
+   the version that stands now. The agent gets the full text of each at
+   its start. flume takes none from the brief, so a rule that only the
+   brief names reaches the agent as a name alone. Where the file names no
+   such command, pass no `--rule`: the launch would be refused.
+5. Run `flume launch --kind <kind> --name <name> --title "<title>"
+   --brief "<brief>" --json` in the repository, the brief whole, with each
+   `--rule` of step 4. Pass
    `--base <branch>` only where the operator names a base other than the
    repository's default branch.
-5. Report what the answer says: the place's location and branch, its first
+6. Report what the answer says: the place's location and branch, its first
    stage and whether that stage started or waits, and for what, and,
    where the answer is a refusal, its reason in its own words.
-6. Say how to follow the place: `flume status <kind>--<name>`, and that
+7. Say how to follow the place: `flume status <kind>--<name>`, and that
    flume submits the place once its last stage delivers. Do not submit,
    merge or push the place's branch yourself.
