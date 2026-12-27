@@ -324,4 +324,4 @@ Flume SHALL hold one table, to read by, that names for each fact of a place's st
 #### Scenario: Every fact has a home
 
 - **WHEN** the test `each_fact_of_a_place_has_one_home` compares the table with every field of a place's state
-- **THEN** each field has one row and each row names a field: 322 rows for the facts of a state, and 8 for facts that events alone say
+- **THEN** each field has one row and each row names a field: 323 rows for the facts of a state, and 8 for facts that events alone say
