@@ -12,7 +12,9 @@
 //! docs give as their example, `effortLevel` among those keys; the efforts
 //! its `--effort` takes and the variable it reads over them; the input each
 //! of its hook events hands the plugin's hooks and how it reads their
-//! answers; the options the command names; its folder-trust dialog; and the
+//! answers; the options the command names; its folder-trust dialog; each
+//! option, variable, key, tool and sub-agent by which a listed start holds
+//! its session to its list; and the
 //! escape it puts on every prompt's text, whose pattern the release's own
 //! code builds, run by Bun over every code point, as `paste_classes.ts`
 //! does. A release that changes any of them, or only renames what its
@@ -20,7 +22,7 @@
 //! again. No agent runs.
 
 use flume::profiles::agent::claude::{
-    self, carry, effort, hook, inbox, limit, live, mode, paste, settings, withheld, wrapper,
+    self, carry, effort, hook, inbox, limit, listed, live, mode, paste, settings, withheld, wrapper,
 };
 use std::path::{Path, PathBuf};
 
@@ -261,4 +263,22 @@ fn the_pinned_release_escapes_a_prompt_by_the_classes_flume_holds() {
         );
     }
     assert_eq!(classes.len(), held.len(), "Claude Code {version}'s classes");
+}
+
+/// The agent-profile spec's scenario "What the pinned release takes of a
+/// listed start".
+#[test]
+fn a_listed_starts_options_stand_in_the_release() {
+    let (program, version, bytes) = pinned_bytes();
+    let missing: Vec<String> = listed::fragments()
+        .into_iter()
+        .filter(|(_, fragment)| memchr::memmem::find(bytes, fragment.as_bytes()).is_none())
+        .map(|(name, fragment)| format!("{name}: {fragment}"))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "Claude Code {version}, at {}, does not hold what holds a listed start to its list:\n{}",
+        program.display(),
+        missing.join("\n")
+    );
 }
