@@ -21,21 +21,21 @@ Commit each task as its code runs and its check passes, so that the playground c
 
 ## 3. The profiles
 
-- [ ] 3.1 The livestore profile holds the table `merge_requests` and its three materializers, `merge_requests()` read as decision 4 says, and the guard in `commit`. The tests `the_profile_gives_the_merge_requests_in_the_stores_order` and `a_repeated_status_of_a_merge_request_commits_nothing` stand in `crates/flume/tests/profiles/drive_livestore.rs`. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end drive_livestore`.
-- [ ] 3.2 The profile gives `follow_merge_requests()`, a `MergeRequestsWait` re-exported by `crates/flume/src/profiles.rs`. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end a_merge_request_committed_wakes_the_wait_on_them`.
+- [x] 3.1 The livestore profile holds the table `merge_requests` and its three materializers, `merge_requests()` read as decision 4 says, and the guard in `commit`. The tests `the_profile_gives_the_merge_requests_in_the_stores_order` and `a_repeated_status_of_a_merge_request_commits_nothing` stand in `crates/flume/tests/profiles/drive_livestore.rs`. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end drive_livestore`.
+- [x] 3.2 The profile gives `follow_merge_requests()`, a `MergeRequestsWait` re-exported by `crates/flume/src/profiles.rs`. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end a_merge_request_committed_wakes_the_wait_on_them`.
 - [x] 3.3 The names of the three events are constants from their generated types, and the test of the selections holds them. Check: `sluice exec <base> -- moon run flume:test-files -- --lib the_profiles_selections_are_held_to_the_definition`.
-- [ ] 3.4 The sluice profile withdraws as decision 3 says, with the unit tests `a_withdraw_is_asked_of_sluice_host_on_its_socket` and `a_withdraw_sluice_refuses_is_read_from_its_record` over `StandInHost`. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_withdraw_`.
+- [x] 3.4 The sluice profile withdraws as decision 3 says, with the unit tests `a_withdraw_is_asked_of_sluice_host_on_its_socket` and `a_withdraw_sluice_refuses_is_read_from_its_record` over `StandInHost`. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_withdraw_`.
 
 ## 4. flume host
 
-- [ ] 4.1 `DriveLead` does the requests of each open store in `run_once` after the controls, takes the wait on them, says a wait that it could not take once, and says each refusal as it says a control's. The unit test `a_merge_request_the_store_holds_wakes_the_lead` follows `a_control_the_store_holds_wakes_the_lead`. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_merge_request_the_store_holds_wakes_the_lead`.
-- [ ] 4.2 A `read` ask does no request. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_read_of_every_place_does_no_merge_request`.
-- [ ] 4.3 The stores' document gives `merge_requests` for each open store, and the socket's client reads them from it. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_read_gives_the_stores_document`.
+- [x] 4.1 `DriveLead` does the requests of each open store in `run_once` after the controls, takes the wait on them, says a wait that it could not take once, and says each refusal as it says a control's. The unit test `a_merge_request_the_store_holds_wakes_the_lead` follows `a_control_the_store_holds_wakes_the_lead`. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_merge_request_the_store_holds_wakes_the_lead`.
+- [x] 4.2 A `read` ask does no request. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_read_of_every_place_does_no_merge_request`.
+- [x] 4.3 The stores' document gives `merge_requests` for each open store, and the socket's client reads them from it. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_read_gives_the_stores_document`.
 
 ## 5. The command and the pages
 
-- [ ] 5.1 `flume merge` stands as `command-line`'s delta and decision 5 say, asked of flume host as each command that writes is, with `Answer::Merge` in both printed forms. The end-to-end test is in `crates/flume/tests/end_to_end/commands.rs`. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end a_merge_is_asked_for_and_taken_back_through_flume_host`.
-- [ ] 5.2 The help of `flume merge` says its words. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end each_commands_help_says_its_words`.
+- [x] 5.1 `flume merge` stands as `command-line`'s delta and decision 5 say, asked of flume host as each command that writes is, with `Answer::Merge` in both printed forms. The end-to-end test is in `crates/flume/tests/end_to_end/commands.rs`. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end a_merge_is_asked_for_and_taken_back_through_flume_host`.
+- [x] 5.2 The help of `flume merge` says its words. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end each_commands_help_says_its_words`.
 - [ ] 5.3 `site/src/content/docs/reference/commands.md` has a section on `flume merge`, with the statuses and what each asks of the caller, and `merge_requests` in the stores' document at `flume host`'s `read` and at `flume store`. `guides/merge-queue.md` says how a base place's merge is asked for and taken back. Check: `sluice exec <base> -- site-build`.
 
 ## 6. The lint of what changed
