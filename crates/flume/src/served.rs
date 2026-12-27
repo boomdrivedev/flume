@@ -253,7 +253,8 @@ const COMMANDS: u32 = 5;
 
 /// How long each side waits for the other's hello or ask. A client also
 /// waits this long for its answer, and for flume host to take each line
-/// that the client sends.
+/// that the client sends. flume host puts no bound on how long a subscription
+/// stays with nothing to send.
 pub const WITHIN: Duration = Duration::from_secs(60);
 
 /// How often flume host sends its client a `waiting` line while it makes a
@@ -2168,10 +2169,11 @@ async fn connection<R: Reads + Settles + Drives>(
             loop {
                 tokio::select! {
                     _ = stop.cancelled() => return Ok(()),
-                    line = next() => match line {
-                        Ok(None) => return Ok(()),
+                    // No bound: a client that follows a quiet host sends
+                    // nothing until it closes the connection.
+                    line = lines.next_line() => match line {
                         Ok(Some(_)) => continue,
-                        Err(_) => return Ok(()),
+                        Ok(None) | Err(_) => return Ok(()),
                     },
                     moved = changed.changed() => if moved.is_err() {
                         return Ok(());
@@ -3076,6 +3078,27 @@ pub(crate) mod tests {
             3,
             "the first read, the unchanged one and one for the five moves"
         );
+        served.stop.cancel();
+        served.handle.await.unwrap();
+    }
+
+    /// The scenario "A subscription with no change for minutes".
+    #[tokio::test(start_paused = true)]
+    async fn a_quiet_subscription_stays_until_its_client_closes_it() {
+        let served = served("quiet-subscription");
+        let mut lines = client(&served.socket, r#"{"ask":"subscribe"}"#).await;
+        line(&mut lines).await.unwrap();
+        assert_eq!(line(&mut lines).await.unwrap(), document(running(1)));
+        let quiet = timeout(WITHIN * 3, line(&mut lines)).await;
+        assert!(quiet.is_err(), "nothing changed: {quiet:?}");
+        *served.held.status.lock().unwrap() = running(2);
+        served.changes.tell([Named::Host]);
+        assert_eq!(line(&mut lines).await, Some(document(running(2))));
+        // Its connection's task holds the reads until it ends.
+        let holding = Arc::strong_count(&served.held);
+        drop(lines);
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(Arc::strong_count(&served.held), holding - 1);
         served.stop.cancel();
         served.handle.await.unwrap();
     }
@@ -4530,7 +4553,8 @@ pub(crate) mod tests {
                 .tasks()
                 .core(move |_| status_at(&asked, &Asked::default()))
                 .await;
-            assert_eq!(read.unwrap(), r#"{"status":{"n":1}}"#, "the next client");
+            let read = document_line(&read.unwrap());
+            assert_eq!(read, document(running(1)), "the next client");
             // The server stopped, so each connection's task has ended.
             served.stop.cancel();
             served.handle.await.unwrap();
