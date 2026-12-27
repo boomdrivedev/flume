@@ -186,7 +186,7 @@ const KIND_TOML: &str = "kind.toml";
 /// landing is a `feat`
 /// (flume-lands-a-place-under-its-title-and-its-kinds-type). chore@3 and fix@3 are
 /// chore@2 and fix@2 whose prompt has its agent leave to the merge queue
-/// what the merge queue checks.
+/// what the merge queue checks, and a landing of fix@3 is a `fix`.
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[

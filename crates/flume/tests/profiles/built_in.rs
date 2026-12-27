@@ -442,7 +442,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/fix@3",
-        "sha256:da14c0aac60f399c2851a4b1c9fd90d71a952ae091746909f1cbb1d17c189120",
+        "sha256:01e50bdac0b251aaf96e6bf6da7fb6e70f7b2292f435dc30bd4be32c25226a5b",
     ),
 ];
 
@@ -569,9 +569,9 @@ fn flumes_own_kinds_declare_no_label() {
 }
 
 #[test]
-fn flumes_own_change_lands_as_feat() {
-    // change@14 gives the type its landing's subject takes, `feat`, beside
-    // `lands = true`, and no other version of flume's own gives one, since
+fn flumes_own_change_lands_as_feat_and_its_fix_as_fix() {
+    // change@14 and fix@3 give the type their landing's subject takes,
+    // `feat` and `fix`, beside `lands = true`, and no other version of flume's own gives one, since
     // what a version holds never changes
     // (flume-lands-a-place-under-its-title-and-its-kinds-type,
     // a-kinds-content-matches-its-locks-hash-at-each-launch). Each
@@ -598,6 +598,7 @@ fn flumes_own_change_lands_as_feat() {
         }
         read += 1;
     }
+    gives.sort();
     assert_eq!(
         read,
         Weir.flumes_own().len(),
@@ -605,11 +606,14 @@ fn flumes_own_change_lands_as_feat() {
     );
     assert_eq!(
         gives,
-        [(
-            "change@14".to_string(),
-            Some("feat".to_string()),
-            Some(true)
-        )],
+        [
+            (
+                "change@14".to_string(),
+                Some("feat".to_string()),
+                Some(true)
+            ),
+            ("fix@3".to_string(), Some("fix".to_string()), Some(true)),
+        ],
         "the versions that name their landing's type"
     );
     let given: Vec<_> = Weir
@@ -619,7 +623,10 @@ fn flumes_own_change_lands_as_feat() {
         .collect();
     assert_eq!(
         given,
-        [("flume/change@14".to_string(), "feat".to_string())],
+        [
+            ("flume/change@14".to_string(), "feat".to_string()),
+            ("flume/fix@3".to_string(), "fix".to_string()),
+        ],
         "the types that the kinds profile gives"
     );
 }

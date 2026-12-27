@@ -1981,6 +1981,72 @@ fn world_with_every_own_version() -> World {
     world
 }
 
+/// kinds-profile's "A fix onto the default branch".
+#[test]
+fn flumes_own_fix_lands_on_main_as_a_fix() {
+    // A bare fix, flume/fix@3, is submitted to main as `fix` and its title,
+    // the launch's or its name in words; a place of fix@2, as an older flume
+    // launched, and a bare chore stay `chore`
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    const TITLE: &str = "The export keeps its header";
+    const NAME: &str = "the-export-keeps-its-header";
+    for (kind, runs, title, subject) in [
+        (
+            "fix",
+            "flume/fix@3",
+            Some(TITLE),
+            "fix: The export keeps its header",
+        ),
+        (
+            "fix",
+            "flume/fix@3",
+            None,
+            "fix: the export keeps its header",
+        ),
+        (
+            "fix@2",
+            "flume/fix@2",
+            Some(TITLE),
+            "chore: The export keeps its header",
+        ),
+        (
+            "chore",
+            "flume/chore@3",
+            Some(TITLE),
+            "chore: The export keeps its header",
+        ),
+    ] {
+        let world = world_with_every_own_version();
+        let asked = Launch {
+            title: title.map(str::to_string),
+            ..launch(kind, NAME, Some("x"))
+        };
+        let id = launched(&world.engine.launch(&asked))
+            .expect("launched")
+            .place;
+        world.settle(&id);
+        assert_eq!(
+            world.status(&id).expect("status").identity.as_deref(),
+            Some(runs),
+            "the kind of a launch of {kind}"
+        );
+        let branch = kind.split('@').next().expect("a name");
+        world.commit(&format!("{branch}/{NAME}"), &["work.rs"]);
+        world.settle(&id);
+        let subjects: Vec<_> = world
+            .queue
+            .asked_as()
+            .into_iter()
+            .map(|of| of.subject)
+            .collect();
+        assert_eq!(
+            subjects,
+            [Some(subject.to_string())],
+            "the subject of {runs} titled {title:?}"
+        );
+    }
+}
+
 /// The prompts of a fix's code, a chore's code and a change's construct,
 /// code and verify, or a statechart change's propose, apply and verify,
 /// each rendered for a place launched by its bare name in `world`, named by

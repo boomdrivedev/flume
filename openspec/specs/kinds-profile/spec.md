@@ -480,12 +480,13 @@ instructions, and earlier versions SHALL keep their content (22, 28,
 ### Requirement: fix@3 and chore@3 leave to the merge queue what it checks
 
 flume's own fix@3 and chore@3 SHALL be fix@2 and chore@2 at version 3,
-their code prompt holding one paragraph more: the agent formats what it
-changed, tests what it touched alone, runs nothing that the merge queue
-runs on the submission anyway, commits and ends. The paragraph SHALL stand
-over what a repository's own files for agents say of a whole gate. The
-versions before SHALL keep their content, and a bare fix or chore SHALL
-run version 3.
+but for the type that fix@3's landing takes, their code prompt holding
+one paragraph more: the agent formats what it changed, tests what it
+touched alone, runs nothing that the merge queue runs on the submission
+anyway, commits and ends. The paragraph SHALL stand over what a
+repository's own files for agents say of a whole gate. The versions
+before SHALL keep their content, and a bare fix or chore SHALL run
+version 3.
 
 #### Scenario: The one paragraph more
 
@@ -1104,18 +1105,24 @@ change@14.
 - **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository that locks nothing
 - **THEN** status names `flume/change@14`, each session of its propose, apply and verify passes `full` from its kind, and change@14 hashes to the hash its release records
 
-### Requirement: change@14 names its landing's type
+### Requirement: change@14 and fix@3 name their landing's type
 
 flume's own change@14 SHALL give `lands_as = "feat"` in its declaration,
-the type its landing's subject takes, as weir's format spells it
-(`flume-lands-a-place-under-its-title-and-its-kinds-type`). Every
-earlier version of flume's own kinds SHALL keep its declaration, which
-gives none.
+and its fix@3 `lands_as = "fix"`, the type its landing's subject takes, as
+weir's format spells it
+(`flume-lands-a-place-under-its-title-and-its-kinds-type`). Every other
+version of flume's own kinds SHALL keep its declaration, which gives
+none, so a chore lands as `chore`.
 
 #### Scenario: The type in the declaration
 
 - **WHEN** each `kind.toml` under flume's own kinds is read as TOML
-- **THEN** change@14's gives `lands_as` as `feat` beside `lands = true`, and no other gives `lands_as`
+- **THEN** change@14's gives `lands_as` as `feat` and fix@3's as `fix`, each beside `lands = true`, and no other gives `lands_as`
+
+#### Scenario: A fix onto the default branch
+
+- **WHEN** the test `flumes_own_fix_lands_on_main_as_a_fix` submits to the default branch a bare fix whose launch gives a title, one whose launch gives none, a place of fix@2 with a title and a bare chore with a title
+- **THEN** their subjects are `fix: ` and the title, `fix: ` and the name in words, `chore: ` and the title, and `chore: ` and the title
 
 ### Requirement: What a kind lands as is read through weir's crate
 
