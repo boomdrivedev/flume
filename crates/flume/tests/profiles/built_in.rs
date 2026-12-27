@@ -1089,3 +1089,32 @@ fn this_repository_names_booms_plugin() {
     };
     assert_eq!(agents.plugins, Some(vec!["boom".to_string()]));
 }
+
+/// The skill that sets flume up asks whether agents remember, in the words of
+/// the claude-code-plugin spec's scenario "The skill holds the question".
+#[test]
+fn the_setup_guide_asks_whether_agents_remember() {
+    let (_, skill) = flume::profiles::agent::claude::PLUGIN
+        .iter()
+        .find(|(path, _)| *path == "skills/setting-up-flume/SKILL.md")
+        .expect("the skill");
+    let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in [
+        // The question, whole.
+        "\"Should your agents remember things from one piece of work to the next? Off is the default.\"",
+        // What each answer does.
+        "Yes: each agent reads the notes that its program saved in earlier sessions, and saves more.",
+        "No: each agent starts with none of them and saves none. The notes on disk stay.",
+        // The line for a yes, and the tables that it may stand in.
+        "memories = \"program\"",
+        "`[agents]`",
+        "`[agents.streams.<stream>]`",
+        "`[kinds.<kind>.agents]`",
+        "`[repos.\"<repository>\".agents]`",
+        // A no writes nothing.
+        "Where the answer is no, write nothing",
+    ] {
+        assert!(skill.contains(words), "the skill holds no {words}");
+    }
+    assert_eq!(skill.matches("memories = ").count(), 1, "the one line");
+}

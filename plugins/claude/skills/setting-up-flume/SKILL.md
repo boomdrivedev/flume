@@ -1,6 +1,6 @@
 ---
 name: setting-up-flume
-description: Set up flume in a repository. Write or change the `[profiles]` table of `.config/flume.toml`, which binds the place, change and merge-queue profiles, and read back whether flume can launch each kind there. Use when the user asks to set up, configure or adopt flume in a repository, to bind a merge queue or a change profile for flume, to explain the `[profiles]` table, or when a launch was refused because the repository binds no merge queue or no change profile. For the merge queue's own setup, it hands over to sluice's setting-up-sluice skill.
+description: Set up flume in a repository. Write or change the `[profiles]` table of `.config/flume.toml`, which binds the place, change and merge-queue profiles, ask whether agents remember from one piece of work to the next, and read back whether flume can launch each kind there. Use when the user asks to set up, configure or adopt flume in a repository, to bind a merge queue or a change profile for flume, to explain the `[profiles]` table, or when a launch was refused because the repository binds no merge queue or no change profile. For the merge queue's own setup, it hands over to sluice's setting-up-sluice skill.
 ---
 
 # Setting up flume in a repository
@@ -73,7 +73,43 @@ branch, for example that `.config/sluice.toml` is missing, load sluice's
 skill `sluice:setting-up-sluice` and follow it. It installs sluice,
 writes `.config/sluice.toml` and gates the default branch.
 
-## 5. Read back
+## 5. Ask whether agents remember
+
+Some agent programs save notes of their own in one session and read them
+in the next, as Claude Code and Codex do. flume starts each agent with
+those notes off. Ask the user, in these words:
+
+"Should your agents remember things from one piece of work to the next?
+Off is the default."
+
+Say what each answer does:
+
+- Yes: each agent reads the notes that its program saved in earlier
+  sessions, and saves more.
+- No: each agent starts with none of them and saves none. The notes on
+  disk stay.
+
+Where the answer is no, write nothing: off is what flume does. Where it is
+yes, write this line:
+
+```toml
+memories = "program"
+```
+
+Ask where it holds, and put the line in that table:
+
+| where it holds | file | table |
+|---|---|---|
+| every agent on this host | the host's `~/.config/flume/config.toml` | `[agents]` |
+| the agents of one stream | the host's | `[agents.streams.<stream>]` |
+| the agents of one kind | the host's | `[kinds.<kind>.agents]` |
+| the agents of one repository, on this host | the host's | `[repos."<repository>".agents]` |
+| the agents of this repository, on every host whose own file does not say | the repository's `.config/flume.toml` | `[agents]` |
+
+Where a program manages the host's file, as Nix does, give the line to
+that program's configuration.
+
+## 6. Read back
 
 Where the default branch lands on `origin`, run `sluice refresh` first:
 it has sluice host bring the host's copy of the repository up from
