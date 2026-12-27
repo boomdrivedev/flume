@@ -32,8 +32,8 @@
 
 ## 4. The proof over the socket
 
-- [ ] 4.1 The document put together from the kept parts equals one whole read of the core's at the same moment, over flume host's socket and the fakes: after a change of a place, a launch, a tidy, a confirm and a change of the host, for every place, one place, each line, and with repositories named. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end the_document_from_the_parts_is_the_whole_reads`, a new test in `crates/flume/tests/profiles/kept_status.rs`.
-- [ ] 4.2 With 200 places in 30 repositories and a subscriber that names the 30, a commit of one place gives a document that holds it, and the fakes' logs count one place read, once, no repository opened for its part, and no ask of the merge queue about any of the other 29. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end one_changed_place_of_200_is_the_one_place_read`, a new test beside 4.1's that counts reads and asserts no time.
+- [x] 4.1 The document put together from the kept parts equals one whole read of the core's at the same moment, over flume host's socket and the fakes: after a change of a place, a launch, a tidy, a confirm and a change of the host, for every place, one place, each line, and with repositories named. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end the_document_from_the_parts_is_the_whole_reads`, a new test in `crates/flume/tests/profiles/kept_status.rs`.
+- [x] 4.2 With 200 places in 30 repositories and a subscriber that names the 30, a commit of one place gives a document that holds it, and the fakes' logs count one place read, once, no repository opened for its part, and no ask of the merge queue about any of the other 29. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end one_changed_place_of_200_is_the_one_place_read`, a new test beside 4.1's that counts reads and asserts no time.
 
 ## 5. The words
 
