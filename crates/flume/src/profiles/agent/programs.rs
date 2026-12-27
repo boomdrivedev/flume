@@ -1,10 +1,11 @@
 //! The programs flume runs: one entry for each kind herdr's pinned
 //! release starts, in [`KINDS`]' order, each its program's name and
-//! herdr's kind for it, and each way its release takes a model, an effort
-//! and a mode, none where no way is checked against the release the tree
-//! pins (tools-at-their-pinned-versions). The tree pins Claude Code alone
-//! among agent programs, whose ways are its own profile's, so every entry
-//! holds its name and kind and nothing more. The resolver binds `claude`
+//! herdr's kind for it, and each way its release takes a model, an effort,
+//! a mode and `memories`, none where no way is checked against the release
+//! the tree pins (tools-at-their-pinned-versions). The tree pins two agent
+//! programs: Claude Code, whose ways are its own profile's, and Codex, whose
+//! entry gives its way for `memories` alone. Every other entry holds its
+//! name and kind and nothing more. The resolver binds `claude`
 //! to Claude Code's profile and every other entry to the common profile
 //! over it (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 //!
@@ -26,6 +27,16 @@ pub struct Program {
     pub effort: Option<Effort>,
     /// The setting each of flume's four maps to on its release.
     pub modes: Option<[(Mode, &'static str); 4]>,
+    /// How its release turns the notes that it saves by itself on and off.
+    pub memories: Option<Switch>,
+}
+
+/// The arguments that turn a thing on, and those that turn it off, over
+/// what the account's configuration says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switch {
+    pub on: &'static [&'static str],
+    pub off: &'static [&'static str],
 }
 
 /// The way a release takes an effort: its flag and the words it takes,
@@ -45,17 +56,43 @@ const fn named(name: &'static str) -> Program {
         model: None,
         effort: None,
         modes: None,
+        memories: None,
     }
 }
 
+/// Codex's entry. Its notes are a feature that is off by default, and two
+/// keys that say whether it reads and saves them, which alone turn nothing
+/// on, so all three go together. The Codex that `devenv.nix` pins takes them
+/// (a test of the check-tools layer).
+const CODEX: Program = Program {
+    memories: Some(Switch {
+        on: &[
+            "--enable",
+            "memories",
+            "-c",
+            "memories.use_memories=true",
+            "-c",
+            "memories.generate_memories=true",
+        ],
+        off: &[
+            "--disable",
+            "memories",
+            "-c",
+            "memories.use_memories=false",
+            "-c",
+            "memories.generate_memories=false",
+        ],
+    }),
+    ..named("codex")
+};
+
 /// One entry per kind herdr 0.9.5 starts, in its order, each its
 /// program's canonical name and herdr's kind for it; Claude Code's ways
-/// are its own profile's, so its entry holds its name and kind as every
-/// other does.
+/// are its own profile's, so its entry holds its name and kind alone.
 pub const PROGRAMS: [Program; 24] = [
     named("pi"),
     named("claude"),
-    named("codex"),
+    CODEX,
     named("gemini"),
     named("cursor"),
     named("devin"),

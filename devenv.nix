@@ -170,6 +170,45 @@ let
     '';
   };
 
+  # The Codex that the check-tools tests read, for them alone. To bump: the
+  # version and the four checksums of the release's .zst files.
+  codexVersion = "0.179.0";
+  codexAssets = {
+    aarch64-darwin = {
+      target = "aarch64-apple-darwin";
+      sha256 = "11189a6281f11f5968cccdab91c5afa8a8458003c965ba84b5655d8598eba2df";
+    };
+    x86_64-darwin = {
+      target = "x86_64-apple-darwin";
+      sha256 = "a0e5dc61d25a7180a9413f9105053326894c99786aee17f8cb81939ab08dbe77";
+    };
+    aarch64-linux = {
+      target = "aarch64-unknown-linux-musl";
+      sha256 = "6ee653e0839d62a12f6ac2697b85a12b588be8df727f18bf3735db428806ae19";
+    };
+    x86_64-linux = {
+      target = "x86_64-unknown-linux-musl";
+      sha256 = "41ab5ebc88aabcbb53c854431142fbff32feb89a575f8a4a69699ed516a6fb6e";
+    };
+  };
+  codexAsset = codexAssets.${pkgs.stdenv.hostPlatform.system};
+  codex = pkgs.stdenvNoCC.mkDerivation {
+    pname = "codex";
+    version = codexVersion;
+    src = pkgs.fetchurl {
+      url = "https://github.com/openai/codex/releases/download/rust-v${codexVersion}/codex-${codexAsset.target}.zst";
+      inherit (codexAsset) sha256;
+    };
+    dontUnpack = true;
+    dontStrip = true;
+    nativeBuildInputs = [ pkgs.zstd ];
+    installPhase = ''
+      mkdir -p $out/bin
+      unzstd -q $src -o $out/bin/codex
+      chmod 755 $out/bin/codex
+    '';
+  };
+
   # nixpkgs' builds, as devenv.lock gives them, are asserted to be the versions
   # named here, so a lock that moves one fails to evaluate.
   typescriptVersion = "7.0.2";
@@ -374,6 +413,7 @@ in
     vale
     allium
     claude
+    codex
     typescript
     openspec
     inputs.plugin-openspec.packages.${pkgs.stdenv.hostPlatform.system}.check-openspec
