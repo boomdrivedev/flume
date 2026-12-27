@@ -3,12 +3,19 @@
 //! the merge queue it binds lands that branch, and each kind flume would
 //! run there with whether it lands and what of the binding refuses it.
 //! Status gives it for each repository its caller names, read where it
-//! lives at each ask, fetching, writing and keeping nothing, with the age
+//! lives at each read, fetching and writing nothing, with the age
 //! of each copy of it that its merge queue keeps, or the host's fetcher
 //! where it binds none
 //! (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing,
 //! a-host-fetches-only-for-an-act-even-under-load,
 //! flume-reads-whether-a-host-runs-sluice-from-one-fact).
+//!
+//! flume host keeps a part for each repository that a client names. A change
+//! heard in the repository's merge queue names it. flume host then reads
+//! again what the merge queue says of it, and its binding and kinds only
+//! where its default branch stands at another commit. It reads all of it when
+//! a client first names it, and once a minute
+//! (flume-host-answers-status-from-the-status-it-keeps).
 
 use crate::reading::reads_change;
 use crate::status::{merge_queue_by, CopiesReading};

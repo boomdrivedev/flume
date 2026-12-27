@@ -41,13 +41,16 @@
 //! host ([`crate::kept_status`]). Each change names the parts that it
 //! changed: a commit, a settle, a message and a file event in a place's
 //! folder their place, and a change heard in the merge queue its repository.
-//! flume host reads those again and no other. It reads every part at its
-//! start and once a minute
+//! flume host reads those again and the host's own part, and no other place
+//! but one whose agent the host's part shows started or ended. It reads
+//! every part at its start and once a minute
 //! (flume-host-answers-status-from-the-status-it-keeps). An age that grew is
-//! no difference, so a subscription sends no document for it. An ask can name one `place` by its location, and can ask
-//! for each place's `line`. An ask with no `line` can name `repositories` by
-//! their folders. The answer gives each repository beside the places, under
-//! its `repositories`.
+//! no difference, so a subscription sends no document for it.
+//!
+//! An ask can name one `place` by its location, and can ask for each place's
+//! `line`. An ask with no `line` can name `repositories` by their folders.
+//! The answer gives each repository beside the places, under its
+//! `repositories`.
 //!
 //! `{"ask":"settle","place":<location>}` asks flume host to settle a place.
 //! The ask carries `"on_quiet":true` where the agent's own quiet asks for the

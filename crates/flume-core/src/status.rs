@@ -17,6 +17,15 @@
 //! came from, as its launch read them. A place whose held state keeps
 //! neither gets none, and its `declared` then says its source
 //! (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+//!
+//! flume host keeps the parts that such a read gives, one of each place
+//! among them ([`crate::StatusParts`]). A change names the place that it
+//! changed: a commit, a settle, a message or a file in the place's own
+//! folder. flume host then reads that place again and the host's own part,
+//! and no other place but one whose agent the host's part shows started or
+//! ended. It reads every part at its start and once a minute, and puts each
+//! answer together from the parts
+//! (flume-host-answers-status-from-the-status-it-keeps).
 
 use crate::base::{base_place, submission_open};
 use crate::deliveries::AgentRead;
