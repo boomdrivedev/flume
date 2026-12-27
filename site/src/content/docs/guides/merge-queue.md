@@ -459,6 +459,43 @@ since the place has no worktree to submit from. That needs sluice
 head from no worktree. sluice tests the branch merged with what is
 queued ahead of it on `main`, as it tests any submission.
 
+### Asking for its merge by a number
+
+A caller that judged the branch at one commit, such as a cloud where a
+member approves it, asks for the merge there instead of a retry, by the
+id that it launched the base place under and a number that it counts:
+
+```sh
+flume merge spring-7 --number 1 --head <commit>
+```
+
+flume host submits the branch as the retry does, once, and only while it
+stands at that commit, with no place on it live. The same number asked
+again is the same request. The request has a status for each thing that
+becomes of it: `queued`, then `merged` once it lands, or `blocked`,
+`head-changed`, `rejected` or `failed`, with why
+([the statuses](/reference/commands/#flume-merge)). flume submits nothing
+again for the request: where a fix moved the branch, the request is
+`head-changed`, and you judge the new commit and ask under the next
+number.
+
+Take the ask back with the same number:
+
+```sh
+flume merge spring-7 --number 1 --cancel
+```
+
+flume host withdraws the submission from sluice's queue, as this command
+in the repository would:
+
+```sh
+sluice withdraw 12 --branch main --as operator --json
+```
+
+The request is then `canceled`, the base place waits on you, and new work
+can be launched on its branch. Where the branch landed first, the request
+is `merged`, saying so.
+
 ### Where its outcome is read
 
 No inbox gives a base place's outcome, since sluice delivers an inbox
