@@ -139,13 +139,12 @@ agents = [{}]
     let agent = place.agent.expect("the stage's agent");
     assert_eq!(agent.program, DEFAULT_PROGRAM);
     let printed = agent.printed.expect("the command printed");
-    assert!(printed.contains("--plugin-dir"), "{printed}");
+    // The start is given its own view of the plugin, which leads to the one
+    // written.
+    assert!(printed.contains(" --plugin-dir "), "{printed}");
+    assert!(printed.contains("/plugins/flume "), "{printed}");
     assert!(
-        printed.contains(
-            &*scratch
-                .path("home/.local/share/flume/plugins")
-                .to_string_lossy()
-        ),
+        scratch.path("home/.local/share/flume/plugins").is_dir(),
         "{printed}"
     );
 }

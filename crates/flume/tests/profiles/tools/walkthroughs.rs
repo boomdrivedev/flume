@@ -8,7 +8,8 @@
 //! flume's own submission; a failed submission goes back to code with
 //! sluice's words and lands on the second; a `change@5` named runs through
 //! construct, code and verify, and a bare `change` runs flume's newest,
-//! change@14, through propose, apply and verify; a standing agent under herdr
+//! change@14, through propose, apply and verify, and under herdr with each
+//! session holding what its stage names alone; a standing agent under herdr
 //! takes a fix's end; a question for east's ops is answered once by its woken
 //! run; a fix on a stream under Rex lands; a person reaches a fix's agent
 //! under herdr through `flume relay`; a notice reaches a standing role's
@@ -386,6 +387,143 @@ fn a_bare_change_runs_propose_apply_and_verify() {
         "{files:?}"
     );
     assert!(!walk.has_branch("change/add-parser"));
+}
+
+#[test]
+fn a_change_runs_with_what_its_stages_name() {
+    // A bare `change` under herdr, in a repository that holds five skills and
+    // binds a merge queue. Each stage's session starts with the tools of its
+    // stage, flume's own server, and those skills alone that its stage names
+    // and that are there: the repository's own and, for apply, the plugin's.
+    // Each named and not there is in status, and the start goes on. The hook
+    // of the merge queue's plugin speaks in each session, and the terminal's
+    // hook runs in each. The change lands
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    let host = Walk::under_herdr("walk-lists");
+    for name in [
+        "openspec-propose",
+        "openspec-apply-change",
+        "openspec-verify-change",
+        "openspec-explore",
+        "deploying",
+    ] {
+        host.repository.write(
+            &format!(".claude/skills/{name}/SKILL.md"),
+            &format!("---\nname: {name}\ndescription: A skill.\n---\n\nWords.\n"),
+        );
+    }
+    host.repository.commit("the repository's skills");
+    host.repository.git(&["push", "--quiet", "origin", "main"]);
+
+    // Each session waits before its acts, so status is read while it lives.
+    let after = |go: &Path, acts: Value| {
+        let mut run = vec![json!({ "wait_for": go })];
+        run.extend(acts.as_array().cloned().unwrap_or_default());
+        json!([run])
+    };
+    let boom = ["boom:using-boom", "boom:proposing-claims"];
+    let stages: [(&str, Value, &[&str], &[&str]); 3] = [
+        (
+            "propose",
+            construct("add-parser"),
+            &["openspec-propose"],
+            &boom,
+        ),
+        (
+            "apply",
+            json!([
+                { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
+                { "tick": { "path": "openspec/changes/add-parser/tasks.md" } },
+                { "bash": "git add -A && git commit --quiet -m 'write and test the parser'" },
+            ]),
+            &["openspec-apply-change", "sluice:using-sluice"],
+            &boom,
+        ),
+        (
+            "verify",
+            verify_holds("add-parser"),
+            &["openspec-verify-change"],
+            &boom[..1],
+        ),
+    ];
+    let session = |stage: &str| format!("main.{stage}#1/1");
+    for (stage, acts, ..) in &stages {
+        let go = host.signal(&format!("go-{stage}"));
+        host.script(&session(stage), 1, after(&go, acts.clone()));
+    }
+
+    let place = host.launch("change", "add-parser", &["--brief", "add a parser"]);
+    for (stage, _, skills, missing) in &stages {
+        let session = session(stage);
+        let status = host.until(&place, "its session at work", |status| {
+            status["current"] == session.as_str() && !host.prompts(&session, 1).is_empty()
+        });
+        let contents = &status["agent"]["session_contents"];
+        let named = |list: &Value| -> Vec<String> {
+            let mut names: Vec<String> = list
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|named| named["name"].as_str().map(str::to_string))
+                .collect();
+            names.sort();
+            names
+        };
+        let sorted = |names: &[&str]| -> Vec<String> {
+            let mut names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+            names.sort_unstable();
+            names
+        };
+        assert_eq!(named(&contents["skills"]), sorted(skills), "{status}");
+        assert_eq!(named(&contents["missing"]), sorted(missing), "{status}");
+        assert_eq!(named(&contents["plugins"]), ["sluice"], "{status}");
+
+        let log = host.log(&session, 1);
+        let held: Vec<Value> = log
+            .lines()
+            .filter_map(|line| line.strip_prefix("stand-in: holds: "))
+            .map(|held| serde_json::from_str(held).expect("what it holds as JSON"))
+            .collect();
+        assert_eq!(
+            held,
+            [json!({
+                "tools": [
+                    "Bash", "Monitor", "TaskStop", "Skill", "Read", "Edit", "Write", "ToolSearch",
+                ],
+                "servers": ["flume"],
+                "skills": skills,
+            })],
+            "{stage}'s session: {log}"
+        );
+        let spoken = format!("stand-in: given at its start: {}", json!(PLUGIN_SPOKE));
+        assert_eq!(
+            log.lines().filter(|line| *line == spoken).count(),
+            1,
+            "{stage}'s session: {log}"
+        );
+        std::fs::write(host.signal(&format!("go-{stage}")), "").expect("the signal");
+    }
+    until_landed(&host, &place);
+
+    let ran = std::fs::read_to_string(host.account().join(TERMINALS_HOOK_RAN))
+        .expect("the terminal's hook's runs");
+    assert_eq!(
+        ran,
+        "session\n".repeat(stages.len()),
+        "one for each session"
+    );
+    assert_eq!(
+        host.on_remote("parser.rs").as_deref(),
+        Some("fn parse() {}\n")
+    );
+    let files = host.remote_files();
+    assert!(
+        files
+            .iter()
+            .any(|file| file.starts_with("openspec/changes/archive/")
+                && file.ends_with("-add-parser/verify.md")),
+        "no report in the archive: {files:?}"
+    );
 }
 
 /// A standing agent under herdr: a script run as `claude` that tells
