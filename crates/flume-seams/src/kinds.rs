@@ -186,7 +186,15 @@ pub enum ChartAgents {
         rule: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pattern: Option<String>,
+        /// What the stage names for the sessions that the rule gives it,
+        /// and no other setting.
+        #[serde(default, skip_serializing_if = "gives_nothing")]
+        names: Box<Settings>,
     },
+}
+
+fn gives_nothing(names: &Settings) -> bool {
+    *names == Settings::default()
 }
 
 /// How a stage's sessions join: every one, any one, or a count.
@@ -393,6 +401,31 @@ pub struct Settings {
     /// gives none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive_variables: Option<Vec<String>>,
+    /// What the agent's session remembers of earlier ones, taken whole from
+    /// the first layer that gives it
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    /// None when the layer gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memories: Option<crate::Memories>,
+    /// The skills that the agent's session holds, each by its name, one of
+    /// a plugin's as `<plugin>:<name>`. A kind and a repository give it, and
+    /// flume adds their names together, as it does those of the three below
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    /// None when the layer gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<String>>,
+    /// The tools that it holds beside the six of every stage, each by
+    /// flume's own word ([`crate::Tool`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
+    /// The sub-agents that it may start, each by its name, one of a plugin's
+    /// as `<plugin>:<name>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagents: Option<Vec<String>>,
+    /// The plugins that it is given beside those of the tools that its
+    /// repository uses, each by its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugins: Option<Vec<String>>,
 }
 
 /// One program's own settings as one table of a layer gives them, each
@@ -693,7 +726,8 @@ pub const SET: &str = "<set>";
 
 impl Settings {
     /// These settings with `over`'s fields set over them, field by field,
-    /// each taken whole: a model's, an effort's or a mode's table of
+    /// each taken whole but the four lists of names, `skills`, `tools`,
+    /// `subagents` and `plugins`, which are added together, these first: a model's, an effort's or a mode's table of
     /// programs is never merged with another's. Own settings are taken
     /// whole too, `over`'s when they give any. Folding them key by key, each
     /// table's file kept beneath its own keys, is the core's work
@@ -724,8 +758,28 @@ impl Settings {
                 .drive_variables
                 .clone()
                 .or_else(|| self.drive_variables.clone()),
+            memories: over.memories.or(self.memories),
+            skills: joined(&self.skills, &over.skills),
+            tools: joined(&self.tools, &over.tools),
+            subagents: joined(&self.subagents, &over.subagents),
+            plugins: joined(&self.plugins, &over.plugins),
         }
     }
+}
+
+/// Two lists of names added together, `first`'s first and each name once;
+/// none where neither is given.
+fn joined(first: &Option<Vec<String>>, then: &Option<Vec<String>>) -> Option<Vec<String>> {
+    if first.is_none() && then.is_none() {
+        return None;
+    }
+    let mut names: Vec<String> = Vec::new();
+    for name in first.iter().chain(then).flatten() {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    Some(names)
 }
 
 /// Settings given for a kind's agents: for every stage, and for each

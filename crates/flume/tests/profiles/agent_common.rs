@@ -44,6 +44,7 @@ fn command(common: &Common, program: &str, env: &BTreeMap<String, String>) -> Ag
         },
         None,
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         env,
         &place(),

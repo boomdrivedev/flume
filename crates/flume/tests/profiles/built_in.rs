@@ -747,6 +747,11 @@ fn the_modules_files_read_whole() {
 
     // every-key.nix's settings, under the names the file gives each key.
     let config = &read["every-key.toml"];
+    assert_eq!(config.servers, Servers::Account, "whose setup agents hold");
+    assert_eq!(
+        config.plugins["review"], "/opt/agent-plugins/review",
+        "where a plugin stands"
+    );
     assert_eq!(config.agents, Some(8));
     assert_eq!(config.ends_expire, 48 * 60 * 60, "ends_expire, 48 hours");
     assert_eq!(

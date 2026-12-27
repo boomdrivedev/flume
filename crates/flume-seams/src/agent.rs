@@ -603,7 +603,7 @@ pub trait Agent: Send + Sync {
     /// it is none. `own` is its program's own settings as the layers
     /// resolved them, its program's alone and taken by [`Agent::own`],
     /// passed its program's way, and nothing is passed when they are
-    /// empty. `resume` is the session the start resumes, which
+    /// empty. `holds` is what [`Agent::holds`] found for the start. `resume` is the session the start resumes, which
     /// [`Agent::carry`] answered yes with, so a profile that answers no
     /// yes is never given one. What the start carries by a file, such as
     /// a standing prompt no terminal can type as an argument, is written
@@ -615,6 +615,7 @@ pub trait Agent: Send + Sync {
         settings: &crate::Settings,
         mode: Option<&str>,
         own: &BTreeMap<String, serde_json::Value>,
+        holds: &crate::Held,
         resume: Option<&str>,
         env: &BTreeMap<String, String>,
         place: &crate::PlaceRef,
@@ -622,6 +623,30 @@ pub trait Agent: Send + Sync {
         secret: &Secret,
         prompt: &str,
     ) -> AgentCommand;
+
+    /// What a session started in `place` under `env` holds of `contents`,
+    /// asked before anything opens, or why the start is refused: each thing
+    /// that was named with its layer, and what was not found, and no value
+    /// of a variable. By default each named thing is not passed, for a
+    /// program that flume gives no list. It reads only, so it is safe to ask
+    /// at every claim (every-act-of-flume-is-safe-to-repeat,
+    /// a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn holds(
+        &self,
+        _place: &crate::PlaceRef,
+        _env: &BTreeMap<String, String>,
+        contents: &crate::Contents,
+    ) -> Result<crate::Held, String> {
+        Ok(crate::Held::not_passed(contents))
+    }
+
+    /// What its program does with the notes that it saves by itself, and
+    /// whether `command` starts it as the settings' `memories` says. By
+    /// default flume knows no way
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn memories(&self) -> crate::MemoriesWay {
+        crate::MemoriesWay::NotPassed
+    }
 
     /// Whether the agent under `agent` has said it started under its
     /// start's identity, with flume's guard and stop check in force, read

@@ -979,6 +979,7 @@ fn start_file(start: &StartHeld) -> StartFile {
         program: start.program.clone(),
         settings: start.settings.clone(),
         start_record: start.start_record.clone(),
+        holds: start.holds.clone(),
         from: start.from.clone(),
         pool_from: start.account.as_ref().and_then(|of| of.pool_from),
         group: start.group.clone(),

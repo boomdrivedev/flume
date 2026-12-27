@@ -148,6 +148,8 @@ pub(crate) struct AgentOpening {
     /// The stage's move from the account that its last start ran under.
     pub moved: Option<AccountMove>,
     pub start_record: StartRecord,
+    /// What its session is started with, as its profile found it.
+    pub holds: Option<Held>,
     pub may_name: Vec<String>,
     pub conversation: Option<Conversation>,
     pub session: Option<SessionHeld>,
@@ -418,6 +420,7 @@ impl Decides for StageClaimed {
             from: opening.from.clone(),
             account: opening.account.clone(),
             start_record: opening.start_record.clone(),
+            holds: opening.holds.clone(),
             record: None,
             prompt: Prompt {
                 text,
@@ -597,6 +600,7 @@ impl Decides for RunClaimed {
             from: BTreeMap::new(),
             account: None,
             start_record: opening.start_record.clone(),
+            holds: None,
             record: None,
             prompt: Prompt::default(),
             begun_at: None,

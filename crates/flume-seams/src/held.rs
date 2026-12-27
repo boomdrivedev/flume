@@ -2789,6 +2789,11 @@ pub struct StartHeld {
     /// variable's digest keyed by its secret, never a value
     /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
     pub start_record: StartRecord,
+    /// What its session was started with, as its agent's profile found it
+    /// before anything opened. None for a command's run, and for a start of
+    /// a flume that recorded nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<crate::Held>,
     /// The agent's own record, once a reading names it.
     pub record: Option<String>,
     pub prompt: Prompt,

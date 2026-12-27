@@ -581,6 +581,7 @@ impl Engine {
                     own,
                     effort,
                     model: model_status(start),
+                    session_contents: start.holds.clone(),
                     degraded,
                     unscoped: held
                         .start_holds

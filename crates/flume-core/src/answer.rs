@@ -2596,6 +2596,13 @@ pub struct AgentStatus {
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelStatus>,
+    /// What its session was started with, as its start recorded it: each
+    /// thing with the layer that named it, and what was named and not got,
+    /// or that it holds its person's own setup; none for a start that
+    /// recorded nothing of it, as an older flume's
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_contents: Option<Held>,
     /// Each part of the agent seam its program's profile does not build,
     /// in the parts' order, with how flume reads it; none where its profile
     /// builds every part or no profile binds its program
@@ -2721,7 +2728,7 @@ pub struct AgentSettings {
     pub settings: Settings,
     pub env: BTreeMap<String, String>,
     /// Each setting's layer and value as written, by `program`, `model`,
-    /// `instructions`, `mode`, `keep_open`, `drive_variables`, its names as
+    /// `instructions`, `mode`, `memories`, `keep_open`, `drive_variables`, its names as
     /// JSON text (an-agents-settings-give-it-its-places-drive), or
     /// `env.<NAME>`, an environment variable's value
     /// [`flume_seams::SET`] and its layer `account`; a drive variable is

@@ -16,12 +16,12 @@ use flume_core::{
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded,
-    Forecast, Given, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld,
-    Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase, PlaceRead,
-    PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds,
-    SelectorMatch, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld,
-    SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, LAUNCH_SOURCE, OWN_SOURCE,
-    REPO_SOURCE,
+    Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
+    LabelHeld, Layer, LiveProcess, LocalLayer, Made, Memories, MemoriesWay, Named, NamedBy,
+    NamedSession, Observation, Phase, PlaceRead, PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld,
+    Readiness, Reading, RecipientsFrom, Seconds, SelectorMatch, Servers, SessionFrom, SessionHeld,
+    StopKind, StreamAnswerer, StreamFrom, StreamHeld, SubmissionRead, UncarriedStart,
+    UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -1607,6 +1607,9 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
     if let Some(own) = &agent.own {
         lines.extend(own_lines(own));
     }
+    if let Some(held) = &agent.session_contents {
+        lines.extend(contents_lines(held, agent.settings.settings.memories));
+    }
     if let Some(conversation) = &agent.conversation {
         lines.push(conversation_line(conversation));
     }
@@ -1679,6 +1682,62 @@ fn setting_line(setting: &str, given: &Given) -> String {
         return line;
     }
     format!("    {setting} = {elided} ({from})")
+}
+
+/// What an agent's session was started with: each list that holds a name,
+/// each name with the layer that gave it, what was named and not got with
+/// why, or that it holds its person's own setup; and what its program does
+/// with its own notes where flume does not switch them
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+fn contents_lines(held: &Held, memories: Option<Memories>) -> Vec<String> {
+    let named = |named: &Named| format!("{} (from {})", named.name, word(json!(named.from)));
+    let mut lines = vec![];
+    if held.from == Servers::Account {
+        lines.push("    its session holds its person's own setup (account)".to_string());
+    }
+    let plugins: Vec<Named> = held
+        .plugins
+        .iter()
+        .map(|plugin| plugin.named.clone())
+        .collect();
+    for (what, names) in [
+        ("skills", &held.skills),
+        ("tools", &held.tools),
+        ("sub-agents", &held.subagents),
+        ("plugins", &plugins),
+        ("servers", &held.servers),
+    ] {
+        if !names.is_empty() {
+            let names: Vec<String> = names.iter().map(named).collect();
+            lines.push(format!("    {what}: {}", names.join(", ")));
+        }
+    }
+    for missing in &held.missing {
+        let why = match &missing.why {
+            Why::NotFound { looked_in } => format!("not found in {}", looked_in.join(", ")),
+            Why::NotPassed => "not passed, since flume gives its program no list".to_string(),
+            Why::Dropped => "dropped for another of its name".to_string(),
+        };
+        lines.push(format!(
+            "    the {} {}: {why}",
+            missing.what.word(),
+            named(&missing.named)
+        ));
+    }
+    match (held.memories, memories.unwrap_or_default()) {
+        (Some(MemoriesWay::SavesNone), _) => {
+            lines.push("    memories: its program saves none".to_string())
+        }
+        (Some(MemoriesWay::NotPassed), Memories::Off) => lines.push(
+            "    memories: the session may use its program's notes, since flume cannot turn them off"
+                .to_string(),
+        ),
+        (Some(MemoriesWay::NotPassed), Memories::Program) => lines.push(
+            "    memories: not passed, since flume cannot turn its program's notes on".to_string(),
+        ),
+        (Some(MemoriesWay::Switched) | None, _) => {}
+    }
+    lines
 }
 
 /// An agent's own settings beyond their keys: each file a layer named for
@@ -3285,6 +3344,7 @@ mod tests {
     #[test]
     fn an_agents_pool_with_its_source() {
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:2".into(),
             stage: "code".into(),
@@ -3351,6 +3411,7 @@ mod tests {
     fn status_gives_an_agents_observation() {
         use flume_seams::{Doing, Exit, Observed, Said};
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),
@@ -3435,6 +3496,7 @@ mod tests {
         use flume_seams::{Doing, Said};
         let at_1012 = 10 * 3600 + 12 * 60;
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),
@@ -3505,6 +3567,7 @@ mod tests {
     #[test]
     fn an_agents_account() {
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:2".into(),
             stage: "code".into(),
@@ -3575,6 +3638,7 @@ mod tests {
     #[test]
     fn an_agent_waiting_on_its_own_work_in_the_persons_form() {
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),
@@ -3655,6 +3719,7 @@ mod tests {
     #[test]
     fn an_agent_held_in_no_scope_in_the_persons_form() {
         let held = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),
@@ -4239,6 +4304,69 @@ mod tests {
         );
     }
 
+    /// The place-status spec's "Status gives what a session was started
+    /// with" and "Status gives an agent's memories" in the person's form:
+    /// each name with its layer, one not found and a server dropped, a
+    /// person's own setup as `account`, a program whose notes flume cannot
+    /// switch, and nothing for a start that recorded nothing.
+    #[test]
+    fn what_a_session_was_started_with_in_the_persons_form() {
+        use flume_seams::{Missing, What};
+        let mut agent = in_mode(
+            "edits",
+            Layer::Launch,
+            ModeStatus {
+                passed: "edit-files".into(),
+                entry: None,
+                read_back: true,
+            },
+        );
+        let bare = agent_lines(&agent, "default", "fix");
+        agent.session_contents = Some(Held {
+            skills: vec![Named::new("one", Layer::Kind)],
+            servers: vec![Named::new("own", Layer::Default)],
+            missing: vec![
+                Missing {
+                    what: What::Skill,
+                    named: Named::new("two", Layer::Repository),
+                    why: Why::NotFound {
+                        looked_in: vec!["the repository".into()],
+                    },
+                },
+                Missing {
+                    what: What::Server,
+                    named: Named::new("own", Layer::Repository),
+                    why: Why::Dropped,
+                },
+            ],
+            memories: Some(MemoriesWay::NotPassed),
+            ..Held::default()
+        });
+        let lines = agent_lines(&agent, "default", "fix");
+        for line in [
+            "    skills: one (from kind)",
+            "    servers: own (from default)",
+            "    the skill two (from repository): not found in the repository",
+            "    the server own (from repository): dropped for another of its name",
+            "    memories: the session may use its program's notes, since flume cannot turn them off",
+        ] {
+            assert!(lines.contains(&line.to_string()), "{line}: {lines:#?}");
+        }
+        assert_eq!(lines.len(), bare.len() + 5, "{lines:#?}");
+        agent.session_contents = Some(Held {
+            from: Servers::Account,
+            memories: Some(MemoriesWay::SavesNone),
+            ..Held::default()
+        });
+        let lines = agent_lines(&agent, "default", "fix");
+        for line in [
+            "    its session holds its person's own setup (account)",
+            "    memories: its program saves none",
+        ] {
+            assert!(lines.contains(&line.to_string()), "{line}: {lines:#?}");
+        }
+    }
+
     /// The place-status spec's "A model's table entry" and "An effort's
     /// table entry" in the person's form: the table as written with its
     /// layer, the entry taken and the name passed; a model given whole
@@ -4326,6 +4454,7 @@ mod tests {
     /// mode as `status` gives it.
     fn in_mode(written: &str, layer: Layer, status: ModeStatus) -> AgentStatus {
         AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),

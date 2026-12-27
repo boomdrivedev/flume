@@ -86,6 +86,7 @@ impl Agent for Common {
         settings: &Settings,
         mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
+        _holds: &flume_seams::Held,
         _resume: Option<&str>,
         env: &BTreeMap<String, String>,
         place: &PlaceRef,

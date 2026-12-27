@@ -840,6 +840,7 @@ pub(crate) mod tests {
                 pool_from: Some(flume_seams::PoolFrom::Stream),
             }),
             start_record: StartRecord::default(),
+            holds: None,
             record: None,
             prompt: Prompt {
                 text: format!("the brief: {PHRASE}"),

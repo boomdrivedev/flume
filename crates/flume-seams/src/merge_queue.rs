@@ -570,6 +570,13 @@ pub enum LaunchedBy {
 /// its caller's whole call
 /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 pub trait MergeQueue: Send + Sync {
+    /// The name of the plugin that the merge queue gives an agent's
+    /// program, none by default
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn plugin(&self) -> Option<&str> {
+        None
+    }
+
     /// What `head` names submitted to the place's base, answered once the
     /// merge queue holds it, with no wait on its verdict: the place's
     /// branch at its worktree's head, from the place, or a branch named

@@ -5678,6 +5678,101 @@ fn a_command_stages_program_is_read_beside_its_declaration() {
     );
 }
 
+/// The kinds-profile spec's "Named in params" and "No word of flume's": a
+/// stage of a statechart kind names what its sessions hold in its `params`
+/// and in each of its agents, whose own come after, and one whose agents a
+/// rule finds gives it to each; a simple kind's stage names it in its
+/// agents table; and a tool that is no word of flume's, a list that is none
+/// and a plugin that is no folder's name each fail the read, naming the
+/// field.
+#[test]
+fn a_stage_names_what_its_session_holds() {
+    let names = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
+    let declared = |name: &str, build: &str, test: &str, bump: &str| {
+        let repository = Repository::new(name);
+        let persona = PERSONA
+            .replace(
+                "params = { agents = [{ model = \"opus\" }]",
+                &format!("params = {{ {build}"),
+            )
+            .replace(
+                "params = { agents = { rule",
+                &format!("params = {{ {test}agents = {{ rule"),
+            );
+        repository.write(
+            DECLARATION,
+            &format!(
+                "{persona}\n[kinds.bump]\n\n[[kinds.bump.stages]]\nname = \"code\"\nprompt = \"prompts/build.md\"\ndeliverables = [\"commits\"]\nagents = [{{ {bump} }}]\n"
+            ),
+        );
+        repository.write(".config/prompts/build.md", "Build. {{brief}}");
+        repository.write(".config/prompts/test.md", "Test {{file}}.");
+        let revision = Revision::new(repository.commit("stages that name what they hold"));
+        (repository, revision)
+    };
+    let (repository, revision) = declared(
+        "names-in-params",
+        r#"skills = ["one"], tools = ["search"], agents = [{ skills = ["two"], plugins = ["queue"] }]"#,
+        r#"subagents = ["Explore"], "#,
+        r#"skills = ["one", "queue:using"], tools = ["search", "fetch"]"#,
+    );
+    let kinds = match Weir.read_kinds(&repository.name(), &revision) {
+        KindsRead::Read { kinds, .. } => kinds,
+        other => panic!("the declaration did not read: {other:?}"),
+    };
+    let of = |name: &str| kinds.iter().find(|kind| kind.name == name).expect(name);
+    let chart = of("persona").statechart.as_ref().expect("a statechart");
+    let ChartAgents::Entries(agents) = &chart.stages["stages.build"].agents else {
+        panic!("build lists its agents");
+    };
+    assert_eq!(agents[0].skills, names(&["one", "two"]));
+    assert_eq!(agents[0].tools, names(&["search"]));
+    assert_eq!(agents[0].plugins, names(&["queue"]));
+    let ChartAgents::Rule { names: ruled, .. } = &chart.stages["stages.test"].agents else {
+        panic!("a rule finds test's agents");
+    };
+    assert_eq!(ruled.subagents, names(&["Explore"]));
+    let code = &of("bump").stages[0].agents[0];
+    assert_eq!(code.skills, names(&["one", "queue:using"]));
+    assert_eq!(code.tools, names(&["search", "fetch"]));
+
+    for (name, build, field, words) in [
+        (
+            "tool-in-params",
+            r#"tools = ["Bash"], agents = [{}]"#,
+            "kinds.persona.regions.stages.states.build.params.tools",
+            vec!["`Bash`", "`shell`", "`fetch`"],
+        ),
+        (
+            "tool-in-an-agent",
+            r#"agents = [{ tools = ["Bash"] }]"#,
+            "kinds.persona.regions.stages.states.build.params.agents[0].tools",
+            vec!["`Bash`", "`shell`"],
+        ),
+        (
+            "no-list",
+            r#"skills = "one", agents = [{}]"#,
+            "kinds.persona.regions.stages.states.build.params.skills",
+            vec!["must be a list of names"],
+        ),
+        (
+            "no-plugin",
+            r#"plugins = ["../queue"], agents = [{}]"#,
+            "kinds.persona.regions.stages.states.build.params.plugins",
+            vec!["`../queue`"],
+        ),
+    ] {
+        let (repository, revision) = declared(name, build, "", "");
+        let KindsRead::CouldNotRead { reason } = Weir.read_kinds(&repository.name(), &revision)
+        else {
+            panic!("{name} read");
+        };
+        for word in [field].iter().chain(&words) {
+            assert!(reason.contains(word), "{name} names not {word}: {reason}");
+        }
+    }
+}
+
 /// The kinds-profile spec's "A model for every stage and a table for
 /// one" and "A model that is neither": a kind's agents table gives a model
 /// for every stage, and a stage's agents a table of programs, each kept as

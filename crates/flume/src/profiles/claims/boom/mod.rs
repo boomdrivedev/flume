@@ -534,6 +534,10 @@ fn round_of(code: Option<i32>, stdout: &str, stderr: &str) -> RoundRead {
 }
 
 impl ClaimStore for Boom {
+    fn plugin(&self) -> Option<&str> {
+        Some("boom")
+    }
+
     fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed {
         let refused = |reason: String| OriginNamed::Refused { reason };
         if !an_elaborations_name(place) {

@@ -97,6 +97,7 @@ impl Agent for StandInAgent {
         settings: &Settings,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
+        _holds: &flume_seams::Held,
         _resume: Option<&str>,
         env: &BTreeMap<String, String>,
         _place: &PlaceRef,

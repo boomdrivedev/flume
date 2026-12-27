@@ -489,8 +489,8 @@ impl Engine {
     /// The sessions of the stage at `path` for its entry `entry`: one for
     /// each agent it lists, with that agent's settings as its own, or, for
     /// `every-file`, one for each file of the place's branch at `head` its
-    /// pattern matches, in path order, with the file held and no settings
-    /// of its own; each numbered from 1 in that order.
+    /// pattern matches, in path order, with the file held and what its stage
+    /// names for its sessions alone; each numbered from 1 in that order.
     fn sessions_of(
         &self,
         held: &HeldState,
@@ -507,6 +507,7 @@ impl Engine {
             ChartAgents::Rule {
                 rule,
                 pattern: Some(pattern),
+                names,
             } if rule == atoms::EVERY_FILE => {
                 let mut files: Vec<String> = self
                     .history
@@ -518,7 +519,7 @@ impl Engine {
                 files.dedup();
                 files
                     .into_iter()
-                    .map(|file| (Settings::default(), Some(file)))
+                    .map(|file| ((**names).clone(), Some(file)))
                     .collect()
             }
             ChartAgents::Rule { .. } => vec![],

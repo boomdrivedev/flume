@@ -112,6 +112,8 @@ struct TerminalState {
     /// The answer of each send to an agent, where a test scripted one.
     send_answers: Option<Sent>,
     open_refusal: Option<String>,
+    /// What the terminal answers for its session's hook.
+    session_hook: Option<Result<String, String>>,
     /// The next open or run left unanswered with these words.
     open_unanswered: Option<String>,
     /// Each open or run left unanswered, by its identity, until a test
@@ -480,6 +482,7 @@ impl FakeTerminal {
                 during_close: None,
                 send_answers: None,
                 open_refusal: None,
+                session_hook: None,
                 open_unanswered: None,
                 unanswered: BTreeMap::new(),
                 close_refused: BTreeSet::new(),
@@ -843,6 +846,15 @@ impl FakeTerminal {
     /// `answer`.
     pub fn runs_as(&self, part: &str, answer: SessionRuns) {
         lock(&self.state).runs.insert(part.into(), answer);
+    }
+
+    /// The hook that tells the terminal its agent's state, from now, or why
+    /// it cannot be given; none until a test calls it.
+    pub fn hook_is(&self, hook: Result<&str, &str>) {
+        lock(&self.state).session_hook = Some(match hook {
+            Ok(command) => Ok(command.into()),
+            Err(words) => Err(words.into()),
+        });
     }
 
     pub fn refuse_opens(&self, reason: &str) {
@@ -1311,6 +1323,15 @@ impl Terminal for FakeTerminal {
             Some(words) => Err(words.clone()),
             None => Ok(()),
         }
+    }
+
+    /// The hook scripted, or why it cannot be given; none otherwise.
+    fn session_hook(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+    ) -> Result<Option<String>, String> {
+        lock(&self.state).session_hook.clone().transpose()
     }
 
     /// A watch on `agent`'s run current now, logged `watch <identity>`,

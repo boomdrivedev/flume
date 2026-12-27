@@ -46,8 +46,11 @@
 //! program found beside the declaration as a prompt's path is, as the
 //! repository's path in a repository's declaration and as the host's
 //! absolute path beside a launch's file or in a package, and a word with no
-//! `/` a program found by its name; every other key of `params` is the
-//! template's, and ignored. A held statechart kind's text and the text of
+//! `/` a program found by its name; `skills`, `tools`, `subagents` and
+//! `plugins`, what the stage's sessions hold, are read there as an agents
+//! table's are and added to those of each of its agents
+//! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name);
+//! every other key of `params` is the template's, and ignored. A held statechart kind's text and the text of
 //! the templates flume binds are read back by weir-kinds into the engine's
 //! types at each settle, each statechart kind of the templates' text a
 //! template by its name.
@@ -1351,7 +1354,8 @@ fn state_of<'a>(
 /// A state's stage parameters at `at`, its `prompt` and its `command` read
 /// from the state's own `params` by `beside`, a command's program found
 /// in the repository's tree where `tree` says the declaration is a
-/// repository's.
+/// repository's. What it names for its sessions is each of its agents'
+/// before the agent's own.
 fn map_chart_stage(
     params: &weir_kinds::Params,
     state: Option<&weir_kinds::weir_engine::State>,
@@ -1360,6 +1364,10 @@ fn map_chart_stage(
     tree: bool,
     problems: &mut Vec<String>,
 ) -> ChartStage {
+    let names = state
+        .and_then(|state| state.params.as_ref())
+        .map(|given| crate::names::read(given, &format!("{at}.params"), problems))
+        .unwrap_or_default();
     let agents = match &params.agents {
         None => ChartAgents::Entries(vec![]),
         Some(weir_kinds::ParamAgents::Entries(entries)) => ChartAgents::Entries(
@@ -1367,13 +1375,15 @@ fn map_chart_stage(
                 .iter()
                 .enumerate()
                 .map(|(n, agent)| {
-                    map_agent(agent, &format!("{at}.params.agents[{n}]"), beside, problems)
+                    let at = format!("{at}.params.agents[{n}]");
+                    names.under(&map_agent(agent, &at, beside, problems))
                 })
                 .collect(),
         ),
         Some(weir_kinds::ParamAgents::Rule { rule, pattern }) => ChartAgents::Rule {
             rule: rule.clone(),
             pattern: pattern.clone(),
+            names: Box::new(names),
         },
     };
     let join = match params.join {
@@ -1599,7 +1609,9 @@ fn map_agents(
 /// it naming the field, and `programs` each program's own settings, read
 /// by flume's one reader of them, a file an entry names read by `beside`
 /// as a prompt is, so never outside the repository or the package, any
-/// part not as it reads them failing it naming the field; an `env` fails
+/// part not as it reads them failing it naming the field, and `skills`,
+/// `tools`, `subagents` and `plugins`, what its session holds, read by
+/// [`crate::names::read`], and `memories` one of its two words; an `env` fails
 /// it, naming the field, since an agent's environment is its account's
 /// alone, and so does a `keep_open`, since how long an agent is kept open
 /// for an answer trades the host's room and its accounts' and is the
@@ -1643,6 +1655,11 @@ fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>
                 .ok()
         })
         .unwrap_or_default();
+    let names = crate::names::read(agent, at, problems);
+    let memories = crate::names::memories(agent)
+        .map_err(|reason| problems.push(format!("{at}.memories: {reason}")))
+        .ok()
+        .flatten();
     if agent.contains_key("env") {
         problems.push(format!(
             "{at}.env: an agent's environment is its account's to give, and no declaration gives one"
@@ -1689,6 +1706,8 @@ fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>
         // the host's agents tables give
         // (an-agents-settings-give-it-its-places-drive).
         drive_variables: None,
+        memories,
+        ..names
     }
 }
 
@@ -2567,6 +2586,7 @@ agents = [{ instructions = "keep it short" }]
             ChartAgents::Rule {
                 rule: "every-file".into(),
                 pattern: Some("personas/*.md".into()),
+                names: Box::default(),
             }
         );
         assert_eq!(test.join, Join::All);

@@ -105,6 +105,8 @@ pub(crate) struct AgentClaim {
     /// Its program's own settings as the layers resolved them, which its
     /// profile takes, none when they give none.
     own: BTreeMap<String, serde_json::Value>,
+    /// What its session holds, as its profile found it.
+    holds: Held,
 }
 
 /// What a start came to.
@@ -826,6 +828,15 @@ impl Engine {
             kind_started(terminal.0.as_ref(), &resolution, stage_name, &env)?;
             Ok((resolution, terminal, opens_in))
         });
+        // The agent's profile is asked under the same environment what the
+        // session holds of what its layers name, before anything opens: a
+        // start that would lack a guard is refused until a retry
+        // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+        let mut holds = Held::default();
+        let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
+            holds = self.held_of(place, &resolution, terminal.0.as_ref(), stage_name, &env)?;
+            Ok((resolution, terminal, opens_in))
+        });
         // The program of the start whose conversation the start would
         // carry: its profile alone reads that conversation, so a start on
         // an account of another program carries it not, asking no profile.
@@ -1128,6 +1139,7 @@ impl Engine {
                 account,
                 moved,
                 start_record,
+                holds: Some(holds.clone()),
                 may_name: listed.iter().map(|role| role.address.clone()).collect(),
                 conversation: conversation.clone(),
                 session: opens_in.clone(),
@@ -1214,6 +1226,7 @@ impl Engine {
                 mode: resolution.mode.clone(),
                 resume: resume.clone(),
                 own: resolution.own_keys(),
+                holds: holds.clone(),
             })));
             break;
         }
@@ -1481,6 +1494,7 @@ impl Engine {
             mode,
             resume,
             own,
+            holds,
         } = claim;
         self.move_checkouts(id);
         if let Err(over) = self.still_opens(id, &identity) {
@@ -1492,6 +1506,7 @@ impl Engine {
             &settings,
             mode.as_deref(),
             &own,
+            &holds,
             resume.as_deref(),
             &env,
             &place,
