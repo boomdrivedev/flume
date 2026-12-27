@@ -8,6 +8,8 @@
 # too that a stage hands on what it wrote, never what its agent remembers.
 # Propose has the tasks name the tests of what the change touches where the
 # merge queue runs none, since apply runs only what its tasks name.
+# Propose and apply, which plan and build, each hold the launch's brief and have
+# the agent read what the brief names before it writes.
 # `lands_as` gives the type that its landing's subject takes
 # (flume-lands-a-place-under-its-title-and-its-kinds-type); the weir flume pins
 # reads past the key. change@13 keeps the content it was released with, since a

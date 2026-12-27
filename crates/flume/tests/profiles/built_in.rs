@@ -418,7 +418,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/change@14",
-        "sha256:01e3c977a8f5c8d557b7f286eb265ce2d7333355655bfae06c220923cb70de14",
+        "sha256:89ce74e9b63f7316557dfbd8712511a9b34c4c80c4dec8dc933194a0d243980b",
     ),
     (
         "flume/chore@1",
@@ -430,7 +430,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/chore@3",
-        "sha256:49bae20fec65a5cf85f5f9b65236b375b9e6fd6960b405d7bd54d198cf53b6c5",
+        "sha256:92e42b6aa44e51b556abcf12343831dab90b19076f0edd7be42fb5c9581ff3db",
     ),
     (
         "flume/fix@1",
@@ -442,7 +442,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/fix@3",
-        "sha256:01e50bdac0b251aaf96e6bf6da7fb6e70f7b2292f435dc30bd4be32c25226a5b",
+        "sha256:7cd0e261aab267c739ec59851650c742a1d7e5bc1b2ce5946cf07e0d98df9691",
     ),
 ];
 

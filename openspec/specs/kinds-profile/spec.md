@@ -90,7 +90,7 @@ push or a rebase (22, 28, 71, 140, 157, C.2).
 #### Scenario: Each version's prompts are its own
 
 - **WHEN** flume's own declarations are read
-- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, chore@3's and fix@3's are chore@2's and fix@2's with one paragraph added, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, change@13's three are change@12's, and change@14's three are change@13's with its commits' words and one paragraph added (156, 157)
+- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, chore@3's and fix@3's are chore@2's and fix@2's with two paragraphs added, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, change@13's three are change@12's, and change@14's three are change@13's with its commits' words and one paragraph added, its propose and apply with the paragraph on reading what the brief names too and its apply with the brief (156, 157)
 
 #### Scenario: No prompt asks to submit
 
@@ -480,18 +480,17 @@ instructions, and earlier versions SHALL keep their content (22, 28,
 ### Requirement: fix@3 and chore@3 leave to the merge queue what it checks
 
 flume's own fix@3 and chore@3 SHALL be fix@2 and chore@2 at version 3,
-but for the type that fix@3's landing takes, their code prompt holding
-one paragraph more: the agent formats what it changed, tests what it
-touched alone, runs nothing that the merge queue runs on the submission
-anyway, commits and ends. The paragraph SHALL stand over what a
-repository's own files for agents say of a whole gate. The versions
-before SHALL keep their content, and a bare fix or chore SHALL run
-version 3.
+their code prompt holding one paragraph more on the merge queue: the
+agent formats what it changed, tests what it touched alone, runs nothing
+that the merge queue runs on the submission anyway, commits and ends.
+The paragraph SHALL stand over what a repository's own files for agents
+say of a whole gate. The versions before SHALL keep their content, and a
+bare fix or chore SHALL run version 3.
 
 #### Scenario: The one paragraph more
 
 - **WHEN** the code prompts of fix@3 and chore@3 are read
-- **THEN** each is fix@2's with this paragraph added before the line holding `{{needs}}`, and no other prompt of flume's own holds it: "Leave to the merge queue what the merge queue checks. Format what you changed. Where your change has tests, run the tests of what you touched alone, the smallest first. Run nothing that the merge queue runs on your submission anyway, no lint, no types, no archive and no whole gate: the repository's `.config/sluice.toml` names those checks under `required`. What the merge queue does not run, such as a repository's tests, run once for what you touched. A change of text alone runs its formatter and nothing else. Then commit and end: where the merge queue finds something, its words come back to you here. This paragraph stands over what the repository's own files for agents say of a whole gate."
+- **THEN** each is fix@2's with the sentence on reading what the brief names after `{{brief}}` and this paragraph added before the line holding `{{needs}}`, and no other prompt of flume's own holds it: "Leave to the merge queue what the merge queue checks. Format what you changed. Where your change has tests, run the tests of what you touched alone, the smallest first. Run nothing that the merge queue runs on your submission anyway, no lint, no types, no archive and no whole gate: the repository's `.config/sluice.toml` names those checks under `required`. What the merge queue does not run, such as a repository's tests, run once for what you touched. A change of text alone runs its formatter and nothing else. Then commit and end: where the merge queue finds something, its words come back to you here. This paragraph stands over what the repository's own files for agents say of a whole gate."
 
 #### Scenario: A bare fix and a bare chore run version 3
 
@@ -1066,14 +1065,15 @@ The kinds profile SHALL read that a stage proposes from the deliverable `claims`
 flume's own change@14 SHALL be change@13's statechart at version 14, its
 three prompts change@13's but for what they say of commits: one for the
 proposal, one for each task and one for the archive
-(`flumes-kinds-make-one-commit-for-each-task-with-its-tick`). Each prompt
-SHALL say that a stage hands on what it wrote. A bare change SHALL run
+(`flumes-kinds-make-one-commit-for-each-task-with-its-tick`), and that
+propose and apply read what the brief names, which apply gives too. Each
+prompt SHALL say that a stage hands on what it wrote. A bare change SHALL run
 change@14.
 
 #### Scenario: change@14 read
 
 - **WHEN** flume's own change@14 is read
-- **THEN** it is change@13's statechart at version 14, each stage's one agent in `full` with change@13's window, and each prompt, its words on commits, its paragraph on handing on and propose's sentence on the tests its tasks name taken back, is change@13's
+- **THEN** it is change@13's statechart at version 14, each stage's one agent in `full` with change@13's window, and each prompt, its words on commits, its paragraph on handing on, propose's sentence on the tests its tasks name, apply's brief and the sentence on reading what the brief names taken back, is change@13's
 
 #### Scenario: propose makes one commit
 
@@ -1115,6 +1115,25 @@ since apply runs only what its tasks name.
 
 - **WHEN** change@14's three prompts are rendered for a place named `plan`
 - **THEN** propose's paragraph on each task's check ends "Where the merge queue runs no tests, name in the tasks the tests of what the change touches.", and apply's and verify's hold no such sentence
+
+### Requirement: Each stage that plans or builds gets the brief and reads what it names
+
+The newest version of each of flume's own kinds SHALL give the launch's
+brief, whole, in the prompt of each stage that plans or builds:
+change@14's propose and apply, and fix@3's and chore@3's code
+(`each-stage-gets-the-brief-whole-as-its-caller-wrote-it`). Directly
+after it each SHALL have the agent read what the brief names before it
+writes, naming no tool.
+
+#### Scenario: The brief and the sentence in each such stage
+
+- **WHEN** the prompts of the newest version of each of flume's own kinds are read
+- **THEN** each stage that does not archive holds `{{brief}}` once and directly after it, as a paragraph of its own, "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it."
+
+#### Scenario: apply rendered with a brief
+
+- **WHEN** change@14's apply prompt is rendered for a place launched with the brief "plan it"
+- **THEN** it gives "plan it", then that sentence, then the change to read, and change@13's apply prompt gives no brief
 
 ### Requirement: change@14 and fix@3 name their landing's type
 
