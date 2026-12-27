@@ -83,6 +83,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_prompt_names_flume_intent,
         },
         Scenario {
+            name: "standing prompt: a stage may leave out the goals and the intent",
+            cites: &["28"],
+            run: a_stage_may_leave_out_the_goals_and_the_intent,
+        },
+        Scenario {
             name: "standing prompt: flume prompt gives both",
             cites: &["28"],
             run: flume_prompt_gives_both,
@@ -604,6 +609,94 @@ fn the_prompt_names_flume_intent(_: &()) -> Outcome {
     );
     let (_, two) = prompt("two")?;
     ensure!(!two.contains("flume intent"), "the prompt with none: {two}");
+    Ok(())
+}
+
+/// The region `main` of `kind`, its four stages one after another.
+const FOUR: &str = r#"[kinds.four]
+title = "Work"
+
+[kinds.four.regions.main]
+initial = "all"
+
+[kinds.four.regions.main.states.all]
+machine = "stage"
+transitions = [{ when = { final = "passed" }, to = "no-goals" }]
+
+[kinds.four.regions.main.states.no-goals]
+machine = "stage"
+transitions = [{ when = { final = "passed" }, to = "no-intent" }]
+
+[kinds.four.regions.main.states.no-intent]
+machine = "stage"
+transitions = [{ when = { final = "passed" }, to = "neither" }]
+
+[kinds.four.regions.main.states.neither]
+machine = "stage"
+transitions = [{ when = { final = "passed" }, to = "passed" }]
+
+[kinds.four.regions.main.states.passed]
+final = true
+"#;
+
+fn a_stage_may_leave_out_the_goals_and_the_intent(_: &()) -> Outcome {
+    let world = World::new();
+    let stages = [
+        ("all", false, false, joined(&[GOALS, WORDS])),
+        ("no-goals", true, false, joined(&[WORDS])),
+        ("no-intent", false, true, joined(&[GOALS])),
+        ("neither", true, true, None),
+    ];
+    let paths = [
+        "main.all",
+        "main.no-goals",
+        "main.no-intent",
+        "main.neither",
+    ];
+    let declared = paths
+        .into_iter()
+        .zip(&stages)
+        .map(|(path, (_, without_goals, without_intent, _))| {
+            let mut stage = chart_stage(listed(1), Deliverable::Commits, "Work.");
+            stage.without_goals = *without_goals;
+            stage.without_intent = *without_intent;
+            (path, stage)
+        })
+        .collect();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![chart_kind("four", FOUR, declared)]);
+    let mut asked = launch("four", "one", Some("do it"));
+    asked.goals = Some(GOALS.into());
+    asked.intent = Some("ship".into());
+    asked.intent_brief = Some(WORDS.into());
+    launched(&world.engine().launch(&asked))?;
+    let id = World::id("four", "one");
+    for (path, (name, _, without_intent, due)) in paths.into_iter().zip(stages) {
+        let session = format!("{path}#1/1");
+        let identity = World::identity("four", "one", &session, 1);
+        for _ in 0..6 {
+            if world.prompt(&id, &identity).is_some() {
+                break;
+            }
+            world.settle(&id);
+        }
+        ensure_eq!(standing(&world, &identity)?, due, format!("{name}'s"));
+        let prompt = world.prompt(&id, &identity).ok_or("no prompt")?;
+        ensure_eq!(
+            prompt.contains(INTENT_AGAIN),
+            !without_intent,
+            format!("whether {name}'s prompt names flume intent")
+        );
+        match world.engine().prompt(&id, &session) {
+            Answer::Prompt { standing, .. } => {
+                ensure_eq!(standing, due, format!("flume prompt's of {name}"));
+            }
+            other => return Err(format!("the prompt answered {other:?}")),
+        }
+        world.commit("four/one", &[&format!("{name}.rs")]);
+        world.settle(&id);
+    }
     Ok(())
 }
 

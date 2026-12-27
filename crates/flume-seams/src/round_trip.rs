@@ -104,6 +104,8 @@ fn stage() -> Stage {
         repeats: true,
         hibernates: false,
         standing: None,
+        without_goals: false,
+        without_intent: false,
     }
 }
 
@@ -148,6 +150,8 @@ fn statechart_kind() -> Kind {
                     ChartStage {
                         command: None,
                         standing: None,
+                        without_goals: false,
+                        without_intent: false,
                         agents: ChartAgents::Entries(vec![settings(), Settings::default()]),
                         join: Join::Count(2),
                         deliverables: vec![Deliverable::Commits],
@@ -161,6 +165,8 @@ fn statechart_kind() -> Kind {
                     ChartStage {
                         command: None,
                         standing: None,
+                        without_goals: false,
+                        without_intent: false,
                         agents: ChartAgents::Rule {
                             rule: "every-file".into(),
                             pattern: Some("personas/*.md".into()),
@@ -1052,6 +1058,8 @@ fn a_held_state_with_a_command_stage() {
             arguments: vec!["--level".into(), "{{params}}".into()],
         }),
         standing: None,
+        without_goals: false,
+        without_intent: false,
     };
     if let Some(chart) = kind.statechart.as_mut() {
         chart.stages.insert(
@@ -5172,6 +5180,8 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
         repeats: false,
         hibernates: true,
         standing: None,
+        without_goals: false,
+        without_intent: false,
         ..stage()
     };
     let research = Kind {

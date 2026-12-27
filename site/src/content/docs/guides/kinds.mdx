@@ -631,6 +631,20 @@ part, such as `{{branch}}`, is refused, naming the kind, the stage and
 the part. A statechart kind's state names its file in the state's
 `params`, beside its `prompt`.
 
+A statechart kind's stage can also leave out the goals, or the words of
+the intent that its place serves. A stage that builds from a plan needs
+the plan alone:
+
+```toml
+[kinds.feature.regions.main.states.build]
+machine = "stage"
+params = { agents = [{}], deliverables = ["commits"], prompt = "prompts/build.md", goals = false, intent = false }
+```
+
+A stage that says nothing takes both, and so does each stage of a simple
+kind. Of flume's own kinds, `change`'s apply leaves out both: it builds
+from the change that propose wrote.
+
 A repository names a file of its goals in its `.config/flume.toml`,
 relative to `.config/`, and each agent of the repository starts with
 them, whatever kind it runs:

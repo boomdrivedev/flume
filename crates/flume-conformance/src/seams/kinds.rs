@@ -116,6 +116,8 @@ pub fn bump(agents: usize) -> Kind {
             repeats: false,
             hibernates: false,
             standing: None,
+            without_goals: false,
+            without_intent: false,
         }],
         fix: None,
         fix_limit: None,

@@ -457,7 +457,10 @@ impl Engine {
     /// standing instructions and the settings' instructions, each as
     /// written. It reads only what the place keeps, so each start of the
     /// stage, and each other place of the same repository, intent and
-    /// stage, gets the same bytes
+    /// stage, gets the same bytes. The goals and the intent's words are left
+    /// out where the stage says so, which its kind alone decides
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    /// The order is fixed
     /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order,
     /// a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work).
     pub(crate) fn standing_prompt_of(
@@ -467,8 +470,16 @@ impl Engine {
         settings: &Settings,
     ) -> Option<String> {
         crate::prompt::standing_prompt([
-            place.goals.as_ref().map(|goals| goals.text.as_str()),
-            place.intent_brief.as_ref().map(|words| words.text.as_str()),
+            place
+                .goals
+                .as_ref()
+                .filter(|_| !stage.without_goals)
+                .map(|goals| goals.text.as_str()),
+            place
+                .intent_brief
+                .as_ref()
+                .filter(|_| !stage.without_intent)
+                .map(|words| words.text.as_str()),
             stage.standing.as_deref(),
             settings.instructions.as_deref(),
         ])
@@ -527,13 +538,14 @@ impl Engine {
                 true => crate::prompt::proposing_text(origin),
                 false => crate::prompt::talk_text(origin),
             });
-        // An agent that has the words of its intent is told how to read the
+        // An agent that starts with the words of its intent is told how to read the
         // intent again
         // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
         let again = place
             .intent_brief
-            .is_some()
-            .then_some(crate::prompt::INTENT_AGAIN);
+            .as_ref()
+            .filter(|_| !stage.without_intent)
+            .map(|_| crate::prompt::INTENT_AGAIN);
         let stop_short = agent.map(|agent| {
             let way = way_to_stop_short(agent, identity);
             [batch, proposing.as_deref(), again, Some(&way)]

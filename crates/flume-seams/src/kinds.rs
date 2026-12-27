@@ -128,6 +128,16 @@ pub struct ChartStage {
     /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<String>,
+    /// Whether it leaves out the goals of its place, so its agent's standing
+    /// prompt holds none; false where it says nothing
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without_goals: bool,
+    /// Whether it leaves out the intent's words of its place, so its agent's standing
+    /// prompt holds none; false where it says nothing
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without_intent: bool,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
@@ -278,6 +288,16 @@ pub struct Stage {
     /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<String>,
+    /// Whether it leaves out the goals of its place, so its agent's standing
+    /// prompt holds none; false where it says nothing
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without_goals: bool,
+    /// Whether it leaves out the intent's words of its place, so its agent's standing
+    /// prompt holds none; false where it says nothing
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without_intent: bool,
 }
 
 /// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).

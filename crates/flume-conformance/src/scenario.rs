@@ -167,6 +167,8 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             repeats: false,
             hibernates: false,
             standing: None,
+            without_goals: false,
+            without_intent: false,
         }],
         fix: None,
         fix_limit: None,

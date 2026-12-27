@@ -80,6 +80,8 @@ pub fn flumes_own() -> Vec<Kind> {
         repeats: false,
         hibernates: false,
         standing: None,
+        without_goals: false,
+        without_intent: false,
     };
     let mut code = stage(
         "code",
@@ -192,6 +194,8 @@ pub fn flumes_own() -> Vec<Kind> {
     let chart_stage = |deliverable: Deliverable, prompt: &str| ChartStage {
         command: None,
         standing: None,
+        without_goals: false,
+        without_intent: false,
         agents: ChartAgents::Entries(vec![full.clone()]),
         join: Join::All,
         deliverables: vec![deliverable],

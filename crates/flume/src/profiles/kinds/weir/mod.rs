@@ -44,9 +44,13 @@
 //! again as a declaration of it alone, and each state's stage parameters by
 //! the state's path, a state's `prompt` in its `params` read beside the
 //! declaration as a simple stage's prompt is, and its `standing`, the file
-//! of its agents' standing instructions, the same way. `command` beside them
-//! is the other key of `params` that weir does not name and the profile reads:
-//! a command stage's program and its arguments as a list of words, its
+//! of its agents' standing instructions, the same way. `goals` and `intent`
+//! beside them, each `true` or `false`, say whether its agents start with the
+//! goals and with the intent's words, and a state that names neither takes
+//! both
+//! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+//! `command` is the last key of `params` that weir does not name and the
+//! profile reads: a command stage's program and its arguments as a list of words, its
 //! program found beside the declaration as a prompt's path is, as the
 //! repository's path in a repository's declaration and as the host's
 //! absolute path beside a launch's file or in a package, and a word with no
@@ -191,7 +195,11 @@ const KIND_TOML: &str = "kind.toml";
 /// queue runs none, whose propose and apply each hold the launch's brief and
 /// have their agent read what it names before it writes, and whose landing
 /// is a `feat`
-/// (flume-lands-a-place-under-its-title-and-its-kinds-type). chore@3 and fix@3 are
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type), and whose apply
+/// starts with neither the goals nor the intent, since it builds from the
+/// change that propose wrote
+/// (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+/// chore@3 and fix@3 are
 /// chore@2 and fix@2 whose prompt has its agent leave to the merge queue
 /// what the merge queue checks and read what the brief names before it
 /// writes, and a landing of fix@3 is a `fix`.
@@ -1454,6 +1462,20 @@ fn map_chart_stage(
                 problems,
             )
         });
+    // `false` leaves the layer out, and a stage that says nothing takes it
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    let mut leaves_out = |key: &str| match state
+        .and_then(|state| state.params.as_ref())
+        .and_then(|params| params.get(key))
+    {
+        None | Some(Value::Boolean(true)) => false,
+        Some(Value::Boolean(false)) => true,
+        Some(_) => {
+            problems.push(format!("{at}.params.{key}: must be `true` or `false`"));
+            false
+        }
+    };
+    let (without_goals, without_intent) = (leaves_out("goals"), leaves_out("intent"));
     ChartStage {
         command,
         agents,
@@ -1468,6 +1490,8 @@ fn map_chart_stage(
         on_fail: params.on_fail.clone(),
         send_back_limit,
         standing,
+        without_goals,
+        without_intent,
     }
 }
 
@@ -1591,6 +1615,8 @@ fn map_stage(
         // for it (flume-defines-no-field-of-the-kind-format).
         hibernates: stage.hibernate.unwrap_or(false),
         standing,
+        without_goals: false,
+        without_intent: false,
     }
 }
 

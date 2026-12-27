@@ -85,8 +85,8 @@ readiness only where the template does not place them itself:
   whose readiness failed, carries what `{{unready}}` gives. Where the
   template has no `{{unready}}`, flume appends it.
 
-- **How to read its intent again.** Where the place keeps the words of
-  its intent, flume says, just before the way to stop short:
+- **How to read its intent again.** Where the agent starts with the
+  words of its intent, flume says, just before the way to stop short:
 
   ```text
   When you are unsure what this work is for, or which of two ways serves

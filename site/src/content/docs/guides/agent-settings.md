@@ -44,7 +44,9 @@ stage. It holds up to four layers, each as written, in this order:
 | the stage's standing instructions | the stage's `standing` file |
 | the settings' `instructions` | the highest layer of settings that gives them |
 
-A layer that nobody gives is left out, and a line of `---` stands
+A layer that nobody gives is left out, as are the goals and the intent's
+words for a stage whose kind says so
+([standing instructions and goals](/guides/kinds/#standing-instructions-and-goals)), and a line of `---` stands
 between two. The place keeps the goals and the intent's words as its
 launch read them, so every agent of the place starts from the same text.
 Nothing of the place itself is in it, no name, branch or time: agents of

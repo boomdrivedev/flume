@@ -615,6 +615,8 @@ fn session(
             repeats: false,
             hibernates: false,
             standing: stage.standing.clone(),
+            without_goals: stage.without_goals,
+            without_intent: stage.without_intent,
         },
         command: vec![],
     };
@@ -673,6 +675,8 @@ fn command_session(
             repeats: false,
             hibernates: false,
             standing: None,
+            without_goals: false,
+            without_intent: false,
         },
         command,
     };

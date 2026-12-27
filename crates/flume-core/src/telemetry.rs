@@ -791,6 +791,8 @@ pub(crate) mod tests {
             repeats: false,
             hibernates: false,
             standing: None,
+            without_goals: false,
+            without_intent: false,
         }
     }
 

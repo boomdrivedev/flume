@@ -83,14 +83,16 @@ transitions = [
 # never by the merge queue's checks
 # (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify,
 # a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once). A finding
-# at apply is work for propose.
+# at apply is work for propose. It builds from the change that propose wrote, so
+# it starts with neither the goals nor the intent
+# (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
 [kinds.change.regions.main.states.apply]
 machine = "stage"
 params = { agents = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 400000 } } } },
 ], max_send_backs = 3, deliverables = [
   "tasks",
-], prompt = "prompts/apply.md" }
+], prompt = "prompts/apply.md", goals = false, intent = false }
 transitions = [
   { when = { final = "passed" }, to = "verify" },
   { when = { final = "sent-back" }, to = "propose" },
