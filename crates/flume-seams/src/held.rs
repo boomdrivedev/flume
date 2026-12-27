@@ -2425,6 +2425,15 @@ impl StageHeld {
         self.state = StageState::Begun;
         self.untaken = None;
     }
+
+    /// Its caller asked to stop its start, which keeps the ask whatever its
+    /// stage reads: a stage that is starting or was read never begun does not
+    /// read stopped after it, and what the agent left can still come.
+    pub fn stop_asked(&mut self) {
+        if let Some(start) = self.start.as_mut() {
+            start.stop_asked = true;
+        }
+    }
 }
 
 /// What a retry gave a stage whose start has not begun: the question the
@@ -2933,6 +2942,11 @@ pub struct StartHeld {
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_quiet_at: Option<Seconds>,
+    /// Whether its caller asked to stop it, so a limit that its agent told of
+    /// comes to its account alone, and its stage waits for its caller
+    /// (a-stop-ends-the-agent-and-nothing-else).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stop_asked: bool,
 }
 
 /// How a start's agent exited, as its watch heard it or its record

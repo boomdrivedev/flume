@@ -775,6 +775,7 @@ impl Engine {
             StageState::Starting | StageState::Started => self.deliver(id, at),
             StageState::NeverBegun => {
                 self.begun_after(id, at)
+                    || self.limit_after(id, index)
                     || self.end_never_begun(id, at)
                     || self.brought_back(id, at)
             }

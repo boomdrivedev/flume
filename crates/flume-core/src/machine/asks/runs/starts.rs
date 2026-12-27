@@ -459,6 +459,7 @@ impl Decides for StageClaimed {
             observed: None,
             outlives_since: None,
             ended_quiet_at: None,
+            stop_asked: false,
         };
         live(held, index, start, &opening.terminal, &opening.hold);
         Step::Write(Claimed::Live)
@@ -631,6 +632,7 @@ impl Decides for RunClaimed {
             observed: None,
             outlives_since: None,
             ended_quiet_at: None,
+            stop_asked: false,
         };
         live(held, index, start, &opening.terminal, &opening.hold);
         Step::Write(Claimed::Live)
@@ -1145,6 +1147,9 @@ impl Decides for FailureAdded {
 /// a carried start that did not begin, or an agent that began without its
 /// settings
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+/// It answers whether the stage waits so: not where another start took its
+/// stage, where the caller asked to stop the start, or where the stage waits
+/// or ended since.
 #[derive(Clone, Debug)]
 pub(crate) struct WaitsAgain {
     pub identity: Identity,
@@ -1156,28 +1161,37 @@ pub(crate) struct WaitsAgain {
 }
 
 impl Decides for WaitsAgain {
-    type Told = ();
+    type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
         let Some(at) = held.index_of(&self.identity) else {
-            return Step::Keep(());
+            return Step::Keep(false);
         };
         let stage = &mut held.stages[at];
+        let stands = matches!(held.phase, Phase::Making { .. } | Phase::Live);
+        let closed = matches!(stage.state, StageState::NeverBegun | StageState::Lost);
+        let stopped = stage.start.as_ref().is_some_and(|start| start.stop_asked);
+        if !stands || stopped || !(closed || stage.state.running()) {
+            return Step::Keep(false);
+        }
         if let Some(start) = stage.start.as_mut() {
             start.first_quiet = None;
             if self.limit_over {
                 start.past_limit = false;
             }
         }
+        // The end of a start already closed stands until the next start.
+        if !closed {
+            stage.end = None;
+        }
         stage.state = StageState::WaitingForRoom;
-        stage.end = None;
         stage.room = Some(RoomWait {
             order: self.order,
             words: self.words.clone(),
             carry: self.carry.clone(),
             ..RoomWait::default()
         });
-        Step::Write(())
+        Step::Write(true)
     }
 }
 

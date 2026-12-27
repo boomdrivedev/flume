@@ -67,8 +67,17 @@ impl Engine {
             return false;
         };
         let identity = start.identity.clone();
-        let reading = self.read_agent(id, &start);
+        let mut reading = self.read_agent(id, &start);
+        // The exit can be heard before what the agent left is taken in, a
+        // limit it stopped at among it, so its record is read again after.
+        if reading.state == AgentState::Stopped {
+            self.take_left(id);
+            reading = self.read_agent(id, &start);
+        }
         if held.stages[index].state == StageState::Lost {
+            if self.limit_after(id, index) {
+                return true;
+            }
             // An agent a conversation's lost stage left in its pane is a
             // person's, sent nothing and never ended by a settle; its
             // caller's stop, drop or done ends it
@@ -94,6 +103,11 @@ impl Engine {
         let gone = reading.state == AgentState::Stopped || foreign;
         if gone && !declared.talk() {
             let facts = self.facts(&held, &bound, Some(index));
+            // What it delivered ends its stage, and the limit it stopped at
+            // is still its account's.
+            if facts.delivered && !foreign {
+                self.record_limit(id, &held, &start);
+            }
             if facts.delivered && declared.proposes() {
                 return self
                     .wait_on_round(id, index, &start, false)
@@ -105,7 +119,7 @@ impl Engine {
             }
         }
         if !foreign
-            && self.read_spent(id, index, &start, &reading, || {
+            && self.read_spent(id, &held, index, &start, &reading, || {
                 !declared.talk() && self.facts(&held, &bound, Some(index)).delivered
             })
         {

@@ -9,9 +9,12 @@
 //!
 //! A process that leaves a message builds no core and writes no store.
 //! flume host takes each message in, in order, at its start, when one who
-//! left a message says so, before a settle that a client asks for, and
-//! before it answers a status ([`take_in`]). It removes the file once what
-//! it says is written, or refused as one of a run that is over. A stop
+//! left a message says so, before a settle that a client asks for, before
+//! it answers a status, and once a settle reads the place's agent exited
+//! ([`take_in`]). It removes the file once what
+//! it says is written, or refused as an exit of a run that is over or as
+//! one of no start of the place's. What a hook says of a start that is over
+//! goes to that start's record, and a limit it tells of to its account. A stop
 //! between the two has the message taken in again, which changes nothing.
 //! A file that does not read as a message stays where it is, and is said
 //! with its path and why.
@@ -49,11 +52,22 @@ pub enum Said {
     Exited(i32),
 }
 
+/// What of a hook's word the core is to look at once it is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Took {
+    /// Nothing more than the record itself.
+    Word,
+    /// The account's windows, whose reading the core takes from the record.
+    Windows,
+    /// A turn that failed, perhaps at the account's limit.
+    Failure,
+}
+
 /// Why a message was not taken in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Untaken {
-    /// It is of a run that is over, or of none of the place's: it is said
-    /// and removed.
+    /// It is the exit of a run that is over, or of none of the place's: it
+    /// is said and removed.
     Refused(String),
     /// It is in no form that flume reads: it stays, and is said.
     Unread(String),
@@ -196,14 +210,24 @@ pub fn left_by(folder: &str, agent: &str) -> Vec<Value> {
 }
 
 /// Takes in each message that stands in the folder of `place`, in order:
-/// what a hook of a live start's agent says is written by its program's
-/// profile, and a command's exit by the core. It returns once each message
+/// what a hook of a start's agent says, live or over, is written by its
+/// program's profile, and a command's exit by the core. It returns once each message
 /// that stood when it was called is taken in, refused or found not to read,
 /// or waits by [`Taken::waits`].
 pub fn take_in(engine: &Engine, place: &PlaceId) -> Taken {
     take_in_from(&engine.place_folder(place), |id, message| {
         take(engine, place, id, message)
     })
+}
+
+/// Takes in the messages of `place` within its settle, once the settle
+/// reads its agent exited, and gives each that was refused, in words. One
+/// that waits or does not read is said by status ([`left_standing`]) and
+/// by the next look of [`take_in_every`]. It waits on no settle: taking a
+/// message in writes its place's files and the account's reading alone.
+pub fn take_in_at_exit(engine: &Engine, place: &PlaceId) -> Vec<String> {
+    let taken = take_in(engine, place);
+    taken.refused.iter().map(|words| refused(words)).collect()
 }
 
 /// Each place's own folder in which the last look of this process left a
@@ -235,6 +259,10 @@ fn take_in_from(folder: &str, take: impl FnMut(&str, &Message) -> Result<(), Unt
 
 fn not_a_message(words: &str) -> String {
     format!("a file is no hook's message, and stays: {words}")
+}
+
+fn refused(words: &str) -> String {
+    format!("a hook's message was refused and removed: {words}")
 }
 
 fn waiting(words: &str) -> String {
@@ -302,31 +330,47 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
         .stages
         .iter()
         .filter_map(|stage| stage.start.as_ref())
-        .find(|start| start.identity.to_string() == agent)
-        .ok_or_else(|| Untaken::Refused(format!("no start of {place} is {agent}")))?;
-    let secret = start.secret.0.as_str();
+        .find(|start| start.identity.to_string() == agent);
     match &message.said {
         Said::Exited(code) => {
+            let start =
+                start.ok_or_else(|| Untaken::Refused(format!("no start of {place} is {agent}")))?;
             if start.exited() || !start.command {
                 return Err(Untaken::Refused(format!(
                     "no live command's run is {agent}"
                 )));
             }
             engine
-                .exited(agent, secret, *code)
+                .exited(agent, &start.secret.0, *code)
                 .map(drop)
                 .map_err(Untaken::Failed)
         }
         Said::Hook(said) => {
-            let folder = engine
-                .agent_folder(agent, secret)
-                .map_err(Untaken::Refused)?;
-            if crate::profiles::take_said(&folder, agent, id, said)? {
-                engine
+            let secret = start.map(|start| start.secret.0.as_str());
+            let live = secret.and_then(|secret| {
+                let folder = engine.agent_folder(agent, secret).ok()?;
+                Some((folder, secret))
+            });
+            // A hook never holds its agent up, so what it says can come after
+            // the agent's exit was judged. It goes to the record of its own
+            // start.
+            let folder = match &live {
+                Some((folder, _)) => folder.clone(),
+                None => engine
+                    .folder_after(place, agent)
+                    .map_err(Untaken::Refused)?,
+            };
+            let took = crate::profiles::take_said(&folder, agent, id, said)?;
+            match (took, live) {
+                // A limit goes to the account now, of a live start too: no
+                // settle reads the agent of a stage that its caller stopped.
+                (Took::Failure, _) => engine.limit_told(place, agent).map_err(Untaken::Failed),
+                (Took::Windows, Some((_, secret))) => engine
                     .take_reading(agent, secret)
-                    .map_err(Untaken::Failed)?;
+                    .map(drop)
+                    .map_err(Untaken::Failed),
+                (Took::Windows, None) | (Took::Word, _) => Ok(()),
             }
-            Ok(())
         }
     }
 }
@@ -358,9 +402,7 @@ pub fn take_in_every(engine: &Engine, place: Option<&PlaceId>, say: &Say) {
     for place in places {
         let taken = take_in(engine, &place);
         for words in &taken.refused {
-            say(&format!(
-                "a hook's message was refused and removed: {words}"
-            ));
+            say(&refused(words));
         }
         if let Some(words) = &taken.waits {
             once(waiting(words));

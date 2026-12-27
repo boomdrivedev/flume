@@ -3275,6 +3275,9 @@ fn asks(t: &mut Table) {
 
     t.event = "StopRequested";
     let stop = |h: &mut HeldState, stage: Option<usize>, by: Option<String>| {
+        if let Some(index) = stage {
+            h.stages[index].stop_asked();
+        }
         h.asks.push(CallerAsk::Stop {
             stage,
             by,

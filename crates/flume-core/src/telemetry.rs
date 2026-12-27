@@ -878,6 +878,7 @@ pub(crate) mod tests {
             observed: None,
             outlives_since: None,
             ended_quiet_at: None,
+            stop_asked: false,
         }
     }
 

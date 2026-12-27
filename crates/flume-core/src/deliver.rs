@@ -4,7 +4,8 @@
 //! at its start or, for a mode its program names only with a prompt, at
 //! its start's first prompt
 //! (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
-//! It is read never begun at once when its agent stops first, or at the
+//! It is read never begun at once when its agent stops first, what the
+//! agent left before its exit taken in and read, or at the
 //! stage's limit while it stays starting or so begun. The prompt is sent
 //! only once the agent said it started, waits, and is not asking. flume
 //! reads within 60 seconds of each sending whether it was received,
@@ -77,6 +78,8 @@ impl Engine {
     fn deliver_reading(&self, id: &PlaceId, at: Option<usize>, read_back: bool) -> bool {
         let mut sent = false;
         let mut read_again = false;
+        // Whether what the agent left was taken in since its exit was heard.
+        let mut left_taken = false;
         loop {
             let Some(read) = self.store.read(id) else {
                 return sent;
@@ -105,6 +108,15 @@ impl Engine {
             // is ended once quiet and its stage started afresh
             // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
             if let Some(words) = uncarried(&held, &start) {
+                // One that its caller asked to stop starts nothing after it.
+                if start.stop_asked {
+                    let gone =
+                        self.state_of(Some(agent.as_ref()), id, &start) == AgentState::Stopped;
+                    if gone {
+                        self.never_begun(id, &held, &start);
+                    }
+                    return gone || sent;
+                }
                 return self.read_uncarried(id, index, &start, words) || sent;
             }
             // An agent begun without its settings is sent no prompt, or
@@ -141,6 +153,12 @@ impl Engine {
                 // (every-step-of-a-start-reads-whether-its-agent-lives-first).
                 let stopped =
                     self.state_of(Some(agent.as_ref()), id, &start) == AgentState::Stopped;
+                // What it left before its exit may say that it started.
+                if stopped && !left_taken {
+                    left_taken = true;
+                    self.take_left(id);
+                    continue;
+                }
                 let trust = if !stopped && stage.state == StageState::Starting {
                     self.agent_on(&start).answer_trust()
                 } else {
@@ -171,7 +189,7 @@ impl Engine {
                         read_again = true;
                         continue;
                     }
-                    if carries(&start) {
+                    if carries(&start) && !start.stop_asked {
                         let words = if stopped {
                             ENDED_FIRST
                         } else {
@@ -206,7 +224,14 @@ impl Engine {
             // (a-start-holds-room-only-while-its-agent-lives, never-begun).
             let state = self.state_of(Some(agent.as_ref()), id, &start);
             if state == AgentState::Stopped {
-                if carries(&start) {
+                // What it left before its exit may hold its prompt's
+                // receipt, with which the stage began and its end is read.
+                if !left_taken {
+                    left_taken = true;
+                    self.take_left(id);
+                    continue;
+                }
+                if carries(&start) && !start.stop_asked {
                     return self.read_uncarried(id, index, &start, NOT_RECEIVED) || sent;
                 }
                 self.never_begun(id, &held, &start);
@@ -231,7 +256,7 @@ impl Engine {
                     if dialog {
                         return sent;
                     }
-                    if carries(&start) {
+                    if carries(&start) && !start.stop_asked {
                         return self.read_uncarried(id, index, &start, NOT_RECEIVED) || sent;
                     }
                     self.never_begun(id, &held, &start);
@@ -370,6 +395,8 @@ impl Engine {
     /// went unanswered is passed over: its open never finished, so an agent
     /// that comes up late is never its stage's
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// So is one that its caller asked to stop: what it said before its exit
+    /// begins nothing (a-stop-ends-the-agent-and-nothing-else).
     pub(crate) fn begun_after(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -385,7 +412,7 @@ impl Engine {
         let Some(start) = stage
             .start
             .clone()
-            .filter(|start| !start.exited() && start.unanswered.is_none())
+            .filter(|start| !start.exited() && start.unanswered.is_none() && !start.stop_asked)
         else {
             return false;
         };

@@ -126,7 +126,7 @@ impl Engine {
         }
         let again = words_after(start);
         let carry = after_uncarried(start, words);
-        {
+        let waits = {
             let _room = self.host.room();
             let order = self.queue().next_order();
             self.ask(
@@ -138,7 +138,10 @@ impl Engine {
                     words: again.clone(),
                     carry,
                 },
-            );
+            )
+        };
+        if waits == Some(false) {
+            return false;
         }
         // The ended agent's exit its watch heard is written once its stage
         // no longer runs it, so it holds no room and no place.

@@ -126,6 +126,11 @@ impl Engine {
         let answers = kind == StopKind::NeedsAnswer
             || (held.chart.is_none() && !crate::submit::found_goes_back(&held, index));
         let keep_open = (answers && self.sends(&start)).then(|| keep_open(&start));
+        // Its hooks only leave their messages, so its prompt's receipt can
+        // still stand in the place's folder.
+        if start.prompt.received_at.is_none() {
+            self.take_left(&id);
+        }
         // The agent stops short with words its prompt gave it, which no
         // settle may yet have read received: its receipt is read from the
         // agent now and recorded with the end, so it is

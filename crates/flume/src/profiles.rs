@@ -1212,13 +1212,13 @@ pub fn hook_answered(
 
 /// Writes what a hook of the start `agent` said in the message `id` to the
 /// record in the place's own `folder`, as its program's profile keeps it.
-/// Whether the core is to take the account's reading from the record now.
+/// What the core is to look at in the record now.
 pub fn take_said(
     folder: &str,
     agent: &str,
     id: &str,
     said: &serde_json::Value,
-) -> Result<bool, crate::messages::Untaken> {
+) -> Result<crate::messages::Took, crate::messages::Untaken> {
     agent::claude::hook::take(folder, agent, id, said)
 }
 

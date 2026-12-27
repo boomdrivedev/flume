@@ -339,6 +339,7 @@ impl Decides for HibernatedStopped {
         if let Some(index) = hibernating(held) {
             let stage = &mut held.stages[index];
             stage.state = StageState::Stopped;
+            stage.stop_asked();
             if let Some(start) = stage.start.as_mut() {
                 start.hibernated = None;
             }
@@ -355,6 +356,7 @@ impl Decides for HibernatedStopped {
         match stage.end.as_mut().and_then(|end| end.closed.as_mut()) {
             Some(closed) if closed.by == ClosedBy::Hibernated => {
                 closed.by = ClosedBy::Stopped;
+                stage.stop_asked();
                 if let Some(start) = stage.start.as_mut() {
                     start.hibernated = None;
                 }
@@ -388,6 +390,12 @@ impl Decides for CallerAsked {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         if held.phase != Phase::Live {
             return Step::Keep(());
+        }
+        if let CallerAsk::Stop {
+            stage: Some(index), ..
+        } = &self.ask
+        {
+            held.stages[*index].stop_asked();
         }
         held.asks.push(self.ask.clone());
         Step::Write(())

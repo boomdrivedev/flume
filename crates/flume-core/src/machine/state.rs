@@ -1209,7 +1209,13 @@ impl PlaceState {
             }
             StageResumed(of) => self.resumed(of, files),
             AnswerReceived(of) => self.answer_received(of, files),
-            StopRequested(of) => at(&of.at),
+            StopRequested(of) => {
+                let run_id = of.run_id.0.as_deref();
+                if let Some(stage) = run_id.and_then(|run_id| self.running(run_id)) {
+                    stage.stop_asked();
+                }
+                at(&of.at)
+            }
             FinishRequested(of) => at(&of.at),
             RetryRequested(of) => {
                 let words = text_of(files, &of.instructions);
@@ -2294,6 +2300,7 @@ impl PlaceState {
             observed: None,
             outlives_since: None,
             ended_quiet_at: None,
+            stop_asked: false,
         });
         began
     }
@@ -2367,6 +2374,11 @@ impl PlaceState {
         // A repetition with a task group left records no end of its stage.
         if state == StageState::Repeating {
             stage.end = None;
+        }
+        // An agent stops short on words that it read, also where no receipt
+        // of its prompt was read before.
+        if state == StageState::EndedShort {
+            stage.untaken = None;
         }
         put(stage, state, ended);
         ended
@@ -2447,6 +2459,7 @@ impl PlaceState {
                     observed: None,
                     outlives_since: None,
                     ended_quiet_at: None,
+                    stop_asked: false,
                     counts: file.counts.clone(),
                     ..start.clone()
                 };

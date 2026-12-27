@@ -68,6 +68,16 @@ pub struct Answering {
     pub made: Option<MemberMove>,
 }
 
+/// A caller's stop of the agent it ends, asked for by `by`.
+struct StopAsked {
+    by: Option<String>,
+}
+
+/// The refusal of a stop of the place `id`, where no agent lives.
+fn no_live_agent(id: &PlaceId) -> String {
+    format!("the place {id} has no live agent")
+}
+
 /// What became of an agent or a run that an act ended.
 #[derive(Default)]
 struct AgentEnded {
@@ -196,12 +206,13 @@ impl Engine {
     /// still starting is reported never begun with what the terminal
     /// showed of it (a-stop-ends-the-agent-and-nothing-else).
     /// `asked`, the caller's stop, is committed before the agent is ended
-    /// (an-act-is-done-only-after-its-event-is-committed).
+    /// (an-act-is-done-only-after-its-event-is-committed), and refused where
+    /// no agent lives.
     fn end_agent(
         &self,
         id: &PlaceId,
         force: bool,
-        asked: Option<CallerAsk>,
+        asked: Option<StopAsked>,
     ) -> Result<AgentEnded, String> {
         self.end_agent_at(id, None, force, asked)
     }
@@ -215,32 +226,45 @@ impl Engine {
         id: &PlaceId,
         at: Option<usize>,
         force: bool,
-        asked: Option<CallerAsk>,
+        asked: Option<StopAsked>,
     ) -> Result<AgentEnded, String> {
+        // A caller's stop waits for the settle of the place that runs, reads
+        // what it left and is recorded before the next one, which then reads
+        // it. The close takes its time after that, with no settle held.
+        let settling = asked.as_ref().and_then(|_| self.settling(id, true));
         let Some(read) = self.store.read(id) else {
             return Ok(AgentEnded::default());
         };
         let Some((index, start)) = live_at(&read.state, at) else {
-            return Ok(AgentEnded::default());
+            return match asked {
+                Some(_) => Err(no_live_agent(id)),
+                None => Ok(AgentEnded::default()),
+            };
         };
         let identity = start.identity.clone();
+        let stops = asked.is_some();
         // Whether a write from here on says that it ended: not where its
         // stage was over before, but that a stop is the end of a session let
         // go to hibernate, which that stop records next.
         let stage = &read.state.stages[index];
         let let_go = stage.end.as_ref().and_then(|end| end.closed);
         let says = match (stage.state, let_go) {
-            (StageState::EndedShort, Some(closed)) => {
-                asked.is_some() && closed.by == ClosedBy::Hibernated
-            }
+            (StageState::EndedShort, Some(closed)) => stops && closed.by == ClosedBy::Hibernated,
             (StageState::EndedShort, None) => true,
             (state, _) => state.running(),
         };
-        let record = || match &asked {
-            Some(ask) => self
-                .ask_or_why(id, CallerAsked { ask: ask.clone() })
-                .map(drop),
-            None => Ok(()),
+        let stop = asked.map(|asked| CallerAsk::Stop {
+            stage: Some(index),
+            by: asked.by,
+            forced: force,
+        });
+        let record = move || {
+            let recorded = match stop {
+                Some(ask) => self.ask_or_why(id, CallerAsked { ask }).map(drop),
+                None => Ok(()),
+            };
+            drop(settling);
+            recorded
         };
         // A command's run is no agent: it is ended with no force, since it
         // has no quiet to wait for, and reads stopped
@@ -261,13 +285,17 @@ impl Engine {
         let starting = (read.state.stages[index].state == StageState::Starting)
             .then(|| self.read_out(&read.state, start, true));
         let mut closed = None;
-        if reading.state != AgentState::Stopped {
-            if !self.quiet_or_bare(start, &reading) && !force {
-                return Err(format!(
-                    "the agent {identity} is not quiet; ask again forced to end it"
-                ));
-            }
-            record()?;
+        let lives = reading.state != AgentState::Stopped;
+        if lives && !self.quiet_or_bare(start, &reading) && !force {
+            return Err(format!(
+                "the agent {identity} is not quiet; ask again forced to end it"
+            ));
+        }
+        // The ask is recorded also of an agent that exited before a settle
+        // judged it, whose last words can still come: its caller's stop has
+        // the last word over them.
+        record()?;
+        if lives {
             closed = self
                 .close_agent(id, start)
                 .map_err(|reason| format!("the agent {identity} did not end: {reason}"))?;
@@ -286,7 +314,7 @@ impl Engine {
         let what = format!("the agent {identity}");
         Ok(AgentEnded {
             unrecorded: unrecorded(&what, stopped.and(ended).err(), closed, says),
-            what: (reading.state != AgentState::Stopped).then_some(what),
+            what: lives.then_some(what),
         })
     }
 
@@ -828,7 +856,10 @@ impl Engine {
     /// stage hibernates ends no agent. The hibernation is over and the
     /// stage reads stopped. When the stage waits on its answer, it stays
     /// ended short with its close read stopped, so nothing resumes it
-    /// after.
+    /// after. A stop is recorded only between two settles of its place, so
+    /// no settle starts a stage again beside it, and what a settle started
+    /// just before is what it stops
+    /// (flume-host-decides-each-places-events-in-turn).
     pub fn stop(&self, place: &PlaceId, force: bool) -> Answer {
         self.stop_by(place, force, self.giver(None))
     }
@@ -859,17 +890,12 @@ impl Engine {
                     Err(reason) => Answer::refused(reason),
                 };
             }
-            return Answer::refused(format!("the place {place} has no live agent"));
+            return Answer::refused(no_live_agent(place));
         }
         if let Some(reason) = self.unread_start(&read.state) {
             return Answer::refused(reason);
         }
-        let stop = CallerAsk::Stop {
-            stage: read.state.live_start().map(|(index, _)| index),
-            by,
-            forced: force,
-        };
-        let ended = match self.end_agent(place, force, Some(stop)) {
+        let ended = match self.end_agent(place, force, Some(StopAsked { by })) {
             Ok(ended) => ended,
             Err(reason) => return Answer::refused(reason),
         };

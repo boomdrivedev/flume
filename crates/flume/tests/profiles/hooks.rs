@@ -129,6 +129,7 @@ impl Host {
         .with_fetcher(self.world.fetcher.clone())
         // One memory for every core, as flume host gives its own.
         .with_held_states(self.world.store.states())
+        .with_left(Arc::new(flume::messages::take_in_at_exit))
     }
 
     /// The place's own folder in the state directory.
@@ -246,23 +247,10 @@ impl Host {
         &self,
         agent: &Agent,
         event: &str,
-        mut input: Value,
+        input: Value,
         env: &[(String, String)],
     ) -> String {
-        let common = json!({
-            "session_id": "4e3c05c8-51c4-4449-8577-4f7038e394bf",
-            "transcript_path": agent.transcript,
-            "cwd": agent.place,
-            "hook_event_name": event_name(event),
-        });
-        for (key, value) in common.as_object().expect("an object") {
-            input
-                .as_object_mut()
-                .expect("an object")
-                .entry(key)
-                .or_insert(value.clone());
-        }
-        self.hook_given(event, &input.to_string(), env)
+        self.hook_given(event, &whole(agent, event, input), env)
     }
 
     /// The hook for `event` asked with `input` as written, in `env`.
@@ -279,15 +267,27 @@ impl Host {
         env: &[(String, String)],
         build: &dyn Fn() -> Result<Engine, String>,
     ) -> String {
+        let answer = self.hook_leaves(event, input, env, build);
+        self.take_in();
+        answer
+    }
+
+    /// The hook for `event` asked as [`Host::hook_over`] asks it, what it
+    /// leaves not taken in yet.
+    fn hook_leaves(
+        &self,
+        event: &str,
+        input: &str,
+        env: &[(String, String)],
+        build: &dyn Fn() -> Result<Engine, String>,
+    ) -> String {
         let env: BTreeMap<String, String> = env.iter().cloned().collect();
-        let answer = hook::hook(
+        hook::hook(
             event,
             input,
             &Start::of(env, Some(self.path("bin/claude"))),
             build,
-        );
-        self.take_in();
-        answer
+        )
     }
 
     /// Takes in what the hooks left, as flume host does.
@@ -436,6 +436,25 @@ fn event_name(word: &str) -> &'static str {
 pub fn decision(out: &str) -> Option<Value> {
     (!out.trim().is_empty())
         .then(|| serde_json::from_str(out.trim()).unwrap_or_else(|error| panic!("{error}: {out}")))
+}
+
+/// `input` over the fields every hook's input carries, for `event` in
+/// `agent`'s session.
+fn whole(agent: &Agent, event: &str, mut input: Value) -> String {
+    let common = json!({
+        "session_id": "4e3c05c8-51c4-4449-8577-4f7038e394bf",
+        "transcript_path": agent.transcript,
+        "cwd": agent.place,
+        "hook_event_name": event_name(event),
+    });
+    for (key, value) in common.as_object().expect("an object") {
+        input
+            .as_object_mut()
+            .expect("an object")
+            .entry(key)
+            .or_insert(value.clone());
+    }
+    input.to_string()
 }
 
 /// The host's pool `work` of one account, `work-1`, whose environment
@@ -1744,6 +1763,26 @@ struct Carried {
     env: Vec<(String, String)>,
 }
 
+/// The host's fill-first pool `work` of two accounts, `work-1` and
+/// `work-2`, whose configuration homes are `first` and `second`.
+fn two_accounts(host: &Host, first: &Path, second: &Path) {
+    let home = |name: &str, folder: &Path| Account {
+        program: "claude".into(),
+        env: BTreeMap::from([(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            folder.to_string_lossy().into_owned(),
+        )]),
+        ..account(name, None)
+    };
+    pool(
+        &host.world,
+        "work",
+        Strategy::FillFirst,
+        vec![home("work-1", first), home("work-2", second)],
+    );
+    host.world.host.set_host_pool(Some("work"));
+}
+
 /// A fill-first pool of two accounts whose configuration homes are
 /// scratch folders, the second's `projects` a link to the first's: the
 /// fix's code agent under work-1 acks in `SESSION`, its transcript in
@@ -1757,21 +1796,7 @@ fn carried(host: &Host) -> Carried {
     let first = host.path("home-1");
     let second = host.path("home-2");
     std::fs::create_dir_all(&second).expect("the second home");
-    let home = |name: &str, folder: &Path| Account {
-        program: "claude".into(),
-        env: BTreeMap::from([(
-            "CLAUDE_CONFIG_DIR".to_string(),
-            folder.to_string_lossy().into_owned(),
-        )]),
-        ..account(name, None)
-    };
-    pool(
-        &host.world,
-        "work",
-        Strategy::FillFirst,
-        vec![home("work-1", &first), home("work-2", &second)],
-    );
-    host.world.host.set_host_pool(Some("work"));
+    two_accounts(host, &first, &second);
     let stopped = host.launch("fix");
     host.hold_lease(&stopped);
     let folder = first.join("projects").join(
@@ -1845,6 +1870,387 @@ fn carried(host: &Host) -> Carried {
         transcript,
         env,
     }
+}
+
+/// A fix's code agent under work-1 of two accounts, its start run under its
+/// lease, with the environment its hooks run in.
+fn leased_under_work_1(host: &Host) -> (Agent, Vec<(String, String)>) {
+    let (first, second) = (host.path("home-1"), host.path("home-2"));
+    for home in [&first, &second] {
+        std::fs::create_dir_all(home).expect("an account's home");
+    }
+    two_accounts(host, &first, &second);
+    let agent = host.launch("fix");
+    host.hold_lease(&agent);
+    let mut env = agent.env();
+    env.push((
+        "CLAUDE_CONFIG_DIR".into(),
+        first.to_string_lossy().into_owned(),
+    ));
+    (agent, env)
+}
+
+/// What the hooks of an agent say whose first turn stops at its account's
+/// limit and whose session then ends, in order.
+fn stopped_at_its_limit(agent: &Agent) -> [(&'static str, Value); 4] {
+    [
+        ("session-start", json!({ "source": "startup" })),
+        ("user-prompt-submit", json!({ "prompt": agent.prompt })),
+        (
+            "stop-failure",
+            json!({
+                "error": "rate_limit",
+                "last_assistant_message": "You've hit your session limit · resets 5pm (UTC)",
+            }),
+        ),
+        ("session-end", json!({ "reason": "other" })),
+    ]
+}
+
+/// The state of the place's first stage, its start's number and the name of
+/// that start's account.
+fn code_of(host: &Host, place: &str) -> (StageState, u32, Option<String>) {
+    let held = host
+        .engine()
+        .held(&PlaceId::new(place))
+        .expect("the place's state");
+    let stage = &held.state.stages[0];
+    let start = stage.start.as_ref().expect("code's start");
+    (
+        stage.state,
+        start.n,
+        start.account.as_ref().map(|account| account.name.clone()),
+    )
+}
+
+#[test]
+fn an_exit_heard_before_what_the_agent_left_goes_on_under_the_next_account() {
+    // The agent-observation spec's "An exit heard before what the agent
+    // left": the first `taken` messages of an agent stopped at its limit
+    // are taken in, the rest stand in the place's folder when
+    // its exit is heard. Whichever they are, its receipt and its limit are
+    // read before the start is judged, and code goes on under work-2
+    // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    for taken in 0..3 {
+        let host = Host::new(&format!("left-{taken}"));
+        let (agent, env) = leased_under_work_1(&host);
+        let said = stopped_at_its_limit(&agent);
+        for (n, (event, input)) in said.into_iter().enumerate() {
+            // With its prompt's receipt taken in, the stage begins before
+            // the exit, whose settle then reads the stage's end.
+            if n == 2 && taken == 2 {
+                host.settle(&agent.place);
+                assert_eq!(code_of(&host, &agent.place).0, StageState::Begun);
+            }
+            if n < taken {
+                host.hook_in(&agent, event, input, &env);
+            } else {
+                let input = whole(&agent, event, input);
+                host.hook_leaves(event, &input, &env, &|| Ok(host.engine()));
+            }
+        }
+        host.end_lease(&agent);
+        host.settle(&agent.place);
+        let (state, start, account) = code_of(&host, &agent.place);
+        assert_eq!(
+            (state, start, account.as_deref()),
+            (StageState::Starting, 2, Some("work-2")),
+            "code after the exit, {taken} taken in"
+        );
+    }
+}
+
+/// Whether the host's documents hold work-1 spent.
+fn spent(host: &Host) -> bool {
+    host.work_1_document()
+        .is_some_and(|document| !document["until"].is_null())
+}
+
+/// Has the hooks of `agent` leave each of `said`, taking none of it in.
+fn leave_each(
+    host: &Host,
+    agent: &Agent,
+    env: &[(String, String)],
+    said: impl IntoIterator<Item = (&'static str, Value)>,
+) {
+    for (event, input) in said {
+        let input = whole(agent, event, input);
+        host.hook_leaves(event, &input, env, &|| Ok(host.engine()));
+    }
+}
+
+#[test]
+fn a_limit_and_an_exit_end_alike_in_each_order() {
+    // The agent-observation spec's "A limit told in each order": the word
+    // of the limit taken in and then the exit; the exit and then the word,
+    // before the exit is judged; and the exit judged, then the word. Each
+    // ends with work-1 spent and code's second start under work-2
+    // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    for order in ["word-exit", "exit-word", "judged-word"] {
+        let host = Host::new(order);
+        let (agent, env) = leased_under_work_1(&host);
+        let said = stopped_at_its_limit(&agent);
+        match order {
+            "word-exit" => {
+                leave_each(&host, &agent, &env, said);
+                host.take_in();
+                host.end_lease(&agent);
+            }
+            "exit-word" => {
+                host.end_lease(&agent);
+                leave_each(&host, &agent, &env, said);
+            }
+            _ => {
+                host.end_lease(&agent);
+                host.settle(&agent.place);
+                assert_eq!(
+                    code_of(&host, &agent.place),
+                    (StageState::NeverBegun, 1, Some("work-1".into())),
+                    "code once its exit is judged"
+                );
+                leave_each(&host, &agent, &env, said);
+                host.take_in();
+            }
+        }
+        host.settle(&agent.place);
+        assert_eq!(
+            (code_of(&host, &agent.place), spent(&host)),
+            ((StageState::Starting, 2, Some("work-2".into())), true),
+            "{order}: code, and whether work-1 is spent"
+        );
+    }
+}
+
+#[test]
+fn a_limit_told_of_a_begun_start_read_lost_goes_on() {
+    // The same third order of a start whose stage had begun, so its exit
+    // was judged lost.
+    let host = Host::new("lost-word");
+    let (agent, env) = leased_under_work_1(&host);
+    let [started, received, failed, ended] = stopped_at_its_limit(&agent);
+    for (event, input) in [started, received] {
+        host.hook_in(&agent, event, input, &env);
+    }
+    host.settle(&agent.place);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    assert_eq!(code_of(&host, &agent.place).0, StageState::Lost);
+    leave_each(&host, &agent, &env, [failed, ended]);
+    host.take_in();
+    host.settle(&agent.place);
+    assert_eq!(
+        (code_of(&host, &agent.place), spent(&host)),
+        ((StageState::Starting, 2, Some("work-2".into())), true)
+    );
+}
+
+#[test]
+fn a_limit_told_after_a_retry_marks_the_account_alone() {
+    // A limit is the account's: told of a start that its caller's retry
+    // replaced, it marks work-1 spent and starts nothing more.
+    let host = Host::new("late-retry");
+    let (agent, env) = leased_under_work_1(&host);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    let id = PlaceId::new(&agent.place);
+    let again = host
+        .engine()
+        .retry(&id, flume_core::Retry::Current, None, false);
+    assert!(again.refusal().is_none(), "{again:?}");
+    assert_eq!(code_of(&host, &agent.place).1, 2, "code's retry");
+    leave_each(&host, &agent, &env, stopped_at_its_limit(&agent));
+    host.take_in();
+    assert!(spent(&host), "work-1 is not spent");
+    host.settle(&agent.place);
+    assert_eq!(code_of(&host, &agent.place).1, 2, "code's starts");
+}
+
+#[test]
+fn a_late_limit_of_an_agent_begun_otherwise_spends_no_account() {
+    // The agent-observation spec's "A late limit of another account": the
+    // agent ran under another configuration home than its start's, so the
+    // limit that its hooks tell of once its exit was judged is not work-1's,
+    // with its start still its stage's and with a retry's in its place
+    // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+    for retried in [false, true] {
+        let host = Host::new(&format!("late-other-{retried}"));
+        let (agent, mut env) = leased_under_work_1(&host);
+        let elsewhere = host.path("home-9").to_string_lossy().into_owned();
+        for (name, value) in &mut env {
+            if name == "CLAUDE_CONFIG_DIR" {
+                value.clone_from(&elsewhere);
+            }
+        }
+        host.end_lease(&agent);
+        host.settle(&agent.place);
+        if retried {
+            let id = PlaceId::new(&agent.place);
+            let again = host
+                .engine()
+                .retry(&id, flume_core::Retry::Current, None, false);
+            assert!(again.refusal().is_none(), "{again:?}");
+        }
+        let before = code_of(&host, &agent.place);
+        leave_each(&host, &agent, &env, stopped_at_its_limit(&agent));
+        host.take_in();
+        host.settle(&agent.place);
+        assert_eq!(
+            (code_of(&host, &agent.place), spent(&host)),
+            (before, false),
+            "retried {retried}: code, and whether work-1 is spent"
+        );
+    }
+}
+
+#[test]
+fn a_limit_told_after_a_callers_stop_marks_the_account_alone() {
+    // The agent-observation spec's "A limit told after a caller's stop": the
+    // agent exited, and its caller stops it before a settle judges that,
+    // while its stage was starting or had begun; then its hooks' last words
+    // come. The account is spent, and the stage waits for its caller
+    // (a-stop-ends-the-agent-and-nothing-else).
+    for begun in [false, true] {
+        let host = Host::new(&format!("stop-{begun}"));
+        let (agent, env) = leased_under_work_1(&host);
+        let mut late = stopped_at_its_limit(&agent).to_vec();
+        if begun {
+            for (event, input) in late.drain(..2) {
+                host.hook_in(&agent, event, input, &env);
+            }
+            host.settle(&agent.place);
+            assert_eq!(code_of(&host, &agent.place).0, StageState::Begun);
+        }
+        // Under a kept watch a stop settles nothing first.
+        host.engine().settle_every(60);
+        host.end_lease(&agent);
+        let stopped = host.engine().stop(&PlaceId::new(&agent.place), true);
+        assert!(stopped.refusal().is_none(), "{stopped:?}");
+        leave_each(&host, &agent, &env, late);
+        host.take_in();
+        host.settle(&agent.place);
+        let state = match begun {
+            true => StageState::Stopped,
+            false => StageState::NeverBegun,
+        };
+        assert_eq!(
+            (code_of(&host, &agent.place), spent(&host)),
+            ((state, 1, Some("work-1".into())), true),
+            "begun {begun}: code, and whether work-1 is spent"
+        );
+    }
+}
+
+#[test]
+fn a_limit_of_a_stopped_agent_whose_exit_is_not_heard_marks_its_account() {
+    // The agent-observation spec's "A limit told before the stopped agent's
+    // exit is heard": code read never begun at its limit, its agent alive;
+    // the caller's stop, whose close the terminal cannot make; the agent's
+    // words; and then its exit.
+    let host = Host::new("stop-unheard");
+    let (agent, env) = leased_under_work_1(&host);
+    host.world.host.advance(24 * 3600);
+    host.settle(&agent.place);
+    assert_eq!(code_of(&host, &agent.place).0, StageState::NeverBegun);
+    let stopped = host.engine().stop(&PlaceId::new(&agent.place), true);
+    assert!(stopped.refusal().is_some(), "the printed command closed it");
+    leave_each(&host, &agent, &env, stopped_at_its_limit(&agent));
+    host.take_in();
+    host.settle(&agent.place);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    assert_eq!(
+        (code_of(&host, &agent.place), spent(&host)),
+        ((StageState::NeverBegun, 1, Some("work-1".into())), true),
+        "code, and whether work-1 is spent"
+    );
+}
+
+#[test]
+fn a_late_limit_that_only_a_look_heard_goes_on_at_the_next_watch_settle() {
+    // The agent-observation spec's "A limit whose ask for a settle is lost":
+    // the stage's stall is recorded, so nothing else of the place is
+    // pending; a look takes the limit in and nobody asks for its settle. The
+    // settle of the pending places starts code under work-2
+    // (a-settle-reads-only-the-places-where-something-is-pending).
+    let host = Host::new("lost-ask");
+    let (agent, env) = leased_under_work_1(&host);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    host.world.host.advance(flume_seams::STALL_AFTER + 1);
+    host.engine().settle_every(60);
+    host.engine().settle_every(60);
+    leave_each(&host, &agent, &env, stopped_at_its_limit(&agent));
+    host.take_in();
+    assert!(spent(&host), "work-1 is not spent");
+    host.engine().settle_every(60);
+    assert_eq!(
+        code_of(&host, &agent.place),
+        (StageState::Starting, 2, Some("work-2".into())),
+        "code after the watch's settle"
+    );
+}
+
+#[test]
+fn a_retried_start_that_stops_short_at_once_is_heard_the_first_time() {
+    // The caller-acts spec's "A stop-short before the receipt is taken in":
+    // the receipt of a retried start's prompt stands in the place's folder,
+    // taken in by nothing, when its agent runs `flume needs`
+    // (an-agent-stops-short-only-through-flume-with-its-starts-secret).
+    let host = Host::new("needs-at-once");
+    let prompt = format!("{PROMPT}{{{{#words}}}} {{{{words}}}}{{{{/words}}}}");
+    let code = stage("code", Some(Deliverable::Commits), &prompt);
+    let kinds = vec![kind("fix", false, vec![code])];
+    host.world.kinds.set_kinds(REPOSITORY, kinds);
+    let (first, env) = leased_under_work_1(&host);
+    host.end_lease(&first);
+    host.settle(&first.place);
+    let id = PlaceId::new(&first.place);
+    let words = "Keep the old name.".to_string();
+    let again = host
+        .engine()
+        .retry(&id, flume_core::Retry::Current, Some(words), false);
+    assert!(again.refusal().is_none(), "{again:?}");
+    let agent = host.agent(&first.place);
+    host.hold_lease(&agent);
+    let mut said = agent.env();
+    said.extend(
+        env.into_iter()
+            .filter(|(name, _)| name == "CLAUDE_CONFIG_DIR"),
+    );
+    let [started, received, ..] = stopped_at_its_limit(&agent);
+    leave_each(&host, &agent, &said, [started, received]);
+    let kind = flume_seams::StopKind::NeedsAnswer;
+    let answer = host
+        .engine()
+        .needs(&agent.identity, &agent.secret, "which way?", kind);
+    assert!(answer.refusal().is_none(), "{answer:?}");
+    let held = host.engine().held(&id).expect("the place's state");
+    let stage = &held.state.stages[0];
+    let start = stage.start.as_ref().expect("code's start");
+    assert_eq!(
+        (stage.state, start.n, &stage.untaken),
+        (StageState::EndedShort, 2, &None)
+    );
+    assert!(start.prompt.received_at.is_some(), "its prompt's receipt");
+}
+
+#[test]
+fn an_exit_of_an_agent_that_left_nothing_is_never_begun() {
+    // The agent-observation spec's "An exit with nothing left": an agent
+    // that said it started and exits with no message of its prompt had not
+    // begun, and its stage waits on its caller (never-begun).
+    let host = Host::new("left-nothing");
+    let (agent, env) = leased_under_work_1(&host);
+    let [(event, input), ..] = stopped_at_its_limit(&agent);
+    host.hook_in(&agent, event, input, &env);
+    assert_eq!(code_of(&host, &agent.place).0, StageState::Starting);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    assert_eq!(
+        code_of(&host, &agent.place),
+        (StageState::NeverBegun, 1, Some("work-1".into())),
+        "code after the exit"
+    );
 }
 
 /// Fills the transcript at `path` to `length` bytes with one record of

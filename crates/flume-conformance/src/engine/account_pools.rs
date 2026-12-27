@@ -33,7 +33,7 @@ use flume_core::{
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -261,6 +261,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "account pools: Every account full: a code agent stopped at its weekly limit, its terminal reading no state, with work-1 full until Monday and work-2 spent until 15:00, is ended and code waits for room on the host naming 15:00, then starts on work-2 once 15:00 passes",
             cites: &["146", "145", "185"],
             run: every_account_full,
+        },
+        Scenario {
+            name: "account pools: a limit told once its start's exit was judged never begun spends the account, and the stage goes on under the next one, waiting on no caller",
+            cites: &["146", "31"],
+            run: a_limit_told_after_the_exit_was_judged,
+        },
+        Scenario {
+            name: "account pools: a limit told of a start that its caller stopped before it began leaves the stage to its caller",
+            cites: &["146", "31"],
+            run: a_limit_told_after_a_callers_stop,
+        },
+        Scenario {
+            name: "account pools: a caller's stop has the last word over a limit told later, of an agent that exited before the stop and no settle judged, one still running of a stage read never begun, one whose exit is heard after its prompt's receipt, and one whose close was refused; each account is spent",
+            cites: &["146", "51"],
+            run: a_callers_stop_has_the_last_word,
+        },
+        Scenario {
+            name: "account pools: a caller's stop made while a settle moves a started stage on from a spent account waits for that settle, and leaves no agent of the stage running",
+            cites: &["146", "51"],
+            run: a_stop_beside_a_settle_that_moves_on,
+        },
+        Scenario {
+            name: "account pools: a limit told, once its exit was judged, of an agent that began without its settings spends no account and starts nothing",
+            cites: &["146", "31"],
+            run: a_late_limit_of_an_unsettled_agent,
         },
         Scenario {
             name: "account pools: Working, though its record names a limit: a code agent whose record names a usage limit and whose terminal reads it working spends its account and is neither ended nor moved",
@@ -3250,6 +3275,240 @@ fn every_account_full(_: &()) -> Outcome {
         account_of(&world, &id, "code"),
         on("work", "work-2"),
         "code's start once 15:00 passed"
+    );
+    Ok(())
+}
+
+/// The fix `one` on work-1 of two accounts, its code agent opened and not
+/// yet started by its own word.
+fn code_starting(world: &World) -> Result<(PlaceId, Identity), String> {
+    fill_first_at_homes(world);
+    let who = World::identity("fix", "one", "code", 1);
+    world.agent.set_started(&who, Reading::No);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Starting),
+        "code before its end"
+    );
+    Ok((id, who))
+}
+
+fn a_limit_told_after_the_exit_was_judged(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, who) = code_starting(&world)?;
+    world.terminal.send_exit(&who, Exit::Code { code: 0 });
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        "code once its exit is judged"
+    );
+    stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
+    world.settle(&id);
+    ensure!(
+        spent_until(&world, "work", "work-1").is_some(),
+        "work-1 is not recorded spent"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (held.stages[0].starts, account_of(&world, &id, "code")),
+        (2, on("work", "work-2")),
+        "code's start after the limit"
+    );
+    let waiting_on = world.status(&id)?.waiting_on;
+    ensure!(
+        waiting_on.is_none(),
+        "the place waits on its caller: {waiting_on:?}"
+    );
+    Ok(())
+}
+
+fn a_limit_told_after_a_callers_stop(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, who) = code_starting(&world)?;
+    let stopped = world.engine().stop(&id, true);
+    ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
+    world.terminal.send_exit(&who, Exit::Code { code: 0 });
+    world.settle(&id);
+    stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
+    world.settle(&id);
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (held.stages[0].starts, held.stages[0].state),
+        (1, StageState::NeverBegun),
+        "code after its caller's stop"
+    );
+    Ok(())
+}
+
+/// Whether an agent of code runs, its exit not recorded.
+fn code_runs(held: &HeldState) -> bool {
+    let start = held.stages[0].start.as_ref();
+    start.is_some_and(|start| !start.exited())
+}
+
+/// Ensures that code, stopped by its caller, stays with its one start once
+/// its agent's limit is told and its place settled, work-1 spent.
+fn stays_stopped(world: &World, id: &PlaceId, case: &str) -> Outcome {
+    let who = stops_at_limit(world, "one", 1, Some(world.host.now() + 3600));
+    // As flume host does once it takes the agent's word in.
+    world.engine().limit_told(id, &who.to_string())?;
+    world.settle(id);
+    world
+        .terminal
+        .send_exit(&World::identity("fix", "one", "code", 1), Exit::Ended);
+    world.settle(id);
+    world.settle(id);
+    let held = world.held(id).ok_or("no held state")?;
+    ensure_eq!(
+        (held.stages[0].starts, code_runs(&held)),
+        (1, false),
+        format!("{case}: code's starts, and whether an agent of it runs")
+    );
+    ensure!(
+        spent_until(world, "work", "work-1").is_some(),
+        "{case}: work-1 is not recorded spent"
+    );
+    ensure!(
+        world.status(id)?.waiting_on.is_some(),
+        "{case}: the place does not wait on its caller"
+    );
+    Ok(())
+}
+
+fn a_callers_stop_has_the_last_word(_: &()) -> Outcome {
+    let stopped = |world: &World, id: &PlaceId, case: &str| -> Outcome {
+        let stopped = world.engine().stop(id, true);
+        ensure!(stopped.refusal().is_none(), "{case}: the stop: {stopped:?}");
+        Ok(())
+    };
+    // Its exit is heard, and no settle judged it: a watch is kept, so the
+    // stop settles nothing first.
+    let case = "exited";
+    let world = World::new();
+    let (id, who) = code_starting(&world)?;
+    world.engine.settle_every(120);
+    world.terminal.send_exit(&who, Exit::Code { code: 0 });
+    stopped(&world, &id, case)?;
+    stays_stopped(&world, &id, case)?;
+    // The stage reads never begun, and its agent still works.
+    let case = "never begun, still running";
+    let world = World::new();
+    fill_first_at_homes(&world);
+    let who = World::identity("fix", "one", "code", 1);
+    world.agent.receives_at(&who, None);
+    world.terminal.hold_exit(&who);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        format!("{case}: code before the stop")
+    );
+    ensure!(
+        world.held(&id).is_some_and(|held| code_runs(&held)),
+        "{case}: no agent of code runs"
+    );
+    world.terminal.set_state(&who, AgentState::Working);
+    stopped(&world, &id, case)?;
+    stays_stopped(&world, &id, case)?;
+    // Its exit is not heard yet when its prompt's receipt comes.
+    let case = "receipt after the stop";
+    let world = World::new();
+    let (id, who) = code_starting(&world)?;
+    world.terminal.hold_exit(&who);
+    stopped(&world, &id, case)?;
+    world.agent.set_started(&who, Reading::Yes);
+    world.agent.receives_at(&who, Some(0));
+    stays_stopped(&world, &id, case)?;
+    // The terminal refused its close, and it stops at its limit after.
+    let case = "close refused";
+    let world = World::new();
+    fill_first_at_homes(&world);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        format!("{case}: code before the stop")
+    );
+    let who = World::identity("fix", "one", "code", 1);
+    world.terminal.refuse_close(&who);
+    ensure!(
+        world.engine().stop(&id, true).refusal().is_some(),
+        "{case}: the stop was taken"
+    );
+    world.terminal.allow_close(&who);
+    stays_stopped(&world, &id, case)
+}
+
+fn a_stop_beside_a_settle_that_moves_on(_: &()) -> Outcome {
+    let world = World::new();
+    fill_first_at_homes(&world);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    world.engine.settle_every(120);
+    let who = stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
+    let (other, stopping, host) = (world.engine(), id.clone(), world.host.clone());
+    let stop = Arc::new(Mutex::new(None));
+    let handle = stop.clone();
+    // The stop, asked as the settle ends the spent agent, either runs to its
+    // end or waits for that settle.
+    world.terminal.during_next_close(move || {
+        let thread = std::thread::spawn(move || other.stop(&stopping, true));
+        while !thread.is_finished() && host.settles_waiting() == 0 {
+            std::thread::yield_now();
+        }
+        *handle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(thread);
+    });
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.settle(&id);
+    let thread = stop
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+        .ok_or("the settle ended no agent")?;
+    let answer = thread.join().map_err(|_| "the stop panicked")?;
+    ensure!(answer.refusal().is_none(), "the stop: {answer:?}");
+    world.settle(&id);
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure!(
+        !code_runs(&held),
+        "an agent of code runs after its caller's stop: {:?}",
+        held.stages[0].state
+    );
+    Ok(())
+}
+
+fn a_late_limit_of_an_unsettled_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, who) = code_starting(&world)?;
+    world.terminal.send_exit(&who, Exit::Code { code: 0 });
+    world.settle(&id);
+    world.agent.set_started_without(
+        &who,
+        Unsettled {
+            different: vec!["CLAUDE_CONFIG_DIR".into()],
+            ..Unsettled::default()
+        },
+    );
+    stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
+    world.settle(&id);
+    ensure!(
+        spent_until(&world, "work", "work-1").is_none(),
+        "work-1 is recorded spent by another account's limit"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (held.stages[0].starts, held.stages[0].state),
+        (1, StageState::NeverBegun),
+        "code after the limit"
     );
     Ok(())
 }
