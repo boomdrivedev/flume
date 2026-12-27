@@ -94,13 +94,19 @@ A part holds the moment that it was read at. Putting together adds the time sinc
 A read that a change causes asks the merge queue, through its seam, only about these:
 
 - the repository of each place that the change names, for the place's submission and copies;
-- a repository that the one subscription heard a change in, for its places that the queue can move and for the second half of its part.
+- the repository of a place whose agent the host's part shows started or ended, since that place is read with the change (decision 2);
+- a repository that the one subscription heard a change in, for its places that the queue can move and for the second half of its part;
+- a repository that a client names while no part of it is kept, for its part.
 
 The host's part asks the merge queue nothing. Putting together asks nothing either, so the ask that `place_status_read` starts today for a place with no submission read moves into the reading. Where one read takes places and the part of one repository, they share one `read_repository`. The answers about every other repository stand as last read, with their ages (decision 7).
 
 The subscription follows only the repositories where a change can move a place (`Engine::followed`), and that set does not grow for status. A repository outside it is asked about when one of its places changes, and at the round. The round asks once about each repository, so the asks of a minute are one for each repository and one for each change, where today they are their product.
 
 - Not taken: building the submissions and the copies from the subscription's documents. They do not hold the records of a decided submission, as `flume-reads-sluices-records-on-sluice-hosts-socket` found, so a second reader would give other answers than the ask.
+
+### 9. A subscription waits for its client with no bound
+
+flume host waits 60 seconds for a client's hello and for its ask. A subscription then waits for a change, a round, a stop or its client's close, and none of these waits is bounded. A client that follows a quiet host sends nothing, so its silence says nothing of whether it is there. Its close, or a document that it does not take, ends the connection.
 
 ### Departures from claims
 

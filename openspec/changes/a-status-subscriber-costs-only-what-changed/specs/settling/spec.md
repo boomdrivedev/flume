@@ -53,6 +53,15 @@ At each change, `flume host` SHALL read again the parts of its status that the c
 
 ## ADDED Requirements
 
+### Requirement: A subscription stays open however long nothing changes
+
+`flume host` SHALL put no bound on how long a subscription waits for a change or for its client to close the connection. The bound on a client's hello and on its ask SHALL end with the ask (flume-host-serves-status-and-its-subscription-on-its-socket).
+
+#### Scenario: A subscription with no change for minutes
+
+- **WHEN** the unit test `a_quiet_subscription_stays_until_its_client_closes_it` has a client subscribe, the answer stays the same for three minutes on a paused clock, and then differs
+- **THEN** the connection stays open, the client gets the new document on it, and flume host ends it once the client closes it
+
 ### Requirement: Each change names the parts of the status that it changed
 
 A settle, a commit, a message and a file event in a place's folder SHALL name their place. A change of no place SHALL name the host's part, and one that does not say what it changed SHALL name every part (flume-host-answers-status-from-the-status-it-keeps).
@@ -87,7 +96,7 @@ Where a change is heard in a repository that a part is kept of, `flume host` SHA
 
 ### Requirement: The merge queue is asked again only about the repository that changed
 
-Between two rounds, `flume host` SHALL ask the merge queue for its status only about the repository of a place that a change names, and about a repository that its one subscription heard a change in. Of every other repository it SHALL give the merge queue's answer as last read, each copy with its age. The places and the part of one repository SHALL share one ask of its submissions and copies (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription, one-read-in-flight).
+Between two rounds, `flume host` SHALL ask the merge queue about the repository of a place that a change names or whose agent started or ended, about one that a change was heard in, and about one that a client names with no part kept, and about no other. Of every other it SHALL give the answer as last read, each copy with its age. The places and the part of one repository SHALL share one ask (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription, one-read-in-flight).
 
 #### Scenario: A change heard in one of 30 repositories
 
