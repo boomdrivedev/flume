@@ -2434,6 +2434,19 @@ impl StageHeld {
             start.stop_asked = true;
         }
     }
+
+    /// Whether its start is a command's run that still takes its exit: one
+    /// that is not over, or one judged with no exit recorded, whose exit
+    /// can still come.
+    pub fn takes_exit(&self) -> bool {
+        let judged_with_none = || {
+            let ran = self.end.as_ref().and_then(|end| end.ran.as_ref());
+            ran.is_some_and(|ran| ran.exit.is_none())
+        };
+        self.start
+            .as_ref()
+            .is_some_and(|start| start.command && (!start.exited() || judged_with_none()))
+    }
 }
 
 /// What a retry gave a stage whose start has not begun: the question the

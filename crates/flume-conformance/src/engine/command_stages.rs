@@ -193,6 +193,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: began_otherwise_and_stopped_with_no_exit,
         },
         Scenario {
+            name: "command stages: a move whose exit is told in each order with the two reads of it and the end of its program ends by that exit, one told after both reads leaves it failed once with status giving the exit, and one never told is failed at the settle that hears its program gone",
+            cites: &["96", "224"],
+            run: an_exit_told_in_each_order,
+        },
+        Scenario {
             name: "command stages: a move a terminal reads as unknown, no exit recorded, stays begun and nothing fails it",
             cites: &["96", "224"],
             run: a_terminal_that_reads_nothing,
@@ -825,6 +830,162 @@ fn began_otherwise_and_stopped_with_no_exit(_: &()) -> Outcome {
         "the failure's words: {words}"
     );
     ensure_eq!(end.ran.and_then(|ran| ran.exit), None, "the exit recorded");
+    Ok(())
+}
+
+/// When the exit of a run is told, of the settle that reads it twice: once
+/// before it asks whether the run's program lives, and once after it heard
+/// that program gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Told {
+    /// Before the first read.
+    BeforeBoth,
+    /// After the first read and before the program ends.
+    BetweenBeforeTheEnd,
+    /// After the program was heard gone, as what the run left is taken in.
+    BetweenAfterTheEnd,
+    /// After the second read and before the end is written.
+    AfterBoth,
+    /// Once the run was judged, its end written.
+    OnceJudged,
+    /// Never: the run was killed.
+    Never,
+}
+
+/// The place `name` whose move began and committed, settled once while the
+/// program ends just after the first read of the exit, 0, which is told as
+/// `told` says. No clock moves.
+fn settled_as(world: &World, name: &str, told: Told) -> Result<PlaceId, String> {
+    let id = begun_move(world, name)?;
+    world.commit(&format!("update/{name}"), &["pins.lock"]);
+    let identity = World::identity("update", name, "main.move#1/1", 1);
+    let start = the_move(world, name, 1)?.start.ok_or("no start")?;
+    let secret = start.secret.0;
+    let path = ran_file(world, name, 1, 1, flume_core::command::EXIT);
+    let tells = {
+        let (engine, identity) = (world.engine(), identity.to_string());
+        move || {
+            engine
+                .exited(&identity, &secret, 0)
+                .expect("the exit is taken");
+        }
+    };
+    let ends = {
+        let terminal = world.terminal.clone();
+        move || terminal.set_state(&identity, AgentState::Stopped)
+    };
+    let mut after = None;
+    let engine = world.engine();
+    let engine = match told {
+        Told::BeforeBoth => {
+            tells();
+            ends();
+            engine
+        }
+        Told::BetweenBeforeTheEnd => {
+            world.store.after_next_read(&path, move || {
+                tells();
+                ends();
+            });
+            engine
+        }
+        Told::BetweenAfterTheEnd => {
+            world.store.after_next_read(&path, ends);
+            let tells = std::sync::Mutex::new(Some(tells));
+            engine.with_left(std::sync::Arc::new(move |_, _| {
+                if let Some(tells) = tells.lock().expect("what is left").take() {
+                    tells();
+                }
+                vec![]
+            }))
+        }
+        Told::AfterBoth => {
+            let (store, again) = (world.store.clone(), path.clone());
+            world.store.after_next_read(&path, move || {
+                ends();
+                store.after_next_read(&again, tells);
+            });
+            engine
+        }
+        Told::OnceJudged => {
+            world.store.after_next_read(&path, ends);
+            after = Some(tells);
+            engine
+        }
+        Told::Never => {
+            world.store.after_next_read(&path, ends);
+            engine
+        }
+    };
+    engine.settle(Some(&id));
+    if let Some(tells) = after {
+        tells();
+    }
+    Ok(id)
+}
+
+fn an_exit_told_in_each_order(_: &()) -> Outcome {
+    for told in [
+        Told::BeforeBoth,
+        Told::BetweenBeforeTheEnd,
+        Told::BetweenAfterTheEnd,
+    ] {
+        let world = World::new();
+        world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+        settled_as(&world, "a", told)?;
+        let run = the_move(&world, "a", 1)?;
+        ensure_eq!(
+            (
+                run.state,
+                run.end.and_then(|end| end.ran).and_then(|ran| ran.exit)
+            ),
+            (StageState::Delivered, Some(0)),
+            format!("the move whose exit is told {told:?}")
+        );
+    }
+
+    for (told, exit) in [
+        (Told::AfterBoth, Some(0)),
+        (Told::OnceJudged, Some(0)),
+        (Told::Never, None),
+    ] {
+        let world = World::new();
+        world.kinds.set_kinds(REPOSITORY, vec![update()]);
+        let id = settled_as(&world, "a", told)?;
+        let ends = |world: &World| {
+            let events = world.drive.events();
+            events
+                .iter()
+                .filter(|event| event.name() == STAGE_ENDED)
+                .filter(|event| event.args()["stage"] == "main.move#1/1")
+                .count()
+        };
+        // Judged at the settle that heard the program gone, and not again.
+        for _ in 0..3 {
+            let run = the_move(&world, "a", 1)?;
+            ensure_eq!(run.state, StageState::Failed, format!("the move, {told:?}"));
+            ensure_eq!(ends(&world), 1, format!("the ends of the move, {told:?}"));
+            let status = world.status(&id)?;
+            let end = status
+                .stages
+                .iter()
+                .find(|stage| stage.name == "main.move#1/1")
+                .and_then(|stage| stage.end.clone())
+                .ok_or("status gives the move no end")?;
+            ensure_eq!(
+                end.ran.and_then(|ran| ran.exit),
+                exit,
+                format!("status's exit, {told:?}")
+            );
+            let words = end.words.unwrap_or_default();
+            ensure!(
+                words.contains("stopped with no exit recorded")
+                    && words.contains("exited with 0") == exit.is_some(),
+                "status's words, {told:?}: {words}"
+            );
+            world.settle(&id);
+        }
+    }
     Ok(())
 }
 

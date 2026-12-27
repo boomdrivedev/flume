@@ -12,16 +12,16 @@
 //! left a message says so, before a settle that a client asks for, before
 //! it answers a status, and once a settle reads the place's agent exited
 //! ([`take_in`]). It removes the file once what
-//! it says is written, or refused as an exit of a run that is over or as
-//! one of no start of the place's. What a hook says of a start that is over
-//! goes to that start's record, and a limit it tells of to its account. A stop
-//! between the two has the message taken in again, which changes nothing.
+//! it says is written, or refused as an exit of a run that is over with its
+//! exit or as one of no start of the place's. What a hook says of a start that
+//! is over goes to that start's record, and a limit it tells of to its account.
+//! A stop between the two has the message taken in again, which changes nothing.
 //! A file that does not read as a message stays where it is, and is said
 //! with its path and why.
 
 use crate::resident::Say;
 use flume_core::Engine;
-use flume_seams::PlaceId;
+use flume_seams::{PlaceId, StageHeld};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,8 +66,8 @@ pub enum Took {
 /// Why a message was not taken in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Untaken {
-    /// It is the exit of a run that is over, or of none of the place's: it
-    /// is said and removed.
+    /// It is the exit of a run that is over with its exit, or of none of the
+    /// place's: it is said and removed.
     Refused(String),
     /// It is in no form that flume reads: it stays, and is said.
     Unread(String),
@@ -325,19 +325,18 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
     let held = engine
         .held(place)
         .ok_or_else(|| Untaken::Failed(format!("the state of {place} cannot be read")))?;
-    let start = held
-        .state
-        .stages
-        .iter()
-        .filter_map(|stage| stage.start.as_ref())
-        .find(|start| start.identity.to_string() == agent);
+    let stage = held.state.stages.iter().find(|stage| {
+        let start = stage.start.as_ref();
+        start.is_some_and(|start| start.identity.to_string() == agent)
+    });
+    let start = stage.and_then(|stage| stage.start.as_ref());
     match &message.said {
         Said::Exited(code) => {
             let start =
                 start.ok_or_else(|| Untaken::Refused(format!("no start of {place} is {agent}")))?;
-            if start.exited() || !start.command {
+            if !stage.is_some_and(StageHeld::takes_exit) {
                 return Err(Untaken::Refused(format!(
-                    "no live command's run is {agent}"
+                    "no command's run that takes its exit is {agent}"
                 )));
             }
             engine
