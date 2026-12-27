@@ -7,7 +7,8 @@
 //! from the parts. It waits only for a read of those that a change before it
 //! named, and the asks that wait with it share that read
 //! (one-read-in-flight). The host's part is read with each such read, from
-//! the places' parts.
+//! the places' parts. Where it shows that an agent of another place started
+//! or ended, that place is read too.
 //!
 //! flume host reads every part at its start, and again with the first pass of
 //! its watch that begins a minute or more after the last such read began. So
@@ -704,7 +705,7 @@ pub(crate) mod tests {
     use flume_conformance::engine::world::{launch, launched, World, REPOSITORY};
     use flume_core::{CopiesStatus, PlaceStatus, RepositoryStatus};
     use flume_seams::{
-        Binding, BindingHeld, CopiesRead, HeldFrom, Host as _, Launch, RemoteCopy, Revision,
+        Binding, BindingHeld, CopiesRead, Exit, HeldFrom, Host as _, Launch, RemoteCopy, Revision,
     };
     use tokio::sync::Notify;
     use weir_resident::kit::{self, Setup};
@@ -894,6 +895,40 @@ pub(crate) mod tests {
                 2,
                 "the first read and the round"
             );
+        });
+    }
+
+    /// The scenario "An exit in another place".
+    #[test]
+    fn an_exit_in_another_place_shows_in_the_same_document() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = Host::over(World::new(), kit.tasks());
+            let one = launched_in(&host.world, REPOSITORY, "one");
+            launched_in(&host.world, REPOSITORY, "two");
+            // The change of the one settles no other place, so nothing but
+            // the read finds the exit.
+            host.world.keep_watch();
+            // Each place's priority, and whether its agent exited.
+            let shown = |places: &[PlaceStatus]| -> Vec<(i64, bool)> {
+                let shown = places.iter().map(|place| {
+                    let agent = place.agent.as_ref().expect("its agent");
+                    (place.priority, agent.observation.exited())
+                });
+                shown.collect()
+            };
+            let before = host.status(&[]).await.0;
+            assert_eq!(shown(&before), [(0, false), (0, false)]);
+
+            let agent = World::identity("fix", "two", "code", 1);
+            host.world.terminal.send_exit(&agent, Exit::Ended);
+            host.prioritise(&one, 5).await;
+            host.changes.tell([Named::Place(one.0.clone())]);
+            let after = host.status(&[]).await.0;
+            assert_eq!(shown(&after), [(5, false), (0, true)]);
+            let asked = held(&host.reads.asked);
+            let asked: Vec<&PlacesAsked> = asked.iter().map(|asked| &asked.places).collect();
+            assert_eq!(asked.len(), 2, "one read holds both: {asked:?}");
+            assert_ne!(asked[1], &PlacesAsked::Every);
         });
     }
 
