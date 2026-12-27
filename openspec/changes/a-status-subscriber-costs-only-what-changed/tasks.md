@@ -28,6 +28,7 @@
 - [x] 3.6 A round that moved a part wakes each subscription, so a change that nobody told of reaches it within the minute. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_missed_word_mends_within_the_minute`, a new test on a paused clock.
 - [x] 3.7 A subscription sends a document only where it differs from the last one sent, its ages left out. Check: `sluice exec <base> -- moon run flume:test-files -- --lib an_age_that_grew_sends_no_document`, a new test.
 - [x] 3.8 A subscription still gets each change once, and the changes of two seconds in one document. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_subscription_gets_each_change_once`.
+- [ ] 3.9 A place whose agent the host's part shows started or ended is read with the change that found it, and the same document holds both (decision 2). Check: `sluice exec <base> -- moon run flume:test-files -- --lib an_exit_in_another_place_shows_in_the_same_document`, a new test.
 
 ## 4. The proof over the socket
 

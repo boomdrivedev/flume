@@ -34,7 +34,7 @@ cannot read SHALL get one `error` line, and the connection SHALL close
 
 ### Requirement: flume host reads status again at each change
 
-At each change, `flume host` SHALL read again the parts of its status that the change names, and no other place and no repository. A settle, a commit, a message and a file event in a place's folder SHALL name their place. A change of no place SHALL name the host's part, and one that does not say what it changed SHALL name every part. The changes of two seconds SHALL make one read for a subscription (one-read-in-flight; flume-host-answers-status-from-the-status-it-keeps).
+At each change, `flume host` SHALL read again the parts of its status that the change names and the host's own part, and no other place and no repository. Where the host's part shows that an agent of another place started or ended, that is a change of that place, and it SHALL be read too. The changes of two seconds SHALL make one read for a subscription (one-read-in-flight; flume-host-answers-status-from-the-status-it-keeps).
 
 #### Scenario: Read again after a settle
 
@@ -46,12 +46,21 @@ At each change, `flume host` SHALL read again the parts of its status that the c
 - **WHEN** the test `one_changed_place_of_200_is_the_one_place_read` has a client subscribe over 200 places in 30 repositories, naming the 30, and commits a change of one place
 - **THEN** the client gets a document that holds the change, the facts of that one place are read once, the facts of the other 199 are not read, none of the 30 repositories is opened for its part, and the merge queue is asked about none of the other 29
 
+#### Scenario: An exit in another place
+
+- **WHEN** the unit test `an_exit_in_another_place_shows_in_the_same_document` changes place A after the agent of place B exited, which nothing told flume host of
+- **THEN** the read after the change of place A finds the exit and reads place B too, and that same document holds the change of A and the exit of B
+
+## ADDED Requirements
+
+### Requirement: Each change names the parts of the status that it changed
+
+A settle, a commit, a message and a file event in a place's folder SHALL name their place. A change of no place SHALL name the host's part, and one that does not say what it changed SHALL name every part (flume-host-answers-status-from-the-status-it-keeps).
+
 #### Scenario: A change that names nothing
 
 - **WHEN** the unit test `a_change_names_its_parts` is given a commit of a place, a commit of no place, a file event in a place's folder, one outside every place's folder, the open of a store, and a change that does not say what it changed
 - **THEN** the first and the third name their place, the second and the fourth name the host's part, and the last two name every part
-
-## ADDED Requirements
 
 ### Requirement: flume host keeps its status in parts
 
