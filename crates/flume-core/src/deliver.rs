@@ -108,6 +108,15 @@ impl Engine {
             // is ended once quiet and its stage started afresh
             // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
             if let Some(words) = uncarried(&held, &start) {
+                // One that its caller asked to stop starts nothing after it.
+                if start.stop_asked {
+                    let gone =
+                        self.state_of(Some(agent.as_ref()), id, &start) == AgentState::Stopped;
+                    if gone {
+                        self.never_begun(id, &held, &start);
+                    }
+                    return gone || sent;
+                }
                 return self.read_uncarried(id, index, &start, words) || sent;
             }
             // An agent begun without its settings is sent no prompt, or
@@ -180,7 +189,7 @@ impl Engine {
                         read_again = true;
                         continue;
                     }
-                    if carries(&start) {
+                    if carries(&start) && !start.stop_asked {
                         let words = if stopped {
                             ENDED_FIRST
                         } else {
@@ -222,7 +231,7 @@ impl Engine {
                     self.take_left(id);
                     continue;
                 }
-                if carries(&start) {
+                if carries(&start) && !start.stop_asked {
                     return self.read_uncarried(id, index, &start, NOT_RECEIVED) || sent;
                 }
                 self.never_begun(id, &held, &start);
@@ -247,7 +256,7 @@ impl Engine {
                     if dialog {
                         return sent;
                     }
-                    if carries(&start) {
+                    if carries(&start) && !start.stop_asked {
                         return self.read_uncarried(id, index, &start, NOT_RECEIVED) || sent;
                     }
                     self.never_begun(id, &held, &start);

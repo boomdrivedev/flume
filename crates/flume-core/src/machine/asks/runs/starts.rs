@@ -1148,7 +1148,8 @@ impl Decides for FailureAdded {
 /// settings
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 /// It answers whether the stage waits so: not where another start took its
-/// stage, or where the stage waits or ended since.
+/// stage, where the caller asked to stop the start, or where the stage waits
+/// or ended since.
 #[derive(Clone, Debug)]
 pub(crate) struct WaitsAgain {
     pub identity: Identity,
@@ -1167,8 +1168,10 @@ impl Decides for WaitsAgain {
             return Step::Keep(false);
         };
         let stage = &mut held.stages[at];
+        let stands = matches!(held.phase, Phase::Making { .. } | Phase::Live);
         let closed = matches!(stage.state, StageState::NeverBegun | StageState::Lost);
-        if held.phase != Phase::Live || !(closed || stage.state.running()) {
+        let stopped = stage.start.as_ref().is_some_and(|start| start.stop_asked);
+        if !stands || stopped || !(closed || stage.state.running()) {
             return Step::Keep(false);
         }
         if let Some(start) = stage.start.as_mut() {

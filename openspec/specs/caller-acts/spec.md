@@ -75,7 +75,7 @@ entry, and a stop SHALL name no entry (31, 51).
 
 ### Requirement: A stop takes its turn with the place's settle
 
-A stop SHALL wait for the settle of its place that runs, and for that one alone, and SHALL then end the agent that lives, so no settle starts a stage again beside it (`flume-host-decides-each-places-events-in-turn`). It SHALL record the caller's ask also where the agent exited and no settle judged it.
+A stop SHALL be recorded only between two settles of its place, so it waits for the one that runs, and SHALL then end the agent that lives, so no settle starts a stage again beside it (`flume-host-decides-each-places-events-in-turn`). No settle and no act SHALL wait for its close. It SHALL be recorded also where the agent exited and no settle judged it.
 
 #### Scenario: A stop beside a settle that moves the stage on
 
