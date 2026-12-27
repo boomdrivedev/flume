@@ -551,14 +551,16 @@ impl PlaceState {
                     selector: settings.selector.or_else(|| selector(&of.stream_selector)),
                     control: of.stream_control.0.clone(),
                 },
-                intent: settings.intent.unwrap_or_else(|| {
-                    let intent = of.intent.as_ref();
-                    IntentKey::Launch {
-                        name: intent.map_or(of.place_name.to_string(), |of| of.name.to_string()),
-                        digest: intent
-                            .and_then(|of| of.digest.0.clone())
-                            .unwrap_or_default(),
-                    }
+                intent: settings.intent.unwrap_or_else(|| match of.intent.as_ref() {
+                    Some(intent) => IntentKey::Launch {
+                        name: intent.name.to_string(),
+                        digest: intent.digest.0.clone().unwrap_or_default(),
+                    },
+                    None => IntentKey::Base {
+                        repository: of.repository.0.clone().unwrap_or_default(),
+                        base: of.base_branch.to_string(),
+                        digest: String::new(),
+                    },
                 }),
                 fixes_as: settings.fixes_as,
                 fix_of: of.fix_reference.as_ref().map(|of| FixOf {
@@ -586,6 +588,7 @@ impl PlaceState {
                 claims_origin: of.claims_origin.0.clone(),
                 launch_id: of.launch_id.0.clone(),
                 take_up: settings.take_up,
+                title: settings.title,
             },
             phase: Phase::Making { by: String::new() },
             readiness: Readiness::default(),

@@ -77,20 +77,20 @@ never as empty (20, C.2).
 flume's own kinds SHALL be built into the binary one declaration per
 version, each with its prompts beside it, and each read like any other:
 fix@1, fix@2, chore@1, chore@2 and change@1 to change@5 as C.2 and
-records 0064 and 0077 give them, change@2's code stage repeating per
-task group and every other change's not, each prompt naming its
+records 0064 and 0077 give them, fix@3 and chore@3 beside them,
+change@2's code stage repeating per task group and every other change's not, each prompt naming its
 deliverable and the way to stop short, and none asking for a submit, a
 push or a rebase (22, 28, 71, 140, 157, C.2).
 
 #### Scenario: The kinds built in
 
 - **WHEN** flume's own kinds are read
-- **THEN** they are fix@1 and fix@2 on `fix/`, chore@1 and chore@2 on `chore/`, and change@1 to change@14 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 and fix@2 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@14 the statechart kinds of propose, apply and verify
+- **THEN** they are fix@1 to fix@3 on `fix/`, chore@1 to chore@3 on `chore/`, and change@1 to change@14 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2, chore@3, fix@2 and fix@3 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@14 the statechart kinds of propose, apply and verify
 
 #### Scenario: Each version's prompts are its own
 
 - **WHEN** flume's own declarations are read
-- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, change@13's three are change@12's, and change@14's three are change@13's with its commits' words and one paragraph added (156, 157)
+- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, chore@3's and fix@3's are chore@2's and fix@2's with one paragraph added, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, change@13's three are change@12's, and change@14's three are change@13's with its commits' words and one paragraph added (156, 157)
 
 #### Scenario: No prompt asks to submit
 
@@ -124,7 +124,7 @@ commit, first, and never rebase (22, 112, C.2).
 
 #### Scenario: A code prompt sent back with a conflict
 
-- **WHEN** the code prompts of fix@1, fix@2, chore@1, chore@2 and change@2 to change@5 are rendered with a conflict's words naming the files contested and the base's revision
+- **WHEN** the code prompts of fix@1 to fix@3, chore@1 to chore@3 and change@2 to change@5 are rendered with a conflict's words naming the files contested and the base's revision
 - **THEN** each tells the agent to `git merge` that revision into the place's branch, resolve those files and commit, before anything else, and never to rebase (112)
 
 ### Requirement: A stage's repeat read through weir's crate
@@ -209,7 +209,7 @@ none (core.4; weir 88 to 93, C.4).
 #### Scenario: Flume's own as packages
 
 - **WHEN** flume's own kinds are read
-- **THEN** each is a package with its identity, `flume/fix@1`, `flume/fix@2`, `flume/chore@1`, `flume/chore@2` and `flume/change@1` to `flume/change@5`, and its hash (156, 157)
+- **THEN** each is a package with its identity, `flume/fix@1` to `flume/fix@3`, `flume/chore@1` to `flume/chore@3` and `flume/change@1` to `flume/change@5`, and its hash (156, 157)
 
 ### Requirement: A declaration's agents tables give own settings
 
@@ -476,6 +476,26 @@ instructions, and earlier versions SHALL keep their content (22, 28,
 
 - **WHEN** each `kind.toml` under flume's own kinds is read
 - **THEN** none gives its kind a `label`, and none of change@4's, chore@2's and fix@2's stages names standing instructions (148, 180)
+
+### Requirement: fix@3 and chore@3 leave to the merge queue what it checks
+
+flume's own fix@3 and chore@3 SHALL be fix@2 and chore@2 at version 3,
+their code prompt holding one paragraph more: the agent formats what it
+changed, tests what it touched alone, runs nothing that the merge queue
+runs on the submission anyway, commits and ends. The paragraph SHALL stand
+over what a repository's own files for agents say of a whole gate. The
+versions before SHALL keep their content, and a bare fix or chore SHALL
+run version 3.
+
+#### Scenario: The one paragraph more
+
+- **WHEN** the code prompts of fix@3 and chore@3 are read
+- **THEN** each is fix@2's with this paragraph added before the line holding `{{needs}}`, and no other prompt of flume's own holds it: "Leave to the merge queue what the merge queue checks. Format what you changed. Where your change has tests, run the tests of what you touched alone, the smallest first. Run nothing that the merge queue runs on your submission anyway, no lint, no types, no archive and no whole gate: the repository's `.config/sluice.toml` names those checks under `required`. What the merge queue does not run, such as a repository's tests, run once for what you touched. A change of text alone runs its formatter and nothing else. Then commit and end: where the merge queue finds something, its words come back to you here. This paragraph stands over what the repository's own files for agents say of a whole gate."
+
+#### Scenario: A bare fix and a bare chore run version 3
+
+- **WHEN** a fix and a chore named with no version are launched in a repository that locks nothing
+- **THEN** status names `flume/fix@3` and `flume/chore@3`, each code agent in `full` from its kind
 
 ### Requirement: change@5's prompts run OpenSpec and ask only by stopping short
 
@@ -1096,3 +1116,17 @@ gives none.
 
 - **WHEN** each `kind.toml` under flume's own kinds is read as TOML
 - **THEN** change@14's gives `lands_as` as `feat` beside `lands = true`, and no other gives `lands_as`
+
+### Requirement: What a kind lands as is read through weir's crate
+
+The kinds profile SHALL give a kind's `lands_as`, as `weir-kinds` reads it, for a simple kind and for a statechart kind, and none where the kind gives none. flume SHALL judge no value of it itself (`flume-defines-no-field-of-the-kind-format`).
+
+#### Scenario: Both formats, given and left out
+
+- **WHEN** the unit test `a_kind_gives_what_it_lands_as` reads a simple kind and a statechart kind that each land with `lands_as = "feat"`, and one of each that lands with none
+- **THEN** the first two give `feat` and the others none
+
+#### Scenario: A kind kept by an older flume
+
+- **WHEN** the unit test `a_kind_kept_with_no_type_reads` reads a kind that a place kept before flume read `lands_as`
+- **THEN** it reads whole, and gives none

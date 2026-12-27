@@ -886,7 +886,7 @@ fn notice_waiting(name: &str, what: &str, key: &str) -> String {
 }
 
 /// A retry of the base place's submission, or its refusal's reason.
-fn retry_submission(world: &World, place: &PlaceId) -> Result<(), String> {
+pub(crate) fn retry_submission(world: &World, place: &PlaceId) -> Result<(), String> {
     match world
         .engine()
         .retry(place, flume_core::Retry::Submission, None, false)

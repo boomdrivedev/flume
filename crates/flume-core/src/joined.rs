@@ -628,14 +628,21 @@ impl Joined {
     }
 
     /// Those of `left`, the takes of the drive `drive` that a look left with
-    /// why, that nobody was told of since the last look that left them so.
+    /// why, that nobody was told of since the last look that left them so. A
+    /// number in the words, as the milliseconds of a network's error, makes
+    /// them no other.
     pub(crate) fn newly_left(&self, drive: &str, left: &[LeftTake]) -> Vec<LeftTake> {
         let told = self.kept.takes_left.lock();
         let mut told = told.unwrap_or_else(PoisonError::into_inner);
         let was = told.insert(drive.to_string(), left.to_vec());
         let was = was.unwrap_or_default();
+        let said = |(launch, lease, words): &LeftTake| {
+            let words = words.replace(|of: char| of.is_ascii_digit(), "");
+            (launch.clone(), *lease, words)
+        };
+        let was: Vec<_> = was.iter().map(said).collect();
         left.iter()
-            .filter(|of| !was.contains(of))
+            .filter(|of| !was.contains(&said(of)))
             .cloned()
             .collect()
     }

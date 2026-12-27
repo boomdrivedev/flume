@@ -1997,6 +1997,12 @@ pub struct PlaceRecord {
     /// its branch from its base.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_up: Option<Revision>,
+    /// The title that the launch gave the place's work, as given, under
+    /// which the place is submitted. None where it gave none, and the
+    /// place's name in words is then the title
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its

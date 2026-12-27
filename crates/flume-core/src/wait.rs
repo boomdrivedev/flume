@@ -99,7 +99,7 @@ impl Engine {
         confirms: bool,
     ) -> Answer {
         let watched = !self.attended();
-        let deadline = timeout.map(|timeout| self.host.now() + timeout);
+        let deadline = timeout.map(|timeout| self.host.now().saturating_add(timeout));
         loop {
             match self.waited(place, of, recipient, confirms) {
                 Err(reason) => return Answer::refused(reason),

@@ -111,9 +111,9 @@ flume's for a bare `fix`, and `flume/fix` still names flume's. A name
 that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
-flume's own kinds are `flume/fix@1`, `flume/fix@2`, `flume/chore@1`,
-`flume/chore@2` and `flume/change@1` to `flume/change@14`. A bare name
-takes the newest, `change@14`, `chore@2` or `fix@2`, unless a lock
+flume's own kinds are `flume/fix@1` to `flume/fix@3`, `flume/chore@1`
+to `flume/chore@3` and `flume/change@1` to `flume/change@14`. A bare name
+takes the newest, `change@14`, `chore@3` or `fix@3`, unless a lock
 records another. `change@1` to `change@5` share their stages,
 `construct`, `code` and `verify`, and differ in how they code a change:
 
@@ -221,6 +221,13 @@ that they give their agents `full`
 and say in each prompt that stopping short is the agent's one way to
 ask. `change@5` to `change@14` do both too.
 
+`chore@3` and `fix@3` are `chore@2` and `fix@2` whose agent leaves to the
+merge queue what the merge queue checks. It formats what it changed, runs
+the tests of what it touched, commits and ends. It runs no lint, no type
+check and no whole gate, even where the repository's own files for agents
+ask for one. What the merge queue finds comes back to `code` in its
+prompt.
+
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`
 gives each place's kind with its version and where it came from, as in
@@ -282,6 +289,7 @@ complete and flume tidies it.
 | `branch` | the prefix of its places' branches | the kind's name |
 | `starts_unready` | the first stage starts in a place that could not be made ready | `false` |
 | `lands` | flume submits the place once the last stage delivers | `false` |
+| `lands_as` | on a kind that lands, the type its places' work lands as, one word of lowercase letters such as `feat` or `fix`, which goes before the place's title ([the line a place lands under](/guides/merge-queue/#the-line-a-place-lands-under)) | `chore` |
 | `agents` | settings for every stage's agent, and for the stages named under `agents.stages.<stage>` | none |
 | `stages` | the stages, in order: at least one, or `stages = []` for a kind that lands with no stages ([a kind with no stages](#a-kind-with-no-stages)) | refused |
 | `landing_fix` | on a kind that lands with no stages, the kind its fixes run as when the merge queue sends its branch back, by that kind's identity with its version, as `flume/fix@1` | no fix |
@@ -647,7 +655,7 @@ final = true
 
 A table holds either `stages` or `regions`: one that holds both
 refuses the launch, naming the field. A statechart kind's `title`,
-`label`, `branch` and `lands` mean what a simple kind's do.
+`label`, `branch`, `lands` and `lands_as` mean what a simple kind's do.
 
 ### A stage's sessions
 

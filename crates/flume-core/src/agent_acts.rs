@@ -389,6 +389,9 @@ pub(crate) fn keep_open(start: &StartHeld) -> Seconds {
 /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
 fn since_last_ask(start: &StartHeld) -> String {
     match &start.asked {
+        Some(ask) if ask.head.0.is_empty() => {
+            "since the answer it took, when the branch's head could not be read".to_string()
+        }
         Some(ask) => format!(
             "since the answer it took, when the branch's head was {}",
             ask.head

@@ -1570,6 +1570,7 @@ pub(crate) mod tests {
                     stages: vec![code_stage()],
                     fix: None,
                     fix_limit: None,
+                    lands_as: None,
                     statechart: None,
                 }],
             );

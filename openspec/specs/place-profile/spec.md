@@ -23,6 +23,15 @@ operation all or nothing (78 to 83, C.1;
 - **WHEN** the place seam's scenarios run against the profile over scratch repositories
 - **THEN** each passes: make touches no branch or location that exists, and each operation is all or nothing (83)
 
+### Requirement: A merge that holds a change of its own keeps its branch
+
+The place profile SHALL keep a branch that holds a merge its base lacks where that merge changes more than git's own merge of its parents gives, such as the solving of a conflict (`a-branch-goes-only-when-its-base-holds-each-change-of-it`).
+
+#### Scenario: A change that a merge alone holds
+
+- **WHEN** the test `a_change_that_a_merge_alone_holds_keeps_the_branch` lands each other commit of two branches, of which one merge solves a conflict and one changes nothing itself
+- **THEN** the first branch is kept, naming its merge, and the second is removed
+
 #### Scenario: An untracked file and a failed teardown
 
 - **WHEN** one place holds a file neither committed nor ignored and another's teardown step fails

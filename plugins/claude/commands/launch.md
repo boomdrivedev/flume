@@ -1,5 +1,5 @@
 ---
-description: Launch a place for a brief with flume, choosing its kind and name with the operator
+description: Launch a place for a brief with flume, choosing its kind, name and title with the operator
 argument-hint: <brief>
 allowed-tools: Bash(flume launch:*), Bash(flume status:*)
 ---
@@ -19,12 +19,19 @@ $ARGUMENTS
    choose and why, and take the operator's word.
 2. Choose a name with the operator: a few words in kebab case saying what
    the place will do, such as `the-parser-reads-tabs`.
-3. Run `flume launch --kind <kind> --name <name> --brief "<brief>" --json`
-   in the repository, the brief whole. Pass `--base <branch>` only where the
-   operator names a base other than the repository's default branch.
-4. Report what the answer says: the place's location and branch, its first
+3. Choose a title with the operator: one line, of at most 200
+   characters, that a reader of the release notes understands, saying
+   what is different once the work lands, such as `The parser keeps a tab
+   after a quote`. The work lands under it, after the type its kind lands
+   as. A title that starts with a type of its own, such as `fix: `, keeps
+   it.
+4. Run `flume launch --kind <kind> --name <name> --title "<title>"
+   --brief "<brief>" --json` in the repository, the brief whole. Pass
+   `--base <branch>` only where the operator names a base other than the
+   repository's default branch.
+5. Report what the answer says: the place's location and branch, its first
    stage and whether that stage started or waits, and for what, and,
    where the answer is a refusal, its reason in its own words.
-5. Say how to follow the place: `flume status <kind>--<name>`, and that
+6. Say how to follow the place: `flume status <kind>--<name>`, and that
    flume submits the place once its last stage delivers. Do not submit,
    merge or push the place's branch yourself.

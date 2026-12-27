@@ -517,7 +517,8 @@ impl Engine {
         }
         let roles = self.host.roles();
         for address in addresses {
-            if matches!(roles.declared(&address), Ok(RoleEntry::Run(_))) {
+            let runs = matches!(roles.declared(&address), Ok(RoleEntry::Run(_)));
+            if runs && self.wakes_now(&address) {
                 if let Err(why) = self.wake_address(&address, &roles) {
                     self.log(&format!(
                         "{address}, a message pending for it, was not woken: {why}"

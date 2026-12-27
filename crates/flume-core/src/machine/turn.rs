@@ -382,6 +382,7 @@ fn launch_event(
         kind_from: place.kind_from.clone(),
         base_from: place.base_from,
         take_up: place.take_up.clone(),
+        title: place.title.clone(),
     };
     let known = |of: &Option<String>| of.as_deref().map(digest);
     v10::PlaceLaunched {

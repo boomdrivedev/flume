@@ -162,16 +162,31 @@ impl Engine {
             settings: run.agents.stages.clone(),
             ..Launch::default()
         };
+        let again = self.store.tried_again();
         match self.make_place(&launch, Some(address), None, None, checkouts.as_deref()) {
-            Ok(held) => Ok((Woke::Launched, held)),
+            Ok(held) => {
+                again.over(&launch_of(address));
+                Ok((Woke::Launched, held))
+            }
             Err(unmade) => match self.run_of(address, &run) {
                 Some(held) => Ok((standing(&held), held)),
-                None => Err(format!(
-                    "the run of {address} was not launched: {}",
-                    unmade.words
-                )),
+                None => {
+                    again.refused(&launch_of(address), self.host.now());
+                    Err(format!(
+                        "the run of {address} was not launched: {}",
+                        unmade.words
+                    ))
+                }
             },
         }
+    }
+
+    /// Whether a settle wakes the role at `address` now: a launch of it that
+    /// was refused is asked again after a longer wait each time, since each
+    /// try writes into the computer's store. A carrier's wake asks at once.
+    pub(crate) fn wakes_now(&self, address: &str) -> bool {
+        let again = self.store.tried_again();
+        again.due(&launch_of(address), self.host.now())
     }
 
     /// The run of the address that stands, a tidied document of an
@@ -253,6 +268,14 @@ impl Engine {
                 roles.declared(&address),
                 Ok(RoleEntry::Standing(_) | RoleEntry::Carried(_))
             ) {
+                continue;
+            }
+            // A launch that was refused is asked again after a wait, and its
+            // reason stands meanwhile.
+            if !self.wakes_now(&address) {
+                if let Some(reason) = held.unwoken.get(&address) {
+                    unwoken.insert(address, reason.clone());
+                }
                 continue;
             }
             if let Err(reason) = self.wake_address(&address, &roles) {
@@ -448,6 +471,11 @@ fn unheard_stalls(every: &[SharedState]) -> Vec<(String, PendingEnd)> {
                 })
         })
         .collect()
+}
+
+/// What the launch of the role at `address` is called while it is refused.
+fn launch_of(address: &str) -> String {
+    format!("the launch of {address}")
 }
 
 impl AddressStatus {

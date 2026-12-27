@@ -2917,7 +2917,9 @@ fn sessions(t: &mut Table) {
     t.event = "SessionKeptOpen";
     t.turn("", Written, BEGUN, stops_short);
     // A `keep_open` of nine thousand years, and of the longest.
-    let kept = |seconds: Seconds| flume_seams::doors::span("keep_open", seconds);
+    let kept = |seconds: Seconds| {
+        flume_seams::limits::Span::asked("keep_open", seconds).map(|span| span.seconds())
+    };
     t.add(
         "",
         Says::Past,

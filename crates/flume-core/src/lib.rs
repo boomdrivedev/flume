@@ -72,6 +72,7 @@ mod standing_role;
 mod start;
 mod start_record;
 mod status;
+mod subject;
 mod submit;
 mod take;
 mod telemetry;
@@ -657,6 +658,7 @@ mod tests {
             claims_origin: None,
             launch_id: None,
             take_up: None,
+            title: None,
             notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),
@@ -672,6 +674,7 @@ mod tests {
                 label: None,
                 fix: None,
                 fix_limit: None,
+                lands_as: None,
                 statechart: None,
             },
             declared: Declared::Flume,
