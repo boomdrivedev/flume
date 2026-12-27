@@ -23,12 +23,17 @@
 //! caller. The end of a start under no account is read as any other end
 //! is, and no other agent on the account is ended for it. A limit that is
 //! told only once the agent's exit was judged marks the account all the
-//! same, and the stage it left never begun or lost goes on then.
+//! same, and the stage it left never begun or lost waits for room from
+//! then, so the host's next settle starts it whatever else is pending. The
+//! limit of an agent that began without its start's settings is no limit of
+//! the start's account, and a stage whose caller stopped its agent goes on
+//! for none (a-stop-ends-the-agent-and-nothing-else).
 
 use crate::accounts::{full_until, spent_until, Reading, Readings};
+use crate::joined::SharedState;
 use crate::machine::asks::runs::WaitsAgain;
 use crate::reading::AgentReading;
-use crate::start::StartReason;
+use crate::start::{StartReason, Starts};
 use crate::Engine;
 use flume_seams::*;
 
@@ -200,17 +205,18 @@ impl Engine {
     /// its conversation. Quiet is read as [`AgentReading::quiet`] reads it,
     /// or, where the terminal reads no state, by the record of the limit
     /// ([`AgentReading::quiet_but_its_state`]). A start under no account,
-    /// or whose agent's record shows no usage limit, is left to the reading
-    /// of its end.
+    /// whose agent's record shows no usage limit, or that its caller asked
+    /// to stop, is left to the reading of its end.
     pub(crate) fn read_spent(
         &self,
         id: &PlaceId,
+        held: &HeldState,
         index: usize,
         start: &StartHeld,
         reading: &AgentReading,
         delivered: impl FnOnce() -> bool,
     ) -> bool {
-        if !self.record_limit(id, start) {
+        if !self.record_limit(id, held, start) || start.stop_asked {
             return false;
         }
         // The agent's own record says its latest turn stopped at the limit,
@@ -222,72 +228,96 @@ impl Engine {
         if reading.state != AgentState::Stopped && self.close_agent(id, start).is_err() {
             return false;
         }
-        self.goes_on(id, index, start);
-        true
+        self.goes_on(id, index, start)
     }
 
     /// Records the account of `start` spent where its agent's record says
-    /// that it reached a usage limit, and answers whether it says so. A
-    /// start under no account says it of none.
-    pub(crate) fn record_limit(&self, id: &PlaceId, start: &StartHeld) -> bool {
-        let Some(account) = &start.account else {
-            return false;
-        };
-        let Some(agent) = self.agent(&start.program) else {
-            return false;
-        };
-        let folder = self.store.folder(id);
-        let Spent::Yes { until, words } = agent.spent(&folder, &start.identity) else {
+    /// that it reached a usage limit ([`Engine::limit_reached`]), and answers
+    /// whether it says so.
+    pub(crate) fn record_limit(&self, id: &PlaceId, held: &HeldState, start: &StartHeld) -> bool {
+        let Some((account, until, words)) = self.limit_reached(id, held, start) else {
             return false;
         };
         self.record_spent(account, until, &words, start.started_at);
         true
     }
 
-    /// The step of the stage at `index`, closed never begun or lost by its
-    /// agent's exit, whose agent's record says since that it stopped at its
-    /// account's usage limit: what the agent left of it came after the
-    /// exit was judged. The stage goes on as it would have, had it come
-    /// first. One that delivered, whose caller asked to stop it, whose
-    /// agent began without its settings, or whose pane holds an agent left
-    /// for a person waits for its caller. True when the stage went on.
-    pub(crate) fn limit_after(&self, id: &PlaceId, index: usize) -> bool {
-        let Some(read) = self.store.read(id) else {
-            return false;
-        };
-        let held = read.state;
-        let stage = &held.stages[index];
-        if !matches!(stage.state, StageState::NeverBegun | StageState::Lost)
-            || stage.end.as_ref().is_some_and(|end| end.left_in_pane)
-        {
-            return false;
-        }
-        let Some(start) = stage.start.clone().filter(|start| {
-            start.exited() && !start.command && !start.stop_asked && !unsettled(&held, start)
-        }) else {
-            return false;
-        };
-        let Ok(bound) = self.bound(&held.place) else {
-            return false;
-        };
-        let delivered =
-            || !held.declared(index).talk() && self.facts(&held, &bound, Some(index)).delivered;
-        if !self.says_limit(id, &start) || delivered() {
-            return false;
-        }
-        self.record_limit(id, &start);
-        self.goes_on(id, index, &start);
-        true
+    /// The usage limit that the record of `start`'s agent says it reached:
+    /// the start's account, its reset where the record names one, and the
+    /// words. None of a start under no account, and none where the agent
+    /// began without its start's settings, since it can have run under
+    /// another account
+    /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+    fn limit_reached<'a>(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        start: &'a StartHeld,
+    ) -> Option<(&'a AccountHeld, Option<Seconds>, String)> {
+        let account = start.account.as_ref()?;
+        let (until, words) = self.limit_under(id, held, &start.identity, &start.program)?;
+        Some((account, until, words))
     }
 
-    /// Whether the record of `start`'s agent, which ran under an account,
-    /// says that it stopped at a usage limit.
-    fn says_limit(&self, id: &PlaceId, start: &StartHeld) -> bool {
-        start.account.is_some()
-            && self.agent(&start.program).is_some_and(|agent| {
-                let folder = self.store.folder(id);
-                matches!(agent.spent(&folder, &start.identity), Spent::Yes { .. })
-            })
+    /// The reset and the words of the usage limit that the agent of the
+    /// start `identity`, of the program `program`, says it reached under
+    /// that start's settings; none where it began without them, as the place
+    /// holds it or as the agent's own record says, which can come later than
+    /// the place's reading of its exit.
+    fn limit_under(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        identity: &Identity,
+        program: &str,
+    ) -> Option<(Option<Seconds>, String)> {
+        let agent = self.agent(program)?;
+        let Spent::Yes { until, words } = agent.spent(&self.store.folder(id), identity) else {
+            return None;
+        };
+        let of =
+            |read: &UnsettledStart| read.stage == identity.stage && read.start == identity.start;
+        let otherwise = held.unsettled.iter().any(of)
+            || self.said_otherwise(agent.as_ref(), id, identity).is_some();
+        (!otherwise).then_some((until, words))
+    }
+
+    /// The step of the stage at `index`, closed never begun or lost by its
+    /// agent's exit, whose agent's record says since that it stopped at its
+    /// account's usage limit ([`Engine::limit_left`]). The stage goes on as
+    /// it would have, had the limit come first. True when it went on.
+    pub(crate) fn limit_after(&self, id: &PlaceId, index: usize) -> bool {
+        self.limit_left(id, index).is_some_and(|(held, start)| {
+            self.record_limit(id, &held, &start);
+            self.goes_on(id, index, &start)
+        })
+    }
+
+    /// The state of the place and the start of its stage at `index`, closed
+    /// never begun or lost by its agent's exit, where that agent's record
+    /// says that it stopped at its account's usage limit and the stage may go
+    /// on for it. One that delivered, whose caller asked to stop it, whose
+    /// agent began without its settings, or whose pane holds an agent left
+    /// for a person waits for its caller.
+    fn limit_left(&self, id: &PlaceId, index: usize) -> Option<(SharedState, StartHeld)> {
+        let held = self.store.read(id)?.state;
+        let stage = &held.stages[index];
+        if held.phase != Phase::Live
+            || !crate::chart::works(&held, index)
+            || !matches!(stage.state, StageState::NeverBegun | StageState::Lost)
+            || stage.end.as_ref().is_some_and(|end| end.left_in_pane)
+        {
+            return None;
+        }
+        let start = stage
+            .start
+            .clone()
+            .filter(|start| start.exited() && !start.command && !start.stop_asked)?;
+        self.limit_reached(id, &held, &start)?;
+        let bound = self.bound(&held.place).ok()?;
+        let delivered =
+            !held.declared(index).talk() && self.facts(&held, &bound, Some(index)).delivered;
+        (!delivered).then_some((held, start))
     }
 
     /// The place's own folder, where the start under `identity`, which is
@@ -309,28 +339,35 @@ impl Engine {
         Some((identity, serde_json::from_str(&text).ok()?))
     }
 
-    /// Marks the account that the start under `identity`, which is over,
-    /// ran under spent, where its agent's record says that it reached its
-    /// limit. A limit is the account's, whatever became of the start: it
-    /// can be told after the start's exit was judged, and after another
-    /// start took its stage. The next settle moves its stage on where it
-    /// still waits ([`Engine::limit_after`]).
-    pub fn limit_told(&self, place: &PlaceId, identity: &str) {
+    /// Marks the account that the start under `identity` ran under spent,
+    /// where its agent's record says that it reached its limit. A limit is
+    /// the account's, whatever became of the start: it can be told after its
+    /// caller stopped it, after its exit was judged, and after another start
+    /// took its stage. A stage that the start left never begun or lost
+    /// ([`Engine::limit_left`]) waits for room from now on, in the place's own
+    /// events. So the host's next settle starts it under another account,
+    /// also where nobody asks for a settle of the place and nothing else of
+    /// it is pending. Or why the store refused that wait, and the limit is to
+    /// be told again.
+    pub fn limit_told(&self, place: &PlaceId, identity: &str) -> Result<(), String> {
         let Some((identity, record)) = self.record_after(place, identity) else {
-            return;
+            return Ok(());
         };
         let Some(held) = self.store.read(place).map(|read| read.state) else {
-            return;
+            return Ok(());
         };
-        let mut starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
-        if let Some(start) = starts.clone().find(|start| start.identity == identity) {
-            if !unsettled(&held, start) {
-                self.record_limit(place, start);
+        if let Some(index) = held.index_of(&identity) {
+            if let Some(start) = &held.stages[index].start {
+                self.record_limit(place, &held, start);
             }
-            return;
+            return match self.limit_left(place, index) {
+                Some((held, start)) => self.waits_after(place, &held, &start).map(drop),
+                None => Ok(()),
+            };
         }
         // A later start took its place: its own record names its account,
         // and the place's starts the pool that declares it.
+        let mut starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
         let account = starts.find_map(|start| {
             let account = AccountHeld {
                 name: record.account.clone()?,
@@ -338,54 +375,59 @@ impl Engine {
             };
             self.declared(&account).map(|_| account)
         });
-        let Some((account, agent)) = account.zip(self.agent(&record.program)) else {
-            return;
-        };
-        let folder = self.store.folder(place);
-        if let Spent::Yes { until, words } = agent.spent(&folder, &identity) {
+        let limit = self.limit_under(place, &held, &identity, &record.program);
+        if let Some((account, (until, words))) = account.zip(limit) {
             // When it began is no longer held, so it renews no pause.
             self.record_spent(&account, until, &words, 0);
         }
+        Ok(())
+    }
+
+    /// Has the stage of `start`, whose agent stopped at its account's limit
+    /// and ended, wait for room with [`StartReason::Spent`]'s words, to carry
+    /// that agent's conversation. It answers whether the stage waits so, or
+    /// why the store refused it.
+    fn waits_after(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        start: &StartHeld,
+    ) -> Result<bool, String> {
+        let identity = &start.identity;
+        let _room = self.host.room();
+        let order = self.queue().next_order();
+        let waits = WaitsAgain {
+            identity: identity.clone(),
+            limit_over: true,
+            order,
+            words: Some(StartReason::Spent.after(held, start)),
+            carry: Some(CarryFrom {
+                start: identity.clone(),
+                cause: CarryCause::Spent,
+                carry: true,
+                why: None,
+                resumed_by: None,
+            }),
+        };
+        Ok(self.ask_or_why(id, waits)?.unwrap_or(false))
     }
 
     /// Starts the stage at `index` again, whose agent of `start` stopped at
-    /// its account's limit and ended.
-    fn goes_on(&self, id: &PlaceId, index: usize, start: &StartHeld) {
-        let identity = &start.identity;
-        let words = self.store.read(id).map_or_else(
-            || StartReason::Spent.words(),
-            |read| StartReason::Spent.after(&read.state, start),
-        );
-        {
-            let _room = self.host.room();
-            let order = self.queue().next_order();
-            self.ask(
-                id,
-                WaitsAgain {
-                    identity: identity.clone(),
-                    limit_over: true,
-                    order,
-                    words: Some(words.clone()),
-                    carry: Some(CarryFrom {
-                        start: identity.clone(),
-                        cause: CarryCause::Spent,
-                        carry: true,
-                        why: None,
-                        resumed_by: None,
-                    }),
-                },
-            );
+    /// its account's limit and ended. True when the stage moved.
+    fn goes_on(&self, id: &PlaceId, index: usize, start: &StartHeld) -> bool {
+        let Some(held) = self.store.read(id).map(|read| read.state) else {
+            return false;
+        };
+        match self.waits_after(id, &held, start) {
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(why) => self.log(&why),
         }
         // The ended agent's exit its watch heard is written once its stage
         // no longer runs it, so it holds no room and no place.
-        self.record_of(id, Some(identity));
+        self.record_of(id, Some(&start.identity));
+        let words = StartReason::Spent.after(&held, start);
         self.start_stage(id, index, Some(words));
+        true
     }
-}
-
-/// Whether the agent of `start` was read begun without its settings, so
-/// what it says of a limit is not of the start's account.
-fn unsettled(held: &HeldState, start: &StartHeld) -> bool {
-    let of = |read: &UnsettledStart| read.stage == start.identity.stage && read.start == start.n;
-    held.unsettled.iter().any(of)
 }

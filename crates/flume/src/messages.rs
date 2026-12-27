@@ -351,25 +351,26 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
                 let folder = engine.agent_folder(agent, secret).ok()?;
                 Some((folder, secret))
             });
-            let Some((folder, secret)) = live else {
-                // A hook never holds its agent up, so what it says can come
-                // after the agent's exit was judged. It goes to the record
-                // of its own start, and a limit in it to the account.
-                let folder = engine
+            // A hook never holds its agent up, so what it says can come after
+            // the agent's exit was judged. It goes to the record of its own
+            // start.
+            let folder = match &live {
+                Some((folder, _)) => folder.clone(),
+                None => engine
                     .folder_after(place, agent)
-                    .map_err(Untaken::Refused)?;
-                let took = crate::profiles::take_said(&folder, agent, id, said)?;
-                if took == Took::Failure {
-                    engine.limit_told(place, agent);
-                }
-                return Ok(());
+                    .map_err(Untaken::Refused)?,
             };
-            if crate::profiles::take_said(&folder, agent, id, said)? == Took::Windows {
-                engine
+            let took = crate::profiles::take_said(&folder, agent, id, said)?;
+            match (took, live) {
+                // A limit goes to the account now, of a live start too: no
+                // settle reads the agent of a stage that its caller stopped.
+                (Took::Failure, _) => engine.limit_told(place, agent).map_err(Untaken::Failed),
+                (Took::Windows, Some((_, secret))) => engine
                     .take_reading(agent, secret)
-                    .map_err(Untaken::Failed)?;
+                    .map(drop)
+                    .map_err(Untaken::Failed),
+                (Took::Windows, None) | (Took::Word, _) => Ok(()),
             }
-            Ok(())
         }
     }
 }

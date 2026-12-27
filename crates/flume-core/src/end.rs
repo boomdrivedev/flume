@@ -106,7 +106,7 @@ impl Engine {
             // What it delivered ends its stage, and the limit it stopped at
             // is still its account's.
             if facts.delivered && !foreign {
-                self.record_limit(id, &start);
+                self.record_limit(id, &held, &start);
             }
             if facts.delivered && declared.proposes() {
                 return self
@@ -119,7 +119,7 @@ impl Engine {
             }
         }
         if !foreign
-            && self.read_spent(id, index, &start, &reading, || {
+            && self.read_spent(id, &held, index, &start, &reading, || {
                 !declared.talk() && self.facts(&held, &bound, Some(index)).delivered
             })
         {

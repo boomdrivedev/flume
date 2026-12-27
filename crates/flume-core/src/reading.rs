@@ -273,15 +273,11 @@ impl Engine {
         id: &PlaceId,
         start: &StartHeld,
     ) -> Option<Unsettled> {
-        if agent.parts().builds(Part::Started) {
-            let unsettled = agent.started_without(&self.store.folder(id), &start.identity);
-            return unsettled.map(fitting);
+        let said = self.said_otherwise(agent, id, &start.identity);
+        if said.is_some() || agent.parts().builds(Part::Started) {
+            return said;
         }
-        let word = self.launched_word(id, &start.identity)?;
-        if let Some(unsettled) = crate::command::unsettled_of(&word) {
-            return Some(fitting(unsettled));
-        }
-        let pid = word.pid?;
+        let pid = self.launched_word(id, &start.identity)?.pid?;
         match self.agent_on(start).program_process() {
             ProgramProcess::Runs { pid: runs } if runs != pid => Some(Unsettled {
                 process: true,
@@ -289,6 +285,23 @@ impl Engine {
             }),
             _ => None,
         }
+    }
+
+    /// How the agent under `identity` said that it began otherwise than its
+    /// start recorded, as [`Engine::began_otherwise`] reads it, without the
+    /// terminal: what the place's folder keeps of a start, one that is over
+    /// or replaced among them.
+    pub(crate) fn said_otherwise(
+        &self,
+        agent: &dyn Agent,
+        id: &PlaceId,
+        identity: &Identity,
+    ) -> Option<Unsettled> {
+        let unsettled = match agent.parts().builds(Part::Started) {
+            true => agent.started_without(&self.store.folder(id), identity),
+            false => crate::command::unsettled_of(&self.launched_word(id, identity)?),
+        };
+        unsettled.map(fitting)
     }
 }
 

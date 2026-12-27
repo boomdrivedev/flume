@@ -386,6 +386,8 @@ impl Engine {
     /// went unanswered is passed over: its open never finished, so an agent
     /// that comes up late is never its stage's
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// So is one that its caller asked to stop: what it said before its exit
+    /// begins nothing (a-stop-ends-the-agent-and-nothing-else).
     pub(crate) fn begun_after(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -401,7 +403,7 @@ impl Engine {
         let Some(start) = stage
             .start
             .clone()
-            .filter(|start| !start.exited() && start.unanswered.is_none())
+            .filter(|start| !start.exited() && start.unanswered.is_none() && !start.stop_asked)
         else {
             return false;
         };

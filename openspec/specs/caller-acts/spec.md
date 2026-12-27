@@ -73,6 +73,15 @@ entry, and a stop SHALL name no entry (31, 51).
 - **WHEN** a caller stops a working agent unforced, then forced
 - **THEN** the first stop is refused, the forced one ends the agent, and the stage waits for a retry neither ended nor moved on (S20)
 
+### Requirement: A stop takes its turn with the place's settle
+
+A stop SHALL wait for the settle of its place that runs, and for that one alone, and SHALL then end the agent that lives, so no settle starts a stage again beside it (`flume-host-decides-each-places-events-in-turn`). It SHALL record the caller's ask also where the agent exited and no settle judged it.
+
+#### Scenario: A stop beside a settle that moves the stage on
+
+- **WHEN** the engine scenario "account pools: a caller's stop made while a settle moves a started stage on from a spent account waits for that settle, and leaves no agent of the stage running" asks the stop as the settle ends the spent agent
+- **THEN** no agent of the stage runs once the stop answered
+
 ### Requirement: Drop and done
 
 A drop SHALL make a place's work over, end its agent, one not quiet only

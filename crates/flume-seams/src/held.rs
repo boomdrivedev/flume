@@ -2426,14 +2426,12 @@ impl StageHeld {
         self.untaken = None;
     }
 
-    /// Its caller asked to stop its start: one still starting then reads
-    /// never begun, as one that failed does, so the start keeps the ask.
-    /// One that ran reads stopped, which says it.
+    /// Its caller asked to stop its start, which keeps the ask whatever its
+    /// stage reads: a stage that is starting or was read never begun does not
+    /// read stopped after it, and what the agent left can still come.
     pub fn stop_asked(&mut self) {
-        if self.state == StageState::Starting {
-            if let Some(start) = self.start.as_mut() {
-                start.stop_asked = true;
-            }
+        if let Some(start) = self.start.as_mut() {
+            start.stop_asked = true;
         }
     }
 }
@@ -2944,10 +2942,9 @@ pub struct StartHeld {
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_quiet_at: Option<Seconds>,
-    /// Whether its caller asked to stop it while it was starting, so a
-    /// limit that its agent told of comes to its account alone, and its
-    /// stage waits for its caller
-    /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    /// Whether its caller asked to stop it, so a limit that its agent told of
+    /// comes to its account alone, and its stage waits for its caller
+    /// (a-stop-ends-the-agent-and-nothing-else).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stop_asked: bool,
 }

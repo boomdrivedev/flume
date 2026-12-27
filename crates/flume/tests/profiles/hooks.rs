@@ -2066,6 +2066,131 @@ fn a_limit_told_after_a_retry_marks_the_account_alone() {
 }
 
 #[test]
+fn a_late_limit_of_an_agent_begun_otherwise_spends_no_account() {
+    // The agent-observation spec's "A late limit of another account": the
+    // agent ran under another configuration home than its start's, so the
+    // limit that its hooks tell of once its exit was judged is not work-1's,
+    // with its start still its stage's and with a retry's in its place
+    // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+    for retried in [false, true] {
+        let host = Host::new(&format!("late-other-{retried}"));
+        let (agent, mut env) = leased_under_work_1(&host);
+        let elsewhere = host.path("home-9").to_string_lossy().into_owned();
+        for (name, value) in &mut env {
+            if name == "CLAUDE_CONFIG_DIR" {
+                value.clone_from(&elsewhere);
+            }
+        }
+        host.end_lease(&agent);
+        host.settle(&agent.place);
+        if retried {
+            let id = PlaceId::new(&agent.place);
+            let again = host
+                .engine()
+                .retry(&id, flume_core::Retry::Current, None, false);
+            assert!(again.refusal().is_none(), "{again:?}");
+        }
+        let before = code_of(&host, &agent.place);
+        leave_each(&host, &agent, &env, stopped_at_its_limit(&agent));
+        host.take_in();
+        host.settle(&agent.place);
+        assert_eq!(
+            (code_of(&host, &agent.place), spent(&host)),
+            (before, false),
+            "retried {retried}: code, and whether work-1 is spent"
+        );
+    }
+}
+
+#[test]
+fn a_limit_told_after_a_callers_stop_marks_the_account_alone() {
+    // The agent-observation spec's "A limit told after a caller's stop": the
+    // agent exited, and its caller stops it before a settle judges that,
+    // while its stage was starting or had begun; then its hooks' last words
+    // come. The account is spent, and the stage waits for its caller
+    // (a-stop-ends-the-agent-and-nothing-else).
+    for begun in [false, true] {
+        let host = Host::new(&format!("stop-{begun}"));
+        let (agent, env) = leased_under_work_1(&host);
+        let mut late = stopped_at_its_limit(&agent).to_vec();
+        if begun {
+            for (event, input) in late.drain(..2) {
+                host.hook_in(&agent, event, input, &env);
+            }
+            host.settle(&agent.place);
+            assert_eq!(code_of(&host, &agent.place).0, StageState::Begun);
+        }
+        // Under a kept watch a stop settles nothing first.
+        host.engine().settle_every(60);
+        host.end_lease(&agent);
+        let stopped = host.engine().stop(&PlaceId::new(&agent.place), true);
+        assert!(stopped.refusal().is_none(), "{stopped:?}");
+        leave_each(&host, &agent, &env, late);
+        host.take_in();
+        host.settle(&agent.place);
+        let state = match begun {
+            true => StageState::Stopped,
+            false => StageState::NeverBegun,
+        };
+        assert_eq!(
+            (code_of(&host, &agent.place), spent(&host)),
+            ((state, 1, Some("work-1".into())), true),
+            "begun {begun}: code, and whether work-1 is spent"
+        );
+    }
+}
+
+#[test]
+fn a_limit_of_a_stopped_agent_whose_exit_is_not_heard_marks_its_account() {
+    // The agent-observation spec's "A limit told before the stopped agent's
+    // exit is heard": code read never begun at its limit, its agent alive;
+    // the caller's stop, whose close the terminal cannot make; the agent's
+    // words; and then its exit.
+    let host = Host::new("stop-unheard");
+    let (agent, env) = leased_under_work_1(&host);
+    host.world.host.advance(24 * 3600);
+    host.settle(&agent.place);
+    assert_eq!(code_of(&host, &agent.place).0, StageState::NeverBegun);
+    let stopped = host.engine().stop(&PlaceId::new(&agent.place), true);
+    assert!(stopped.refusal().is_some(), "the printed command closed it");
+    leave_each(&host, &agent, &env, stopped_at_its_limit(&agent));
+    host.take_in();
+    host.settle(&agent.place);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    assert_eq!(
+        (code_of(&host, &agent.place), spent(&host)),
+        ((StageState::NeverBegun, 1, Some("work-1".into())), true),
+        "code, and whether work-1 is spent"
+    );
+}
+
+#[test]
+fn a_late_limit_that_only_a_look_heard_goes_on_at_the_next_watch_settle() {
+    // The agent-observation spec's "A limit whose ask for a settle is lost":
+    // the stage's stall is recorded, so nothing else of the place is
+    // pending; a look takes the limit in and nobody asks for its settle. The
+    // settle of the pending places starts code under work-2
+    // (a-settle-reads-only-the-places-where-something-is-pending).
+    let host = Host::new("lost-ask");
+    let (agent, env) = leased_under_work_1(&host);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    host.world.host.advance(flume_seams::STALL_AFTER + 1);
+    host.engine().settle_every(60);
+    host.engine().settle_every(60);
+    leave_each(&host, &agent, &env, stopped_at_its_limit(&agent));
+    host.take_in();
+    assert!(spent(&host), "work-1 is not spent");
+    host.engine().settle_every(60);
+    assert_eq!(
+        code_of(&host, &agent.place),
+        (StageState::Starting, 2, Some("work-2".into())),
+        "code after the watch's settle"
+    );
+}
+
+#[test]
 fn a_retried_start_that_stops_short_at_once_is_heard_the_first_time() {
     // The caller-acts spec's "A stop-short before the receipt is taken in":
     // the receipt of a retried start's prompt stands in the place's folder,

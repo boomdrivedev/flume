@@ -261,13 +261,17 @@ impl Engine {
         let starting = (read.state.stages[index].state == StageState::Starting)
             .then(|| self.read_out(&read.state, start, true));
         let mut closed = None;
-        if reading.state != AgentState::Stopped {
-            if !self.quiet_or_bare(start, &reading) && !force {
-                return Err(format!(
-                    "the agent {identity} is not quiet; ask again forced to end it"
-                ));
-            }
-            record()?;
+        let lives = reading.state != AgentState::Stopped;
+        if lives && !self.quiet_or_bare(start, &reading) && !force {
+            return Err(format!(
+                "the agent {identity} is not quiet; ask again forced to end it"
+            ));
+        }
+        // The ask is recorded also of an agent that exited before a settle
+        // judged it, whose last words can still come: its caller's stop has
+        // the last word over them.
+        record()?;
+        if lives {
             closed = self
                 .close_agent(id, start)
                 .map_err(|reason| format!("the agent {identity} did not end: {reason}"))?;
@@ -286,7 +290,7 @@ impl Engine {
         let what = format!("the agent {identity}");
         Ok(AgentEnded {
             unrecorded: unrecorded(&what, stopped.and(ended).err(), closed, says),
-            what: (reading.state != AgentState::Stopped).then_some(what),
+            what: lives.then_some(what),
         })
     }
 
@@ -828,7 +832,9 @@ impl Engine {
     /// stage hibernates ends no agent. The hibernation is over and the
     /// stage reads stopped. When the stage waits on its answer, it stays
     /// ended short with its close read stopped, so nothing resumes it
-    /// after.
+    /// after. A stop waits for the settle of its place that runs, and for
+    /// that one alone, so no settle starts a stage again beside it
+    /// (flume-host-decides-each-places-events-in-turn).
     pub fn stop(&self, place: &PlaceId, force: bool) -> Answer {
         self.stop_by(place, force, self.giver(None))
     }
@@ -837,6 +843,7 @@ impl Engine {
     /// runs the command.
     pub fn stop_by(&self, place: &PlaceId, force: bool, by: Option<String>) -> Answer {
         self.settle_ending(place);
+        let _settling = self.settling(place, true);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
         };

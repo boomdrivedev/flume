@@ -177,14 +177,51 @@ Where a hook's word that comes once the exit was judged tells of the account's l
 - **WHEN** the test `a_limit_told_after_a_retry_marks_the_account_alone` leaves the limit of a start that its caller's retry replaced
 - **THEN** the first account is spent, and nothing more is started
 
+### Requirement: A late limit has its stage wait for room at once
+
+The look that takes a late limit in SHALL record, in the place's own events, that the stage waits for room. The host's next settle SHALL then start the stage, whether or not somebody asked for a settle of the place and whether or not its stall is recorded (`a-settle-reads-only-the-places-where-something-is-pending`). Where flume's store refuses that record, the hook's word SHALL stay in the place's folder and be taken in again.
+
+#### Scenario: A limit whose ask for a settle is lost
+
+- **WHEN** the test `a_late_limit_that_only_a_look_heard_goes_on_at_the_next_watch_settle` has a look take in the limit of a stage whose stall is recorded, and nobody asks for its settle
+- **THEN** the next settle of the pending places starts the stage under the second account
+
 ### Requirement: A late limit leaves to its caller what is its caller's
 
 A limit told once the exit was judged SHALL start nothing where the stage delivered, where its caller asked to stop that start, where its agent began without its settings, or where its pane holds an agent left for a person. The stage SHALL then wait for its caller.
 
-#### Scenario: A limit told after a caller's stop
+#### Scenario: A limit told after a stop before the start began
 
 - **WHEN** the engine scenario "account pools: a limit told of a start that its caller stopped before it began leaves the stage to its caller" has the limit told once the stopped agent exited
 - **THEN** the stage stays never begun, with its one start
+
+### Requirement: A caller's stop has the last word over a limit
+
+Once a caller asked to stop a start, no limit that its agent tells of SHALL start its stage again, whatever comes in later and in whatever order; the account SHALL still be marked spent (`a-stop-ends-the-agent-and-nothing-else`). This SHALL hold where the agent exited before the stop and no settle judged it, where its stage was read never begun while it ran, and where the terminal refused the stop's close.
+
+#### Scenario: A stop in each state of the start
+
+- **WHEN** the engine scenario "account pools: a caller's stop has the last word over a limit told later, of an agent that exited before the stop and no settle judged, one still running of a stage read never begun, one whose exit is heard after its prompt's receipt, and one whose close was refused; each account is spent" runs
+- **THEN** each stage keeps its one start and waits on its caller, and its account is spent
+
+#### Scenario: A limit told after a caller's stop
+
+- **WHEN** the test `a_limit_told_after_a_callers_stop_marks_the_account_alone` has the agent of a starting and of a begun stage exit, its caller stop it before a settle judges that, and its hooks' last words come then
+- **THEN** the first account is spent, and nothing more is started
+
+#### Scenario: A limit told before the stopped agent's exit is heard
+
+- **WHEN** the test `a_limit_of_a_stopped_agent_whose_exit_is_not_heard_marks_its_account` has the caller stop the living agent of a never-begun stage, and the agent tell of its limit and then exit
+- **THEN** the first account is spent, and nothing more is started
+
+### Requirement: A limit of an agent begun without its settings is no limit of its account
+
+Before it marks an account spent for a start, live, over or replaced, flume SHALL read the agent's own word of how it began, and SHALL mark none where the agent began without its start's settings: that agent can have run under another account (`a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word`).
+
+#### Scenario: A late limit of another account
+
+- **WHEN** the test `a_late_limit_of_an_agent_begun_otherwise_spends_no_account` leaves, once the exit was judged, the words of an agent that ran under another configuration home, with its start still its stage's and with a retry's in its place
+- **THEN** the start's account is not spent, and nothing more is started
 
 ### Requirement: A copy that the terminal brought back is ended before the place's next start
 
