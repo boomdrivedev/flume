@@ -6,6 +6,8 @@ See `proposal.md` for why. The state that shapes the approach:
 
 - The drive store's profile, `LiveStoreDrive`, is one value for each opened store, and every engine of flume host shares it. It is the store of a drive and the store of the host alike. `events_of` and `records_of` check each row of a place at each call (`Event::read`, through weir's check of a value). `controls`, `offers`, `launches(0)` and `deliveries(0)` check the log again.
 - `HeldStates` keeps each place's built state by the count of its events. It needs the checked events to know the count, so each hit pays for the whole check. One settle reads every place several times: its registry, its base's count, its room and its followed repositories.
+- `on_branch` (`crates/flume-core/src/base.rs`) reads every place through `every_held`, at every decision, every write and most steps of a base place, by `on_branch_count`. boomdrive-ops measured that it takes most of a settle's time: one settle grew from 0.12 to 0.65 seconds from 25 to 125 places. It is the first place to look.
+- A restart of a stage writes more events of its place, and each later read checks all of them again. So each retried start took longer than the last.
 - LiveStore's leader writes a batch to its log before it publishes the new `sync_state`. Up to `upstream_head`, no rebase moves an event. After it, a rebase gives each event of ours a later number.
 - weir's `commit` returns only once the leader wrote the events.
 - The core's `base_count` reads each other live agent on the base from its terminal. One settle also reads its own place's agent at several steps.
@@ -29,7 +31,7 @@ See `proposal.md` for why. The state that shapes the approach:
 
 ### 1. The kept events live in the store's profile
 
-`LiveStoreDrive` holds, behind one lock, the checked events of its log up to a border, each with its number in the log. An index gives each place's events, the events of a delivery, of an offer, of a live control and of a launch, and the registrations of the store of the host. Each read of the seam `DriveStore` and of `HostRecords` answers from the kept events with the events after them. The seam does not change, so the core and the fakes know nothing of it.
+`LiveStoreDrive` holds, behind one lock, the checked events of its log up to a border, each with its number in the log. An index gives each place's events, the events of a delivery, of an offer, of a live control and of a launch, and the registrations of the store of the host. Each read of the seam `DriveStore` and of `HostRecords` answers from the kept events with the events after them. The core and the fakes know nothing of a border.
 
 The value ends with the opened store. A store that shuts and opens again, with another backend among the reasons, starts from nothing.
 
@@ -55,7 +57,11 @@ The query of step 2 runs only where the leader's head or border differs from the
 
 An event names its place, or names a run whose start names it (`StageEnded` of versions 1 and 2). The index follows the same rule as the materializers `kept`, `kept_making` and `kept_of_run`, from one list that both read. The events after the border are indexed anew at each read, since a rebase can put another event before them.
 
-### 4. `HeldStates` keeps its key
+### 4. `HeldStates` keeps its key, and asks for it alone
+
+The seams `DriveStore` and `HostRecords` gain the count of a place's events, by default the length of what `events_of` and `records_of` give. The profile answers it from its index. `state_of` asks for the two counts first, and takes the events only where the count moved. So `on_branch`, `every_held` and each other read of all places copy and check no event of a place that did not move: for each such place they look up two counts and share its built state. `on_branch` still reads at each ask, so it misses no place launched meanwhile.
+
+*Alternative: one reading of all places for a whole settle.* A step would then decide by places as they stood before the step.
 
 The state is built again where the count of a place's events and records moves. A pull only adds events, and LiveStore drops none of a client's own on a rebase, so a place whose order changed also has a greater count. The function that builds the state is not touched.
 
@@ -118,7 +124,9 @@ In every other case the records say that nothing of the place is decided, so the
 
 ### 10. The counts
 
-`LiveStoreDrive` counts the rows of the log that it read and the events that it checked. The fakes of the terminal and the merge queue log their calls. The proof of one settle runs the real stores with those fakes, as `real_stores.rs` does, and compares whole logs of calls between 20 and 200 places, so a new ask for each place fails it whatever its name.
+`LiveStoreDrive` counts the rows of the log that it read, those among them that it had read before, the events that it checked and the events that it gave out. The fakes of the terminal and the merge queue log their calls. The proof of one settle runs the real stores with those fakes, as `real_stores.rs` does, and compares whole logs of calls between 20 and 200 places, so a new ask for each place fails it whatever its name. It settles a place at work, a submitted place and a base place, whose settle goes through `on_branch`.
+
+The proof of the restarts retries one stage nine times over the same stores and reads the counts around each. The old rows are none at each. The build of the restarted place's own state goes over all its events in memory, which this change leaves so.
 
 The proof with a cloud runs weir's fake cloud (`weir_resident::kit::Cloud`), which holds a push of ours while it writes another computer's event. It compares each read of the kept value with the same read of a value that kept nothing, over the same opened store.
 

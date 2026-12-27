@@ -16,6 +16,20 @@ One settle of one place SHALL read from flume's stores only the events that it d
 - **WHEN** the same test settles a place whose submission is open, once after its base's records moved and once with nothing changed
 - **THEN** the fake merge queue logs one ask at the first settle and none at the second
 
+#### Scenario: A base place
+
+- **WHEN** the same test settles a base place with 20 places on its branch and then with 200, each time after one new event of the base place
+- **THEN** each settle reads the new rows alone, and the store gives out the events of no place that did not move
+
+### Requirement: A restart reads no old event again
+
+A restart of a stage SHALL read from flume's stores only the events that flume host did not read before, however often the stage started. The count of its earlier runs SHALL change none of this.
+
+#### Scenario: Nine restarts of one stage
+
+- **WHEN** the test `the_ninth_restart_reads_no_more_old_rows_than_the_first` ends one stage's agent over real stores and the fakes and retries the stage, nine times, and counts the rows that each restart and the settle after it read
+- **THEN** each of the nine, the ninth as the first, reads no row that was read before
+
 ### Requirement: A settle reads its place's agent from the terminal once
 
 One settle SHALL ask the terminal for the state of its place's agent once, and use that answer at each step. After an act on that agent it SHALL ask again before it uses the state. Before it ends an agent it SHALL read the agent's state anew (`flume-never-ends-an-agent-that-is-not-quiet-unless-forced`).

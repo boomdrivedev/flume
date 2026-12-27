@@ -5,7 +5,7 @@
 ## 1. The ground
 
 - [ ] 1.1 weir's crates in `Cargo.toml`, `Cargo.lock` and `nix/packages/git-crates.nix` stand at one revision of weir's main that holds weir's change `weir-builds-each-checker-of-an-events-form-once`, and the comment over them says so. Where weir's main lacks it, stop: every task waits on it. Check: `sluice exec <base> -- moon run events:schema-generated`.
-- [ ] 1.2 The drive store's profile counts the rows that it reads from its log and the events that it checks, and a test can read both counts. Check: `sluice exec <base> -- moon run flume:test-files -- the_profile_counts_its_reads`, a new test.
+- [ ] 1.2 The drive store's profile counts the rows that it reads from its log, those of them that it read before, the events that it checks and the events that it gives out, and a test can read each count. Check: `sluice exec <base> -- moon run flume:test-files -- the_profile_counts_its_reads`, a new test.
 
 ## 2. The kept events
 
@@ -16,6 +16,7 @@
 - [ ] 2.5 `registered`, `registered_at`, `records_of` and `own_records` of the store of the host answer from them, `own_records` by the log's numbers. Check: `sluice exec <base> -- moon run flume:test-files -- the_store_of_the_host_gives_the_computers_own_records_after_a_number`.
 - [ ] 2.6 A read queries the log only where its head or its border moved or a commit ended since the last read, so a store with nothing new costs no row for any count of places. Check: `sluice exec <base> -- moon run flume:test-files -- a_store_is_read_once_while_it_is_open`, a new test.
 - [ ] 2.7 With weir's fake cloud, each read equals a read from nothing, while an event of ours waits, once another computer's stands before it, and once ours is confirmed. Check: `sluice exec <base> -- moon run flume:test-files -- a_read_with_a_cloud_gives_what_a_read_from_nothing_gives`, a new test.
+- [ ] 2.8 The seams of the two stores give the count of a place's events, and `state_of` takes the events only where a count moved, so `on_branch` in `crates/flume-core/src/base.rs`, the first place to look, copies no event of a place that did not move (design 4). Check: `sluice exec <base> -- moon run core:test-files -- a_place_that_did_not_move_is_read_by_its_count`, a new unit test.
 
 ## 3. The terminal
 
@@ -35,4 +36,5 @@
 
 ## 5. The proof of one settle
 
-- [ ] 5.1 Over the real stores and the fakes, in a repository of 700 branches, one settle of one place reads the new rows alone, asks the terminal once and the merge queue at most once, and its counts and logs of calls are the same with 20 places and with 200, for a place at work and for a submitted one (design 10). Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end one_settle_costs_the_same_among_20_places_and_200`, a new test.
+- [ ] 5.1 Over the real stores and the fakes, in a repository of 700 branches, one settle of one place reads the new rows alone, asks the terminal once and the merge queue at most once, and its counts and logs of calls are the same with 20 places and with 200, for a place at work, a submitted one and a base place (design 10). Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end one_settle_costs_the_same_among_20_places_and_200`, a new test.
+- [ ] 5.2 Over the same stores, each of nine restarts of one stage reads no row that was read before, the ninth as the first (design 10). Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end the_ninth_restart_reads_no_more_old_rows_than_the_first`, a new test.
