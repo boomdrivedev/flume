@@ -1561,7 +1561,14 @@ impl Rex {
             .collect();
         env.extend(command.env.clone());
         env.insert("PATH".into(), format!("{}:{path}", bin.display()));
-        start_script(script, &env, &command.hold, link, &command.args)
+        // The words that give the variables no file holds stand right
+        // before the program, in its hold.
+        let mut before = command.hold.clone();
+        if let Some(unwritten) = &command.unwritten {
+            env = unwritten.written(&env);
+            before.extend(unwritten.giver.iter().cloned());
+        }
+        start_script(script, &env, &before, link, &command.args)
     }
 }
 
@@ -3550,6 +3557,8 @@ mod tests {
 
     fn command(kind: &str) -> AgentCommand {
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: "/bin/sh".into(),
             args: vec![],
             env: BTreeMap::new(),

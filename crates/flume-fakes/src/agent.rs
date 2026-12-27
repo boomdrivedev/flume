@@ -863,6 +863,8 @@ impl Agent for FakeAgent {
         env.insert("AGENT_PLACE".into(), place.location.clone());
         env.insert("AGENT_STAGE".into(), identity.stage.clone());
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: settings.program.clone().unwrap_or_else(|| "agent".into()),
             args,
             env,

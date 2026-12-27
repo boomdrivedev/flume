@@ -8,14 +8,16 @@
 //! `--settings` names and the release lays over the user's, the
 //! project's and the local settings. Every other key is taken as written,
 //! `attribution` among them: nothing of flume's is added to a value or
-//! read in it. The one key of flume's own is what lets its notices into
-//! the session ([`inbox`]). Every fragment of the release this rests on is in
+//! read in it. The keys of flume's own for every start are what lets its
+//! notices into the session ([`inbox`]) and what turns the program's own
+//! notes on or off as `memories` says; a listed start adds those that hold
+//! it to its list ([`listed`]). Every fragment of the release this rests on is in
 //! [`fragments`], which a test of the check-tools layer finds byte for
 //! byte in the release the tree pins.
 
-use super::inbox;
 use super::record::Record;
-use flume_seams::{Identity, Reserved};
+use super::{inbox, listed};
+use flume_seams::{Identity, Memories, Reserved};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -44,9 +46,10 @@ const PERSON: &str = "a person, who alone accepts the warning it records";
 /// account's environment, flume's model, effort and mode, the account's
 /// credential helpers and sign-in, the hooks of flume's plugin, which the
 /// start's ack, the guard and the stop check are read from, the two
-/// acceptances of a person's, and what a session does with a line that
-/// reaches its inbox, which every start gives as [`inbox::ACCEPT`].
-const RESERVED: [(&str, &str, &str); 15] = [
+/// acceptances of a person's, what a session does with a line that
+/// reaches its inbox, which every start gives as [`inbox::ACCEPT`], what
+/// the list of a session decides, and the program's own notes.
+const RESERVED: [(&str, &str, &str); 23] = [
     (
         "env",
         ACCOUNT,
@@ -118,7 +121,70 @@ const RESERVED: [(&str, &str, &str); 15] = [
         "I().optional().describe(\"Whether the user has accepted the auto mode opt-in dialog\")",
     ),
     (inbox::SETTING, NOTICES, INBOUND),
+    (
+        "enableAllProjectMcpServers",
+        LIST,
+        "()=>I().optional().describe(\"Whether to automatically approve all MCP servers in the project\")",
+    ),
+    (
+        "enabledMcpjsonServers",
+        LIST,
+        "()=>A(o()).optional().describe(\"List of approved MCP servers from .mcp.json\")",
+    ),
+    (
+        "disabledMcpjsonServers",
+        LIST,
+        "()=>A(o()).optional().describe(\"List of rejected MCP servers from .mcp.json\")",
+    ),
+    (
+        "allowedMcpServers",
+        LIST,
+        "()=>Ke(()=>A(lo())).describe(\"Enterprise allowlist of the MCP servers users may use.",
+    ),
+    (
+        "deniedMcpServers",
+        LIST,
+        "()=>Ke(()=>A(co())).describe(\"Enterprise denylist of MCP servers that are explicitly blocked.",
+    ),
+    (
+        listed::OVERRIDES,
+        LIST,
+        "()=>me(o(),B([\"on\",\"name-only\",\"user-invocable-only\",\"off\"])).optional().describe('Per-skill listing overrides keyed by skill name.",
+    ),
+    (
+        listed::NO_BUNDLED,
+        LIST,
+        "()=>I().optional().describe(\"Disable the skills and workflows that ship with Claude Code:",
+    ),
+    (
+        listed::PLUGINS_ON,
+        LIST,
+        "()=>me(o(),Kd()).optional().describe('Enabled plugins using plugin-id@marketplace-id format.",
+    ),
 ];
+
+/// The list of what a session holds
+/// (flume-gives-each-agent-only-the-servers-it-lists).
+const LIST: &str = "the list of what a session holds";
+
+/// The key that turns the program's own notes on and off.
+pub const AUTO_MEMORY: &str = "autoMemoryEnabled";
+
+/// The variable that outranks [`AUTO_MEMORY`], in both directions: `1` for
+/// off and `0` for on.
+pub const NO_AUTO_MEMORY: &str = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
+
+/// The key of the folder of those notes, which a repository's settings may
+/// not give.
+pub const NOTES_FOLDER: &str = "autoMemoryDirectory";
+
+/// The keys of the account's sign-in.
+pub fn sign_in() -> impl Iterator<Item = &'static str> {
+    RESERVED
+        .iter()
+        .filter(|(_, owner, _)| *owner == SIGN_IN)
+        .map(|(key, _, _)| *key)
+}
 
 /// flume's notices, which reach a session by its inbox
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
@@ -148,14 +214,23 @@ pub fn file(folder: &str, identity: &Identity) -> PathBuf {
     Record::at(folder, identity).dir().join(FILE)
 }
 
-/// The file's text: `own`, the agent's resolved keys, as one JSON object,
-/// its keys in order and each value as the layers wrote it, with the one
-/// key flume gives every start, [`inbox::SETTING`] as [`inbox::ACCEPT`],
-/// so a notice needs no approval
-/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
-pub fn text(own: &BTreeMap<String, Value>) -> String {
+/// The file's text: `own`, the start's keys, as one JSON object, its keys
+/// in order and each value as it was given, with what flume gives every
+/// start: [`inbox::SETTING`] as [`inbox::ACCEPT`], so a notice needs no
+/// approval (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice),
+/// and the program's own notes on or off as `memories` says, by the key and
+/// by the variable that outranks it, over what the account's settings and
+/// environment say. The `env` here holds that one variable alone, no
+/// secret.
+pub fn text(own: &BTreeMap<String, Value>, memories: Memories) -> String {
+    let on = memories == Memories::Program;
     let mut given = own.clone();
     given.insert(inbox::SETTING.into(), inbox::ACCEPT.into());
+    given.insert(AUTO_MEMORY.into(), on.into());
+    given.insert(
+        "env".into(),
+        serde_json::json!({ NO_AUTO_MEMORY: if on { "0" } else { "1" } }),
+    );
     let mut text = serde_json::to_string(&given).expect("own settings as JSON");
     text.push('\n');
     text
@@ -235,6 +310,14 @@ mod tests {
                 r#"skipDangerousModePermissionPrompt:()=>I().optional().describe("Whether the user has accepted the bypass permissions mode dialog")"#,
                 r#"skipAutoPermissionPrompt:I().optional().describe("Whether the user has accepted the auto mode opt-in dialog")"#,
                 r#"crossSessionInbound:()=>B($un).optional().catch(void 0).describe("Inbound cross-session peer messages"#,
+                r#"enableAllProjectMcpServers:()=>I().optional().describe("Whether to automatically approve all MCP servers in the project")"#,
+                r#"enabledMcpjsonServers:()=>A(o()).optional().describe("List of approved MCP servers from .mcp.json")"#,
+                r#"disabledMcpjsonServers:()=>A(o()).optional().describe("List of rejected MCP servers from .mcp.json")"#,
+                r#"allowedMcpServers:()=>Ke(()=>A(lo())).describe("Enterprise allowlist of the MCP servers users may use."#,
+                r#"deniedMcpServers:()=>Ke(()=>A(co())).describe("Enterprise denylist of MCP servers that are explicitly blocked."#,
+                r#"skillOverrides:()=>me(o(),B(["on","name-only","user-invocable-only","off"])).optional().describe('Per-skill listing overrides keyed by skill name."#,
+                r#"disableBundledSkills:()=>I().optional().describe("Disable the skills and workflows that ship with Claude Code:"#,
+                r#"enabledPlugins:()=>me(o(),Kd()).optional().describe('Enabled plugins using plugin-id@marketplace-id format."#,
                 "Attribution text for git commits, including any trailers. Empty string hides attribution.",
                 "Attribution text for pull request descriptions. Empty string hides attribution.",
             ]
@@ -259,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn the_text_is_one_json_object_of_the_keys_as_given_and_flumes_one() {
+    fn the_text_is_one_json_object_of_the_keys_as_given_and_flumes_own() {
         let own = BTreeMap::from([
             ("tui".to_string(), json!("fullscreen")),
             (
@@ -268,12 +351,12 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            text(&own),
-            "{\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false},\"crossSessionInbound\":\"accept\",\"tui\":\"fullscreen\"}\n"
+            text(&own, Memories::Off),
+            "{\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false},\"autoMemoryEnabled\":false,\"crossSessionInbound\":\"accept\",\"env\":{\"CLAUDE_CODE_DISABLE_AUTO_MEMORY\":\"1\"},\"tui\":\"fullscreen\"}\n"
         );
         assert_eq!(
-            text(&BTreeMap::new()),
-            "{\"crossSessionInbound\":\"accept\"}\n"
+            text(&BTreeMap::new(), Memories::Program),
+            "{\"autoMemoryEnabled\":true,\"crossSessionInbound\":\"accept\",\"env\":{\"CLAUDE_CODE_DISABLE_AUTO_MEMORY\":\"0\"}}\n"
         );
     }
 }

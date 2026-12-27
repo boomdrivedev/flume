@@ -875,6 +875,7 @@ another of flume's settings, the account or a person owns:
 | `disableAllHooks` | flume's plugin, whose hooks say an agent started and received its prompt |
 | `skipDangerousModePermissionPrompt`, `skipAutoPermissionPrompt` | a person, who alone accepts the warning each records |
 | `crossSessionInbound` | flume's notices, which every start lets in by it ([how a notice gets in](/guides/claude-code/#how-a-notice-gets-in)) |
+| `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `disabledMcpjsonServers`, `allowedMcpServers`, `deniedMcpServers`, `skillOverrides`, `disableBundledSkills`, `enabledPlugins` | the list of what a session holds |
 
 flume treats a reserved key one of two ways:
 

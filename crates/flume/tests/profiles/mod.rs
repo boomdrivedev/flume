@@ -5,6 +5,8 @@
 //! (code-outside-a-profile-names-no-tool).
 
 mod agent_claude;
+mod agent_claude_session;
+
 mod agent_common;
 mod built_in;
 mod change_openspec;

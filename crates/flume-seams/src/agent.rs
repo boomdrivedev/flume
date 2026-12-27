@@ -3,7 +3,7 @@
 //! folder with the identity, where the agent profile keeps its marks.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// The one name flume gives an agent: its repository, its place, its
@@ -142,6 +142,12 @@ pub struct AgentCommand {
     /// command needs none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, String>,
+    /// What the session holds beside those files.
+    #[serde(default, skip_serializing_if = "SessionFiles::is_empty")]
+    pub session: SessionFiles,
+    /// The variables of `env` whose values go into no file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwritten: Option<Unwritten>,
     /// The words that run the program through flume's launcher, its
     /// program by its absolute path and then its arguments, after which a
     /// terminal puts the program and its arguments; none where the core
@@ -156,6 +162,45 @@ pub struct AgentCommand {
     /// (every-process-of-a-stages-agent-ends-with-the-agent).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hold: Vec<String>,
+}
+
+/// The files and the links of what an agent's session holds, each by its
+/// absolute path under the place's own folder, which the core writes with
+/// the command's own files: a file with its text, a link with the absolute
+/// path that it leads to
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionFiles {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub links: BTreeMap<String, String>,
+}
+
+impl SessionFiles {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.links.is_empty()
+    }
+}
+
+/// The variables of a command's environment whose values go into no file. A
+/// terminal that writes the environment to a file leaves them out of it, and
+/// puts `giver`, words that give them to the program and become it, right
+/// before the program.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unwritten {
+    pub names: BTreeSet<String>,
+    pub giver: Vec<String>,
+}
+
+impl Unwritten {
+    /// `env` as a terminal may write it to a file.
+    pub fn written(&self, env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        env.iter()
+            .filter(|(name, _)| !self.names.contains(*name))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
+    }
 }
 
 /// A key of its program's settings that another of flume's settings or

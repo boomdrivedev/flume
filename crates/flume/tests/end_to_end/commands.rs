@@ -116,6 +116,8 @@ impl Agent for StandInAgent {
             args.extend(["--instructions".to_string(), instructions.clone()]);
         }
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: settings.program.clone().unwrap_or_default(),
             args,
             env: env.clone(),

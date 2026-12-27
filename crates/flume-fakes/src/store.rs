@@ -140,6 +140,12 @@ impl Store for FakeStore {
         Ok(())
     }
 
+    /// Refuses a path outside the place's folder, and otherwise keeps the
+    /// link as a file whose text is `-> <target>`.
+    fn write_link(&self, place: &PlaceId, path: &str, target: &str) -> Result<(), String> {
+        self.write_file(place, path, &format!("-> {target}"))
+    }
+
     /// Refuses a path outside the place's folder, gives the text of a file
     /// that stands, and otherwise keeps the text whole, readable by the
     /// host's user alone, each asking logged `create_file`.

@@ -21,15 +21,20 @@
 //! a plugin's module ([`windows`]), and the escape it puts on every
 //! prompt's text ([`paste`]).
 
+pub mod account;
 pub mod carry;
 pub mod effort;
+pub mod found;
 pub mod guard;
 pub mod hook;
 pub mod inbox;
 pub mod limit;
+pub mod listed;
 pub mod live;
 pub mod mode;
 pub mod paste;
+pub mod person;
+pub mod plugins;
 pub mod record;
 pub mod settings;
 pub mod status_line;
@@ -40,9 +45,9 @@ pub mod wrapper;
 
 use crate::git::Reader;
 use flume_seams::{
-    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, OwnTask, Part,
-    Parts, PerProgram, PlaceRef, Posted, Reading, Received, Reserved, Secret, Settings, Spent,
-    TrustForm, Unsettled, Windows,
+    Agent, AgentCommand, Carry, Contents, FolderTrust, Guarded, Held, Identity, Live, MemoriesWay,
+    ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Posted, Reading, Received, Reserved,
+    Secret, Servers, SessionFiles, Settings, Spent, TrustForm, Unsettled, Unwritten, Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -70,6 +75,10 @@ pub const REVISION: &str = crate::version::REVISION;
 
 /// The plugin's manifest, whose version the binary writes.
 const MANIFEST: &str = ".claude-plugin/plugin.json";
+
+/// The plugin's hooks, and its hooks module.
+const HOOKS: &str = "hooks/hooks.json";
+const MODULE: &str = "hooks/flume.ts";
 
 /// A line of the folder-trust dialog Claude Code 2.1.322 shows in a
 /// folder new to it, with or without its warning that the folder's
@@ -415,15 +424,71 @@ impl Claude {
     }
 }
 
+/// The host user's home, its `HOME`.
+fn login() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The `PATH` that a start under `env` finds its program on.
+fn path_of(env: &BTreeMap<String, String>) -> String {
+    env.get("PATH")
+        .cloned()
+        .or_else(|| std::env::var("PATH").ok())
+        .unwrap_or_default()
+}
+
 impl Agent for Claude {
-    /// `claude --plugin-dir <plugin> --settings <file> [--resume
+    /// What the start holds of its list, each thing found in the place's
+    /// repository, in flume's own plugin or in one that the start uses; or
+    /// why it is refused before anything opens ([`listed::holds`]): a
+    /// plugin, a hook that guards the work, a consent of the person's or the
+    /// program itself that is not there, or a file that does not read. A
+    /// start that keeps its person's own setup is given no list.
+    fn holds(
+        &self,
+        place: &PlaceRef,
+        env: &BTreeMap<String, String>,
+        contents: &Contents,
+    ) -> Result<Held, String> {
+        if contents.servers == Servers::Account {
+            return Ok(Held {
+                from: Servers::Account,
+                ..Held::default()
+            });
+        }
+        let program = match contents.program.as_str() {
+            "" => NAME,
+            program => program,
+        };
+        wrapper::itself(program, &path_of(env))?;
+        listed::holds(
+            Path::new(&place.location),
+            &self.plugin()?,
+            &self.binary,
+            &account::Account::of(env, login().as_deref())?,
+            env.get(plugins::DIRS),
+            contents,
+        )
+    }
+
+    /// By its key and by the variable that outranks it ([`settings::text`]).
+    fn memories(&self) -> MemoriesWay {
+        MemoriesWay::Switched
+    }
+
+    /// `claude [<the options of its list>] --plugin-dir <plugin> --settings <file> [--resume
     /// <session>] [--model <m>] [--effort <word>] [--permission-mode
     /// <mode>] [--append-system-prompt-file <file>]` in the place. The
     /// agent's resolved own settings are written as one JSON object to the
     /// file it lists beside the start's record and named by `--settings`,
-    /// with the one key that lets flume's notices in, alone where no layer
-    /// gives a key, and never a file a layer named ([`settings`];
+    /// with flume's own keys, and never a file a layer named ([`settings`];
     /// a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+    /// A start with a list is held to it by the options, the settings and
+    /// the views of its plugins that [`listed`] gives, and by what its
+    /// account's settings file carries ([`account`]); one that keeps its
+    /// person's setup gets none of them.
     /// The session is resumed where the start carries one. The effort is
     /// passed as written where one is given and none where it is none
     /// ([`effort`]). The mode is passed where one is given and none where
@@ -445,7 +510,7 @@ impl Agent for Claude {
         settings: &Settings,
         mode: Option<&str>,
         own: &BTreeMap<String, serde_json::Value>,
-        holds: &flume_seams::Held,
+        holds: &Held,
         resume: Option<&str>,
         env: &BTreeMap<String, String>,
         place: &PlaceRef,
@@ -454,16 +519,61 @@ impl Agent for Claude {
         prompt: &str,
     ) -> AgentCommand {
         let plugin = self.plugin().unwrap_or_else(|_| self.plugin_dir());
-        let mut args = vec![
-            "--plugin-dir".to_string(),
-            plugin.to_string_lossy().into_owned(),
-        ];
+        let mut env: BTreeMap<String, String> = env.clone();
+        let mut own = own.clone();
+        let memories = settings.memories.unwrap_or_default();
+        let mut session = SessionFiles::default();
+        let mut unwritten = None;
+        let listed = holds.from == Servers::Listed;
+        let mut args = if listed {
+            let login = login();
+            let location = Path::new(&place.location);
+            let given = listed::given(
+                holds,
+                location,
+                Record::at(folder, identity).dir(),
+                &plugin,
+                &self.binary,
+                carry::home(&env, login.as_deref()).as_deref(),
+            );
+            session.files = given.files;
+            session.links = given.links;
+            // What does not read refused the start before it was claimed.
+            let account = account::Account::of(&env, login.as_deref()).unwrap_or_default();
+            account.carried(&mut own, mode, memories);
+            listed::settled(&mut own, holds, location);
+            let variables = account.variables(&env);
+            if !variables.is_empty() {
+                let names: Vec<&str> = variables.keys().map(String::as_str).collect();
+                unwritten = Some(Unwritten {
+                    names: variables.keys().cloned().collect(),
+                    giver: vec![
+                        self.binary.to_string_lossy().into_owned(),
+                        "ack".into(),
+                        "given".into(),
+                        "--settings".into(),
+                        account.file().to_string_lossy().into_owned(),
+                        "--names".into(),
+                        names.join(","),
+                        "--".into(),
+                    ],
+                });
+            }
+            env.extend(variables);
+            env.extend(given.env);
+            given.args
+        } else {
+            vec![
+                plugins::FLAG.to_string(),
+                plugin.to_string_lossy().into_owned(),
+            ]
+        };
         let mut files = BTreeMap::new();
         let file = settings::file(folder, identity)
             .to_string_lossy()
             .into_owned();
         args.extend([settings::FLAG.to_string(), file.clone()]);
-        files.insert(file, settings::text(own));
+        files.insert(file, settings::text(&own, memories));
         if let Some(session) = resume {
             args.extend([carry::FLAG.to_string(), session.to_string()]);
         }
@@ -487,16 +597,22 @@ impl Agent for Claude {
                 record.standing_prompt().to_string_lossy().into_owned(),
             ]);
         }
-        let mut env: BTreeMap<String, String> = env.clone();
         let mut program = settings.program.clone().unwrap_or_else(|| NAME.into());
-        let path = env
-            .get("PATH")
-            .cloned()
-            .or_else(|| std::env::var("PATH").ok())
-            .unwrap_or_default();
-        if let Some(wrapped) =
-            wrapper::located(&program, &path).and_then(|file| wrapper::unwrapped(&file))
-        {
+        let path = path_of(&env);
+        let first = wrapper::located(&program, &path);
+        let itself = if listed {
+            wrapper::itself(&program, &path).ok().flatten()
+        } else {
+            None
+        };
+        // A host's script passed over is one that the program's name would
+        // still run.
+        if itself.is_some() && itself != first {
+            program = itself
+                .as_ref()
+                .map_or(program, |file| file.to_string_lossy().into_owned());
+        }
+        if let Some(wrapped) = itself.or(first).and_then(|file| wrapper::unwrapped(&file)) {
             program = wrapped.program.to_string_lossy().into_owned();
             wrapped.environment(&mut env);
         }
@@ -523,6 +639,8 @@ impl Agent for Claude {
             }),
             kind: Some(KIND.into()),
             files,
+            session,
+            unwritten,
             launcher: vec![],
             hold: vec![],
         }
@@ -747,10 +865,7 @@ impl Agent for Claude {
     /// otherwise, naming `CLAUDE_CONFIG_DIR` and no path; read only, the
     /// host user's home its `HOME` ([`carry`]).
     fn carry(&self, folder: &str, earlier: &Identity, env: &BTreeMap<String, String>) -> Carry {
-        let login = std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from);
-        carry::carry(&Record::at(folder, earlier), env, login.as_deref())
+        carry::carry(&Record::at(folder, earlier), env, login().as_deref())
     }
 
     /// Runs with each process whose record under a given account's
@@ -760,22 +875,21 @@ impl Agent for Claude {
     /// path where they cannot be read; read only, the host user's home its
     /// `HOME` ([`live`]).
     fn live(&self, folder: &str, start: &Identity, envs: &[BTreeMap<String, String>]) -> Live {
-        let login = std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from);
         live::live(
             &Record::at(folder, start),
             envs,
-            login.as_deref(),
+            login().as_deref(),
             live::processes,
         )
     }
 
     /// The credentials 2.1.322 keeps from every process it starts, its
-    /// hooks among them ([`withheld::WITHHELD`]).
+    /// hooks among them ([`withheld::WITHHELD`]), and the account's list of
+    /// plugin folders, which a listed start gives the program empty.
     fn withheld(&self) -> Vec<String> {
         withheld::WITHHELD
             .iter()
+            .chain([&plugins::DIRS])
             .map(|name| name.to_string())
             .collect()
     }

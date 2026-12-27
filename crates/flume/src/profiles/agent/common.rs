@@ -116,6 +116,8 @@ impl Agent for Common {
         env.insert(PLACE.into(), place.location.clone());
         env.insert(STAGE.into(), identity.stage.clone());
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: settings
                 .program
                 .clone()

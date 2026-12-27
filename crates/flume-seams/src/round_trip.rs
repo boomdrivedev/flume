@@ -6537,6 +6537,14 @@ fn the_agent_seams_answers() {
             "/state/fix--one/agent/own.json".into(),
             r#"{"line":"a"}"#.into(),
         )]),
+        session: SessionFiles {
+            files: BTreeMap::from([("/state/fix--one/agent/servers.json".into(), "{}".into())]),
+            links: BTreeMap::from([("/state/fix--one/agent/hooks".into(), "/opt/hooks".into())]),
+        },
+        unwritten: Some(Unwritten {
+            names: ["KEY".to_string()].into(),
+            giver: vec!["flume".into(), "ack".into()],
+        }),
         launcher: vec![],
         hold: vec![],
     });

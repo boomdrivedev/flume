@@ -669,6 +669,8 @@ impl TestServer {
                 .map(|(name, value)| (name.to_string(), value.to_string())),
         );
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: self.scratch.path("bin/claude").to_string_lossy().into(),
             args: vec![],
             env: variables,
@@ -3556,6 +3558,8 @@ impl Agent for StandIn {
         ]);
         env.extend(self.env.clone());
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: self.program.clone(),
             args: vec![],
             env,

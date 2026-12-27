@@ -1843,7 +1843,7 @@ impl Engine {
         );
     }
 
-    /// Writes each file `command` lists into the place's own `folder`
+    /// Writes each file and makes each link `command` lists in the place's own `folder`
     /// through the store, written beside and renamed over, readable by
     /// the host's user alone; or, writing nothing, why not: a file
     /// outside the folder, named, or the store's words.
@@ -1853,13 +1853,22 @@ impl Engine {
         folder: &str,
         command: &AgentCommand,
     ) -> Result<(), String> {
-        if let Some(outside) = command.files.keys().find(|path| !under(folder, path)) {
+        let session = &command.session;
+        let mut listed = command
+            .files
+            .keys()
+            .chain(session.files.keys())
+            .chain(session.links.keys());
+        if let Some(outside) = listed.find(|path| !under(folder, path)) {
             return Err(format!(
                 "its command lists the file {outside}, which lies outside the place's folder {folder}"
             ));
         }
-        for (path, text) in &command.files {
+        for (path, text) in command.files.iter().chain(&session.files) {
             self.store.write_file(id, path, text)?;
+        }
+        for (path, target) in &session.links {
+            self.store.write_link(id, path, target)?;
         }
         Ok(())
     }
