@@ -107,8 +107,8 @@ declared.
 ## The run that serves a role
 
 A run's entry names the kind and the repository, and may give the run's
-`priority`, `base`, `brief`, `name`, `intent` and `agents`, its agents'
-settings as a launch's `--agent` gives them. Its kind is one of its
+`priority`, `base`, `brief`, `name`, `intent`, `intent_brief` and
+`agents`, its agents' settings as a launch's `--agent` gives them. Its kind is one of its
 source's own, `kind = "ops"` or `kind = "acme/ops"`, launched as
 `acme/ops` at the version the locks pick. A wake whose kind no lock
 records is refused, as a launch's is.
@@ -121,7 +121,7 @@ launch would be:
   one role are two places;
 - **its stream** is its address's, and its label its kind's, so its
   room, its pool and its terminal are that stream's;
-- **its intent and settings** are its entry's, standing as a launch's
+- **its intent, the intent's words and its settings** are its entry's, standing as a launch's
   in their layers ([agent settings](/guides/agent-settings/));
 - **its role** is the address, which its agents carry as their session's
   name. It has no recipient of its own.
