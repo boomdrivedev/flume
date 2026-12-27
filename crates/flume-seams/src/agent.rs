@@ -886,6 +886,12 @@ pub trait Agent: Send + Sync {
         vec![]
     }
 
+    /// What to write in the place of the reserved `key`, given as `value`,
+    /// where another key of flume's says the same: one line and its table.
+    fn instead(&self, _key: &str, _value: &serde_json::Value) -> Option<String> {
+        None
+    }
+
     /// Whether the profile passes `given`, its program's own settings as
     /// the layers resolved them, or words saying its program gives no way
     /// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).

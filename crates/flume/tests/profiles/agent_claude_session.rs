@@ -8,7 +8,7 @@
 //! plugin folders that the test writes
 //! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 
-use super::agent_claude::{identity, survey_in};
+use super::agent_claude::{identity, survey_in, survey_under};
 use crate::common::*;
 use flume::profiles::agent::claude::{listed, plugins, settings, wrapper, Claude, NAME, PLUGIN};
 use flume::profiles::terminal::herdr::{Herdr, Server};
@@ -767,6 +767,38 @@ fn auto_memory_follows_memories() {
         assert_eq!(keys.get("autoMemoryDirectory"), carried);
         assert_eq!(tree(&host.scratch.path("home/projects")), notes);
     }
+}
+
+/// The agent-profile spec's scenarios of "A layer that writes
+/// autoMemoryEnabled is told of memories".
+#[test]
+fn auto_memory_enabled_names_memories() {
+    for (value, word) in [("false", "off"), ("true", "program")] {
+        let config = format!("[agents.programs.claude.settings]\nautoMemoryEnabled = {value}\n");
+        let (_repository, answer) = survey_under("auto-memory-table", &config, &[]);
+        let refusal = answer.refusal().expect("a refusal");
+        for words in [
+            "autoMemoryEnabled",
+            &format!("write `memories = \"{word}\"` in `[agents]` in its place"),
+        ] {
+            assert!(refusal.contains(words), "names not {words}: {refusal}");
+        }
+    }
+
+    let (repository, answer) = survey_under(
+        "auto-memory-file",
+        "[agents.programs.claude]\nfile = \"people.json\"\n",
+        &[("people.json", json!({ "autoMemoryEnabled": true }))],
+    );
+    let agent = launched(&answer).agent.as_ref().expect("the agent");
+    let own = agent.own.as_ref().expect("own settings in status");
+    assert_eq!(own.files[0].left_out[0].key, "autoMemoryEnabled");
+    let texts = started_files(&repository);
+    let settings = texts
+        .iter()
+        .find(|(file, _)| file.ends_with("own-settings.json"))
+        .expect("the start's settings");
+    assert!(settings.1.contains("\"autoMemoryEnabled\":false"));
 }
 
 /// Each file that flume wrote for the launch over `repository`, with its

@@ -49,7 +49,7 @@ const PERSON: &str = "a person, who alone accepts the warning it records";
 /// acceptances of a person's, what a session does with a line that
 /// reaches its inbox, which every start gives as [`inbox::ACCEPT`], what
 /// the list of a session decides, and the program's own notes.
-const RESERVED: [(&str, &str, &str); 23] = [
+const RESERVED: [(&str, &str, &str); 24] = [
     (
         "env",
         ACCOUNT,
@@ -161,11 +161,20 @@ const RESERVED: [(&str, &str, &str); 23] = [
         LIST,
         "()=>me(o(),Kd()).optional().describe('Enabled plugins using plugin-id@marketplace-id format.",
     ),
+    (
+        AUTO_MEMORY,
+        MEMORIES,
+        "()=>I().optional().describe(\"Enable auto-memory for this project.",
+    ),
 ];
 
 /// The list of what a session holds
 /// (flume-gives-each-agent-only-the-servers-it-lists).
 const LIST: &str = "the list of what a session holds";
+
+/// flume's `memories`, which says whether the program's own notes are read
+/// and saved.
+const MEMORIES: &str = "flume's `memories`";
 
 /// The key that turns the program's own notes on and off.
 pub const AUTO_MEMORY: &str = "autoMemoryEnabled";
@@ -184,6 +193,20 @@ pub fn sign_in() -> impl Iterator<Item = &'static str> {
         .iter()
         .filter(|(_, owner, _)| *owner == SIGN_IN)
         .map(|(key, _, _)| *key)
+}
+
+/// What to write in the place of `key`, given as `value`: `memories` for
+/// [`AUTO_MEMORY`], in the word that means the value.
+pub fn instead(key: &str, value: &Value) -> Option<String> {
+    let memories = match (key, value) {
+        (AUTO_MEMORY, Value::Bool(true)) => Memories::Program,
+        (AUTO_MEMORY, _) => Memories::Off,
+        _ => return None,
+    };
+    Some(format!(
+        "`memories = \"{}\"` in `[agents]` in its place",
+        memories.word()
+    ))
 }
 
 /// flume's notices, which reach a session by its inbox
@@ -318,6 +341,7 @@ mod tests {
                 r#"skillOverrides:()=>me(o(),B(["on","name-only","user-invocable-only","off"])).optional().describe('Per-skill listing overrides keyed by skill name."#,
                 r#"disableBundledSkills:()=>I().optional().describe("Disable the skills and workflows that ship with Claude Code:"#,
                 r#"enabledPlugins:()=>me(o(),Kd()).optional().describe('Enabled plugins using plugin-id@marketplace-id format."#,
+                r#"autoMemoryEnabled:()=>I().optional().describe("Enable auto-memory for this project."#,
                 "Attribution text for git commits, including any trailers. Empty string hides attribution.",
                 "Attribution text for pull request descriptions. Empty string hides attribution.",
             ]

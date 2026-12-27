@@ -1389,6 +1389,7 @@ fn each_reserved_key() {
             ("skillOverrides", list),
             ("disableBundledSkills", list),
             ("enabledPlugins", list),
+            ("autoMemoryEnabled", "flume's `memories`"),
         ]
         .map(|(key, owner)| (key.to_string(), owner.to_string()))
     );

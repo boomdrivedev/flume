@@ -478,6 +478,10 @@ impl Agent for Claude {
         MemoriesWay::Switched
     }
 
+    fn instead(&self, key: &str, value: &serde_json::Value) -> Option<String> {
+        settings::instead(key, value)
+    }
+
     /// `claude [<the options of its list>] --plugin-dir <plugin> --settings <file> [--resume
     /// <session>] [--model <m>] [--effort <word>] [--permission-mode
     /// <mode>] [--append-system-prompt-file <file>]` in the place. The
