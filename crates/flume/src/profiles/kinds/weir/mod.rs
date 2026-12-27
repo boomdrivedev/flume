@@ -193,7 +193,16 @@ const KIND_TOML: &str = "kind.toml";
 /// (flume-lands-a-place-under-its-title-and-its-kinds-type). chore@3 and fix@3 are
 /// chore@2 and fix@2 whose prompt has its agent leave to the merge queue
 /// what the merge queue checks and read what the brief names before it
-/// writes, and a landing of fix@3 is a `fix`.
+/// writes, and gives a retry's words last, and a landing of fix@3 is a
+/// `fix`. Each stage of these three names the skills and the tools that its
+/// session starts with
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name),
+/// and each of their prompts holds four standing lines
+/// (an-agent-ends-only-the-processes-it-started,
+/// an-agent-in-a-place-calls-no-git-remote-where-sluice-runs). change@14's
+/// propose has its agent name each rule that the work must keep, and the
+/// stages that build have theirs search the rules where the brief names none
+/// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[

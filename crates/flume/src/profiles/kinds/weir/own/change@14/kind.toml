@@ -9,7 +9,17 @@
 # Propose has the tasks name the tests of what the change touches where the
 # merge queue runs none, since apply runs only what its tasks name.
 # Propose and apply, which plan and build, each hold the launch's brief and have
-# the agent read what the brief names before it writes.
+# the agent read what the brief names before it writes. Propose has its agent
+# name each rule that the work must keep, and say what a changed requirement
+# keeps; apply has its agent search the rules where the brief names none
+# (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep). Each prompt
+# holds four standing lines, on ending a process, taking the base in, asking no
+# git remote and writing text that names a command that lands work
+# (an-agent-ends-only-the-processes-it-started,
+# an-agent-in-a-place-calls-no-git-remote-where-sluice-runs). Each stage names
+# the skills and the tools that its session starts with
+# (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name,
+# booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
 # `lands_as` gives the type that its landing's subject takes
 # (flume-lands-a-place-under-its-title-and-its-kinds-type); the weir flume pins
 # reads past the key. change@13 keeps the content it was released with, since a
@@ -68,7 +78,18 @@ initial = "propose"
 # never enters the state again.
 [kinds.change.regions.main.states.propose]
 machine = "stage"
-params = { agents = [
+params = { skills = [
+  "boom:using-boom",
+  "boom:proposing-claims",
+  "openspec-propose",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], agents = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], max_send_backs = 3, deliverables = [
   "change",
@@ -86,7 +107,19 @@ transitions = [
 # at apply is work for propose.
 [kinds.change.regions.main.states.apply]
 machine = "stage"
-params = { agents = [
+params = { skills = [
+  "boom:using-boom",
+  "boom:proposing-claims",
+  "sluice:using-sluice",
+  "openspec-apply-change",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], agents = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 400000 } } } },
 ], max_send_backs = 3, deliverables = [
   "tasks",
@@ -100,7 +133,17 @@ transitions = [
 # The merge queue's checks run once, here, and a finding goes back to apply.
 [kinds.change.regions.main.states.verify]
 machine = "stage"
-params = { agents = [
+params = { skills = [
+  "boom:using-boom",
+  "openspec-verify-change",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], agents = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], max_send_backs = 3, deliverables = [
   "archived",

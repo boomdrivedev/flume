@@ -2,7 +2,13 @@
 # through weir-kinds like any other declaration. It is chore@2 at the next
 # version, its prompt saying in one paragraph more that its agent leaves to
 # the merge queue what the merge queue checks, and in one sentence that it
-# reads what the brief names before it writes. It stays a simple kind, and
+# reads what the brief names before it writes. It searches the rules where the
+# brief names none
+# (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep), holds the four
+# standing lines of change@14's prompts, and gives a retry's words last. Its
+# stage names the skills and the tools that its session starts with
+# (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+# It stays a simple kind, and
 # its step to a statechart comes as a later version. Each prompt is a path
 # beside this file, in this version's own directory. A kind a repository or
 # a launch declares by the same name stands over flume's own.
@@ -17,5 +23,17 @@ lands = true
 name = "code"
 prompt = "prompts/code.md"
 deliverables = ["commits"]
-agents = [{ mode = "full" }]
+agents = [
+  { mode = "full", skills = [
+    "boom:using-boom",
+    "sluice:using-sluice",
+  ], tools = [
+    "shell",
+    "wait",
+    "skill",
+    "read",
+    "edit",
+    "write",
+  ] },
+]
 on_fail = "code"

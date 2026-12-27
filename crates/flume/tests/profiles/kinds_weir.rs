@@ -1174,7 +1174,8 @@ fn flumes_own_kinds_are_built_in() {
     // stage of change@4 to change@14, chore@2, chore@3, fix@2 and fix@3
     // gives one agent `full` and nothing else, but change@13's and
     // change@14's its window too
-    // (each-stage-of-a-kind-declares-its-agents-window), and every earlier
+    // (each-stage-of-a-kind-declares-its-agents-window), and change@14's,
+    // chore@3's and fix@3's the skills and the tools that it names, and every earlier
     // version's one agent no setting
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let own = own_kinds();
@@ -1289,10 +1290,10 @@ fn flumes_own_kinds_are_built_in() {
                     .is_some_and(|prompt| prompt.contains("{{needs}}")),
                 "{at}'s {path}"
             );
-            let given = if kind.version >= 13 {
-                windowed(&full, path)
-            } else {
-                full.clone()
+            let given = match kind.version {
+                14 => naming(windowed(&full, path), skills_of(path)),
+                13 => windowed(&full, path),
+                _ => full.clone(),
             };
             assert_eq!(
                 stage.agents,
@@ -1311,10 +1312,10 @@ fn flumes_own_kinds_are_built_in() {
         for stage in &kind.stages {
             let at = format!("{}@{}'s {}", kind.name, kind.version, stage.name);
             assert!(stage.prompt.contains("{{needs}}"), "{at}");
-            let expected = if newest {
-                full.clone()
-            } else {
-                Settings::default()
+            let expected = match (newest, kind.version) {
+                (true, 3) => naming(full.clone(), skills_of("code")),
+                (true, _) => full.clone(),
+                (false, _) => Settings::default(),
             };
             assert_eq!(stage.agents, vec![expected], "{at}'s agents");
         }
@@ -1339,6 +1340,51 @@ fn windowed(settings: &Settings, path: &str) -> Settings {
         },
     );
     settings
+}
+
+/// The skills that a stage of the newest kinds names, by its path in
+/// change@14 or as fix@3's and chore@3's `code`.
+fn skills_of(stage: &str) -> &'static [&'static str] {
+    match stage {
+        "main.propose" => &[
+            "boom:using-boom",
+            "boom:proposing-claims",
+            "openspec-propose",
+        ],
+        "main.apply" => &[
+            "boom:using-boom",
+            "boom:proposing-claims",
+            "sluice:using-sluice",
+            "openspec-apply-change",
+        ],
+        "main.verify" => &["boom:using-boom", "openspec-verify-change"],
+        "code" => &["boom:using-boom", "sluice:using-sluice"],
+        other => panic!("no stage {other} of the newest kinds"),
+    }
+}
+
+/// `settings` with `skills` and the tools that each stage of the newest
+/// kinds names.
+fn naming(settings: Settings, skills: &[&str]) -> Settings {
+    let owned = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
+    Settings {
+        skills: owned(skills),
+        tools: owned(&["shell", "wait", "skill", "read", "edit", "write"]),
+        ..settings
+    }
+}
+
+/// `agents` with no skill, tool or sub-agent named.
+fn unnamed(agents: &ChartAgents) -> ChartAgents {
+    let ChartAgents::Entries(agents) = agents else {
+        panic!("no entries");
+    };
+    let agents = agents.iter().map(|agent| Settings {
+        skills: None,
+        tools: None,
+        ..agent.clone()
+    });
+    ChartAgents::Entries(agents.collect())
 }
 
 /// The kind of each of flume's own packages, as built in.
@@ -1397,6 +1443,40 @@ const HANDS_ON: &str = "A stage hands on what it wrote, never what its agent rem
 /// the launch's brief where its stage plans or builds, byte for byte. It names
 /// no tool: what to read comes with the brief.
 const READ_THE_BRIEF: &str = "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.";
+
+/// The four lines that each prompt of flume's own newest kinds holds, each on
+/// a line of its own, byte for byte: directly after [`READ_THE_BRIEF`] and the
+/// line on searching the rules, and in change@14's verify, which has no brief,
+/// after its first paragraph
+/// (an-agent-ends-only-the-processes-it-started,
+/// an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+const STANDING_LINES: [&str; 4] = [
+    "End a process only by the ID that your shell gave you, never by its name.",
+    TAKE_THE_BASE_IN,
+    "Ask no git remote for anything, since the place shares its clone with every other: where sluice runs, `sluice refresh` brings the newest state.",
+    "A shell command whose text names a command that lands work is refused, in a heredoc too: write such text to a file with the file tool.",
+];
+
+/// The one line of flume's own prompts that speaks of a merge with no
+/// conflict's words.
+const TAKE_THE_BASE_IN: &str = "Take the base in with a merge, and never rebase.";
+
+/// The line that change@14's propose alone holds on a spec's changed
+/// requirement.
+const CHANGED_REQUIREMENT: &str = "A changed requirement of a spec keeps every scenario that it had, and stays under 500 characters.";
+
+/// The line by which change@14's propose alone has its agent name the rules
+/// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+const NAME_THE_RULES: &str = "Name in the proposal and the design each rule that the work must keep, as `<name>@<version>`, with what the work does to keep it.";
+
+/// The line by which each newest stage that builds has its agent search the
+/// rules where its brief names none. It names no tool.
+const SEARCH_THE_RULES: &str = "Where the brief names no rule, search the repository's rules for the subject of your work before you write, and say that you did and what you found.";
+
+/// The paragraph of [`STANDING_LINES`], with the blank line after it.
+fn standing() -> String {
+    format!("{}\n\n", STANDING_LINES.join("\n"))
+}
 
 /// What change@14's propose adds to what it says of a task's check, byte
 /// for byte, so a test that the change breaks is run by its coder where the
@@ -1484,8 +1564,9 @@ fn each_versions_prompts_are_its_own() {
     // propose's and apply's with the sentence on reading what the brief
     // names, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
     // taken out of its last line and the one way to ask after it, and
-    // fix@3's and chore@3's are fix@2's with that sentence and the one
-    // paragraph on the merge queue added
+    // fix@3's and chore@3's are fix@2's with that sentence, the line on
+    // searching the rules, the standing lines and the one paragraph on the
+    // merge queue added, and a retry's words last
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
     let mut versions: Vec<String> = std::fs::read_dir(&dir)
@@ -1865,7 +1946,9 @@ fn each_versions_prompts_are_its_own() {
     // commits' words are put back and its paragraph on handing on, which
     // lies directly before the one that gives its way to stop short, is
     // cut, as are propose's sentence on the tests that its tasks name, the
-    // brief in apply, and in both the sentence on reading what it names
+    // brief in apply, and in both the sentence on reading what it names,
+    // and as are the standing lines, propose's lines on naming the rules and
+    // on a changed requirement and apply's on searching the rules
     // (flumes-kinds-make-one-commit-for-each-task-with-its-tick,
     // a-kinds-content-matches-its-locks-hash-at-each-launch).
     let fourteen = own("change", 14);
@@ -1900,8 +1983,14 @@ fn each_versions_prompts_are_its_own() {
         let mut put_back = prompt
             .replacen(&paragraph, "", 1)
             .replacen(NAME_THE_TESTS, "", 1)
-            .replacen(&format!("{READ_THE_BRIEF}\n\n"), "", 1);
+            .replacen(&format!("{READ_THE_BRIEF}\n\n"), "", 1)
+            .replacen(&standing(), "", 1);
+        if path == "main.propose" {
+            let lines = format!("{NAME_THE_RULES}\n{CHANGED_REQUIREMENT}\n\n");
+            put_back = put_back.replacen(&lines, "", 1);
+        }
         if path == "main.apply" {
+            put_back = put_back.replacen(&format!("{SEARCH_THE_RULES}\n\n"), "", 1);
             put_back = put_back.replacen("{{brief}}\n\n", "", 1);
         }
         for (earlier, words) in words {
@@ -1915,6 +2004,7 @@ fn each_versions_prompts_are_its_own() {
         assert_eq!(
             ChartStage {
                 prompt: Some(put_back),
+                agents: unnamed(&stage.agents),
                 ..stage.clone()
             },
             thirteen.stages[path],
@@ -1965,13 +2055,20 @@ fn each_versions_prompts_are_its_own() {
         .replace(stop_short, &format!("{LEAVE_TO_THE_QUEUE}\n\n{stop_short}"))
         .replace(
             "{{brief}}\n\n",
-            &format!("{{{{brief}}}}\n\n{READ_THE_BRIEF}\n\n"),
+            &format!(
+                "{{{{brief}}}}\n\n{READ_THE_BRIEF}\n\n{SEARCH_THE_RULES}\n\n{}",
+                standing()
+            ),
         );
+    // The words of a retry stand last, each of their paragraphs as it was.
+    let (before, rest) = expected.split_once("{{#words}}").expect("the words");
+    let (words, after) = rest.split_once("\n\n{{/words}}").expect("the words' end");
+    let expected = format!("{before}{after}{{{{#words}}}}\n\n{words}\n{{{{/words}}}}\n");
     for name in ["fix", "chore"] {
         assert_eq!(
             own(name, 3).stages[0].prompt,
             expected,
-            "{name}@3's code is fix@2's with the two paragraphs added"
+            "{name}@3's code is fix@2's with what it adds, and a retry's words last"
         );
     }
 }
@@ -2207,10 +2304,12 @@ fn asks_nothing_it_may_not(prompt: &str) {
 
 /// Whether `words` ask for a merge: "merge" anywhere but in "merge queue",
 /// which the verify of change@12 to change@14 names as the tool whose record its
-/// report keeps clear of (a-steps-report-is-written-where-no-gate-reads).
+/// report keeps clear of (a-steps-report-is-written-where-no-gate-reads), and
+/// in [`TAKE_THE_BASE_IN`], the one line that says how the base comes in.
 fn asks_a_merge(words: &str) -> bool {
     words
         .to_lowercase()
+        .replace(&TAKE_THE_BASE_IN.to_lowercase(), "")
         .replace("merge queue", "")
         .contains("merge")
 }
@@ -3674,8 +3773,12 @@ fn change_rendered(kind: &str, version: u32) -> (World, PlaceId, [String; 3]) {
         .map(|session| chart_opened(&world, "plan", session));
     for prompt in &prompts {
         assert!(!prompt.contains("{{"), "a part left unfilled: {prompt}");
+        // The standing line on a git remote alone names it.
         assert!(
-            !prompt.to_lowercase().contains("sluice"),
+            !prompt
+                .replace(STANDING_LINES[2], "")
+                .to_lowercase()
+                .contains("sluice"),
             "a prompt names sluice: {prompt}"
         );
     }
@@ -4278,6 +4381,168 @@ fn each_stage_that_plans_or_builds_holds_the_brief_and_reads_it_first() {
         ],
         "the stages that plan or build"
     );
+}
+
+/// The kinds-profile spec's scenario "The skills of each stage", and that no
+/// earlier version names a skill, a tool, a sub-agent or a plugin.
+#[test]
+fn the_newest_kinds_name_their_skills_and_tools() {
+    for kind in own_kinds() {
+        let named = format!("{}@{}", kind.name, kind.version);
+        let newest = ["change@14", "chore@3", "fix@3"].contains(&named.as_str());
+        let stages: Vec<(String, Vec<Settings>)> = match &kind.statechart {
+            Some(chart) => chart
+                .stages
+                .iter()
+                .map(|(path, stage)| match &stage.agents {
+                    ChartAgents::Entries(agents) => (path.clone(), agents.clone()),
+                    other => panic!("{named}'s {path}: {other:?}"),
+                })
+                .collect(),
+            None => kind
+                .stages
+                .iter()
+                .map(|stage| (stage.name.clone(), stage.agents.clone()))
+                .collect(),
+        };
+        for (stage, agents) in stages {
+            for agent in agents {
+                let expected = if newest {
+                    naming(agent.clone(), skills_of(&stage))
+                } else {
+                    Settings {
+                        skills: None,
+                        tools: None,
+                        ..agent.clone()
+                    }
+                };
+                assert_eq!(agent, expected, "{named}'s {stage}");
+                assert_eq!(agent.subagents, None, "{named}'s {stage}");
+                assert_eq!(agent.plugins, None, "{named}'s {stage}");
+            }
+        }
+    }
+}
+
+/// The three newest kinds' prompts, each by its version and its stage, as a
+/// place's agents get them, and those of the versions before.
+fn newest_and_earlier() -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let newest = rendered_own(&world_with_every_own_version());
+    assert_eq!(newest.len(), 5, "the newest kinds' prompts");
+    let mut earlier = vec![];
+    for kind in own_kinds() {
+        let named = format!("{}@{}", kind.name, kind.version);
+        if ["change@14", "chore@3", "fix@3"].contains(&named.as_str()) {
+            continue;
+        }
+        let prompts: Vec<String> = match &kind.statechart {
+            Some(chart) => chart
+                .stages
+                .values()
+                .filter_map(|stage| stage.prompt.clone())
+                .collect(),
+            None => kind
+                .stages
+                .iter()
+                .map(|stage| stage.prompt.clone())
+                .collect(),
+        };
+        earlier.extend(prompts.into_iter().map(|prompt| (named.clone(), prompt)));
+    }
+    (newest, earlier)
+}
+
+/// How many lines of `prompt` are `line`.
+fn lines_that_are(prompt: &str, line: &str) -> usize {
+    prompt.lines().filter(|each| *each == line).count()
+}
+
+/// The kinds-profile spec's scenarios "The four lines" and "The line in
+/// propose alone".
+#[test]
+fn the_newest_prompts_hold_the_standing_lines() {
+    let (newest, earlier) = newest_and_earlier();
+    for (named, prompt) in &newest {
+        for line in STANDING_LINES {
+            assert_eq!(lines_that_are(prompt, line), 1, "{named}: {line}: {prompt}");
+        }
+        assert_eq!(
+            lines_that_are(prompt, CHANGED_REQUIREMENT),
+            usize::from(named == "change@14's propose"),
+            "{named}: {prompt}"
+        );
+    }
+    for (named, prompt) in &earlier {
+        for line in STANDING_LINES.into_iter().chain([CHANGED_REQUIREMENT]) {
+            assert!(!prompt.contains(line), "{named} holds {line}");
+        }
+    }
+}
+
+/// The kinds-profile spec's scenarios "The line on naming rules" and "The
+/// line on searching the rules".
+#[test]
+fn the_newest_prompts_name_and_search_the_rules() {
+    let (newest, earlier) = newest_and_earlier();
+    for (named, prompt) in &newest {
+        let builds = ["change@14's apply", "chore@3's code", "fix@3's code"];
+        for (line, held) in [
+            (NAME_THE_RULES, named == "change@14's propose"),
+            (SEARCH_THE_RULES, builds.contains(&named.as_str())),
+        ] {
+            assert_eq!(
+                lines_that_are(prompt, line),
+                usize::from(held),
+                "{named}: {line}: {prompt}"
+            );
+        }
+    }
+    for (named, prompt) in &earlier {
+        for line in [NAME_THE_RULES, SEARCH_THE_RULES] {
+            assert!(!prompt.contains(line), "{named} holds {line}");
+        }
+    }
+}
+
+/// The kinds-profile spec's scenarios "Sent back with words" and "Not sent
+/// back". fix@2 and chore@2 keep their place for the words.
+#[test]
+fn fix_3s_and_chore_3s_code_prompts_put_a_retrys_words_last() {
+    const SENT_BACK: &str = "This stage has been sent back to you with these words:";
+    let world = world_with_every_own_version();
+    for (kind, name) in [("fix", "one"), ("chore", "two")] {
+        let id = World::id(kind, name);
+        launched(&world.engine.launch(&launch(kind, name, Some("mend it"))))
+            .unwrap_or_else(|error| panic!("the {kind} launched: {error}"));
+        world.settle(&id);
+        let first = opened(&world, kind, name, "code", 1);
+        assert!(!first.contains("sent back"), "{kind}@3: {first}");
+
+        world.commit(&format!("{kind}/{name}"), &["src/lib.rs"]);
+        world
+            .queue
+            .plan_submits(vec![Plan::Fail("the lint fails".into())]);
+        world.settle(&id);
+        let again = opened(&world, kind, name, "code", 2);
+        let words = again.find(SENT_BACK).expect("the words' section");
+        assert!(again[words..].contains("the lint fails"), "{again}");
+        let ask = again.find(ONE_WAY_TO_ASK).expect("the one way to ask");
+        assert!(again.find("flume needs").expect("the way to stop short") < words);
+        assert!(
+            ask < words,
+            "{kind}@3's words before its way to ask: {again}"
+        );
+        assert!(
+            again.trim_end().ends_with("Then fix what the words name."),
+            "more follows {kind}@3's words: {again}"
+        );
+        let before = own(kind, 2).stages[0].prompt.clone();
+        let words = before.find(SENT_BACK).expect("the words' section");
+        assert!(
+            words < before.find("{{needs}}").expect("the way to stop short"),
+            "{kind}@2's words"
+        );
+    }
 }
 
 #[test]
