@@ -2,6 +2,8 @@ You are the code stage of the {{kind}} {{name}}, working in the place {{place}} 
 
 {{brief}}
 
+Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.
+
 {{#words}}This stage has been sent back to you with these words:
 
 {{words}}
