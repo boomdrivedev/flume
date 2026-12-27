@@ -1982,6 +1982,11 @@ impl<'a> Turn<'a> {
             | CallerAsk::Entries(_) => {}
             CallerAsk::MoveAnswered { id, answer } => self.move_answered(id, answer),
             CallerAsk::ControlAnswered { id, answer } => self.write(answer.event(id)),
+            CallerAsk::MergeStatus {
+                launch,
+                request_number,
+                status,
+            } => self.write(status.event(launch, *request_number)),
         }
     }
 

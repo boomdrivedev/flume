@@ -5,10 +5,10 @@ A base place: a place whose kind lands and has no stages, with no
 worktree, a branch the merge queue opens and closes and the state flume
 holds of it. Other places name its branch as their base and land on it
 through the merge queue, and it lands on its own base once its caller
-says so: submitted by name from the repository on its caller's retry
-once no place on its branch is live, its outcome read from the merge
-queue's record of its branch; the same at every depth, and knowing no
-use of one by name (9, 10, 18, 202 to 206).
+says so: submitted by name from the repository on its caller's ask, a
+retry or a request to merge, once no place on its branch is live, its
+outcome read from the merge queue's record of its branch; the same at
+every depth, and knowing no use of one by name (9, 10, 18, 202 to 206).
 
 ## Requirements
 

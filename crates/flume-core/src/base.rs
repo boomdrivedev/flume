@@ -6,8 +6,8 @@
 //! queue opens its branch at its launch and closes it at its tidy, at
 //! flume's asking (a-base-places-branch-is-the-merge-queues-to-make-and-close).
 //! Other places name its branch as their base, are cut there and land
-//! there, at any depth. It is submitted by name on its caller's retry
-//! once none of them is live
+//! there, at any depth. It is submitted by name on its caller's ask, a
+//! retry or a request to merge, once none of them is live
 //! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live),
 //! and its outcome is read from the merge queue's record of its branch.
 

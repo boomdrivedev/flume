@@ -24,6 +24,7 @@ family!(Requests:
     MoveTaken,
     MoveRefused,
     MoveAnswered,
+    MergeStatusSaid,
     SessionStopped,
     HibernatedStopped,
     RetryTaken,
@@ -289,6 +290,30 @@ impl Decides for MoveAnswered {
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         answer_move(held, &self.id, self.answer.clone());
+        Step::Write(())
+    }
+}
+
+/// The request `request_number` of `launch` to merge the place's branch has
+/// the status `status`, said in a turn of its own. The place holds nothing of
+/// it, since the store's events are the only record of a request
+/// (flume-host-decides-each-places-events-in-turn).
+#[derive(Clone, Debug)]
+pub(crate) struct MergeStatusSaid {
+    pub launch: String,
+    pub request_number: i64,
+    pub status: MergeStatusFacts,
+}
+
+impl Decides for MergeStatusSaid {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        held.asks.push(CallerAsk::MergeStatus {
+            launch: self.launch.clone(),
+            request_number: self.request_number,
+            status: self.status.clone(),
+        });
         Step::Write(())
     }
 }

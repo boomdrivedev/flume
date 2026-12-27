@@ -31,7 +31,7 @@ use flume_seams::*;
 const LONGEST: usize = 64;
 
 /// Why flume's store cannot hold `id` as a launch's; none where it can.
-fn unfit(id: &str) -> Option<String> {
+pub(crate) fn unfit(id: &str) -> Option<String> {
     let fits = (1..=LONGEST).contains(&id.len())
         && id
             .bytes()
@@ -41,6 +41,17 @@ fn unfit(id: &str) -> Option<String> {
             "the launch's id {id:?} does not fit: an id is 1 to {LONGEST} letters, digits, _ and -"
         )
     })
+}
+
+/// The order of the places of one launch, the greatest the one that it is
+/// known by: one with no end, else one that landed, else the last launched.
+pub(crate) fn stands_by(facts: &PlaceFacts) -> (u8, Option<Seconds>) {
+    let stands = match facts.ended.as_ref().map(|ended| ended.outcome.as_str()) {
+        None => 2,
+        Some("landed") => 1,
+        Some(_) => 0,
+    };
+    (stands, rfc3339_read(&facts.launch.launched_at))
 }
 
 /// A place of a launch's id, as a store holds it.
@@ -106,15 +117,7 @@ impl Engine {
                 facts,
             }));
         }
-        Ok(found.into_iter().max_by_key(|of| {
-            let ended = of.facts.ended.as_ref();
-            let stands = match ended.map(|ended| ended.outcome.as_str()) {
-                None => 2,
-                Some("landed") => 1,
-                Some(_) => 0,
-            };
-            (stands, rfc3339_read(&of.facts.launch.launched_at))
-        }))
+        Ok(found.into_iter().max_by_key(|of| stands_by(&of.facts)))
     }
 
     /// The answer to an ask of `launch` whose id `id` the place `found`
