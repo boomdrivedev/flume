@@ -184,10 +184,13 @@ const KIND_TOML: &str = "kind.toml";
 /// one for each task and one for the archive
 /// (flumes-kinds-make-one-commit-for-each-task-with-its-tick), whose propose
 /// has its tasks name the tests of what the change touches where the merge
-/// queue runs none, and whose landing is a `feat`
+/// queue runs none, whose propose and apply each hold the launch's brief and
+/// have their agent read what it names before it writes, and whose landing
+/// is a `feat`
 /// (flume-lands-a-place-under-its-title-and-its-kinds-type). chore@3 and fix@3 are
 /// chore@2 and fix@2 whose prompt has its agent leave to the merge queue
-/// what the merge queue checks, and a landing of fix@3 is a `fix`.
+/// what the merge queue checks and read what the brief names before it
+/// writes, and a landing of fix@3 is a `fix`.
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[

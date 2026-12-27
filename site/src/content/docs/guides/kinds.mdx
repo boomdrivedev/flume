@@ -209,8 +209,10 @@ of work, so the history reads as the work was done:
 Each prompt also says that a stage hands on what it wrote, never what
 its agent remembers. Where the merge queue runs no tests, `propose` has
 the tasks name the tests of what the change touches, since `apply` runs
-only what its tasks name. A `change@14` place's landing is a `feat`, the type
-its declaration gives as `lands_as = "feat"`.
+only what its tasks name. `propose` and `apply` each get the launch's
+brief, and read what it names before they write. A `change@14` place's
+landing is a `feat`, the type its declaration gives as `lands_as =
+"feat"`.
 
 A repository that wants to stay on an earlier version locks it:
 `flume/change@13` keeps `change@13`, as `flume/change@5` keeps
@@ -223,14 +225,16 @@ that they give their agents `full`
 and say in each prompt that stopping short is the agent's one way to
 ask. `change@5` to `change@14` do both too.
 
-`chore@3` and `fix@3` are `chore@2` and `fix@2` whose agent leaves to the
-merge queue what the merge queue checks. It formats what it changed, runs
-the tests of what it touched, commits and ends. It runs no lint, no type
-check and no whole gate, even where the repository's own files for agents
-ask for one. What the merge queue finds comes back to `code` in its
-prompt. A `fix@3` place's landing on the default branch is a `fix`, the
-type its declaration gives as `lands_as = "fix"`; on any other base it
-is a `chore` ([the line a place lands under](/guides/merge-queue/#the-line-a-place-lands-under)).
+`chore@3` and `fix@3` are `chore@2` and `fix@2` whose agent leaves to
+the merge queue what the merge queue checks. It formats what it changed,
+runs the tests of what it touched, commits and ends. It runs no lint, no
+type check and no whole gate, even where the repository's own files for
+agents ask for one. What the merge queue finds comes back to `code` in
+its prompt. The agent also reads what the brief names before it writes.
+A `fix@3` place's landing on the default branch is a `fix`, the type its
+declaration gives as `lands_as = "fix"`; on any other base it is a
+`chore` ([the line a place lands
+under](/guides/merge-queue/#the-line-a-place-lands-under)).
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`
