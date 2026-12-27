@@ -10,7 +10,8 @@ An agent that Flume starts knows its brief and nothing of what the work is for. 
 - A launch that names an intent may give its words. Where it gives none, Flume reads them once from the claims store that the repository binds.
 - Each agent starts with a standing prompt: the goals, the intent's words, the stage's standing instructions and the settings' instructions, in that order, each as written. The repository's rules take their place after the goals in work beside this change.
 - A stage's `standing` file, which the kind format already holds, reaches its agent. Standing instructions that ask for a part of a prompt refuse the launch.
-- `flume intent` gives an agent the words of its intent again, with the claims accepted under it. The prompt of each agent whose place holds those words says so.
+- A stage of a statechart kind may leave out the goals or the intent, by `goals = false` and `intent = false` in its `params`. change@14's apply leaves out both, since it builds from the change that propose wrote.
+- `flume intent` gives an agent the words of its intent again, with the claims accepted under it. The prompt of each agent that starts with those words says so.
 - `flume launch`, the `launch` tool over MCP and a role's entry take the new words. `flume prompt` and status show what an agent gets and where it came from.
 - The fix that Flume launches for a base place gets the goals that the base place's launch gave, and its intent's words.
 - The tree pins boom 0.51.0, since 0.38.0 holds no intent.

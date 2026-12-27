@@ -29,3 +29,26 @@ The kinds profile SHALL read a stage's `standing`, the path of a file, as it rea
 
 - **WHEN** the same test reads each format with `standing` naming a file that the revision lacks
 - **THEN** each read fails, naming the stage's `standing`
+
+### Requirement: A stage says which layers it leaves out
+
+The kinds profile SHALL read `goals` and `intent` of a statechart state's `params`, each `true` or `false`, and SHALL give a stage that leaves a layer out where its value is `false`. A stage that names neither, and each stage of a simple kind, SHALL take both. Any other value SHALL fail the read, naming the key.
+
+#### Scenario: The two keys read
+
+- **WHEN** the test `a_stage_says_which_layers_it_leaves_out` reads a statechart kind whose stages give both `false`, both `true` and neither
+- **THEN** the first leaves out both, and the others take both
+
+#### Scenario: A value that is no true or false
+
+- **WHEN** the same test reads a stage whose `goals` is the text `no`, and then one whose `intent` is
+- **THEN** each read fails, naming the state's `params.goals` and `params.intent`
+
+### Requirement: change@14's apply leaves out the goals and the intent
+
+flume's own change@14 SHALL have its apply leave out the goals and the intent, since it builds from the change that propose wrote (`a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan`). Its propose and its verify, and each stage of flume's own fix and chore, SHALL take both.
+
+#### Scenario: flume's own read
+
+- **WHEN** the test `each_versions_prompts_are_its_own` compares change@14's stages with change@13's
+- **THEN** apply alone leaves out the goals and the intent
