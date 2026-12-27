@@ -1073,7 +1073,7 @@ change@14.
 #### Scenario: change@14 read
 
 - **WHEN** flume's own change@14 is read
-- **THEN** it is change@13's statechart at version 14, each stage's one agent in `full` with change@13's window, and each prompt, its words on commits and its paragraph on handing on taken back, is change@13's
+- **THEN** it is change@13's statechart at version 14, each stage's one agent in `full` with change@13's window, and each prompt, its words on commits, its paragraph on handing on and propose's sentence on the tests its tasks name taken back, is change@13's
 
 #### Scenario: propose makes one commit
 
@@ -1104,6 +1104,17 @@ change@14.
 
 - **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository that locks nothing
 - **THEN** status names `flume/change@14`, each session of its propose, apply and verify passes `full` from its kind, and change@14 hashes to the hash its release records
+
+### Requirement: change@14's tasks name the tests that no merge queue runs
+
+flume's own change@14's propose prompt SHALL have the tasks name the
+tests of what the change touches where the merge queue runs no tests,
+since apply runs only what its tasks name.
+
+#### Scenario: propose has the tasks name the tests
+
+- **WHEN** change@14's three prompts are rendered for a place named `plan`
+- **THEN** propose's paragraph on each task's check ends "Where the merge queue runs no tests, name in the tasks the tests of what the change touches.", and apply's and verify's hold no such sentence
 
 ### Requirement: change@14 and fix@3 name their landing's type
 

@@ -182,8 +182,9 @@ const KIND_TOML: &str = "kind.toml";
 /// (each-stage-of-a-kind-declares-its-agents-window),
 /// and change@14 is change@13 whose agents make one commit for the proposal,
 /// one for each task and one for the archive
-/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick), and whose
-/// landing is a `feat`
+/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick), whose propose
+/// has its tasks name the tests of what the change touches where the merge
+/// queue runs none, and whose landing is a `feat`
 /// (flume-lands-a-place-under-its-title-and-its-kinds-type). chore@3 and fix@3 are
 /// chore@2 and fix@2 whose prompt has its agent leave to the merge queue
 /// what the merge queue checks, and a landing of fix@3 is a `fix`.

@@ -6,7 +6,7 @@ Write the change at {{change}} from the brief through OpenSpec's own commands, r
 
 Where the change does not yet stand, make it with `openspec new change {{name}}`. Read `openspec status --change {{name}} --json` for the parts the change needs and the order they come in, and write each part from `openspec instructions <part> --change {{name}} --json`: its instruction and template give the part's shape and what it holds, and its context and rules bind what you write without being copied into it. Read the status again after each part, until it reads the change's planning complete.
 
-Give each task the narrowest check that shows that task done, named so it runs as written: one test by name, one package's tests, or a lint of the files the task touches. No task runs `{{checks}}`, a suite or a layer of the repository's checks, and no task checks a task group or every part the change touches: the task groups are headings for reading, and the verify stage runs `{{checks}}` once, after every task is done.
+Give each task the narrowest check that shows that task done, named so it runs as written: one test by name, one package's tests, or a lint of the files the task touches. No task runs `{{checks}}`, a suite or a layer of the repository's checks, and no task checks a task group or every part the change touches: the task groups are headings for reading, and the verify stage runs `{{checks}}` once, after every task is done. Where the merge queue runs no tests, name in the tasks the tests of what the change touches.
 
 Then run OpenSpec's strict check, `openspec validate {{name}} --strict`, and fix the change until it passes.
 
