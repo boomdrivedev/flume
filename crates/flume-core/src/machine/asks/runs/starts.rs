@@ -349,7 +349,8 @@ impl Decides for StageClaimed {
             }
             _ => {}
         }
-        if self.rules.is_none() && !self.carries && !held.place.rules.is_empty() {
+        let asks = held.declared(index).work_rules && !held.place.rules.is_empty();
+        if asks && self.rules.is_none() && !self.carries {
             return Step::Keep(Claimed::ReadRules);
         }
         let Some(opening) = &self.opening else {

@@ -86,7 +86,8 @@ template does not place them itself:
   template has no `{{unready}}`, flume appends it.
 
 - **The rules of the work.** Where the launch named rules with
-  [`--rule`](/reference/commands/#flume-launch), their text stands
+  [`--rule`](/reference/commands/#flume-launch) and the stage asks for them
+  by [`work_rules`](/reference/configuration/#a-stage), their text stands
   directly after the first `{{brief}}`, or before the first word of a
   prompt that has none. Each text is what the repository's command
   printed, byte for byte, and flume fills no part in it:
@@ -107,7 +108,7 @@ template does not place them itself:
   === End of the rules ===
   ```
 
-  flume reads them at each fresh start of an agent. A start that goes on
+  flume reads them at each fresh start of such a stage's agent. A start that goes on
   with its agent's conversation is sent none, since its agent holds them.
 
 - **The roles it may ask.** Where a source of the host declares roles

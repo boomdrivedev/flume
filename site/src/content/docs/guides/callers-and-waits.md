@@ -332,8 +332,10 @@ question to its caller.
 ## A stage that waits on a rule
 
 A launch can name the rules that its work must keep, by
-[`--rule`](/reference/commands/#flume-launch), and each fresh agent gets
-the full text of each. flume starts no agent with a rule missing. Where
+[`--rule`](/reference/commands/#flume-launch), and each fresh agent
+of a stage that asks for them, by
+[`work_rules`](/reference/configuration/#a-stage), gets the full text of
+each. flume starts no such agent with a rule missing. Where
 the repository's [command](/reference/configuration/#rules) does not give
 one whole, the stage waits for room, and `flume status` says which rule
 and why:

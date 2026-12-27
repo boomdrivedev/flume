@@ -102,7 +102,7 @@ flume launch --kind <kind> --name <name> [--title <title>] [--brief <text> | --b
 | `--title <title>` | The line that the work lands under, for a reader of the release notes: one line of 1 to 200 characters, kept with the place as given. flume submits the place as `<type>: <title>`, the type the one its [kind lands as](/guides/kinds/#a-kinds-fields). A title that starts with a type of its own, such as `fix: `, keeps it. Where none is given, the title is the place's name in words ([the line a place lands under](/guides/merge-queue/#the-line-a-place-lands-under)). |
 | `--brief <text>` | What the work is, given whole to every stage whose prompt asks for `{{brief}}`. |
 | `--brief-file <file>` | The brief, read from a file once at the launch. |
-| `--rule <name>@<version>` | A rule that the work must keep. The agent of each stage gets its full text at its start, after the brief, as the repository's own command prints it ([`[rules]`](/reference/configuration/#rules)). While one cannot be read, no agent starts and the stage waits ([a stage that waits on a rule](/guides/callers-and-waits/#a-stage-that-waits-on-a-rule)). Repeatable, up to 100, in the order that the agent gets them. The place keeps them as given, and flume takes none from the brief's words. |
+| `--rule <name>@<version>` | A rule that the work must keep. The agent of each stage that asks for them gets its full text at its start, after the brief, as the repository's own command prints it ([`[rules]`](/reference/configuration/#rules)). While one cannot be read, no agent of such a stage starts and the stage waits ([a stage that waits on a rule](/guides/callers-and-waits/#a-stage-that-waits-on-a-rule)). Repeatable, up to 100, in the order that the agent gets them. The place keeps them as given, and flume takes none from the brief's words. |
 | `--params-file <file>` | The launch's parameters, read whole from a file once at the launch. flume keeps the file in the place's own folder as `params`, and reads, rewrites and runs no word of it; a command stage's `{{params}}` is its path ([command stages](/guides/kinds/#command-stages)). A file that cannot be read, or is not UTF-8 text, refuses the launch before anything is made. |
 | `--kinds <file>` | A declaration of kinds the launch carries, read from disk with its prompts beside it. |
 | `--recipient <name>` | A recipient of the place's ends: a terminal's session by its name, or a role's address, `<stream>/<role>`, of any stream, whose run is woken for them. A name no pane holds is sent no notice: its ends wait for it, the place's record kept once it is tidied, until it collects them by `flume inbox` or `flume wait` as that name and confirms them ([the end of a place's work](/guides/callers-and-waits/#the-end-of-a-places-work)). Repeatable. With none, `$FLUME_RECIPIENT`, else the address a standing agent holds where the launch runs in its pane ([the agent's own commands](/guides/roles-and-wake/#the-agents-own-commands)), else the terminal session the launch runs in, else the answerer behind the place's stream ([who answers a place](/guides/callers-and-waits/#who-answers-a-place)). Every stall reaches that answerer too. |
@@ -560,8 +560,8 @@ flume prompt <place> <stage>
 The exact prompt the stage would be sent at its next start, every part
 filled, with nothing started, sent, settled or written. A prompt that
 asks for a part with nothing to fill it is refused, naming the part. The
-prompt of a place whose launch named rules holds the text of each, read
-now as a start reads it; where one cannot be read, the answer is a
+prompt of a stage that asks for the rules of its work, in a place whose
+launch named some, holds the text of each, read now as a start reads it; where one cannot be read, the answer is a
 refusal that names the rule and why.
 
 ## `flume message`

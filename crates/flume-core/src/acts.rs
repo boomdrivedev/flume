@@ -118,7 +118,7 @@ impl Engine {
         let listed = self.may_name(&held);
         let kinds = self.kinds_named(&held);
         // Read as a fresh start reads them, and nothing kept of it.
-        let rules = match held.place.rules.first() {
+        let rules = match held.place.rules.first().filter(|_| declared.work_rules) {
             None => None,
             Some(_) => {
                 let wanted =

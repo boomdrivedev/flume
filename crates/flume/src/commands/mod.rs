@@ -628,11 +628,11 @@ struct LaunchArgs {
     #[arg(long, value_name = "FILE")]
     kinds: Option<PathBuf>,
     /// A rule that the work must keep, `<name>@<version>`, once for each, in
-    /// the order that the agent gets them. The agent of each stage gets the
-    /// full text of each at its start, after the brief, as the repository's
+    /// the order that the agent gets them. The agent of each stage that
+    /// asks for them gets the full text of each at its start, after the brief, as the repository's
     /// own command, `one` under `[rules]` of its `.config/flume.toml`,
     /// prints it in the place. While one of them cannot be read, no agent
-    /// starts: the stage waits, `flume status` says for which rule and why,
+    /// of such a stage starts: the stage waits, `flume status` says for which rule and why,
     /// and flume reads it again by itself. flume takes no rule from the
     /// brief's words.
     #[arg(long, value_name = "NAME@VERSION")]

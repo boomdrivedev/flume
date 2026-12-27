@@ -93,7 +93,7 @@ fn tools() -> Value {
                     "name": text("The place's name."),
                     "title": text("The line that the work lands under, after the type that its kind lands as, for a reader of the release notes: one line of 1 to 200 characters. The place's name in words where none is given; a title with a type of its own, such as `fix: `, keeps it."),
                     "brief": text("The brief, as text."),
-                    "rule": texts("Each rule that the work must keep, as `<name>@<version>`, in the order that the agent gets them. The agent of each stage gets the full text of each at its start, as the repository's own command prints it, and the stage waits while one cannot be read. flume takes none from the brief's words."),
+                    "rule": texts("Each rule that the work must keep, as `<name>@<version>`, in the order that the agent gets them. The agent of each stage that asks for them gets the full text of each at its start, as the repository's own command prints it, and the stage waits while one cannot be read. flume takes none from the brief's words."),
                     "base": text("The base the place is cut from and lands on."),
                     "recipient": texts("Each recipient of the place's ends: a session's name or a role's address."),
                     "mark": text("The caller's mark."),

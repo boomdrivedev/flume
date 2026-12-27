@@ -103,6 +103,7 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
+        work_rules: false,
     }
 }
 
@@ -146,6 +147,7 @@ fn statechart_kind() -> Kind {
                     "stages.build".into(),
                     ChartStage {
                         command: None,
+                        work_rules: true,
                         agents: ChartAgents::Entries(vec![settings(), Settings::default()]),
                         join: Join::Count(2),
                         deliverables: vec![Deliverable::Commits],
@@ -158,6 +160,7 @@ fn statechart_kind() -> Kind {
                     "stages.test".into(),
                     ChartStage {
                         command: None,
+                        work_rules: false,
                         agents: ChartAgents::Rule {
                             rule: "every-file".into(),
                             pattern: Some("personas/*.md".into()),
@@ -1020,6 +1023,7 @@ fn a_held_state_with_a_command_stage() {
     // of each of the three kinds among its words.
     let mut kind = statechart_kind();
     let command = |program: CommandProgram| ChartStage {
+        work_rules: false,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
@@ -5186,6 +5190,20 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
     let bare: Stage = serde_json::from_value(bare).unwrap();
     assert!(!bare.hibernates);
     assert_eq!(bare, stage());
+}
+
+/// A stage that asks for the rules of its work reads back so, and one that
+/// does not writes no key for it, so a kind held before reads as it did.
+#[test]
+fn a_stage_that_asks_for_the_works_rules() {
+    let asks = Stage {
+        work_rules: true,
+        ..stage()
+    };
+    round_trips(asks.clone());
+    assert_eq!(serde_json::to_value(&asks).unwrap()["work_rules"], true);
+    let silent = serde_json::to_value(stage()).unwrap();
+    assert_eq!(silent.get("work_rules"), None);
 }
 
 #[test]

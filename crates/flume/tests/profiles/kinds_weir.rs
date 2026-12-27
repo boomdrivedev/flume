@@ -657,6 +657,109 @@ fn flumes_own_kinds_end_each_stage_by_itself() {
     }
 }
 
+/// The kinds-profile spec's "The two places" and "A word that is none": a
+/// stage asks for the rules of its work in its statechart `params` or in an
+/// entry of its own `agents`, and any other word for them fails the
+/// declaration, naming the field.
+#[test]
+fn a_stage_asks_for_the_works_rules() {
+    let simple = |table: &str, entry: &str| {
+        format!(
+            "{table}[[kinds.bump.stages]]\nname = \"code\"\nprompt = \"p.md\"\ndeliverables = [\"commits\"]\nagents = [{{ {entry} }}]\n\n[[kinds.bump.stages]]\nname = \"check\"\nprompt = \"p.md\"\ndeliverables = [\"commits\"]\nagents = [{{ mode = \"full\" }}]\n\n"
+        )
+    };
+    let chart = |asks: &str| {
+        let state = |name: &str, to: &str, more: &str| {
+            format!(
+                "[kinds.plan.regions.main.states.{name}]\nmachine = \"stage\"\nparams = {{ agents = [{{ mode = \"full\" }}], deliverables = [\"commits\"], prompt = \"p.md\"{more} }}\ntransitions = [{{ when = {{ final = \"passed\" }}, to = \"{to}\" }}]\n\n"
+            )
+        };
+        format!(
+            "[kinds.plan]\ntitle = \"Plan\"\n\n[kinds.plan.regions.main]\ninitial = \"first\"\n\n{}{}[kinds.plan.regions.main.states.done]\nfinal = true\n",
+            state("first", "second", asks),
+            state("second", "done", "")
+        )
+    };
+    let read = |declaration: &str| {
+        let repository = Repository::new("asks");
+        repository.write(DECLARATION, declaration);
+        repository.write(".config/p.md", "{{brief}}\n\n{{needs}}\n");
+        let at = Revision::new(repository.commit("kinds"));
+        Weir.read_kinds(&repository.name(), &at)
+    };
+    let both = simple("", "work_rules = true") + &chart(", work_rules = true");
+    let KindsRead::Read { kinds, .. } = read(&both) else {
+        panic!("the declaration did not read: {:?}", read(&both));
+    };
+    assert_eq!(
+        stages_that_ask(&kinds),
+        ["bump@1's code", "plan@1's main.first"]
+    );
+    let refused = [
+        (
+            simple("", "work_rules = \"yes\""),
+            "kinds.bump.stages[0].agents[0].work_rules",
+        ),
+        (
+            chart(", work_rules = \"yes\""),
+            "kinds.plan.regions.main.states.first.params.work_rules",
+        ),
+        (
+            simple("[kinds.bump.agents]\nwork_rules = true\n\n", ""),
+            "kinds.bump.agents.work_rules",
+        ),
+        (
+            simple("[agents]\nwork_rules = true\n\n", ""),
+            "agents.work_rules",
+        ),
+    ];
+    for (declaration, field) in refused {
+        match read(&declaration) {
+            KindsRead::CouldNotRead { reason } => {
+                assert!(reason.contains(&format!("{field}: ")), "{field}: {reason}")
+            }
+            other => panic!("{field} read: {other:?}"),
+        }
+    }
+}
+
+/// Each stage of `kinds` that asks for the rules of its work, as
+/// `<kind>@<version>'s <stage>`, a statechart's by its path.
+fn stages_that_ask(kinds: &[Kind]) -> Vec<String> {
+    let mut asks = vec![];
+    for kind in kinds {
+        let charted = kind
+            .statechart
+            .iter()
+            .flat_map(|chart| &chart.stages)
+            .map(|(path, stage)| (path, stage.work_rules));
+        let simple = kind
+            .stages
+            .iter()
+            .map(|stage| (&stage.name, stage.work_rules));
+        for (name, _) in simple.chain(charted).filter(|(_, asks)| *asks) {
+            asks.push(format!("{}@{}'s {name}", kind.name, kind.version));
+        }
+    }
+    asks
+}
+
+/// The kinds-profile spec's "Which of flume's own stages ask".
+#[test]
+fn flumes_own_stages_that_ask_for_the_works_rules() {
+    let mut asks = stages_that_ask(&own_kinds());
+    asks.sort();
+    assert_eq!(
+        asks,
+        [
+            "change@14's main.propose",
+            "change@14's main.verify",
+            "chore@3's code",
+            "fix@3's code"
+        ]
+    );
+}
+
 #[test]
 fn a_launchs_declaration_reads_its_settings_file_on_disk() {
     // A launch's declaration's file is read beside it on disk, as its
@@ -1128,6 +1231,7 @@ fn a_repositorys_command_for_one_rule_is_read() {
     repository.git(&["checkout", "--quiet", "-b", "other"]);
     repository.write(DECLARATION, &named("[\"another\"]"));
     repository.commit("another command on a branch");
+    repository.git(&["checkout", "--quiet", "-"]);
     assert_eq!(
         Weir.read_rules(&name),
         RulesRead::Read {
@@ -1987,6 +2091,7 @@ fn each_versions_prompts_are_its_own() {
         assert_eq!(
             ChartStage {
                 prompt: Some(put_back),
+                work_rules: false,
                 ..stage.clone()
             },
             thirteen.stages[path],

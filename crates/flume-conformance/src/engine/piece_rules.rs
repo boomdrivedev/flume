@@ -43,6 +43,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: each_text_after_the_brief,
         },
         Scenario {
+            name: "piece rules: only a stage that asks gets them",
+            cites: &["28"],
+            run: only_a_stage_that_asks,
+        },
+        Scenario {
+            name: "piece rules: a statechart's stage asks",
+            cites: &["28"],
+            run: a_statecharts_stage_asks,
+        },
+        Scenario {
             name: "piece rules: a stage with no brief starts with them",
             cites: &["28"],
             run: a_stage_with_no_brief,
@@ -110,14 +120,30 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// A world whose repository prints a rule by `rules print <rule>`.
+/// A world whose repository prints a rule by `rules print <rule>`, and whose
+/// `fix` has one stage, which asks for the rules of its work.
 fn ruled() -> World {
     let world = World::new();
     world.kinds.set_rules(REPOSITORY, &["rules", "print"]);
+    let code = stage(
+        "code",
+        Some(Deliverable::Commits),
+        "Fix {{name}}.\n\n{{brief}}\n\nCommit it.\n\n{{needs}}",
+    );
+    let fix = kind("fix", false, vec![asking(code)]);
+    world.kinds.set_kinds(REPOSITORY, vec![fix]);
     world
 }
 
-/// The fix named `name`, launched with the brief `x` and `rules`.
+/// `stage` as one that asks for the rules of its work.
+fn asking(stage: Stage) -> Stage {
+    Stage {
+        work_rules: true,
+        ..stage
+    }
+}
+
+/// The fix named `name`, whose one stage asks for the rules, launched with the brief `x` and `rules`.
 fn naming(name: &str, rules: &[&str]) -> Launch {
     Launch {
         rules: rules.iter().map(|rule| rule.to_string()).collect(),
@@ -347,6 +373,132 @@ fn each_text_after_the_brief(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The name of each stage of the place `id` that started, with the prompt
+/// that its newest agent got.
+fn started(world: &World, id: &PlaceId) -> Vec<(String, String)> {
+    let held = world.held(id).map(|held| held.stages).unwrap_or_default();
+    held.into_iter()
+        .filter_map(|stage| Some((stage.name, stage.start?.prompt.text)))
+        .collect()
+}
+
+/// The place `id`'s agent commits what its stage delivers, and the place
+/// settles until its next stage starts.
+fn delivers(world: &World, id: &PlaceId, branch: &str, path: &str) {
+    world.settle(id);
+    world.commit(branch, &[path]);
+    world.settle(id);
+    world.settle(id);
+}
+
+/// piece-rules' "A change's proposal and its verify hold them, and its
+/// apply does not".
+fn only_a_stage_that_asks(_: &()) -> Outcome {
+    let world = answering();
+    let commits = |name: &str, prompt: &str| stage(name, Some(Deliverable::Commits), prompt);
+    let stages = vec![
+        asking(commits("propose", "Plan it.\n\n{{brief}}\n\nWrite it.")),
+        commits("apply", "Do what the tasks say."),
+        asking(commits("verify", "Judge the work.")),
+    ];
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("plan", false, stages)]);
+    let asked = Launch {
+        kind: "plan".into(),
+        ..naming("one", &["b-rule@2", "a-rule@1"])
+    };
+    launched(&world.engine.launch(&asked))?;
+    let id = World::id("plan", "one");
+    let rules = block(&[("b-rule@2", B_TEXT), ("a-rule@1", A_TEXT)]);
+    ensure_eq!(commands(&world), 2, "the commands for propose");
+    for rule in ["b-rule@2", "a-rule@1"] {
+        world.place.fail_answer(rule, NO_CLAIM);
+    }
+    delivers(&world, &id, "plan/one", "plan.md");
+    let texts = started(&world, &id);
+    ensure_eq!(texts.len(), 2, "the stages started once propose delivered");
+    without(&texts[0].1, &rules)?;
+    let (name, apply) = &texts[1];
+    ensure_eq!(name.as_str(), "apply", "the stage that does not ask");
+    ensure!(
+        apply.starts_with("Do what the tasks say.") && !apply.contains("ule"),
+        "apply's prompt has a word on rules: {apply}"
+    );
+    ensure_eq!(commands(&world), 2, "the commands once apply started");
+    match world.engine().prompt(&id, "apply") {
+        Answer::Prompt { text, .. } => {
+            ensure!(!text.contains("ule"), "flume prompt of apply: {text}")
+        }
+        other => return Err(format!("the prompt of apply answered {other:?}")),
+    }
+    world.place.set_answer("b-rule@2", B_TEXT);
+    world.place.set_answer("a-rule@1", A_TEXT);
+    delivers(&world, &id, "plan/one", "work.rs");
+    let texts = started(&world, &id);
+    ensure_eq!(texts.len(), 3, "the stages started once apply delivered");
+    ensure!(
+        texts[2]
+            .1
+            .starts_with(&format!("{rules}\n\nJudge the work.")),
+        "verify's prompt: {}",
+        texts[2].1
+    );
+    ensure_eq!(commands(&world), 4, "the commands for propose and verify");
+    Ok(())
+}
+
+/// piece-rules' "A statechart's stages".
+fn a_statecharts_stage_asks(_: &()) -> Outcome {
+    const TWO: &str = r#"[kinds.plan]
+title = "Plan"
+lands = false
+
+[kinds.plan.regions.main]
+initial = "first"
+
+[kinds.plan.regions.main.states.first]
+machine = "stage"
+transitions = [{ when = { final = "passed" }, to = "second" }]
+
+[kinds.plan.regions.main.states.second]
+machine = "stage"
+transitions = [{ when = { final = "passed" }, to = "done" }]
+
+[kinds.plan.regions.main.states.done]
+final = true
+"#;
+    let world = answering();
+    let commits = |work_rules, prompt| ChartStage {
+        work_rules,
+        ..chart_stage(listed(1), Deliverable::Commits, prompt)
+    };
+    let stages = vec![
+        ("main.first", commits(true, "Plan it.\n\n{{brief}}")),
+        ("main.second", commits(false, "Do what the tasks say.")),
+    ];
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![chart_kind("plan", TWO, stages)]);
+    let asked = Launch {
+        kind: "plan".into(),
+        ..naming("one", &["a-rule@1"])
+    };
+    launched(&world.engine.launch(&asked))?;
+    let id = World::id("plan", "one");
+    delivers(&world, &id, "plan/one", "plan.md");
+    let texts = started(&world, &id);
+    ensure_eq!(texts.len(), 2, "the stages started");
+    without(&texts[0].1, &block(&[("a-rule@1", A_TEXT)]))?;
+    ensure!(
+        texts[1].1.starts_with("Do what the tasks say.") && !texts[1].1.contains("ule"),
+        "the second's prompt has a word on rules: {}",
+        texts[1].1
+    );
+    ensure_eq!(commands(&world), 1, "the commands run");
+    Ok(())
+}
+
 /// piece-rules' "A stage that does not ask for the brief".
 fn a_stage_with_no_brief(_: &()) -> Outcome {
     let world = answering();
@@ -357,7 +509,7 @@ fn a_stage_with_no_brief(_: &()) -> Outcome {
     );
     world
         .kinds
-        .set_kinds(REPOSITORY, vec![kind("mend", false, vec![code])]);
+        .set_kinds(REPOSITORY, vec![kind("mend", false, vec![asking(code)])]);
     for (name, rules) in [("one", vec!["a-rule@1".to_string()]), ("two", vec![])] {
         let asked = Launch {
             rules,
@@ -404,6 +556,10 @@ fn each_fresh_start_reads_them(_: &()) -> Outcome {
     let first = block(&[("a-rule@1", A_TEXT)]);
     without(&prompt_of(&world, "one", 1)?, &first)?;
     world.place.set_answer("a-rule@1", "Another text.\n");
+    world.terminal.set_state(
+        &World::identity("fix", "one", "code", 1),
+        AgentState::Stopped,
+    );
     let retried = world.engine().retry(&id, Retry::Current, None, true);
     if let Some(reason) = retried.refusal() {
         return Err(format!("the retry was refused: {reason}"));
@@ -652,9 +808,11 @@ fn status_names_them(_: &()) -> Outcome {
 /// base-places' "A fix of a bolt with rules".
 fn a_bolts_fix_gets_them(_: &()) -> Outcome {
     let world = answering();
+    let mut asks = mend();
+    asks.stages[0].work_rules = true;
     world
         .kinds
-        .set_kinds(REPOSITORY, vec![train_naming("mend", None), mend()]);
+        .set_kinds(REPOSITORY, vec![train_naming("mend", None), asks]);
     let asked = Launch {
         rules: vec!["a-rule@1".into()],
         ..launch("train", "spring", None)

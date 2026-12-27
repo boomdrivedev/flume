@@ -1186,7 +1186,7 @@ impl Engine {
             made_from,
             boom,
             carries: resume.is_some(),
-            rules: rules.map(|rules| rules.as_ref().map(drop).map_err(Clone::clone)),
+            rules: rules.map(|rules| rules.as_ref().map(|_| ()).map_err(Clone::clone)),
             prompt: None,
             opening: None,
         };

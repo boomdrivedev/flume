@@ -10,6 +10,9 @@
 # merge queue runs none, since apply runs only what its tasks name.
 # Propose and apply, which plan and build, each hold the launch's brief and have
 # the agent read what the brief names before it writes.
+# Propose and verify ask for the text of each rule that the launch names, by
+# `work_rules`; apply does what the change's tasks say, and does not ask
+# (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 # `lands_as` gives the type that its landing's subject takes
 # (flume-lands-a-place-under-its-title-and-its-kinds-type); the weir flume pins
 # reads past the key. change@13 keeps the content it was released with, since a
@@ -72,7 +75,7 @@ params = { agents = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], max_send_backs = 3, deliverables = [
   "change",
-], prompt = "prompts/propose.md" }
+], prompt = "prompts/propose.md", work_rules = true }
 transitions = [
   { when = { final = "passed" }, to = "apply" },
   { when = { final = "sent-back" }, to = "propose", bump = "proposed-again" },
@@ -104,7 +107,7 @@ params = { agents = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], max_send_backs = 3, deliverables = [
   "archived",
-], prompt = "prompts/verify.md" }
+], prompt = "prompts/verify.md", work_rules = true }
 transitions = [
   { when = { final = "passed" }, to = "landing" },
   { when = { final = "sent-back" }, to = "apply" },

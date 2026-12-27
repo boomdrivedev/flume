@@ -4,7 +4,9 @@
 //! (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep). The
 //! repository prints the text of each by a command that its default branch
 //! names, and flume knows nothing else of where a rule is kept
-//! (code-outside-a-profile-names-no-tool).
+//! (code-outside-a-profile-names-no-tool). Only a stage whose kind asks for
+//! them gets them, and nothing is read for another
+//! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 
 use crate::prompt::{rules_text, RuleText};
 use crate::settings::{with_drive, Resolved};

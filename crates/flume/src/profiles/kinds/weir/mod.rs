@@ -185,12 +185,14 @@ const KIND_TOML: &str = "kind.toml";
 /// (flumes-kinds-make-one-commit-for-each-task-with-its-tick), whose propose
 /// has its tasks name the tests of what the change touches where the merge
 /// queue runs none, whose propose and apply each hold the launch's brief and
-/// have their agent read what it names before it writes, and whose landing
-/// is a `feat`
+/// have their agent read what it names before it writes, whose propose and
+/// verify ask for the text of each rule that the launch names, and whose
+/// landing is a `feat`
 /// (flume-lands-a-place-under-its-title-and-its-kinds-type). chore@3 and fix@3 are
 /// chore@2 and fix@2 whose prompt has its agent leave to the merge queue
 /// what the merge queue checks and read what the brief names before it
-/// writes, and a landing of fix@3 is a `fix`.
+/// writes, whose stage asks for the text of each rule that the launch names,
+/// and a landing of fix@3 is a `fix`.
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[
@@ -1193,7 +1195,7 @@ fn every_kind(sections: &Table, beside: Reader, problems: &mut Vec<String>) -> S
             problems.push(format!("agents.{key}: {words}"));
         }
     }
-    map_agent(agents, "agents", beside, problems)
+    map_settings(agents, "agents", beside, problems)
 }
 
 fn refused(refusal: &Refusal) -> String {
@@ -1492,8 +1494,17 @@ fn map_chart_stage(
                 problems,
             )
         });
+    let entries = match &params.agents {
+        Some(weir_kinds::ParamAgents::Entries(entries)) => &entries[..],
+        _ => &[],
+    };
+    let in_entries = asks_in_entries(entries, &format!("{at}.params.agents"), problems);
+    let in_params = state
+        .and_then(|state| state.params.as_ref())
+        .is_some_and(|params| asks_for_rules(params, &format!("{at}.params"), problems));
     ChartStage {
         command,
+        work_rules: in_entries || in_params,
         agents,
         join,
         deliverables: params
@@ -1621,8 +1632,53 @@ fn map_stage(
         // leaves it out as not hibernating, and never reads its sections
         // for it (flume-defines-no-field-of-the-kind-format).
         hibernates: stage.hibernate.unwrap_or(false),
+        work_rules: asks_in_entries(&stage.agents, &format!("{at}.agents"), problems),
     }
 }
+
+/// Whether `table` at `at` asks for the rules of the work, by its
+/// `work_rules`: a state's `params` or an entry of a stage's own `agents`,
+/// each of which weir gives as written, since it is its reader's. So flume
+/// names no field of the format (flume-defines-no-field-of-the-kind-format).
+/// A value that is no boolean is a problem naming the field.
+fn asks_for_rules(table: &Table, at: &str, problems: &mut Vec<String>) -> bool {
+    match table.get(WORK_RULES) {
+        None => false,
+        Some(Value::Boolean(asks)) => *asks,
+        Some(_) => {
+            problems.push(format!(
+                "{at}.{WORK_RULES}: must be true or false, whether the stage gets the text of each rule of its work"
+            ));
+            false
+        }
+    }
+}
+
+/// Whether an entry of a stage's own `agents` at `at` asks for the rules of
+/// the work.
+fn asks_in_entries(entries: &[Table], at: &str, problems: &mut Vec<String>) -> bool {
+    let asks: Vec<bool> = entries
+        .iter()
+        .enumerate()
+        .map(|(n, entry)| asks_for_rules(entry, &format!("{at}[{n}]"), problems))
+        .collect();
+    asks.contains(&true)
+}
+
+/// The settings `table` at `at`, an agents table that is no stage's own,
+/// which says how agents run and not what a stage gets: a `work_rules` in it
+/// is a problem naming the field.
+fn map_settings(table: &Table, at: &str, beside: Reader, problems: &mut Vec<String>) -> Settings {
+    if table.contains_key(WORK_RULES) {
+        problems.push(format!(
+            "{at}.{WORK_RULES}: a stage asks for the rules of its work itself, in its params or in an entry of its own agents, and no other table gives it"
+        ));
+    }
+    map_agent(table, at, beside, problems)
+}
+
+/// The key by which a stage asks for the rules of its work.
+const WORK_RULES: &str = "work_rules";
 
 fn map_deliverable(deliverable: &weir_kinds::Deliverable) -> Deliverable {
     match deliverable {
@@ -1647,13 +1703,13 @@ fn map_agents(
     problems: &mut Vec<String>,
 ) -> KindSettings {
     KindSettings {
-        every_stage: map_agent(&agents.every_stage, at, beside, problems),
+        every_stage: map_settings(&agents.every_stage, at, beside, problems),
         stages: agents
             .stages
             .iter()
             .map(|(stage, table)| {
                 let at = format!("{at}.stages.{stage}");
-                (stage.clone(), map_agent(table, &at, beside, problems))
+                (stage.clone(), map_settings(table, &at, beside, problems))
             })
             .collect(),
     }

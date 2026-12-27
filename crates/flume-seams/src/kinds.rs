@@ -122,6 +122,10 @@ pub struct ChartStage {
     /// the state names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<StageCommand>,
+    /// Whether its sessions get the full text of each rule that the place's
+    /// launch names, as [`Stage::work_rules`] says it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub work_rules: bool,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
@@ -266,6 +270,12 @@ pub struct Stage {
     /// declares nothing.
     #[serde(default)]
     pub hibernates: bool,
+    /// Whether its agent gets the full text of each rule that its place's
+    /// launch names. False when the stage says nothing, and then nothing is
+    /// read for it
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub work_rules: bool,
 }
 
 /// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).
