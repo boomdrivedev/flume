@@ -97,7 +97,7 @@ pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
-pub use joined::{Clock, HeldStates, Joined, Read, SharedState, Standing, Writes};
+pub use joined::{Clock, HeldStates, Joined, Read, Remembered, SharedState, Standing, Writes};
 pub use kinds_lock::{KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};

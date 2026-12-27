@@ -46,7 +46,7 @@ The counts and the places must agree on whether an agent lives. So where the lif
 
 ### 3. Each change says what it changed
 
-A `Changes` value takes the place of the bare `watch::Sender<u64>` where a change is told. `tell(Named)` gives the change the next number, keeps that number for each part it names, and moves `changed`. `Named` is a place by its id in flume's store, a repository by its folder, the host, or everything.
+A `Changes` value takes the place of the bare `watch::Sender<u64>` where a change is told. `tell(Named)` gives the change the next number, keeps that number for each part it names, and moves `changed`. `Named` is a place, a repository by its folder, the host, or everything. A place is named by its id in flume's store, by its path, or by the name of its own folder in the state folder, whichever the teller holds, and each is another form, so none reads as another.
 
 | Source | Names |
 |---|---|
@@ -58,11 +58,12 @@ A `Changes` value takes the place of the bare `watch::Sender<u64>` where a chang
 | a pass of the watch | the host |
 | a change heard in the merge queue | the repository, and each place of it that its merge queue can move (`moved_by_its_merge_queue`) |
 | a file event in the state folder | the place whose folder holds the path; the host for any other path that counts |
-| the open or the shut of a store | everything |
+| an act of a place's submitter (`CoreReads::submitter`) | its place |
+| the open or the shut of a store, and file events that were lost | everything |
 
 A commit is told after the store took it and before its asker is answered, so an ask that follows finds the word. An event of a delivery names no place: what it moves is worked out as the document is put together (decision 1). `Named` has no default, so a new source must choose.
 
-The stamp of the held state stays, for a write that an ask overtakes. It is taken for each place's folder and for the rest of the state folder, so an ask names only what moved. The look for messages before an ask lists the `messages` folders of the kept places and asks the core only for a place where one stands. Both read directory entries, and no place.
+The stamp of the held state stays, for a write that an ask overtakes. It is taken for each place's folder and for the rest of the state folder, so an ask names only what moved. The look for messages before an ask lists the `messages` folder of each place's folder in the state folder, one launched since the last read among them, and asks the core only for a place where one stands. Both read directory entries, and no place.
 
 ### 4. One keeper reads, apart from the round
 

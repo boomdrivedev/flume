@@ -18,9 +18,12 @@
 //! hears. When it hears no change for a minute, it settles once as a
 //! backstop (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 //! flume host serves status, and a subscription to status, on its own
-//! socket ([`crate::served`]). It reads status again after each settle, at
-//! each event in flume's state folder and at each commit that a store takes
-//! (flume-host-serves-status-and-its-subscription-on-its-socket).
+//! socket ([`crate::served`]). It keeps the status in parts, and each settle,
+//! each commit that a store takes, each event in flume's state folder and each
+//! change heard in the merge queue names the parts that it changed, which
+//! alone are read again ([`crate::kept_status`];
+//! flume-host-serves-status-and-its-subscription-on-its-socket,
+//! flume-host-answers-status-from-the-status-it-keeps).
 //!
 //! flume host observes every live start before it watches for anything
 //! else. Once its stores are open, its socket bound and its server, the
@@ -104,6 +107,7 @@
 //! checkout is no place (one-live-place-for-each-repository-kind-and-name).
 
 use crate::commands::{Build, BuildOver};
+use crate::kept_status::{Changes, Named};
 use flume_seams::{
     CommittedDeliveries, DriveStore, DriveStores, Halted, HostRecords, NoHostRecords, Seconds,
     HOST_STORE,
@@ -239,6 +243,8 @@ pub trait Settles: Send + Sync {
 pub struct Heard {
     held: std::sync::Mutex<HeardOf>,
     notice: Notify,
+    /// Told of each repository where a change was heard, as it is heard.
+    changes: Changes,
 }
 
 #[derive(Debug, Default)]
@@ -250,6 +256,14 @@ struct HeardOf {
 }
 
 impl Heard {
+    /// Nothing heard yet, with `changes` told of each change that is.
+    fn telling(changes: Changes) -> Heard {
+        Heard {
+            changes,
+            ..Heard::default()
+        }
+    }
+
     fn held(&self) -> std::sync::MutexGuard<'_, HeardOf> {
         self.held.lock().unwrap_or_else(|held| held.into_inner())
     }
@@ -257,6 +271,7 @@ impl Heard {
     /// A change heard in `repository`.
     pub fn change(&self, repository: &str) {
         self.held().changed.insert(repository.into());
+        self.changes.tell([Named::Repository(repository.into())]);
         self.notice.notify_one();
     }
 
@@ -355,14 +370,17 @@ pub async fn begin<S: Settles>(settles: &S, say: &Say) -> Arc<Notify> {
 /// It runs on a scope of `tasks`, and the resident holds it again `every`
 /// after it ended. Once the token is cancelled the resident neither waits
 /// nor settles again. It ends once the task of the subscription has
-/// ended (workers-end-with-their-owner). `changed` moves after each
-/// settle, so the subscriptions to status read status again.
+/// ended (workers-end-with-their-owner). `changes` is told where a pass
+/// begins, so flume host reads every part of its status once a minute, and
+/// it is told of the host once the pass ended. Each change heard in the merge
+/// queue names its repository there as it is heard
+/// (flume-host-answers-status-from-the-status-it-keeps).
 #[allow(clippy::too_many_arguments)]
 pub async fn run<S: Settles, Q: Subscribes>(
     settles: &S,
     queue: Q,
     every: Duration,
-    changed: watch::Sender<u64>,
+    changes: Changes,
     exits: Arc<Notify>,
     tasks: &Tasks,
     say: Say,
@@ -370,7 +388,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
     let subscription = tasks.scope();
     let stop = tasks.token().clone();
     let (follow, following) = watch::channel(BTreeSet::new());
-    let heard = Arc::new(Heard::default());
+    let heard = Arc::new(Heard::telling(changes.clone()));
     {
         let heard = heard.clone();
         let say = say.clone();
@@ -394,7 +412,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
             }
         });
     }
-    // A settle that the stop ended moves the follow and `changed` as any
+    // A settle that the stop ended moves the follow and `changes` as any
     // does, and the loop is left before another.
     while !stop.is_cancelled() {
         // The settle about to run reads every exit heard before it, so
@@ -405,6 +423,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
             _ = exits.notified() => {}
             _ = std::future::ready(()) => {}
         }
+        changes.pass(every);
         match settles.settle(heard.take()).await {
             Ok(followed) => {
                 follow.send_if_modified(|held| {
@@ -415,7 +434,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
             }
             Err(words) => say(&format!("the watch's settle was not asked: {words}")),
         }
-        changed.send_modify(|moves| *moves = moves.wrapping_add(1));
+        changes.tell([Named::Host]);
         let next = settles.next().map_or(every, |next| next.max(GATHER));
         let backstop = Instant::now() + every.min(next);
         tokio::select! {
@@ -466,6 +485,8 @@ pub struct Watch {
     bound: Seconds,
     say: Say,
     tasks: Tasks,
+    /// Told of each place whose settle ended.
+    changes: Changes,
     settlings: Arc<Settlings>,
     /// The repositories to follow as the watch's settle last answered
     /// them.
@@ -487,12 +508,18 @@ impl Watch {
             bound,
             say,
             tasks,
+            changes: Changes::default(),
             settlings: Arc::default(),
             followed: Arc::default(),
             moved: Arc::default(),
             bases: Arc::default(),
             next: std::sync::Mutex::default(),
         }
+    }
+
+    /// The watch, with `changes` told of each place as a settle of it ends.
+    pub fn telling(self, changes: Changes) -> Watch {
+        Watch { changes, ..self }
     }
 
     /// Begins the settle of `id` in its own task, which waits for its turn
@@ -512,6 +539,7 @@ impl Watch {
         );
         let (followed, moved) = (self.followed.clone(), self.moved.clone());
         let (bases, settled) = (self.bases.clone(), self.bases.clone());
+        let changes = self.changes.clone();
         self.tasks.spawn(move |stop| async move {
             let began = began;
             let _turn = tokio::select! {
@@ -527,6 +555,10 @@ impl Watch {
                 Ok::<_, String>((ran, core.followed()))
             })
             .await;
+            // One that another command's settle held did nothing.
+            if !matches!(settled, Ok(Ok((false, _)))) {
+                changes.tell([Named::Place(id.0.clone())]);
+            }
             // Let go of before it is read whether a change is owed, so a
             // pass either passed the place over by now or begins it.
             drop(began);
@@ -1016,14 +1048,15 @@ impl Reopens {
 /// A slot holds the store that the lead opened, or why it is not open.
 /// Every core that flume host builds reads and commits through these
 /// stores (reads-go-through-the-resident). Each commit that a store takes
-/// moves `changed`, so a status asked after it is read again. Beside the
+/// is told to `changes`, so a status asked after it reads what it changed
+/// again. Beside the
 /// stores it holds the claims of the hand-overs in flight, a list behind a
 /// mutex in flume host's memory alone, which every core it builds and every
 /// process through its socket reaches, and which goes with flume host
 /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
 pub struct Opened {
     slots: std::sync::Mutex<Slots>,
-    changed: watch::Sender<u64>,
+    changes: Changes,
     claims: Arc<flume_seams::HeldClaims>,
     /// Each place's worktree claim as flume host remembers it, which every
     /// core it builds shares, since a core lives one settle
@@ -1067,19 +1100,17 @@ struct Slots {
 
 impl Default for Opened {
     fn default() -> Opened {
-        Opened::moving(watch::channel(0).0)
+        Opened::telling(Changes::default())
     }
 }
 
 impl Opened {
-    /// The slots, empty until the lead opens its stores. Each commit that a
-    /// store takes moves `changed`, and so does each change of the computer's
-    /// own documents.
-    pub fn moving(changed: watch::Sender<u64>) -> Opened {
-        let moves = changed.clone();
-        let held_states = flume_core::HeldStates::telling(move || {
-            moves.send_modify(|moves| *moves = moves.wrapping_add(1));
-        });
+    /// The slots, empty until the lead opens its stores. `changes` is told of
+    /// each commit that a store takes, of each change of what flume host alone
+    /// remembers of a place and of the computer's own documents, and of each
+    /// store that opens or shuts.
+    pub fn telling(changes: Changes) -> Opened {
+        let held_states = changes.memory();
         Opened {
             slots: std::sync::Mutex::new(Slots {
                 open: BTreeMap::new(),
@@ -1088,7 +1119,7 @@ impl Opened {
                 records: None,
                 shut: Some("flume host has not opened it yet".into()),
             }),
-            changed,
+            changes,
             claims: Arc::default(),
             worktree_claims: Arc::default(),
             queues: Arc::default(),
@@ -1114,6 +1145,11 @@ impl Opened {
         }
     }
 
+    /// What is told of each change that these stores take.
+    pub fn changes(&self) -> &Changes {
+        &self.changes
+    }
+
     /// The claims of the hand-overs in flight that flume host holds
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
     pub fn claims(&self) -> Arc<flume_seams::HeldClaims> {
@@ -1121,26 +1157,32 @@ impl Opened {
     }
 
     /// Fills the slot of `drive` with its open store, or with why it is not
-    /// open.
+    /// open. A store that opened or shut moves every part of status; one that
+    /// stays shut moves none.
     pub fn fill(&self, drive: &str, store: Result<Arc<dyn DriveStore>, String>) {
         let mut slots = self.held();
         slots.shut = None;
-        match store {
+        let moved = match store {
             Ok(store) => {
-                let changed = self.changed.clone();
                 slots.unopened.remove(drive);
                 slots.open.insert(
                     drive.to_string(),
-                    Arc::new(Moving {
-                        drive: store,
-                        changed,
+                    Arc::new(Telling {
+                        store,
+                        changes: self.changes.clone(),
                     }),
                 );
+                true
             }
             Err(why) => {
-                slots.open.remove(drive);
-                slots.unopened.insert(drive.to_string(), why);
+                let stood = slots.open.remove(drive).is_some();
+                let new = slots.unopened.insert(drive.to_string(), why).is_none();
+                stood || new
             }
+        };
+        drop(slots);
+        if moved {
+            self.changes.tell([Named::Everything]);
         }
     }
 
@@ -1148,13 +1190,19 @@ impl Opened {
     /// which stays there until flume host stops. No list of the drives
     /// holds it (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     pub fn fill_host<S: DriveStore + HostRecords + 'static>(&self, store: Arc<S>) {
+        let changes = &self.changes;
         let mut slots = self.held();
         slots.shut = None;
-        slots.records = Some(store.clone());
-        slots.host = Some(Arc::new(Moving {
-            drive: store,
-            changed: self.changed.clone(),
+        slots.records = Some(Arc::new(Telling {
+            store: store.clone() as Arc<dyn HostRecords>,
+            changes: changes.clone(),
         }));
+        slots.host = Some(Arc::new(Telling {
+            store: store as Arc<dyn DriveStore>,
+            changes: changes.clone(),
+        }));
+        drop(slots);
+        changes.tell([Named::Everything]);
     }
 
     /// The open store of `drive`, where it is open; flume's store of the
@@ -1211,6 +1259,8 @@ impl Opened {
         slots.host = None;
         slots.records = None;
         slots.shut = Some(why.to_string());
+        drop(slots);
+        self.changes.tell([Named::Everything]);
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Slots> {
@@ -1309,68 +1359,97 @@ impl DriveStores for Opened {
     }
 }
 
-/// flume host's open store. Each commit that it takes moves `changed`.
-struct Moving {
-    drive: Arc<dyn DriveStore>,
-    changed: watch::Sender<u64>,
+/// flume host's open store, or its records of the computer. Each commit that
+/// it takes is told to `changes` before its asker is answered: the place of
+/// each event, and the host for an event of none.
+struct Telling<S: ?Sized> {
+    store: Arc<S>,
+    changes: Changes,
 }
 
-impl DriveStore for Moving {
+impl DriveStore for Telling<dyn DriveStore> {
     fn id(&self) -> &str {
-        self.drive.id()
+        self.store.id()
     }
 
     fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
-        self.drive.places()
+        self.store.places()
     }
 
     fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<flume_seams::PlaceFacts>, String> {
-        self.drive.places_of(ids)
+        self.store.places_of(ids)
     }
 
     fn place(&self, id: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
-        self.drive.place(id)
+        self.store.place(id)
     }
 
     fn events_of(&self, place: &str) -> Result<Vec<flume_seams::Event>, String> {
-        self.drive.events_of(place)
+        self.store.events_of(place)
     }
 
     fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
-        self.drive.unanswered()
+        self.store.unanswered()
     }
 
     fn controls(&self) -> Result<Vec<flume_seams::ControlFacts>, String> {
-        self.drive.controls()
+        self.store.controls()
     }
 
     fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
-        self.drive.deliveries(after)
+        self.store.deliveries(after)
     }
 
     fn launches(&self, after: u64) -> Result<Vec<flume_seams::NumberedEvent>, String> {
-        self.drive.launches(after)
+        self.store.launches(after)
     }
 
     fn offers(&self) -> Result<Vec<flume_seams::OfferFacts>, String> {
-        self.drive.offers()
+        self.store.offers()
     }
 
     fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
-        let taken = self.drive.commit(events)?;
+        let taken = self.store.commit(events)?;
         if taken > 0 {
-            self.changed
-                .send_modify(|moves| *moves = moves.wrapping_add(1));
+            self.changes
+                .tell(Named::of_each(events.iter().map(|event| event.place())));
         }
         Ok(taken)
     }
 
     fn speaks(&self, version: u32) -> bool {
-        self.drive.speaks(version)
+        self.store.speaks(version)
     }
 
     fn sync(&self) -> Result<flume_seams::StoreSync, String> {
-        self.drive.sync()
+        self.store.sync()
+    }
+}
+
+impl HostRecords for Telling<dyn HostRecords> {
+    fn registered(&self) -> Result<Vec<String>, String> {
+        self.store.registered()
+    }
+
+    fn registered_at(&self, path: &str) -> Result<Option<String>, String> {
+        self.store.registered_at(path)
+    }
+
+    fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String> {
+        self.store.records_of(place)
+    }
+
+    fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String> {
+        self.store.own_records(after)
+    }
+
+    fn record(&self, events: &[flume_events::host::Event]) -> Result<(), String> {
+        self.store.record(events)?;
+        if !events.is_empty() {
+            self.changes
+                .tell(Named::of_each(events.iter().map(|event| event.place())));
+        }
+        Ok(())
     }
 }
 
@@ -1922,7 +2001,7 @@ impl DriveLead {
         let host = host.ok_or("flume host has not opened its own store")?;
         let states = self.opened.held_states.clone();
         let build = self.opened.reads(self.build.clone());
-        let changed = self.opened.changed.clone();
+        let changes = self.opened.changes.clone();
         // What a cut left of a place between the two stores goes before any
         // turn of a place (a-launch-makes-one-place-whole-or-leaves-nothing).
         let (reads, of) = (build.clone(), drive.to_string());
@@ -1932,7 +2011,7 @@ impl DriveLead {
         .await??;
         self.opened
             .queues
-            .open(drive, (store, &host), states, build, changed, &self.tasks)
+            .open(drive, (store, &host), states, build, changes, &self.tasks)
             .await
     }
 
@@ -2406,9 +2485,8 @@ pub async fn serves<Q: Subscribes>(
     let say = subject(lines.clone());
     // `opened` is flume host's slots of its open stores. Each core that
     // flume host builds takes them (reads-go-through-the-resident). Each
-    // commit that a store takes moves `changed`.
-    let changed = opened.changed.clone();
-    let following = changed.subscribe();
+    // commit that a store takes is told to `changes`.
+    let changes = opened.changes.clone();
     // Before any core is built, so none changes a place beside its queue.
     opened.queues.serve();
     let keeps = DriveLead::new(
@@ -2468,7 +2546,7 @@ pub async fn serves<Q: Subscribes>(
         "{named} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
         socket.display()
     ));
-    match crate::served::watch_state(state, changed.clone()) {
+    match crate::served::watch_state(state, changes.clone()) {
         Ok(events) => {
             tasks.spawn(move |stop| async move {
                 let _events = events;
@@ -2481,10 +2559,10 @@ pub async fn serves<Q: Subscribes>(
     }
     let (store_asks, asked) = mpsc::unbounded_channel();
     {
-        let changes = changed.subscribe();
+        let following = changes.subscribe();
         let say = say.clone();
         tasks.spawn(move |stop| async move {
-            lead(&keeps, changes, asked, stop, say).await;
+            lead(&keeps, following, asked, stop, say).await;
         });
     }
     {
@@ -2504,8 +2582,9 @@ pub async fn serves<Q: Subscribes>(
         let served = tasks.clone();
         let say = say.clone();
         let given = repositories.clone();
+        let changes = changes.clone();
         tasks.spawn(move |_| async move {
-            crate::served::serve(listener, reads, given, following, &served, say).await;
+            crate::served::serve(listener, reads, given, changes, &served, say).await;
         });
     }
     // flume host's start observes every live start before anything that
@@ -2517,7 +2596,8 @@ pub async fn serves<Q: Subscribes>(
         every,
         say.clone(),
         tasks.clone(),
-    );
+    )
+    .telling(changes.clone());
     let exits = begin(&watch, &say).await;
     {
         // Each live place's worktree claimed for flume host, once its
@@ -2531,13 +2611,13 @@ pub async fn serves<Q: Subscribes>(
         });
     }
     {
-        // Read the host's capacity at once and at each move of `changed`.
+        // Read the host's capacity at once and at each change.
         // Carry it on a socket to the cloud of each account that the host
         // is attached to. With no attachment, there is no socket.
         // Each drive's follows that a socket hears are kept as the drive's
         // sources by a keeper of their own, which ends with flume host.
         let cores = opened.cores(build);
-        let changes = changed.subscribe();
+        let following = changes.subscribe();
         let carrying = tasks.clone();
         let follows = crate::host::keep_follows(tasks, lines.clone());
         crate::host::keep_checkouts(tasks, checkouts, lines.clone());
@@ -2553,7 +2633,7 @@ pub async fn serves<Q: Subscribes>(
                 accounts,
                 repositories,
                 follows,
-                changes,
+                following,
                 carrying,
                 lines,
             )
@@ -2567,7 +2647,7 @@ pub async fn serves<Q: Subscribes>(
                 &watch,
                 queue,
                 Duration::from_secs(every),
-                changed,
+                changes,
                 exits,
                 &ran,
                 say,
@@ -2924,9 +3004,17 @@ mod tests {
         let tasks = Tasks::new();
         let stop = tasks.token().clone();
         let handle = tokio::spawn(async move {
-            let (changed, _) = watch::channel(0);
             let exits = begin(&settles, &quiet()).await;
-            run(&settles, queue, MINUTE, changed, exits, &tasks, quiet()).await
+            run(
+                &settles,
+                queue,
+                MINUTE,
+                Changes::default(),
+                exits,
+                &tasks,
+                quiet(),
+            )
+            .await
         });
         (stop, handle)
     }
@@ -3021,7 +3109,8 @@ mod tests {
         *kept.opens.lock().unwrap() = true;
         let tasks = Tasks::new();
         let stop = tasks.token().clone();
-        let (changed, changes) = watch::channel(0u64);
+        let told = Changes::default();
+        let changes = told.subscribe();
         let (asks, asked) = mpsc::unbounded_channel();
         let said = kept.clone();
         let say: Say = Arc::new(move |words| said.said.lock().unwrap().push(words.to_string()));
@@ -3039,7 +3128,7 @@ mod tests {
                     &settles,
                     Driven::default(),
                     MINUTE,
-                    changed,
+                    told,
                     exits,
                     &tasks,
                     quiet(),
@@ -3311,9 +3400,17 @@ mod tests {
         let running = {
             let (settles, tasks, say) = (settles.clone(), tasks.clone(), say.clone());
             tokio::spawn(async move {
-                let (changed, _) = watch::channel(0);
                 let exits = begin(&settles, &say).await;
-                run(&settles, queue, MINUTE, changed, exits, &tasks, say).await
+                run(
+                    &settles,
+                    queue,
+                    MINUTE,
+                    Changes::default(),
+                    exits,
+                    &tasks,
+                    say,
+                )
+                .await
             })
         };
         let seen = |what: &str| order.lock().unwrap().iter().any(|line| line == what);
@@ -3375,7 +3472,8 @@ mod tests {
         let build: Build =
             Arc::new(|| -> Result<flume_core::Engine, String> { panic!("a core that panics") });
         let watching = Watch::new(build, 60, say.clone(), tasks.clone());
-        let (changed, mut settled) = watch::channel(0);
+        let changes = Changes::default();
+        let mut settled = changes.subscribe();
         let ran = tasks.clone();
         let handle = tokio::spawn(async move {
             let exits = begin(&watching, &say).await;
@@ -3383,7 +3481,7 @@ mod tests {
                 &watching,
                 Driven::default(),
                 MINUTE,
-                changed,
+                changes,
                 exits,
                 &ran,
                 say,
@@ -3749,7 +3847,8 @@ mod tests {
             let launch = drives.local().events();
             let launched = launch.len() as u64;
             // Each status ask builds a core to take in the messages that
-            // stand, and each read of the status builds one more.
+            // stand, since these reads are given no state folder. Each read
+            // of the status builds one more, and each answer put together.
             let reads = Arc::new(AtomicUsize::new(0));
             let build: Build = {
                 let (core, reads) = (fake_core(kept.files.clone(), Arc::default()), reads.clone());
@@ -3758,8 +3857,8 @@ mod tests {
                     core()
                 })
             };
-            let (changed, following) = watch::channel(0u64);
-            let opened = Arc::new(Opened::moving(changed));
+            let changes = Changes::default();
+            let opened = Arc::new(Opened::telling(changes.clone()));
             opened.fill_host(drives.host());
             opened.fill(
                 flume_core::drive::LOCAL_DRIVE,
@@ -3779,15 +3878,8 @@ mod tests {
             let (holder, _) = crate::host::repositories::Repositories::over(drives.host());
             let given = Arc::new(holder);
             tasks.spawn(move |_| async move {
-                crate::served::serve(
-                    listener,
-                    served,
-                    given,
-                    following,
-                    &serving,
-                    Arc::new(|_| {}),
-                )
-                .await;
+                crate::served::serve(listener, served, given, changes, &serving, Arc::new(|_| {}))
+                    .await;
             });
             let status = |socket: std::path::PathBuf| {
                 kit.tasks().core(move |_| {
@@ -3800,8 +3892,8 @@ mod tests {
             assert_eq!(status(socket.clone()).await, before, "the kept status");
             assert_eq!(
                 reads.load(Ordering::SeqCst),
-                3,
-                "two asks, and no change, so one read"
+                4,
+                "one read at the start for two asks, and one answer put together"
             );
             // A commit in flume host's open store, then a status that shows it.
             let drive = opened.store(flume_core::drive::LOCAL_DRIVE);
@@ -3811,8 +3903,8 @@ mod tests {
             assert!(after.contains("fix--one"), "{after}");
             assert_eq!(
                 reads.load(Ordering::SeqCst),
-                5,
-                "a third ask, and read again after the commit"
+                7,
+                "a third ask, read again after the commit and put together"
             );
             end(&tasks).await;
         });
@@ -5731,7 +5823,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn each_settle_moves_the_subscriptions_to_read_again() {
         let settles = Counted::new(&[]);
-        let (changed, mut following) = watch::channel(0u64);
+        let changes = Changes::default();
+        let mut following = changes.subscribe();
         let tasks = Tasks::new();
         let stop = tasks.token().clone();
         let run_settles = settles.clone();
@@ -5741,7 +5834,7 @@ mod tests {
                 &run_settles,
                 Driven::default(),
                 MINUTE,
-                changed,
+                changes,
                 exits,
                 &tasks,
                 quiet(),
@@ -6260,7 +6353,6 @@ mod tests {
                 halts.halt("the submit ended, as this process stops");
             });
             let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
-            let (changed, _following) = watch::channel(0);
             let ran = tasks.clone();
             tasks.spawn(move |_| async move {
                 let exits = begin(&watch, &quiet()).await;
@@ -6268,7 +6360,7 @@ mod tests {
                     &watch,
                     Driven::default(),
                     MINUTE,
-                    changed,
+                    Changes::default(),
                     exits,
                     &ran,
                     quiet(),
@@ -6638,6 +6730,190 @@ mod tests {
         });
     }
 
+    /// The names of places, of a repository and of the host that a settle, a
+    /// change heard in the merge queue and a pass of the watch tell of.
+    #[test]
+    fn a_settle_and_a_heard_change_name_their_places() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, summer) = two_trains(true);
+        on_host(|tasks| async move {
+            let changes = Changes::default();
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone())
+                .telling(changes.clone());
+            pass(&watch, &[]).await;
+            let settled = |place: &flume_seams::PlaceId| Named::Place(place.0.clone());
+            let named = changes.since(0);
+            assert!(
+                named.contains(&settled(&spring)) && named.contains(&settled(&summer)),
+                "{named:?}"
+            );
+            // One place's settle names that place alone.
+            let changes = Changes::default();
+            let watch = watch.telling(changes.clone());
+            pass(&watch, &[REPOSITORY]).await;
+            let named = changes.since(0);
+            assert!(named.contains(&settled(&spring)), "{named:?}");
+            assert!(!named.contains(&settled(&summer)), "{named:?}");
+
+            // A change heard names its repository, and of the places there
+            // the one that its merge queue can move.
+            let changes = Changes::default();
+            Heard::telling(changes.clone()).change(REPOSITORY);
+            let named = changes.since(0);
+            assert_eq!(
+                named,
+                BTreeSet::from([Named::Repository(REPOSITORY.into())])
+            );
+            let asked = flume_core::PartsAsked {
+                places: flume_core::PlacesAsked::Every,
+                ..flume_core::PartsAsked::default()
+            };
+            let parts = world.engine().read_parts(&Default::default(), &asked);
+            let moved = crate::kept_status::places_named(&parts, &named);
+            let moved: Vec<_> = moved
+                .iter()
+                .filter_map(|id| parts.places[id].place())
+                .collect();
+            assert_eq!(moved, vec![&spring]);
+
+            // A pass names the host, and no place of its own.
+            let changes = Changes::default();
+            let (told, passes) = (changes.clone(), tasks.scope());
+            let ran = passes.clone();
+            passes.spawn(move |_| async move {
+                let settles = Counted::new(&[]);
+                let exits = begin(&settles, &quiet()).await;
+                run(
+                    &settles,
+                    Driven::default(),
+                    MINUTE,
+                    told,
+                    exits,
+                    &ran,
+                    quiet(),
+                )
+                .await;
+            });
+            assert!(until(|| !changes.since(0).is_empty()).await, "the pass");
+            assert_eq!(changes.since(0), BTreeSet::from([Named::Host]));
+            passes.token().cancel();
+        });
+    }
+
+    /// The scenario "Rounds closer than a minute".
+    #[test]
+    fn every_part_is_read_once_a_minute_whatever_the_rounds() {
+        use crate::kept_status::tests::Counting;
+        use crate::kept_status::Keeper;
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(flume_conformance::engine::world::World::new());
+            let changes = Changes::default();
+            let reads = Arc::new(Counting::over(&world, &changes, kit.tasks()));
+            let keeper = Arc::new(Keeper::new(changes.clone()));
+            let (settles, queue) = (Counted::new(&["/repository"]), Driven::default());
+            let tasks = kit.tasks().scope();
+            {
+                let (keeper, reads) = (keeper.clone(), reads.clone());
+                tasks.spawn(move |stop| async move { keeper.rounds_until(&*reads, &stop).await });
+                let (settles, queue, ran) = (settles.clone(), queue.clone(), tasks.clone());
+                tasks.spawn(move |_| async move {
+                    let exits = begin(&settles, &quiet()).await;
+                    run(&settles, queue, MINUTE, changes, exits, &ran, quiet()).await;
+                });
+            }
+            let began = Instant::now();
+            for _ in 0..10 {
+                sleep(Duration::from_secs(5)).await;
+                queue.hear();
+            }
+            sleep_until(began + MINUTE - Duration::from_secs(1)).await;
+            assert_eq!(settles.count(), 11, "one at the start, one for each change");
+            assert_eq!(reads.of_every_part(), 1, "within the minute");
+            sleep_until(began + MINUTE + Duration::from_secs(1)).await;
+            queue.hear();
+            sleep(Duration::from_secs(5)).await;
+            assert_eq!(reads.of_every_part(), 2, "the first pass past the minute");
+            end(&tasks).await;
+        });
+    }
+
+    /// The scenario "A word that was missed".
+    #[test]
+    fn a_missed_word_mends_within_the_minute() {
+        use crate::kept_status::tests::{binding_at, NAMED};
+        use crate::served::tests::{client, line};
+        use flume_conformance::engine::world::{launch, launched, World};
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(World::new());
+            let one = launched(&world.engine.launch(&launch("fix", "one", Some("x"))));
+            let one = one.expect("the launch").place;
+            world.git.init(NAMED, "main");
+            let old = binding_at(&world, NAMED);
+            let opened = Arc::new(Opened::default());
+            let changes = opened.changes().clone();
+            let (asks, _led) = mpsc::unbounded_channel();
+            let tasks = kit.tasks().scope();
+            let reads = crate::served::CoreReads::with_store(
+                world_cores(&world),
+                tasks.clone(),
+                asks,
+                opened,
+            );
+            let socket = kit.state().join("host.sock");
+            let listener = crate::served::bind(&socket).expect("the socket");
+            let records = Arc::new(flume_fakes::FakeDriveStore::default());
+            let (holder, _) = crate::host::repositories::Repositories::over(records);
+            let (serving, told) = (tasks.clone(), changes.clone());
+            tasks.spawn(move |_| async move {
+                let (reads, holder) = (Arc::new(reads), Arc::new(holder));
+                crate::served::serve(listener, reads, holder, told, &serving, quiet()).await;
+            });
+            let queue = Driven::default();
+            let (hears, ran) = (queue.clone(), tasks.clone());
+            tasks.spawn(move |_| async move {
+                let settles = Counted::new(&["/elsewhere"]);
+                let exits = begin(&settles, &quiet()).await;
+                run(&settles, hears, MINUTE, changes, exits, &ran, quiet()).await;
+            });
+            let ask = serde_json::json!({"ask": "subscribe", "repositories": [NAMED]});
+            let mut lines = client(&socket, &ask.to_string()).await;
+            line(&mut lines).await.expect("its hello");
+            let shown = |document: &serde_json::Value| {
+                let status = &document["document"]["status"];
+                (
+                    status["places"][0]["priority"].as_i64(),
+                    status["repositories"][0]["binding"]["read"]["revision"]
+                        .as_str()
+                        .map(str::to_string),
+                )
+            };
+            let first = line(&mut lines).await.expect("the first document");
+            assert_eq!(shown(&first), (Some(0), Some(old.to_string())));
+
+            // Neither change is told of.
+            let changing = world.clone();
+            let place = one.clone();
+            let priority = kit
+                .tasks()
+                .core(move |_| changing.engine.priority(&place, 5));
+            assert_eq!(priority.await.refusal(), None);
+            world.git.commit(NAMED, "main", &["a.rs"]);
+            let new = binding_at(&world, NAMED);
+            assert_ne!(old, new);
+            // A pass within the minute reads neither.
+            sleep(Duration::from_secs(20)).await;
+            queue.hear_in("/elsewhere");
+            let early = tokio::time::timeout(Duration::from_secs(20), line(&mut lines)).await;
+            assert!(early.is_err(), "before the minute's round: {early:?}");
+            let mended = tokio::time::timeout(MINUTE, line(&mut lines)).await;
+            let mended = mended.expect("the round's document").expect("a document");
+            assert_eq!(shown(&mended), (Some(5), Some(new.to_string())));
+            end(&tasks).await;
+        });
+    }
+
     /// A take of main into `train/spring` that the merge queue made itself
     /// after a landing on main, in conflict; its id.
     fn a_take_in_conflict(world: &flume_conformance::engine::world::World) -> String {
@@ -6811,10 +7087,18 @@ mod tests {
             let running = {
                 let (tasks, queue) = (tasks.clone(), queue.clone());
                 tokio::spawn(async move {
-                    let (changed, _) = watch::channel(0);
                     let exits = begin(&watch, &quiet()).await;
                     let second = Duration::from_secs(1);
-                    run(&watch, queue, second, changed, exits, &tasks, quiet()).await
+                    run(
+                        &watch,
+                        queue,
+                        second,
+                        Changes::default(),
+                        exits,
+                        &tasks,
+                        quiet(),
+                    )
+                    .await
                 })
             };
             let settles = || (settled(&lines, &spring), settled(&lines, &summer));

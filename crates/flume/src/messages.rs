@@ -143,6 +143,17 @@ struct Standing {
     read: Result<(String, Message), String>,
 }
 
+/// Whether a message stands in the place's own `folder`, by the names in it
+/// alone. Where they cannot be listed one may, and a look says why.
+pub(crate) fn stand(folder: &Path) -> bool {
+    match std::fs::read_dir(folder.join(MESSAGES)) {
+        Ok(entries) => entries
+            .flatten()
+            .any(|entry| !entry.file_name().to_string_lossy().starts_with('.')),
+        Err(error) => error.kind() != ErrorKind::NotFound,
+    }
+}
+
 /// The messages that stand in the place's own `folder`, in the order in
 /// which they were left; why, where they cannot be listed.
 fn standing(folder: &str) -> Result<Vec<Standing>, String> {

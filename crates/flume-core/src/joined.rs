@@ -214,8 +214,18 @@ pub struct HeldStates {
     again: Again,
     /// The computer's own documents.
     computer: Documents,
-    /// Told of each change of them.
-    told: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Told of each change of what this memory holds.
+    told: Option<Box<dyn Fn(Remembered<'_>) + Send + Sync>>,
+}
+
+/// What of a process's one memory changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remembered<'a> {
+    /// A place, by its id in the stores: a write of this process left it so,
+    /// or it is forgotten.
+    Place(&'a str),
+    /// The computer's own documents.
+    Host,
 }
 
 /// An open whose opener is done, and whose end the store did not take.
@@ -237,12 +247,20 @@ struct Kept {
 
 impl HeldStates {
     /// An empty memory that calls `told` after each change of the computer's
-    /// own documents, one that no event says among them, so a reader that
-    /// keeps what it read of them reads again.
-    pub fn telling(told: impl Fn() + Send + Sync + 'static) -> HeldStates {
+    /// own documents, and after each write or end of a place that moved what
+    /// is remembered of it, one that no event says among them. So a reader
+    /// that keeps what it read of them reads again. A read changes nothing
+    /// here that it is told of.
+    pub fn telling(told: impl Fn(Remembered<'_>) + Send + Sync + 'static) -> HeldStates {
         HeldStates {
             told: Some(Box::new(told)),
             ..HeldStates::default()
+        }
+    }
+
+    fn tell(&self, of: Remembered<'_>) {
+        if let Some(told) = &self.told {
+            told(of);
         }
     }
 
@@ -271,7 +289,7 @@ impl HeldStates {
     /// Forgets the place `id`, which this computer registers no more.
     fn forget(&self, id: &str) {
         self.secrets.hold(id, vec![]);
-        self.lock().remove(id);
+        let held = self.lock().remove(id).is_some();
         let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
         expected.remove(id);
         drop(expected);
@@ -279,6 +297,10 @@ impl HeldStates {
         began.remove(id);
         let mut unmade = self.unmade.lock().unwrap_or_else(PoisonError::into_inner);
         unmade.remove(id);
+        drop(unmade);
+        if held {
+            self.tell(Remembered::Place(id));
+        }
     }
 
     /// Remembers `state`, which a turn decided on the place at the version
@@ -323,7 +345,12 @@ impl HeldStates {
     /// Keeps `state`, which this process wrote. A later turn's state that is
     /// kept already stands.
     fn keep(&self, id: &str, version: u64, state: PlaceState) -> Kept {
-        self.keep_over(id, version, state, |kept| kept.version <= version)
+        let was = self.lock().get(id).map(|kept| kept.held.clone());
+        let kept = self.keep_over(id, version, state, |kept| kept.version <= version);
+        if was.is_none_or(|was| *was != *kept.held) {
+            self.tell(Remembered::Place(id));
+        }
+        kept
     }
 
     /// Keeps `state`, which a read built with no lock on the place after it
@@ -1588,8 +1615,8 @@ impl Joined {
         let documents = &self.kept.computer;
         let written = documents.write(&*records, &*self.store, key, at, next, &given)?;
         let changed = matches!(written, Written::Written { version } if Some(version) != at);
-        if let Some(told) = self.kept.told.as_ref().filter(|_| changed) {
-            told();
+        if changed {
+            self.kept.tell(Remembered::Host);
         }
         Ok(written)
     }

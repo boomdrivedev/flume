@@ -28,10 +28,10 @@ fn serving(kit: &Kit, build: Build) -> PathBuf {
 fn serving_over(kit: &Kit, build: Build, opened: Arc<Opened>) -> PathBuf {
     let socket = kit.state().join("host.sock");
     let listener = served::bind(&socket).expect("the socket");
-    let (changed, following) = tokio::sync::watch::channel(0);
     let (holder, _) = Repositories::over(opened.host_records());
     let (store_asks, _) = tokio::sync::mpsc::unbounded_channel();
     let tasks = kit.tasks().scope();
+    let changes = opened.changes().clone();
     let calls = flume::git::ChildCall::of(Arc::new(kit::Scripted::default()));
     let reads = Arc::new(
         CoreReads::with_store(build.clone(), tasks.clone(), store_asks, opened)
@@ -39,9 +39,8 @@ fn serving_over(kit: &Kit, build: Build, opened: Arc<Opened>) -> PathBuf {
     );
     let serving = tasks.clone();
     tasks.spawn(move |_| async move {
-        let _changed = changed;
         let say: flume::resident::Say = Arc::new(|_| {});
-        served::serve(listener, reads, Arc::new(holder), following, &serving, say).await;
+        served::serve(listener, reads, Arc::new(holder), changes, &serving, say).await;
     });
     socket
 }
