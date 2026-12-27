@@ -45,12 +45,12 @@ A place's goals SHALL be those its launch gives, else the text of the goals' fil
 
 ### Requirement: The intent's words are the launch's, else the claims store's
 
-A place that serves a named intent SHALL keep the words that its launch gives for it. Where the launch gives none, it SHALL keep the words that the claims store its repository binds holds for that name, read once as the place is made. Where no store is bound, holds the intent or can be read, the launch SHALL go on without them (`an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again`).
+A place that serves a named intent SHALL keep the words that its launch gives for it. Where the launch gives none, it SHALL keep the words that the claims store its repository binds holds for that name, read once as the place is made, and the version of the intent that they are. Where no store is bound, holds the intent or can be read, the launch SHALL go on without them (`an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again`).
 
 #### Scenario: Words from the launch and from the store
 
 - **WHEN** the engine scenario "standing prompt: an intent's words are the launch's, else the store's" launches a place with an intent and its words, and one with the name alone, over a claims store that holds other words for that name
-- **THEN** the first's agent starts with the launch's words, and the second's with the store's
+- **THEN** the first's agent starts with the launch's words, and the second's with the store's, whose version the second place keeps
 
 #### Scenario: Words that nobody gives
 
@@ -96,7 +96,7 @@ Each start of an agent, a retry's and a resumed session's among them, SHALL give
 
 ### Requirement: An agent can read its intent again
 
-Flume SHALL give, for a place that serves a named intent, the intent's name, the words the place keeps, or the claims store's where it keeps none, and each claim accepted under it as the store holds them at the asking, by name and version. Where the claims cannot be given it SHALL give the words and say why. A place that serves no named intent SHALL be refused saying so.
+Flume SHALL give, for a place that serves a named intent, the intent's name, the words the place keeps, or the claims store's where it keeps none, and each claim accepted under it as the store holds them at the asking, by name and version. Words that the store gave SHALL come with their version. Where the claims cannot be given it SHALL give the words and say why. A place that serves no named intent SHALL be refused saying so.
 
 #### Scenario: Asked again
 

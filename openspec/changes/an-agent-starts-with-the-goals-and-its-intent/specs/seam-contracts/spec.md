@@ -4,7 +4,7 @@
 
 ### Requirement: The claim store reads an intent
 
-The claim store SHALL read an intent by its name, once on a drive and waiting for nothing. It SHALL give its accepted words, none where no version is accepted, with each claim accepted under it by name and version; or that it holds no intent of that name; or the words of a read that could not run. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
+The claim store SHALL read an intent by its name, once on a drive and waiting for nothing. It SHALL give its accepted words with their version, none where no version is accepted, with each claim accepted under it by name and version; or that it holds no intent of that name; or the words of a read that could not run. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
 
 #### Scenario: An intent read
 
