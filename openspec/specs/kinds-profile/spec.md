@@ -480,13 +480,12 @@ instructions, and earlier versions SHALL keep their content (22, 28,
 ### Requirement: fix@3 and chore@3 leave to the merge queue what it checks
 
 flume's own fix@3 and chore@3 SHALL be fix@2 and chore@2 at version 3,
-but for the type that fix@3's landing takes and the sentence on reading
-what the brief names, their code prompt holding one paragraph more: the agent formats what it changed, tests what it
-touched alone, runs nothing that the merge queue runs on the submission
-anyway, commits and ends. The paragraph SHALL stand over what a
-repository's own files for agents say of a whole gate. The versions
-before SHALL keep their content, and a bare fix or chore SHALL run
-version 3.
+their code prompt holding one paragraph more on the merge queue: the
+agent formats what it changed, tests what it touched alone, runs nothing
+that the merge queue runs on the submission anyway, commits and ends.
+The paragraph SHALL stand over what a repository's own files for agents
+say of a whole gate. The versions before SHALL keep their content, and a
+bare fix or chore SHALL run version 3.
 
 #### Scenario: The one paragraph more
 
@@ -1120,17 +1119,16 @@ since apply runs only what its tasks name.
 ### Requirement: Each stage that plans or builds gets the brief and reads what it names
 
 The newest version of each of flume's own kinds SHALL give the launch's
-brief in the prompt of each stage that plans or builds: change@14's
-propose and apply, fix@3's code and chore@3's code. Directly after the
-brief each SHALL hold, as a paragraph of its own, "Before you write, read what the
-brief tells you to read, and say in a few lines what your
-work is for and what binds it." The sentence SHALL name no tool: what to read
-comes with the brief from whoever launches.
+brief, whole, in the prompt of each stage that plans or builds:
+change@14's propose and apply, and fix@3's and chore@3's code
+(`each-stage-gets-the-brief-whole-as-its-caller-wrote-it`). Directly
+after it each SHALL have the agent read what the brief names before it
+writes, naming no tool.
 
 #### Scenario: The brief and the sentence in each such stage
 
 - **WHEN** the prompts of the newest version of each of flume's own kinds are read
-- **THEN** each stage that does not archive holds `{{brief}}` once and that sentence directly after it
+- **THEN** each stage that does not archive holds `{{brief}}` once and directly after it, as a paragraph of its own, "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it."
 
 #### Scenario: apply rendered with a brief
 
