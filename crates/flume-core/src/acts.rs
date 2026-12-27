@@ -58,7 +58,7 @@ pub enum Retry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Submitted {
     /// The merge queue has it, or holds it landed.
-    Submitted,
+    Made,
     /// The merge queue refused it, in its words.
     Refused(String),
     /// Nothing was submitted, or the submit was not recorded, with why. The
@@ -603,7 +603,7 @@ impl Engine {
                 ));
             }
             return match self.submit_base(&held, words.as_deref(), force, answering) {
-                Submitted::Submitted => self.acted(Act::Retry, place),
+                Submitted::Made => self.acted(Act::Retry, place),
                 Submitted::Refused(why) | Submitted::NotMade(why) => Answer::refused(why),
                 Submitted::NotKnown(why) => Answer::refused(not_known_yet(place, &why)),
             };
@@ -833,7 +833,7 @@ impl Engine {
         };
         let Some(index) = index else {
             return match self.submit_asked(place, held.submission.submits) {
-                Submitted::Submitted => self.acted(Act::Retry, place),
+                Submitted::Made => self.acted(Act::Retry, place),
                 Submitted::Refused(why) | Submitted::NotMade(why) => refused(why),
                 Submitted::NotKnown(why) => refused(not_known_yet(place, &why)),
             };
@@ -1699,8 +1699,8 @@ impl Engine {
             .is_none_or(|held| held.phase != Phase::Live || held.submission.submits > submits);
         match (made, refused) {
             (Ok(()), Some(words)) => Submitted::Refused(words),
-            (Ok(()), None) => Submitted::Submitted,
-            (Err(_), None) if shown => Submitted::Submitted,
+            (Ok(()), None) => Submitted::Made,
+            (Err(_), None) if shown => Submitted::Made,
             (Err(NotMade::Refused(words)), _) => Submitted::NotMade(words),
             (Err(NotMade::Unanswered(words)), _) => Submitted::NotKnown(words),
         }

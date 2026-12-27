@@ -40,6 +40,6 @@ Commit each task as its code runs and its check passes, so that the playground c
 
 ## 6. The lint of what changed
 
-- [ ] 6.1 The two crates that hold the most of it are clean under clippy with every target. Check: `sluice exec <base> -- moon run core:lint flume:lint`.
-- [ ] 6.2 The four crates of the events, the seams, the fakes and the suite are clean too. Check: `sluice exec <base> -- moon run events:lint seams:lint fakes:lint conformance:lint`.
-- [ ] 6.3 No citation of the new scenarios is missing or unknown. Check: `sluice exec <base> -- moon run conformance:test-files -- --test conformance suite::`.
+- [x] 6.1 The two crates that hold the most of it are clean under clippy with every target. Check: `sluice exec <base> -- moon run core:lint flume:lint`.
+- [x] 6.2 The four crates of the events, the seams, the fakes and the suite are clean too. Check: `sluice exec <base> -- moon run events:lint seams:lint fakes:lint conformance:lint`.
+- [x] 6.3 No citation of the new scenarios is missing or unknown. Check: `sluice exec <base> -- moon run conformance:test-files -- --test conformance suite::`.

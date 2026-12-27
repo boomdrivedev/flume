@@ -84,7 +84,7 @@ A new module `crates/flume-core/src/merge_requests.rs`. It reads `DriveStore::me
 4. Places live on the branch (`on_branch`): `blocked`, with their ids in the store (`store.id_of`) and their names.
 5. A take is open: left.
 6. The branch's head, by `base_place_head`, is not read: refused with why, and left. It is another commit than `head`: `head-changed`.
-7. The retry's own submit. The part of `retry_answering` that a base place takes, from `settle_acting` to `submit_answered`, moves into one function whose answer tells apart *submitted*, *refused* (`NotMade::Refused`) and *not known* (`NotMade::Unanswered`). `retry_answering` words its answer from it, unchanged for its caller. Submitted: `queued`, or `merged` where it landed at once. Refused: `rejected` with the words. Not known: left.
+7. The retry's own submit. The part of `retry_answering` that a base place takes, from `settle_acting` to `submit_answered`, moves into one function, `submit_base`, whose answer tells apart *made*, *refused* (the merge queue's own refusal), *not made* (`NotMade::Refused`, a submit that could not be asked or recorded) and *not known* (`NotMade::Unanswered`). `retry_answering` words its answer from it, unchanged for its caller. Made: `queued`, or `merged` where it landed at once. Refused: `rejected` with the words. Not made or not known: left with the words, and tried again at the next run, since `rejected` says that the request can never be done.
 
 **A request whose newest status is `queued`, not canceled:**
 
@@ -96,10 +96,11 @@ The head is read through the host's fetcher here too, since a copy that lags a f
 
 **A canceled request:**
 
-1. The work landed: `merged`, with the reason "The merge came before the cancel."
-2. A higher number of the launch, not canceled, is `queued`: `canceled`, and nothing is withdrawn.
-3. The merge queue has the submission: `MergeQueue::withdraw` of the entry `submission.id`. *Withdrawn* or *decided*: `settle_place`, then read again, so the place's own outcome is recorded before the status; `merged` where it landed, else `canceled`. *Asked*, *refused*, or no entry id yet, as for a request that no intake took in: left, with the words where refused.
-4. Nothing is queued: `canceled`. A number that no request made has the reason "Flume took no request <n> of the launch <launch>.", else none.
+1. No request made the number: `canceled`, with the reason "Flume took no request <n> of the launch <launch>.", even where the work landed.
+2. The work landed: `merged`, with the reason "The merge came before the cancel."
+3. The submission is not this request's: its newest status is neither none, `queued` nor `blocked`, or another request of the launch that nobody canceled is `queued` for it, one of a higher number, or of any number where this request was never `queued`: `canceled`, and nothing is withdrawn.
+4. The merge queue has the submission: `MergeQueue::withdraw` of the entry `submission.id`. *Withdrawn* or *decided*: `settle_place`, then read again, so the place's own outcome is recorded before the status; `merged` where it landed, else `canceled`. *Asked*, *refused*, or no entry id yet, as for a request that no intake took in: left, with the words where refused.
+5. Nothing is queued: `canceled`, with no reason.
 
 **The write.** Where the place stands, its queue writes the status in a turn of its own (`flume-host-decides-each-places-events-in-turn`): `MergeStatusSaid` in `machine/asks/requests.rs` pushes `CallerAsk::MergeStatus(facts)`, which `turn.rs` writes as `ControlAnswered` is written, and which `changes.rs` and `state.rs` pass over. Else the store's `commit` takes it. Each reason is cleaned with `of_host`, and cut to 8,000 characters.
 

@@ -468,7 +468,7 @@ impl Engine {
             return said(Said::new(MergeStatusWord::Queued).at(&head));
         }
         match self.submit_base(&held, None, false, &Answering::default()) {
-            Submitted::Submitted => match self.landed_since(of, stored) {
+            Submitted::Made => match self.landed_since(of, stored) {
                 Ok(true) => Outcome::Said {
                     said: Said::new(MergeStatusWord::Merged),
                     at: Some(id),

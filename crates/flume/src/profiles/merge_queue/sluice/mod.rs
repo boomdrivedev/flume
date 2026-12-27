@@ -3348,7 +3348,7 @@ mod tests {
                         read = exited(
                             &serde_json::json!({ "submissions": [{
                                 "id": 7, "state": state,
-                                "branch": "main", "from": { "head": "bolt/x" },
+                                "branch": "main", "from": { "head": "train/x" },
                             }]}),
                             0,
                         );
