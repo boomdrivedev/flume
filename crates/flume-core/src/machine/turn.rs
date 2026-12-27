@@ -383,6 +383,8 @@ fn launch_event(
         base_from: place.base_from,
         take_up: place.take_up.clone(),
         title: place.title.clone(),
+        goals: place.goals.clone(),
+        intent_brief: place.intent_brief.clone(),
     };
     let known = |of: &Option<String>| of.as_deref().map(digest);
     v10::PlaceLaunched {
@@ -415,10 +417,15 @@ fn launch_event(
             })
             .into(),
         takes_base_after_landing: next.take.follows.into(),
-        // A launch gives an intent by its name alone, and no document of it.
+        // The document of an intent is its words, where the place holds
+        // them: a launch can give an intent by its name alone.
         intent: match &place.intent {
             IntentKey::Launch { name: intent, .. } => Some(v10::IntentOrNoneInner {
-                digest: None.into(),
+                digest: place
+                    .intent_brief
+                    .as_ref()
+                    .map(|words| texts.material(&words.text))
+                    .into(),
                 name: name(intent).into(),
             }),
             IntentKey::Base { .. } => None,

@@ -122,6 +122,10 @@ pub(crate) struct PromptRead {
     pub head: Revision,
     /// The task group that a repetition is given.
     pub group: Option<GroupHeld>,
+    /// The start's standing prompt, which its agent's command takes; none
+    /// where no layer is there, or where its program has no way to take one
+    /// and the first prompt of its session began with it.
+    pub standing: Option<String>,
     /// The prompt's text and the words that the start keeps as its own, or
     /// the part that nothing fills
     /// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).

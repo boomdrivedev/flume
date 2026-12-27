@@ -684,6 +684,8 @@ impl Engine {
     /// it, inside the settle, as `wake.rs` launches a role's run: of the
     /// identity its launch resolved, on its branch and in its drive, named
     /// as written, at its priority, serving the intent its launch named,
+    /// with the words that the base place keeps of it and the goals that
+    /// the base place's launch gave,
     /// delivering to its recipients, with its stall bound and nothing else
     /// of its own, its brief what `found` found, or what the base place
     /// holds of its cause where none is given. It names no stream, so the
@@ -732,6 +734,13 @@ impl Engine {
                 IntentKey::Launch { name, .. } => Some(name.clone()),
                 IntentKey::Base { .. } => None,
             },
+            // The goals of its repository are read at the fix's own base.
+            goals: place
+                .goals
+                .as_ref()
+                .filter(|goals| goals.from == TextFrom::Launch)
+                .map(|goals| goals.text.clone()),
+            intent_brief: place.intent_brief.as_ref().map(|words| words.text.clone()),
             ..Launch::default()
         };
         let fix_of = FixOf {

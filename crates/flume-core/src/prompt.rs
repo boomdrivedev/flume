@@ -22,6 +22,34 @@ const CLOSE: &str = "{{/words}}";
 /// (flume-tells-no-person-anything-by-itself).
 pub const ONE_WAY_TO_ASK: &str = "Stopping short is your one way to ask for what your stage needs: write no card and no message to a person yourself, since whoever answers your question decides whether it is a person's.";
 
+/// What stands between two layers of a standing prompt, the same in each
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+pub const LAYERS_APART: &str = "\n\n---\n\n";
+
+/// What the prompt of an agent whose place keeps the words of its intent
+/// says just before the way to stop short: how to read the intent again
+/// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+pub const INTENT_AGAIN: &str = "When you are unsure what this work is for, or which of two ways serves it, run `flume intent`: it gives the words of the intent that this work serves and the claims accepted under it. Decide from what it says.";
+
+/// The standing prompt of `layers`, in their order: each that is there byte
+/// for byte as written, with [`LAYERS_APART`] between two and nothing else.
+/// None where no layer is there
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+pub fn standing_prompt<'a>(layers: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
+    let layers: Vec<&str> = layers.into_iter().flatten().collect();
+    (!layers.is_empty()).then(|| layers.join(LAYERS_APART))
+}
+
+/// The first part of a prompt that `text` asks for as a template does,
+/// `words` where it opens the section of the words; none where it asks for
+/// none.
+pub(crate) fn part_asked(text: &str) -> Option<PromptPart> {
+    PromptPart::ALL
+        .into_iter()
+        .find(|part| asks(text, *part))
+        .or_else(|| text.contains(OPEN).then_some(PromptPart::Words))
+}
+
 /// The way to stop short as every prompt gives it: `agent`'s, filled in
 /// for `identity`'s place and stage, then [`ONE_WAY_TO_ASK`]. It is the
 /// same for every start of the stage
@@ -303,6 +331,47 @@ mod tests {
     }
 
     #[test]
+    fn the_layers_stand_in_their_order() {
+        // The standing-prompt spec's "Four layers" and "Fewer layers": each
+        // layer byte for byte as written, one separator between two, and
+        // one that nobody gives left out with its separator
+        // (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+        let layers = [
+            "# Goals\n\nEach page is quick.\n",
+            "Checkout is quick",
+            "Work on {{brief}} alone.",
+            "Be brief.",
+        ];
+        assert_eq!(
+            standing_prompt(layers.map(Some)).as_deref(),
+            Some(
+                "# Goals\n\nEach page is quick.\n\n\n---\n\nCheckout is quick\n\n---\n\nWork on {{brief}} alone.\n\n---\n\nBe brief."
+            )
+        );
+        assert_eq!(
+            standing_prompt([None, Some(layers[1]), None, Some(layers[3])]).as_deref(),
+            Some("Checkout is quick\n\n---\n\nBe brief.")
+        );
+        assert_eq!(
+            standing_prompt([None, None, Some(layers[2]), None]).as_deref(),
+            Some(layers[2])
+        );
+        assert_eq!(standing_prompt([None, None, None, None]), None);
+    }
+
+    #[test]
+    fn a_text_that_asks_for_a_part() {
+        for (text, part) in [
+            ("on {{branch}}", Some(PromptPart::Branch)),
+            ("{{#words}}again{{/words}}", Some(PromptPart::Words)),
+            ("{{other}} and {{ branch }}", None),
+            ("plain", None),
+        ] {
+            assert_eq!(part_asked(text), part, "{text}");
+        }
+    }
+
+    #[test]
     fn a_sessions_parts() {
         // A session's number and its rule's file fill a prompt that names
         // both; a simple kind's stage, which has no session, refuses it as
@@ -325,6 +394,7 @@ mod tests {
                 makes: vec![],
                 repeats: false,
                 hibernates: false,
+                standing: None,
             },
         };
         let template = "Session {{session}} tests {{file}}.";

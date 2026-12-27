@@ -42,6 +42,9 @@ struct KindsState {
     /// `[agents]`, by repository and the revision they are set apart at
     /// or none for every other.
     every_kind: BTreeMap<(String, Option<Revision>), Settings>,
+    /// The text of the goals' file that a repository names, by repository
+    /// and the revision it is set apart at or none for every other.
+    goals: BTreeMap<(String, Option<Revision>), String>,
     own: Vec<Packaged>,
     bindings: BTreeMap<String, BindingRead>,
     /// Each repository's binding as it holds its default branch, where a
@@ -72,10 +75,12 @@ impl KindsState {
                 kinds,
                 settings,
                 agents,
+                goals,
             } => KindsRead::Read {
                 kinds: kinds.into_iter().map(|kind| self.label(kind)).collect(),
                 settings,
                 agents,
+                goals,
             },
             refused => refused,
         }
@@ -168,6 +173,20 @@ impl FakeKinds {
         lock(&self.state)
             .every_kind
             .insert((repository.into(), Some(revision.clone())), settings);
+    }
+
+    /// The goals that `repository` names, at every revision not set apart.
+    pub fn set_goals(&self, repository: &str, goals: &str) {
+        lock(&self.state)
+            .goals
+            .insert((repository.into(), None), goals.into());
+    }
+
+    /// The goals that `repository` names at `revision`.
+    pub fn set_goals_at(&self, repository: &str, revision: &Revision, goals: &str) {
+        lock(&self.state)
+            .goals
+            .insert((repository.into(), Some(revision.clone())), goals.into());
     }
 
     /// The label every kind named `kind` declares, wherever it is read,
@@ -345,11 +364,17 @@ impl Kinds for FakeKinds {
             .get(&(repository.to_string(), Some(revision.clone())))
             .or_else(|| state.every_kind.get(&(repository.to_string(), None)))
             .cloned();
+        let goals = state
+            .goals
+            .get(&(repository.to_string(), Some(revision.clone())))
+            .or_else(|| state.goals.get(&(repository.to_string(), None)))
+            .cloned();
         state.labelled(match read {
             KindsRead::Read { kinds, agents, .. } => KindsRead::Read {
                 kinds,
                 settings: given,
                 agents: every_kind.map_or(agents, Box::new),
+                goals,
             },
             refused => refused,
         })
@@ -620,6 +645,7 @@ fn read(kinds: Vec<Kind>) -> KindsRead {
         kinds,
         settings: BTreeMap::new(),
         agents: Box::default(),
+        goals: None,
     }
 }
 

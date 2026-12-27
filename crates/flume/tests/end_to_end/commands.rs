@@ -95,6 +95,7 @@ impl Agent for StandInAgent {
         &self,
         _folder: &str,
         settings: &Settings,
+        standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
         _resume: Option<&str>,
@@ -111,8 +112,8 @@ impl Agent for StandInAgent {
         if let Some(effort) = settings.effort.as_ref().and_then(PerProgram::one) {
             args.extend(["--effort".to_string(), effort.to_string()]);
         }
-        if let Some(instructions) = &settings.instructions {
-            args.extend(["--instructions".to_string(), instructions.clone()]);
+        if let Some(instructions) = standing {
+            args.extend(["--instructions".to_string(), instructions.to_string()]);
         }
         AgentCommand {
             program: settings.program.clone().unwrap_or_default(),
@@ -3820,6 +3821,57 @@ final = true
     )
     .expect("the declaration");
     declaration.to_string_lossy().into_owned()
+}
+
+/// command-line's "From an agent's own shell": `flume intent` in a place's
+/// own shell gives the intent's name and the words that the place's launch
+/// gave, and one with no place to read is refused naming `FLUME_PLACE`
+/// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+#[test]
+fn an_agent_reads_its_intent_again() {
+    let host = Host::new("intent-again");
+    let repository = repository("intent-again", None);
+    let kinds = update_kinds(&host, "#!/bin/sh\nexit 0\n");
+    let words = "Checkout takes under a minute.\n\nA signal: its time.";
+    let params = host.scratch.path("params.json");
+    std::fs::write(&params, "{}").expect("the parameters");
+    let launched = host.stand_in(
+        &repository.dir,
+        &[
+            "launch",
+            "--kind",
+            "update",
+            "--name",
+            "a",
+            "--kinds",
+            &kinds,
+            "--params-file",
+            &params.to_string_lossy(),
+            "--intent",
+            "ship",
+            "--intent-brief",
+            words,
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "update--a").to_string();
+    let read = host.stand_in(&repository.dir, &["intent"], &[("FLUME_PLACE", &place)]);
+    assert_eq!(read.code, 0, "{}", read.text);
+    assert!(
+        read.text.contains("the intent ship") && read.text.contains(words),
+        "{}",
+        read.text
+    );
+    let named = host.stand_in(&repository.dir, &["intent", "update--a", "--json"], &[]);
+    assert_eq!(named.code, 0, "{}", named.text);
+    let answer: serde_json::Value = serde_json::from_str(&named.text).expect("JSON");
+    assert_eq!(answer["intent"]["words"]["text"], words);
+    assert_eq!(answer["intent"]["words"]["from"], "launch");
+    let refused = host.stand_in(&repository.dir, &["intent"], &[("FLUME_PLACE", "")]);
+    assert_ne!(refused.code, 0, "{}", refused.text);
+    assert!(refused.text.contains("FLUME_PLACE"), "{}", refused.text);
 }
 
 #[test]

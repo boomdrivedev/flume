@@ -122,6 +122,12 @@ pub struct ChartStage {
     /// the state names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<StageCommand>,
+    /// The text of the standing instructions of its sessions' agents, read
+    /// beside the declaration as its prompt is, and never filled. None when
+    /// it names none
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<String>,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
@@ -266,6 +272,12 @@ pub struct Stage {
     /// declares nothing.
     #[serde(default)]
     pub hibernates: bool,
+    /// The text of its agent's standing instructions, read beside the
+    /// declaration as its prompt is, and never filled. None when it names
+    /// none
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<String>,
 }
 
 /// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).
@@ -1002,6 +1014,12 @@ pub enum KindsRead {
         /// Boxed, so a read stays small beside a refusal.
         #[serde(default)]
         agents: Box<Settings>,
+        /// The text of the file that a repository names for its goals, as
+        /// written at the revision read. None when it names none, and for a
+        /// launch's declaration and a package
+        /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        goals: Option<String>,
     },
     CouldNotRead {
         reason: String,

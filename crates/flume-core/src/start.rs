@@ -71,6 +71,17 @@ pub(crate) struct RunClaim {
     opens_in: Option<SessionHeld>,
 }
 
+/// The first prompt of a session of `agent`'s: `text`, headed by the
+/// standing prompt where the agent's program has no way to take one.
+pub(crate) fn headed(standing: Option<&str>, agent: &dyn Agent, text: String) -> String {
+    match standing {
+        Some(standing) if !agent.parts().builds(Part::Instructions) => {
+            format!("{standing}{}{text}", crate::prompt::LAYERS_APART)
+        }
+        _ => text,
+    }
+}
+
 /// A start written as live, its agent still to open.
 pub(crate) struct AgentClaim {
     identity: Identity,
@@ -78,6 +89,8 @@ pub(crate) struct AgentClaim {
     /// The words of its hold, which its terminal runs its program after.
     hold: Vec<String>,
     text: String,
+    /// The standing prompt, for a program that has a way to take it.
+    standing: Option<String>,
     place: PlaceRef,
     /// The settings the agent starts with.
     settings: Settings,
@@ -439,6 +452,28 @@ impl Engine {
         }
     }
 
+    /// The standing prompt of an agent of `stage` in `place` that starts
+    /// with `settings`: the place's goals, its intent's words, the stage's
+    /// standing instructions and the settings' instructions, each as
+    /// written. It reads only what the place keeps, so each start of the
+    /// stage, and each other place of the same repository, intent and
+    /// stage, gets the same bytes
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order,
+    /// a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work).
+    pub(crate) fn standing_prompt_of(
+        &self,
+        place: &PlaceRecord,
+        stage: &Stage,
+        settings: &Settings,
+    ) -> Option<String> {
+        crate::prompt::standing_prompt([
+            place.goals.as_ref().map(|goals| goals.text.as_str()),
+            place.intent_brief.as_ref().map(|words| words.text.as_str()),
+            stage.standing.as_deref(),
+            settings.instructions.as_deref(),
+        ])
+    }
+
     /// The stage's prompt filled for `identity`'s start, or the first
     /// part it asks for with nothing to fill it
     /// (a-prompt-is-filled-whole-and-never-sent-with-a-blank). The way to
@@ -492,9 +527,16 @@ impl Engine {
                 true => crate::prompt::proposing_text(origin),
                 false => crate::prompt::talk_text(origin),
             });
+        // An agent that has the words of its intent is told how to read the
+        // intent again
+        // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+        let again = place
+            .intent_brief
+            .is_some()
+            .then_some(crate::prompt::INTENT_AGAIN);
         let stop_short = agent.map(|agent| {
             let way = way_to_stop_short(agent, identity);
-            [batch, proposing.as_deref(), Some(&way)]
+            [batch, proposing.as_deref(), again, Some(&way)]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
@@ -974,6 +1016,15 @@ impl Engine {
                 None => self.next_identity(held, index),
             };
             let agent = resolution.agent.as_ref();
+            // Each start is given the standing prompt, a resume's too, from
+            // what the place keeps. A program with no way to take one gets
+            // it at the head of its session's first prompt, and a resume
+            // does not repeat it, since the conversation holds it.
+            let standing = self.standing_prompt_of(
+                &held.place,
+                held.declared(index),
+                &resolution.resolved.settings,
+            );
             // A start that carries its conversation is sent flume's words,
             // a lost conversation's retry's words after them, and the way
             // to stop short, nothing of the stage's prompt filled; a lost
@@ -1033,7 +1084,7 @@ impl Engine {
                         &kinds,
                         batch,
                     )
-                    .map(|text| (text, fresh.clone())),
+                    .map(|text| (headed(standing.as_deref(), agent, text), fresh.clone())),
             };
             let waits = match admit {
                 Admit::Queue(queue) => queue.must_wait(
@@ -1051,6 +1102,7 @@ impl Engine {
                 identity,
                 head,
                 group: group.flatten(),
+                standing: standing.filter(|_| agent.parts().builds(Part::Instructions)),
                 filled,
                 waits,
             }
@@ -1203,6 +1255,7 @@ impl Engine {
                 secret: opening.secret,
                 hold: opening.hold.words,
                 text,
+                standing: prompt.standing,
                 place: prompt.of.place.place_ref(),
                 settings: resolution.command_settings(),
                 env: env.clone(),
@@ -1470,6 +1523,7 @@ impl Engine {
             secret,
             hold,
             text,
+            standing,
             place,
             settings,
             env,
@@ -1490,6 +1544,7 @@ impl Engine {
         let mut command = agent.command(
             &folder,
             &settings,
+            standing.as_deref(),
             mode.as_deref(),
             &own,
             resume.as_deref(),

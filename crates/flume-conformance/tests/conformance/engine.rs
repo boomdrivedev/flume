@@ -71,6 +71,17 @@ fn each_place_names_flume_host_its_submitter() {
     pass_all("submitters", &engine::submitters::scenarios(), || ());
 }
 
+/// What an agent starts with ahead of its prompt, run alone too
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+#[test]
+fn standing_prompts_hold_their_layers() {
+    pass_all(
+        "standing prompts",
+        &engine::standing_prompt::scenarios(),
+        || (),
+    );
+}
+
 /// A stage that proposes, run alone as the drive store's scenarios are
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[test]

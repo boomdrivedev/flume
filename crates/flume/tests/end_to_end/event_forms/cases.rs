@@ -239,8 +239,6 @@ pub const NEVER: &[Never] = &[
     never("ProcessTrackingStarted", "/scope", &["past"]),
     // A path in a repository has fewer than 4096 bytes.
     never("WaitBegan", "/blocked_branch/path", &["past"]),
-    // turn.rs: a launch gives an intent by its name alone.
-    never("PlaceLaunched", "/intent/digest", &["given"]),
     // An event before it holds the same text.
     never("AccountChanged", "/pool", &["past"]),
     never("BranchKept", "/branch", &["past"]),
@@ -1039,6 +1037,17 @@ fn launches(t: &mut Table) {
     };
     t.launch("/intent", Given, FRESH, intended);
     t.launch("/intent/digest", Empty, FRESH, intended);
+    t.launch("/intent/digest", Given, FRESH, |h| {
+        h.place.intent = IntentKey::Launch {
+            name: "n".into(),
+            digest: "d".into(),
+        };
+        h.place.intent_brief = Some(GivenText {
+            from: TextFrom::Launch,
+            text: "the words".into(),
+            version: None,
+        });
+    });
     t.launch_text("/intent/name", FRESH, |h, s| {
         h.place.intent = IntentKey::Launch {
             name: s,

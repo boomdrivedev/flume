@@ -1882,6 +1882,45 @@ pub enum BaseFrom {
     OriginLacks,
 }
 
+/// A text that a place's agents start with, and where the place's launch
+/// took it from
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GivenText {
+    pub from: TextFrom,
+    /// The text, byte for byte as given.
+    pub text: String,
+    /// The version of the intent that the text is the words of, where the
+    /// claims store gave them, since what is done for an intent names its
+    /// version (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// Where a place's launch took a text that its agents start with. Its
+/// [`Display`](std::fmt::Display) is its spelling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TextFrom {
+    /// The launch gave it.
+    Launch,
+    /// The repository named its file, read at the base's revision.
+    Repository,
+    /// The repository's claims store held it: an intent's words alone,
+    /// since the store keeps no signals of an intent.
+    Claims,
+}
+
+impl std::fmt::Display for TextFrom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            TextFrom::Launch => "launch",
+            TextFrom::Repository => "repository",
+            TextFrom::Claims => "claims",
+        })
+    }
+}
+
 /// What a launch fixed of a place (a-launch-fixes-what-its-place-runs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceRecord {
@@ -2003,6 +2042,18 @@ pub struct PlaceRecord {
     /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The goals that each agent of the place starts with, as its launch
+    /// read them, so no later stage reads them again. None where neither
+    /// the launch nor the repository gave any
+    /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goals: Option<GivenText>,
+    /// The words of the intent that `intent` names, as the launch gave them
+    /// or the claims store held them when the place was made. None for a
+    /// place that serves no named intent, and where nobody gave its words
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_brief: Option<GivenText>,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its

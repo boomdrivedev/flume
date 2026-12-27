@@ -3,7 +3,8 @@
 //! kind's stages after its base declares the kind's next version, and a
 //! repository that declares no binding; a stage's repeat, an agents
 //! table's mode, an agents table's session read as no setting, an
-//! elaboration section, the binding from the default branch, a place
+//! elaboration section, a repository's goals and a stage's standing
+//! instructions, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
 //! version with change@1 to change@14, chore@1 to chore@3, and fix@1 to
 //! fix@3 side by side, change@6 to change@14 statechart kinds, what their
@@ -561,6 +562,113 @@ fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
     );
     assert_eq!(world.place.log.count("make"), 0, "places made");
     assert!(world.store.places().is_empty(), "held state was left");
+}
+
+/// The kinds-profile spec's "Goals read with the kinds" and "Goals that
+/// cannot be read"
+/// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+#[test]
+fn a_repositorys_goals_are_read_at_the_revision() {
+    const GOALS: &str = "# Goals\n\nEach page is quick for {{brief}}.\n";
+    let declaring =
+        |goals: &str| format!("[prompt]\ngoals = {goals}\n\n{}", reviewing("bump", 1, ""));
+    let repository = Repository::new("goals");
+    repository.write(".config/prompts/code.md", "{{brief}}");
+    repository.write("GOALS.md", GOALS);
+    repository.write(DECLARATION, &declaring("\"../GOALS.md\""));
+    let head = repository.commit("the goals");
+    repository.write("GOALS.md", "Other goals.\n");
+    repository.commit("the goals changed");
+    let read = |revision: &str| Weir.read_kinds(&repository.name(), &Revision::new(revision));
+    match read(&head) {
+        KindsRead::Read { kinds, goals, .. } => {
+            assert_eq!(kinds.len(), 1, "the kinds beside the goals");
+            assert_eq!(goals.as_deref(), Some(GOALS));
+        }
+        other => panic!("the goals read as {other:?}"),
+    }
+    // A launch's declaration gives none, whatever it holds.
+    let file = repository.dir.join(DECLARATION);
+    match Weir.read_declaration(&file.to_string_lossy()) {
+        KindsRead::Read { goals, .. } => assert_eq!(goals, None),
+        other => panic!("the launch's declaration read as {other:?}"),
+    }
+    for (goals, says) in [
+        ("3", "a string"),
+        ("\"nowhere.md\"", ".config/nowhere.md is not in"),
+        ("\"../../GOALS.md\"", "lies outside the repository"),
+    ] {
+        repository.write(DECLARATION, &declaring(goals));
+        let head = repository.commit(&format!("goals = {goals}"));
+        match read(&head) {
+            KindsRead::CouldNotRead { reason } => assert!(
+                reason.contains("prompt.goals: ") && reason.contains(says),
+                "goals = {goals}: {reason}"
+            ),
+            other => panic!("goals = {goals} read as {other:?}"),
+        }
+    }
+}
+
+/// The kinds-profile spec's "Both formats" and "A file that the revision
+/// lacks", of a stage's standing instructions.
+#[test]
+fn a_stages_standing_instructions_are_read() {
+    const STANDING: &str = "Write no {{word}} twice.\n";
+    let simple = |standing: &str| {
+        format!(
+            "[kinds.bump]\n\n[[kinds.bump.stages]]\nname = \"code\"\nprompt = \"p.md\"\nstanding = \"{standing}\"\ndeliverables = [\"commits\"]\nagents = [{{}}]\n\n[[kinds.bump.stages]]\nname = \"check\"\nprompt = \"p.md\"\ndeliverables = [\"commits\"]\nagents = [{{}}]\n"
+        )
+    };
+    let state = |standing: &str, to: &str| {
+        format!(
+            "machine = \"stage\"\nparams = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"p.md\"{standing} }}\ntransitions = [{{ when = {{ final = \"passed\" }}, to = \"{to}\" }}]\n"
+        )
+    };
+    let chart = |standing: &str| {
+        format!(
+            "[kinds.persona]\nversion = 1\ntitle = \"Persona\"\nbranch = \"persona\"\nlands = false\n\n[kinds.persona.regions.main]\ninitial = \"build\"\n\n[kinds.persona.regions.main.states.build]\n{}\n[kinds.persona.regions.main.states.test]\n{}\n[kinds.persona.regions.main.states.done]\nfinal = true\n",
+            state(&format!(", standing = \"{standing}\""), "test"),
+            state("", "done"),
+        )
+    };
+    let repository = Repository::new("standing");
+    repository.write(".config/p.md", "{{brief}}");
+    repository.write(".config/standing.md", STANDING);
+    let read = |declaration: &str| {
+        repository.write(DECLARATION, declaration);
+        let head = repository.commit("standing instructions");
+        Weir.read_kinds(&repository.name(), &Revision::new(head))
+    };
+    let both = format!("{}\n{}", simple("standing.md"), chart("standing.md"));
+    let KindsRead::Read { kinds, .. } = read(&both) else {
+        panic!("the declaration did not read: {:?}", read(&both));
+    };
+    let of = |name: &str| kinds.iter().find(|kind| kind.name == name).expect(name);
+    let stages: Vec<Option<&str>> = of("bump")
+        .stages
+        .iter()
+        .map(|stage| stage.standing.as_deref())
+        .collect();
+    assert_eq!(stages, [Some(STANDING), None], "the simple kind's");
+    let stages = &of("persona").statechart.as_ref().expect("a chart").stages;
+    assert_eq!(stages["main.build"].standing.as_deref(), Some(STANDING));
+    assert_eq!(stages["main.test"].standing, None);
+    for (declaration, field) in [
+        (simple("nowhere.md"), "kinds.bump.stages[0].standing: "),
+        (
+            chart("nowhere.md"),
+            "kinds.persona.regions.main.states.build.params.standing: ",
+        ),
+    ] {
+        match read(&declaration) {
+            KindsRead::CouldNotRead { reason } => assert!(
+                reason.contains(field) && reason.contains("nowhere.md"),
+                "{field} is not named in {reason}"
+            ),
+            other => panic!("a standing file that is absent read as {other:?}"),
+        }
+    }
 }
 
 /// The kinds-profile spec's "A stage's policy read" and "A policy weir

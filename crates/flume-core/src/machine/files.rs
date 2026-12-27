@@ -48,6 +48,10 @@ pub struct SettingsFile {
     pub take_up: Option<Revision>,
     /// The title that the launch gave the place's work.
     pub title: Option<String>,
+    /// The goals that the place's agents start with.
+    pub goals: Option<GivenText>,
+    /// The words of the place's intent, with where they came from.
+    pub intent_brief: Option<GivenText>,
     /// The newest entry of the branch that the merge queue held at the
     /// launch.
     pub before: Option<String>,

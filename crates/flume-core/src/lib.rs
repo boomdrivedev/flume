@@ -104,7 +104,10 @@ pub use live_controls::ControlsDone;
 pub use observe::{HostStarted, Look, Watches};
 pub use offers::{LeaseLapses, OffersDecided};
 pub use own::shaped_as_credential;
-pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
+pub use prompt::{
+    group_name, standing_prompt, way_to_stop_short, INTENT_AGAIN, KINDS_WORDS, LAYERS_APART,
+    ONE_WAY_TO_ASK,
+};
 pub use question_moves::{MemberMove, MovesDone};
 pub use refresh::Refresh;
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
@@ -659,6 +662,8 @@ mod tests {
             launch_id: None,
             take_up: None,
             title: None,
+            goals: None,
+            intent_brief: None,
             notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),

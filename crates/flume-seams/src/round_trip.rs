@@ -103,6 +103,7 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
+        standing: None,
     }
 }
 
@@ -146,6 +147,7 @@ fn statechart_kind() -> Kind {
                     "stages.build".into(),
                     ChartStage {
                         command: None,
+                        standing: None,
                         agents: ChartAgents::Entries(vec![settings(), Settings::default()]),
                         join: Join::Count(2),
                         deliverables: vec![Deliverable::Commits],
@@ -158,6 +160,7 @@ fn statechart_kind() -> Kind {
                     "stages.test".into(),
                     ChartStage {
                         command: None,
+                        standing: None,
                         agents: ChartAgents::Rule {
                             rule: "every-file".into(),
                             pattern: Some("personas/*.md".into()),
@@ -280,6 +283,8 @@ pub(crate) fn held() -> HeldState {
             launch_id: None,
             take_up: None,
             title: None,
+            goals: None,
+            intent_brief: None,
             id: PlaceId::new("/r/places/bump--one"),
             repository: "/r".into(),
             address: Some("acme/acme".into()),
@@ -799,6 +804,8 @@ fn a_launch() {
         drive: Some("drv-a".into()),
         take_up: Some(Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e")),
         title: Some("A settle reads each place once".into()),
+        goals: Some("Ship the surfaces.\n".into()),
+        intent_brief: Some("The surfaces are quick".into()),
         priority_from: PriorityFrom::Launch,
         id: Some("unit-7f3a".into()),
     });
@@ -860,6 +867,44 @@ fn a_launchs_title_round_trips() {
     round_trips(place.clone());
     place.title = title;
     round_trips(place);
+}
+
+#[test]
+fn a_places_goals_and_intent_words_round_trip() {
+    // A launch and a place that hold neither write neither, so one kept
+    // before them reads as one that holds none.
+    let none = |json: &serde_json::Value| {
+        assert!(json.get("goals").is_none(), "{json}");
+        assert!(json.get("intent_brief").is_none(), "{json}");
+    };
+    none(&serde_json::to_value(Launch::default()).expect("a launch as JSON"));
+    round_trips(Launch::default());
+    let goals = "# Goals\n\nEach page is quick.\n".to_string();
+    let words = "The checkout is quick\n\nA buyer waits for nothing.".to_string();
+    round_trips(Launch {
+        intent: Some("checkout-is-quick".into()),
+        goals: Some(goals.clone()),
+        intent_brief: Some(words.clone()),
+        ..Launch::default()
+    });
+    let mut place = held().place;
+    none(&serde_json::to_value(&place).expect("a place as JSON"));
+    round_trips(place.clone());
+    place.goals = Some(GivenText {
+        from: TextFrom::Repository,
+        text: goals,
+        version: None,
+    });
+    place.intent_brief = Some(GivenText {
+        from: TextFrom::Claims,
+        text: words,
+        version: Some("93d0eae827c6".into()),
+    });
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert_eq!(json["goals"]["from"], "repository");
+    assert_eq!(json["intent_brief"]["from"], "claims");
+    round_trips(place);
+    assert_eq!(TextFrom::Launch.to_string(), "launch");
 }
 
 /// kinds-profile's "A kind kept by an older flume".
@@ -1006,6 +1051,7 @@ fn a_held_state_with_a_command_stage() {
             program,
             arguments: vec!["--level".into(), "{{params}}".into()],
         }),
+        standing: None,
     };
     if let Some(chart) = kind.statechart.as_mut() {
         chart.stages.insert(
@@ -2440,6 +2486,7 @@ fn a_held_state_with_a_repositorys_settings_for_every_kind() {
         kinds: vec![kind()],
         settings: BTreeMap::from([("change".into(), kind_settings())]),
         agents: Box::new(every_kind()),
+        goals: None,
     };
     round_trips(read.clone());
     let state = held();
@@ -2802,6 +2849,7 @@ impl Agent for Bare {
         &self,
         _folder: &str,
         _settings: &Settings,
+        _standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
         _resume: Option<&str>,
@@ -4076,6 +4124,7 @@ fn a_role_run_as_its_source_declares_it() {
         brief: Some("read the records".into()),
         name: Some("east".into()),
         intent: Some("east-planner".into()),
+        intent_brief: Some("Plan the east.".into()),
         agents: RoleAgents {
             every_stage: Settings {
                 model: Some("opus".into()),
@@ -4133,6 +4182,7 @@ fn a_standing_roles_entry_round_trips() {
         brief: None,
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: None,
         answerer: false,
@@ -4193,6 +4243,7 @@ fn what_a_source_declares_for_an_address() {
                     brief: None,
                     name: None,
                     intent: None,
+                    intent_brief: None,
                     agents: RoleAgents::default(),
                     answers: None,
                     answerer: true,
@@ -5050,6 +5101,7 @@ fn a_kind_with_its_stages() {
         kinds: vec![kind()],
         settings: BTreeMap::from([("change".into(), kind_settings())]),
         agents: Box::new(every_kind()),
+        goals: None,
     });
     round_trips(HostSettings {
         repository: kind_settings(),
@@ -5119,6 +5171,7 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
         send_back_limit: None,
         repeats: false,
         hibernates: true,
+        standing: None,
         ..stage()
     };
     let research = Kind {

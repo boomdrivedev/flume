@@ -193,6 +193,7 @@ fn started<H: AgentHarness>(harness: &H, stage: &str) -> Identity {
         &harness.folder(),
         &Settings::default(),
         None,
+        None,
         &BTreeMap::new(),
         None,
         &BTreeMap::new(),
@@ -213,6 +214,11 @@ pub fn scenarios<H: AgentHarness>() -> Vec<Scenario<H>> {
             name: "agent: command starts the agent in its place under its identity and secret",
             cites: &["88", "29", "32", "33"],
             run: command_carries_identity_and_secret::<H>,
+        },
+        Scenario {
+            name: "agent: the command carries the standing prompt whole",
+            cites: &["28", "29"],
+            run: the_command_carries_the_standing_prompt_whole::<H>,
         },
         Scenario {
             name: "agent: received reads the prompt from the agent's own record",
@@ -376,6 +382,7 @@ fn model_takes_a_name_or_refuses_it<H: AgentHarness>(harness: &H) -> Outcome {
                 model: model.map(Into::into),
                 ..Settings::default()
             },
+            None,
             None,
             &BTreeMap::new(),
             None,
@@ -605,6 +612,7 @@ fn the_command_passes_the_effort<H: AgentHarness>(harness: &H) -> Outcome {
                 ..Settings::default()
             },
             None,
+            None,
             &BTreeMap::new(),
             None,
             &BTreeMap::new(),
@@ -767,6 +775,7 @@ fn the_command_passes_own_settings<H: AgentHarness>(harness: &H) -> Outcome {
             &folder,
             &Settings::default(),
             None,
+            None,
             own,
             None,
             &BTreeMap::new(),
@@ -896,6 +905,7 @@ fn carry_to_the_account_that_reaches_it<H: AgentHarness>(harness: &H) -> Outcome
             &harness.folder(),
             &Settings::default(),
             None,
+            None,
             &BTreeMap::new(),
             resume,
             &accounts.reaches,
@@ -971,6 +981,7 @@ fn the_command_passes_the_mode<H: AgentHarness>(harness: &H) -> Outcome {
         harness.seam().command(
             &harness.folder(),
             &Settings::default(),
+            None,
             mode,
             &BTreeMap::new(),
             None,
@@ -1011,6 +1022,7 @@ fn started_without_names_the_mode<H: AgentHarness>(harness: &H) -> Outcome {
     let command = harness.seam().command(
         &harness.folder(),
         &Settings::default(),
+        None,
         Some(asked),
         &BTreeMap::new(),
         None,
@@ -1294,6 +1306,65 @@ fn last_words_from_the_record<H: AgentHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
+/// The seam-contracts spec's "A standing prompt passed whole": a profile
+/// that builds the instructions part carries the standing prompt as given,
+/// by its arguments or a file they name, and the settings' instructions in
+/// no other way
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+fn the_command_carries_the_standing_prompt_whole<H: AgentHarness>(harness: &H) -> Outcome {
+    if !builds(harness, Part::Instructions) {
+        return Ok(());
+    }
+    let settings = Settings {
+        instructions: Some("instructions of the settings alone".into()),
+        ..Settings::default()
+    };
+    let whole = "# Goals\n\nEach page is quick.\n\n---\n\n- one\n- two\n";
+    for (n, standing) in [(1, Some(whole)), (2, None)] {
+        let who = Identity {
+            start: n,
+            ..identity("code")
+        };
+        let command = harness.seam().command(
+            &harness.folder(),
+            &settings,
+            standing,
+            None,
+            &BTreeMap::new(),
+            None,
+            &BTreeMap::new(),
+            &harness.place(),
+            &who,
+            &Secret("secret".into()),
+            "begin",
+        );
+        let carried: Vec<String> = command
+            .args
+            .iter()
+            .cloned()
+            .chain(command.args.iter().filter_map(|arg| {
+                command
+                    .files
+                    .get(arg)
+                    .cloned()
+                    .or_else(|| std::fs::read_to_string(arg).ok())
+            }))
+            .collect();
+        ensure_eq!(
+            carried.iter().any(|text| text == whole),
+            standing.is_some(),
+            format!("whether start {n} carries the standing prompt: {carried:?}")
+        );
+        ensure!(
+            !carried
+                .iter()
+                .any(|text| text.contains("instructions of the settings alone")),
+            "start {n} carries the settings' instructions beside it: {carried:?}"
+        );
+    }
+    Ok(())
+}
+
 fn command_carries_identity_and_secret<H: AgentHarness>(harness: &H) -> Outcome {
     let who = identity("code");
     let secret = Secret("s3cret".into());
@@ -1308,6 +1379,7 @@ fn command_carries_identity_and_secret<H: AgentHarness>(harness: &H) -> Outcome 
     let command = harness.seam().command(
         &harness.folder(),
         &settings,
+        None,
         None,
         &BTreeMap::new(),
         None,

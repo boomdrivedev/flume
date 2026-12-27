@@ -20,8 +20,8 @@ use flume_seams::{
     Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase, PlaceRead,
     PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds,
     SelectorMatch, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld,
-    SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, LAUNCH_SOURCE, OWN_SOURCE,
-    REPO_SOURCE,
+    SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, LAUNCH_SOURCE,
+    OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -107,7 +107,48 @@ pub fn person(answer: &Answer) -> String {
                 lines.extend(place_lines(status));
             }
         }
-        Answer::Prompt { place, stage, text } => {
+        Answer::Intent {
+            place,
+            name,
+            words,
+            claims,
+            claims_unread,
+        } => {
+            match words {
+                Some(words) => {
+                    let from = text_from_words(words.from, words.version.as_deref());
+                    lines.push(format!(
+                        "the intent {name}, which {place} serves, its words {from}:"
+                    ));
+                    lines.push(words.text.clone());
+                }
+                None => lines.push(format!(
+                    "the intent {name}, which {place} serves; nobody gave its words"
+                )),
+            }
+            match (claims_unread, claims.is_empty()) {
+                (Some(why), _) => lines.push(format!(
+                    "the claims accepted under it cannot be given: {why}"
+                )),
+                (None, true) => lines.push("no claim is accepted under it".to_string()),
+                (None, false) => {
+                    lines.push("the claims accepted under it:".to_string());
+                    lines.extend(claims.iter().map(|claim| format!("  {claim}")));
+                }
+            }
+        }
+        Answer::Prompt {
+            place,
+            stage,
+            text,
+            standing,
+        } => {
+            if let Some(standing) = standing {
+                lines.push(format!(
+                    "the standing prompt {place}'s {stage} would start with:"
+                ));
+                lines.push(standing.clone());
+            }
             lines.push(format!("the prompt {place}'s {stage} would be sent:"));
             lines.push(text.clone());
         }
@@ -599,6 +640,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
             brief.lines().next().unwrap_or_default()
         ));
     }
+    lines.extend(given_lines(place));
     if let Some(params) = &place.params {
         lines.push(format!("  parameters: {params}"));
     }
@@ -1571,6 +1613,43 @@ fn stream_line(stream: &StreamHeld, label: Option<&LabelHeld>, intent: &IntentKe
         stream.name,
         intent_words(intent)
     )
+}
+
+/// Where a text that a place's agents start with came from, as a person
+/// reads it. Words of an intent that the claims store gave are said to be
+/// the words alone, since the store holds no signals of an intent
+/// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+fn text_from_words(from: TextFrom, version: Option<&str>) -> String {
+    match from {
+        TextFrom::Launch => "from the launch".to_string(),
+        TextFrom::Repository => "from the repository".to_string(),
+        TextFrom::Claims => format!(
+            "from the claims store{}, without the intent's signals, which it does not hold",
+            version.map_or(String::new(), |version| format!(" at {version}"))
+        ),
+    }
+}
+
+/// Where the goals and the intent's words that the place's agents start
+/// with came from, a line each; and that there are no words of its intent
+/// where the place serves a named one and holds none.
+fn given_lines(place: &PlaceStatus) -> Vec<String> {
+    let mut lines = vec![];
+    if let Some(goals) = &place.goals {
+        lines.push(format!(
+            "  goals {}",
+            text_from_words(goals.from, goals.version.as_deref())
+        ));
+    }
+    match (&place.intent_brief, &place.intent) {
+        (Some(words), _) => lines.push(format!(
+            "  words of its intent {}",
+            text_from_words(words.from, words.version.as_deref())
+        )),
+        (None, IntentKey::Launch { .. }) => lines.push("  no words of its intent".to_string()),
+        (None, IntentKey::Base { .. }) => {}
+    }
+    lines
 }
 
 /// The intent a place serves, as a person reads it.
@@ -6477,6 +6556,43 @@ mod tests {
 
     /// A live place of a fix kind, its current stage code, and nothing
     /// else to say.
+    /// place-status's "The person's form": both sources named, the words of
+    /// the claims store said to be without signals, and a named intent with
+    /// no words said so.
+    #[test]
+    fn a_places_goals_and_intent_lines() {
+        let text = |from: TextFrom, version: Option<&str>| flume_core::TextStatus {
+            from,
+            digest: "0".repeat(64),
+            version: version.map(str::to_string),
+        };
+        let mut place = a_place();
+        assert_eq!(given_lines(&place), ["  no words of its intent"]);
+        place.goals = Some(text(TextFrom::Repository, None));
+        place.intent_brief = Some(text(TextFrom::Launch, None));
+        assert_eq!(
+            given_lines(&place),
+            [
+                "  goals from the repository",
+                "  words of its intent from the launch"
+            ]
+        );
+        assert!(place_lines(&place).contains(&"  goals from the repository".to_string()));
+        place.intent_brief = Some(text(TextFrom::Claims, Some("93d0eae827c6")));
+        assert_eq!(
+            given_lines(&place)[1],
+            "  words of its intent from the claims store at 93d0eae827c6, without the intent's signals, which it does not hold"
+        );
+        place.goals = None;
+        place.intent_brief = None;
+        place.intent = IntentKey::Base {
+            repository: "/r".into(),
+            base: "main".into(),
+            digest: "d".into(),
+        };
+        assert!(given_lines(&place).is_empty());
+    }
+
     fn a_place() -> PlaceStatus {
         PlaceStatus {
             place: PlaceId::new("/d/places/1/fix--one"),
@@ -6499,6 +6615,8 @@ mod tests {
             base_from: None,
             mark: None,
             brief: None,
+            goals: None,
+            intent_brief: None,
             params: None,
             lands: true,
             phase: Phase::Live,

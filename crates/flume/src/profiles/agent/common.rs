@@ -84,6 +84,7 @@ impl Agent for Common {
         &self,
         _folder: &str,
         settings: &Settings,
+        _standing: Option<&str>,
         mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
         _resume: Option<&str>,

@@ -704,6 +704,7 @@ pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stag
         makes: vec![],
         repeats: false,
         hibernates: false,
+        standing: None,
     }
 }
 
@@ -759,6 +760,7 @@ pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Ki
 pub fn chart_stage(agents: ChartAgents, deliverable: Deliverable, prompt: &str) -> ChartStage {
     ChartStage {
         command: None,
+        standing: None,
         agents,
         join: Join::All,
         deliverables: vec![deliverable],

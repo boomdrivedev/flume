@@ -43,6 +43,7 @@ fn command(common: &Common, program: &str, env: &BTreeMap<String, String>) -> Ag
             ..Settings::default()
         },
         None,
+        None,
         &BTreeMap::new(),
         None,
         env,

@@ -6,7 +6,8 @@
 //! through its parser and act, so every default, check and refusal is the
 //! command line's, its result the act's JSON and a refusal marked an error
 //! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
-//! A launch takes no file over MCP: its brief is text. The server runs in
+//! A launch takes no file over MCP: its brief, its goals and its intent's
+//! words are text. The server runs in
 //! its caller's environment, so a launch from a role's run reports to its
 //! address
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
@@ -101,6 +102,8 @@ fn tools() -> Value {
                     "agent": texts("Each agent setting, as `[<stage>.]<field>=<value>`."),
                     "stream": text("The stream the place runs in."),
                     "intent": text("The intent the place serves."),
+                    "intent_brief": text("The words of that intent, and its signals where you have them, as text: each agent of the place starts with them. Where none are given, what the claims store that the repository binds holds for the intent's name."),
+                    "goals": text("The goals that each agent of the place starts with, as text; the repository's where none are given."),
                     "drive": text("The drive whose store holds the place, by its id; the host's own, `local`, where no attachment of the host names it."),
                     "take_up": text("The head of the branch that the launch takes up: the full id of the head of the branch that the launch's kind and name give, whoever made it, which a refusal of a launch over a branch that stands names."),
                     "id": text("An id of the caller's own for this launch: 1 to 64 letters, digits, `_` and `-`. The launch starts once for its id: asked again with it, flume starts nothing and answers with the place that the id has and how it ended. A new try takes a new id.")
@@ -182,6 +185,8 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
                 ("stall_after", "stall-after"),
                 ("stream", "stream"),
                 ("intent", "intent"),
+                ("intent_brief", "intent-brief"),
+                ("goals", "goals"),
                 ("drive", "drive"),
                 ("take_up", "take-up"),
                 ("id", "id"),
@@ -692,6 +697,35 @@ mod tests {
                 "{own:?}"
             );
             assert_eq!(built.get(), calls, "{own:?}: the call went on to the tool");
+        }
+    }
+
+    /// command-line's "Goals and words over MCP".
+    #[test]
+    fn the_launch_tools_input_takes_goals_and_an_intents_words() {
+        let arguments = json!({
+            "kind": "fix",
+            "name": "one",
+            "intent": "ship",
+            "intent_brief": "Checkout is quick.",
+            "goals": "- Each page is quick.",
+        });
+        assert_eq!(unknown("launch", &arguments), None);
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .and_then(|tools| tools.iter().find(|tool| tool["name"] == "launch"))
+            .expect("the launch tool");
+        for taken in ["goals", "intent_brief"] {
+            let property = &launch["inputSchema"]["properties"][taken];
+            assert_eq!(property["type"], "string", "{taken}");
+        }
+        let words = words("launch", &arguments).expect("the launch's words");
+        for pair in [
+            ["--intent-brief", "Checkout is quick."],
+            ["--goals", "- Each page is quick."],
+        ] {
+            assert!(words.windows(2).any(|two| two == pair), "{words:?}");
         }
     }
 

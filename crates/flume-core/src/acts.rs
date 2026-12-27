@@ -21,7 +21,7 @@ use crate::machine::asks::requests::{
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
-use crate::start::{Start, Starts};
+use crate::start::{headed, Start, Starts};
 use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
@@ -88,7 +88,8 @@ struct AgentEnded {
 }
 
 impl Engine {
-    /// The exact prompt the stage would be sent at its next start,
+    /// The exact prompt the stage would be sent at its next start, and the
+    /// standing prompt its agent would start with apart from it,
     /// rendered with nothing started, sent, settled or written. A stage
     /// whose layers name no program, on a pool, is filled with the profile
     /// of the program of the account a start would choose over one reading
@@ -104,13 +105,14 @@ impl Engine {
         };
         let identity = self.next_identity(&held, index);
         let declared = held.declared(index);
-        let agent = self
-            .resolve(&held.place, declared, None)
-            .ok()
-            .and_then(|resolved| {
-                self.agent_on_pool(&held.place, declared, &resolved)
-                    .or_else(|| self.agent_for(&resolved, stage).ok())
-            });
+        let resolved = self.resolve(&held.place, declared, None).ok();
+        let agent = resolved.as_ref().and_then(|resolved| {
+            self.agent_on_pool(&held.place, declared, resolved)
+                .or_else(|| self.agent_for(resolved, stage).ok())
+        });
+        let settings = resolved.map(|resolved| resolved.settings);
+        let standing =
+            self.standing_prompt_of(&held.place, declared, &settings.unwrap_or_default());
         let head = self
             .history
             .head(&held.place.repository, &held.place.branch)
@@ -133,11 +135,20 @@ impl Engine {
             &kinds,
             None,
         ) {
-            Ok(text) => Answer::Prompt {
-                place: place.clone(),
-                stage: stage.into(),
-                text,
-            },
+            Ok(text) => {
+                let takes =
+                    |agent: &std::sync::Arc<dyn Agent>| agent.parts().builds(Part::Instructions);
+                let takes = agent.as_ref().is_none_or(takes);
+                Answer::Prompt {
+                    place: place.clone(),
+                    stage: stage.into(),
+                    text: match &agent {
+                        Some(agent) => headed(standing.as_deref(), agent.as_ref(), text),
+                        None => text,
+                    },
+                    standing: standing.filter(|_| takes),
+                }
+            }
             Err(part) => Answer::refused(format!(
                 "the stage {stage}'s prompt asks for {}, which has nothing to fill it",
                 part.name()
