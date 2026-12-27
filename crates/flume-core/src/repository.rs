@@ -12,13 +12,13 @@
 
 use crate::reading::reads_change;
 use crate::status::{merge_queue_by, CopiesReading};
-use crate::{side_by_side, Answer, Engine};
+use crate::Engine;
 use flume_seams::{
-    BindingHeld, Kind, KindIdentity, KindsRead, LandsOn, Launch, LockRead, PlaceId, Revision,
-    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    BindingHeld, HeldFrom, Kind, KindIdentity, KindsRead, LandsOn, Launch, LockRead, OriginBranch,
+    Revision, Seconds, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde::{Deserialize, Serialize};
-use std::time::Instant;
+use std::sync::Arc;
 
 /// One repository a caller named, as status reads it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,45 +74,19 @@ pub struct KindLands {
 }
 
 impl Engine {
-    /// Status of one place or every place, and of the host, with each of
-    /// `repositories` read beside them, all that it asks of the merge
-    /// queue and the host's fetcher answered by one moment
-    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
-    pub fn status_of(&self, place: Option<&PlaceId>, repositories: &[String]) -> Answer {
-        let until = merge_queue_by();
-        match self.status_by(place, until) {
-            Answer::Status {
-                places,
-                host,
-                repositories: _,
-            } => Answer::Status {
-                places,
-                host,
-                repositories: self.repositories(repositories, until),
-            },
-            refused => refused,
-        }
-    }
-
-    /// Each of `repositories` read side by side, in their order, the merge
-    /// queue answering by `until`.
-    fn repositories(&self, repositories: &[String], until: Instant) -> Vec<RepositoryStatus> {
-        side_by_side(repositories, |repository| {
-            self.repository_by(repository, until)
-        })
-    }
-
     /// `repository` as it holds its default branch, asked alone.
     pub fn repository(&self, repository: &str) -> RepositoryStatus {
-        self.repository_by(repository, merge_queue_by())
+        let half = self.queued_half(repository, Arc::new(self.committed(repository)));
+        let named = [(repository, &half.committed.binding)];
+        let mut reads = self.repository_reads(&[], &named, merge_queue_by());
+        half.part(reads.named.remove(0), self.host.now()).status()
     }
 
-    /// `repository` as it holds its default branch, its merge queue's
-    /// copies answered by `until`.
-    fn repository_by(&self, repository: &str, until: Instant) -> RepositoryStatus {
+    /// What the commit that `repository`'s default branch stands at gives:
+    /// its binding, and each kind flume would run there.
+    pub(crate) fn committed(&self, repository: &str) -> Committed {
         let kinds = self.resolver.kinds();
         let binding = kinds.read_binding_held(repository);
-        let merge_queue = self.merge_queue_bound(repository, &binding);
         let change = self.change_words(repository, &binding);
         let mut read = vec![];
         for own in kinds.flumes_own() {
@@ -122,51 +96,47 @@ impl Engine {
             read.extend(self.repositorys_kinds(repository, revision));
             read.extend(self.locked_kinds(repository, revision));
         }
-        let kinds = read
-            .into_iter()
-            .map(|(kind, read)| match read {
-                Ok(declared) => KindLands {
-                    refused: refused(&kind, &declared, &merge_queue, change.as_deref()),
-                    kind,
-                    lands: Some(declared.lands),
-                },
-                Err(words) => KindLands {
-                    kind,
-                    lands: None,
-                    refused: Some(words),
-                },
-            })
-            .collect();
-        let read = self.repository_copies(repository, &binding, until);
-        RepositoryStatus {
-            repository: repository.to_string(),
+        Committed {
             binding,
-            merge_queue,
-            kinds,
-            copies: read.copies,
-            last_read: read.last_read,
+            change,
+            kinds: read,
         }
     }
 
-    /// The copies of `repository` that the merge queue `binding` names
-    /// keeps, answered by `until`, with their age at the ask, or the host's fetcher where it
-    /// names none; none where it names one that flume does not carry
-    /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
-    fn repository_copies(
-        &self,
-        repository: &str,
-        binding: &BindingHeld,
-        until: Instant,
-    ) -> CopiesReading {
-        let BindingHeld::Read { binding, .. } = binding else {
-            return CopiesReading::default();
+    /// Whether the default branch of `part`'s repository stands at the
+    /// commit that its binding was read at still, by the rule that the
+    /// binding is read by: `origin`'s branch where the copy holds it, else
+    /// the repository's own. Never where the binding could not be read.
+    pub(crate) fn stands_at_its_commit(&self, part: &RepositoryPart) -> bool {
+        let BindingHeld::Read {
+            branch,
+            revision,
+            from,
+            ..
+        } = &part.committed.binding
+        else {
+            return false;
         };
-        let Some(profile) = binding.merge_queue.as_ref() else {
-            return self.fetcher_copies(repository, until);
-        };
-        match self.resolver.merge_queue(profile) {
-            Some(queue) => self.queue_copies(queue.as_ref(), repository, until),
-            None => CopiesReading::default(),
+        let repository = &part.repository;
+        if self.history.default_branch(repository).as_ref() != Ok(branch) {
+            return false;
+        }
+        match self.history.origin_held(repository, branch) {
+            OriginBranch::At { revision: at } => *from == HeldFrom::Origin && at == *revision,
+            _ => {
+                *from == HeldFrom::Local
+                    && self.history.head(repository, branch).as_ref() == Some(revision)
+            }
+        }
+    }
+
+    /// The part of `repository` that `committed` begins, with what its merge
+    /// queue answers of its default branch, and its copies still to read.
+    pub(crate) fn queued_half(&self, repository: &str, committed: Arc<Committed>) -> HalfRead {
+        HalfRead {
+            repository: repository.to_string(),
+            merge_queue: self.merge_queue_bound(repository, &committed.binding),
+            committed,
         }
     }
 
@@ -307,6 +277,82 @@ impl Engine {
     }
 }
 
+/// What one commit of a repository's default branch gives of it: its
+/// binding, with the revision that it was read at, the words that refuse a
+/// kind that reads a change, and each kind by its identity.
+pub(crate) struct Committed {
+    pub binding: BindingHeld,
+    change: Option<String>,
+    kinds: Vec<(String, Result<Kind, String>)>,
+}
+
+/// A repository's part whose copies are still to read.
+pub(crate) struct HalfRead {
+    pub repository: String,
+    pub committed: Arc<Committed>,
+    merge_queue: MergeQueueBound,
+}
+
+impl HalfRead {
+    /// The part with `copies`, read at the host's clock `read_at`.
+    pub(crate) fn part(self, copies: CopiesReading, read_at: Seconds) -> RepositoryPart {
+        RepositoryPart {
+            repository: self.repository,
+            committed: self.committed,
+            merge_queue: self.merge_queue,
+            copies,
+            read_at,
+        }
+    }
+}
+
+/// A repository as status read it, in two halves: what its commit gives, and
+/// what its merge queue answers of it
+/// (flume-host-answers-status-from-the-status-it-keeps).
+pub struct RepositoryPart {
+    repository: String,
+    pub(crate) committed: Arc<Committed>,
+    merge_queue: MergeQueueBound,
+    copies: CopiesReading,
+    pub(crate) read_at: Seconds,
+}
+
+impl RepositoryPart {
+    /// The repository's status, each age as it was at the read.
+    pub(crate) fn status(&self) -> RepositoryStatus {
+        let committed = &self.committed;
+        let kinds = committed
+            .kinds
+            .iter()
+            .map(|(kind, read)| match read {
+                Ok(declared) => KindLands {
+                    refused: refused(
+                        kind,
+                        declared,
+                        &self.merge_queue,
+                        committed.change.as_deref(),
+                    ),
+                    kind: kind.clone(),
+                    lands: Some(declared.lands),
+                },
+                Err(words) => KindLands {
+                    kind: kind.clone(),
+                    lands: None,
+                    refused: Some(words.clone()),
+                },
+            })
+            .collect();
+        RepositoryStatus {
+            repository: self.repository.clone(),
+            binding: committed.binding.clone(),
+            merge_queue: self.merge_queue.clone(),
+            kinds,
+            copies: self.copies.copies.clone(),
+            last_read: self.copies.last_read.clone(),
+        }
+    }
+}
+
 /// The words a launch of `kind` is refused with by the repository's
 /// binding, none where it refuses nothing.
 fn refused(
@@ -332,7 +378,7 @@ fn refused(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Defaults;
+    use crate::{Answer, Defaults};
     use flume_fakes::*;
     use flume_seams::{Binding, Deliverable, HeldFrom, Policy, Settings, Stage};
     use std::sync::Arc;

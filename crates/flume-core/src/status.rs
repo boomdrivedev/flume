@@ -18,8 +18,8 @@
 //! neither gets none, and its `declared` then says its source
 //! (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
 
-use crate::base::{base_place, on_branch_in, submission_open};
-use crate::ends::tidied_in;
+use crate::base::{base_place, submission_open};
+use crate::deliveries::AgentRead;
 use crate::held::waiting_now;
 use crate::joined::SharedState;
 use crate::list::waits_on;
@@ -28,11 +28,11 @@ use crate::reading::{find_group, reads_change};
 use crate::settings::program_name;
 use crate::start::Starts;
 use crate::{
-    side_by_side, Act, AgentSettings, AgentStatus, Answer, AnswerStatus, Bound, ChartStageStatus,
+    side_by_side, Act, AgentSettings, AgentStatus, AnswerStatus, Bound, ChartStageStatus,
     ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
     ExpiredEnd, GroupStatus, LastReadStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus,
-    OwnStatus, OwnTaskStatus, PlaceStatus, Queued, RegionStatus, SessionAnswer, SessionWait,
-    SourceStatus, StageStatus, StageWait, SubmissionStatus, WaitingOn, Waits,
+    OwnStatus, OwnTaskStatus, PlaceLine, PlaceStatus, Queued, RegionStatus, SessionAnswer,
+    SessionWait, SourceStatus, StageStatus, StageWait, SubmissionStatus, WaitingOn, Waits,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -114,9 +114,16 @@ pub(crate) fn merge_queue_by() -> Instant {
 /// merge queue was read for it, and the copies of its repository, whose
 /// last read, where they have one, is the submission's too.
 #[derive(Clone, Default)]
-struct RepositoryReading {
+pub(crate) struct RepositoryReading {
     submission: Option<ReadAcross>,
     copies: CopiesReading,
+}
+
+/// What one reading of the repositories gives: of each place, by its index,
+/// and the copies of each repository named, in their order.
+pub(crate) struct RepositoryReads {
+    pub places: BTreeMap<usize, RepositoryReading>,
+    pub named: Vec<CopiesReading>,
 }
 
 /// The copies of a repository as a status read them, none where nothing
@@ -139,14 +146,72 @@ impl CopiesReading {
     }
 }
 
-/// One repository's ask of the merge queue its places' binding names:
-/// the places it reads for, each by its index, with its branch where its
-/// kind lands, so its submission is read.
+/// One repository's ask of the merge queue a binding names: the places it
+/// reads for, each by its index, with its branch where its kind lands, so
+/// its submission is read; and each repository named that it reads the
+/// copies for, by its index.
 struct Ask {
     repository: String,
     profile: String,
     queue: Arc<dyn MergeQueue>,
     places: Vec<(usize, Option<String>)>,
+    named: Vec<usize>,
+}
+
+impl Ask {
+    /// The one ask of `asks` of the merge queue `profile` about `repository`,
+    /// begun with what `queue` gives where there is none yet; none where it
+    /// gives none.
+    fn of<'a>(
+        asks: &'a mut Vec<Ask>,
+        repository: &str,
+        profile: &str,
+        queue: impl FnOnce() -> Option<Arc<dyn MergeQueue>>,
+    ) -> Option<&'a mut Ask> {
+        let at = asks
+            .iter()
+            .position(|ask| ask.repository == repository && ask.profile == profile);
+        let at = match at {
+            Some(at) => at,
+            None => {
+                asks.push(Ask {
+                    repository: repository.to_string(),
+                    profile: profile.to_string(),
+                    queue: queue()?,
+                    places: vec![],
+                    named: vec![],
+                });
+                asks.len() - 1
+            }
+        };
+        asks.get_mut(at)
+    }
+}
+
+/// What status read of a place where it lives: all that its status gives but
+/// what comes from other places, from the deliveries and from the host, which
+/// [`Engine::place_together`] adds.
+#[derive(Clone)]
+pub(crate) struct OwnFacts {
+    pub status: PlaceStatus,
+    /// The change at its head, where it was read.
+    change: Option<ChangeFacts>,
+    /// Whether its first agent asks a person.
+    asking: bool,
+    /// What a notice needs to know of the agent of its live start.
+    pub agent: Option<AgentRead>,
+    /// The life of each start that can hold room, by its identity.
+    pub lives: Vec<(Identity, Observation)>,
+}
+
+/// What a place's status takes from elsewhere than the place.
+pub(crate) struct Elsewhere<'a> {
+    /// The places on its branch, of a base place.
+    pub on_branch: Option<Vec<PlaceId>>,
+    /// What the stores' deliveries owe.
+    pub owing: &'a Owing,
+    /// The host's queue of stages that wait for room.
+    pub queued: &'a [Queued],
 }
 
 /// Each end expired for a recipient on the host, of every place and every
@@ -177,98 +242,46 @@ pub(crate) fn expired(every: &[SharedState], owing: &Owing) -> Vec<ExpiredEnd> {
 }
 
 impl Engine {
-    /// Status of the place, or of every place on the host; a place tidied
-    /// whose document stays for its pending ends among them. Every place is
-    /// read once for the whole answer, and the reading goes with it
-    /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
-    pub fn status(&self, place: Option<&PlaceId>) -> Answer {
-        self.status_by(place, merge_queue_by())
-    }
-
-    /// [`Engine::status`], all that it asks of the merge queue and the
-    /// host's fetcher answered by `until`.
-    pub(crate) fn status_by(&self, place: Option<&PlaceId>, until: Instant) -> Answer {
-        // One status reads each start's life once, whatever reads it: its
-        // places' agents, the counts of room and the bases' counts
-        // (one-observation-says-whether-a-starts-agent-lives).
-        let seen = std::sync::Arc::new(crate::observe::Seen::default());
-        let _seeing = self.seeing(seen.clone());
-        // The named place first, so one tidied between the two reads is
-        // found by one of them.
-        let named = place
-            .and_then(|id| self.store.read(id))
-            .map(|read| read.state);
-        let every = self.store.every_place();
-        let held: Vec<&HeldState> = match (place, &named) {
-            (None, _) => every.held.iter().map(|held| &**held).collect(),
-            (Some(_), Some(named)) => vec![named],
-            (Some(id), None) => tidied_in(&every.held, id).collect(),
-        };
-        if let (Some(id), []) = (place, held.as_slice()) {
-            return Answer::refused(self.no_place(id));
-        }
-        let owing = self.owing();
-        // The queue is read once, before the places and from the same
-        // reading of them, so each stage waiting for room gives the reason
-        // of its entry, the one the host's part gives
-        // (status-reads-each-fact-where-it-lives-and-changes-nothing).
-        let queue = self.queue_seen(&every.held, &seen);
-        let queued = queue.queued();
-        let mut reads = self.repository_reads(&held, until);
-        let read: Vec<(&HeldState, RepositoryReading)> = held
-            .iter()
-            .enumerate()
-            .map(|(at, held)| (*held, reads.remove(&at).unwrap_or_default()))
-            .collect();
-        let mut places = side_by_side(&read, |(held, read)| {
-            let on_branch =
-                base_place(&held.place.kind).then(|| on_branch_in(&every.held, &held.place));
-            self.place_status_read(held, read.clone(), on_branch, &owing, &queued, until)
-        });
-        let agents: BTreeMap<PlaceId, AgentState> = places
-            .iter()
-            .filter_map(|status| Some((status.place.clone(), status.agent.as_ref()?.state)))
-            .collect();
-        let terminals = self.read_terminals(&held, &mut places, &every.held, &agents);
-        let whole: BTreeMap<String, Observation> = places
-            .iter()
-            .filter_map(|status| {
-                let agent = status.agent.as_ref()?;
-                Some((agent.identity.clone(), agent.observation.clone()))
-            })
-            .collect();
-        Answer::Status {
-            places,
-            host: self.host_status(&queue, queued, &every, terminals, &whole, &owing),
-            repositories: vec![],
-        }
-    }
-
     /// What status reads of each of `held`'s repositories, by its index:
     /// for one whose facts are read and whose binding names a merge queue,
     /// the copies of its repository, at the host's clock now, and, where
     /// its kind lands, its submission; for one whose binding names none,
-    /// the copies the host's fetcher keeps. Each repository's merge queue
+    /// the copies the host's fetcher keeps. The copies of each repository
+    /// of `named` are read beside them, by its folder and its binding. Each repository's merge queue
     /// is read once for all its places, its submissions and its copies in
     /// one read, the repositories side by side, and the fetcher's copies
     /// of each repository once, with no call, each answered by `until`
     /// (a-host-fetches-only-for-an-act-even-under-load,
     /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
-    fn repository_reads(
+    pub(crate) fn repository_reads(
         &self,
         held: &[&HeldState],
+        named: &[(&str, &BindingHeld)],
         until: Instant,
-    ) -> BTreeMap<usize, RepositoryReading> {
+    ) -> RepositoryReads {
         let mut asks: Vec<Ask> = vec![];
-        let mut fetched: BTreeMap<String, CopiesReading> = BTreeMap::new();
-        let mut unqueued: Vec<(usize, String)> = vec![];
+        let mut reads = RepositoryReads {
+            places: BTreeMap::new(),
+            named: named.iter().map(|_| CopiesReading::default()).collect(),
+        };
+        let mut fetched: BTreeMap<&str, CopiesReading> = BTreeMap::new();
+        let mut fetch = |repository| {
+            fetched
+                .entry(repository)
+                .or_insert_with(|| self.fetcher_copies(repository, until))
+                .clone()
+        };
         for (at, held) in held.iter().enumerate() {
             let place = &held.place;
             if !reads_facts(held) {
                 continue;
             }
             let Some(profile) = place.binding.merge_queue.as_ref() else {
-                unqueued.push((at, place.repository.clone()));
+                let read = RepositoryReading {
+                    submission: None,
+                    copies: fetch(&place.repository),
+                };
+                reads.places.insert(at, read);
                 continue;
             };
             let Ok(Bound {
@@ -279,56 +292,48 @@ impl Engine {
                 continue;
             };
             let branch = (at, place.kind.lands.then(|| place.branch.clone()));
-            match asks
-                .iter_mut()
-                .find(|ask| ask.repository == place.repository && &ask.profile == profile)
-            {
-                Some(ask) => ask.places.push(branch),
-                None => asks.push(Ask {
-                    repository: place.repository.clone(),
-                    profile: profile.clone(),
-                    queue,
-                    places: vec![branch],
-                }),
+            Ask::of(&mut asks, &place.repository, profile, || Some(queue))
+                .into_iter()
+                .for_each(|ask| ask.places.push(branch.clone()));
+        }
+        for (at, (repository, binding)) in named.iter().enumerate() {
+            let BindingHeld::Read { binding, .. } = binding else {
+                continue;
+            };
+            match &binding.merge_queue {
+                None => reads.named[at] = fetch(repository),
+                Some(profile) => {
+                    let queue = || self.resolver.merge_queue(profile);
+                    if let Some(ask) = Ask::of(&mut asks, repository, profile, queue) {
+                        ask.named.push(at);
+                    }
+                }
             }
         }
-        let fetched: Vec<(usize, RepositoryReading)> = unqueued
-            .into_iter()
-            .map(|(at, repository)| {
-                let copies = fetched
-                    .entry(repository)
-                    .or_insert_with_key(|repository| self.fetcher_copies(repository, until))
-                    .clone();
-                let submission = None;
-                (at, RepositoryReading { submission, copies })
-            })
-            .collect();
-        side_by_side(&asks, |ask| {
+        let answered = side_by_side(&asks, |ask| {
             let branches: Vec<&str> = ask
                 .places
                 .iter()
                 .filter_map(|(_, branch)| branch.as_deref())
                 .collect();
-            let RepositoryRead {
-                submissions,
-                copies,
-                last_read,
-            } = ask.queue.read_repository(&ask.repository, &branches, until);
-            let copies = CopiesReading::of(copies, last_read, self.host.now());
+            let read = ask.queue.read_repository(&ask.repository, &branches, until);
+            let copies = CopiesReading::of(read.copies, read.last_read, self.host.now());
+            (read.submissions, copies)
+        });
+        for (ask, (submissions, copies)) in asks.iter().zip(answered) {
             let mut submissions = submissions.into_iter();
-            ask.places
-                .iter()
-                .map(|(at, branch)| {
-                    let submission = branch.as_ref().and_then(|_| submissions.next());
-                    let copies = copies.clone();
-                    (*at, RepositoryReading { submission, copies })
-                })
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .flatten()
-        .chain(fetched)
-        .collect()
+            for (at, branch) in &ask.places {
+                let read = RepositoryReading {
+                    submission: branch.as_ref().and_then(|_| submissions.next()),
+                    copies: copies.clone(),
+                };
+                reads.places.insert(*at, read);
+            }
+            for at in &ask.named {
+                reads.named[*at] = copies.clone();
+            }
+        }
+        reads
     }
 
     /// The copies of `repository` that the host's fetcher keeps, answered
@@ -362,7 +367,8 @@ impl Engine {
     pub(crate) fn place_status(&self, held: &HeldState) -> PlaceStatus {
         let until = merge_queue_by();
         let read = self
-            .repository_reads(&[held], until)
+            .repository_reads(&[held], &[], until)
+            .places
             .remove(&0)
             .unwrap_or_default();
         let on_branch = base_place(&held.place.kind).then(|| self.on_branch(&held.place));
@@ -376,29 +382,82 @@ impl Engine {
             true => self.queue().queued(),
             false => vec![],
         };
-        let mut status =
-            self.place_status_read(held, read, on_branch, &self.owing(), &queued, until);
-        self.read_shown(held, &mut status);
+        let mut own = self.own_facts(held, read, until);
+        self.read_shown(held, &mut own.status);
+        let elsewhere = Elsewhere {
+            on_branch,
+            owing: &self.owing(),
+            queued: &queued,
+        };
+        self.place_together(held, &own, elsewhere)
+    }
+
+    /// The status of the place `held` from its `own` facts, as they were
+    /// read, and what `elsewhere` gives of it. It calls no seam of the place
+    /// and none of its repository.
+    pub(crate) fn place_together(
+        &self,
+        held: &HeldState,
+        own: &OwnFacts,
+        elsewhere: Elsewhere<'_>,
+    ) -> PlaceStatus {
+        let Elsewhere {
+            on_branch,
+            owing,
+            queued,
+        } = elsewhere;
+        let place = &held.place;
+        let mut status = own.status.clone();
+        // The newer lease of its launch that waits for the place to go.
+        if let Some(launch) = &place.launch_id {
+            for (lease, words) in self.store.left_of(&place.drive, launch) {
+                status.failures.push(format!(
+                    "lease {lease} of the launch {launch} waits: {words}"
+                ));
+            }
+        }
+        for (index, stage) in status.stages.iter_mut().enumerate() {
+            stage.waits = stage_wait(held, index, queued);
+        }
+        let count = on_branch.as_ref().map(Vec::len);
+        let waiting = waiting_now(held, count);
+        status.line = Engine::place_line(held, own.change.as_ref(), own.asking, count, None);
+        status.waits_on = waits_on(held, &status.line.state, count);
+        status.stalled = waiting.as_ref().is_some_and(|waiting| waiting.stalled);
+        status.waiting_on = waiting.map(|waiting| waiting.on);
+        status.on_branch = on_branch;
+        status.messages = Self::address_of(held)
+            .map(|address| self.messages_at(&address, Some(held), own.agent, None, owing))
+            .unwrap_or_default();
+        status.ends = held
+            .ends
+            .iter()
+            .map(|end| {
+                let mut status = EndStatus::of(end, place, owing);
+                if let Some(delivery) = end.delivery(place, owing) {
+                    for owed in &mut status.owed {
+                        owed.noticed_at = self.last_noticed(delivery, &owed.recipient, owing);
+                    }
+                }
+                status
+            })
+            .collect();
+        status.label = self.label_of(place);
         status
     }
 
-    /// Every fact of one place, as it stands when asked, its submission
-    /// and the copies of its repository as `read` gives them where its
-    /// repository was read for it, the places on a base place's branch as
-    /// `on_branch` gives them, its ends' deliveries as `owing` read them,
-    /// each of its stages waiting for room with the reason of its entry in
-    /// `queued`, the host's queue as status read it, and what is asked of
-    /// the merge queue here answered by `until`; but where its terminal
-    /// shows its clues, which the caller reads for all its places at once.
-    fn place_status_read(
+    /// Every fact of one place that lives in it or in its repository, as it
+    /// stands when asked, its submission and the copies of its repository as
+    /// `read` gives them where its repository was read for it, and what is
+    /// asked of the merge queue here answered by `until`; but where its
+    /// terminal shows its clues, which the caller reads for all its places
+    /// at once.
+    pub(crate) fn own_facts(
         &self,
         held: &HeldState,
         read: RepositoryReading,
-        on_branch: Option<Vec<PlaceId>>,
-        owing: &Owing,
-        queued: &[Queued],
         until: Instant,
-    ) -> PlaceStatus {
+    ) -> OwnFacts {
         let RepositoryReading { submission, copies } = read;
         let CopiesReading {
             copies,
@@ -425,14 +484,6 @@ impl Engine {
             let cut_off = |bound: &Bound| crate::launch::cut_off(bound.place.as_ref(), place);
             failures.extend(bound.as_ref().and_then(cut_off));
         }
-        // The newer lease of its launch that waits for the place to go.
-        if let Some(launch) = &place.launch_id {
-            for (lease, words) in self.store.left_of(&place.drive, launch) {
-                failures.push(format!(
-                    "lease {lease} of the launch {launch} waits: {words}"
-                ));
-            }
-        }
         let facts = bound
             .as_ref()
             .filter(|_| read_facts && !base)
@@ -452,7 +503,6 @@ impl Engine {
             }
             _ => None,
         };
-        let on_branch_count = on_branch.as_ref().map(Vec::len);
         let change = match facts.as_ref().and_then(|facts| facts.change.as_ref()) {
             Some(ChangeRead::Read { facts }) => Some(facts),
             _ => None,
@@ -611,9 +661,6 @@ impl Engine {
         let asking = agent
             .as_ref()
             .is_some_and(|agent| agent.asking == Reading::Yes);
-        let line = Engine::place_line(held, change, asking, on_branch_count, None);
-        let waiting = waiting_now(held, on_branch_count);
-        let waits_on = waits_on(held, &line.state, on_branch_count);
         let submission = match (&bound, place.kind.lands) {
             (Some(bound), true) if read_facts => bound.merge_queue.as_ref().map(|queue| {
                 let across = submission.unwrap_or_else(|| {
@@ -694,19 +741,32 @@ impl Engine {
                     .map(|start| start.resumes.clone())
                     .unwrap_or_default(),
                 round: round_status(held, index),
-                waits: stage_wait(held, index, queued),
+                waits: None,
             })
             .collect();
         let group = current.and_then(|index| stages[index].group.clone());
-        PlaceStatus {
+        let reading = held
+            .live_start()
+            .and(agent.as_ref())
+            .map(|agent| AgentRead {
+                waits: agent.state == AgentState::Waiting && agent.asking == Reading::No,
+                asks: agent.state == AgentState::Asking || agent.asking == Reading::Yes,
+            });
+        let lives = held
+            .stages
+            .iter()
+            .filter_map(|stage| stage.start.as_ref())
+            .filter(|start| !start.command && !start.exited())
+            .map(|start| (start.identity.clone(), self.life(&place.id, start)))
+            .collect();
+        let change = change.cloned();
+        let status = PlaceStatus {
             place: place.id.clone(),
             store_id: crate::drive::store_id(held.trace.as_ref()),
             drive: place.drive.clone(),
             repository: place.repository.clone(),
             address: place.address.clone(),
-            messages: Self::address_of(held)
-                .map(|address| self.messages_at(&address, Some(held), None, owing))
-                .unwrap_or_default(),
+            messages: vec![],
             agent_address: Self::address_of(held),
             claims_origin: place.claims_origin.clone(),
             launch_id: place.launch_id.clone(),
@@ -743,37 +803,25 @@ impl Engine {
             failures,
             recipients: place.recipients.clone(),
             recipients_from: place.recipients_from.clone(),
-            waiting_on: waiting.as_ref().map(|waiting| waiting.on.clone()),
-            stalled: waiting.as_ref().is_some_and(|waiting| waiting.stalled),
+            waiting_on: None,
+            stalled: false,
             answer_take: crate::answer_takes::answer_take(held),
             waits_on_session: session_wait(held),
             priority: held.priority,
             priority_from: held.priority_from.clone(),
             stream: place.stream.clone(),
-            label: self.label_of(place),
+            label: None,
             intent: place.intent.clone(),
             moves: held.moves.iter().map(MoveStatus::of).collect(),
             unsettled: held.unsettled.clone(),
             uncarried: held.uncarried.clone(),
-            ends: held
-                .ends
-                .iter()
-                .map(|end| {
-                    let mut status = EndStatus::of(end, place, owing);
-                    if let Some(delivery) = end.delivery(place, owing) {
-                        for owed in &mut status.owed {
-                            owed.noticed_at = self.last_noticed(delivery, &owed.recipient, owing);
-                        }
-                    }
-                    status
-                })
-                .collect(),
+            ends: vec![],
             role: held.role.clone(),
             clues: self.place_clues(held, agent_state, group.as_ref()),
-            line,
-            waits_on,
+            line: PlaceLine::default(),
+            waits_on: None,
             worktree: base.then_some(false),
-            on_branch,
+            on_branch: None,
             fix_kind: place.fixes_as.clone(),
             fix_limit: place
                 .fixes_as
@@ -790,6 +838,13 @@ impl Engine {
             contested: base.then(|| held.contested.clone()).flatten(),
             copies,
             last_read,
+        };
+        OwnFacts {
+            status,
+            change,
+            asking,
+            agent: reading,
+            lives,
         }
     }
 
@@ -1520,6 +1575,7 @@ fn own_tasks(tasks: &[OwnTask], now: Seconds) -> Vec<OwnTaskStatus> {
 mod tests {
     use super::*;
     use crate::telemetry::tests::{World, REPOSITORY};
+    use crate::Answer;
     use crate::{Retry, Step};
 
     /// Another repository than the world's own, of the world's kinds.

@@ -33,7 +33,7 @@ This design relies on these claims: `flume-host-answers-status-from-the-status-i
 
 `status.rs` splits in two. *Reading* takes the places to read and gives a `PlacePart` for each: its held state, the facts read through seams, and the moment of the read by the host's clock. Places read together share one ask of each repository's merge queue and one reading of each terminal, as `repository_reads` and `read_terminals` do now. *Putting together* takes the parts of every place and gives the `Answer`. It works out each fact that comes from other places or from the deliveries, and calls no place's seam. A place that does not read is a part too, with why, so `unread_places` comes from the parts. A place that this computer no longer registers has no part.
 
-`Engine::status` and `Engine::status_of` read every part and put them together. The answers for one place, for each line and with repositories go the same way. A line is the one that the place's part gives, since status already gives the same line.
+`Engine::status` and `Engine::status_of` read every part and put them together. The answers for one place, for each line and with repositories go the same way. A line is the one that the place's part gives, since status already gives the same line. The core's own status of one place, which the check of a quiet agent asks for each second, reads the facts of that place and the held state alone of each other.
 
 - Not taken: keeping each place's finished `PlaceStatus`. A launch on a base place's branch, a confirm or a freed room would then leave other places' entries wrong, or have them read again.
 - Not taken: a diff of whole documents. It saves the sending and none of the reading.
