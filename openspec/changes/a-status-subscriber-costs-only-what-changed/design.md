@@ -12,13 +12,13 @@ What a place's status holds comes from three kinds of source:
 
 The host's part is worked out from every place's held state, the life of each live start as its watch heard it, and the host's documents and configuration.
 
-This design relies on these claims: `flume-host-answers-status-from-the-status-it-keeps` (its new version, 9803808be39b, is proposed with this change), `a-read-holds-each-change-before-its-ask-and-waits-for-no-pass`, `flume-host-serves-status-and-its-subscription-on-its-socket`, `one-read-in-flight`, `reads-go-through-the-resident`, `status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing`, `residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`, `one-observation-says-whether-a-starts-agent-lives`, `each-place-is-a-state-machine-built-from-its-events`, `each-surface-answers-from-one-core-in-one-form-that-only-gains-fields`, `a-residents-core-stays-synchronous-behind-a-tokio-edge`, `flumes-reads-start-no-git-process`, `code-outside-a-profile-names-no-tool` and `a-gate-test-asserts-no-real-time-bound`.
+This design relies on these claims: `flume-host-answers-status-from-the-status-it-keeps` (its new version, 4472ebca111e, is proposed with this change), `a-read-holds-each-change-before-its-ask-and-waits-for-no-pass`, `flume-host-serves-status-and-its-subscription-on-its-socket`, `one-read-in-flight`, `reads-go-through-the-resident`, `status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing`, `residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`, `one-observation-says-whether-a-starts-agent-lives`, `each-place-is-a-state-machine-built-from-its-events`, `each-surface-answers-from-one-core-in-one-form-that-only-gains-fields`, `a-residents-core-stays-synchronous-behind-a-tokio-edge`, `flumes-reads-start-no-git-process`, `flume-reads-sluices-records-on-sluice-hosts-socket`, `flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription`, `code-outside-a-profile-names-no-tool` and `a-gate-test-asserts-no-real-time-bound`.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- The cost of a change is one read of the place it names, whatever the count of places and repositories.
+- The cost of a change is one read of the place it names, whatever the count of places and repositories, in flume host and in sluice host alike.
 - One function puts a document together, for the parts kept and for a whole read alike, so the two cannot differ in form.
 
 **Non-Goals:**
@@ -74,7 +74,7 @@ At the start nothing is kept, so the first asks wait for the first whole read.
 
 ### 5. A repository is compared by its commit
 
-The part of a repository holds the revision that its binding was read at. On a change heard in it, the keeper reads its default branch and that branch's commit through the history seam (`default_branch`, `origin_held`, `head`), by the rule that the binding is read by: `origin`'s where the copy holds it, else the repository's own. That is one read of refs in the one repository named. The same commit leaves the part as it is. A part whose binding could not be read has no commit, so it is read again.
+The part of a repository has two halves. One is what its commit gives: the binding and the kinds, with the revision that they were read at. The other is what the merge queue answers of it: whether it lands the default branch, and the copies (decision 8). On a change heard in it, the keeper reads its default branch and that branch's commit through the history seam (`default_branch`, `origin_held`, `head`), by the rule that the binding is read by: `origin`'s where the copy holds it, else the repository's own. That is one read of refs in the one repository named. The same commit leaves the first half as it is. A part whose binding could not be read has no commit, so it is read again.
 
 A change of a place compares nothing, so it opens none of the named repositories. "Opened" is said of the repositories that the follower names. The read of the changed place still reads that place's own head and change where they lie.
 
@@ -88,6 +88,19 @@ A repository's part is kept while a subscription names it, or an ask named it si
 
 A part holds the moment that it was read at. Putting together adds the time since to each age: a copy's, a last read's and an agent's own task's. So a kept part gives honest ages. A subscription compares documents with those ages left out. Otherwise each change would send a document only because time passed.
 
+### 8. The merge queue is asked about the changed repository alone
+
+A read that a change causes asks the merge queue, through its seam, only about these:
+
+- the repository of each place that the change names, for the place's submission and copies;
+- a repository that the one subscription heard a change in, for its places that the queue can move and for the second half of its part.
+
+The host's part asks the merge queue nothing. Putting together asks nothing either, so the ask that `place_status_read` starts today for a place with no submission read moves into the reading. Where one read takes places and the part of one repository, they share one `read_repository`. The answers about every other repository stand as last read, with their ages (decision 7).
+
+The subscription follows only the repositories where a change can move a place (`Engine::followed`), and that set does not grow for status. A repository outside it is asked about when one of its places changes, and at the round. The round asks once about each repository, so the asks of a minute are one for each repository and one for each change, where today they are their product.
+
+- Not taken: building the submissions and the copies from the subscription's documents. They do not hold the records of a decided submission, as `flume-reads-sluices-records-on-sluice-hosts-socket` found, so a second reader would give other answers than the ask.
+
 ### Departures from claims
 
 - `status-reads-each-fact-where-it-lives-and-changes-nothing` says that flume keeps none of these facts between asks. `flume host` keeps them in parts, as its accepted claim `flume-host-answers-status-from-the-status-it-keeps` already has it keep the status. Each read of the core's still reads each fact where it lives, and writes nothing.
@@ -98,5 +111,5 @@ A part holds the moment that it was read at. Putting together adds the time sinc
 - [A source of change names the wrong part, so status is stale] → the minute's round reads everything, and `the_document_from_the_parts_is_the_whole_reads` compares the kept document with a whole read after each kind of change.
 - [An agent that goes quiet or a commit in git shows up to a minute later than today] → the agent's stop hook asks a settle, which names the place. The proposal says it plainly.
 - [The copies of a repository are up to a minute old between rounds] → each gives its age from when its fetch began.
-- [The round costs what each change costs today] → it runs once a minute, and it does not grow with the changes.
+- [The round costs what each change costs today, in sluice host too] → it runs once a minute, and it does not grow with the changes.
 - [The parts take memory] → one status of each place is held once, where today each form of ask holds a document of its own.

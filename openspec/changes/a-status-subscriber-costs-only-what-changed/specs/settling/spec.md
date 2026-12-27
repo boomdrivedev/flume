@@ -44,7 +44,7 @@ At each change, `flume host` SHALL read again the parts of its status that the c
 #### Scenario: One place of 200 changes
 
 - **WHEN** the test `one_changed_place_of_200_is_the_one_place_read` has a client subscribe over 200 places in 30 repositories, naming the 30, and commits a change of one place
-- **THEN** the client gets a document that holds the change, the facts of that one place are read once, the facts of the other 199 are not read, and none of the 30 repositories is opened for its part
+- **THEN** the client gets a document that holds the change, the facts of that one place are read once, the facts of the other 199 are not read, none of the 30 repositories is opened for its part, and the merge queue is asked about none of the other 29
 
 #### Scenario: A change that names nothing
 
@@ -69,12 +69,21 @@ At each change, `flume host` SHALL read again the parts of its status that the c
 
 ### Requirement: A repository is read again only where its default branch moved
 
-Where a change is heard in a repository that a part is kept of, `flume host` SHALL read the commit at which its default branch stands, as the host's copy holds it. It SHALL read the repository's part again only where that is another commit than the one the part was read at, or where the part could not be read. No other change SHALL have a repository read again before the next round (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
+Where a change is heard in a repository that a part is kept of, `flume host` SHALL read the commit at which its default branch stands, as the host's copy holds it. It SHALL read the repository's binding and kinds again only where that is another commit than the one they were read at, or where they could not be read. No other change SHALL have them read again before the next round (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
 
 #### Scenario: The default branch stands and then moves
 
 - **WHEN** the unit test `a_repository_is_read_again_only_at_another_commit` hears a change in a repository whose default branch stands, then one after it moved, then one in another repository
-- **THEN** its part is read again after the second change alone, and gives the new revision
+- **THEN** its binding and kinds are read again after the second change alone, and the status gives the new revision
+
+### Requirement: The merge queue is asked again only about the repository that changed
+
+Between two rounds, `flume host` SHALL ask the merge queue for its status only about the repository of a place that a change names, and about a repository that its one subscription heard a change in. Of every other repository it SHALL give the merge queue's answer as last read, each copy with its age. The places and the part of one repository SHALL share one ask of its submissions and copies (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription, one-read-in-flight).
+
+#### Scenario: A change heard in one of 30 repositories
+
+- **WHEN** the unit test `a_heard_change_asks_the_merge_queue_about_its_repository_alone` hears a change in one of 30 repositories that a subscription names, while its default branch stands
+- **THEN** the merge queue is asked about that repository alone, the document gives its new copies, and its binding and kinds are not read again
 
 ### Requirement: flume host reads every part at its start and once a minute
 

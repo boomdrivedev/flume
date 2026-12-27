@@ -2,13 +2,14 @@
 
 ## Why
 
-Whoever follows Flume's status, as the runner does, pays for every place and every repository at each change of one place. After every change flume host makes the whole status anew, reads each place and opens each repository that the follower names. boomdrive-ops found on 26 December 2026 that this was half of the load of one computer.
+Whoever follows Flume's status, as the runner does, pays for every place and every repository at each change of one place. After every change flume host makes the whole status anew, reads each place, opens each repository that the follower names and asks sluice host about each. boomdrive-ops found on 26 December 2026 that this was half of the load of one computer. With 125 places, 30 repositories of 700 branches and one follower, it cost sluice host 14 seconds of a processor in each minute, beside 6 in flume host.
 
 ## What Changes
 
 - **flume host keeps the status in parts.** There is one part for each place, one for each repository that a follower names, and one for the host.
 - **A change names its place, and only that place is read again.** A settle, a commit, a message and a file written in a place's folder each name the place that they changed. A change of no place has the host's part alone read again.
 - **A repository is read again only when its default branch moved.** After a change heard in a repository, flume host compares the commit at which the default branch stands with the one that the part was read at.
+- **sluice host is asked again only about the repository that changed.** A change of a place asks about that place's repository, and a change heard in a repository asks about that one. No other repository is asked about before the minute's round.
 - **The document is put together from the parts.** It has the form that it has today, field for field. It goes to a follower only where it differs from the last one sent, and an age that only grew is no difference.
 - **An answer still holds every change made before its ask.** An ask waits for the parts that such a change named, and for no round.
 - **Everything is read once at the start and once a minute.** The minute's read goes with the host's own round, so a word that was missed mends itself.
