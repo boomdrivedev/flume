@@ -215,7 +215,7 @@ pub struct HeldStates {
     /// The computer's own documents.
     computer: Documents,
     /// Told of each change of what this memory holds.
-    told: Option<Box<dyn Fn(Remembered<'_>) + Send + Sync>>,
+    told: Option<Told>,
 }
 
 /// What of a process's one memory changed.
@@ -227,6 +227,9 @@ pub enum Remembered<'a> {
     /// The computer's own documents.
     Host,
 }
+
+/// Who is told of each change of what a memory holds.
+type Told = Box<dyn Fn(Remembered<'_>) + Send + Sync>;
 
 /// An open whose opener is done, and whose end the store did not take.
 #[derive(Clone, Debug, PartialEq, Eq)]

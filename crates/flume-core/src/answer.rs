@@ -2831,39 +2831,6 @@ pub struct BranchKept {
     pub reason: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn attached_is_written_as_json_and_read_back() {
-        let answer = Answer::Attached {
-            host: "hst-1".into(),
-            account: "acct-1".into(),
-            cloud: "https://cloud.example".into(),
-            drives: vec![
-                AttachedDrive {
-                    id: "drv-1".into(),
-                    name: Some("atlas".into()),
-                },
-                AttachedDrive {
-                    id: "drv-2".into(),
-                    name: None,
-                },
-            ],
-            file: "/home/me/.config/flume/host.toml".into(),
-        };
-        let json = answer.to_json();
-        assert_eq!(
-            json,
-            r#"{"attached":{"host":"hst-1","account":"acct-1","cloud":"https://cloud.example","drives":[{"id":"drv-1","name":"atlas"},{"id":"drv-2"}],"file":"/home/me/.config/flume/host.toml"}}"#
-        );
-        let read: Answer = serde_json::from_str(&json).expect("the answer reads back");
-        assert_eq!(read, answer);
-        assert_eq!(answer.exit(), 0);
-    }
-}
-
 /// Each age that an answer gives, as `each` changes it: how long since a
 /// fetch, a last read or an account's reading, and how long a task of an
 /// agent's own has run. An age grows with the clock alone, so a status whose
@@ -2975,5 +2942,38 @@ impl Answer {
     pub fn ageless(mut self) -> Answer {
         self.ages(&mut |age| *age = 0);
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attached_is_written_as_json_and_read_back() {
+        let answer = Answer::Attached {
+            host: "hst-1".into(),
+            account: "acct-1".into(),
+            cloud: "https://cloud.example".into(),
+            drives: vec![
+                AttachedDrive {
+                    id: "drv-1".into(),
+                    name: Some("atlas".into()),
+                },
+                AttachedDrive {
+                    id: "drv-2".into(),
+                    name: None,
+                },
+            ],
+            file: "/home/me/.config/flume/host.toml".into(),
+        };
+        let json = answer.to_json();
+        assert_eq!(
+            json,
+            r#"{"attached":{"host":"hst-1","account":"acct-1","cloud":"https://cloud.example","drives":[{"id":"drv-1","name":"atlas"},{"id":"drv-2"}],"file":"/home/me/.config/flume/host.toml"}}"#
+        );
+        let read: Answer = serde_json::from_str(&json).expect("the answer reads back");
+        assert_eq!(read, answer);
+        assert_eq!(answer.exit(), 0);
     }
 }
