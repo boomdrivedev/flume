@@ -1392,6 +1392,12 @@ const LEAVE_TO_THE_QUEUE: &str = "Leave to the merge queue what the merge queue 
 /// on what it wrote, never what its agent remembers.
 const HANDS_ON: &str = "A stage hands on what it wrote, never what its agent remembers: the next agent starts fresh and reads the branch, not your session. Before you are quiet, see that what it needs is written there, and that `git status` shows nothing of yours left uncommitted.";
 
+/// What change@14's propose adds to what it says of a task's check, byte
+/// for byte, so a test that the change breaks is run by its coder where the
+/// merge queue would run none.
+const NAME_THE_TESTS: &str =
+    " Where the merge queue runs no tests, name in the tasks the tests of what the change touches.";
+
 /// What change@14's prompts say of commits, byte for byte, by the stage's
 /// path: change@13's words, then change@14's in their place
 /// (flumes-kinds-make-one-commit-for-each-task-with-its-tick).
@@ -1467,7 +1473,8 @@ fn each_versions_prompts_are_its_own() {
     // propose adds to change@10's, change@12's propose and apply are
     // change@11's and its verify adds to change@11's, change@13's three are
     // change@12's, change@14's three are change@13's with its commits' words
-    // and the paragraph on handing on, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
+    // and the paragraph on handing on, its propose's with the sentence on
+    // the tests that its tasks name too, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
     // taken out of its last line and the one way to ask after it, and
     // fix@3's and chore@3's are fix@2's with the one paragraph added
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
@@ -1847,7 +1854,8 @@ fn each_versions_prompts_are_its_own() {
     );
     // change@14's stages are change@13's, each prompt change@13's once its
     // commits' words are put back and its paragraph on handing on, which
-    // lies directly before the one that gives its way to stop short, is cut
+    // lies directly before the one that gives its way to stop short, is
+    // cut, as is propose's sentence on the tests that its tasks name
     // (flumes-kinds-make-one-commit-for-each-task-with-its-tick,
     // a-kinds-content-matches-its-locks-hash-at-each-launch).
     let fourteen = own("change", 14);
@@ -1874,7 +1882,14 @@ fn each_versions_prompts_are_its_own() {
             following.is_some_and(|following| following.contains("{{needs}}")),
             "change@14's {path} hands on directly before its way to stop short: {prompt}"
         );
-        let mut put_back = prompt.replacen(&paragraph, "", 1);
+        assert_eq!(
+            prompt.matches(NAME_THE_TESTS).count(),
+            usize::from(path == "main.propose"),
+            "change@14's propose alone has its tasks name the tests, once: {path}: {prompt}"
+        );
+        let mut put_back = prompt
+            .replacen(&paragraph, "", 1)
+            .replacen(NAME_THE_TESTS, "", 1);
         for (earlier, words) in words {
             assert_eq!(
                 put_back.matches(words).count(),
@@ -1889,7 +1904,7 @@ fn each_versions_prompts_are_its_own() {
                 ..stage.clone()
             },
             thirteen.stages[path],
-            "change@14's {path} is change@13's with its commits' words and one paragraph added"
+            "change@14's {path} is change@13's with its commits' words and what it adds"
         );
     }
     assert_eq!(
@@ -1979,6 +1994,72 @@ fn world_with_every_own_version() -> World {
     world.agent.map_mode(Mode::Full, "all");
     world.agent.map_mode(Mode::Edits, "edit-files");
     world
+}
+
+/// kinds-profile's "A fix onto the default branch".
+#[test]
+fn flumes_own_fix_lands_on_main_as_a_fix() {
+    // A bare fix, flume/fix@3, is submitted to main as `fix` and its title,
+    // the launch's or its name in words; a place of fix@2, as an older flume
+    // launched, and a bare chore stay `chore`
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    const TITLE: &str = "The export keeps its header";
+    const NAME: &str = "the-export-keeps-its-header";
+    for (kind, runs, title, subject) in [
+        (
+            "fix",
+            "flume/fix@3",
+            Some(TITLE),
+            "fix: The export keeps its header",
+        ),
+        (
+            "fix",
+            "flume/fix@3",
+            None,
+            "fix: the export keeps its header",
+        ),
+        (
+            "fix@2",
+            "flume/fix@2",
+            Some(TITLE),
+            "chore: The export keeps its header",
+        ),
+        (
+            "chore",
+            "flume/chore@3",
+            Some(TITLE),
+            "chore: The export keeps its header",
+        ),
+    ] {
+        let world = world_with_every_own_version();
+        let asked = Launch {
+            title: title.map(str::to_string),
+            ..launch(kind, NAME, Some("x"))
+        };
+        let id = launched(&world.engine.launch(&asked))
+            .expect("launched")
+            .place;
+        world.settle(&id);
+        assert_eq!(
+            world.status(&id).expect("status").identity.as_deref(),
+            Some(runs),
+            "the kind of a launch of {kind}"
+        );
+        let branch = kind.split('@').next().expect("a name");
+        world.commit(&format!("{branch}/{NAME}"), &["work.rs"]);
+        world.settle(&id);
+        let subjects: Vec<_> = world
+            .queue
+            .asked_as()
+            .into_iter()
+            .map(|of| of.subject)
+            .collect();
+        assert_eq!(
+            subjects,
+            [Some(subject.to_string())],
+            "the subject of {runs} titled {title:?}"
+        );
+    }
 }
 
 /// The prompts of a fix's code, a chore's code and a change's construct,
@@ -4116,6 +4197,25 @@ fn change_12s_propose_and_apply_are_change_11s() {
         "change@12's propose is change@11's"
     );
     assert_eq!(apply, eleventh_apply, "change@12's apply is change@11's");
+}
+
+#[test]
+fn change_14s_propose_prompt_names_the_tests_no_merge_queue_runs() {
+    // change@14's propose prompt, rendered for a place named `plan`, has
+    // the tasks name the tests of what the change touches where the merge
+    // queue runs none, with what it says of each task's check.
+    let (_, _, [propose, apply, verify]) = change_14_rendered();
+    let checks = propose
+        .split("\n\n")
+        .find(|paragraph| paragraph.starts_with("Give each task the narrowest check"))
+        .expect("the paragraph on a task's check");
+    assert!(
+        checks.ends_with(NAME_THE_TESTS),
+        "the tests the tasks name: {checks}"
+    );
+    for prompt in [apply, verify] {
+        assert!(!prompt.contains(NAME_THE_TESTS), "{prompt}");
+    }
 }
 
 #[test]
