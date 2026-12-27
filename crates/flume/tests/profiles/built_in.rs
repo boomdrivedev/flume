@@ -1073,3 +1073,20 @@ fn the_modules_files_read_whole() {
 fn home() -> String {
     std::env::var("HOME").expect("a home")
 }
+
+/// This repository's own declaration names Boom's plugin for every stage
+/// run in it, since Boom holds its rules
+/// (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
+#[test]
+fn this_repository_names_booms_plugin() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/flume.toml");
+    let text = std::fs::read_to_string(&file).expect("this repository's declaration");
+    let repository = Repository::new("this-repositorys-plugin");
+    repository.write(".config/flume.toml", &text);
+    let revision = Revision::new(repository.commit("its declaration"));
+    let agents = match Weir.read_kinds(&repository.name(), &revision) {
+        KindsRead::Read { agents, .. } => agents,
+        KindsRead::CouldNotRead { reason } => panic!("{reason}"),
+    };
+    assert_eq!(agents.plugins, Some(vec!["boom".to_string()]));
+}

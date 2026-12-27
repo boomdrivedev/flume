@@ -43,7 +43,7 @@ Each test here is in a new `crates/flume/tests/profiles/agent_claude_session.rs`
 - [x] 4.3 change@14's propose has its agent name each rule as `<name>@<version>`, and its apply with fix@3's and chore@3's code have theirs search the rules where the brief names none, in the words of the `kinds-profile` delta. `the_newest_prompts_name_and_search_the_rules` holds both scenarios. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end profiles::kinds_weir`.
 - [x] 4.4 fix@3's and chore@3's code prompts put a retry's words last, and the site's `guides/kinds.mdx` says so where it shows them. `fix_3s_and_chore_3s_code_prompts_put_a_retrys_words_last` holds both scenarios, and the test of a conflict's words still passes for each version. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end profiles::kinds_weir`.
 - [x] 4.5 The three changed requirements in this change's `kinds-profile` delta hold the base's present text with this change's words in it, where the base has changed them since. Check: `sluice exec <base> -- check-openspec`.
-- [ ] 4.6 This repository's `.config/flume.toml` gives `[agents] plugins = ["boom"]`, and `this_repository_names_booms_plugin` in `built_in.rs` reads it. Check: `sluice exec <base> -- moon run flume:test-files -- this_repository_names_booms_plugin`.
+- [x] 4.6 This repository's `.config/flume.toml` gives `[agents] plugins = ["boom"]`, and `this_repository_names_booms_plugin` in `built_in.rs` reads it. Check: `sluice exec <base> -- moon run flume:test-files -- this_repository_names_booms_plugin`.
 
 ## 5. The whole of it
 
