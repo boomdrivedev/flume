@@ -298,8 +298,9 @@ let
   };
 
   # To bump: the version, and the three checksums from the release's assets.
-  # The claims profile refuses a boom older than 0.38.0. boom publishes no
-  # x86_64-darwin build.
+  # The claims profile refuses a boom older than 0.38.0, and reads its version
+  # from the boom.version beside it, which the release's archive leaves to the
+  # package. boom publishes no x86_64-darwin build.
   boomVersion = "0.51.0";
   boomHashes = {
     aarch64-darwin = "7637d88b258fda4683ff4d12c18e3a0199b887998d74c0b0375f3ffe9a8beb1a";
@@ -320,6 +321,7 @@ let
     installPhase = ''
       runHook preInstall
       install -Dm755 -t $out/bin boom
+      echo "${boomVersion}" > $out/bin/boom.version
       runHook postInstall
     '';
   };
