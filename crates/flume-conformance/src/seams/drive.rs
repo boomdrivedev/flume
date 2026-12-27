@@ -11,8 +11,9 @@
 //! a wait for room's begin and end and a change of priority committed
 //! twice, out of turn, and ended with their place, a live control and its
 //! answers read back, answered twice and answered of no control, each
-//! launch's offers, takes and declines in the store's settled order, and
-//! the launch and end events after a number. A place's facts in the store
+//! launch's offers, takes and declines in the store's settled order, the
+//! launch and end events after a number, and the requests to merge a base
+//! place with their statuses, read back, repeated and of no request. A place's facts in the store
 //! are its held state's, so each scenario cites the clauses of a place's
 //! held state.
 
@@ -305,6 +306,16 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             name: "drive store: offers_takes_and_declines_in_settled_order: planning's offer at lease 1, its renewal, the takes of lease 1 by b and then a, an offer at lease 2 and a's decline of it give the launch's newest lease 2 with its expiry and facts, lease 1's takes in that order and lease 2's decline",
             cites: &["102", "103"],
             run: offers_takes_and_declines_in_settled_order::<H>,
+        },
+        Scenario {
+            name: "drive store: merge_requests_and_their_statuses: a request, its blocked, the request again at another head, its queued and its cancel give one request open at its first head, not open, open at the second head, not open, and open and canceled; and a cancel alone gives its number open, canceled and with no head",
+            cites: &["102", "103"],
+            run: merge_requests_and_their_statuses::<H>,
+        },
+        Scenario {
+            name: "drive store: a_status_of_a_merge_request_is_taken_once: a status again and one after canceled commit nothing, and a status of a request nobody made is refused, naming its launch and its number",
+            cites: &["102", "103"],
+            run: a_status_of_a_merge_request_is_taken_once::<H>,
         },
     ]
 }
@@ -1179,6 +1190,142 @@ fn answers_of_a_streams_control_and_a_places<H: DriveStoreHarness>(harness: &H) 
         controls(&*store)?,
         expected,
         "the controls once the answer of no control is refused"
+    );
+    Ok(())
+}
+
+const MERGE_LAUNCH: &str = "lch-1";
+const FIRST_HEAD: &str = "056c3fe5cfcbc85096f914c1e68d74ea88856225";
+const SECOND_HEAD: &str = "1c6bd02e5cb1ce3f3f6f1c0fe8a2b1b0b40a1c55";
+
+fn merge_requests(store: &dyn DriveStore) -> Result<Vec<MergeRequestFacts>, String> {
+    store
+        .merge_requests()
+        .map_err(|why| format!("the store's requests to merge could not be read: {why}"))
+}
+
+/// A status of a request to merge the base place of [`MERGE_LAUNCH`].
+fn merge_status(status: MergeStatusWord, at: &str) -> MergeStatusFacts {
+    MergeStatusFacts {
+        status,
+        place: Some(PLACE.into()),
+        active_places: match status {
+            MergeStatusWord::Blocked => vec![OTHER.into()],
+            _ => vec![],
+        },
+        head: Some(FIRST_HEAD.into()),
+        reason: None,
+        at: at.into(),
+    }
+}
+
+/// seam-contracts' "Requests, cancels and statuses read back".
+fn merge_requests_and_their_statuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let blocked = merge_status(MergeStatusWord::Blocked, "2026-12-27T10:01:00Z");
+    let queued = merge_status(MergeStatusWord::Queued, "2026-12-27T10:03:00Z");
+    let mut first = MergeRequestFacts {
+        launch: MERGE_LAUNCH.into(),
+        request_number: 1,
+        head: Some(FIRST_HEAD.into()),
+        at: "2026-12-27T10:00:00Z".into(),
+        canceled: false,
+        open: true,
+        statuses: vec![],
+    };
+    let reads = |event: Event, given: &[&MergeRequestFacts], what: &str| -> Outcome {
+        ensure_eq!(
+            store.commit(&[event])?,
+            1,
+            format!("the events {what} took")
+        );
+        let given: Vec<MergeRequestFacts> = given.iter().copied().cloned().collect();
+        ensure_eq!(
+            merge_requests(&*store)?,
+            given,
+            format!("the requests after {what}")
+        );
+        Ok(())
+    };
+    let asked = merge_requested_event(MERGE_LAUNCH, 1, FIRST_HEAD, &first.at);
+    reads(asked, &[&first], "request 1")?;
+    first.open = false;
+    first.statuses.push(blocked.clone());
+    reads(blocked.event(MERGE_LAUNCH, 1), &[&first], "its blocked")?;
+    first.open = true;
+    first.head = Some(SECOND_HEAD.into());
+    first.at = "2026-12-27T10:02:00Z".into();
+    let again = merge_requested_event(MERGE_LAUNCH, 1, SECOND_HEAD, &first.at);
+    reads(again, &[&first], "request 1 again")?;
+    first.open = false;
+    first.statuses.push(queued.clone());
+    reads(queued.event(MERGE_LAUNCH, 1), &[&first], "its queued")?;
+    first.open = true;
+    first.canceled = true;
+    first.at = "2026-12-27T10:04:00Z".into();
+    let cancel = merge_cancel_requested_event(MERGE_LAUNCH, 1, &first.at);
+    reads(cancel, &[&first], "its cancel")?;
+    let second = MergeRequestFacts {
+        launch: MERGE_LAUNCH.into(),
+        request_number: 2,
+        head: None,
+        at: "2026-12-27T10:05:00Z".into(),
+        canceled: true,
+        open: true,
+        statuses: vec![],
+    };
+    let cancel = merge_cancel_requested_event(MERGE_LAUNCH, 2, &second.at);
+    reads(cancel, &[&first, &second], "a cancel of request 2")
+}
+
+/// seam-contracts' "A repeated and a stray status"
+/// (every-act-of-flume-is-safe-to-repeat).
+fn a_status_of_a_merge_request_is_taken_once<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let queued = |at: &str| merge_status(MergeStatusWord::Queued, at).event(MERGE_LAUNCH, 1);
+    let commits = [
+        (
+            merge_requested_event(MERGE_LAUNCH, 1, FIRST_HEAD, "2026-12-27T10:00:00Z"),
+            1,
+            "request 1",
+        ),
+        (queued("2026-12-27T10:01:00Z"), 1, "its queued"),
+        (queued("2026-12-27T10:02:00Z"), 0, "its queued again"),
+        (
+            merge_status(MergeStatusWord::Canceled, "2026-12-27T10:03:00Z").event(MERGE_LAUNCH, 1),
+            1,
+            "its canceled",
+        ),
+        (queued("2026-12-27T10:04:00Z"), 0, "a late queued"),
+    ];
+    for (event, taken, what) in commits {
+        ensure_eq!(
+            store.commit(&[event])?,
+            taken,
+            format!("the events {what} took")
+        );
+    }
+    let stray = merge_status(MergeStatusWord::Queued, "2026-12-27T10:05:00Z");
+    let refused = store
+        .commit(&[stray.event(MERGE_LAUNCH, 9)])
+        .err()
+        .ok_or("a status of a request nobody made was taken")?;
+    ensure!(
+        refused.contains(MERGE_LAUNCH) && refused.contains('9'),
+        "the refusal names not the launch and the number: {refused}"
+    );
+    let held = merge_requests(&*store)?;
+    let words: Vec<(i64, Vec<&str>)> = held
+        .iter()
+        .map(|held| {
+            let statuses = held.statuses.iter().map(|one| one.status.word());
+            (held.request_number, statuses.collect())
+        })
+        .collect();
+    ensure_eq!(
+        words,
+        vec![(1, vec!["queued", "canceled"])],
+        "the statuses that the store took"
     );
     Ok(())
 }
