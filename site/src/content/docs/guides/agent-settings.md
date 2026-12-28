@@ -288,8 +288,17 @@ The local layer sets only what runs the host's work from hour to hour:
 The accounts, the pools, a stream's `pool`, `view`, `terminal_app` and
 `title`, and `[host]` are the managed layer's alone. A local
 file that sets any of them, or that is not TOML, is not taken at all.
-flume then reads the managed layer alone, and status names each key the
-file may not set, or its fault, until you mend it. The local layer may name a stream the managed one
+flume then reads the managed layer alone, and says so at the top of
+status until you mend the file:
+
+```text
+The host's local layer is not taken: flume runs by the managed layer alone until /home/you/.config/flume/config.local.toml is right
+  Line 3, streams.work.agnets: the local layer may not set it; under streams.work it may set agents, kinds, labels, multiplexer, priority, session. Take it out, or set it in config.toml
+```
+
+A command that starts an agent, or lets a waiting stage start one, says
+the same on its error stream. A value that could be a secret is given as
+`<set>`. The local layer may name a stream the managed one
 does not, and that stream's places take `[host] pool`.
 
 The managed layer may pin a key the local layer could set, by `pin`
@@ -2229,8 +2238,8 @@ bound, past its other labels' reserved share or under the host's
 bound, with that bound; an account, none of its pool usable, with the
 soonest time one is free; else its turn, with how many stages ahead of
 it can start. Then comes the local layer, with each value it set and
-each key passed over with its pin, or, where it was not taken, each
-key it may not set or its fault:
+each key passed over with its pin; one that was not taken stands at the
+top of status instead:
 
 ```text
   stream work, priority 30: 5 agents running of 5, room for 0
