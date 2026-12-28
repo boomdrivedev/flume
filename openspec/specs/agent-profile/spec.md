@@ -979,7 +979,7 @@ For each plugin of a listed start, flume's own among them, the profile SHALL mak
 
 ### Requirement: Each hook that guards the work stands at the start
 
-A listed start SHALL hold Boom's hooks at the session's start and before an edit where the repository uses Boom, Sluice's at the session's start and before a shell command where Sluice is its merge queue, every hook of flume's own plugin, and the terminal's own hook, which goes into flume's settings for the start. One that is missing SHALL refuse the start before anything opens, naming the hook, its plugin and its event.
+A listed start SHALL hold Boom's hooks at the session's start and before an edit where it is given Boom's plugin, Sluice's at the session's start and before a shell command where it is given Sluice's, every hook of flume's own plugin, and the terminal's own hook, which goes into flume's settings for the start. One that is missing SHALL refuse the start before anything opens, naming the hook, its plugin and its event.
 
 #### Scenario: Boom at the session's start
 

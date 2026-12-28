@@ -5,9 +5,9 @@ What an agent starts with ahead of its prompt: the ordered list that its stage g
 
 ## Requirements
 
-### Requirement: An agent starts with its stage's list and nothing else
+### Requirement: An agent starts with the texts of its stage's list and no other
 
-An agent's standing prompt SHALL hold the text of each entry of its stage's `context`, in the list's order, each byte for byte as its source gives it, with the separator `\n\n---\n\n` between two and nothing else. Flume SHALL cut nothing, fill no part in a text and add no name, time, number or location. Flume SHALL decide nothing by the name of a kind, a stage, a tool or a source (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`).
+The texts that an agent starts with beside its instructions SHALL be those of the entries of its stage's `context`, each byte for byte as its source gives it: Flume SHALL cut nothing and fill no part in one. They SHALL stand as "The layers stand in one order" says, and the separator there SHALL be `\n\n---\n\n`. Flume SHALL decide nothing by the name of a kind, a stage, a tool or a source (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`).
 
 #### Scenario: The lists of the family's kinds
 
@@ -44,7 +44,7 @@ The stage's standing instructions and its settings' instructions SHALL stand, in
 
 ### Requirement: A name is a text of the launch or a source
 
-`goals`, `intent` and `brief` SHALL be the texts that the launch gives under those names. Where the launch gives none, and for any other name, the entry SHALL be the source of that name, `[context.<name>]`: a file, or a command. A source of the repository SHALL stand over the host's of the same name (`the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds`).
+`goals`, `intent` and `brief` SHALL be the texts that the place keeps from its launch under those names. Where it keeps none, and for any other name, the entry SHALL be the source of that name, `[context.<name>]`: a file, or a command. A source of the repository SHALL stand over the host's of the same name (`the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds`).
 
 #### Scenario: Which gives an entry
 
@@ -53,7 +53,7 @@ The stage's standing instructions and its settings' instructions SHALL stand, in
 
 ### Requirement: A source's command gets the entry and the work's rules
 
-An entry that is a table SHALL ask the source that its `from` names. Flume SHALL hand the source's command, on its standard input, one JSON object: `entry`, the entry as the kind gives it, and `rules`, the names of the rules that the launch gave, in its order. It SHALL read no word of the entry but `from`.
+An entry that is a table SHALL ask the source that its `from` names. Flume SHALL hand the source's command, on its standard input, one JSON object: `entry`, the entry as the kind gives it, and `rules`, the names that "The names of the work's rules go to each source" says. It SHALL read no word of the entry but `from`.
 
 #### Scenario: What a command reads
 
@@ -71,7 +71,7 @@ Flume SHALL run a source's command through no shell in the place's folder, or in
 
 ### Requirement: The sources are read at the head of the default branch
 
-A repository's `[context.<name>]`, its command's words and its file's text SHALL be read at the head of the default branch, and never from the place. The goals' file SHALL be read once, at the launch, and kept with the place. Every other source SHALL be read at each fresh start.
+A repository's `[context.<name>]`, its command's words and its file's text SHALL be read at the head of the default branch, and never from the place.
 
 #### Scenario: Another branch's sources
 
@@ -128,7 +128,7 @@ Flume host SHALL ask again as the seats first wake with room for the stage, 60 s
 
 ### Requirement: An entry that nobody gives is left out and named
 
-An entry whose text the launch does not give and whose source nobody names, or whose command exits 0 and prints white space alone, SHALL be left out with its separator, and the start SHALL go on. The launch's answer and status SHALL name each entry that nobody gives, and status each that was left out of a start, with why.
+An entry whose text the launch does not give and whose source nobody names, or whose command exits 0 and prints white space alone, SHALL be left out, and the start SHALL go on. The launch's answer and status SHALL name each entry that nobody gives, and status each that was left out of a start, with why.
 
 #### Scenario: An entry that nobody gives
 
@@ -146,7 +146,7 @@ A launch SHALL be refused before anything is made, naming the kind, the stage an
 
 ### Requirement: A session keeps the texts that it started with
 
-Each fresh start SHALL ask its sources anew. A start that goes on with a session SHALL give the session the texts that it started with, asking no source, after a restart of Flume host too. Flume SHALL give a session nothing again once it compacts.
+Each fresh start SHALL ask its sources anew, but for the repository's file of goals, as "A place keeps the goals that its launch read" says. A start that goes on with a session SHALL give the session the texts that it started with, asking no source, after a restart of Flume host too. Flume SHALL give a session nothing again once it compacts.
 
 #### Scenario: A retry
 
@@ -160,12 +160,17 @@ Each fresh start SHALL ask its sources anew. A start that goes on with a session
 
 ### Requirement: A program with no standing prompt gets the texts first
 
-An agent whose program has no way to take a standing prompt SHALL get it at the head of the first prompt of its conversation, followed by the same separator. A start that goes on with that conversation SHALL NOT repeat it. Status SHALL give for that start the entries that the conversation began with.
+An agent whose program has no way to take a standing prompt SHALL get it at the head of the first prompt of its conversation, followed by the layers' separator. A start that goes on with that conversation SHALL NOT repeat it. Status SHALL give for that start the entries that the conversation began with.
 
 #### Scenario: Such a program
 
 - **WHEN** the engine scenario "stage context: a program with no standing prompt" starts a stage on a program that takes none, and the next start carries its conversation while the command fails
 - **THEN** the first prompt begins with the text and the separator, the second start opens with no such text and no command run, and status gives for it the entry that it gave for the first
+
+#### Scenario: Goals on such a program
+
+- **WHEN** the engine scenario "standing prompt: a program with no way to take it gets it first in its prompt" launches a place with goals on a fake agent that passes no instructions
+- **THEN** its prompt begins with the goals and the separator, then the stage's prompt, and its command carries no standing prompt
 
 ### Requirement: Claude Code gets the texts by the start's own file
 
