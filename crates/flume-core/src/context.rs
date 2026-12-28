@@ -187,6 +187,19 @@ fn stands<'a>(entry: &ContextEntry, place: &'a PlaceRecord, sources: &'a Named) 
         }
     }
     match (sources.get(name), entry) {
+        // The place's launch read this file, and no later stage reads it: a
+        // place that keeps no goals of it has none
+        // (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+        (
+            Some((
+                Layer::Repository,
+                ContextSource {
+                    gives: ContextGives::File { .. },
+                    ..
+                },
+            )),
+            ContextEntry::Name(name),
+        ) if name == GOALS => Stands::Nobody("its launch read none".into()),
         (Some((layer, source)), _) => Stands::Source(*layer, source),
         (None, ContextEntry::Name(_)) => Stands::Nobody("nobody gives it".into()),
         (None, ContextEntry::Asks(_)) => Stands::Nobody(format!("nobody names the source {name}")),

@@ -1,10 +1,9 @@
-# Spec Delta
+# standing-prompt Specification
 
 ## Purpose
-
 What an agent starts with ahead of its prompt: the goals, the words of its intent, its stage's standing instructions and its settings' instructions, where each comes from, and how the agent reads its intent again.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The layers stand in one order
 
@@ -22,7 +21,7 @@ An agent's standing prompt SHALL hold the texts of its stage's `context` in the 
 
 ### Requirement: Agents of one intent and stage get the same bytes
 
-The standing prompts of two agents of one repository, intent, stage and settings SHALL be the same, byte for byte, in whatever place, start or account each runs. Flume SHALL put no name, branch, location, time, number or secret of its own in one (`a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work`).
+The standing prompts of two agents of one stage and settings, to which each entry of the stage's `context` gives the same text, SHALL be the same, byte for byte, in whatever place, start or account each runs. So a stage that lists the goals and the intent alone starts each agent of one repository and intent alike. Flume SHALL put no name, branch, location, time, number or secret of its own in one (`a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work`).
 
 #### Scenario: Two places of one intent
 
@@ -31,17 +30,26 @@ The standing prompts of two agents of one repository, intent, stage and settings
 
 ### Requirement: The goals are the launch's, else the repository's
 
-A place's goals SHALL be those its launch gives, else the text of the file that `[context.goals]` of its repository names, at the head of the default branch, else none. The place SHALL keep them as read at its launch, and no later stage SHALL read either again (`the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds`).
+A place's goals SHALL be those its launch gives, else, where its kind lists an entry in a `context`, the text of the file that `[context.goals]` of its repository names, at the head of the default branch, else none. A file of white space alone SHALL give none (`the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds`).
 
 #### Scenario: The launch's goals over the repository's
 
 - **WHEN** the engine scenario "standing prompt: the goals are the launch's, else the repository's" launches one place with goals and one without, in a repository that names goals
 - **THEN** the first's agent starts with the launch's alone, and the second's with the repository's
 
+### Requirement: A place keeps the goals that its launch read
+
+A place SHALL keep its goals as read at its launch, and no later stage SHALL read the repository's file again, where the launch found no goals in it too. Goals that a command of that name or a host's source gives SHALL be asked at each fresh start, as each other source is.
+
 #### Scenario: Goals changed after the launch
 
-- **WHEN** the same scenario changes the repository's goals and builds the core anew over the same stores before the second place's next stage starts
+- **WHEN** the engine scenario "standing prompt: the goals are the launch's, else the repository's" changes the repository's goals and builds the core anew over the same stores before the second place's next stage starts
 - **THEN** that stage's agent starts with the goals as the launch read them
+
+#### Scenario: Goals that the launch did not find
+
+- **WHEN** the same scenario launches a place in a repository that names no goals, and one where the goals' file holds white space alone, and the repository names goals before each place's next stage starts
+- **THEN** no agent of either place starts with goals
 
 ### Requirement: The intent's words are the launch's, else the claims store's
 
@@ -100,8 +108,8 @@ Flume SHALL give, for a place that serves a named intent, the intent's name, the
 
 #### Scenario: Asked again
 
-- **WHEN** the engine scenario "standing prompt: an agent asks for its intent again" asks for the intent of a place whose store holds two claims under it, one accepted and one proposed
-- **THEN** the answer gives the name, the words as launched and the accepted claim alone with its version
+- **WHEN** the engine scenario "standing prompt: an agent asks for its intent again" asks for the intent of a place whose store gives one claim accepted under it
+- **THEN** the answer gives the name, the words as launched and that claim with its version
 
 #### Scenario: No store to ask
 
