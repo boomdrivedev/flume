@@ -69,13 +69,17 @@ const HOLD: &str = "hold";
 /// The folder in a walk's scratch of the merge queue's plugin.
 const QUEUE_PLUGIN: &str = "plugins/sluice";
 
+/// The folder of the plugin that gives a repository's rules, in the scratch
+/// folder, for a walk whose repository names it.
+const RULES_PLUGIN: &str = "plugins/boom";
+
 /// sluice's policy: main gated by the check and landed on `origin`.
 const POLICY: &str =
     "[tests]\nrunner = \"command\"\ncommand = \"sh check.sh\"\n\n[branches.main]\nremote = \"origin\"\n";
 
 /// The repository's binding: a profile for the place, the change and the
 /// merge queue (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
-const BINDING: &str =
+pub const BINDING: &str =
     "[profiles]\nplace = \"git-worktree\"\nchange = \"openspec\"\nmerge_queue = \"sluice\"\n";
 
 /// The variables of a caller's session that no process of a walkthrough
@@ -156,42 +160,61 @@ pub struct Ran {
 /// What the session hook of the merge queue's plugin tells each session.
 pub const PLUGIN_SPOKE: &str = "the merge queue's plugin spoke";
 
-/// The merge queue's plugin written at `folder`, with the hooks that a
-/// start needs in it, shaped as the release's own are, one that speaks at a
-/// session's start and one that refuses no command, and two skills. A
+/// What the session hook of the plugin that gives the rules tells each
+/// session that has it.
+pub const RULES_SPOKE: &str = "the plugin of the rules spoke";
+
+/// The merge queue's plugin written at `folder`, with two skills. A
 /// launched session starts with it, since the repository binds the merge
 /// queue (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 fn queue_plugin(folder: &Path) {
-    let hook = |script: &str| json!({ "type": "command", "command": format!("\"${{CLAUDE_PLUGIN_ROOT}}/scripts/{script}\"") });
+    let skills = ["using-sluice", "setting-up-sluice"];
+    plugin(folder, "sluice", PLUGIN_SPOKE, &skills, ("", "Bash", ""));
+}
+
+/// The plugin `name` written at `folder`, with the hooks that a start needs
+/// in it, one that says `spoke` at a session's start and one that refuses
+/// nothing, and `skills`. The last three words are what its command at the
+/// start takes after its script, the tools that its other hook takes, and
+/// what that one's command takes. A start looks there for the program that
+/// the release's own hooks run, and here only the scripts run.
+fn plugin(
+    folder: &Path,
+    name: &str,
+    spoke: &str,
+    skills: &[&str],
+    (at_start, tools, before): (&str, &str, &str),
+) {
+    let hook = |script: &str, words: &str| json!({ "type": "command", "command": format!("\"${{CLAUDE_PLUGIN_ROOT}}/scripts/{script}\"{words}") });
     let hooks = json!({ "hooks": {
-        "SessionStart": [{ "hooks": [hook("session-context.sh")] }],
-        "PreToolUse": [{ "matcher": "Bash", "hooks": [hook("guard.sh")] }],
+        "SessionStart": [{ "hooks": [hook("session-context.sh", at_start)] }],
+        "PreToolUse": [{ "matcher": tools, "hooks": [hook("guard.sh", before)] }],
     } });
     let spoken = json!({ "hookSpecificOutput": {
         "hookEventName": "SessionStart",
-        "additionalContext": PLUGIN_SPOKE,
+        "additionalContext": spoke,
     } });
     let skill = |name: &str| format!("---\nname: {name}\ndescription: A skill.\n---\n\nWords.\n");
-    let files = [
+    let mut files = vec![
         (
-            ".claude-plugin/plugin.json",
-            json!({ "name": "sluice", "description": "a plugin" }).to_string(),
+            ".claude-plugin/plugin.json".to_string(),
+            json!({ "name": name, "description": "a plugin" }).to_string(),
         ),
-        ("hooks/hooks.json", hooks.to_string()),
+        ("hooks/hooks.json".into(), hooks.to_string()),
         (
-            "scripts/session-context.sh",
+            "scripts/session-context.sh".into(),
             format!("#!/bin/sh\ncat >/dev/null\ncat <<'END'\n{spoken}\nEND\n"),
         ),
         (
-            "scripts/guard.sh",
+            "scripts/guard.sh".into(),
             "#!/bin/sh\ncat >/dev/null\n".to_string(),
         ),
-        ("skills/using-sluice/SKILL.md", skill("using-sluice")),
-        (
-            "skills/setting-up-sluice/SKILL.md",
-            skill("setting-up-sluice"),
-        ),
     ];
+    files.extend(
+        skills
+            .iter()
+            .map(|name| (format!("skills/{name}/SKILL.md"), skill(name))),
+    );
     for (file, text) in files {
         let file = folder.join(file);
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("the plugin's folder");
@@ -382,6 +405,17 @@ impl Walk {
             an_accounts_home(home);
         }
         queue_plugin(&repository.scratch.path(QUEUE_PLUGIN));
+        plugin(
+            &repository.scratch.path(RULES_PLUGIN),
+            "boom",
+            RULES_SPOKE,
+            &["using-boom", "proposing-claims"],
+            (
+                " boom hook session-start",
+                "Edit|Write",
+                " boom hook pre-tool-use",
+            ),
+        );
         let walk = Walk {
             repository,
             remote,
@@ -553,13 +587,14 @@ impl Walk {
     }
 
     /// The host's configuration as `text` gives it whole, its pools and
-    /// accounts among it, and after it `[plugins]`, the folder of the merge
-    /// queue's plugin.
+    /// accounts among it, and after it `[plugins]`, the folders of the merge
+    /// queue's plugin and of the one that gives the rules.
     pub fn configure_whole(&self, text: &str) {
-        let plugin = self.repository.scratch.path(QUEUE_PLUGIN);
+        let folder = |plugin: &str| self.repository.scratch.path(plugin).display().to_string();
         let text = format!(
-            "{text}\n[plugins]\nsluice = {:?}\n",
-            plugin.display().to_string()
+            "{text}\n[plugins]\nsluice = {:?}\nboom = {:?}\n",
+            folder(QUEUE_PLUGIN),
+            folder(RULES_PLUGIN)
         );
         let dir = self.config_dir();
         std::fs::create_dir_all(&dir).expect("the configuration's folder");

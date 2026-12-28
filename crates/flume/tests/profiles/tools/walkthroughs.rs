@@ -389,21 +389,25 @@ fn a_bare_change_runs_propose_apply_and_verify() {
     assert!(!walk.has_branch("change/add-parser"));
 }
 
+/// The names of skills or of plugins.
+type Names<'a> = &'a [&'a str];
+
 #[test]
 fn a_change_runs_with_what_its_stages_name() {
-    // A bare `change` under herdr, in a repository that holds five skills and
-    // binds a merge queue. Each stage's session starts with the tools of its
-    // stage, flume's own server, and those skills alone that its stage names
-    // and that are there: the repository's own and, for apply, the plugin's.
-    // Each named and not there is in status, and the start goes on. The hook
+    // A bare `change` under herdr, in a repository that holds four skills,
+    // binds a merge queue and names the plugin that gives its rules. Each
+    // stage's session starts with the tools of its stage, flume's own server,
+    // and those skills alone that its stage names and that are there. Verify's
+    // own skill is not, so it is in status, and the start goes on. The hook
     // of the merge queue's plugin speaks in each session, and the terminal's
-    // hook runs in each. The change lands
+    // hook runs in each. The hook of the rules' plugin speaks in propose and
+    // in verify, which ask for rules, and not in apply, whose first prompt
+    // gives the change and not the brief. The change lands
     // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     let host = Walk::under_herdr("walk-lists");
     for name in [
         "openspec-propose",
         "openspec-apply-change",
-        "openspec-verify-change",
         "openspec-explore",
         "deploying",
     ] {
@@ -412,7 +416,12 @@ fn a_change_runs_with_what_its_stages_name() {
             &format!("---\nname: {name}\ndescription: A skill.\n---\n\nWords.\n"),
         );
     }
-    host.repository.commit("the repository's skills");
+    host.repository.write(
+        ".config/flume.toml",
+        &format!("{BINDING}\n[rules]\nplugin = \"boom\"\n"),
+    );
+    host.repository
+        .commit("the repository's skills and its rules' plugin");
     host.repository.git(&["push", "--quiet", "origin", "main"]);
 
     // Each session waits before its acts, so status is read while it lives.
@@ -421,13 +430,18 @@ fn a_change_runs_with_what_its_stages_name() {
         run.extend(acts.as_array().cloned().unwrap_or_default());
         json!([run])
     };
-    let boom = ["boom:using-boom", "boom:proposing-claims"];
-    let stages: [(&str, Value, &[&str], &[&str]); 3] = [
+    let both: Names = &["boom", "sluice"];
+    let stages: [(&str, Value, Names, Names, Names); 3] = [
         (
             "propose",
             construct("add-parser"),
-            &["openspec-propose"],
-            &boom,
+            &[
+                "openspec-propose",
+                "boom:proposing-claims",
+                "boom:using-boom",
+            ],
+            &[],
+            both,
         ),
         (
             "apply",
@@ -437,13 +451,15 @@ fn a_change_runs_with_what_its_stages_name() {
                 { "bash": "git add -A && git commit --quiet -m 'write and test the parser'" },
             ]),
             &["openspec-apply-change", "sluice:using-sluice"],
-            &boom,
+            &[],
+            &["sluice"],
         ),
         (
             "verify",
             verify_holds("add-parser"),
+            &["boom:using-boom"],
             &["openspec-verify-change"],
-            &boom[..1],
+            both,
         ),
     ];
     let session = |stage: &str| format!("main.{stage}#1/1");
@@ -453,7 +469,7 @@ fn a_change_runs_with_what_its_stages_name() {
     }
 
     let place = host.launch("change", "add-parser", &["--brief", "add a parser"]);
-    for (stage, _, skills, missing) in &stages {
+    for (stage, _, skills, missing, plugins) in &stages {
         let session = session(stage);
         let status = host.until(&place, "its session at work", |status| {
             status["current"] == session.as_str() && !host.prompts(&session, 1).is_empty()
@@ -476,7 +492,7 @@ fn a_change_runs_with_what_its_stages_name() {
         };
         assert_eq!(named(&contents["skills"]), sorted(skills), "{status}");
         assert_eq!(named(&contents["missing"]), sorted(missing), "{status}");
-        assert_eq!(named(&contents["plugins"]), ["sluice"], "{status}");
+        assert_eq!(named(&contents["plugins"]), sorted(plugins), "{status}");
 
         let log = host.log(&session, 1);
         let held: Vec<Value> = log
@@ -495,11 +511,27 @@ fn a_change_runs_with_what_its_stages_name() {
             })],
             "{stage}'s session: {log}"
         );
-        let spoken = format!("stand-in: given at its start: {}", json!(PLUGIN_SPOKE));
+        for (words, given) in [
+            (PLUGIN_SPOKE, true),
+            (RULES_SPOKE, plugins.contains(&"boom")),
+        ] {
+            let spoken = format!("stand-in: given at its start: {}", json!(words));
+            assert_eq!(
+                log.lines().filter(|line| *line == spoken).count(),
+                usize::from(given),
+                "{stage}'s session: {log}"
+            );
+        }
+        let prompt = &host.prompts(&session, 1)[0];
         assert_eq!(
-            log.lines().filter(|line| *line == spoken).count(),
-            1,
-            "{stage}'s session: {log}"
+            prompt.contains("add a parser"),
+            *stage != "apply",
+            "{stage}'s brief: {prompt}"
+        );
+        assert_eq!(
+            prompt.contains("Read the change at "),
+            *stage == "apply",
+            "{stage}'s change: {prompt}"
         );
         std::fs::write(host.signal(&format!("go-{stage}")), "").expect("the signal");
     }
