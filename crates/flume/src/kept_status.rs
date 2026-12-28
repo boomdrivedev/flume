@@ -235,6 +235,18 @@ impl Stamp {
         stamp
     }
 
+    /// The stamp with `files` too, the host's two settings files, which lie
+    /// outside the state folder and which the host's part is read from: so
+    /// an ask after either is written says how it stands.
+    pub fn with_settings(mut self, files: &[PathBuf]) -> Stamp {
+        for file in files {
+            if let Ok(meta) = std::fs::metadata(file) {
+                add(file, &meta, &mut self.rest);
+            }
+        }
+        self
+    }
+
     /// What moved between the stamp `before` and this one.
     pub fn moved(&self, before: &Stamp) -> BTreeSet<Named> {
         let folders = self.folders.keys().chain(before.folders.keys());
@@ -1042,6 +1054,28 @@ pub(crate) mod tests {
                 .collect();
             let new: Vec<usize> = (0..30).filter(|n| remotes[*n] == "new").collect();
             assert_eq!(new, vec![7]);
+        });
+    }
+
+    /// The host's part is named once a settings file is made, written or
+    /// removed.
+    #[test]
+    fn the_stamp_moves_with_the_hosts_settings() {
+        kit::run(Setup::default(), |kit| async move {
+            let state = kit.state().to_path_buf();
+            let file = state.with_file_name("config.local.toml");
+            let stamp = || Stamp::of(&state).with_settings(std::slice::from_ref(&file));
+            let host = BTreeSet::from([Named::Host]);
+            let none = stamp();
+            std::fs::write(&file, "agents = ").unwrap();
+            let wrong = stamp();
+            assert_eq!(wrong.moved(&none), host, "made");
+            std::fs::write(&file, "[streams.work]\nagents = 3\n").unwrap();
+            let right = stamp();
+            assert_eq!(right.moved(&wrong), host, "mended");
+            assert_eq!(stamp().moved(&right), BTreeSet::new(), "as it was");
+            std::fs::remove_file(&file).unwrap();
+            assert_eq!(stamp().moved(&right), host, "removed");
         });
     }
 

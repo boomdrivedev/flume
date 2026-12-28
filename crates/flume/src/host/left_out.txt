@@ -1,0 +1,22 @@
+# a key of the managed layer's
+4 | pools.work | the local layer may not set it; at its top it may set agents, context, kinds, plugins, repos, selectors, streams. Take it out, or set it in config.toml
+# a key misspelled
+2 | streams.work.agnets | the local layer may not set it; under streams.work it may set agents, kinds, labels, multiplexer, priority, session. Take it out, or set it in config.toml
+# a value its key refuses
+3 | streams.work.agents | [streams.work] agents is not a whole number from 1
+# a table that is none
+2 | streams | [streams] is not a table
+# no TOML
+3 | streams.work.agents | the file is not TOML
+# a key given twice
+3 | streams.work.agents | the file is not TOML
+# a selector
+4 | selectors[1] | the selector { kind = "chore" } gives no stream and no label, where a selector gives a stream, a label or both
+# an old key
+2 | kinds.chore.stream | a place's stream is given by the host's selectors, as [[selectors]] match = { kind = "chore" } stream = "work"
+# a secret in a value
+4 | plugins.queue | <set> is not the absolute path of its folder
+# a secret on a line of its own
+2 | - | the file is not TOML
+# a secret in a value left open
+4 | - | the file is not TOML

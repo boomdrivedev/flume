@@ -129,7 +129,14 @@ with the layer it came from, `managed` or `local`, an account's
 variables by name and `<set>` and never a value; and both forms SHALL
 give whether the local layer was taken, and where not, each key or the
 fault, each value it set, and each key passed over with its pin (56,
-C.7; core.30).
+C.7; core.30). While the local layer is not taken, the person's form
+SHALL say so before all else, with its file, that flume runs by the
+managed layer alone, and each fault's line, key and what would be right,
+and the JSON form SHALL give the same as `left_out`; the first status
+asked once the file is right SHALL give neither. A command that starts an
+agent, or lets a waiting stage start one, SHALL say it once on its error
+stream, and `flume host` once in its log as it starts. No such words
+SHALL give a value that could be a secret.
 
 #### Scenario: Values from both layers
 
@@ -140,6 +147,16 @@ C.7; core.30).
 
 - **WHEN** status is asked of a host whose local layer sets `[pools.work]`
 - **THEN** both forms give the local layer not taken, naming `pools.work`, and the JSON form every value from `managed` (56, S83)
+
+#### Scenario: A local layer left out and then mended
+
+- **WHEN** the local layer gives `[streams.work] agnets = 3` on its third line, status and a settle are asked, and the file is then written right and status asked again
+- **THEN** the first status opens with the file, line 3, `streams.work.agnets` and the keys it may set there, the settle says the same once on its error stream, and the second status says nothing of it
+
+#### Scenario: A secret in a local layer at fault
+
+- **WHEN** a value shaped as a credential, or one of a program's own settings, stands where the local layer's fault lies
+- **THEN** neither form gives it, the words giving `<set>` in its place
 
 ### Requirement: A stream's view, terminal app and title are the managed layer's
 
