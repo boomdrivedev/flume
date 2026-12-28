@@ -2232,10 +2232,14 @@ pub enum Phase {
         kept: Option<Kept>,
     },
     /// Removed, its branch and held state still to go, since `at`.
+    /// `stopped` says why the last try to remove them went no further, as
+    /// that its branch stays, in git's words.
     Gone {
         over: Over,
         #[serde(skip_serializing_if = "Option::is_none")]
         at: Option<Seconds>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stopped: Option<String>,
     },
     /// Its worktree and branch removed, its document kept apart from a
     /// live place's for the ends pending for `pending_for`, since `at`.

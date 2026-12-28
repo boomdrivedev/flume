@@ -1387,10 +1387,12 @@ fn a_held_state() {
         Phase::Gone {
             over: Over::Dropped,
             at: None,
+            stopped: None,
         },
         Phase::Gone {
             over: Over::Done,
             at: Some(200),
+            stopped: Some("the branch fix/a stays: git's words".into()),
         },
         Phase::Tidied {
             over: Over::Landed {

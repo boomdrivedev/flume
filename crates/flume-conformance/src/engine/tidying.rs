@@ -6,6 +6,7 @@
 //! what a person put there.
 
 use super::carried_conversations::{by_hand, talk, talking};
+use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, KeptPlace, Retry, Tidied};
@@ -48,6 +49,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "tidy: a place read gone is removed through the place seam all the same, kept while that remove is refused and removed by the next settle",
             cites: &["62", "66", "76", "81"],
             run: a_place_read_gone,
+        },
+        Scenario {
+            name: "tidy: a landed place's branch that git does not delete stays, said once in the log and in status with git's words and no secret, until a later settle removes it",
+            cites: &["66", "67"],
+            run: a_branch_that_git_does_not_delete,
         },
         Scenario {
             name: "tidy: the last place on a base tidied closes its tab and the base's workspace",
@@ -499,6 +505,57 @@ fn a_place_read_gone(_: &()) -> Outcome {
         "the gone place once its remove passes"
     );
     ensure_eq!(world.place.log.count("remove"), 2, "removes");
+    Ok(())
+}
+
+/// tidying's "A branch that git does not delete"
+/// (no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name,
+/// no-tool-repeats-a-secret-or-a-private-name).
+fn a_branch_that_git_does_not_delete(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+    let held_by =
+        |at: &str| format!("error: cannot delete branch 'fix/one' used by worktree at '{at}'");
+    let stays = |at: &str| format!("the branch fix/one stays: {}", held_by(at));
+    world
+        .place
+        .refuse_branches(Some(&format!("{} {token}", held_by("/elsewhere"))));
+    deliver_fix(&world, &id);
+    let said = || -> Vec<String> {
+        let lines = world.host.logged.calls().into_iter();
+        lines.filter(|line| line.contains(" stays: ")).collect()
+    };
+    let stopped = || match world.status(&id)?.phase {
+        Phase::Gone { stopped, .. } => Ok(stopped),
+        other => Err(format!("the place's phase: {other:?}")),
+    };
+    let first = format!("{} <secret>", stays("/elsewhere"));
+    for _ in 0..3 {
+        world.settle(&id);
+        ensure_eq!(stopped()?, Some(first.clone()), "why, in status");
+        ensure_eq!(
+            said(),
+            vec![format!("the place {id} was not removed: {first}")],
+            "the log"
+        );
+    }
+    ensure!(world.place.log.count("remove_branch") > 1, "no second try");
+    ensure!(!world.place.exists(&id.0), "the worktree stands");
+
+    world.place.refuse_branches(Some(&held_by("/another")));
+    world.settle(&id);
+    ensure_eq!(stopped()?, Some(stays("/another")), "the new cause");
+    ensure_eq!(said().len(), 2, "the lines once the cause changed");
+
+    world.place.refuse_branches(None);
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the place stands");
+    ensure!(
+        !world.git.branch_exists(REPOSITORY, "fix/one"),
+        "the branch stands"
+    );
+    ensure_eq!(said().len(), 2, "the lines once the branch went");
     Ok(())
 }
 

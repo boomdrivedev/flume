@@ -550,6 +550,7 @@ fn goes(held: &mut HeldState) {
     held.phase = Phase::Gone {
         over: Over::Dropped,
         at: Some(now()),
+        stopped: None,
     };
 }
 

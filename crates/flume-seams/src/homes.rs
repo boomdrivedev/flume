@@ -337,6 +337,7 @@ pub const HOMES: &[Fact] = &[
     row(277, "Phase.Making", "by", Home::WorkedOut, "the open ActStarted that makes the place", "1"),
     row(278, "Phase.Over", "kept", Home::WorkedOut, "the newest ActEnded of the tidy, and a fresh look at the place", "1"),
     row(279, "Phase.Gone", "at", Home::Drive, "WorktreeRemoved.at", "1"),
+    row(350, "Phase.Gone", "stopped", Home::Drive, "ActEnded.external_message of the removal", "1"),
     row(280, "Phase.Tidied", "at", Home::Drive, "PlaceTidied.at", "1"),
     row(281, "Phase.Tidied", "pending_for", Home::WorkedOut, "each v4.Delivery with no v4.Confirmation", "1"),
     row(282, "HoldHeld", "identity", Home::Host, "ProcessTrackingStarted.run_id, .resume", "5"),
