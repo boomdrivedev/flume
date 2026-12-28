@@ -94,7 +94,7 @@ use std::sync::{Arc, Mutex};
 /// How long a settle leaves a request that the merge queue has not taken
 /// in, from its submit or its last read, before it reads it again
 /// (a-host-fetches-only-for-an-act-even-under-load).
-const REQUEST_AGAIN: Seconds = 5 * 60;
+pub(crate) const REQUEST_AGAIN: Seconds = 5 * 60;
 
 /// The end of a landing place that holds no change against its base.
 struct NothingLeft {

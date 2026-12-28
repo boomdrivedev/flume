@@ -22,11 +22,15 @@
 //! waiting for room, is pending too, so a state no reason foresaw is
 //! settled as before rather than left.
 
-use crate::base::{base_place, submission_in_flight};
+use crate::base::{base_place, on_branch_in, submission_in_flight};
+use crate::fixes::fix_standing_in;
 use crate::held::{read_stall, wait_moved};
+use crate::joined::SharedState;
 use crate::start::Starts;
 use crate::status::waiting_on;
-use flume_seams::{is_address, EndHeld, EndOf, HeldState, Owing, Phase, Seconds, StageState};
+use flume_seams::{
+    is_address, EndHeld, EndOf, FixEnded, HeldState, Owing, Phase, Seconds, StageState,
+};
 
 /// What a pass read of a live base place from its one reading of the
 /// places.
@@ -36,9 +40,23 @@ pub(crate) struct BaseRead {
     pub on_branch: usize,
     /// Whether a fix of it is written live and no place stands for it.
     pub unlaunched: bool,
-    /// Whether its base may have moved since its last settle: always, where
-    /// nobody hears its merge queue.
-    pub due: bool,
+}
+
+impl BaseRead {
+    /// What `every`, one reading of the places, says of the live base place
+    /// `held`.
+    pub(crate) fn of<'a>(
+        held: &HeldState,
+        every: impl Iterator<Item = &'a SharedState> + Clone,
+    ) -> BaseRead {
+        BaseRead {
+            on_branch: on_branch_in(every.clone(), &held.place).len(),
+            unlaunched: held.fixes.iter().any(|fix| {
+                fix.ended == FixEnded::Live
+                    && fix_standing_in(every.clone(), &held.place.id, fix.number).is_none()
+            }),
+        }
+    }
 }
 
 /// Why something is pending on a place, one of a closed set.
@@ -69,9 +87,8 @@ pub(crate) enum Pending {
     /// of it was cut off by flume host's end, whatever holds it, so the
     /// base's records say whether the merge queue made it.
     Submission,
-    /// It is a base place whose base, branch or wait may have moved: its
-    /// repository changed or a minute passed since its last settle, or
-    /// flume host has not settled it; a take of it is open or its fix
+    /// It is a base place whose base, branch or wait may have moved: nobody
+    /// hears its merge queue; a take of it is open or its fix
     /// waited for a branch that is now free; it waits on the entries a
     /// conflict named; a fix of it is written live and does not stand; or
     /// the wait it holds is not the one its branch's places give now.
@@ -97,7 +114,9 @@ pub(crate) enum Pending {
 }
 
 /// Why something is pending on `held` at `now`, as `owing` reads the
-/// host's deliveries and, for a live base place, `base` the places; none
+/// host's deliveries and, for a live base place, `base` the places. Where
+/// `hears`, a subscription tells of each change of its merge queue, so a
+/// submission in flight and a base are no reason of themselves. None
 /// where it waits only on an answer, its caller's
 /// word or a drop, its current stage hibernating among them, on room
 /// the host's settle starts host-wide, or on the places on its branch.
@@ -106,6 +125,7 @@ pub(crate) fn pending(
     owing: &Owing,
     now: Seconds,
     base: Option<&BaseRead>,
+    hears: bool,
 ) -> Option<Pending> {
     match &held.phase {
         Phase::Making { .. } => return Some(Pending::Making),
@@ -128,14 +148,12 @@ pub(crate) fn pending(
         return Some(Pending::Taken);
     }
     let submission = &held.submission;
-    if submission_in_flight(held)
-        || !submission.earlier.is_empty()
-        || submission.cut_off
-        || (submission.due && held.live_start().is_none())
+    let in_queue = submission_in_flight(held) || !submission.earlier.is_empty();
+    if (in_queue && !hears) || submission.cut_off || (submission.due && held.live_start().is_none())
     {
         return Some(Pending::Submission);
     }
-    if base.is_some_and(|base| base_moved(held, base, now)) {
+    if base.is_some_and(|base| !hears || base_moved(held, base, now)) {
         return Some(Pending::Base);
     }
     let on_branch = base.map(|base| base.on_branch);
@@ -163,7 +181,9 @@ pub(crate) fn pending(
         .any(|stage| stage.state == StageState::WaitingForRoom);
     // A base place with places on its branch waits on them.
     let places = on_branch.is_some_and(|places| places > 0);
-    if waiting_on(held, on_branch).is_none() && !room && !places {
+    // A submission that is heard waits for its merge queue's change.
+    let queue = in_queue && hears;
+    if waiting_on(held, on_branch).is_none() && !room && !places && !queue {
         return Some(Pending::Nothing);
     }
     None
@@ -174,8 +194,7 @@ pub(crate) fn pending(
 /// `live_fix`, `forecast_base` and the stall's reading each test.
 fn base_moved(held: &HeldState, base: &BaseRead, now: Seconds) -> bool {
     let take = &held.take;
-    base.due
-        || base.unlaunched
+    base.unlaunched
         || take.open()
         || take.cut_off
         || (take.fix_waits && base.on_branch == 0)
@@ -313,7 +332,7 @@ mod tests {
         let engine = world.engine();
         let now = world.host.now();
         assert_eq!(
-            pending(&held, &engine.owing(), now, None),
+            pending(&held, &engine.owing(), now, None, false),
             Some(Pending::Runs),
             "pending while its start's record holds no exit"
         );
@@ -328,7 +347,13 @@ mod tests {
             "the exit written"
         );
         assert_ne!(
-            pending(&held, &world.engine().owing(), world.host.now(), None),
+            pending(
+                &held,
+                &world.engine().owing(),
+                world.host.now(),
+                None,
+                false
+            ),
             Some(Pending::Runs),
             "pending no more for its start"
         );

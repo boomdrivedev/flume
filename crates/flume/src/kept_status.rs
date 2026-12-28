@@ -93,6 +93,8 @@ struct Numbers {
     newest: u64,
     /// The newest change that named each part.
     named: BTreeMap<Named, u64>,
+    /// What the changes since [`Changes::taken`] last gave them named.
+    untaken: BTreeSet<Named>,
 }
 
 impl std::fmt::Debug for Changes {
@@ -128,6 +130,7 @@ impl Changes {
         numbers.newest += 1;
         let newest = numbers.newest;
         for part in named {
+            numbers.untaken.insert(part.clone());
             numbers.named.insert(part, newest);
         }
     }
@@ -161,6 +164,12 @@ impl Changes {
         let mut numbers = held(&self.0.numbers);
         numbers.newest += 1;
         numbers.newest
+    }
+
+    /// What the changes named since this was last asked. flume host's watch
+    /// alone asks, to wake the places that they moved.
+    pub(crate) fn taken(&self) -> BTreeSet<Named> {
+        std::mem::take(&mut held(&self.0.numbers).untaken)
     }
 
     /// The number that [`Changes::since`] gives the changes after now by.

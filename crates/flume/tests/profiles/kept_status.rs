@@ -203,7 +203,7 @@ fn the_document_from_the_parts_is_the_whole_reads() {
         assert_ne!(confirmed, tidied, "the confirm shows");
 
         let watched = host.act(|core| {
-            let begun = core.begin_watch(60, None).expect("a watch");
+            let begun = core.begin_watch(60).expect("a watch");
             core.end_watch_settle(&begun);
         });
         watched.await;

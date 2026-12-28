@@ -2,12 +2,27 @@
 //! for, or the branch whose places it can move, and wakes those alone
 //! (flume-host-decides-each-places-events-in-turn,
 //! a-settle-reads-only-the-places-where-something-is-pending).
+//!
+//! What moves with no event has a time instead. [`Wakes`] remembers each
+//! place's held state as flume host's one memory of the places keeps it, and
+//! from it the next time that something can be pending on the place. flume
+//! host has one clock, set to the earliest of those times, which rings for
+//! that place. A place's time is worked out again only once its state, a
+//! place on its branch or what is heard of its merge queue changed.
 
 use crate::base::base_place;
-use crate::pending::moved_by_its_merge_queue;
+use crate::held::stalls_at;
+use crate::joined::SharedState;
+use crate::pending::{moved_by_its_merge_queue, pending, BaseRead, Pending};
+use crate::submit::REQUEST_AGAIN;
 use crate::Engine;
-use flume_seams::{HeldState, PlaceId, PlaceRecord};
+use flume_seams::{HeldState, Owing, Phase, PlaceId, PlaceRecord, Seconds};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// How long after a settle of a place began the place is settled again, while
+/// something is pending on it that no event tells of.
+const AGAIN: Seconds = 60;
 
 /// What a merge queue was heard to change, by its repositories, each as the
 /// places name it: the branches that moved, or the whole of a repository
@@ -76,16 +91,347 @@ impl QueueChanges {
     }
 }
 
+/// What flume host remembers of each place to know when it wakes, part of its
+/// one memory of the places ([`crate::HeldStates`]). It calls nothing.
+#[derive(Default)]
+pub(crate) struct Wakes(Mutex<Memory>);
+
+#[derive(Default)]
+struct Memory {
+    places: BTreeMap<String, Entry>,
+    /// The places that this computer registers and that did not read, by
+    /// their ids; none until every place was read once.
+    unread: Option<BTreeSet<String>>,
+    /// The repositories whose merge queue the standing subscription read.
+    hears: BTreeSet<String>,
+}
+
+struct Entry {
+    held: SharedState,
+    /// When its last settle that ran began, since flume host started.
+    settled: Option<Seconds>,
+    /// When the clock last rang for it, until a settle of it begins.
+    rung: Option<Seconds>,
+    /// A place on its branch came, went or ended since its last settle.
+    woken: bool,
+    time: Time,
+}
+
+/// When something is next pending on a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Time {
+    /// To be worked out again.
+    Unknown,
+    /// At a time, or never while nothing tells flume host of it.
+    Known(Option<Seconds>),
+}
+
+/// Whether `held` counts as a place on the branch of its base.
+fn stands(held: &HeldState) -> bool {
+    matches!(held.phase, Phase::Making { .. } | Phase::Live)
+}
+
+fn live_base(held: &HeldState) -> bool {
+    held.phase == Phase::Live && base_place(&held.place.kind)
+}
+
+impl Memory {
+    /// A place on `place`'s base came, went or ended: the base place that has
+    /// that branch reads who is on it.
+    fn wake_base(&mut self, place: &PlaceRecord) {
+        for entry in self.places.values_mut() {
+            let of = &entry.held.place;
+            if live_base(&entry.held)
+                && of.repository == place.repository
+                && of.branch == place.base
+                && of.id != place.id
+            {
+                entry.woken = true;
+                entry.time = Time::Unknown;
+            }
+        }
+    }
+
+    /// What a live base place's branch and fixes read now; none for any other
+    /// place.
+    fn base_read(&self, held: &HeldState) -> Option<BaseRead> {
+        live_base(held).then(|| {
+            let others = self.places.values().map(|entry| &entry.held);
+            BaseRead::of(held, others)
+        })
+    }
+
+    /// Works out the time of each place that changed.
+    fn times(&mut self, owing: &Owing, now: Seconds) {
+        let changed = self.places.iter();
+        let times: Vec<(String, Option<Seconds>)> = changed
+            .filter(|(_, entry)| entry.time == Time::Unknown)
+            .map(|(id, entry)| {
+                let base = self.base_read(&entry.held);
+                let hears = self.hears.contains(&entry.held.place.repository);
+                (id.clone(), entry.next(owing, now, base.as_ref(), hears))
+            })
+            .collect();
+        for (id, time) in times {
+            if let Some(entry) = self.places.get_mut(&id) {
+                entry.time = Time::Known(time);
+            }
+        }
+    }
+}
+
+impl Entry {
+    fn new(held: SharedState) -> Entry {
+        Entry {
+            held,
+            settled: None,
+            rung: None,
+            woken: false,
+            time: Time::Unknown,
+        }
+    }
+
+    fn at(&self) -> Option<Seconds> {
+        match self.time {
+            Time::Known(at) => at,
+            Time::Unknown => None,
+        }
+    }
+
+    /// When something is next pending on the place, as it stands at `now`. A
+    /// place whose merge queue is heard (`hears`) waits for its change, and a
+    /// place that waits on its caller for its stall. What nothing tells of is
+    /// read again [`AGAIN`] after its last settle began. A time that came and
+    /// that a settle did not serve comes again as late, so no place is
+    /// settled in a loop.
+    fn next(
+        &self,
+        owing: &Owing,
+        now: Seconds,
+        base: Option<&BaseRead>,
+        hears: bool,
+    ) -> Option<Seconds> {
+        let held = &*self.held;
+        let again = self.settled.map_or(0, |at| at + AGAIN);
+        let unsettled = self.settled.is_none() && moved_by_its_merge_queue(held);
+        let asked = match pending(held, owing, now, base, hears) {
+            _ if self.woken || unsettled => Some(0),
+            None | Some(Pending::Time) => None,
+            Some(_) => Some(again),
+        };
+        let submission = &held.submission;
+        let request = (hears && held.phase == Phase::Live && submission.request.is_some())
+            .then(|| submission.request_read.map_or(0, |at| at + REQUEST_AGAIN))
+            .map(|at| at.max(again));
+        let stall = stalls_at(held, now, base.map(|base| base.on_branch)).map(|at| {
+            let served = self.settled.is_some_and(|settled| settled >= at);
+            if served {
+                again
+            } else {
+                at
+            }
+        });
+        let next = [asked, request, stall].into_iter().flatten().min()?;
+        Some(self.rung.map_or(next, |at| next.max(at + AGAIN)))
+    }
+}
+
+impl Wakes {
+    fn lock(&self) -> MutexGuard<'_, Memory> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The place `id` stands as `held` from now on.
+    pub(crate) fn keeps(&self, id: &str, held: &SharedState) {
+        let mut memory = self.lock();
+        if let Some(unread) = &mut memory.unread {
+            unread.remove(id);
+        }
+        let entry = memory.places.entry(id.to_string());
+        let mut stood = false;
+        let entry = entry
+            .and_modify(|entry| {
+                stood = stands(&entry.held);
+                entry.held = held.clone();
+                entry.time = Time::Unknown;
+            })
+            .or_insert_with(|| Entry::new(held.clone()));
+        if stood != stands(&entry.held) {
+            memory.wake_base(&held.place);
+        }
+    }
+
+    /// This computer registers the place `id` no more.
+    pub(crate) fn forget(&self, id: &str) {
+        let mut memory = self.lock();
+        if let Some(entry) = memory.places.remove(id) {
+            if stands(&entry.held) {
+                memory.wake_base(&entry.held.place);
+            }
+        }
+        if let Some(unread) = &mut memory.unread {
+            unread.remove(id);
+        }
+    }
+
+    /// Every place was read, and those of `unread` did not read.
+    pub(crate) fn know(&self, unread: BTreeSet<String>) {
+        self.lock().unread = Some(unread);
+    }
+
+    /// What this memory lacks is not known, so every place is read again.
+    pub(crate) fn unknow(&self) {
+        self.lock().unread = None;
+    }
+
+    /// The places that did not read; none until every place was read once.
+    pub(crate) fn unread(&self) -> Option<BTreeSet<String>> {
+        self.lock().unread.clone()
+    }
+
+    /// Each place that reads, in order of the places; none until every place
+    /// was read once.
+    pub(crate) fn every(&self) -> Option<Vec<SharedState>> {
+        let memory = self.lock();
+        memory.unread.as_ref()?;
+        let mut every: Vec<SharedState> = memory
+            .places
+            .values()
+            .map(|entry| entry.held.clone())
+            .collect();
+        every.sort_by(|one, other| one.place.id.cmp(&other.place.id));
+        Some(every)
+    }
+
+    /// A settle of `place` begins at `now`, and reads whatever woke it.
+    pub(crate) fn settles(&self, place: &PlaceId, now: Seconds) {
+        let mut memory = self.lock();
+        let mut of_place = memory.places.values_mut();
+        if let Some(entry) = of_place.find(|entry| entry.held.place.id == *place) {
+            entry.settled = Some(now);
+            entry.rung = None;
+            entry.woken = false;
+            entry.time = Time::Unknown;
+        }
+    }
+
+    /// The standing subscription read the merge queue of `repositories`, or of
+    /// none where it ended.
+    fn hears(&self, hears: impl FnOnce(&mut BTreeSet<String>)) {
+        let mut memory = self.lock();
+        let was = memory.hears.clone();
+        hears(&mut memory.hears);
+        let moved: BTreeSet<String> = was.symmetric_difference(&memory.hears).cloned().collect();
+        for entry in memory.places.values_mut() {
+            if moved.contains(&entry.held.place.repository) {
+                entry.time = Time::Unknown;
+            }
+        }
+    }
+}
+
 impl Engine {
+    /// Reads every place once, or, once that was done, each place that did
+    /// not read then, and says each that newly does not. From then on
+    /// [`Engine::known`] gives them from memory. Every write of a place keeps
+    /// the memory as it leaves the place.
+    pub(crate) fn know_every(&self) {
+        let unread = self.store.know_every();
+        for (place, why) in self.store.newly_unread(&unread) {
+            self.log(&format!(
+                "the place {place} cannot be read, and stands still: {why}"
+            ));
+        }
+    }
+
+    /// Every place's held state, from memory once every place was read, and
+    /// read from the stores until then.
+    pub(crate) fn known(&self) -> Vec<SharedState> {
+        let known = self.store.wakes().every();
+        known.unwrap_or_else(|| self.every_held())
+    }
+
+    /// Reads again each of `places`, whose events grew: a place by its id in
+    /// the stores or by its path. None where what changed is not known, after
+    /// which every place is read again.
+    pub fn moved(&self, places: Option<&BTreeSet<String>>) {
+        let Some(places) = places else {
+            self.store.wakes().unknow();
+            return self.know_every();
+        };
+        for place in places {
+            self.store.read_named(place);
+        }
+    }
+
     /// The places that `changes` of their merge queue can move: those on a
     /// branch that moved whose submission is in flight, and the base places
-    /// of such a branch. It reads held state alone.
+    /// of such a branch. It reads held state alone. The merge queue of each
+    /// repository that `changes` holds whole is heard from now on, so a place
+    /// whose submission is in flight there waits for its change.
     pub fn moved_by(&self, changes: &QueueChanges) -> Vec<PlaceId> {
-        let every = self.every_held().into_iter();
-        every
+        let whole = changes
+            .0
+            .iter()
+            .filter(|(_, moved)| **moved == Moved::Whole);
+        let read: Vec<String> = whole.map(|(repository, _)| repository.clone()).collect();
+        let every = self.known().into_iter();
+        let moved = every
             .filter(|held| changes.move_place(held))
             .map(|held| held.place.id.clone())
-            .collect()
+            .collect();
+        self.store.wakes().hears(|hears| hears.extend(read));
+        moved
+    }
+
+    /// The merge queue of each repository not in `followed` is heard no more.
+    pub(crate) fn hears_of(&self, followed: &BTreeSet<String>) {
+        let wakes = self.store.wakes();
+        wakes.hears(|hears| hears.retain(|repository| followed.contains(repository)));
+    }
+
+    /// No merge queue is heard until a subscription reads it again: each
+    /// place that waits for one is settled each minute meanwhile.
+    pub fn hears_none(&self) {
+        self.store.wakes().hears(BTreeSet::clear);
+    }
+
+    /// How long until the clock rings for the first place, none where no
+    /// place waits for a time.
+    pub fn rings_in(&self) -> Option<Seconds> {
+        let (owing, now) = (self.owing(), self.host.now());
+        let mut memory = self.store.wakes().lock();
+        memory.times(&owing, now);
+        let first = memory.places.values().filter_map(Entry::at).min();
+        first.map(|at| at.saturating_sub(now))
+    }
+
+    /// The places that the clock rings for now, whose time has come, the
+    /// earliest first. It rings for none of them again within a minute, unless
+    /// a settle of the place begins.
+    pub fn ring(&self) -> Vec<PlaceId> {
+        let (owing, now) = (self.owing(), self.host.now());
+        let mut memory = self.store.wakes().lock();
+        memory.times(&owing, now);
+        let mut rung: Vec<(Seconds, PlaceId)> = vec![];
+        for entry in memory.places.values_mut() {
+            if let Some(at) = entry.at().filter(|at| *at <= now) {
+                rung.push((at, entry.held.place.id.clone()));
+                entry.rung = Some(now);
+                entry.time = Time::Unknown;
+            }
+        }
+        rung.sort();
+        rung.into_iter().map(|(_, place)| place).collect()
+    }
+
+    /// Works out every place's time again, as the host's deliveries stand: an
+    /// end that a recipient confirmed moves a tidied place with no event of
+    /// its own.
+    pub(crate) fn times_again(&self) {
+        for entry in self.store.wakes().lock().places.values_mut() {
+            entry.time = Time::Unknown;
+        }
     }
 }
 

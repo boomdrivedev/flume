@@ -16,6 +16,7 @@ use crate::machine::state::{OpenAct, PlaceState, Reads};
 use crate::machine::turn::{Given, Turn};
 use crate::machine::words::{Known, LiveSecrets};
 use crate::unread::UnreadPlace;
+use crate::wakes::Wakes;
 use flume_events::v10;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -214,6 +215,8 @@ pub struct HeldStates {
     again: Again,
     /// The computer's own documents.
     computer: Documents,
+    /// When each place wakes, from what this memory keeps of it.
+    wakes: Wakes,
     /// Told of each change of what this memory holds.
     told: Option<Told>,
 }
@@ -292,7 +295,11 @@ impl HeldStates {
     /// Forgets the place `id`, which this computer registers no more.
     fn forget(&self, id: &str) {
         self.secrets.hold(id, vec![]);
-        let held = self.lock().remove(id).is_some();
+        let held = {
+            let mut kept = self.lock();
+            self.wakes.forget(id);
+            kept.remove(id).is_some()
+        };
         let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
         expected.remove(id);
         drop(expected);
@@ -385,6 +392,8 @@ impl HeldStates {
             held: state.held.clone().into(),
             state: Arc::new(state),
         };
+        // Beside the insert, under its lock, so the wakes hold the newest.
+        self.wakes.keeps(id, &kept.held);
         all.insert(id.to_string(), kept.clone());
         kept
     }
@@ -919,6 +928,36 @@ impl Joined {
             .collect()
     }
 
+    /// When each place wakes.
+    pub(crate) fn wakes(&self) -> &Wakes {
+        &self.kept.wakes
+    }
+
+    /// Reads into memory every place that this computer registers, or, where
+    /// that was done, each that did not read then. Gives each place that does
+    /// not read, and why, but for one whose drive's store does not open. Where
+    /// the computer's own store cannot be read, memory stays as it was.
+    pub(crate) fn know_every(&self) -> Vec<Unread> {
+        let found = match self.kept.wakes.unread() {
+            Some(unread) => unread.iter().filter_map(|id| self.find_id(id)).collect(),
+            None if self.registry().is_err() => return vec![],
+            None => self.find_every(),
+        };
+        let unread = found.iter().filter(|found| found.held().is_none());
+        self.kept
+            .wakes
+            .know(unread.map(|found| found.id.clone()).collect());
+        EveryPlace::of(found).unread
+    }
+
+    /// Reads into memory the place that `name` names, its id in the stores or
+    /// its path, where this computer registers it.
+    pub(crate) fn read_named(&self, name: &str) {
+        if self.find_id(name).is_none() {
+            self.find_at(&PlaceId::new(name));
+        }
+    }
+
     /// The place whose id is `id` as the stores hold it now, none where this
     /// computer does not register it.
     pub(crate) fn find_id(&self, id: &str) -> Option<PlaceFound> {
@@ -1416,8 +1455,10 @@ impl Joined {
     /// ([`changes::unsaid`]).
     fn remember(&self, place: &PlaceId, change: impl FnOnce(&mut HeldState)) {
         let mut kept = self.kept.lock();
-        let one = kept.values_mut().find(|kept| kept.held.place.id == *place);
-        let Some(one) = one else {
+        let one = kept
+            .iter_mut()
+            .find(|(_, kept)| kept.held.place.id == *place);
+        let Some((id, one)) = one else {
             return;
         };
         let mut state = (*one.state).clone();
@@ -1427,6 +1468,7 @@ impl Joined {
         }
         one.held = state.held.clone().into();
         one.state = Arc::new(state);
+        self.kept.wakes.keeps(id, &one.held);
     }
 
     /// Removes the folder of a place that was not made, where none stands at

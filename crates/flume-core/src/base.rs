@@ -78,9 +78,12 @@ pub(crate) fn submission_in_flight(held: &HeldState) -> bool {
 
 /// The places of `every` of `place`'s repository whose base is its branch
 /// that are being made or live.
-pub(crate) fn on_branch_in(every: &[SharedState], place: &PlaceRecord) -> Vec<PlaceId> {
+pub(crate) fn on_branch_in<'a>(
+    every: impl IntoIterator<Item = &'a SharedState>,
+    place: &PlaceRecord,
+) -> Vec<PlaceId> {
     every
-        .iter()
+        .into_iter()
         .filter(|other| {
             matches!(other.phase, Phase::Making { .. } | Phase::Live)
                 && other.place.repository == place.repository
