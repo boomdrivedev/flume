@@ -94,7 +94,7 @@ pub(super) fn tools() -> Value {
                     "name": text("The place's name."),
                     "title": text("The line that the work lands under, after the type that its kind lands as, for a reader of the release notes: one line of 1 to 200 characters. The place's name in words where none is given; a title with a type of its own, such as `fix: `, keeps it. The title of a base place, one whose kind has no stages, lands after the type `chore(bolt)` instead; a base place with no title lands under the merge queue's own line."),
                     "brief": text("The brief, as text."),
-                    "rule": texts("Each rule that the work must keep, as `<name>@<version>`, in the order that the agent gets them. The agent of each stage that asks for them gets the full text of each at its start, as the repository's own command prints it, and the stage waits while one cannot be read. flume takes none from the brief's words."),
+                    "rule": texts("Each rule that the work must keep, as `<name>@<version>`, in the order that a source gets them. flume hands their names to the command of each source that a stage's `context` asks, and puts what it prints in what the agent starts with. While a command fails, no agent of such a stage starts: the stage waits, and flume asks again each minute. flume takes no rule from the brief's words."),
                     "base": text("The base the place is cut from and lands on."),
                     "recipient": texts("Each recipient of the place's ends: a session's name or a role's address."),
                     "mark": text("The caller's mark."),
