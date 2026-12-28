@@ -217,6 +217,47 @@ pub(crate) struct OwnFacts {
     pub lives: Vec<(Identity, Observation)>,
 }
 
+/// What the host's part gives of a place's agents, which a status of another
+/// place shows too: its first agent, what a notice needs to know of the agent
+/// of its live start, and the life of each start that can hold room.
+#[derive(Clone)]
+pub(crate) struct AgentFacts {
+    pub first: Option<FirstAgent>,
+    pub agent: Option<AgentRead>,
+    pub lives: Vec<(Identity, Observation)>,
+}
+
+/// The first agent of a place, by its identity, as a status read it.
+#[derive(Clone)]
+pub(crate) struct FirstAgent {
+    pub identity: String,
+    pub state: AgentState,
+    pub observation: Observation,
+}
+
+impl OwnFacts {
+    /// What the host's part gives of the place's agents.
+    pub(crate) fn agents(&self) -> AgentFacts {
+        AgentFacts {
+            first: self.status.agent.as_ref().map(|agent| FirstAgent {
+                identity: agent.identity.clone(),
+                state: agent.state,
+                observation: agent.observation.clone(),
+            }),
+            agent: self.agent,
+            lives: self.lives.clone(),
+        }
+    }
+}
+
+/// What a notice needs to know of an agent read in `state` and `asking`.
+fn agent_read(state: AgentState, asking: Reading) -> AgentRead {
+    AgentRead {
+        waits: state == AgentState::Waiting && asking == Reading::No,
+        asks: state == AgentState::Asking || asking == Reading::Yes,
+    }
+}
+
 /// What a place's status takes from elsewhere than the place.
 pub(crate) struct Elsewhere<'a> {
     /// The places on its branch, of a base place.
@@ -402,6 +443,7 @@ impl Engine {
     /// [`Engine::place_status`], which waits for the merge queue until
     /// `until`.
     pub(crate) fn place_status_by(&self, held: &HeldState, until: Instant) -> PlaceStatus {
+        let _pass = self.history.pass([&held.place]);
         let read = self
             .repository_reads(&[held], &[], until)
             .places
@@ -480,6 +522,40 @@ impl Engine {
             .collect();
         status.label = self.label_of(place);
         status
+    }
+
+    /// The life of each start of `held` that can hold room, by its identity.
+    fn lives_of(&self, held: &HeldState) -> Vec<(Identity, Observation)> {
+        held.stages
+            .iter()
+            .filter_map(|stage| stage.start.as_ref())
+            .filter(|start| !start.command && !start.exited())
+            .map(|start| (start.identity.clone(), self.life(&held.place.id, start)))
+            .collect()
+    }
+
+    /// What the host's part gives of the agents of `held`, as
+    /// [`Engine::own_facts`] reads them, with nothing else of the place read:
+    /// neither its history, its tree and its change, nor its merge queue.
+    pub(crate) fn agent_facts(&self, held: &HeldState) -> AgentFacts {
+        let id = &held.place.id;
+        let first = held.live_starts().chain(self.left_agent(held)).next();
+        let read = first.map(|(_, start)| {
+            let life = self.life(id, start);
+            let reading = self.read_agent(id, start);
+            let first = FirstAgent {
+                identity: start.identity.to_string(),
+                state: reading.state,
+                observation: self.whole_with(id, start, life, &reading),
+            };
+            (first, agent_read(reading.state, reading.asking))
+        });
+        let (first, agent) = read.unzip();
+        AgentFacts {
+            first,
+            agent: held.live_start().and(agent),
+            lives: self.lives_of(held),
+        }
     }
 
     /// Every fact of one place that lives in it or in its repository, as it
@@ -789,17 +865,8 @@ impl Engine {
         let reading = held
             .live_start()
             .and(agent.as_ref())
-            .map(|agent| AgentRead {
-                waits: agent.state == AgentState::Waiting && agent.asking == Reading::No,
-                asks: agent.state == AgentState::Asking || agent.asking == Reading::Yes,
-            });
-        let lives = held
-            .stages
-            .iter()
-            .filter_map(|stage| stage.start.as_ref())
-            .filter(|start| !start.command && !start.exited())
-            .map(|start| (start.identity.clone(), self.life(&place.id, start)))
-            .collect();
+            .map(|agent| agent_read(agent.state, agent.asking));
+        let lives = self.lives_of(held);
         let change = change.cloned();
         let status = PlaceStatus {
             place: place.id.clone(),
@@ -1028,7 +1095,7 @@ impl Engine {
             .history
             .head(&place.repository, &place.branch)
             .unwrap_or_else(|| place.base_revision.clone());
-        match change.read_change(&place.repository, &head, &place.name) {
+        match self.change_read(change.as_ref(), place, &head) {
             ChangeRead::Read { facts } => group_status(held, index, &facts),
             ChangeRead::CouldNotRead { .. } => None,
         }

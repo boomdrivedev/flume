@@ -27,7 +27,7 @@ use crate::ends::is_tidied_at;
 use crate::joined::{EveryPlace, FoundState, PlaceFound, SharedState};
 use crate::observe::Seen;
 use crate::repository::RepositoryPart;
-use crate::status::{merge_queue_by, CopiesReading, Elsewhere, OwnFacts};
+use crate::status::{merge_queue_by, AgentFacts, CopiesReading, Elsewhere, OwnFacts};
 use crate::{side_by_side, Answer, Engine, HostStatus, PlaceStatus, UnreadPlace};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,8 +39,10 @@ pub struct PlacePart {
     found: PlaceFound,
     /// What was read where the place lives; none for a place that does not
     /// read, and for one that a status of another place read the held state
-    /// alone of.
+    /// alone of, or its agents alone.
     own: Option<OwnFacts>,
+    /// Its agents, where a status of another place read them alone.
+    agents: Option<AgentFacts>,
     read_at: Seconds,
 }
 
@@ -60,6 +62,22 @@ impl PlacePart {
     pub fn moved_by_its_merge_queue(&self) -> bool {
         self.held()
             .is_some_and(|held| crate::pending::moved_by_its_merge_queue(held))
+    }
+
+    /// Whether each fact of the place was read, or it does not read.
+    fn whole(&self) -> bool {
+        self.own.is_some() || self.held().is_none()
+    }
+
+    /// Whether a status of the place at `place` can show it: it stands there,
+    /// or is a tidied one kept for it.
+    fn shows(&self, place: &PlaceId) -> bool {
+        self.place() == Some(place) || self.held().is_some_and(|held| is_tidied_at(held, place))
+    }
+
+    fn agents(&self) -> Option<AgentFacts> {
+        let own = self.own.as_ref().map(OwnFacts::agents);
+        own.or_else(|| self.agents.clone())
     }
 
     fn held(&self) -> Option<&SharedState> {
@@ -83,6 +101,17 @@ pub struct StatusParts {
 }
 
 impl StatusParts {
+    /// The places, by their ids, that a status of `place`, or of every place
+    /// for none, shows and whose facts are still to read: a status of another
+    /// place read their agents alone.
+    pub fn due<'a>(&'a self, place: Option<&'a PlaceId>) -> impl Iterator<Item = &'a String> {
+        let due = self
+            .places
+            .iter()
+            .filter(move |(_, part)| !part.whole() && place.is_none_or(|place| part.shows(place)));
+        due.map(|(id, _)| id)
+    }
+
     /// The parts of the places in order of their paths, those of no known
     /// path first.
     fn in_order(&self) -> Vec<&Arc<PlacePart>> {
@@ -143,6 +172,10 @@ pub enum RepositoryAsked {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PartsAsked {
     pub places: PlacesAsked,
+    /// The one place that the status shows, none for every place: of each
+    /// other place that it reads, it reads the held state and the agents
+    /// alone, which the host's part shows.
+    pub only: Option<PlaceId>,
     /// Each repository to read, by its folder.
     pub repositories: BTreeMap<String, RepositoryAsked>,
     /// Whether the host's part is read, from every place's part.
@@ -165,6 +198,9 @@ enum Facts<'a> {
     Every,
     /// The place at this path, or the tidied ones kept for it.
     Of(&'a PlaceId),
+    /// As `Of`, with the agents of each other place, which the host's part
+    /// gives.
+    Shown(&'a PlaceId),
 }
 
 impl Engine {
@@ -192,6 +228,7 @@ impl Engine {
         }
         let asked = PartsAsked {
             places: PlacesAsked::Every,
+            only: None,
             repositories: repositories
                 .iter()
                 .map(|repository| (repository.clone(), RepositoryAsked::Whole))
@@ -227,7 +264,8 @@ impl Engine {
                 })
                 .collect(),
         };
-        self.read_found(kept, found, &Facts::Every, asked)
+        let facts = asked.only.as_ref().map_or(Facts::Every, Facts::Shown);
+        self.read_found(kept, found, &facts, asked)
     }
 
     /// `parts` with the places `found`, whose facts `facts` says to read, and
@@ -276,7 +314,11 @@ impl Engine {
                     self.store.find_id(&id)
                 })
                 .collect();
-            let (moved, _) = self.read_places(moved, &Facts::Every, &[], until);
+            let facts = match facts {
+                Facts::Shown(id) => Facts::Shown(id),
+                Facts::Every | Facts::Of(_) => Facts::Every,
+            };
+            let (moved, _) = self.read_places(moved, &facts, &[], until);
             fresh.extend(moved);
         }
         let host = self.read_shown_and_host(&parts, &mut fresh, &seen, asked.host);
@@ -302,13 +344,20 @@ impl Engine {
         let held: Vec<_> = found.iter().map(PlaceFound::held).collect();
         let read: Vec<bool> = match facts {
             Facts::Every => held.iter().map(Option::is_some).collect(),
-            Facts::Of(id) => named(&held, id),
+            Facts::Of(id) | Facts::Shown(id) => named(&held, id),
         };
+        let shown = matches!(facts, Facts::Shown(_));
+        let others: Vec<_> = (held.iter().zip(&read))
+            .map(|(held, read)| held.filter(|_| shown && !read))
+            .collect();
+        let agents = side_by_side(&others, |held| held.map(|held| self.agent_facts(held)));
         let read_at = self.host.now();
         let held: Vec<&HeldState> = (found.iter().zip(&read))
             .filter(|(_, read)| **read)
             .filter_map(|(of, _)| of.held().map(|held| &**held))
             .collect();
+        // One pass over them, so each one's history is read once.
+        let _pass = self.history.pass(held.iter().map(|held| &held.place));
         let mut reads = self.repository_reads(&held, bindings, until);
         let asks: Vec<_> = held
             .iter()
@@ -320,8 +369,10 @@ impl Engine {
         })
         .into_iter();
         drop(asks);
-        let parts = found.into_iter().zip(read).map(|(found, read)| PlacePart {
+        let found = found.into_iter().zip(read).zip(agents);
+        let parts = found.map(|((found, read), agents)| PlacePart {
             own: read.then(|| own.next()).flatten(),
+            agents,
             found,
             read_at,
         });
@@ -333,13 +384,13 @@ impl Engine {
     /// since. It reads no place.
     pub(crate) fn moved_lives(&self, parts: &StatusParts) -> Vec<String> {
         let moved = |part: &PlacePart| {
-            let (Some(held), Some(own)) = (part.found.held(), &part.own) else {
+            let (Some(held), Some(read)) = (part.found.held(), part.agents()) else {
                 return false;
             };
             let starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
             starts.into_iter().any(|start| {
-                let read = own.lives.iter().find(|(of, _)| *of == start.identity);
-                read.is_some_and(|(_, life)| self.life(&held.place.id, start).differs(life))
+                let life = read.lives.iter().find(|(of, _)| *of == start.identity);
+                life.is_some_and(|(_, life)| self.life(&held.place.id, start).differs(life))
             })
         };
         let places = parts.places.iter();
@@ -371,15 +422,15 @@ impl Engine {
             let every = parts.places.values().map(|part| &**part).chain(&*fresh);
             for part in every {
                 found.push(part.found.clone());
-                let Some(own) = &part.own else {
+                let (Some(held), Some(read)) = (part.held(), part.agents()) else {
                     continue;
                 };
-                let place = own.status.place.clone();
-                if let Some(agent) = &own.status.agent {
-                    states.insert(place.clone(), agent.state);
-                    whole.insert(agent.identity.clone(), agent.observation.clone());
+                let place = held.place.id.clone();
+                if let Some(first) = read.first {
+                    states.insert(place.clone(), first.state);
+                    whole.insert(first.identity, first.observation);
                 }
-                agents.extend(own.agent.map(|read| (place, read)));
+                agents.extend(read.agent.map(|read| (place, read)));
             }
             found.sort_by(|one, other| one.place.cmp(&other.place));
         }
@@ -499,6 +550,7 @@ mod tests {
         let whole = |of: &&str| (of.to_string(), RepositoryAsked::Whole);
         let asked = PartsAsked {
             places: PlacesAsked::Every,
+            only: None,
             repositories: repositories.iter().map(whole).collect(),
             host: true,
         };

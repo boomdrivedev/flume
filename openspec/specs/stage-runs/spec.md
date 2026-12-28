@@ -96,7 +96,7 @@ A stage that is not a conversation SHALL end only when its deliverable exists in
 #### Scenario: Facts never paired across heads
 
 - **WHEN** the head moves between the change's read and the newest commit's read in one settle
-- **THEN** the settle reads every fact again at the new head and never pairs the two (25)
+- **THEN** the settle takes every fact at the head that it read first and never pairs the two, and the next settle reads every fact at the new head (25)
 
 #### Scenario: Answered, a file changed, quiet
 

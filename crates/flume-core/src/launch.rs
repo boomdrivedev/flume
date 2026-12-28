@@ -1827,6 +1827,8 @@ impl Engine {
         id: &PlaceId,
         readiness: Readiness,
     ) -> Result<HeldState, String> {
+        // A step of the readiness can have moved the branch.
+        self.history.anew();
         let readiness = named_steps(readiness);
         let held = self
             .store

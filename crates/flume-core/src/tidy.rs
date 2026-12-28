@@ -338,6 +338,7 @@ impl Engine {
                 ended_at(&held),
             ),
         };
+        self.history.anew();
         // remove-branch's answer, and none for a base place or a standing
         // role's place, whose branch it never judged.
         let judged = !base && !place.standing_role() && !renamed;
