@@ -16,8 +16,8 @@
 //! weir-attach-forms-the-address-of-each-socket-at-the-clouds-origin). Each
 //! frame is text holding one message of a version of the socket's schema
 //! that flume host speaks, `v1.Capacity`, `v2.Repositories`, `v4.Capacity`
-//! or `v5.Versions`, each formed through the Rust of the pinned copy of
-//! the published schemas
+//! `v5.Versions` or `v9.Kinds`, each formed through the Rust that weir
+//! writes from the cloud's schema
 //! (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema,
 //! a-tool-builds-each-schema-only-from-its-pinned-set). The capacity goes
 //! first on each connection, and again only when it changes, under a new
@@ -125,6 +125,19 @@
 //! each-tool-offers-only-schema-versions-the-cloud-speaks,
 //! the-host-object-keeps-each-hosts-last-versions).
 //!
+//! Version 9 carries the kinds that the host holds: each entry of the
+//! host's own lock, its identity and its hash as they stand there, with the
+//! label its package declares ([`HostKinds`]). They are the host's, so
+//! every account's socket carries the same, and none that only a repository
+//! declares is among them, since the drives of an account read the one list.
+//! They are read with the capacity at each reading. A connection sends
+//! `v9.Kinds` whole at the first `v4.Spoken` on it that names 9, after the
+//! versions, and again at each change of the lock, each time under a new
+//! id. An empty lock sends an empty list, since no message says that the
+//! kinds are not known; so a lock that cannot be read sends nothing and is
+//! said in one line (nothing-starts-on-a-kind-no-host-holds,
+//! each-tool-offers-only-schema-versions-the-cloud-speaks).
+//!
 //! Its tasks are weir-resident's, its waits tokio's, and the core's calls
 //! run through [`Tasks::core`]
 //! (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate,
@@ -138,9 +151,9 @@ use super::repositories::{Held, Repositories};
 use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
-use flume_core::{HostCapacity, RoomWanted, StreamCapacity};
-use flume_host_socket::{v1, v2, v3, v4, v5, v7, v8};
-use flume_seams::{Follow, FollowedRepository, SetVersions};
+use flume_core::{HeldKind, HostCapacity, KindsHeld, RoomWanted, StreamCapacity};
+use flume_host_socket::{v1, v2, v3, v4, v5, v7, v8, v9};
+use flume_seams::{Follow, FollowedRepository, LockEntry, SetVersions};
 use futures::{SinkExt as _, StreamExt as _};
 use livestore_schema::Event as _;
 use serde_json::Value;
@@ -172,6 +185,12 @@ pub const STREAMS_LIMIT: usize = 16;
 /// The most of the account's waiting stages that version 4 lists in a
 /// stream.
 pub const WAITING_LIMIT: usize = 64;
+
+/// The most kinds that version 9 carries.
+pub const KINDS_LIMIT: usize = 256;
+
+/// The most characters of a kind's label that version 9 carries.
+pub const LABEL_LIMIT: usize = 64;
 
 /// How often each socket sends a WebSocket ping, and how long it waits for
 /// a frame after one before it takes the socket as dropped
@@ -450,6 +469,75 @@ pub fn versions_frame(id: &str, versions: &v5::Versions) -> String {
         args: versions,
     })
     .unwrap_or_else(|error| unreachable!("versions always write as JSON: {error}"))
+}
+
+/// What version 9 carries of the host's kinds, and the words naming each
+/// kind and each label it leaves out and why.
+#[derive(Clone, Debug)]
+pub struct KindsCarried {
+    pub kinds: v9::Kinds,
+    pub left_out: Vec<String>,
+}
+
+/// The message of version 9 of the kinds `held`, in the lock's order: each
+/// kind's identity and hash as the lock records them, and its label. A
+/// label longer than [`LABEL_LIMIT`] characters goes as null, and a kind
+/// that version 9 does not take, or past the first [`KINDS_LIMIT`], is left
+/// out, since the cloud closes the socket at a frame its schema refuses;
+/// the words name each.
+pub fn kinds_carried(held: &[HeldKind]) -> KindsCarried {
+    let mut left_out = vec![];
+    let mut kinds: Vec<v9::HeldKind> = vec![];
+    for HeldKind { entry, label } in held {
+        let kind = &entry.kind.spelled;
+        let label = label.clone().filter(|label| {
+            let fits = label.chars().count() <= LABEL_LIMIT;
+            if !fits {
+                left_out.push(format!(
+                    "the label of the kind {kind}, longer than the {LABEL_LIMIT} characters version 9 carries"
+                ));
+            }
+            fits
+        });
+        let one = v9::HeldKind {
+            kind: kind.clone(),
+            hash: entry.hash.clone(),
+            label,
+        };
+        let alone = kinds_args(&v9::Kinds {
+            kinds: vec![one.clone()],
+        });
+        if let Err(refused) = flume_host_socket::check(v9::Kinds::NAME, &alone) {
+            left_out.push(format!("the kind {kind}: {refused}"));
+        } else if kinds.len() == KINDS_LIMIT {
+            left_out.push(format!(
+                "the kind {kind}, past the {KINDS_LIMIT} kinds version 9 carries"
+            ));
+        } else {
+            kinds.push(one);
+        }
+    }
+    KindsCarried {
+        kinds: v9::Kinds { kinds },
+        left_out,
+    }
+}
+
+/// The args of a `v9.Kinds` of `kinds`, as their JSON.
+fn kinds_args(kinds: &v9::Kinds) -> Value {
+    serde_json::to_value(kinds)
+        .unwrap_or_else(|error| unreachable!("kinds always write as JSON: {error}"))
+}
+
+/// The frame `{"id", "name": "v9.Kinds", "args"}` of the args `kinds` under
+/// the id `id`, as its JSON.
+pub fn kinds_frame(id: &str, kinds: &Value) -> String {
+    serde_json::to_string(&Frame {
+        id,
+        name: v9::Kinds::NAME,
+        args: kinds,
+    })
+    .unwrap_or_else(|error| unreachable!("kinds always write as JSON: {error}"))
 }
 
 /// The frame `{"id", "name": "v2.Repositories", "args"}` of the drive
@@ -898,6 +986,12 @@ impl Reported {
         self.spoken.contains(&5)
     }
 
+    /// Whether the cloud named version 9 in a `v4.Spoken` on this
+    /// connection.
+    pub fn speaks_nine(&self) -> bool {
+        self.spoken.contains(&9)
+    }
+
     /// The drives of the account's `host.toml`, as a set.
     fn drives(&self) -> BTreeSet<String> {
         self.drives.iter().cloned().collect()
@@ -1105,6 +1199,67 @@ impl HostVersions {
         self.last = args;
         true
     }
+}
+
+/// The host's kinds that each socket follows: the entries of the host's
+/// lock last read, and the channel that holds the args of their `v9.Kinds`,
+/// none until a lock is read. Each connection sends them under an id of its
+/// own.
+pub struct HostKinds {
+    entries: Option<Vec<LockEntry>>,
+    sender: watch::Sender<Option<Value>>,
+}
+
+impl Default for HostKinds {
+    fn default() -> HostKinds {
+        HostKinds::new()
+    }
+}
+
+impl HostKinds {
+    /// No lock read yet.
+    pub fn new() -> HostKinds {
+        HostKinds {
+            entries: None,
+            sender: watch::Sender::new(None),
+        }
+    }
+
+    /// The channel each socket follows.
+    pub fn follow(&self) -> watch::Receiver<Option<Value>> {
+        self.sender.subscribe()
+    }
+
+    /// The entries of the lock last read, which the core's next reading
+    /// compares with the lock's, none before the first.
+    pub fn known(&self) -> Option<Vec<LockEntry>> {
+        self.entries.clone()
+    }
+
+    /// Takes a reading of the host's lock, `held`, into the channel, which
+    /// moves only where what version 9 carries differs from before, and
+    /// gives the words of what version 9 leaves out ([`kinds_carried`]).
+    pub fn read(&mut self, held: KindsHeld) -> Vec<String> {
+        let carried = kinds_carried(&held.kinds);
+        let args = Some(kinds_args(&carried.kinds));
+        self.sender.send_if_modified(|before| {
+            let moved = *before != args;
+            if moved {
+                *before = args;
+            }
+            moved
+        });
+        self.entries = Some(held.entries);
+        carried.left_out
+    }
+}
+
+/// What each socket follows of the host beside its capacity: its versions
+/// ([`HostVersions::follow`]) and its kinds ([`HostKinds::follow`]).
+#[derive(Clone)]
+pub struct HostReports {
+    pub versions: watch::Receiver<Option<SentVersions>>,
+    pub kinds: watch::Receiver<Option<Value>>,
 }
 
 /// The modification time of an account's `host.toml` that flume host
@@ -1652,16 +1807,40 @@ fn versions_due(
     Some(held.frame)
 }
 
+/// The host's `v9.Kinds` due on a connection: none until the cloud named
+/// version 9 in a `v4.Spoken` on it, or while `kinds` holds none; else the
+/// kinds that `kinds` holds, whole under a new id, a random UUID of version
+/// 4, where they differ from those the connection last sent, `sent`, which
+/// then takes them (each-tool-offers-only-schema-versions-the-cloud-speaks).
+fn kinds_due(
+    reported: &Reported,
+    kinds: &watch::Receiver<Option<Value>>,
+    sent: &mut Option<Value>,
+) -> Option<String> {
+    if !reported.speaks_nine() {
+        return None;
+    }
+    let held = kinds.borrow().clone()?;
+    if sent.as_ref() == Some(&held) {
+        return None;
+    }
+    let frame = kinds_frame(&uuid::Uuid::new_v4().to_string(), &held);
+    *sent = Some(held);
+    Some(frame)
+}
+
 /// One connection of the account's socket: the drives of the account's
 /// `host.toml` read as it opens; the capacity of version 1 the channel
 /// holds first, then again at each change of the channel that changes what
 /// version 1 carries, until the cloud names version 4 in a `v4.Spoken`; from
 /// then on the account's `v4.Capacity` ([`listed_due`]) at that `v4.Spoken`
 /// and at each change of it, and no `v1.Capacity`; once the cloud names
-/// version 5 in a `v4.Spoken`, the host's versions `versions` holds
+/// version 5 in a `v4.Spoken`, the host's versions of `reports`
 /// ([`versions_due`]) at that `v4.Spoken`, after the account's
-/// `v4.Capacity`, and at each move of `versions` to versions under an id
-/// it has not sent; each frame of the cloud's read, a `v2.Drives` with the read after it ([`after_drives`]), which is
+/// `v4.Capacity`, and at each move of them to versions under an id
+/// it has not sent; once it names version 9, the host's kinds of `reports`
+/// ([`kinds_due`]) at that `v4.Spoken`, after the versions, and at each
+/// change of them; each frame of the cloud's read, a `v2.Drives` with the read after it ([`after_drives`]), which is
 /// kept in its place where it is a `v8.Drives` that reads and is else
 /// handled next as any other; and once the cloud has sent a `v2.Drives`,
 /// the repositories due ([`Reported::due`]) after each `v2.Drives` or
@@ -1672,12 +1851,13 @@ async fn connection(
     talk: &Talk<'_>,
     socket: &mut Socket,
     capacity: &mut watch::Receiver<Option<Sent>>,
-    versions: &mut watch::Receiver<Option<SentVersions>>,
+    reports: &mut HostReports,
     repositories: &mut watch::Receiver<Option<Held>>,
     last: &mut LastListed,
     stop: &tokio_util::sync::CancellationToken,
 ) -> Closed {
     let attached = talk.attached;
+    let HostReports { versions, kinds } = reports;
     let mut reported = Reported::new();
     talk.named(&mut reported).await;
     let first = capacity.borrow_and_update().clone();
@@ -1694,13 +1874,17 @@ async fn connection(
     let mut listed_here = false;
     // The id of the `v5.Versions` this connection last sent.
     let mut sent_v5: Option<String> = None;
+    // The kinds this connection last sent in a `v9.Kinds`.
+    let mut sent_v9: Option<Value> = None;
     versions.borrow_and_update();
+    kinds.borrow_and_update();
     repositories.borrow_and_update();
     let mut pings = tokio::time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
     pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut awaiting: Option<Instant> = None;
     let mut following = true;
     let mut versioning = true;
+    let mut holding = true;
     let mut reporting = true;
     // What was read after a `v2.Drives` and is not handled yet.
     let mut ahead: Option<Read> = None;
@@ -1768,6 +1952,7 @@ async fn connection(
                         due.push(frame);
                     }
                     due.extend(versions_due(&reported, versions, &mut sent_v5));
+                    due.extend(kinds_due(&reported, kinds, &mut sent_v9));
                     if let Err(why) = send_all(socket, due).await {
                         return Closed::Dropped(why);
                     }
@@ -1818,6 +2003,17 @@ async fn connection(
                 }
                 Err(_) => versioning = false,
             },
+            moved = kinds.changed(), if holding => match moved {
+                Ok(()) => {
+                    kinds.borrow_and_update();
+                    if let Some(frame) = kinds_due(&reported, kinds, &mut sent_v9) {
+                        if let Err(why) = send(socket, Message::text(frame)).await {
+                            return Closed::Dropped(why);
+                        }
+                    }
+                }
+                Err(_) => holding = false,
+            },
             _ = pings.tick() => {
                 if let Err(why) = send(socket, Message::Ping(Default::default())).await {
                     return Closed::Dropped(why);
@@ -1847,14 +2043,15 @@ async fn connection(
 /// cloud's frames, keeps its drives and their registered repositories in
 /// the account's `host.toml` through the core's calls of `tasks`, hands
 /// each drive's follows to `follows`, and sends the repositories that
-/// `repositories` holds once the cloud has spoken version 2, and the host's
-/// versions that `versions` holds once it has spoken version 5. It keeps
+/// `repositories` holds once the cloud has spoken version 2, the host's
+/// versions of `reports` once it has spoken version 5, and the host's kinds
+/// of `reports` once it has spoken version 9. It keeps
 /// the account's `v4.Capacity` last sent, and its id, across its
-/// connections, and `versions` keeps the host's.
+/// connections, and `reports` keeps the host's versions and its kinds.
 pub async fn hold(
     attached: Attached,
     mut capacity: watch::Receiver<Option<Sent>>,
-    mut versions: watch::Receiver<Option<SentVersions>>,
+    mut reports: HostReports,
     mut repositories: watch::Receiver<Option<Held>>,
     follows: Follows,
     tasks: Tasks,
@@ -1900,7 +2097,7 @@ pub async fn hold(
                     &talk,
                     &mut socket,
                     &mut capacity,
-                    &mut versions,
+                    &mut reports,
                     &mut repositories,
                     &mut last,
                     &stop,
@@ -1988,9 +2185,14 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// flume-reads-the-sets-versions-from-its-managed-layers-set-table,
 /// a-tool-reads-its-version-from-the-package-that-installed-it). So a
 /// switch of the set that does not start flume host again still reaches
-/// the cloud at its next reading. For each `host.toml` there it
+/// the cloud at its next reading. In the same call it reads the kinds of
+/// the host's own lock, their packages only where the lock's entries
+/// changed, into the channel of the host's kinds that every socket follows
+/// ([`HostKinds::read`]). A lock that cannot be read leaves the kinds as
+/// they were and is said once while its words stand, and what version 9
+/// leaves out is said in one line. For each `host.toml` there it
 /// holds one socket, [`hold`], in a scope of its own under the stop token
-/// of `tasks`, each carrying the same capacity and the same versions,
+/// of `tasks`, each carrying the same capacity, versions and kinds,
 /// following the same `repositories` and handing each drive's follows to
 /// the same `follows`. A file that goes stops its socket's scope; a file
 /// written again, by its modification time, starts its socket again where a
@@ -2016,14 +2218,23 @@ pub async fn carry(
     let clock = Clock::system();
     let stop = tasks.token().clone();
     let mut capacities = Capacities::new();
+    let mut kinds = HostKinds::new();
     let mut held: BTreeMap<PathBuf, Holding> = BTreeMap::new();
     let mut unread: Option<String> = None;
+    let mut lock_unread: Option<String> = None;
     let mut following = true;
     loop {
         changed.borrow_and_update();
         let built = build.clone();
+        let known = kinds.known();
         let read = crate::resident::core(&tasks, move || {
-            built().map(|core| (core.capacity(), core.set_versions()))
+            built().map(|core| {
+                (
+                    core.capacity(),
+                    core.set_versions(),
+                    core.kinds_held(known.as_deref()),
+                )
+            })
         })
         .await
         .and_then(|read| read);
@@ -2064,8 +2275,32 @@ pub async fn carry(
             }
             unread = words;
         }
-        if let Ok((capacity, set)) = read {
+        if let Ok((capacity, set, locked)) = read {
             versions.read(set.as_ref());
+            let refused = match locked {
+                Ok(locked) => {
+                    let left_out = locked.map(|locked| kinds.read(locked)).unwrap_or_default();
+                    if !left_out.is_empty() {
+                        say(&line(
+                            &clock,
+                            &format!(
+                                "the kinds sent to the cloud leave out {}",
+                                left_out.join("; ")
+                            ),
+                        ));
+                    }
+                    None
+                }
+                Err(why) => Some(format!(
+                    "the kinds sent to the cloud stay as they were: {why}"
+                )),
+            };
+            if refused != lock_unread {
+                if let Some(words) = &refused {
+                    say(&line(&clock, words));
+                }
+                lock_unread = refused;
+            }
             if let Some(left_out) = capacities.read(capacity) {
                 if !left_out.is_empty() {
                     say(&line(
@@ -2103,11 +2338,14 @@ pub async fn carry(
                         ..Attached::of(&accounts, &path)
                     };
                     let follow = capacities.follow();
-                    let versioned = versions.follow();
+                    let reports = HostReports {
+                        versions: versions.follow(),
+                        kinds: kinds.follow(),
+                    };
                     let given = repositories.follow();
                     let (on, said, handed) = (scope.clone(), say.clone(), follows.clone());
                     let socket = scope
-                        .spawn(move |_| hold(attached, follow, versioned, given, handed, on, said));
+                        .spawn(move |_| hold(attached, follow, reports, given, handed, on, said));
                     held.insert(
                         path,
                         Holding {

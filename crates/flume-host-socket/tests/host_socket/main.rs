@@ -15,3 +15,4 @@ mod check;
 mod examples;
 mod generated;
 mod schema;
+mod unpublished;

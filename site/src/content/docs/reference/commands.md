@@ -1246,6 +1246,33 @@ name, as for a flume whose package names no version on a host with no
 versions under the same id. On a connection where the cloud does not
 name version 5, flume host sends no frame of version 5.
 
+Where the cloud names version 9, flume host also tells it the kinds the
+host holds, so that the cloud knows before a launch whether a computer can
+start its kind, as `{"id": …, "name": "v9.Kinds", "args": {"kinds": […]}}`:
+each entry of the host's own lock of kinds,
+[`$XDG_CONFIG_HOME/flume/flume.lock`](/reference/configuration/#the-locks-of-kinds),
+its identity and its hash as they stand there, and the label that its
+package declares, or null:
+
+```json
+{"kinds": [
+  {"kind": "acme/review@1", "hash": "sha256:ab12…", "label": "a review"},
+  {"kind": "boomdrive/research@1", "hash": "sha256:cd34…", "label": null}
+]}
+```
+
+The label is null too where the host holds no package at the lock's hash.
+A kind that only a repository declares or locks is never in it, since a
+computer can serve two drives and each would read the other's names. The
+list goes whole at that `v4.Spoken`, after the versions, and again whole
+at each change of the lock, which flume host reads with the capacity after
+each settle, each time under a new id. An empty lock, or none, sends an
+empty list. A lock that cannot be read sends nothing, and flume host says
+so in one line. Version 9 carries at most 256 kinds, each source and name
+of at most 64 characters, and labels of at most 64, and flume host says in
+one line what it leaves out. On a connection where the cloud does not name
+version 9, flume host sends no frame of version 9.
+
 The cloud also sends each drive's follows of other drives' releases
 that stand, one drive at a time and whole, as
 `{"id": …, "name": "v7.DriveFollows", "args": {"drive": …, "follows": […]}}`,
