@@ -32,6 +32,15 @@
 //!   with its acts and their notes; exit 5 with `boom-wait/1` waits, on the
 //!   versions it gives; any other exit or answer, `boom-not-run/1` with
 //!   exit 3 among them, is a read that could not run, in boom's words.
+//! - A version is withdrawn by two calls run in no folder
+//!   (the-author-of-a-proposal-withdraws-it). `boom --drive <drive> show
+//!   --json -- <version>` gives its `status` and its `proposer`. One whose
+//!   status is not `proposed` is closed, and one that a person proposed is
+//!   theirs, so neither is withdrawn. `boom --drive <drive> withdraw
+//!   --reason=<reason> --provenance=<provenance> --json -- <version>` then
+//!   withdraws it under the provenance that proposed it. Where boom does
+//!   not exit 0, the version is read once more, since a person can answer
+//!   it in between.
 //! - The sends are `boom --drive <drive> sends --after <after> --json`,
 //!   run in no folder, which reads the store once and writes nothing
 //!   (a-reader-keeps-its-own-position): exit 0 with a `boom-sends/1`
@@ -66,7 +75,7 @@ use crate::version::Version;
 use flume_seams::doors;
 use flume_seams::{
     ClaimStore, IntentRead, IntentWords, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote,
-    RoundRead, SelectedWords, SendsRead, SentNote,
+    RoundRead, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
 };
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -565,6 +574,23 @@ struct ShowAnswer {
     proposed_in: u64,
 }
 
+/// `boom-show/3`, the fields the profile reads of a version that it
+/// withdraws: its status and who proposed it.
+#[derive(Deserialize)]
+struct Proposed {
+    format: String,
+    status: String,
+    proposer: Proposer,
+}
+
+/// Who proposed a version: an agent, by its provenance, or a person.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Proposer {
+    Agent { provenance: String },
+    Person(serde::de::IgnoredAny),
+}
+
 /// The answer of `boom <what>` that exited `code`: `stdout` as `T` where
 /// it exited 0 and `reads` takes it, and else why the read could not run,
 /// in boom's words.
@@ -659,6 +685,25 @@ impl Boom {
         };
         value.filter(|value| !value.is_empty())
     }
+
+    /// The provenance of the agent that proposed `version`, which waits on
+    /// `drive`; or what keeps the version from being withdrawn.
+    fn agent_of(&self, version: &str, drive: &str) -> Result<String, VersionWithdrawal> {
+        let args = ["--drive", drive, "show", "--json", "--", version];
+        let shown = self.run(None, &args).and_then(|ran| {
+            answer_of("show", ran, |answer: &Proposed| {
+                answer.format.starts_with("boom-show/")
+            })
+        });
+        match shown {
+            Err(reason) => Err(VersionWithdrawal::CouldNot { reason }),
+            Ok(shown) if shown.status != "proposed" => Err(VersionWithdrawal::Closed),
+            Ok(shown) => match shown.proposer {
+                Proposer::Agent { provenance } => Ok(provenance),
+                Proposer::Person(_) => Err(VersionWithdrawal::APersons),
+            },
+        }
+    }
 }
 
 impl ClaimStore for Boom {
@@ -727,6 +772,39 @@ impl ClaimStore for Boom {
             answer.format.starts_with("boom-show/")
         })?;
         Ok(shown.proposed_in)
+    }
+
+    fn withdraw(&self, version: &str, drive: &str, reason: &str) -> VersionWithdrawal {
+        let provenance = match self.agent_of(version, drive) {
+            Ok(provenance) => format!("--provenance={provenance}"),
+            Err(kept) => return kept,
+        };
+        let reason = format!("--reason={reason}");
+        let args = [
+            "--drive",
+            drive,
+            "withdraw",
+            &reason,
+            &provenance,
+            "--json",
+            "--",
+            version,
+        ];
+        let why = match self.run(None, &args) {
+            Ok((Some(0), ..)) => return VersionWithdrawal::Withdrawn,
+            Ok((code, stdout, stderr)) => reason_of(&stdout).unwrap_or_else(|| {
+                format!(
+                    "boom withdraw {}: {}",
+                    exited(code),
+                    words_of(&stdout, &stderr)
+                )
+            }),
+            Err(why) => why,
+        };
+        match self.agent_of(version, drive) {
+            Err(VersionWithdrawal::Closed) => VersionWithdrawal::Closed,
+            _ => VersionWithdrawal::CouldNot { reason: why },
+        }
     }
 
     fn sends(&self, drive: &str, after: u64) -> SendsRead {

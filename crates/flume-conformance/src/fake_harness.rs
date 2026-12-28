@@ -1942,6 +1942,11 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
         self.made("study--waits", FakeClaimStore::waiting(&["a@1"]), (0, 0))
     }
 
+    fn persons(&self) -> Made {
+        self.claims.propose_by_person("b@1");
+        self.made("study--persons", FakeClaimStore::waiting(&["b@1"]), (0, 0))
+    }
+
     fn accepted(&self) -> Made {
         self.made(
             "study--accepted",

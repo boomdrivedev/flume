@@ -154,6 +154,48 @@ A round that ends dropped, by a drop, a reject that says neither or a withdrawal
 - **WHEN** draft waits, and the fake claim store answers its origin's round ended dropped by a withdrawal with the reason "folded into b"
 - **THEN** the place's work is over with the end `over/dropped`, and the end's words name the withdrawal and "folded into b"
 
+### Requirement: A drop takes back what nobody answered
+
+Once a place's end by a drop is written, whoever dropped it, flume SHALL withdraw through the claim store each version that waits on the place's origin and that an agent proposed (`a-waiting-proposal-is-a-card-on-the-rail`, `the-author-of-a-proposal-withdraws-it`). A version that was answered, and one that a person proposed, SHALL stay as it is.
+
+#### Scenario: A drop with versions that wait
+
+- **WHEN** a caller drops the place while `a@1` and `b@1` wait on its origin, with draft's agent at work, and in another run with draft waiting on its round
+- **THEN** each version is withdrawn once on the place's drive, and the place is removed
+
+#### Scenario: A version that a person proposed
+
+- **WHEN** a caller drops the place while `a@1`, an agent's, and `b@1`, a person's, wait on its origin
+- **THEN** `a@1` is withdrawn, `b@1` waits still, and the place is removed
+
+#### Scenario: The person's own drop
+
+- **WHEN** ada drops `a@1` while draft waits on its round
+- **THEN** the place is dropped and removed, and the fake claim store is asked no withdrawal
+
+### Requirement: Any other end, and a newer try, keep the drafts
+
+A place that ends in any way but a drop SHALL withdraw nothing. A dropped place whose launch goes on at a newer lease, or in a later try of its work, SHALL withdraw nothing, so the next agent goes on from its drafts.
+
+#### Scenario: A place that is done
+
+- **WHEN** `a@1` waits, and the caller says that the place is done
+- **THEN** the place is removed, and the fake claim store is asked no withdrawal
+
+#### Scenario: A newer try goes on from the drafts
+
+- **WHEN** the engine scenario `a_newer_try_keeps_the_drafts` offers the place's launch again at lease 2, and in another run a later try of its work, while `a@1` waits
+- **THEN** the old place is dropped and the new one stands, and `a@1` waits still
+
+### Requirement: A withdrawal that the claim store did not take is owed
+
+The drop SHALL not wait for the claim store. Where the store cannot be read or does not withdraw a version, the place SHALL be kept, status saying that the withdrawal is still owed and why, and each settle SHALL ask it again, after a restart too, until no version that flume withdraws waits.
+
+#### Scenario: A drop while the claim store cannot be read
+
+- **WHEN** a caller drops the place while `a@1` waits and the fake claim store cannot read with "the store cannot be opened", flume host starts again, a settle runs, and the store then reads
+- **THEN** the drop is taken, status says that the withdrawal is still owed with those words, and the next settle withdraws `a@1` once and removes the place
+
 ### Requirement: A stage takes only a round of its own, once
 
 The stage SHALL take only a round whose newest act came at or after the start that proposed began, and SHALL take each round's end once, in one write that records its newest act. Where the store holds no version of the origin, or only a round taken already or ended before that start, the stage SHALL end short in flume's words naming the origin, as a stuck stage does.

@@ -52,6 +52,7 @@ case "$*" in
   "--drive "*" wait --origin "*" --timeout 0s --json") name=wait ;;
   "--drive "*" sends --after "*" --json") name=sends ;;
   "--drive "*" show --json -- "*) name=show ;;
+  "--drive "*" withdraw --reason="*" --provenance="*" --json -- "*) name=withdraw ;;
   "--drive "*" intents --json") name=intents ;;
   "--drive "*" intent show --json -- "*) name=intent ;;
   *) name= ;;
@@ -275,6 +276,55 @@ fn the_boom_profile_reads_the_entry_that_proposed_a_version() {
     assert_eq!(
         stand_in.args().last().map(String::as_str),
         Some("--drive dev show --json -- a@1")
+    );
+}
+
+/// The claims-profile spec's "A version withdrawn", "A version that is
+/// answered, or a person's" and "A withdrawal that boom refuses".
+#[test]
+fn the_boom_profile_withdraws_a_version_in_the_name_that_proposed_it() {
+    let stand_in = StandIn::new("boom 0.51.0");
+    let withdraw = || {
+        stand_in
+            .seam
+            .withdraw("a@1", "dev", "its place was dropped")
+    };
+    let show = "--drive dev show --json -- a@1";
+    let asked = "--drive dev withdraw --reason=its place was dropped --provenance=place study--cache, session 7 --json -- a@1";
+
+    stand_in.answer("show", "show-version.json", 0);
+    stand_in.answer("withdraw", "withdrawn.json", 0);
+    assert_eq!(withdraw(), VersionWithdrawal::Withdrawn);
+    assert_eq!(stand_in.args(), [show, asked]);
+
+    stand_in.answer("withdraw", "query-refused.json", 2);
+    let VersionWithdrawal::CouldNot { reason } = withdraw() else {
+        panic!("a refused withdrawal of a version that waits");
+    };
+    assert!(reason.contains("boom query answers"), "{reason}");
+    assert_eq!(
+        stand_in.args()[2..],
+        [show, asked, show],
+        "read once more after the refusal"
+    );
+
+    for (fixture, left) in [
+        ("show-accepted.json", VersionWithdrawal::Closed),
+        ("show-persons.json", VersionWithdrawal::APersons),
+    ] {
+        stand_in.answer("show", fixture, 0);
+        assert_eq!(withdraw(), left, "{fixture}");
+        assert_eq!(
+            stand_in.args().last().map(String::as_str),
+            Some(show),
+            "{fixture}: boom was asked a withdrawal"
+        );
+    }
+
+    stand_in.answer("show", "wait-not-run.json", 3);
+    assert!(
+        matches!(withdraw(), VersionWithdrawal::CouldNot { reason } if reason.contains("no store at")),
+        "a boom that cannot run"
     );
 }
 

@@ -190,6 +190,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_callers_drop_while_the_round_goes_on,
         },
         Scenario {
+            name: "proposing stages: A drop takes back what nobody answered: a@1 and b@1 wait on the place's origin while draft's agent works, and in another run while draft waits on its round, and the caller's drop withdraws each once on the place's drive, and the place is removed",
+            cites: &["52"],
+            run: a_drop_takes_back_what_nobody_answered,
+        },
+        Scenario {
+            name: "proposing stages: A drop leaves what a person proposed: a@1, an agent's, and b@1, a person's, wait on the place's origin, and the caller's drop withdraws a@1 alone, b@1 waits still, and the place is removed",
+            cites: &["52"],
+            run: a_drop_leaves_what_a_person_proposed,
+        },
+        Scenario {
+            name: "proposing stages: A round that the person dropped withdraws nothing: ada drops a@1 while draft waits on its round, and the place is dropped and removed with no withdrawal asked",
+            cites: &["52"],
+            run: a_round_that_the_person_dropped_withdraws_nothing,
+        },
+        Scenario {
+            name: "proposing stages: A withdrawal owed while the claim store cannot be read: the caller's drop is taken, status says that the withdrawal is still owed with the store's words, flume host starts again, and the first settle that reads the store withdraws a@1 once and removes the place",
+            cites: &["52"],
+            run: a_withdrawal_owed_while_the_store_cannot_be_read,
+        },
+        Scenario {
+            name: "proposing stages: A place that is done withdraws nothing: a@1 waits, the caller says that the place is done, and the place is removed with no withdrawal asked",
+            cites: &["52"],
+            run: a_place_that_is_done_withdraws_nothing,
+        },
+        Scenario {
             name: "proposing stages: Status of a waiting round: draft waits on its round, the last read giving a@1 waiting, and status gives draft waiting on the person's round on its origin with a@1 waiting and since when, and the place's line says it waits on the person's round",
             cites: &["56"],
             run: status_of_a_waiting_round,
@@ -1543,6 +1568,136 @@ fn a_callers_drop_while_the_round_goes_on(_: &()) -> Outcome {
         ("dropped", Some("its caller dropped it".to_string()), 0),
         "the place's end, its words and the agents closed by the drop"
     );
+    Ok(())
+}
+
+/// The withdrawals that the fake claim store was asked.
+fn withdrawals(world: &World) -> Vec<String> {
+    world.claim_store.log.of("withdraw")
+}
+
+/// The withdrawal of `version` as the fake claim store logs it, on the drive
+/// of the place `held`.
+fn withdrawal(held: &HeldState, version: &str) -> String {
+    format!(
+        "withdraw {version} {} its place was dropped",
+        held.place.drive
+    )
+}
+
+/// The place `id` dropped by its caller, whatever its agent does.
+fn dropped_now(world: &World, id: &PlaceId) -> Outcome {
+    match world.engine().drop_place(id, true).refusal() {
+        Some(reason) => Err(format!("the drop was refused: {reason}")),
+        None => Ok(()),
+    }
+}
+
+fn a_drop_takes_back_what_nobody_answered(_: &()) -> Outcome {
+    for on_its_round in [false, true] {
+        let world = World::new();
+        let id = drafting(&world, false)?;
+        let round = FakeClaimStore::waiting(&["a@1", "b@1"]);
+        match on_its_round {
+            true => {
+                delivered_draft(&world, &id, round)?;
+            }
+            false => world.claim_store.answer(PAPER, round),
+        }
+        let held = world.held(&id).ok_or("no held state")?;
+        ensure_eq!(withdrawals(&world), Vec::<String>::new(), "before the drop");
+        dropped_now(&world, &id)?;
+        ensure_eq!(
+            withdrawals(&world),
+            vec![withdrawal(&held, "a@1"), withdrawal(&held, "b@1")],
+            format!("the withdrawals, on its round {on_its_round}")
+        );
+        ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+        ensure_eq!(over_end(&world, &id)?.0, "dropped", "the place's end");
+    }
+    Ok(())
+}
+
+fn a_drop_leaves_what_a_person_proposed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    world.claim_store.propose_by_person("b@1");
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1", "b@1"]));
+    let drive = world.held(&id).ok_or("no held state")?.place.drive;
+    dropped_now(&world, &id)?;
+    ensure_eq!(
+        world.claim_store.round(PAPER, &drive),
+        FakeClaimStore::waiting(&["b@1"]),
+        "what waits after the drop"
+    );
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
+fn a_round_that_the_person_dropped_withdraws_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let (outcome, ..) = dropped_by(&world, |at| {
+        FakeClaimStore::dropped("ada", 16, at, &["a@1"])
+    })?;
+    ensure_eq!(outcome, "dropped", "the place's end");
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "the withdrawals");
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
+fn a_withdrawal_owed_while_the_store_cannot_be_read(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+    let held = world.held(&id).ok_or("no held state")?;
+    world
+        .claim_store
+        .cannot_read(Some("the store cannot be opened"));
+    dropped_now(&world, &id)?;
+    let owed = |world: &World| -> Outcome {
+        let status = world.status(&id)?;
+        let phase = serde_json::to_string(&status.phase).map_err(|why| why.to_string())?;
+        ensure!(
+            ["dropped", "still owed", "the store cannot be opened"]
+                .iter()
+                .all(|word| phase.contains(word)),
+            "status does not say what is owed: {phase}"
+        );
+        ensure_eq!(world.place.log.count("remove"), 0, "the removals");
+        Ok(())
+    };
+    owed(&world)?;
+    world.restart();
+    world.engine().settle(None);
+    owed(&world)?;
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "while unread");
+    world.claim_store.cannot_read(None);
+    world.engine().settle(None);
+    world.engine().settle(None);
+    ensure_eq!(
+        withdrawals(&world),
+        vec![withdrawal(&held, "a@1")],
+        "the withdrawals once it reads"
+    );
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
+fn a_place_that_is_done_withdraws_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+    if let Some(reason) = world.engine().done(&id, true).refusal() {
+        return Err(format!("the done was refused: {reason}"));
+    }
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "the withdrawals");
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
     Ok(())
 }
 
