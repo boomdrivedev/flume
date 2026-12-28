@@ -1377,7 +1377,7 @@ The drive store seam SHALL give the events of version 4 that the host's copy of 
 
 ### Requirement: The claim store names an origin and reads a round
 
-The claim store SHALL be one interface beside the nine of Part B, apart from the claims of hand-overs in flight. It SHALL name a place's origin from its repository's folder, its drive and the place's name, or refuse with its words. It SHALL read the person's round on an origin once, on a drive, waiting for nothing. It SHALL give the entry of the store's log that proposed a version, or the words of a read that could not run. It SHALL give the kinds of claims its store keeps. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
+The claim store SHALL be one interface beside the nine of Part B, apart from the claims of hand-overs in flight. It SHALL name a place's origin from its repository's folder, its drive and the place's name, or refuse with its words. It SHALL read the person's round on an origin once, on a drive, waiting for nothing. It SHALL give the kinds of claims its store keeps. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
 
 #### Scenario: An origin named and refused
 
@@ -1389,15 +1389,19 @@ The claim store SHALL be one interface beside the nine of Part B, apart from the
 - **WHEN** the claim store scenarios `a round that waits`, `a round accepted`, `a round sent back with its notes`, `a round dropped` and `a read that cannot run` run, each over an origin its harness sets
 - **THEN** each reads the round once and gives, in turn, the versions that wait, an end accepted with its act, an end sent back with its notes, an end dropped with its act, and the words of the read that could not run
 
-#### Scenario: The entry of a version
-
-- **WHEN** the claim store scenario `the entry that proposed a version` runs
-- **THEN** the seam gives an entry past the log's last before the version was proposed, and words where the read cannot run
-
 #### Scenario: The kinds of claims
 
 - **WHEN** the claim store scenario `the kinds of claims` runs
 - **THEN** the seam gives the kinds its harness's store keeps, each once
+
+### Requirement: The claim store gives the entry that proposed a version
+
+The claim store SHALL give the entry of its log on a drive that proposed a version, or the words of a read that could not run (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
+
+#### Scenario: The entry of a version
+
+- **WHEN** the claim store scenario `the entry that proposed a version` runs
+- **THEN** the seam gives an entry past the log's last before the version was proposed, and words where the read cannot run
 
 ### Requirement: The claim store names the files that move with it
 

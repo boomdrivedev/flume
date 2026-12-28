@@ -159,7 +159,7 @@ nothing else
 
 ### Requirement: The latest turn read from Claude Code's own record
 
-The Claude Code profile's `turn` SHALL read broken off where the StopFailure hook recorded the latest turn's failure, or where the last message is an API error's. It SHALL read ended where the start's own part of the transcript ends with a message that stopped for no tool, and under way where it ends otherwise. What `/exit` and a local command write SHALL count for no turn. It SHALL read unknown where the record or the transcript cannot be read (`the-agent-seam-answers-from-the-programs-own-record-or-says-unknown`).
+The Claude Code profile's `turn` SHALL read broken off where the StopFailure hook recorded the latest turn's failure, or where the last message is an API error's. It SHALL read ended where the start's own part of the transcript ends with a message that stopped for no tool, and under way where it ends otherwise. What `/exit` and a local command write SHALL count for no turn. It SHALL read unknown where the record or the transcript cannot be read.
 
 #### Scenario: A turn ended, broken off and under way
 

@@ -18,12 +18,33 @@ The prompt of a stage that proposes SHALL give, after its own text, the origin i
 
 Where a stage that proposes would end delivered, at its deliverable read while its agent is quiet, or a conversation at its caller's finish, flume SHALL instead hibernate its agent and keep its session, whatever its kind says of hibernating. Anything unread, or a message unconfirmed, at its live agent's address SHALL hold off a settle's doing so. The stage SHALL then wait on the person's round on its place's origin, with no end, its room and account free, and never stuck, lost or past its limit.
 
-A version that waits SHALL count only where Boom's log took it after the entry at the stage's last ask. Where the last ask is an answer at which that entry could not be read, or the version's own entry cannot be read, it SHALL NOT count (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`). An agent lost in the middle of its turn SHALL open no round, whatever waits: one whose record says that a failed call or a usage limit broke its latest turn off, and one that exited and whose record does not say that its turn ended.
+#### Scenario: A delivered stage waits on its round
+
+- **WHEN** a stage `draft` that proposes `decision`, which its kind does not hibernate, commits its deliverable and its agent goes quiet, while the fake claim store answers its origin with `a@1` waiting
+- **THEN** draft's agent is closed through the fake terminal, its start reads not live with its session kept, draft has no end and waits on the person's round, the kind's next stage has not started, and draft holds no room and no account
+
+#### Scenario: A conversation finished by its caller
+
+- **WHEN** a caller finishes a conversation `conclude` that proposes `narrative`
+- **THEN** conclude waits on the person's round with its session kept, and no end of conclude is recorded
+
+#### Scenario: A long wait
+
+- **WHEN** draft waits on its round three hours past its quiet limit
+- **THEN** draft is never read stuck, lost or working past its limit, and nothing of the place changes
+
+### Requirement: A version that waits counts since the stage's last ask
+
+A version that waits SHALL count only where Boom's log took it after the entry at the stage's last ask. Where the last ask is an answer at which that entry could not be read, or the version's own entry cannot be read, it SHALL NOT count (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
 
 #### Scenario: After an answer only what was proposed since counts
 
 - **WHEN** draft proposes `a@1` in entry 41, stops short, takes its answer at entry 44, and goes quiet with nothing new, and then `b@1` is proposed in entry 45
 - **THEN** draft is not delivered and the stop check names a version proposed since the answer, and once `b@1` waits, draft waits on its round
+
+### Requirement: An agent lost in its turn opens no round
+
+An agent lost in the middle of its turn SHALL open no round, whatever waits: one whose record says that a failed call or a usage limit broke its latest turn off, and one that exited and whose record does not say that its turn ended.
 
 #### Scenario: A turn that a failed call broke off
 
@@ -39,21 +60,6 @@ A version that waits SHALL count only where Boom's log took it after the entry a
 
 - **WHEN** draft's agent exits while `a@1` waits, its turn under way, or its record unable to say
 - **THEN** draft reads lost and waits on no round
-
-#### Scenario: A delivered stage waits on its round
-
-- **WHEN** a stage `draft` that proposes `decision`, which its kind does not hibernate, commits its deliverable and its agent goes quiet, while the fake claim store answers its origin with `a@1` waiting
-- **THEN** draft's agent is closed through the fake terminal, its start reads not live with its session kept, draft has no end and waits on the person's round, the kind's next stage has not started, and draft holds no room and no account
-
-#### Scenario: A conversation finished by its caller
-
-- **WHEN** a caller finishes a conversation `conclude` that proposes `narrative`
-- **THEN** conclude waits on the person's round with its session kept, and no end of conclude is recorded
-
-#### Scenario: A long wait
-
-- **WHEN** draft waits on its round three hours past its quiet limit
-- **THEN** draft is never read stuck, lost or working past its limit, and nothing of the place changes
 
 ### Requirement: The round is read at each settle
 

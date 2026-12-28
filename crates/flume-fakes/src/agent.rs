@@ -3,8 +3,8 @@ use flume_seams::{
     no_effort, no_model, Agent, AgentCommand, Carry, Contents, FolderTrust, Guarded, Held,
     Identity, Layer, Live, LiveProcess, Memories, MemoriesWay, Missing, Mode, ModeBegan, ModeEntry,
     Named, OwnTask, Part, Parts, PerProgram, PlaceRef, PluginHeld, Posted, Reading, Received,
-    Reserved, Seconds, Secret, Settings, Spent, TrustForm, Unsettled, UsageWindow, What, Why,
-    Windows, NO_CHANNEL, NO_OWN, READS_NO_SESSION,
+    Reserved, Seconds, Secret, Settings, Spent, TrustForm, TurnRead, Unsettled, UsageWindow, What,
+    Why, Windows, NO_CHANNEL, NO_OWN, READS_NO_SESSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
