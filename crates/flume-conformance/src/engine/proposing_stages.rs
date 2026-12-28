@@ -853,6 +853,7 @@ fn an_accept_of_a_conversation(_: &()) -> Outcome {
         Some(StageState::Hibernating),
         "conclude while its round goes on"
     );
+    world.keeps(&id);
     accepted_now(&world, &id, ORIGIN);
     ensure_eq!(
         world.stage_state(&id, "conclude"),
@@ -873,7 +874,7 @@ fn an_accept_of_a_conversation(_: &()) -> Outcome {
                 over: Over::Done,
                 ..
             }
-        ) || held.phase == Phase::Live,
+        ),
         "the place's phase once its last stage finished: {:?}",
         held.phase
     );
@@ -1206,6 +1207,7 @@ fn a_finish_with_nothing_waiting(_: &()) -> Outcome {
     world
         .claim_store
         .answer(ORIGIN, FakeClaimStore::waiting(&[]));
+    world.keeps(&id);
     finished(&world, &id)?;
     ensure_eq!(
         world.stage_state(&id, "conclude"),

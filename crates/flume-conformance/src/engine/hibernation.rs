@@ -647,6 +647,7 @@ fn a_stage_whose_kind_does_not_hibernate_it(_: &()) -> Outcome {
         (Some(StageState::Begun), 0, true, None),
         "talk a day on"
     );
+    world.keeps(&id);
     taken(&world.engine().finish(&id, false))?;
     ensure_eq!(
         world.stage_state(&id, "talk"),

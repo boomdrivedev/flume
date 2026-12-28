@@ -104,7 +104,7 @@ A drop or a done of a live place SHALL commit `PlaceEnded` with its word before 
 
 ### Requirement: A landing and a role's run commit their end when flume reads it
 
-Where flume reads that a live place's submission landed, it SHALL commit `PlaceEnded` `landed` with the landed commit before it writes the place over. Where flume reads that a role's run is done, it SHALL commit `PlaceEnded` `done` before it writes the run over. Where the store refuses the commit, the place SHALL stay live, and the next settle SHALL read it again (`a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself`, `flume-confirms-an-outcome-only-once-it-acted-on-it`).
+Where flume reads that a live place's submission landed, it SHALL commit `PlaceEnded` `landed` with the landed commit before it writes the place over. Where a place whose kind lands nothing is over at its kind's end, it SHALL commit `PlaceEnded` `done` first. Where the store refuses the commit, the place SHALL stay live, and the next settle SHALL read it again (`a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself`, `flume-confirms-an-outcome-only-once-it-acted-on-it`).
 
 #### Scenario: A landing
 

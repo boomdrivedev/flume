@@ -359,7 +359,8 @@ const TAKEN_OUTPUT: &str = "; its output is at ";
 /// The state that the kind took the exit `exit` of the run of `session` to,
 /// as the words of its end say it ([`taken_words`]); none for the words of
 /// a failure. flume's store holds such an end as any failed run's, its
-/// outcome `failed`, so its words alone say where the exit went
+/// outcome `failed`, or, for an exit 0, as any delivered run's, so its words
+/// alone say where the exit went
 /// (a-failed-command-run-ends-in-version-two-of-flumes-store).
 pub(crate) fn went_to(session: &str, exit: i32, words: &str) -> Option<String> {
     let said = words.strip_prefix(&format!("`{session}` exited with {exit}, went to "))?;
@@ -480,7 +481,8 @@ impl Engine {
             ..StageEnd::default()
         };
         // An exit that the kind takes is said as what it is and where it
-        // went, and any other as the failure in `words`.
+        // went, and any other as the failure in `words`. A run that exited 0
+        // is done where its kind takes that exit, with nothing committed.
         let judged = |code: i32, words: String| {
             let end = ended(Some(words));
             let Some(to) = self.exit_goes_to(id, &held, index, &end) else {
@@ -499,7 +501,11 @@ impl Engine {
                 ran: Some(ran),
                 ..end
             };
-            (StageState::Exited, end)
+            let state = match code {
+                0 => StageState::Delivered,
+                _ => StageState::Exited,
+            };
+            (state, end)
         };
         let (state, end) = match (exit, otherwise) {
             (Some(0), None)

@@ -52,7 +52,7 @@ pub fn exits_read() -> Vec<Scenario<()>> {
             run: an_exit_that_its_kind_takes_is_no_failure,
         },
         Scenario {
-            name: "nothing left: a move that exits 0 with nothing committed, whose kind takes the exit 0 to passed, reads exited with 0, went to passed",
+            name: "nothing left: a move that exits 0 with nothing committed, whose kind takes the exit 0 to passed, reads exited with 0, went to passed, and the store holds its end as a delivered run's",
             cites: &["224"],
             run: an_exit_0_that_its_kind_takes,
         },
@@ -280,14 +280,11 @@ fn an_exit_that_its_kind_takes_is_no_failure(_: &()) -> Outcome {
             .any(|end| end.contains(&format!("main.move#1/1 {taken}"))),
         "what the caller collected: {inbox:?}"
     );
-    let ended = world
-        .drive
-        .events()
-        .into_iter()
-        .filter(|event| event.name() == "v10.StageEnded")
-        .map(|event| event.args()["outcome"].clone())
-        .collect::<Vec<_>>();
-    ensure_eq!(ended, vec!["failed"], "the outcomes that the store holds");
+    ensure_eq!(
+        outcomes(&world),
+        vec!["failed"],
+        "the outcomes that the store holds"
+    );
     Ok(())
 }
 
@@ -317,7 +314,23 @@ fn an_exit_0_that_its_kind_takes(_: &()) -> Outcome {
         ends.contains(&"main.move#1/1 exited with 0, went to passed".to_string()),
         "the place's ends: {ends:?}"
     );
+    ensure_eq!(
+        outcomes(&world),
+        vec!["delivered"],
+        "the outcomes that the store holds"
+    );
     Ok(())
+}
+
+/// The outcome of each stage's end that the store holds.
+fn outcomes(world: &World) -> Vec<serde_json::Value> {
+    world
+        .drive
+        .events()
+        .into_iter()
+        .filter(|event| event.name() == "v10.StageEnded")
+        .map(|event| event.args()["outcome"].clone())
+        .collect()
 }
 
 /// statechart-kinds' "An exit no guard names".

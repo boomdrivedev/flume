@@ -577,6 +577,7 @@ fn finish_while_the_agent_works(_: &()) -> Outcome {
         "the conversation"
     );
     world.terminal.set_state(&work, AgentState::Waiting);
+    world.keeps(&id);
     taken(&world.engine.finish(&id, false))?;
     ensure_eq!(
         world.stage_state(&id, "work"),
@@ -2118,6 +2119,7 @@ fn a_hibernating_conversation_finished(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = hibernated_talk(&world, "one")?;
     let closes = world.terminal.log.count("close");
+    world.keeps(&id);
     taken(&world.engine().finish(&id, false))?;
     ensure_eq!(
         (

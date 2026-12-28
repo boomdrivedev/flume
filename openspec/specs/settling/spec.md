@@ -65,6 +65,34 @@ prompt's rendering SHALL settle nothing (119, 121, 122, 190, 208, 225).
 - **WHEN** no caller keeps watch, a chore's code stage delivers and the settle its agent's quiet runs submits the place, ten minutes of the fake clock pass with nothing asked, a caller then drops another place, and later settles with a bound of two minutes
 - **THEN** the fake merge queue logs no step of `main` in the ten minutes, one in the drop, which settles the places where something is pending first, the submitted chore's among them, and one in the caller's settle, after which status gives the watch and its bound (46, 119, 121, 122, 124, 208, 225, S118)
 
+### Requirement: A place whose kind lands nothing is over at its kind's end
+
+Once the last stage of a kind that lands nothing delivered, or was finished by its caller, and its agent has ended, the settle that reads it SHALL make the place's work over as `done`, with no caller's word (`a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done`).
+
+#### Scenario: A good end
+
+- **WHEN** the one stage of a kind that lands nothing delivers its commit, its agent quiet, and the place has the recipient `ops`
+- **THEN** the place's work is over as `done` in words that name no caller, nothing is submitted, the place is removed, its branch is kept, and `ops` still collects the stage's end
+
+#### Scenario: A bad end and a question
+
+- **WHEN** the agent of such a stage is lost, and in another place asks its caller a question
+- **THEN** each place stands and waits on its caller, for a retry and for the answer
+
+#### Scenario: A place that waited under an earlier version
+
+- **WHEN** a place of such a kind, its last stage auto, stands delivered and waits for its caller's done as an earlier version of flume left it, and a caller's watch settles the host
+- **THEN** that settle makes its work over as `done`
+
+### Requirement: A manual last stage waits for its caller's done
+
+Where the last stage of a kind that lands nothing is manual and delivers something, its place SHALL wait on its caller's done at its kind's end (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A manual last stage
+
+- **WHEN** such a kind's last stage is manual and delivers
+- **THEN** the place waits on its caller, whose done makes its work over
+
 ### Requirement: A landing kind's place is submitted at its head
 
 Once a landing kind's last stage has delivered and its agent has ended, a settle SHALL submit the place's own branch at its head to its base through the merge queue seam, holding no wait on the verdict, unless the place holds no change against its base or the place's work is over. A landed place SHALL be tidied by flume, the merge queue removing nothing of it. A kind that does not land SHALL never reach the merge queue (66, 111, 113).

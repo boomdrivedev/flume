@@ -58,10 +58,11 @@ A kind runs through on its own:
 2. Once the deliverable exists at the place's branch head and the agent
    is quiet, flume ends the agent and starts the next stage's.
 3. Once the last stage delivers, flume submits the place, when the kind
-   lands. A kind that does not land waits for `flume done`.
+   lands. A place whose kind does not land is over there by itself, and
+   flume tidies it.
 4. Once the merge queue lands the work, flume tidies the place.
 
-Nothing waits on your word unless the kind says `wait` or an agent asks
+Nothing waits on your word unless a stage is `manual` or an agent asks
 ([callers, waits and ends](/guides/callers-and-waits/)). Three
 things send the work back to the stage the kind names for a failure,
 with words for its agent: a failed submission, a conflicting one, and
@@ -311,9 +312,17 @@ bring up as one JSON line in {{made}}.
 
 `flume launch --kind spike --name try-it --brief "Try a faster tokenizer."`
 then makes the place `spike--try-it` on `spike/try-it` and starts
-`explore`. Since the kind does not land, the place waits once the note
-is committed, until `flume done spike--try-it` declares the work
-complete and flume tidies it.
+`explore`. Since the kind does not land, the place is over once the note
+is committed and its agent is quiet. flume tidies it with no word of
+yours, and keeps and names the branch that holds the note.
+
+To read the note before the place goes, give the stage
+`policy = "manual"`. The place then waits at its end until
+`flume done spike--try-it` declares the work complete.
+
+What a tidied place held in its own folder goes with it, a
+`report:{{state}}/…` among it. So a kind that lands nothing commits what
+somebody reads later, or makes its last stage `manual`.
 
 ### A kind's fields
 
@@ -380,7 +389,7 @@ follows a base place from its launch to its tidy.
 | `conversation` | `true` for a stage with no deliverable, ended by `flume finish` | `false` |
 | `agents` | a list of exactly one table: the stage's agent and its settings, what its session holds and the `context` it starts with among them ([settings](#settings), [what a stage starts with](#what-a-stage-starts-with)) | refused by flume |
 | `makes` | names of what the stage makes besides its deliverable | none |
-| `wait` | the stage waits for its caller before it starts, until a retry names it | `false` |
+| `policy` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for your word: the next stage starts at your retry, and a place at the last stage of a kind that does not land goes at `flume done` | `auto` |
 | `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/reference/commands/#flume-hibernate-and-resume)) | `false` |
 | `proposes` | the kinds of claims the stage proposes, as `["narrative", "decision"]`; where it would end, flume waits on the person's round on its place's origin ([a stage that proposes](#a-stage-that-proposes)) | none |
 | `quiet` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short, as `45m` | 30 minutes |
@@ -882,8 +891,9 @@ The run is over once every top region holds a final state. A kind that
 lands is then submitted through the merge queue, once none of its
 sessions is live, or ends with nothing submitted where it holds no
 change against its base ([nothing left to do](#nothing-left-to-do)). One
-that does not land waits on you, and `flume done`
-ends it. The submission's outcome is evidence the statechart reads:
+that does not land is over there by itself. Where the stage that a region
+ran last has `policy = "manual"` in its `params`, the place waits on you,
+and `flume done` ends it. The submission's outcome is evidence the statechart reads:
 `place.submission` reads `open` while it is in flight, then `landed`,
 `failed`, `conflict`, `withdrawn` or `refused`. A transition out of a
 final state that reads `failed` can take the run back to a stage, whose
@@ -1003,8 +1013,11 @@ otherwise and runs nothing.
 #### Its end
 
 A run is **delivered** once it exited 0 and the place's branch holds a
-commit made since it started. It is **failed** where it exited
-otherwise, exited 0 and committed nothing, began otherwise than its
+commit made since it started. A command that makes no commit is
+delivered at exit 0 where its state has a transition that reads that
+exit, `{ when = { ev = "stage.exit", is = 0 }, to = "done" }`. A run is
+**failed** where it exited otherwise, exited 0 and committed nothing with
+no such transition, began otherwise than its
 start recorded, or stopped with no exit recorded. A terminal that reads
 nothing of the run, as the printed command, fails nothing. A failure is
 an end, delivered to the place's recipients as any end is. Its words
@@ -1033,8 +1046,9 @@ retry or a drop.
 
 A script can find that there is nothing to change: the pins it moves
 already stand at their newest versions. Give that its own exit code, and
-let the kind read it with `stage.exit`. Any code but 0 serves, and flume
-gives none of them a meaning of its own:
+let the kind read it with `stage.exit`. Any code but 0 tells it apart
+from a run that did its work, and flume gives none of them a meaning of
+its own:
 
 ```sh
 #!/bin/sh

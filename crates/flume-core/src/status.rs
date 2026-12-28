@@ -34,6 +34,7 @@ use crate::held::waiting_now;
 use crate::joined::SharedState;
 use crate::list::waits_on;
 use crate::live::waits_on_session;
+use crate::machine::asks::runs::at_its_end;
 use crate::reading::{find_group, reads_change};
 use crate::settings::program_name;
 use crate::start::Starts;
@@ -1371,7 +1372,9 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
     let stage = &held.stages[index];
     match stage.state {
         StageState::Delivered | StageState::Finished if index == last => {
-            if place.kind.lands {
+            // A place whose kind lands nothing is over by itself here,
+            // unless its last stage is manual.
+            if place.kind.lands || at_its_end(held) {
                 None
             } else {
                 waits(Act::Done, None, Waits::Delivered, stage.since, None)
@@ -1533,9 +1536,10 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
     if !chart.over {
         return None;
     }
-    // A run over whose kind lands nothing waits on its caller's done; one
-    // that lands is submitted, and waits on the merge queue.
-    if held.place.kind.lands {
+    // A run over whose kind lands nothing is over by itself, unless its last
+    // stage is manual, whose word is its caller's done; one that lands is
+    // submitted, and waits on the merge queue.
+    if held.place.kind.lands || at_its_end(held) {
         return None;
     }
     let (act, why, words) = (Act::Done, Waits::Delivered, None);

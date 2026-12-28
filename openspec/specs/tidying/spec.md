@@ -42,7 +42,7 @@ When a place goes, its branch SHALL go through the place seam's remove-branch, w
 
 #### Scenario: A done round that keeps its branch
 
-- **WHEN** a kind that does not land delivers a report under the place's own folder, is retried with words and delivers a second report by its write time, then is declared done
+- **WHEN** a kind that does not land, its last stage manual, delivers a report under the place's own folder, is retried with words and delivers a second report by its write time, then is declared done
 - **THEN** the place is removed with its folder, no submission is ever made, and the branch holding commits its base lacks is kept and named (S18, 123)
 
 #### Scenario: A kept branch recorded

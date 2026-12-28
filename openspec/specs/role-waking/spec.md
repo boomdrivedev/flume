@@ -320,8 +320,9 @@ and status SHALL name both (3, 4, 132, 193).
 
 ### Requirement: A role's run is over at its delivery
 
-Once a role's run's last stage delivers, the settle that reads it SHALL
-declare the run done, with no caller's word, and tidy it, so a later end
+Once a role's run's last stage, not manual, delivers, the settle that
+reads it SHALL declare the run done, with no caller's word, as it does any
+place whose kind lands nothing, and tidy it, so a later end
 pending for the address wakes another run. A run whose kind lands SHALL
 instead be submitted as any place is, never declared done, and tidied
 once it lands or is dropped (63, 114, 132).

@@ -144,7 +144,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: persona_passes_and_is_submitted,
         },
         Scenario {
-            name: "statechart: a kind that does not land, each top region final, waits on its caller, whose done makes its work over",
+            name: "statechart: a kind that does not land, its last stage manual, each top region final, waits on its caller, whose done makes its work over",
             cites: &["114", "130"],
             run: a_run_that_does_not_land,
         },

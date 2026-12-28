@@ -891,7 +891,7 @@ for room on the host is never stalled.
 |---|---|
 | `flume stop <place>` | ends the place's agent and nothing else; the stage waits for a retry or a drop |
 | `flume drop <place>` | gives the work up: ends its agent, starts nothing more, and tidies the place, keeping a branch with commits not landed |
-| `flume done <place>` | declares the work of a kind that does not land complete, and tidies the place |
+| `flume done <place>` | declares the work of a kind that does not land complete, and tidies the place; such a place needs it only where its last stage is `manual`, or to end it early |
 | `flume finish <place>` | ends a conversation's agent; the conversation counts as delivered |
 | `flume priority <place> <n>` | sets the place's priority in the host's queue |
 | `flume message <target> <words>` | leaves your words at the address of a place's agent or at a role's, where a notice tells the agent and it reads them by `flume inbox` ([a message to an agent](#a-message-to-an-agent)); to a stage whose agent is kept open, they are its answer, `--answers <key>` naming the stop-short they answer; `flume tell` runs it too |

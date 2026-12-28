@@ -115,6 +115,15 @@ place, for one whose kind lands (114).
 - **WHEN** a caller drops a fix whose branch holds a commit its base lacks, its agent quiet
 - **THEN** the agent is ended, the place removed through the place seam, and the branch kept and named in the answer (S9)
 
+### Requirement: A drop at a place's end ends it dropped
+
+The settle that a drop or a done runs first SHALL leave the end of its place to that act, so a place whose kind lands nothing, dropped as it reaches its kind's end, SHALL end `dropped` (`a-drop-or-a-done-makes-the-work-over`).
+
+#### Scenario: A drop before the end was read
+
+- **WHEN** the stage of a kind that lands nothing has delivered, no settle has read it, and its caller drops the place
+- **THEN** the place ends `dropped`, with no end `done`
+
 ### Requirement: A drop submits nothing of its place
 
 The settle that a drop runs first, where no caller keeps watch, SHALL

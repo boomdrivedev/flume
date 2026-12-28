@@ -192,7 +192,7 @@ Each question SHALL take, in the order `answer`, `retry`, `drop`: `answer` where
 
 #### Scenario: A kind that does not land, delivered
 
-- **WHEN** the last stage of a place whose kind does not land delivers over the fakes
+- **WHEN** the last stage, a manual one, of a place whose kind does not land delivers over the fakes
 - **THEN** the question of its wait on done takes `drop`
 
 #### Scenario: Answered

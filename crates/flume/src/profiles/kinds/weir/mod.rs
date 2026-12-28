@@ -1538,6 +1538,14 @@ fn map_chart_stage(
         send_back_limit,
         standing,
         context,
+        policy: map_policy(params.policy),
+    }
+}
+
+fn map_policy(policy: Policy) -> flume_seams::Policy {
+    match policy {
+        Policy::Auto => flume_seams::Policy::Auto,
+        Policy::Manual => flume_seams::Policy::Manual,
     }
 }
 
@@ -1633,10 +1641,7 @@ fn map_stage(
     Stage {
         name: stage.name.clone(),
         prompt: text,
-        policy: match stage.policy {
-            Policy::Auto => flume_seams::Policy::Auto,
-            Policy::Manual => flume_seams::Policy::Manual,
-        },
+        policy: map_policy(stage.policy),
         deliverables: stage.deliverable.iter().map(map_deliverable).collect(),
         agents: stage
             .agents

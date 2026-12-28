@@ -26,7 +26,7 @@
 
 use crate::base::{base_place, on_branch_in};
 use crate::hibernate::hibernation_claimed;
-use crate::machine::asks::runs::{role_run_over, CluesShown, NextStage, RoleRunOver, StallRead};
+use crate::machine::asks::runs::{at_its_end, run_over, CluesShown, NextStage, RunOver, StallRead};
 use crate::machine::words::{clean, Known};
 use crate::pending::{pending, waits_on_a_wake, BaseRead};
 use crate::start::Starts;
@@ -838,7 +838,7 @@ impl Engine {
             return changed;
         }
         if held.chart.is_some() {
-            return self.chart_step(id, &held, ticked);
+            return (at_its_end(&held) && self.run_over(id)) || self.chart_step(id, &held, ticked);
         }
         let Some(index) = held.current else {
             return self.start_again(id, &held, 0);
@@ -1042,25 +1042,27 @@ impl Engine {
         }
     }
 
-    /// A role's run whose last stage delivered or finished, its agent
+    /// A place whose kind lands nothing, at its kind's end with its agent
     /// ended, declared done with no caller's word, as its caller's done
-    /// would declare it, so the steps after tidy it and the next end
-    /// pending for its address wakes another run. A role's run whose kind
-    /// lands is submitted as any place's. The ask reads the place
-    /// again, so a settle beside this one that moved it on is not undone.
+    /// would declare it, so the steps after tidy it, and the next end
+    /// pending for a role's address wakes another run
+    /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+    /// One that waited there under an earlier version of flume is over at its
+    /// first settle. A place whose kind lands is submitted. The ask reads the
+    /// place again, so a settle beside this one that moved it on is not undone.
+    /// A place that its caller drops or declares done now is left to that act.
     fn run_over(&self, id: &PlaceId) -> bool {
+        if crate::lock(&self.ending).contains(id) {
+            return false;
+        }
         self.record(id);
-        let Some(read) = self
-            .store
-            .read(id)
-            .filter(|read| role_run_over(&read.state))
-        else {
+        let Some(read) = self.store.read(id).filter(|read| run_over(&read.state)) else {
             return false;
         };
         let head = self.kept_head(&read.state.place);
         // Where the store refuses the write, the run stays live, and the
         // next settle reads it again.
-        self.ask(id, RoleRunOver { head }).unwrap_or(false)
+        self.ask(id, RunOver { head }).unwrap_or(false)
     }
 
     /// Whether the launch of the place ended as refused.

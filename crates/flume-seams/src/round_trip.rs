@@ -152,6 +152,7 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.build".into(),
                     ChartStage {
+                        policy: Policy::Auto,
                         command: None,
                         standing: None,
                         context: None,
@@ -166,6 +167,7 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.test".into(),
                     ChartStage {
+                        policy: Policy::Auto,
                         command: None,
                         standing: None,
                         context: None,
@@ -1076,6 +1078,7 @@ fn a_held_state_with_a_command_stage() {
     // of each of the three kinds among its words.
     let mut kind = statechart_kind();
     let command = |program: CommandProgram| ChartStage {
+        policy: Policy::Auto,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
