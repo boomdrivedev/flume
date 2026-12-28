@@ -1860,6 +1860,16 @@ impl Walk {
             .collect()
     }
 
+    /// The standing prompt of the session at the start `start` of `stage`, as
+    /// the stand-in's log keeps it; empty where it had none.
+    pub fn standing(&self, stage: &str, start: u32) -> String {
+        self.log(stage, start)
+            .lines()
+            .find_map(|line| line.strip_prefix("stand-in: stands on: "))
+            .map(|text| serde_json::from_str(text).expect("a standing prompt as JSON"))
+            .unwrap_or_default()
+    }
+
     /// The stand-in's log at the start `start` of `stage`, empty where no
     /// agent of it ran.
     pub fn log(&self, stage: &str, start: u32) -> String {

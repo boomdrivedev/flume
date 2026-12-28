@@ -169,7 +169,10 @@ fn s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_sessio
     assert_eq!(host.on_remote("notes.md").as_deref(), Some("Hello.\n"));
     let prompts = host.prompts("code", 1);
     assert_eq!(prompts.len(), 3, "{prompts:?}");
-    assert!(prompts[0].contains("write the notes"), "{prompts:?}");
+    // The brief stands in the session's standing prompt
+    // (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    let standing = host.standing("code", 1);
+    assert!(standing.contains("write the notes"), "{standing}");
     assert_eq!(
         prompts[1..],
         [asked(WHICH, "notes.md"), asked("And its text?", "Hello.")],
