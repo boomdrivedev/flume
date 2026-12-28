@@ -1314,6 +1314,11 @@ fn over(turn: &mut Turn, next: &HeldState) {
         return;
     };
     if of(&turn.phase).is_none() {
+        // The withdrawal that the drop began is over: what the merge queue
+        // did not take out, the place's open submission or take says.
+        if let Some(act) = turn.open_act("withdraw", None).map(|act| act.id.clone()) {
+            turn.act_ended(&act, v10::ActResult::Done, None);
+        }
         let said = next.ends.iter().rev().find_map(|end| match &end.of {
             EndOf::Nothing { words, head } => Some((words, head, true)),
             EndOf::Over { words, head, .. } => Some((words.as_ref()?, head, false)),

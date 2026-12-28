@@ -21,6 +21,7 @@ family!(
     EarlierEnded,
     LandingHeld,
     LeftTakeEnded,
+    LeftSubmissionEnded,
     BackInQueue,
     ReadAfterRefusal,
     TakenIn,
@@ -1134,6 +1135,36 @@ impl Decides for LeftTakeEnded {
         take.held = None;
         take.fix_waits = false;
         take.verdict = Some(self.verdict.clone());
+        Step::Write(true)
+    }
+}
+
+/// The submission `number` of the place that was dropped left the merge queue
+/// as `verdict` says. It starts nothing, and the place waits on nothing.
+#[derive(Clone, Debug)]
+pub(crate) struct LeftSubmissionEnded {
+    pub number: u32,
+    pub verdict: Verdict,
+}
+
+impl Decides for LeftSubmissionEnded {
+    /// Whether the place's state holds an end of it.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        let over = matches!(held.phase, Phase::Over { .. });
+        let ours = &mut held.submission;
+        if !over || ours.submitting || ours.submits != self.number {
+            return Step::Keep(false);
+        }
+        if ours.verdict.is_some() {
+            return Step::Keep(true);
+        }
+        ours.verdict = Some(self.verdict.clone());
+        ours.waiting = None;
+        ours.waiting_since = None;
+        ours.landing_refused = false;
+        ours.cut_off = false;
         Step::Write(true)
     }
 }

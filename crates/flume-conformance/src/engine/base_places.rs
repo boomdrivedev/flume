@@ -94,6 +94,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_drop_while_a_change_works,
         },
         Scenario {
+            name: "base places: a drop of a base place withdraws its own take and its own submission, each from its queue, and the place is removed",
+            cites: &["52", "204", "212"],
+            run: a_drop_with_a_take_queued,
+        },
+        Scenario {
             name: "base places: a base place whose submission landed is tidied by the merge queue's close into main, the place seam asked no removal, and no held state stays once its ends are delivered",
             cites: &["62", "66", "67", "204", "206", "S110"],
             run: the_landed_base_place_tidied,
@@ -1282,6 +1287,39 @@ fn a_drop_while_a_change_works(_: &()) -> Outcome {
         Some(Phase::Live),
         "the base place"
     );
+    Ok(())
+}
+
+/// base-places' "A drop while a take is queued", and one while the base
+/// place's own submission is.
+fn a_drop_with_a_take_queued(_: &()) -> Outcome {
+    for taken in [true, false] {
+        let world = World::new();
+        let spring = spring(&world)?;
+        if taken {
+            world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+            take(&world, &spring);
+        } else {
+            world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+            retry_submission(&world, &spring)?;
+        }
+        let held = world.held(&spring).ok_or("no base place")?;
+        let (entry, onto) = match taken {
+            true => (held.take.id.clone(), "train/spring"),
+            false => (held.submission.id.clone(), "main"),
+        };
+        let entry = entry.ok_or("no entry")?;
+        world.queue.log.clear();
+        if let Some(reason) = world.engine().drop_place(&spring, false).refusal() {
+            return Err(format!("the drop was refused: {reason}"));
+        }
+        ensure_eq!(
+            world.queue.log.of("withdraw").first().cloned(),
+            Some(format!("withdraw #{entry} of {onto}")),
+            "the withdrawal"
+        );
+        ensure!(world.held(&spring).is_none(), "the base place stands");
+    }
     Ok(())
 }
 

@@ -1217,7 +1217,7 @@ Where flume has submitted a place, and the newest entry of its branch is one flu
 
 ### Requirement: A place that landed leaves no submission open in the log
 
-The write that makes a place's work over as landed SHALL give the place's open submission its outcome, landed, whichever read of the merge queue gave the landing. `SubmissionEnded` SHALL stand before `PlaceEnded`, and the recipients SHALL get one end. A submission whose entry a later one names SHALL have the end of that later one. A drop SHALL give an open submission no outcome, since the merge queue holds it still.
+The write that makes a place's work over as landed SHALL give the place's open submission its outcome, landed, whichever read of the merge queue gave the landing. `SubmissionEnded` SHALL stand before `PlaceEnded`, and the recipients SHALL get one end. A submission whose entry a later one names SHALL have the end of that later one.
 
 #### Scenario: The merge queue lands between two reads
 
@@ -1229,10 +1229,42 @@ The write that makes a place's work over as landed SHALL give the place's open s
 - **WHEN** a fix's branch lands by a hand while a retry waits on the merge queue's answer to its submit
 - **THEN** the write that takes the answer also holds that submission's `SubmissionEnded` landed, and the place is tidied after it
 
+### Requirement: A drop takes the place's work out of the merge queue
+
+Before a drop writes the place's end, flume SHALL ask the merge queue to withdraw each entry it holds of the place: its submission, waiting, under test or its landing held, each earlier one with no end, and a base place's own take. The withdrawal SHALL begin by its event, `ActStarted` of the kind `withdraw`, and a store that refuses it SHALL refuse the drop. Where the submission landed first, the place SHALL be over as landed, and the drop's answer SHALL say so.
+
 #### Scenario: A drop while the submission is queued
 
-- **WHEN** a caller drops a fix whose submission the merge queue holds
-- **THEN** the log holds `PlaceEnded` dropped and no `SubmissionEnded`, and the merge queue holds the entry
+- **WHEN** a caller drops a fix whose submission the merge queue holds, and in another run one whose landing the forge refused
+- **THEN** the withdrawal's `ActStarted` stands before `PlaceEnded` dropped, the entry reads withdrawn, the log holds `SubmissionEnded` withdrawn, and the place is removed
+
+#### Scenario: A landing in the moment of the drop
+
+- **WHEN** a fix's submission lands with no settle after it, and its caller then drops the fix
+- **THEN** the answer says that it landed, and the log holds `SubmissionEnded` landed and then `PlaceEnded` landed
+
+#### Scenario: A store that refuses the withdrawal's event
+
+- **WHEN** the store refuses the event that begins the withdrawal
+- **THEN** the drop is refused with the store's words, the merge queue holds the entry, and the place stays live
+
+### Requirement: A withdrawal that a drop could not finish is owed
+
+What the merge queue did not take out SHALL not refuse the drop. The place SHALL be kept, status saying that the withdrawal is still owed and why, and each settle SHALL ask it again, after a restart too, until the merge queue holds nothing of the place. A request that no intake took in SHALL be owed until the merge queue takes it in or holds it no more.
+
+#### Scenario: A drop while the merge queue cannot be reached
+
+- **WHEN** a caller drops a submitted fix while the merge queue answers nothing, a settle runs, flume starts again, and the merge queue answers at the next settle
+- **THEN** the drop is taken, status says that the withdrawal is still owed with the merge queue's words, and the last settle withdraws the entry and removes the place
+
+### Requirement: A dropped place's submission is given its end
+
+The end of a submission that left the queue after the drop SHALL be recorded as `SubmissionEnded` after `PlaceEnded`. A withdrawal by a drop SHALL be told to the recipients by the drop's end alone, and any other end as a submission's (`a-drop-or-a-done-makes-the-work-over`).
+
+#### Scenario: A withdrawal that the merge queue takes up later
+
+- **WHEN** the merge queue answers a drop's withdrawal as asked, and the entry is then withdrawn, and in another run lands
+- **THEN** the place is kept until then, and the log holds `PlaceEnded` dropped and then the entry's end
 
 ### Requirement: A landing's outcome is confirmed before the place is tidied
 

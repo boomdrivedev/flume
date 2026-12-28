@@ -587,8 +587,20 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
         false
     });
     let submit = next.submission.submits;
+    // What a drop withdrew is told by the drop's own end.
+    let dropped = matches!(
+        &next.phase,
+        Phase::Over {
+            over: Over::Dropped,
+            ..
+        } | Phase::Gone {
+            over: Over::Dropped,
+            ..
+        }
+    );
     match &next.submission.verdict {
         Some(Verdict::Refused { .. }) | None => {}
+        Some(Verdict::Withdrawn) if dropped => {}
         Some(verdict) => read.push(EndOf::Submission {
             submit,
             verdict: verdict.clone(),
@@ -621,6 +633,7 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
     // (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
     match &next.take.verdict {
         Some(Verdict::Landed { .. }) | None => {}
+        Some(Verdict::Withdrawn) if dropped => {}
         Some(verdict) => read.push(EndOf::Take {
             take: next.take.takes,
             verdict: verdict.clone(),

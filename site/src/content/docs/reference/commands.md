@@ -800,6 +800,11 @@ answer, leaves it waiting with its close read stopped, so nothing
 resumes it. `finish` counts a hibernating conversation delivered, and
 `drop` and `done` end its work.
 
+`drop` first withdraws what the merge queue holds of the place
+([A dropped place leaves the queue](/guides/merge-queue/#a-dropped-place-leaves-the-queue)).
+Where the work landed first, its answer says so, with the commit, in
+`landed` of `tidy` in the JSON form, and the place is over as landed.
+
 ## `flume hibernate` and `resume`
 
 ```sh

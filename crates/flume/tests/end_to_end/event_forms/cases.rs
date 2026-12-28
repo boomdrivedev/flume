@@ -108,7 +108,6 @@ pub const NEVER: &[Never] = &[
         "/kind",
         &[
             "end_processes",
-            "withdraw",
             "open_branch",
             "close_branch",
             "move_checkout",
@@ -1366,6 +1365,9 @@ fn place(t: &mut Table) {
     t.turn("/kind", kind("take_base"), FRESH, |h| h.take.asking = true);
     t.turn("/kind", kind("remove_place"), OVER, |h| {
         h.asks.push(CallerAsk::Begins(PlaceAct::Remove))
+    });
+    t.turn("/kind", kind("withdraw"), FRESH, |h| {
+        h.asks.push(CallerAsk::Begins(PlaceAct::Withdraw))
     });
     t.turn("/stage", Empty, FRESH, submitting);
     t.text_of_launch("/stage", unopened, renamed, opens);

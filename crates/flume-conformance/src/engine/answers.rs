@@ -1348,6 +1348,10 @@ fn tidied() -> Tidied {
             closed: vec!["the tab fix--one".into()],
             kept: vec!["the workspace r main, held by the pane w1:p3".into()],
         }],
+        landed: vec![PlaceLanded {
+            place: place.clone(),
+            commit: flume_fakes::commit(5),
+        }],
         worktree_claims_kept: vec![WorktreeClaimKept {
             place,
             words: "the merge queue ends no claim of /r/places/fix--one: no process serves /tmp/flume-501/host-0a1b2c3d4e.sock".into(),

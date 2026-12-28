@@ -1928,7 +1928,7 @@ fn held_still(what: &str, id: &str) -> String {
 
 /// The end an entry in `state` came to, in the words an outcome of it has:
 /// none while it is live, or while a conflict's base cannot be read.
-fn ended_as(
+pub(crate) fn ended_as(
     queue: &dyn MergeQueue,
     place: &PlaceRecord,
     state: &SubmissionState,

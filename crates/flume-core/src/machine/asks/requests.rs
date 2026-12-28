@@ -50,6 +50,7 @@ family!(Requests:
     TidyKept,
     SetupBegins,
     RolesUnwoken,
+    WithdrawBegins,
 );
 
 /// The refusal of a place whose work is over.
@@ -1164,6 +1165,24 @@ impl Decides for SetupBegins {
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         held.asks.push(CallerAsk::Begins(PlaceAct::Setup));
+        Step::Write(())
+    }
+}
+
+/// The withdrawal of what the merge queue holds of the live place, which its
+/// caller drops, begins by its event
+/// (an-act-is-done-only-after-its-event-is-committed).
+#[derive(Clone, Debug)]
+pub(crate) struct WithdrawBegins;
+
+impl Decides for WithdrawBegins {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        if held.phase != Phase::Live {
+            return Step::Keep(());
+        }
+        held.asks.push(CallerAsk::Begins(PlaceAct::Withdraw));
         Step::Write(())
     }
 }

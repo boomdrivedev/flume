@@ -99,7 +99,9 @@ A stop SHALL wait on nothing that another place does. Before it acts it SHALL se
 ### Requirement: Drop and done
 
 A drop SHALL make a place's work over, end its agent, one not quiet only
-when forced, and start nothing more (52). A done SHALL do the same for
+when forced, and start nothing more (52). It SHALL take what the merge
+queue holds of the place out of it, as settling's "A drop takes the
+place's work out of the merge queue" says. A done SHALL do the same for
 a place whose kind does not land, and SHALL be refused, naming the
 place, for one whose kind lands (114).
 

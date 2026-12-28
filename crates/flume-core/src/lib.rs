@@ -88,6 +88,7 @@ mod unsettled;
 mod wait;
 mod wake;
 mod wakes;
+mod withdraw;
 mod worktree_claims;
 
 pub use accounts::{FRESH, NONE_REPORTED, NO_WINDOWS, RESET_NEAR, THRESHOLD};

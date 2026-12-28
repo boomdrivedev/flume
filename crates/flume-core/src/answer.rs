@@ -2897,6 +2897,10 @@ pub struct Tidied {
     /// (a-worktree-names-its-one-submitter).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub worktree_claims_kept: Vec<WorktreeClaimKept>,
+    /// The place that its caller dropped and whose work had landed first, so
+    /// it is over because it landed; none for any other act.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landed: Vec<PlaceLanded>,
 }
 
 impl Tidied {
@@ -2907,7 +2911,15 @@ impl Tidied {
         self.not_over.extend(other.not_over);
         self.terminal.extend(other.terminal);
         self.worktree_claims_kept.extend(other.worktree_claims_kept);
+        self.landed.extend(other.landed);
     }
+}
+
+/// A place whose work landed as `commit` before its caller's drop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceLanded {
+    pub place: PlaceId,
+    pub commit: Revision,
 }
 
 /// A place removed whose worktree's claim the merge queue would not

@@ -157,6 +157,15 @@ whose base is its branch is live (52, 204).
 - **WHEN** a change on `train/spring` works and the caller drops `train--spring`
 - **THEN** the drop is refused naming the change, and the base place stays live (52, 204)
 
+### Requirement: A base place's drop withdraws its own take
+
+A drop of a base place SHALL withdraw its open take from the queue of its own branch, and its open submission from that of its base, as any place's drop withdraws its submission (52, 204, 212).
+
+#### Scenario: A drop while a take is queued
+
+- **WHEN** a caller drops `train--spring` while the merge queue holds its take of `main`, and in another run its submission
+- **THEN** the merge queue is asked to withdraw the take from the queue of `train/spring`, and the submission from that of `main`, and the base place is removed
+
 ### Requirement: A base place's tidy closes its branch through the merge queue
 
 A base place whose work is over SHALL be tidied with no worktree

@@ -170,7 +170,10 @@ repository, branch, base, stream, priority and recipients, the id its
 caller gave the launch, and when it was launched. A launch that makes no
 place commits its `PlaceEnded`, with the `outcome` `refused`. A
 drop or a done commits `dropped` or `done` before flume ends the place's
-agent. A landing commits `landed`, with the commit that landed, and a
+agent. A drop that has something to withdraw from the merge queue
+commits that act, an `ActStarted` of the kind `withdraw`, before it asks,
+and a submission that left the queue after the drop has its
+`SubmissionEnded` after the `PlaceEnded`. A landing commits `landed`, with the commit that landed, and a
 role's run that is done commits `done`, each when flume reads it. A
 place of a kind that lands commits `done` too where flume would submit it
 and it holds no change against its base. Each `PlaceEnded` gives when the
