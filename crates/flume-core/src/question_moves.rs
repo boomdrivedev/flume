@@ -69,6 +69,13 @@ fn unfit(made: &MoveFacts) -> Option<String> {
         ));
     }
     let takes_words = made.r#move == "answer";
+    let blank = |words: &String| words.trim().is_empty();
+    if takes_words && made.answers.is_none() && made.words.as_ref().is_some_and(blank) {
+        return Some(format!(
+            "a move {} takes words, and the move {} gives only white space",
+            made.r#move, made.id
+        ));
+    }
     match (takes_words, made.words.is_some(), made.answers.is_some()) {
         (true, false, false) => Some(format!(
             "a move {} takes words, and the move {} gives none",

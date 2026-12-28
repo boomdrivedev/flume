@@ -256,6 +256,11 @@ fn picks_that_do_not_fit(_: &()) -> Outcome {
             "`days` must be answered",
         ),
         (second(json!({ "number": 91 })), "limits of 1 to 90"),
+        (second(json!({})), "`days` has an answer that holds nothing"),
+        (
+            json!({ "who": { "words": " \n" } }),
+            "`who` has an answer that holds nothing",
+        ),
         (
             json!({ "who": { "options": ["lead"] }, "days": { "number": 2 } }),
             "asked only with an option",
@@ -270,6 +275,11 @@ fn picks_that_do_not_fit(_: &()) -> Outcome {
         answer_moves(&world)?;
         answered_not_done(&world, &made, &[naming, "not taken"])?;
     }
+    // One text of only white space answers no set either.
+    let key = asking_key().to_string();
+    let made = make_on(&world, &id, &key, "answer", Some(" \n"), 8)?;
+    answer_moves(&world)?;
+    answered_not_done(&world, &made, &["only white space"])?;
     ensure_eq!(world.held(&id), before, "the place after the refused picks");
     // The question still takes an answer, the person's own words alone too.
     pick(

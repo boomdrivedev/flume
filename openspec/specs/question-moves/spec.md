@@ -77,14 +77,37 @@ Answers fit a set where each part and option that they name is in it, and each p
 - **WHEN** the test `answers_that_do_not_fit_say_why` holds to a set two options of `one`, an option picked twice, a count past its `most`, and a number for a part in words
 - **THEN** each is refused, naming the part and why
 
+#### Scenario: The shared table of cases
+
+- **WHEN** the tests `each_set_of_the_table_is_asked_or_refused_as_it_says` and `each_answer_of_the_table_is_taken_or_refused_as_it_says` judge each set and each answer of the table that every judge of the form shares
+- **THEN** flume asks, takes and refuses each as the table says, and a refused answer's words name the table's part
+
+### Requirement: An answer that holds nothing is refused
+
+An entry with no pick, no number and no words but white space SHALL be refused, also for an optional part, and so SHALL an answer in one text of only white space.
+
+#### Scenario: An answer that holds nothing
+
+- **WHEN** the test `an_answer_that_holds_nothing_is_refused` holds to a set an empty entry, and one of only white space, for a part that must be answered and for an optional one
+- **THEN** each is refused, naming the part
+
 ### Requirement: A set with a word that flume does not know is read
 
-`answer` and `takes` are open words of the form. Flume SHALL read a set that holds one it does not know, and refuse no event for it. A part whose `answer` it does not know SHALL show its text and its options, and take words alone. A part that waits on an option of such a part SHALL be shown, and MAY be answered. A `takes` that flume does not know SHALL take any words (`a-question-has-one-form-in-each-store-and-on-each-page`).
+`answer` and `takes` are open words of the form. Flume SHALL read a set that holds one it does not know, and refuse no event for it. A part whose `answer` it does not know SHALL show its text and its options, and take words alone. A `takes` that flume does not know SHALL take any words (`a-question-has-one-form-in-each-store-and-on-each-page`).
 
 #### Scenario: An unknown word
 
 - **WHEN** the test `a_set_with_a_word_that_flume_does_not_know_is_read_and_answered_in_words` reads a set with an unknown `answer` and an unknown `takes`
 - **THEN** its text shows each part, words answer each, and a pick of the first part's option is refused
+
+### Requirement: A part behind an unknown word is held up the chain
+
+A part that waits on an option of a part whose `answer` flume does not know SHALL be shown and MAY be answered where that part is itself asked, and SHALL have no answer where it is not. What waits on a pick of the part shown SHALL be asked once that option is picked.
+
+#### Scenario: Behind an unknown word
+
+- **WHEN** the test `a_part_behind_a_word_that_flume_does_not_know_is_held_up_the_chain` answers a part behind an unknown `answer` that is not asked, and leaves out a part whose option is picked of a part behind one that is asked
+- **THEN** each is refused, naming the part
 
 ### Requirement: Each move is answered once
 

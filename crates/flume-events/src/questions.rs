@@ -329,6 +329,10 @@ impl QuestionSet {
             let gave = answers.gave(&key);
             let asked = self.asks(at, answers);
             let fault = match gave {
+                None if answers.0.contains_key(&key) => Some(
+                    "has an answer that holds nothing: pick an option, set a number or write words, or leave it out"
+                        .to_string(),
+                ),
                 None if asked == Some(true) && part.optional != Some(true) => {
                     Some("must be answered, and has no answer".to_string())
                 }
@@ -353,26 +357,28 @@ impl QuestionSet {
 
     /// Whether `answers` have part `at` asked: it waits on no option, or on
     /// one that is picked of a part that is asked itself. None where it waits
-    /// on an option of a part whose `answer` flume does not know: nobody can
-    /// pick that option, so the part is shown, and can be answered or not.
+    /// on an option of a part that is asked and whose `answer` flume does not
+    /// know: nobody can pick that option, so the part is shown, and can be
+    /// answered or not. Once a part shown so has the option picked that
+    /// another waits on, that other is asked.
     fn asks(&self, at: usize, answers: &Answers) -> Option<bool> {
         let mut at = at;
-        for _ in 0..=self.parts().len() {
+        let mut open = false;
+        for step in 0..=self.parts().len() {
             let Some(on) = &self.parts()[at].only_if else {
-                return Some(true);
+                return (!open).then_some(true);
             };
             let Some((other, part)) = self.part(&on.question.0) else {
                 return Some(false);
             };
-            if kind(part) == Kind::Unknown {
-                return None;
-            }
+            let unknown = kind(part) == Kind::Unknown;
             let picked = answers
                 .gave(&on.question.0)
                 .is_some_and(|gave| gave.options.iter().any(|id| id.0 == on.option.0));
-            if !picked {
+            if !unknown && !picked {
                 return Some(false);
             }
+            open |= unknown && step == 0;
             at = other;
         }
         Some(false)
@@ -400,11 +406,12 @@ impl QuestionSet {
 
 impl Answers {
     /// What was given for the part `key`; none for an entry that holds
-    /// nothing.
+    /// nothing, or only white space.
     fn gave(&self, key: &str) -> Option<&v10::Answer> {
+        let worded = |of: &v10::Answer| of.words.as_ref().is_some_and(|of| !of.trim().is_empty());
         self.0
             .get(key)
-            .filter(|of| !of.options.is_empty() || of.number.is_some() || of.words.is_some())
+            .filter(|of| !of.options.is_empty() || of.number.is_some() || worded(of))
     }
 
     /// The answers with the person's own words of each part as `fit` gives

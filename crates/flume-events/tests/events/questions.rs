@@ -342,6 +342,121 @@ fn answers_that_do_not_fit_say_why() {
 }
 
 #[test]
+fn an_answer_that_holds_nothing_is_refused() {
+    let set = set();
+    let lead = json!({ "options": ["lead"] });
+    for nothing in [
+        json!({}),
+        json!({ "options": [] }),
+        json!({ "words": " \n\t" }),
+    ] {
+        // Of a part that must be answered, and of one that can stay empty.
+        untaken(&set, json!({ "who": nothing }), &["`who`", "holds nothing"]);
+        untaken(
+            &set,
+            json!({ "who": lead, "note": nothing }),
+            &["`note`", "holds nothing"],
+        );
+    }
+}
+
+/// A part behind one whose `answer` flume does not know is asked only where
+/// that one is, and what waits on its own pick is asked once it is picked.
+#[test]
+fn a_part_behind_a_word_that_flume_does_not_know_is_held_up_the_chain() {
+    let behind = |id: &str, on: &str, option: &str| {
+        but(who(), |part| {
+            part["id"] = json!(id);
+            part["only_if"] = json!({ "question": on, "option": option });
+        })
+    };
+    let ranked = but(behind("rank", "who", "lead"), |part| {
+        part["answer"] = json!("ranked");
+    });
+    let set = json!({ "questions": [
+        who(), ranked, behind("how", "rank", "second"), behind("last", "how", "second"),
+    ] });
+    let set: QuestionSet = serde_json::from_value(set).expect("the set is read");
+    let picked = |option: &str| json!({ "options": [option] });
+    let first = json!({ "words": "The lead first." });
+    // The unknown part is not asked, so what waits on it is not either.
+    let second = json!({ "who": picked("second") });
+    assert_eq!(set.takes(&answers(second)), Ok(()));
+    untaken(
+        &set,
+        json!({ "who": picked("second"), "how": picked("lead") }),
+        &["`how` is asked only with an option"],
+    );
+    // It is asked, so the part behind it can be answered or not.
+    for fits in [
+        json!({ "who": picked("lead"), "rank": first }),
+        json!({ "who": picked("lead"), "rank": first, "how": picked("lead") }),
+        json!({ "who": picked("lead"), "rank": first, "how": picked("second"),
+                "last": picked("lead") }),
+    ] {
+        assert_eq!(set.takes(&answers(fits.clone())), Ok(()), "{fits}");
+    }
+    untaken(
+        &set,
+        json!({ "who": picked("lead"), "rank": first, "how": picked("second") }),
+        &["`last` must be answered"],
+    );
+    untaken(
+        &set,
+        json!({ "who": picked("lead"), "rank": first, "last": picked("lead") }),
+        &["`last` is asked only with an option"],
+    );
+}
+
+/// The cases that every judge of a question or of its answer shares, a copy
+/// byte for byte of the table beside the form's own schema.
+fn cases() -> Value {
+    serde_json::from_str(include_str!("question-cases.json")).expect("the table of cases")
+}
+
+/// The rows of `of` in the table, which has some.
+fn rows<'a>(table: &'a Value, of: &str) -> &'a [Value] {
+    let rows = table[of].as_array().expect("the rows");
+    assert!(!rows.is_empty(), "no {of} in the table");
+    rows
+}
+
+/// `read` is judged only where it is true: flume reads each set that the form
+/// takes, since it holds a set to the rest before it is asked.
+#[test]
+fn each_set_of_the_table_is_asked_or_refused_as_it_says() {
+    let table = cases();
+    for row in rows(&table, "asks") {
+        let (case, set) = (&row["case"], &row["set"]);
+        let asked = QuestionSet::read(&set.to_string());
+        let taken = row["asked"].as_bool().expect("whether it is asked");
+        assert_eq!(asked.is_ok(), taken, "{case}: {asked:?}");
+        if row["read"].as_bool().expect("whether it is read") {
+            let read = serde_json::from_value::<QuestionSet>(set.clone());
+            assert!(read.is_ok(), "{case}: {read:?}");
+        }
+    }
+}
+
+#[test]
+fn each_answer_of_the_table_is_taken_or_refused_as_it_says() {
+    let table = cases();
+    for row in rows(&table, "answers") {
+        let case = &row["case"];
+        let set = &table["sets"][row["set"].as_str().expect("the set's name")];
+        let set: QuestionSet = serde_json::from_value(set.clone()).expect("the set is read");
+        let judged = set.takes(&answers(row["answers"].clone()));
+        let taken = row["taken"].as_bool().expect("whether it is taken");
+        assert_eq!(judged.is_ok(), taken, "{case}: {judged:?}");
+        if let Err(why) = judged {
+            let part = row["part"].as_str().expect("the part that keeps it");
+            let named = format!("question `{part}`");
+            assert!(why.contains(&named), "{case}: no {named}: {why}");
+        }
+    }
+}
+
+#[test]
 fn answers_read_as_one_text() {
     let gave = json!({
         "note": { "words": "  Not on   holidays" },
