@@ -710,9 +710,7 @@ impl Waiting {
 
     /// What holds it now short of its turn, none when it could start: a
     /// process of its conversation first, since nothing of the host's frees
-    /// it while one runs; then its stream's resume, where a live control
-    /// paused the stream for its place's drive; then the room its queue
-    /// reads it short of
+    /// it while one runs; then what [`Waiting::room_wanted`] gives
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     fn wants(&self, queue: &Queue) -> Option<RoomWanted> {
         if self.session {
@@ -721,6 +719,13 @@ impl Waiting {
                 unread: self.live_unread.clone(),
             });
         }
+        self.room_wanted(queue)
+    }
+
+    /// What of the host's holds it now, whatever runs its conversation: its
+    /// stream's resume, where a live control paused the stream for its place's
+    /// drive; then the room its queue reads it short of.
+    fn room_wanted(&self, queue: &Queue) -> Option<RoomWanted> {
         queue.paused(&self.stream, &self.drive).or_else(|| {
             queue.wants(
                 &self.stream,
@@ -1435,7 +1440,7 @@ impl Engine {
         if !any {
             return;
         }
-        let mut tried = BTreeMap::new();
+        let mut tried = BTreeSet::new();
         while let Some((place, claim)) = self.claim_waiting(&mut tried) {
             self.open(&place, claim);
         }
@@ -1443,21 +1448,20 @@ impl Engine {
 
     /// Claims the next stage waiting for room that can start now, as
     /// [`Engine::start_waiting`] orders them, under the room lock. `tried`
-    /// holds each stage that this run of it saw, with whether a process runs
-    /// the conversation that its start would carry, or none once its claim
-    /// was tried, which is once.
+    /// holds each stage that this run of it tried, which is once: its claim, or
+    /// the process that runs the conversation its start would carry.
     fn claim_waiting(
         &self,
-        tried: &mut BTreeMap<(PlaceId, usize), Option<bool>>,
+        tried: &mut BTreeSet<(PlaceId, usize)>,
     ) -> Option<(PlaceId, crate::start::Claim)> {
         let _room = self.host.room();
         let mut queue = self.queue();
         let (mut runs, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.waiting)
             .into_iter()
-            .filter(|waiting| tried.get(&waiting.key()) != Some(&None))
+            .filter(|waiting| !tried.contains(&waiting.key()))
             .partition(|waiting| waiting.runs(&queue));
-        let claim = |waiting: Waiting, tried: &mut BTreeMap<_, _>| {
-            tried.insert(waiting.key(), None);
+        let claim = |waiting: Waiting, tried: &mut BTreeSet<_>| {
+            tried.insert(waiting.key());
             let admit = Admit::Waiting(&queue);
             let claim = self.claim(&waiting.place, waiting.index, waiting.words, admit);
             Some((waiting.place, claim.ok()?))
@@ -1467,21 +1471,21 @@ impl Engine {
                 return Some(claimed);
             }
         }
-        // A stage waiting on a process that runs the conversation its
-        // start would carry is read again at each settle, whatever
-        // room the host has, and passed over while it runs.
-        for waiting in runs.iter_mut().filter(|waiting| waiting.session) {
-            let read = tried
-                .entry(waiting.key())
-                .or_insert_with(|| Some(self.session_again(waiting, &queue)));
-            waiting.session = read.unwrap_or(true);
-        }
+        // A stage that waits on a process of the conversation its start would
+        // carry is read again once it is the one to start, and passed over
+        // while that process runs. So no terminal is asked about a stage that
+        // the host has no room for.
         while queue.room() != Some(0) {
             runs = queue.ordered(runs);
             let at = runs
                 .iter()
-                .position(|waiting| !waiting.session && waiting.wants(&queue).is_none())?;
-            if let Some(claimed) = claim(runs.remove(at), tried) {
+                .position(|waiting| waiting.room_wanted(&queue).is_none())?;
+            let waiting = runs.remove(at);
+            if waiting.session && self.session_again(&waiting, &queue) {
+                tried.insert(waiting.key());
+                continue;
+            }
+            if let Some(claimed) = claim(waiting, tried) {
                 return Some(claimed);
             }
         }

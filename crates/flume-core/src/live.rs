@@ -154,9 +154,9 @@ impl Engine {
 
     /// Reads again what holds `waiting`, a stage waiting for room while a
     /// process runs the conversation its start would carry, or while an
-    /// agent left in its never-begun start's pane stands, whatever room the
-    /// host has. It keeps what it read in the stage's wait, so the stage's
-    /// line follows the session at each settle. True while it still holds
+    /// agent left in its never-begun start's pane stands, as the seats' queue
+    /// comes to start it, and for no other stage that waits. It keeps what it
+    /// read in the stage's wait, which status gives. True while it still holds
     /// the stage.
     pub(crate) fn session_again(&self, waiting: &Waiting, queue: &Queue) -> bool {
         let Some(read) = self.store.read(&waiting.place) else {
