@@ -1728,12 +1728,16 @@ fn a_set_with_a_field_that_this_flume_lacks_is_read_without_it() {
     set["mood"] = json!("calm");
     set["questions"][0]["colour"] = json!("blue");
     set["questions"][0]["options"][0]["weight"] = json!(3);
+    // Nor does a word of an open list that this flume does not know refuse it.
+    set["questions"][0]["answer"] = json!("ranked");
     let picked = json!({ "who": { "options": ["second"], "sure": true } });
     let launch = launched("fix/store-drives", "2026-12-28T09:15:00Z");
     let events = [launch, asked_v10(Some(set)), answered_v10(Some(picked))];
     let place = the_place(&Places::of(&events));
     let question = &place.questions[0];
-    assert_eq!(json!(question.set), refund_set());
+    let mut read = refund_set();
+    read["questions"][0]["answer"] = json!("ranked");
+    assert_eq!(json!(question.set), read);
     let answer = question.answer.as_ref().expect("the answer");
     assert_eq!(
         json!(answer.answers),

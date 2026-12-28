@@ -9,11 +9,39 @@ use crate::{name_of, v1, v10, Refused};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use v10::{AnswerKind, Question};
+use v10::Question;
 
 /// What stands for an answer that gives nothing for any part, where every
 /// part can stay empty.
 const ALL_EMPTY: &str = "Every part was left empty.";
+
+/// The words of a part's `answer` and of its `takes` that flume knows. The
+/// form holds each as an open word, so a later one can come: flume refuses to
+/// ask one that it does not know, and reads a set that holds one.
+const ANSWERS: [&str; 4] = ["words", "one", "several", "number"];
+const TAKES: [&str; 3] = ["email", "link", "date"];
+
+/// How a person answers a part.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Words,
+    One,
+    Several,
+    Number,
+    /// A word that this flume does not know: the part is answered in words,
+    /// and its options are there to read and not to pick.
+    Unknown,
+}
+
+fn kind(part: &Question) -> Kind {
+    match part.answer.as_ref().map(|word| word.as_str()) {
+        None | Some("words") => Kind::Words,
+        Some("one") => Kind::One,
+        Some("several") => Kind::Several,
+        Some("number") => Kind::Number,
+        Some(_) => Kind::Unknown,
+    }
+}
 
 /// The parts that an agent asks at once, as `QuestionAsked` of version 10
 /// holds them.
@@ -147,8 +175,9 @@ impl QuestionSet {
         for (at, part) in self.parts().iter().enumerate() {
             let named = format!("the question {}", self.named(at));
             faults.extend(
-                misplaced(part)
+                unknown(part)
                     .into_iter()
+                    .chain(misplaced(part))
                     .chain(unbounded(part))
                     .chain(unnamed(part))
                     .map(|fault| format!("{named} {fault}")),
@@ -252,13 +281,13 @@ impl QuestionSet {
             (None, Some(most)) => Some(format!("{most} at most")),
             (None, None) => None,
         };
-        match part.answer {
-            Some(AnswerKind::One) => notes.push("pick one".into()),
-            Some(AnswerKind::Several) => notes.push(match bounds {
+        match kind(part) {
+            Kind::One => notes.push("pick one".into()),
+            Kind::Several => notes.push(match bounds {
                 Some(bounds) => format!("pick {bounds}"),
                 None => "pick one or more".into(),
             }),
-            Some(AnswerKind::Number) => {
+            Kind::Number => {
                 let unit = part.unit.as_ref().map(|unit| format!(" of {}", unit.0));
                 let bounds = bounds.map(|bounds| format!(", {bounds}"));
                 notes.push(format!(
@@ -267,13 +296,13 @@ impl QuestionSet {
                     bounds.unwrap_or_default()
                 ));
             }
-            Some(AnswerKind::Words) | None => {}
+            Kind::Words | Kind::Unknown => {}
         }
-        match part.takes {
-            Some(v10::QuestionTakes::Email) => notes.push("an email address".into()),
-            Some(v10::QuestionTakes::Link) => notes.push("a link".into()),
-            Some(v10::QuestionTakes::Date) => notes.push("a date".into()),
-            None => {}
+        match part.takes.as_deref() {
+            Some("email") => notes.push("an email address".into()),
+            Some("link") => notes.push("a link".into()),
+            Some("date") => notes.push("a date".into()),
+            Some(_) | None => {}
         }
         if part.optional == Some(true) {
             notes.push("can stay empty".into());
@@ -300,11 +329,11 @@ impl QuestionSet {
             let gave = answers.gave(&key);
             let asked = self.asks(at, answers);
             let fault = match gave {
-                None if asked && part.optional != Some(true) => {
+                None if asked == Some(true) && part.optional != Some(true) => {
                     Some("must be answered, and has no answer".to_string())
                 }
                 None => None,
-                Some(_) if !asked => Some(
+                Some(_) if asked == Some(false) => Some(
                     "is asked only with an option that is not picked, and has an answer".into(),
                 ),
                 Some(gave) => misfit(part, gave),
@@ -323,22 +352,30 @@ impl QuestionSet {
     }
 
     /// Whether `answers` have part `at` asked: it waits on no option, or on
-    /// one that is picked of a part that is asked itself.
-    fn asks(&self, at: usize, answers: &Answers) -> bool {
+    /// one that is picked of a part that is asked itself. None where it waits
+    /// on an option of a part whose `answer` flume does not know: nobody can
+    /// pick that option, so the part is shown, and can be answered or not.
+    fn asks(&self, at: usize, answers: &Answers) -> Option<bool> {
         let mut at = at;
         for _ in 0..=self.parts().len() {
             let Some(on) = &self.parts()[at].only_if else {
-                return true;
+                return Some(true);
             };
+            let Some((other, part)) = self.part(&on.question.0) else {
+                return Some(false);
+            };
+            if kind(part) == Kind::Unknown {
+                return None;
+            }
             let picked = answers
                 .gave(&on.question.0)
                 .is_some_and(|gave| gave.options.iter().any(|id| id.0 == on.option.0));
-            match self.part(&on.question.0).filter(|_| picked) {
-                Some((other, _)) => at = other,
-                None => return false,
+            if !picked {
+                return Some(false);
             }
+            at = other;
         }
-        false
+        Some(false)
     }
 
     /// `answers` as one text: each part that has an answer, in the set's
@@ -392,16 +429,43 @@ fn twice<'a>(ids: impl IntoIterator<Item = &'a String>) -> BTreeSet<&'a String> 
     ids.into_iter().filter(|id| !seen.insert(*id)).collect()
 }
 
+/// Each word of `part` that flume does not know, with those that it does:
+/// no reader would take the answer as its writer means it.
+fn unknown(part: &Question) -> Vec<String> {
+    let words = [
+        (
+            "answer",
+            part.answer.as_ref().map(|word| word.as_str()),
+            &ANSWERS[..],
+        ),
+        ("takes", part.takes.as_deref(), &TAKES[..]),
+    ];
+    words
+        .into_iter()
+        .filter_map(|(field, word, known)| {
+            let word = word.filter(|word| !known.contains(word))?;
+            let known = known.join("`, `");
+            Some(format!(
+                "has `{field}` as `{word}`, which is none of `{known}`"
+            ))
+        })
+        .collect()
+}
+
 fn picks(part: &Question) -> bool {
-    matches!(part.answer, Some(AnswerKind::One | AnswerKind::Several))
+    matches!(kind(part), Kind::One | Kind::Several)
 }
 
 /// Each field of `part` that its `answer` does not take, and the options
 /// that one to pick from lacks.
 fn misplaced(part: &Question) -> Vec<String> {
-    let number = matches!(part.answer, Some(AnswerKind::Number));
-    let several = matches!(part.answer, Some(AnswerKind::Several));
-    let words = matches!(part.answer, Some(AnswerKind::Words) | None);
+    // What a kind that flume does not know takes is not known either.
+    if kind(part) == Kind::Unknown {
+        return vec![];
+    }
+    let number = kind(part) == Kind::Number;
+    let several = kind(part) == Kind::Several;
+    let words = kind(part) == Kind::Words;
     let bounded = number || several;
     let fields = [
         (
@@ -463,7 +527,7 @@ fn unbounded(part: &Question) -> Vec<String> {
             ));
         }
     }
-    if matches!(part.answer, Some(AnswerKind::Several)) {
+    if kind(part) == Kind::Several {
         let whole = |of: Option<f64>| of.is_none_or(|of| of >= 0.0 && of.fract() == 0.0);
         if !whole(least) || !whole(most) {
             faults.push("has a `least` or a `most` that is no count of options".into());
@@ -506,7 +570,7 @@ fn unnamed(part: &Question) -> Vec<String> {
 /// Why `gave` is no answer of `part`. Own words alone answer any part.
 fn misfit(part: &Question, gave: &v10::Answer) -> Option<String> {
     if let Some(number) = gave.number {
-        if !matches!(part.answer, Some(AnswerKind::Number)) {
+        if kind(part) != Kind::Number {
             return Some("takes no number, and has one".into());
         }
         if !within(part, number) {
@@ -517,7 +581,7 @@ fn misfit(part: &Question, gave: &v10::Answer) -> Option<String> {
         return None;
     }
     if !picks(part) {
-        return Some("has no options, and one is picked".into());
+        return Some("takes no option, and one is picked".into());
     }
     let ids: Vec<&String> = gave.options.iter().map(|id| &id.0).collect();
     for id in &ids {
@@ -529,11 +593,9 @@ fn misfit(part: &Question, gave: &v10::Answer) -> Option<String> {
         return Some(format!("has the option `{id}` picked twice"));
     }
     let picked = ids.len();
-    match part.answer {
-        Some(AnswerKind::One) if picked > 1 => {
-            Some(format!("takes one option, and {picked} are picked"))
-        }
-        Some(AnswerKind::Several) if !within(part, count(picked)) => Some(format!(
+    match kind(part) {
+        Kind::One if picked > 1 => Some(format!("takes one option, and {picked} are picked")),
+        Kind::Several if !within(part, count(picked)) => Some(format!(
             "has {picked} options picked, outside {}",
             limits(part)
         )),
@@ -621,7 +683,8 @@ fn out_of_form(value: &Value) -> Vec<String> {
             .iter()
             .map(|failure| {
                 let at = failure.at.strip_prefix(FIELD).unwrap_or(&failure.at);
-                asked_there(at, &failure.keyword)
+                let word = value.pointer(at).and_then(Value::as_str);
+                asked_there(at, &failure.keyword, word)
             })
             .collect(),
         Err(other) => vec![other.to_string()],
@@ -629,8 +692,9 @@ fn out_of_form(value: &Value) -> Vec<String> {
 }
 
 /// What the form asks at the JSON Pointer `at`, where the keyword `keyword`
-/// of it fails.
-fn asked_there(at: &str, keyword: &str) -> String {
+/// of it fails. An `answer` or a `takes` is named by the `word` given, where
+/// it is a short one.
+fn asked_there(at: &str, keyword: &str, word: Option<&str>) -> String {
     let named: Vec<&str> = at
         .split('/')
         .filter(|part| !part.is_empty() && part.parse::<usize>().is_err())
@@ -651,6 +715,18 @@ fn asked_there(at: &str, keyword: &str) -> String {
         Some("claim" | "context") => "it is a name in lower case joined by hyphens",
         Some("paragraph") => "it is a whole number from 1",
         Some(_) => "it is text that is not empty",
+    };
+    let short = |word: &&str| {
+        word.len() <= 64
+            && word
+                .chars()
+                .all(|c| c.is_alphanumeric() || "_- ".contains(c))
+    };
+    let listed = matches!(named.last(), Some(&("answer" | "takes")));
+    let word = word.filter(|_| listed).filter(short);
+    let what = match word {
+        Some(word) => format!("{what}, and `{word}` is none of them"),
+        None => what.to_string(),
     };
     let at = if at.is_empty() { "the set" } else { at };
     format!("{at} is not of the form (`{keyword}`): {what}")

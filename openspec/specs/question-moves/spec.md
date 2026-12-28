@@ -77,6 +77,15 @@ Answers fit a set where each part and option that they name is in it, and each p
 - **WHEN** the test `answers_that_do_not_fit_say_why` holds to a set two options of `one`, an option picked twice, a count past its `most`, and a number for a part in words
 - **THEN** each is refused, naming the part and why
 
+### Requirement: A set with a word that flume does not know is read
+
+`answer` and `takes` are open words of the form. Flume SHALL read a set that holds one it does not know, and refuse no event for it. A part whose `answer` it does not know SHALL show its text and its options, and take words alone. A part that waits on an option of such a part SHALL be shown, and MAY be answered. A `takes` that flume does not know SHALL take any words (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: An unknown word
+
+- **WHEN** the test `a_set_with_a_word_that_flume_does_not_know_is_read_and_answered_in_words` reads a set with an unknown `answer` and an unknown `takes`
+- **THEN** its text shows each part, words answer each, and a pick of the first part's option is refused
+
 ### Requirement: Each move is answered once
 
 flume host SHALL answer each move once, by its id, with `MoveAnswered`: its place, the place's lease as the store holds it, whether it was done, what flume says of it, the host's own id for the store's drive, as the attachment of the account that holds the drive names it, or none, and the time. While the place stands, its queue SHALL write the answer: in the turn that does the move where the act ends with it, else in a turn after the act.

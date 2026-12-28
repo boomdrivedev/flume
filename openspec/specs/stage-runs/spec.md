@@ -533,10 +533,15 @@ or a secret SHALL be refused, naming what to mend, and the stage goes on
 ### Requirement: What nobody could answer
 
 Flume SHALL refuse a set with ids on only some parts, two parts or two
-options of one id, a field that the part's `answer` does not take, a part
+options of one id, an `answer` or a `takes` that it does not know, a field that the part's `answer` does not take, a part
 to pick from with no options, or limits that nothing fits. It SHALL refuse
 an `only_if` that names no option of another part or waits on itself, and
 an advice that names no option.
+
+#### Scenario: A word that flume does not know
+
+- **WHEN** the test `a_word_that_flume_does_not_know_is_refused_and_named` reads a set whose `answer` is `sigle`, and one whose `takes` is `phone`
+- **THEN** each is refused, naming the word and those that flume knows
 
 #### Scenario: Each fault
 

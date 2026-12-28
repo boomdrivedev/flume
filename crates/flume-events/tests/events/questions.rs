@@ -94,7 +94,7 @@ fn a_set_that_the_form_refuses_says_what_to_mend() {
             "/questions/0/text",
         ),
         (
-            json!({ "questions": [{ "text": "Who?", "answer": "any" }] }),
+            json!({ "questions": [{ "text": "Who?", "answer": "Any one" }] }),
             "`words`, `one`, `several` or `number`",
         ),
         (
@@ -178,6 +178,62 @@ fn a_set_that_nobody_could_answer_says_what_to_mend() {
             days(),
         ],
         &["`nobody`", "two questions have the id `days`"],
+    );
+}
+
+/// The form holds `answer` and `takes` as open words, so flume holds what it
+/// asks to the words that it knows.
+#[test]
+fn a_word_that_flume_does_not_know_is_refused_and_named() {
+    refused(
+        &[but(who(), |part| part["answer"] = json!("sigle"))],
+        &[
+            "`who`",
+            "`answer` as `sigle`",
+            "`words`, `one`, `several`, `number`",
+        ],
+    );
+    // One that is not even written as a word of the list is.
+    refused(
+        &[but(who(), |part| part["answer"] = json!("One"))],
+        &["/questions/0/answer", "`One` is none of them"],
+    );
+    refused(
+        &[but(note(), |part| part["takes"] = json!("phone"))],
+        &["`note`", "`takes` as `phone`", "`email`, `link`, `date`"],
+    );
+}
+
+/// A set that a store gives with a word that flume does not know is read: the
+/// part shows its text and its options, and takes words alone.
+#[test]
+fn a_set_with_a_word_that_flume_does_not_know_is_read_and_answered_in_words() {
+    let ranked = but(who(), |part| part["answer"] = json!("ranked"));
+    let phone = but(note(), |part| part["takes"] = json!("phone"));
+    let set = json!({ "questions": [ranked, days(), phone] });
+    let set: QuestionSet = serde_json::from_value(set).expect("the set is read");
+    let text = set.text();
+    for shown in [
+        "1. Who may give a refund over £500?\n",
+        "- A second person: Anyone else on support says yes first.",
+        "3. What else counts? (can stay empty)",
+    ] {
+        assert!(text.contains(shown), "no {shown}: {text}");
+    }
+    // The part that waits on an option of it is never hidden: it can be
+    // answered, or not.
+    for fits in [
+        json!({ "who": { "words": "The lead first." } }),
+        json!({ "who": { "words": "The lead first." }, "days": { "number": 14 },
+                "note": { "words": "Call me." } }),
+    ] {
+        assert_eq!(set.takes(&answers(fits.clone())), Ok(()), "{fits}");
+    }
+    untaken(&set, json!({}), &["`who` must be answered"]);
+    untaken(
+        &set,
+        json!({ "who": { "options": ["second"] } }),
+        &["`who` takes no option"],
     );
 }
 
@@ -281,7 +337,7 @@ fn answers_that_do_not_fit_say_why() {
     untaken(
         &set,
         lead(json!({ "note": { "options": ["second"] } })),
-        &["`note` has no options"],
+        &["`note` takes no option"],
     );
 }
 
