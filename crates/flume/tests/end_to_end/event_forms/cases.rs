@@ -3083,6 +3083,7 @@ fn asks(t: &mut Table) {
             by,
             key: keyed.then_some(key),
             answers: None,
+            typed: None,
         });
         let start = start(h);
         start.answered += 1;
@@ -3112,6 +3113,7 @@ fn asks(t: &mut Table) {
             by: None,
             key: None,
             answers: None,
+            typed: None,
         });
         let stage = stage(h);
         stage.untaken = Some(Untaken {

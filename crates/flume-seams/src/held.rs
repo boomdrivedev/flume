@@ -1117,6 +1117,45 @@ pub struct AnswerHeld {
     /// place waited on it. None when it named none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<EndKey>,
+    /// Where it was typed, for one that a person typed in the agent's own
+    /// terminal and the agent recorded, `by` then none, since nobody can
+    /// tell who sat at the keys
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<TypedHeld>,
+}
+
+impl AnswerHeld {
+    /// Who gave the answer, in words: its giver's name, the terminal that it
+    /// was typed in, or that it has no name.
+    pub fn giver(&self) -> String {
+        match (&self.typed, &self.by) {
+            (Some(typed), _) => match &typed.host {
+                Some(host) => format!("somebody in the agent's terminal on {host}"),
+                None => "somebody in the agent's terminal".into(),
+            },
+            (None, Some(by)) => by.clone(),
+            (None, None) => UNNAMED.into(),
+        }
+    }
+}
+
+/// The terminal that an answer was typed in, and the prompts it was taken
+/// from: the host by its own name, none where it gives none, and each
+/// prompt, in the order in which they were typed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypedHeld {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    pub prompts: Vec<TypedPrompt>,
+}
+
+/// One prompt that a person typed to an agent: its words, whole, and when
+/// it was sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypedPrompt {
+    pub words: String,
+    pub at: Seconds,
 }
 
 /// An answer handed to the session of an agent kept open: when it was

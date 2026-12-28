@@ -299,7 +299,7 @@ pub const HOMES: &[Fact] = &[
     row(238, "WaitingOn", "closed", Home::WorkedOut, "the place's stages, submission and questions, once each is an event", "6"),
     row(239, "EndHeld", "read_at", Home::Drive, "the .at of the end's event: StageStuck.at, SubmissionEnded.at, TakeEnded.at, WaitLimitPassed.at, WaitStalled.at, PlaceEnded.at", "6"),
     row(240, "EndHeld", "delivery_recorded", Home::WorkedOut, "the end's key among v4.Delivery", "7"),
-    row(241, "EndHeld", "answer", Home::Drive, "AnswerReceived.delivery_method, .end_key, .answer_text, .answers, .answered_by, .sent_at, .at", "2"),
+    row(241, "EndHeld", "answer", Home::Drive, "AnswerReceived.delivery_method, .end_key, .answer_text, .answers, .typed, .answered_by, .sent_at, .at", "2"),
     row(242, "EndHeld", "claim", Home::WorkedOut, "the open ActStarted that hands an answer", "1b"),
     row(243, "EndOf.Stage", "stage", Home::Drive, "StageStarted.stage", ""),
     row(244, "EndOf.Stage", "start", Home::Drive, "StageStarted.run_number", ""),

@@ -126,6 +126,7 @@ impl Engine {
             session: Some(handed),
             by: answering.by.clone(),
             key: answering.key.clone(),
+            typed: None,
         };
         let recorded = self.ask_or_why(
             id,

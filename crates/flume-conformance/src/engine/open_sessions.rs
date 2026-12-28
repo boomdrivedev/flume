@@ -316,7 +316,8 @@ fn answered_in_session(
             }),
             by: None,
             key: None,
-            answers: None
+            answers: None,
+            typed: None,
         }),
         "the answer the stop-short's end holds"
     );
@@ -1267,7 +1268,8 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
             }),
             by: None,
             key: None,
-            answers: None
+            answers: None,
+            typed: None,
         }),
         "the answer the stop-short's end holds"
     );

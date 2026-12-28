@@ -976,6 +976,7 @@ fn answer_of(take: &AnswerClaim, sent: Seconds, read_at: Seconds) -> AnswerHeld 
         }),
         by: take.by.clone(),
         key: take.key.clone(),
+        typed: None,
     }
 }
 

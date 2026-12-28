@@ -192,6 +192,7 @@ impl Engine {
             session: None,
             by: answering.by.clone(),
             key: answering.key.clone(),
+            typed: None,
         };
         let recorded = HibernatedAnswer {
             key,

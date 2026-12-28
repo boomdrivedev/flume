@@ -2656,6 +2656,17 @@ impl PlaceState {
                 }),
                 by: of.answered_by.0.clone(),
                 key,
+                typed: of.typed.as_ref().map(|typed| TypedHeld {
+                    host: typed.host.0.clone(),
+                    prompts: typed
+                        .prompts
+                        .iter()
+                        .map(|prompt| TypedPrompt {
+                            words: text(files, &prompt.text),
+                            at: at(&prompt.typed_at),
+                        })
+                        .collect(),
+                }),
             });
         }
         if sent_at.is_some() {

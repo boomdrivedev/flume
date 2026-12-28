@@ -1886,6 +1886,7 @@ impl<'a> Turn<'a> {
             .as_ref()
             .map_or(1, |start| start.n.max(1));
         let words = self.text(&answer.words);
+        let typed = answer.typed.as_ref().map(|typed| self.typed(typed));
         let act = match answer.act {
             Act::Retry => v10::AnswerAct::Retry,
             _ => v10::AnswerAct::Message,
@@ -1910,10 +1911,24 @@ impl<'a> Turn<'a> {
                 prerequisites: Vec::<v10::Work>::new(),
                 answered_by: answer.by.clone(),
                 answers: answer.answers.as_ref().map(v10::Answers::from),
+                typed: typed,
                 sent_at: time_or(answer.session.as_ref().map(|session| session.sent_at)),
                 deliverable_baseline: counted,
             }
         );
+    }
+
+    /// Where an answer was typed, its prompts as every other word of a person
+    /// is written.
+    fn typed(&mut self, typed: &TypedHeld) -> v10::TypedAnswer {
+        let prompts = typed.prompts.iter().map(|prompt| v10::TypedPrompt {
+            text: self.text(&prompt.words),
+            typed_at: time(prompt.at).into(),
+        });
+        v10::TypedAnswer {
+            prompts: prompts.collect(),
+            host: typed.host.clone().into(),
+        }
     }
 
     /// The id of the question `key`, as it was asked, or as it would be.

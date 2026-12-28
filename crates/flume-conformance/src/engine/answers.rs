@@ -141,6 +141,7 @@ fn answered() -> AnswerHeld {
         by: Some("east/ops".into()),
         key: Some("stage/code/1/ended-short".parse().expect("an end's key")),
         answers: None,
+        typed: None,
     }
 }
 

@@ -3555,6 +3555,7 @@ fn two_answers() -> HeldState {
                 by: None,
                 key: None,
                 answers: Some(picked()),
+                typed: None,
             },
         ),
         stop_short(
@@ -3571,6 +3572,13 @@ fn two_answers() -> HeldState {
                 by: None,
                 key: None,
                 answers: None,
+                typed: Some(TypedHeld {
+                    host: Some("build-host".into()),
+                    prompts: vec![TypedPrompt {
+                        words: "Hello.".into(),
+                        at: 395,
+                    }],
+                }),
             },
         ),
     ];
@@ -3673,6 +3681,7 @@ fn two_answers_in_one_session() {
         by: None,
         key: None,
         answers: None,
+        typed: None,
     });
 }
 
@@ -3689,6 +3698,7 @@ fn an_answer_with_who_gave_it_and_its_key() {
         by: Some("east/ops".into()),
         key: Some("stage/construct/1/ended-short".parse().expect("a key")),
         answers: None,
+        typed: None,
     };
     round_trips(answer.clone());
     let json = serde_json::to_value(&answer).expect("the answer as JSON");

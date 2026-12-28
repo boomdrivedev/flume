@@ -810,6 +810,7 @@ impl Engine {
                     session: None,
                     by: answering.by.clone(),
                     key: answering.key.clone(),
+                    typed: None,
                 },
             ))
         });
@@ -2245,10 +2246,7 @@ pub(crate) fn keyed(
         return Err(match taken {
             Some(answer) => format!(
                 "the stop-short {key} of the place {place} was answered by {} at {}: {}; an answer is taken once, and {now}",
-                answer
-                    .by
-                    .as_deref()
-                    .unwrap_or(UNNAMED),
+                answer.giver(),
                 answer.at,
                 answer.words
             ),
