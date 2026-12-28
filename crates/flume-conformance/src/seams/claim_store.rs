@@ -1,8 +1,10 @@
 //! The claim store seam's scenarios: an origin named or refused, the person's
 //! round on an origin read once with no wait, the person's sends after a
-//! position, and the kinds of claims the store keeps
+//! position, an intent with the claims accepted under it, and the kinds of
+//! claims the store keeps
 //! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
-//! a-reader-keeps-its-own-position).
+//! a-reader-keeps-its-own-position,
+//! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 //! The statement's clause list holds no clause of this seam's own, so each
 //! cites 105 and 106, a seam bound by its profile and a fake for each seam.
 
@@ -43,6 +45,14 @@ pub struct SendMade {
     pub between: (Seconds, Seconds),
 }
 
+/// An intent a harness made on a drive: its name, and what the store
+/// should give of it.
+pub struct IntentMade {
+    pub name: String,
+    pub drive: String,
+    pub read: IntentRead,
+}
+
 pub trait ClaimStoreHarness {
     type Seam: ClaimStore + ?Sized;
 
@@ -81,6 +91,16 @@ pub trait ClaimStoreHarness {
 
     /// A drive whose sends cannot be read.
     fn unsendable(&self) -> String;
+
+    /// An intent whose words ada accepted, with one claim accepted under
+    /// it and one proposed.
+    fn intent(&self) -> IntentMade;
+
+    /// An intent that waits, no version of which is accepted.
+    fn intent_waiting(&self) -> IntentMade;
+
+    /// A name of an intent and a drive whose intents cannot be read.
+    fn intent_unreadable(&self) -> (String, String);
 
     /// The kinds of claims the harness's store keeps.
     fn kinds(&self) -> Vec<String>;
@@ -145,7 +165,82 @@ pub fn scenarios<H: ClaimStoreHarness>() -> Vec<Scenario<H>> {
             cites: &["105", "106"],
             run: the_kinds_of_claims::<H>,
         },
+        Scenario {
+            name: "claims: an intent and its accepted claims",
+            cites: &["105", "106"],
+            run: an_intent_and_its_accepted_claims::<H>,
+        },
+        Scenario {
+            name: "claims: an intent with no accepted version",
+            cites: &["105", "106"],
+            run: an_intent_with_no_accepted_version::<H>,
+        },
+        Scenario {
+            name: "claims: no intent of that name",
+            cites: &["105", "106"],
+            run: no_intent_of_that_name::<H>,
+        },
+        Scenario {
+            name: "claims: a read of an intent that cannot run",
+            cites: &["105", "106"],
+            run: a_read_of_an_intent_that_cannot_run::<H>,
+        },
     ]
+}
+
+fn an_intent_and_its_accepted_claims<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let made = harness.intent();
+    ensure!(
+        matches!(&made.read, IntentRead::Read { words: Some(words), claims }
+            if !words.text.is_empty() && !words.version.is_empty() && claims.len() == 1),
+        "the harness made no intent with words and one accepted claim: {:?}",
+        made.read
+    );
+    ensure_eq!(
+        harness.seam().intent(&made.name, &made.drive),
+        made.read,
+        "the intent"
+    );
+    Ok(())
+}
+
+fn an_intent_with_no_accepted_version<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let made = harness.intent_waiting();
+    ensure!(
+        matches!(&made.read, IntentRead::Read { words: None, .. }),
+        "the harness made an intent with words: {:?}",
+        made.read
+    );
+    ensure_eq!(
+        harness.seam().intent(&made.name, &made.drive),
+        made.read,
+        "the intent that waits"
+    );
+    Ok(())
+}
+
+fn no_intent_of_that_name<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let made = harness.intent();
+    ensure_eq!(
+        harness.seam().intent("no-intent-of-this-name", &made.drive),
+        IntentRead::Unknown,
+        "a name that no intent has"
+    );
+    Ok(())
+}
+
+fn a_read_of_an_intent_that_cannot_run<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let (name, drive) = harness.intent_unreadable();
+    match harness.seam().intent(&name, &drive) {
+        IntentRead::CouldNotRead { reason } => {
+            ensure!(
+                !reason.trim().is_empty(),
+                "a read of an intent that could not run, with no words"
+            );
+            Ok(())
+        }
+        read => Err(format!("a read of an intent that cannot run read {read:?}")),
+    }
 }
 
 fn an_origin_is_named<H: ClaimStoreHarness>(harness: &H) -> Outcome {

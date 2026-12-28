@@ -1,11 +1,14 @@
 //! The claim store seam: the store of claims a stage proposes to. It
 //! names a place's origin, reads the person's round on an origin once,
-//! reads the person's sends of notes after a reader's position, and gives
-//! the kinds of claims its store keeps
+//! reads the person's sends of notes after a reader's position, reads an
+//! intent with the claims accepted under it, and gives the kinds of claims
+//! its store keeps
 //! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
-//! a-reader-keeps-its-own-position). A
-//! repository binds it by the `claims` key of its `[profiles]` table, as
-//! it binds its merge queue, and only a stage that proposes reaches it
+//! a-reader-keeps-its-own-position,
+//! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+//! A repository binds it by the `claims` key of its `[profiles]` table, as
+//! it binds its merge queue. A stage that proposes reaches it, and a place
+//! that serves a named intent
 //! (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed). It is
 //! apart from the claims of the hand-overs in flight, which flume host
 //! holds (flume-host-holds-the-claims-of-hand-overs-in-flight).
@@ -17,6 +20,13 @@ use serde::{Deserialize, Serialize};
 /// answers at once and waits for nothing, as the merge queue's submit
 /// holds no wait (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
 pub trait ClaimStore: Send + Sync {
+    /// The name of the plugin that the store gives an agent's program, none
+    /// by default
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn plugin(&self) -> Option<&str> {
+        None
+    }
+
     /// The origin each claim a stage of the place `place` proposes names,
     /// for the repository at `repository` on the drive `drive`, or the
     /// store's words where it cannot name one. `place` is the place's
@@ -36,9 +46,38 @@ pub trait ClaimStore: Send + Sync {
     /// next `after` (a-reader-keeps-its-own-position).
     fn sends(&self, drive: &str, after: u64) -> SendsRead;
 
+    /// The intent named `name` on the drive `drive`, read once with no
+    /// wait: its accepted words and each claim accepted under it
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    fn intent(&self, name: &str, drive: &str) -> IntentRead;
+
     /// The kinds of claims the store keeps, each once, by the names a
     /// kind's stage proposes them by.
     fn kinds(&self) -> Vec<String>;
+}
+
+/// intent: an intent as one read found it. Read gives its words, none
+/// where no version of it is accepted, and each claim accepted under it as
+/// `<name>@<version>`; unknown says that the store holds no intent of the
+/// name; could not read gives the words of a read that did not run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntentRead {
+    Read {
+        words: Option<IntentWords>,
+        claims: Vec<String>,
+    },
+    Unknown,
+    CouldNotRead {
+        reason: String,
+    },
+}
+
+/// The accepted words of an intent and the version they are.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntentWords {
+    pub text: String,
+    pub version: String,
 }
 
 /// origin: the origin a place's claims name, or why the store names none.

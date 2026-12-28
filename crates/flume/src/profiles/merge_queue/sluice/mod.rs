@@ -1599,6 +1599,10 @@ impl Sluice {
 }
 
 impl MergeQueue for Sluice {
+    fn plugin(&self) -> Option<&str> {
+        Some("sluice")
+    }
+
     fn submit(
         &self,
         place: &PlaceRef,

@@ -1171,3 +1171,31 @@ Status SHALL give each place's id in flume's store as `store_id`: its trace's id
 
 - **WHEN** status is asked of a place launched over the fakes naming a drive that the fake host's attachments name
 - **THEN** its `drive` is that drive, and the fake store of that drive holds the place under its `store_id`
+
+### Requirement: Status gives the size of each text that a start was given
+
+For each entry of its stage's context, status SHALL give among a start's settings `context.<n>`, by its place in the list and from the layer that gives it: the entry, the command where one gave it, the number of characters of the text and its SHA-256. For an entry that was left out it SHALL say so and why. Status SHALL run no command, and SHALL give nothing of a text.
+
+#### Scenario: What arrived
+
+- **WHEN** the engine scenario "stage context: status gives each entry's size" starts a stage that lists the launch's goals and a source whose command prints a known text
+- **THEN** the first gives `goals, <n> characters, sha256:<digest>` from the launch, the second `boom: rules print, <n> characters, sha256:<digest>` from the repository, and no command is run for status
+
+#### Scenario: The person's form
+
+- **WHEN** the unit test `a_starts_context_line` forms an agent's settings with such an entry
+- **THEN** a line gives `context.2 = ` with those words and `(from repository)`
+
+### Requirement: Status names each entry of a context that nobody gives
+
+Status and a launch's answer SHALL name, for each stage of a place, each entry of its context that nobody gives, with why. The person's form SHALL give each on a line `starts without <stage>: <entry>, since <why>`.
+
+#### Scenario: An entry nobody gives
+
+- **WHEN** the engine scenario "stage context: an entry that nobody gives" launches a kind that lists goals and a source, where nobody gives either
+- **THEN** the launch's answer and status name both
+
+#### Scenario: Three places of one repository
+
+- **WHEN** the engine scenario "stage context: a status reads a repository's sources once" asks for the status of a place whose stage lists nothing, and then of three more whose stage lists a source
+- **THEN** the first ask reads no sources, and the second reads them once

@@ -190,9 +190,13 @@ impl Engine {
     }
 
     /// How long until the first base place that `begun` did not begin has
-    /// gone a watch's bound without a settle, as `bases` remembers them.
+    /// gone a watch's bound without a settle, as `bases` remembers them, or
+    /// until the source that a stage waits on may be asked again, where that
+    /// is sooner.
     pub fn next_base(&self, begun: &WatchBegun, bases: &BaseSettles) -> Option<Seconds> {
-        bases.next(&begun.places, self.host.now(), begun.watched.bound)
+        let now = self.host.now();
+        let base = bases.next(&begun.places, now, begun.watched.bound);
+        base.into_iter().chain(self.unread_contexts.next(now)).min()
     }
 
     /// Ends the watch's settle `begun` once each place it read pending is

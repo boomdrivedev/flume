@@ -654,6 +654,8 @@ impl Fixture {
                 .map(|(name, value)| (name.to_string(), value.to_string())),
         );
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: self.path("bin/claude").to_string_lossy().into(),
             args: vec![],
             env: variables,
@@ -2947,8 +2949,10 @@ impl Agent for StandIn {
         &self,
         _folder: &str,
         _settings: &Settings,
+        _standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, Value>,
+        _holds: &flume_seams::Held,
         _resume: Option<&str>,
         _env: &BTreeMap<String, String>,
         _place: &PlaceRef,
@@ -2957,6 +2961,8 @@ impl Agent for StandIn {
         prompt: &str,
     ) -> AgentCommand {
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: self.program.clone(),
             args: vec![],
             env: BTreeMap::from([

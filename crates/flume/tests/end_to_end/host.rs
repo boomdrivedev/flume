@@ -1155,6 +1155,7 @@ fn bare_run(source: &str, kind: &str) -> RoleRun {
         brief: None,
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: None,
         answerer: false,
@@ -1216,6 +1217,36 @@ fn a_sources_roles_name_each_run() {
         "a kind under its source's own name, its priority zero and its base the default branch's"
     );
     assert!(host.roles().refused.is_empty(), "{:?}", host.roles());
+}
+
+/// role-waking's "Words in a role's entry": the words of the intent that an
+/// entry names are its run's as written, and words with no intent named
+/// declare nothing
+/// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+#[test]
+fn a_roles_entry_gives_its_intents_words() {
+    let scratch = Scratch::new("roles-intent");
+    let (host, _) = roles_host(
+        &scratch,
+        &[(
+            "acme",
+            "[roles.\"east/planner\"]\nrepository = \"/r\"\nkind = \"turn\"\n\
+             intent = \"ship\"\nintent_brief = \"Checkout is quick.\\n\\nSignals.\\n\"\n\
+             [roles.\"west/planner\"]\nrepository = \"/r\"\nkind = \"turn\"\n\
+             intent_brief = \"Checkout is quick.\"\n",
+        )],
+    );
+    let run = host.role("east/planner").expect("the role");
+    assert_eq!(run.intent.as_deref(), Some("ship"));
+    assert_eq!(
+        run.intent_brief.as_deref(),
+        Some("Checkout is quick.\n\nSignals.\n")
+    );
+    assert_eq!(host.role("west/planner"), None);
+    let refused = &host.roles().refused;
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].address, "west/planner");
+    assert!(refused[0].reason.contains("intent_brief"), "{refused:?}");
 }
 
 /// A role's program may be named by its path, and a role whose priority no

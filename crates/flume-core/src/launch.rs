@@ -60,6 +60,7 @@
 //! made, the branch and its record left as they stood
 //! (one-live-place-for-each-repository-kind-and-name).
 
+use crate::context::{refused_rules, GOALS};
 use crate::machine::asks::requests::SetupBegins;
 use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::machine::decide::Decides;
@@ -88,9 +89,17 @@ impl Engine {
     /// that its caller names, by the flag or by the environment, and that no
     /// event could hold is refused before anything is asked or made.
     pub fn launch(&self, launch: &Launch) -> Answer {
-        let what = format!("the brief of {}", launch.name);
-        if let Some(refused) = self.refused_secret(&what, launch.brief.as_deref()) {
-            return refused;
+        let rules = launch.rules.join("\n");
+        for (what, text) in [
+            ("brief", launch.brief.as_deref()),
+            ("goals", launch.goals.as_deref()),
+            ("intent's words", launch.intent_brief.as_deref()),
+            ("rules", Some(rules.as_str())),
+        ] {
+            let what = format!("the {what} of {}", launch.name);
+            if let Some(refused) = self.refused_secret(&what, text) {
+                return refused;
+            }
         }
         let named = match launch.recipients.is_empty() {
             true => self.recipient_set().map(drop),
@@ -722,7 +731,10 @@ impl Engine {
     /// or when it is a statechart kind, whose stages are its statechart's.
     /// A stage that delivers a report outside the place's own folder
     /// refuses it, naming the kind and the stage, a base place's fix kind
-    /// among them (a-steps-report-is-written-where-no-gate-reads).
+    /// among them (a-steps-report-is-written-where-no-gate-reads). So does
+    /// a stage whose standing instructions ask for a part of a prompt, since
+    /// flume fills none in them and each place's would differ
+    /// (a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work).
     fn runs(kind: &Kind, identity: &KindIdentity) -> Result<(), String> {
         let named = format!("the kind {identity}");
         if kind.stages.is_empty() && !kind.lands && !kind.is_statechart() {
@@ -752,6 +764,23 @@ impl Engine {
             }
             reports_lie_in_the_own_folder(&stage.deliverables)
                 .map_err(|why| format!("{named}'s stage {} {why}", stage.name))?;
+        }
+        let simple = kind
+            .stages
+            .iter()
+            .map(|stage| (&stage.name, &stage.standing));
+        let charted = kind
+            .statechart
+            .iter()
+            .flat_map(|statechart| &statechart.stages)
+            .map(|(path, stage)| (path, &stage.standing));
+        for (stage, standing) in simple.chain(charted) {
+            if let Some(part) = standing.as_deref().and_then(crate::prompt::part_asked) {
+                return Err(format!(
+                    "{named}'s stage {stage} asks for the part {} in its standing instructions, and flume fills none there: a stage's prompt asks for it",
+                    part.name()
+                ));
+            }
         }
         Ok(())
     }
@@ -931,6 +960,9 @@ impl Engine {
         if let Some(words) = launch.title.as_deref().and_then(refused_title) {
             return Err(Lack::Kind.of(words));
         }
+        if let Some(words) = refused_rules(&launch.rules) {
+            return Err(Lack::Kind.of(words));
+        }
         limits::Branch::asked("the launch's base", &launch.base)
             .map_err(|words| Lack::Repository.of(words))?;
         let kinds = self.resolver.kinds();
@@ -1002,9 +1034,48 @@ impl Engine {
         } = self
             .resolve_kind(launch, &base_revision)
             .map_err(kind_lacks)?;
+        // The sources that a stage lists are read, and no command of theirs
+        // is run, so no launch waits on one
+        // (a-launch-answers-without-waiting-on-an-agent).
+        let sources = match lists_context(&kind) {
+            true => self.sources_of(repository).map_err(|reason| {
+                Lack::Repository.of(format!(
+                    "the sources of context of {repository} could not be read: {reason}"
+                ))
+            })?,
+            false => BTreeMap::new(),
+        };
+        // The goals are the launch's, else those of the file that the
+        // repository's default branch names, read once, here
+        // (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+        let goals = given_text(&launch.goals, TextFrom::Launch).or_else(|| {
+            // A host's file of the name is asked at each start, as each other
+            // source is: the goals kept with the place are its repository's.
+            let text = match sources.get(GOALS) {
+                Some((Layer::Repository, source)) => match &source.gives {
+                    ContextGives::File { text, .. } => Some(text.clone()),
+                    ContextGives::Command { .. } => None,
+                },
+                _ => None,
+            };
+            given_text(&text, TextFrom::Repository)
+        });
+        // A fix keeps its base place's words of the intent as that place
+        // does, their source and version with them.
+        let intent_brief = fix_of
+            .and_then(|fix| self.store.read(&fix.place))
+            .and_then(|read| read.state.place.intent_brief.clone())
+            .or_else(|| given_text(&launch.intent_brief, TextFrom::Launch));
+        if intent_brief.is_some() && launch.intent.is_none() {
+            return Err(kind_lacks(format!(
+                "the launch of {} gives the words of an intent and names no intent: name it too",
+                launch.name
+            )));
+        }
         limits::PlaceName::asked("the launch's name", &kind.name, &launch.name)
             .map_err(kind_lacks)?;
         Self::runs(&kind, &from.identity).map_err(kind_lacks)?;
+        context_runs(&kind, &from.identity.to_string(), &sources).map_err(kind_lacks)?;
         // Here and not where a file of kinds is read: an unfit one stops its
         // own launches alone.
         doors::kind(&kind).map_err(kind_lacks)?;
@@ -1283,6 +1354,17 @@ impl Engine {
                 .recipients_of(launch, role, &stream.name)
                 .map_err(kind_lacks)?,
         };
+        // The words of an intent that the launch gives by its name alone are
+        // the claims store's, read once as the place is made and never for
+        // an offer's decision, which is a read that asks no one
+        // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again,
+        // a-launch-is-offered-only-to-hosts-that-can-take-it).
+        let intent_brief = match &launch.intent {
+            Some(name) if intent_brief.is_none() && resolving != Resolving::Offered => {
+                self.words_of_intent(name, claims.as_deref(), &drive, &launch.name)
+            }
+            _ => intent_brief,
+        };
         let held = HeldState {
             place: PlaceRecord {
                 id: id.clone(),
@@ -1319,6 +1401,9 @@ impl Engine {
                 launch_id: launch.id.clone(),
                 take_up: launch.take_up.clone(),
                 title: launch.title.clone(),
+                goals,
+                intent_brief,
+                rules: launch.rules.clone(),
             },
             phase: Phase::Making {
                 by: self.host.command(),
@@ -2226,6 +2311,104 @@ impl Engine {
         }
     }
 
+    /// The words that `claims` holds of the intent `name`, with their
+    /// version, for the launch of `place`. Where no store is bound, or it
+    /// holds no words of that intent or cannot be read, there are none, the
+    /// launch goes on, and flume's log says why
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    fn words_of_intent(
+        &self,
+        name: &str,
+        claims: Option<&dyn ClaimStore>,
+        drive: &str,
+        place: &str,
+    ) -> Option<GivenText> {
+        let why = match claims.map(|claims| claims.intent(name, drive)) {
+            Some(IntentRead::Read {
+                words: Some(words), ..
+            }) if !words.text.trim().is_empty() => {
+                return Some(GivenText {
+                    from: TextFrom::Claims,
+                    text: words.text,
+                    version: Some(words.version),
+                })
+            }
+            Some(IntentRead::Read { .. }) => "no version of it is accepted".to_string(),
+            Some(IntentRead::Unknown) => "the claims store holds no intent of that name".into(),
+            Some(IntentRead::CouldNotRead { reason }) => {
+                format!("the claims store could not be read: {reason}")
+            }
+            None => "its repository binds no claims store".into(),
+        };
+        self.log(&format!(
+            "the launch of {place} starts its agents without the words of its intent {name}: {why}"
+        ));
+        None
+    }
+
+    /// The intent that `place` serves, as an agent asks for it again: the
+    /// words that the place keeps, else the claims store's now, and each
+    /// claim accepted under it now. A place that serves no named intent is
+    /// refused. It changes nothing
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    pub fn intent(&self, place: &PlaceId) -> Answer {
+        let Some(read) = self.store.read(place) else {
+            return Answer::refused(self.no_place(place));
+        };
+        let held = &read.state.place;
+        let IntentKey::Launch { name, .. } = &held.intent else {
+            return Answer::refused(format!(
+                "the place {place} serves no named intent: its launch named none"
+            ));
+        };
+        let kept = held.intent_brief.clone();
+        let (words, claims, claims_unread) = match self.bound(held) {
+            Err(reason) => (
+                None,
+                vec![],
+                Some(format!(
+                    "the repository's binding could not be bound: {reason}"
+                )),
+            ),
+            Ok(Bound { claims: None, .. }) => (
+                None,
+                vec![],
+                Some(format!("{} binds no claims store", held.repository)),
+            ),
+            Ok(Bound {
+                claims: Some(store),
+                ..
+            }) => match store.intent(name, &held.drive) {
+                IntentRead::Read { words, claims } => (
+                    words.map(|words| GivenText {
+                        from: TextFrom::Claims,
+                        text: words.text,
+                        version: Some(words.version),
+                    }),
+                    claims,
+                    None,
+                ),
+                IntentRead::Unknown => (
+                    None,
+                    vec![],
+                    Some(format!("the claims store holds no intent named {name}")),
+                ),
+                IntentRead::CouldNotRead { reason } => (
+                    None,
+                    vec![],
+                    Some(format!("the claims store could not be read: {reason}")),
+                ),
+            },
+        };
+        Answer::Intent {
+            place: place.clone(),
+            name: name.clone(),
+            words: kept.or(words),
+            claims,
+            claims_unread,
+        }
+    }
+
     /// The intent that a launch's place serves: the launch's name, else the
     /// repository and base, each with its document's digest.
     fn intent_of(&self, launch: &Launch) -> IntentKey {
@@ -2247,8 +2430,20 @@ impl Engine {
     }
 }
 
+/// `text` as a launch keeps it, taken `from` there; none where it is of
+/// white space alone.
+fn given_text(text: &Option<String>, from: TextFrom) -> Option<GivenText> {
+    text.as_ref()
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| GivenText {
+            from,
+            text: text.clone(),
+            version: None,
+        })
+}
+
 /// The SHA-256 of `text`, in hex.
-fn sha256(text: &str) -> String {
+pub(crate) fn sha256(text: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(text.as_bytes())
         .iter()
@@ -2266,6 +2461,44 @@ pub(crate) struct Resolved {
     settings: KindSettings,
     every_kind: Settings,
     from: KindFrom,
+}
+
+/// Each stage of `kind`, a statechart's among them, by its name, with its
+/// context and its prompt.
+pub(crate) fn contexts(kind: &Kind) -> impl Iterator<Item = (&str, Option<&[ContextEntry]>, &str)> {
+    let simple = kind.stages.iter().map(|stage| {
+        let prompt = stage.prompt.as_str();
+        (stage.name.as_str(), stage.context.as_deref(), prompt)
+    });
+    let charted = kind
+        .statechart
+        .iter()
+        .flat_map(|statechart| &statechart.stages)
+        .map(|(path, stage)| {
+            let prompt = stage.prompt.as_deref().unwrap_or_default();
+            (path.as_str(), stage.context.as_deref(), prompt)
+        });
+    simple.chain(charted)
+}
+
+/// Whether a stage of `kind` lists an entry of context.
+fn lists_context(kind: &Kind) -> bool {
+    contexts(kind).any(|(_, list, _)| list.is_some_and(|list| !list.is_empty()))
+}
+
+/// Refuses `kind`, the kind `identity`, where the context of one of its
+/// stages starts no agent.
+fn context_runs(
+    kind: &Kind,
+    identity: &str,
+    sources: &crate::context::Named,
+) -> Result<(), String> {
+    match contexts(kind)
+        .find_map(|(name, list, prompt)| crate::context::refused(name, list, prompt, sources))
+    {
+        Some(why) => Err(format!("the kind {identity} cannot run: {why}")),
+        None => Ok(()),
+    }
 }
 
 /// Where a kind named with its source, or with none, is searched
@@ -2707,7 +2940,7 @@ fn chart_stage_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
     }
     reports_lie_in_the_own_folder(&stage.deliverables).map_err(|why| format!("{at} {why}"))?;
     match &stage.agents {
-        ChartAgents::Rule { rule, pattern } => {
+        ChartAgents::Rule { rule, pattern, .. } => {
             if rule != atoms::EVERY_FILE {
                 return Err(format!(
                     "{at} names its agents by the rule `{rule}`, which flume does not bind: flume binds `{}` alone (4, 175)",

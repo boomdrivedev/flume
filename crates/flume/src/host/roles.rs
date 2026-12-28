@@ -65,6 +65,7 @@ const RUN: &[&str] = &[
     "brief",
     "name",
     "intent",
+    "intent_brief",
     "agents",
     "answers",
     "answerer",
@@ -85,6 +86,7 @@ const AGENTS: &[&str] = &[
     "session",
     "mode",
     "keep_open",
+    "memories",
     "programs",
 ];
 
@@ -267,6 +269,12 @@ fn entry_of(
         Some(first) => first.clone(),
         None => home(&named("repository")?),
     };
+    let (intent, intent_brief) = (entry.name("intent")?, entry.text("intent_brief")?);
+    if intent.is_none() && intent_brief.is_some() {
+        return Err(format!(
+            "[{at}] gives intent_brief, the words of an intent, and names no intent"
+        ));
+    }
     Ok(RoleEntry::Run(Box::new(RoleRun {
         source: source.into(),
         repository,
@@ -275,7 +283,8 @@ fn entry_of(
         base: entry.text("base")?,
         brief: entry.text("brief")?,
         name: entry.name("name")?,
-        intent: entry.name("intent")?,
+        intent,
+        intent_brief,
         agents: match table.get("agents") {
             None => RoleAgents::default(),
             Some(agents) => role_agents(agents, &format!("{at}.agents"), directory)?,
@@ -513,6 +522,9 @@ fn settings_of(
         programs,
         hibernate_after: None,
         drive_variables: None,
+        memories: crate::names::memories(table)
+            .map_err(|reason| format!("[{at}] memories: {reason}"))?,
+        ..Settings::default()
     })
 }
 

@@ -18,6 +18,7 @@ mod common;
 
 mod claims_boom;
 mod claude_words;
+mod codex_memories;
 mod merge_queue_sluice;
 mod open;
 mod open_sessions;

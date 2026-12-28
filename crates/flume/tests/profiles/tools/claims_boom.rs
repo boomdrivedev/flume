@@ -4,7 +4,9 @@
 //! owner, and a scratch repository whose remote `boom repo add` registers
 //! (tools-at-their-pinned-versions,
 //! a-stage-that-proposes-waits-on-the-persons-round-in-boom,
-//! a-reader-keeps-its-own-position). An agent proposes under an origin;
+//! a-reader-keeps-its-own-position,
+//! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+//! An agent proposes under an origin;
 //! ada notes, sends back and accepts; the agent withdraws; ada notes an
 //! accepted version and sends her notes by `boom send --person ada`,
 //! which signs nothing; each as its scenario asks, by boom's own commands.
@@ -24,7 +26,9 @@ use base64::Engine as _;
 use ed25519_dalek::{Signer as _, SigningKey};
 use flume::profiles::claims::boom::{Boom, KINDS};
 use flume_conformance::scenario::pass_all;
-use flume_conformance::seams::claim_store::{self, ClaimStoreHarness, Made, SendMade, Served};
+use flume_conformance::seams::claim_store::{
+    self, ClaimStoreHarness, IntentMade, Made, SendMade, Served,
+};
 use flume_seams::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256, Sha512};
@@ -341,6 +345,47 @@ cat "$d/sig.$n"
         (version.clone(), format!("the-cache@{version}"))
     }
 
+    /// The intent `name` proposed by an agent with `subject` and, where
+    /// given, `body`: its version.
+    fn intent_proposed(&self, name: &str, subject: &str, body: Option<&str>) -> String {
+        let file = self.folder.join("intent.md");
+        let file_arg = file.to_string_lossy().into_owned();
+        let mut args = vec!["intent", "propose", name, subject, "--provenance", "run-1"];
+        if let Some(body) = body {
+            fs::write(&file, body).expect("the intent's body");
+            args.extend(["--body", &file_arg]);
+        }
+        Harness::version_of(&self.boom(&args))
+    }
+
+    /// The narrative `claim` proposed by an agent under the intent `name`:
+    /// its version, `<claim>@<version>`.
+    fn claim_under(&self, name: &str, claim: &str) -> String {
+        let body = self.folder.join("under.md");
+        fs::write(&body, BODY).expect("the narrative's body");
+        let answer = self.boom(&[
+            "propose",
+            "narrative",
+            claim,
+            claim,
+            "--body",
+            &body.to_string_lossy(),
+            "--intent",
+            name,
+            "--provenance",
+            "run-1",
+        ]);
+        format!("{claim}@{}", Harness::version_of(&answer))
+    }
+
+    /// The version that a proposal's answer names.
+    fn version_of(answer: &Value) -> String {
+        answer["version"]
+            .as_str()
+            .unwrap_or_else(|| panic!("a proposal with no version: {answer}"))
+            .to_string()
+    }
+
     fn key_arg(&self) -> String {
         self.key.to_string_lossy().into_owned()
     }
@@ -581,13 +626,49 @@ impl ClaimStoreHarness for Harness {
         "nowhere".into()
     }
 
+    fn intent(&self) -> IntentMade {
+        let name = "checkout-is-quick";
+        let version = self.intent_proposed(name, "Checkout takes under a minute.", Some(BODY));
+        self.boom(&["intent", "accept", name, "--key", &self.key_arg()]);
+        let accepted = self.claim_under(name, "the-pages");
+        self.boom(&["accept", &accepted, "--key", &self.key_arg()]);
+        self.claim_under(name, "the-payments");
+        IntentMade {
+            name: name.into(),
+            drive: DRIVE.into(),
+            read: IntentRead::Read {
+                words: Some(IntentWords {
+                    text: format!("Checkout takes under a minute.\n\n{BODY}"),
+                    version,
+                }),
+                claims: vec![accepted],
+            },
+        }
+    }
+
+    fn intent_waiting(&self) -> IntentMade {
+        self.intent_proposed("search-is-quick", "Search answers at once.", None);
+        IntentMade {
+            name: "search-is-quick".into(),
+            drive: DRIVE.into(),
+            read: IntentRead::Read {
+                words: None,
+                claims: vec![],
+            },
+        }
+    }
+
+    fn intent_unreadable(&self) -> (String, String) {
+        ("checkout-is-quick".into(), "nowhere".into())
+    }
+
     fn kinds(&self) -> Vec<String> {
         KINDS.iter().map(|kind| kind.to_string()).collect()
     }
 }
 
 /// The claims-profile spec's "The claim store scenarios against boom", the
-/// sends after a position among them.
+/// sends after a position and an intent's read among them.
 #[test]
 fn the_boom_profile_passes_the_claim_store_scenarios() {
     pass_all("claim store", &claim_store::scenarios(), Harness::new);

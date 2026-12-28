@@ -11,9 +11,9 @@ use crate::host::history::GitHistory;
 use crate::host::{self, RealHost};
 use flume_core::{Defaults, Engine};
 use flume_seams::{
-    Agent, Binding, BranchRemoved, Change, Checkout, Fetcher, Host as _, Kinds, MakeOutcome,
-    MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, RecordsOf, Removed,
-    Resolver, Revision, Settings, TakenUp, Terminal, Window,
+    Agent, Answered, Binding, BranchRemoved, Change, Checkout, Fetcher, Host as _, Kinds,
+    MakeOutcome, MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, RecordsOf,
+    Removed, Resolver, Revision, Settings, TakenUp, Terminal, Window,
 };
 use place::git_worktree::{self, GitWorktree, Login, PlaceData, Step};
 use std::collections::BTreeMap;
@@ -565,6 +565,17 @@ impl Place for BoundPlace {
                 }],
             },
         }
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.bound(PlaceData::default())
+            .answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {

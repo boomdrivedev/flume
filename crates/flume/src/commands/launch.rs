@@ -19,13 +19,14 @@
 //! rest, a value shaped as a credential among it
 //! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
 
-use flume_seams::{read_span, ModeSetting, PerProgram, Settings};
+use crate::names::{LISTS, WHOSE};
+use flume_seams::{read_span, Memories, ModeSetting, PerProgram, Settings};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The fields `--agent` sets.
-const FIELDS: [&str; 10] = [
+const FIELDS: [&str; 11] = [
     "program",
     "model",
     "effort",
@@ -35,6 +36,7 @@ const FIELDS: [&str; 10] = [
     "mode",
     "keep_open",
     "hibernate_after",
+    "memories",
     "programs",
 ];
 
@@ -44,7 +46,7 @@ const HOSTS_ALONE: &str = "drive_variables";
 
 /// The settings `--agent` gives, as its refusals name them.
 const SETTINGS: &str =
-    "the settings are program, model, effort, instructions, beside, session and mode, or model.<program>, effort.<program> and mode.<program> for one program's entry of a model, an effort and a mode, keep_open, how long an agent is kept open for an answer as <n>, <n>s, <n>m or <n>h, hibernate_after, how long a conversation whose kind hibernates it may idle before it hibernates, in the same forms, and programs, programs.<program>.settings.<key> for one of a program's own settings and programs.<program>.file for its settings file";
+    "the settings are program, model, effort, instructions, beside, session and mode, or model.<program>, effort.<program> and mode.<program> for one program's entry of a model, an effort and a mode, keep_open, how long an agent is kept open for an answer as <n>, <n>s, <n>m or <n>h, hibernate_after, how long a conversation whose kind hibernates it may idle before it hibernates, in the same forms, memories, what a session remembers of earlier ones, off or program, and programs, programs.<program>.settings.<key> for one of a program's own settings and programs.<program>.file for its settings file";
 
 /// Sets the one setting `given` names, `[<stage>.]<field>=<value>`, in
 /// `every_stage` or in its stage's entry of `stages`. A mode's entries for
@@ -71,7 +73,11 @@ pub fn agent(
         ));
     };
     let (stage, field) = match key.split_once('.') {
-        Some((head, _)) if FIELDS.contains(&head) || head == HOSTS_ALONE => (None, key),
+        Some((head, _))
+            if FIELDS.contains(&head) || head == HOSTS_ALONE || LISTS.contains(&head) =>
+        {
+            (None, key)
+        }
         Some((stage, field)) => (Some(stage), field),
         None => (None, key),
     };
@@ -122,6 +128,19 @@ pub fn agent(
                 )
             })?;
             settings.hibernate_after = text;
+        }
+        "memories" => {
+            settings.memories = Some(
+                Memories::from_word(value)
+                    .map_err(|reason| format!("--agent {given}: {reason}; {SETTINGS}"))?,
+            );
+        }
+        // What a session holds is its stage's and its repository's to name
+        // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+        _ if LISTS.contains(&field.split('.').next().unwrap_or(field)) => {
+            return Err(format!(
+                "--agent {given}: {prefix}{field} is no setting a launch gives: {WHOSE}; {SETTINGS}"
+            ))
         }
         // The variables set to the place's drive name tools of the host,
         // which the host knows and a caller on another host does not

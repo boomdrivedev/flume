@@ -7,6 +7,7 @@ use crate::seams::place::{self, PlaceHarness};
 use crate::seams::*;
 use crate::{ensure, Outcome, Scenario};
 use flume_seams::*;
+use std::collections::BTreeMap;
 
 /// Every scenario of the suite: each seam's, the engine's and the
 /// suite's own, by name with its citations.
@@ -195,6 +196,16 @@ impl Place for LaxPlace {
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.0.place.ready(place, revision)
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.0.place.answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {

@@ -2,9 +2,11 @@
 //! printed command, or herdr's agent start, runs as `claude`, first on the
 //! walkthrough's `PATH`, in the place. It acts as the pinned Claude Code,
 //! 2.1.322, acts for flume's plugin: it writes a transcript in that
-//! release's shape, runs the hooks the plugin's `hooks/hooks.json` names
-//! under `--plugin-dir`, as that release runs them (the exec form with no
-//! shell, the hook's input on standard input, `CLAUDE_PLUGIN_ROOT`,
+//! release's shape, runs the hooks that the `hooks/hooks.json` of each
+//! folder given by `--plugin-dir` names, and after them those its settings
+//! name, as that release runs them (the exec form with no
+//! shell, the hook's input on standard input, a folder's own as its
+//! `CLAUDE_PLUGIN_ROOT`,
 //! `CLAUDE_PROJECT_DIR` and `CLAUDE_CODE_SESSION_ID` over the command's own
 //! environment less the credentials that release keeps from every process
 //! it starts, a refusal read from `permissionDecision` or exit 2, a prompt
@@ -58,6 +60,24 @@
 //! walkthrough reads what the program read. Where the
 //! settings `--settings` passes cannot be read, or are not JSON, it says so
 //! and exits 1 before any hook.
+//!
+//! Where the command passes `--setting-sources <sources>`, it reads of its
+//! home's and the place's files those the sources name alone, `user`,
+//! `project` and `local`, and the settings `--settings` passes as ever.
+//! Where it passes `--tools <tools>`, the session holds those tools alone,
+//! and the stand-in prints what it holds as `holds: <JSON>`: its `tools`,
+//! the `servers` of each file `--mcp-config` names, and the `skills` it
+//! would list, each skill and command of the place's `.claude` by its name
+//! but those that `skillOverrides` turns off, and each of a plugin's folder
+//! as `<plugin>:<name>`. `--tools`, `--mcp-config` and `--add-dir` read on
+//! until the next option, as that release reads them, so a prompt after one
+//! is lost to it. A file of servers that does not read ends it with status 1
+//! before any hook.
+//!
+//! Where the command passes the mode `bypassPermissions` and no settings it
+//! read hold `skipDangerousModePermissionPrompt` as true, that release opens
+//! its dialog and waits for its person, whom a walkthrough has none of, so
+//! the stand-in says so and exits 1 before any hook.
 //!
 //! Where the command passes `--resume <session>`, it resumes the session
 //! as that release does: it looks for `<home>/projects/<folder>/<session>.jsonl`
@@ -211,15 +231,30 @@ fn began_at(word: &str) -> Option<String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut plugin = None;
+    let mut plugins = vec![];
+    let mut sources = None;
+    let mut tools = None;
+    let mut servers = vec![];
     let mut prompt = None;
     let mut mode = None;
     let mut resume = None;
     let mut flag = None;
-    let mut words = args.iter();
+    let mut words = args.iter().peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
-            "--plugin-dir" => plugin = words.next().map(PathBuf::from),
+            "--plugin-dir" => plugins.extend(words.next().map(PathBuf::from)),
+            "--setting-sources" => sources = words.next().cloned(),
+            option @ ("--tools" | "--mcp-config" | "--add-dir") => {
+                let mut given = vec![];
+                while let Some(word) = words.next_if(|word| !word.starts_with("--")) {
+                    given.push(word.clone());
+                }
+                match option {
+                    "--tools" => tools = Some(given),
+                    "--mcp-config" => servers = given,
+                    _ => {}
+                }
+            }
             "--permission-mode" => mode = words.next().cloned(),
             "--resume" => resume = words.next().cloned(),
             "--settings" => flag = words.next().cloned(),
@@ -255,18 +290,39 @@ fn main() {
         }
     }
     let cwd = std::env::current_dir().expect("the place");
-    let accepts = match settings(&cwd, flag.as_deref()) {
+    let read = match settings(&cwd, sources.as_deref(), flag.as_deref()) {
         Ok(read) => {
             if let Some(file) = std::env::var_os("STAND_IN_SETTINGS").filter(|f| !f.is_empty()) {
                 std::fs::write(&file, format!("{read}\n")).expect("the settings read");
             }
-            read["crossSessionInbound"] == "accept"
+            read
         }
         Err(words) => {
             eprintln!("{words}");
             std::process::exit(1);
         }
     };
+    let accepts = read["crossSessionInbound"] == "accept";
+    if mode == "bypassPermissions" && read["skipDangerousModePermissionPrompt"] != true {
+        eprintln!("the program waits for its person to accept the mode {mode}");
+        std::process::exit(1);
+    }
+    if let Some(tools) = tools {
+        match servers_in(&servers) {
+            Ok(servers) => say(&format!(
+                "holds: {}",
+                json!({
+                    "tools": tools.iter().flat_map(|names| names.split(',')).collect::<Vec<_>>(),
+                    "servers": servers,
+                    "skills": skills(&cwd, &plugins, &read),
+                })
+            )),
+            Err(words) => {
+                eprintln!("{words}");
+                std::process::exit(1);
+            }
+        }
+    }
     let resumed = resume.map(|session| {
         let transcript = transcript_of(&cwd, &session);
         if !transcript.is_file() {
@@ -276,7 +332,7 @@ fn main() {
         (session, transcript)
     });
     let inbox = Inbox::opened(accepts);
-    let mut session = Session::new(cwd, plugin, mode, resumed, inbox);
+    let mut session = Session::new(cwd, plugins, &read, mode, resumed, inbox);
     let record = session.name_running();
     let typed = Typed::taken();
     let failed = session.run(prompt, &runs, typed.as_ref());
@@ -594,20 +650,84 @@ fn config_home() -> PathBuf {
         })
 }
 
+/// The names of the servers that each of `files` gives, or the words the
+/// session ends with where one does not read.
+fn servers_in(files: &[String]) -> Result<Vec<String>, String> {
+    let mut names = vec![];
+    for file in files {
+        let read = std::fs::read_to_string(file)
+            .map_err(|error| error.to_string())
+            .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()))
+            .map_err(|error| format!("the servers at {file} do not read: {error}"))?;
+        names.extend(
+            read["mcpServers"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(name, _)| name.clone()),
+        );
+    }
+    Ok(names)
+}
+
+/// The skills a session in `cwd` lists, commands among them: the place's
+/// own by their names but those `settings` turns off, and those of each
+/// folder of `plugins` after the plugin's name, which no setting turns off.
+fn skills(cwd: &Path, plugins: &[PathBuf], settings: &Value) -> Vec<String> {
+    let under = |folder: &Path| -> Vec<String> {
+        let names = |of: &str, holds: fn(&Path) -> bool| -> Vec<String> {
+            std::fs::read_dir(folder.join(of))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| holds(path))
+                .filter_map(|path| Some(path.file_stem()?.to_string_lossy().into_owned()))
+                .collect()
+        };
+        let mut names = [
+            names("skills", |path| path.join("SKILL.md").is_file()),
+            names("commands", |path| {
+                path.extension().is_some_and(|ext| ext == "md")
+            }),
+        ]
+        .concat();
+        names.sort();
+        names
+    };
+    let mut listed: Vec<String> = under(&cwd.join(".claude"))
+        .into_iter()
+        .filter(|name| settings["skillOverrides"][name] != "off")
+        .collect();
+    for folder in plugins {
+        let manifest = std::fs::read_to_string(folder.join(".claude-plugin/plugin.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .unwrap_or_default();
+        let plugin = manifest["name"].as_str().unwrap_or_default();
+        listed.extend(under(folder).iter().map(|name| format!("{plugin}:{name}")));
+    }
+    listed
+}
+
 /// The settings that release reads in `cwd`, `flag` the value of its
-/// `--settings`: the user's `settings.json` in its configuration home, the
+/// `--settings` and `sources` that of its `--setting-sources`, each source
+/// where none is passed: the user's `settings.json` in its configuration home, the
 /// project's `.claude/settings.json` and its `.claude/settings.local.json`,
 /// then the flag's, a JSON object as written or the file it names, each
 /// merged over those before it. A source that is not there
 /// gives nothing; the flag's that cannot be read or is not JSON gives the
 /// words the session ends with.
-fn settings(cwd: &Path, flag: Option<&str>) -> Result<Value, String> {
+fn settings(cwd: &Path, sources: Option<&str>, flag: Option<&str>) -> Result<Value, String> {
     let mut read = json!({});
-    for file in [
-        config_home().join("settings.json"),
-        cwd.join(".claude/settings.json"),
-        cwd.join(".claude/settings.local.json"),
+    for (source, file) in [
+        ("user", config_home().join("settings.json")),
+        ("project", cwd.join(".claude/settings.json")),
+        ("local", cwd.join(".claude/settings.local.json")),
     ] {
+        if sources.is_some_and(|sources| !sources.split(',').any(|named| named == source)) {
+            continue;
+        }
         if let Some(source) = std::fs::read_to_string(&file)
             .ok()
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
@@ -661,10 +781,11 @@ fn merge(under: &mut Value, over: Value) {
 /// One session of the stand-in.
 struct Session {
     cwd: PathBuf,
-    plugin: Option<PathBuf>,
     id: String,
     transcript: PathBuf,
-    hooks: Value,
+    /// The hooks of each plugin's folder, with the folder, then those of
+    /// its settings, with none.
+    hooks: Vec<(Option<PathBuf>, Value)>,
     prompt: String,
     parent: Option<String>,
     calls: u32,
@@ -684,10 +805,12 @@ struct Session {
 
 impl Session {
     /// A new session in `cwd`, or the session `resumed` names and the
-    /// transcript it was found in.
+    /// transcript it was found in, with the hooks of each of `plugins` and
+    /// of `settings`.
     fn new(
         cwd: PathBuf,
-        plugin: Option<PathBuf>,
+        plugins: Vec<PathBuf>,
+        settings: &Value,
         mode: String,
         resumed: Option<(String, PathBuf)>,
         inbox: Option<Inbox>,
@@ -722,14 +845,19 @@ impl Session {
                 (new, transcript, None, 0)
             }
         };
-        let hooks = plugin
-            .as_ref()
-            .and_then(|dir| std::fs::read_to_string(dir.join("hooks/hooks.json")).ok())
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .map_or(Value::Null, |file| file["hooks"].clone());
+        let hooks = plugins
+            .into_iter()
+            .map(|dir| {
+                let hooks = std::fs::read_to_string(dir.join("hooks/hooks.json"))
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                    .map_or(Value::Null, |file| file["hooks"].clone());
+                (Some(dir), hooks)
+            })
+            .chain([(None, settings["hooks"].clone())])
+            .collect();
         Session {
             cwd,
-            plugin,
             id,
             transcript,
             hooks,
@@ -1118,7 +1246,7 @@ impl Session {
         made.is_ok()
     }
 
-    /// Runs the plugin's hooks for `event`, those whose matcher takes
+    /// Runs the session's hooks for `event`, those whose matcher takes
     /// `tool`, with `input` over the fields every hook's input carries.
     fn hook(&self, event: &str, mut input: Value, tool: Option<&str>) -> Answer {
         let mut common = json!({
@@ -1138,7 +1266,11 @@ impl Session {
                 .or_insert(value.clone());
         }
         let mut answer = Answer::default();
-        for group in self.hooks[event].as_array().into_iter().flatten() {
+        let groups = self.hooks.iter().flat_map(|(root, hooks)| {
+            let groups = hooks[event].as_array().into_iter().flatten();
+            groups.map(move |group| (root.as_deref(), group))
+        });
+        for (root, group) in groups {
             if !matches(group["matcher"].as_str(), tool) {
                 continue;
             }
@@ -1146,7 +1278,7 @@ impl Session {
                 if hook["type"] != "command" {
                     continue;
                 }
-                let ran = self.command(hook, &input);
+                let ran = self.command(hook, root, &input);
                 let output: Value = serde_json::from_str(ran.out.trim()).unwrap_or(Value::Null);
                 let specific = &output["hookSpecificOutput"];
                 if ran.code == 2 {
@@ -1181,8 +1313,9 @@ impl Session {
     }
 
     /// One command hook, its exec form with no shell, or its line by
-    /// `sh -c` where it names no arguments, bounded by its timeout.
-    fn command(&self, hook: &Value, input: &Value) -> Ran {
+    /// `sh -c` where it names no arguments, bounded by its timeout, `root`
+    /// the plugin's folder that gives it.
+    fn command(&self, hook: &Value, root: Option<&Path>, input: &Value) -> Ran {
         let program = hook["command"].as_str().unwrap_or_default();
         let mut command = match hook["args"].as_array() {
             Some(args) => {
@@ -1200,7 +1333,7 @@ impl Session {
             command.env_remove(name);
         }
         self.names_inbox(&mut command);
-        if let Some(root) = &self.plugin {
+        if let Some(root) = root {
             command.env("CLAUDE_PLUGIN_ROOT", root);
         }
         let spawned = command

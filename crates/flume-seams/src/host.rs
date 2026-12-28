@@ -672,6 +672,12 @@ pub struct HostSettings {
     /// For every agent on the host, its `[agents]`.
     #[serde(default)]
     pub every_agent: Settings,
+    /// Whose setup its agents' sessions start with, its `[agents] servers`.
+    #[serde(default)]
+    pub servers: crate::Servers,
+    /// The folder of each plugin, its `[plugins]`, by the plugin's name.
+    #[serde(default)]
+    pub plugins: BTreeMap<String, String>,
 }
 
 /// The run a source declares for a role's address, as the
@@ -681,8 +687,8 @@ pub struct HostSettings {
 /// as, one of its source's own named by its name, its version the
 /// locks'; at the priority given, zero where it gives none; on the base
 /// named, the repository's default branch where it names none; with the
-/// brief, the place's name (else `<stream>-<role>`), the intent and the
-/// agents' settings it gives, each none where it gives none; the words of
+/// brief, the place's name (else `<stream>-<role>`), the intent, its words
+/// and the agents' settings it gives, each none where it gives none; the words of
 /// what the role answers, which a stage's prompt gives; and whether it
 /// stands behind its address's stream. Its stream is its address's, and
 /// it names none of its own
@@ -710,6 +716,9 @@ pub struct RoleRun {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<String>,
+    /// The words of `intent`, which each agent of the run starts with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_brief: Option<String>,
     #[serde(default, skip_serializing_if = "RoleAgents::is_empty")]
     pub agents: RoleAgents,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1148,6 +1157,12 @@ pub trait Host: Send + Sync {
     /// table under it, whole, else its folder's
     /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     fn settings(&self, repository: &RepositoryName, kind: &str, stream: &str) -> HostSettings;
+
+    /// The sources of context that the host's configuration names, its
+    /// `[context]`, by their names, as it stands now, each file with its
+    /// text
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn context_sources(&self) -> BTreeMap<String, crate::ContextSource>;
 
     /// What the host's sources declare of roles, read from their roles
     /// files as they stand now, and never kept.

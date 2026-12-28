@@ -11,7 +11,8 @@ sidebar:
 | `flume status [<place>]` | Every fact of a place, or of every place, and of the host; with `--line`, each place's one line; with `--binding`, the repository's binding, its merge queue and which kinds land there. |
 | `flume list` | A line for each place on the host, under its repository, and each stream, reading only what flume keeps; `--all` adds the places that landed or were dropped. |
 | `flume clone <owner/name>` | The folder of the host's clone of a repository by its address, and when that clone was last fetched, fetching nothing. |
-| `flume prompt <place> <stage>` | The exact prompt a stage would be sent at its next start, starting nothing. |
+| `flume prompt <place> <stage>` | The standing prompt and the exact prompt a stage would be sent at its next start, starting nothing. |
+| `flume intent [<place>]` | The words of the intent a place serves, and the claims accepted under it. |
 | `flume message <target> <words>` | Leave words at the address of a place's agent, or at a role's, `<stream>/<role>`: a notice tells the agent, and it reads them by `flume inbox`; to an agent kept open for its answer, the answer, `--answers <key>` naming the stop-short it answers. `flume tell` runs it too. |
 | `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
@@ -36,6 +37,7 @@ sidebar:
 | `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for. |
 | `flume ack started`, `flume ack received` | From an agent flume started: it started, or it received a prompt. |
 | `flume ack launched`, `flume ack exited` | From a command stage's run flume started: check its start and become its command, or record its command's exit. `flume ack launched` is also how a terminal starts a program with no profile of its own, in the program's place: it checks the agent's start and becomes the program. |
+| `flume ack given` | From a terminal that writes a start's environment to a file: give the program the variables of its account's settings, which go into no file, and become the program. |
 | `flume ack leased` | From a line the printed command printed: hold the start's lease while its command runs, so flume hears the command's exit. |
 | `flume hook <event>` | From an agent program's hook: what flume does with the hook's input. |
 
@@ -102,8 +104,11 @@ flume launch --kind <kind> --name <name> [--title <title>] [--brief <text> | --b
 | `--name <name>` | The work's name, which names its branch, `<prefix>/<name>`, and its place, `<kind>--<name>`. Required. |
 | `--base <branch>` | The branch the place is cut from and lands on; where none is named, the repository's [default branch](/reference/configuration/#the-repositorys-configflumetoml), its remote's. |
 | `--title <title>` | The line that the work lands under, for a reader of the release notes: one line of 1 to 200 characters, kept with the place as given. flume submits the place as `<type>: <title>`, the type the one its [kind lands as](/guides/kinds/#a-kinds-fields). A title that starts with a type of its own, such as `fix: `, keeps it. Where none is given, the title is the place's name in words ([the line a place lands under](/guides/merge-queue/#the-line-a-place-lands-under)). |
-| `--brief <text>` | What the work is, given whole to every stage whose prompt asks for `{{brief}}`. |
+| `--brief <text>` | What the work is, given whole to every stage whose `context` lists `brief` or whose prompt asks for `{{brief}}` ([what a stage starts with](/guides/kinds/#what-a-stage-starts-with)). |
 | `--brief-file <file>` | The brief, read from a file once at the launch. |
+| `--goals <text>` | The goals, for each stage whose `context` lists `goals`, in place of the repository's. Where none are given they are the repository's, from the file its `[context.goals]` names ([what an agent starts with](/guides/agent-settings/#what-an-agent-starts-with)). |
+| `--goals-file <file>` | The goals, read from a file once at the launch. |
+| `--rule <name>@<version>` | A rule that the work must keep. flume hands the names to the command of each source that a stage's `context` asks, in the order given ([`[context]`](/reference/configuration/#context)), and reads no rule itself. While a command fails, no agent of such a stage starts and the stage waits ([a stage that waits on its context](/guides/callers-and-waits/#a-stage-that-waits-on-its-context)). Repeatable, up to 100. The place keeps them as given, and flume takes none from the brief's words. |
 | `--params-file <file>` | The launch's parameters, read whole from a file once at the launch. flume keeps the file in the place's own folder as `params`, and reads, rewrites and runs no word of it; a command stage's `{{params}}` is its path ([command stages](/guides/kinds/#command-stages)). A file that cannot be read, or is not UTF-8 text, refuses the launch before anything is made. |
 | `--kinds <file>` | A declaration of kinds the launch carries, read from disk with its prompts beside it. |
 | `--recipient <name>` | A recipient of the place's ends: a terminal's session by its name, or a role's address, `<stream>/<role>`, of any stream, whose run is woken for them. A name no pane holds is sent no notice: its ends wait for it, the place's record kept once it is tidied, until it collects them by `flume inbox` or `flume wait` as that name and confirms them ([the end of a place's work](/guides/callers-and-waits/#the-end-of-a-places-work)). Repeatable. With none, `$FLUME_RECIPIENT`, else the address a standing agent holds where the launch runs in its pane ([the agent's own commands](/guides/roles-and-wake/#the-agents-own-commands)), else the terminal session the launch runs in, else the answerer behind the place's stream ([who answers a place](/guides/callers-and-waits/#who-answers-a-place)). Every stall reaches that answerer too. |
@@ -113,6 +118,8 @@ flume launch --kind <kind> --name <name> [--title <title>] [--brief <text> | --b
 | `--agent [<stage>.]<field>=<value>` | One setting of every stage's agent, or of one stage's. The field is `program`, `model`, `effort`, `instructions`, `beside`, `session`, `mode`, `keep_open`, `hibernate_after` or `programs`. `model=<name>` gives the agent's model in its program's own name, and `model.<program>=<name>` one entry of a table of programs, several building one table ([the model](/guides/agent-settings/#the-model)). `effort=<word>` gives the agent's effort in its program's own word, as Claude Code's `low`, `medium`, `high`, `xhigh` or `max`, and `effort.<program>=<word>` one entry of a table of programs; a word its program does not take refuses the launch ([the effort](/guides/agent-settings/#the-effort)). A name and a table for the same stage's model, or a word and a table for its effort, refuse the launch naming both, and so does an entry that names no program. `session=<name>` opens the agent in that herdr session whatever its stream's, and `beside` opens it beside a pane before any session. `mode=<mode>` gives one of `plan`, `ask`, `edits` and `full`, and `mode.<program>=<value>` one entry of a table of programs, several building one table. A mode word and a table for the same stage refuse the launch. `keep_open=<time>` gives how long the agent is kept open for an answer once it stops short needing one, as a time, `0` keeping none; a `keep_open.<program>` refuses the launch ([how long an agent is kept open](/guides/agent-settings/#how-long-an-agent-is-kept-open)). `hibernate_after=<time>` gives how long a conversation whose kind hibernates it may idle before flume hibernates it, `0` never; a `hibernate_after.<program>` refuses the launch ([how long a conversation idles](/guides/agent-settings/#how-long-a-conversation-idles)). `programs.<program>.settings.<key>=<value>` gives one top-level key of a program's own settings, several building one entry. Its value is read as JSON where it parses and as the text written otherwise. A nested key, or one key given twice for one stage, refuses the launch. `programs.<program>.file=<path>` names a program's settings file, relative to the working directory, read once at the launch ([a program's own settings](/guides/agent-settings/#a-programs-own-settings)). Repeatable. |
 | `--stream <stream>` | The stream the place runs in, one the host's configuration declares or an attached drive's own. Where none is named: the one the host's configuration names for the repository and kind, the repository or the kind, else the stream of the place's drive where an attachment of the host names it, else `default`. Taken at the launch, it holds until a live control's move of the place ([a place's stream](/guides/agent-settings/#a-places-stream)). |
 | `--intent <name>` | The intent the place serves, by name, which status gives. It chooses no stream and no account: each start takes its conversation's account, else the pool's strategy's pick. Where none is named, the repository and base name the intent. |
+| `--intent-brief <text>` | The words of the intent that `--intent` names, for each stage whose `context` lists `intent`. Where none are given they are those of the claims store the repository binds, where it holds the intent. Words with no `--intent` refuse the launch. |
+| `--intent-brief-file <file>` | The intent's words, read from a file once at the launch. |
 | `--drive <id>` | The drive whose store holds the place, by its id. The place takes it where an attachment of the host names it, and the host's own drive, `local`, otherwise, as where none is named. Fixed at the launch: status gives it as the place's `drive`. |
 | `--take-up <head>` | The head of the branch that the launch's kind and name give, which the launch takes up, whoever made it: a commit's full id, the branch's head now, as the refusal of a launch over a branch that stands names it. The place is a worktree on that branch at that head, holding the work the branch holds, and no branch is cut; it runs its kind from the first stage ([`flume tidy`](#flume-tidy)). |
 | `--id <id>` | An id of the caller's own for this launch: 1 to 64 letters, digits, `_` and `-`. The launch starts once for its id ([a launch asked again](#a-launch-asked-again)). |
@@ -133,6 +140,16 @@ nothing it made, when:
 - its `--title` is blank, holds a line break or another control
   character, or has more than 200 characters: the refusal names the title
   and what is wrong with it;
+- a `--rule` is not one name, one `@` and one version, each of 1 to 200
+  letters, digits, `-`, `_`, `.`, `:` and `/` that starts with a letter or
+  a digit, two of them have one name, or there are more than 100: the
+  refusal names the rule and what is wrong with it;
+- a stage's `context` lists a name that stands for nothing or an entry
+  twice, or the repository's `[context]` cannot be read and a stage lists
+  an entry;
+- a stage with a `context` has a prompt that asks for `{{brief}}`;
+- its brief or a rule holds a secret, or a value shaped as one: the
+  refusal does not repeat it;
 - the kind resolves to no declaration, or a declaration cannot be read;
 - the kind names a source the host does not declare, or one whose file
   cannot be read, or a version its source does not hold;
@@ -178,6 +195,8 @@ $ flume launch --kind deploy --name x --brief x
 refused: the kind deploy resolves to no declaration
 $ flume launch --kind chore --name 'bad..name' --brief x
 refused: the name bad..name gives no valid branch: chore/bad..name
+$ flume launch --kind fix --name one --brief x --rule names-are-lowercase
+refused: the launch's rule "names-are-lowercase" names no version: a rule is <name>@<version>, and a launch names each once
 ```
 
 A launch whose branch, `<prefix>/<name>`, stands already is refused until
@@ -212,9 +231,10 @@ in this ask, and the place's status while this host holds it. With
 the place's id in flume's store; `drive`; `launch` and `end`, as
 [`flume launches`](#flume-launches) gives them, `end` null while the work
 goes on; `status`, null where this host holds the place no more;
-`mismatched_fields`, each of `repository`, `kind`, `name`, `base` and
-`brief` in which the ask differs; and `brief_compared`, `false` where the
-place is held no more, so its brief could not be compared.
+`mismatched_fields`, each of `repository`, `kind`, `name`, `base`,
+`brief` and `rules` in which the ask differs; and `brief_compared`,
+`false` where the place is held no more, so neither its brief nor its
+rules could be compared.
 
 A refusal before anything is made leaves the id free. After any end the
 id is spent, and a new try takes a new id.
@@ -250,6 +270,10 @@ the socket it asked. Each place gives:
 - its submission;
 - what it waits on, since when and in whose words, and whether it is
   stalled;
+- each entry of its stages' `context` that nobody gives, with why;
+- where its goals and its intent's words came from: the launch, the
+  repository or the claims store, whose words come without the intent's
+  signals, which it does not hold;
 - its stream, its label and its intent, its current agent's account,
   the multiplexer and the session it opened in, each move between
   accounts, and each start that began without its settings;
@@ -547,9 +571,36 @@ or flume's core could not be built.
 flume prompt <place> <stage>
 ```
 
-The exact prompt the stage would be sent at its next start, every part
-filled, with nothing started, sent, settled or written. A prompt that
-asks for a part with nothing to fill it is refused, naming the part.
+The [standing prompt](/guides/agent-settings/#what-an-agent-starts-with)
+that the stage's agent would start with, then the exact prompt the stage
+would be sent at its next start, every part filled, with nothing
+started, sent, settled or written. With `--json` they are apart, as
+`standing` and `text`; for a program with no way to take a standing
+prompt, `text` begins with it. A prompt that asks for a part with nothing
+to fill it is refused, naming the part.
+
+## `flume intent`
+
+```sh
+flume intent [<place>]
+```
+
+The intent that a place serves: its name, its words and each claim
+accepted under it, by name and version. With no place named it reads the
+place `FLUME_PLACE` names, so an agent flume started runs it bare to read
+again what its work is for. The words are those the place keeps, else
+the claims store's as it holds them now, with their version. The claims
+are read from the store at each ask; where they cannot be read, it gives
+the words and says why. A place that serves no named intent is refused.
+It changes nothing.
+
+Ahead of it stands the standing prompt that its agent would start with,
+where it has one: the texts of its stage's `context` and its instructions
+([what an agent starts with](/guides/agent-settings/#what-an-agent-starts-with)).
+flume asks the sources as a start does. Where one cannot be asked, the
+command is refused with why.
+A program that takes no standing prompt has it at the head of the
+prompt itself.
 
 ## `flume message`
 
@@ -2103,8 +2154,8 @@ $ printf '%s\n' '{"text":"yes"}' '{"keys":["enter"]}' | flume relay fix--the-par
 Serves MCP on standard input and output with six tools. `status` takes
 an optional place, answers as `flume status --json` does and settles
 nothing. `message`, with `target`, `words` and `answers`;
-`launch`, with `kind`, `name`, `brief` and the command's other
-switches by their long names, `base`, `recipient`, `mark`, `priority`, `stall_after`, `agent`, `stream`,
+`launch`, with `kind`, `name`, `brief`, `goals`, `intent_brief` and the
+command's other switches by their long names, `base`, `recipient`, `mark`, `priority`, `stall_after`, `agent`, `stream`,
 `intent`, `drive`, `take_up` and `id`, a list where the switch is given again
 and again;
 `wake`, with `address`; `hibernate`, with `place` and `force`; and
@@ -2112,7 +2163,7 @@ and again;
 same words, every default, check and refusal the command's, its result
 the command's JSON and a refusal marked an error. An argument the tool
 does not have is refused, naming it. A launch takes no
-file over MCP: its brief is text. The server runs in its caller's
+file over MCP: its brief, its goals and its intent's words are text. The server runs in its caller's
 environment, so a launch over MCP from a role's run that names no
 recipient reports to the run's address. flume's Claude Code plugin runs
 it as its `flume` server.
@@ -2156,6 +2207,7 @@ collects for the session
 | `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. It reads the start's record from the file `FLUME_RECORD` names, is refused where the variable is unset, and leaves the ack as a message in the place's own folder, so it needs no answer from flume host. |
 | `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. It reads the start's record where `flume ack started` does. |
 | `flume ack launched -- <program> [<argument>…]` | flume's launcher, of a command stage's run and of an agent whose program has no profile of its own, which a terminal runs in the program's place under the start's `FLUME_AGENT` and `FLUME_SECRET`. It finds the program as a command does, a path as given or the first file of that name on `PATH` that is not flume itself, and compares the start with its environment, each variable of the start's record and the program, found the same way. It writes its word once, in `ran/<identity>/launched.json` of the place's own folder: when, whether the start matched, each variable that differed, by its name alone, whether the program differed, and `pid`, its own process. Where the start matched, it becomes the program in that same process, its arguments whole: a command with `FLUME_AGENT` and `FLUME_SECRET` unset, so it runs as its own process and cannot speak as its start; an agent with both kept, so it can stop short through flume, its start taken once the terminal reads its program running in that process and waiting. Otherwise it runs nothing, an agent's place is settled through flume host, and it exits `125`, saying how the start began otherwise. A second launcher under one start, as one a person runs by hand in the pane, writes nothing, runs nothing and exits `125`, naming the process the first became; with no live start under its identity and secret, it writes nothing and runs nothing. |
+| `flume ack given --settings <file> --names <names> -- <program> [<argument>…]` | The variables of `env` in the account's `settings.json`, for a start of Claude Code with a list. A terminal that writes a start's environment to a file leaves their values out of it and puts these words right before the program. It reads `<file>`, sets each of `<names>` that its environment does not hold, and becomes the program. Where the file does not read, it runs nothing and exits `125`, saying why. |
 | `flume ack leased -- <command> [<argument>…]` | The lease of a start the printed command printed, which each line it prints runs first, before the hold's and the launcher's words. One whose secret is not its start's is refused, running nothing. Otherwise it writes the start's lease, `printed/<identity>.lease` in the place's own folder, runs its command as its one child, renews the lease every twenty seconds for sixty while the child runs, and at the child's exit writes the lease ended with its code, 128 and the signal for a child a signal ended, asks flume host to settle the place, and exits with that code. A lease whose holder is itself ended lapses once its time passes, and the start is read exited ([how flume hears an agent's exit](/guides/places-and-herdr/#how-flume-hears-an-agents-exit)). |
 | `flume ack exited <code>` | The command of a command stage's run exited with `<code>`: it leaves the code as a message in the place's own folder and asks flume host to settle the place, as an agent's quiet does. flume host takes the message in and records `{"exit": <code>}` in `ran/<identity>/exit.json`. One whose secret is not its start's is refused, and writes nothing. |
 | `flume hook <event>` | What the hook for the event does with the input on standard input: `session-start`, `user-prompt-submit`, `pre-tool-use`, `permission-request`, `post-tool-use`, `stop`, `stop-failure` or `session-end`. Any other event does nothing. It always exits `0`. |

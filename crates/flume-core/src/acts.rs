@@ -9,6 +9,7 @@
 
 use crate::accounts::{Choice, Programs};
 use crate::base::base_place;
+use crate::context::{ContextUnread, ContextWanted, StartContext};
 use crate::ends::tidied_in;
 use crate::hibernate::{hibernated_waiting, hibernating};
 use crate::joined::SharedState;
@@ -21,7 +22,7 @@ use crate::machine::asks::requests::{
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
-use crate::start::{Start, Starts};
+use crate::start::{headed, Start, Starts};
 use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
@@ -118,12 +119,14 @@ struct AgentEnded {
 }
 
 impl Engine {
-    /// The exact prompt the stage would be sent at its next start,
+    /// The exact prompt the stage would be sent at its next start, and the
+    /// standing prompt its agent would start with apart from it,
     /// rendered with nothing started, sent, settled or written. A stage
     /// whose layers name no program, on a pool, is filled with the profile
     /// of the program of the account a start would choose over one reading
     /// of the queue, else of the first account in the pool's order whose
-    /// program can run it.
+    /// program can run it. The sources that its context asks are asked as a
+    /// start asks them, and nothing is kept of what they give.
     pub fn prompt(&self, place: &PlaceId, stage: &str) -> Answer {
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
@@ -134,13 +137,34 @@ impl Engine {
         };
         let identity = self.next_identity(&held, index);
         let declared = held.declared(index);
-        let agent = self
-            .resolve(&held.place, declared, None)
-            .ok()
+        let resolved = self.resolve(&held.place, declared, None);
+        let agent = resolved.as_ref().ok().and_then(|resolved| {
+            self.agent_on_pool(&held.place, declared, resolved)
+                .or_else(|| self.agent_for(resolved, stage).ok())
+        });
+        let context = resolved
+            .as_ref()
+            .map_err(Clone::clone)
             .and_then(|resolved| {
-                self.agent_on_pool(&held.place, declared, &resolved)
-                    .or_else(|| self.agent_for(&resolved, stage).ok())
-            });
+                let sources = self.sources_of(&held.place.repository);
+                ContextWanted::of(&held.place, declared, resolved, sources)
+            })
+            .map(|wanted| self.read_context(&wanted));
+        let context = match context {
+            Ok(Ok(context)) => context,
+            Ok(Err(ContextUnread { source, why })) => {
+                return Answer::refused(format!(
+                    "the stage {stage} starts with what {source} gives, which flume could not read: {why}"
+                ))
+            }
+            // Its settings refuse its start, and its prompt is given all
+            // the same.
+            Err(_) => StartContext::default(),
+        };
+        let settings = resolved
+            .map(|resolved| resolved.settings)
+            .unwrap_or_default();
+        let standing = context.standing(declared, &settings);
         let head = self
             .history
             .head(&held.place.repository, &held.place.branch)
@@ -163,11 +187,20 @@ impl Engine {
             &kinds,
             None,
         ) {
-            Ok(text) => Answer::Prompt {
-                place: place.clone(),
-                stage: stage.into(),
-                text,
-            },
+            Ok(text) => {
+                let takes =
+                    |agent: &std::sync::Arc<dyn Agent>| agent.parts().builds(Part::Instructions);
+                let takes = agent.as_ref().is_none_or(takes);
+                Answer::Prompt {
+                    place: place.clone(),
+                    stage: stage.into(),
+                    text: match &agent {
+                        Some(agent) => headed(standing.as_deref(), agent.as_ref(), text),
+                        None => text,
+                    },
+                    standing: standing.filter(|_| takes),
+                }
+            }
             Err(part) => Answer::refused(format!(
                 "the stage {stage}'s prompt asks for {}, which has nothing to fill it",
                 part.name()

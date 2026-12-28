@@ -554,7 +554,8 @@ impl PlaceState {
                 intent: settings.intent.unwrap_or_else(|| match of.intent.as_ref() {
                     Some(intent) => IntentKey::Launch {
                         name: intent.name.to_string(),
-                        digest: intent.digest.0.clone().unwrap_or_default(),
+                        // The event's digest is that of the intent's words.
+                        digest: super::materials::fingerprint(&format!("name:{}", *intent.name)),
                     },
                     None => IntentKey::Base {
                         repository: of.repository.0.clone().unwrap_or_default(),
@@ -589,6 +590,9 @@ impl PlaceState {
                 launch_id: of.launch_id.0.clone(),
                 take_up: settings.take_up,
                 title: settings.title,
+                goals: settings.goals,
+                intent_brief: settings.intent_brief,
+                rules: settings.rules,
             },
             phase: Phase::Making { by: String::new() },
             readiness: Readiness::default(),
@@ -2229,6 +2233,8 @@ impl PlaceState {
             from,
             account,
             start_record: file.start_record,
+            holds: file.holds,
+            standing: file.standing,
             record: None,
             prompt: Prompt {
                 text: file.prompt,
@@ -2426,6 +2432,8 @@ impl PlaceState {
                     from: made.from,
                     account: file.account.clone(),
                     start_record: made.start_record,
+                    holds: made.holds,
+                    standing: made.standing,
                     record: None,
                     prompt: Prompt {
                         text: made.prompt,

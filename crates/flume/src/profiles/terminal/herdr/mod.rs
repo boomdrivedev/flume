@@ -3815,6 +3815,38 @@ impl Terminal for Herdr {
         }
         integration_read(&stdout, kind)
     }
+
+    /// The hook that herdr's integration for Claude Code writes under its
+    /// configuration home, run with `session`; none for every other kind.
+    fn session_hook(
+        &self,
+        kind: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Result<Option<String>, String> {
+        if kind != "claude" {
+            return Ok(None);
+        }
+        let of = |name: &str| {
+            env.get(name)
+                .or_else(|| self.login().get(name))
+                .filter(|value| !value.is_empty())
+        };
+        let home = of("CLAUDE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .or_else(|| of("HOME").map(|home| Path::new(home).join(".claude")))
+            .ok_or("herdr's hook for `claude` is looked for under its configuration home, and neither CLAUDE_CONFIG_DIR nor HOME is set")?;
+        let hook = home.join("hooks/herdr-agent-state.sh");
+        if !hook.is_file() {
+            return Err(format!(
+                "herdr's hook for `claude`, {}, is not there, so herdr would not learn the agent's state: run `herdr integration install claude` under that configuration home",
+                hook.display()
+            ));
+        }
+        Ok(Some(format!(
+            "bash {} session",
+            crate::shell::quote(&hook.to_string_lossy())
+        )))
+    }
 }
 
 impl Herdr {

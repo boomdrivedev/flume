@@ -79,6 +79,25 @@ pub struct Launch {
     /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The goals that the place's agents start with, a text from the
+    /// caller, given as written. It is none when the caller gives none, and
+    /// the goals are then those of the file that the repository names
+    /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goals: Option<String>,
+    /// The words of the intent that `intent` names, given as written. It is
+    /// none when the caller gives none, and the words are then those of the
+    /// repository's claims store. A launch that gives words and names no
+    /// intent is refused
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_brief: Option<String>,
+    /// The rules that the work must keep, each as `<name>@<version>`, in
+    /// the order that its agents get them. The caller names each one, and
+    /// flume takes none from the brief's words
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
     /// The id that the caller gives the launch: 1 to 64 letters, digits,
     /// `_` and `-`. A launch starts once for its id, and an ask with the
     /// same id is answered with the work that stands. An offer's launch

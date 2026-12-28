@@ -454,7 +454,14 @@ pub fn compare(
             Some(_) => {}
         }
     }
-    let counted = program_path(&recorded.program, path).map(|file| wrapper::counted(&file));
+    // The program itself counts where a host's script of its name stands
+    // before it, since a listed start passes over the script.
+    let itself = wrapper::itself(&recorded.program, path).ok().flatten();
+    let counted = program_path(&recorded.program, path).map(|file| {
+        let mut counted = wrapper::counted(&file);
+        counted.extend(itself.iter().flat_map(|file| wrapper::counted(file)));
+        counted
+    });
     if let (Some(counted), Some(ran)) = (counted, ran) {
         let ran = ran.canonicalize().unwrap_or_else(|_| ran.to_path_buf());
         unsettled.program = !counted.contains(&ran);

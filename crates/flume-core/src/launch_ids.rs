@@ -149,8 +149,8 @@ impl Engine {
 
     /// The names of the fields in which `launch` asks for another work than
     /// the launch `stands`: the repository, the kind in what the ask names
-    /// of it, the name, the base, and the brief while this host holds the
-    /// place, `held`.
+    /// of it, the name, the base, and the brief and the rules while this
+    /// host holds the place, `held`.
     fn mismatched(
         &self,
         launch: &Launch,
@@ -174,6 +174,10 @@ impl Engine {
             (
                 "brief",
                 place.is_none_or(|place| place.brief == launch.brief),
+            ),
+            (
+                "rules",
+                place.is_none_or(|place| place.rules == launch.rules),
             ),
         ];
         same.into_iter()
