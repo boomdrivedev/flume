@@ -837,6 +837,12 @@ impl Joined {
         Ok(of)
     }
 
+    /// The drive and the path of the place whose id is `id`, where this
+    /// computer registers it, as [`Joined::registered_as`] reads them.
+    pub(crate) fn registration_of(&self, id: &str) -> Result<Option<(String, PlaceId)>, String> {
+        Ok(self.registered_as(id)?.map(|of| (of.drive, of.place)))
+    }
+
     /// The place at `place` that this computer registers. Or why its own
     /// store cannot be read.
     fn find(&self, place: &PlaceId) -> Result<Option<Registered>, String> {

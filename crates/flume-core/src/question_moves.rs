@@ -213,14 +213,8 @@ impl Engine {
     /// The path at which this computer registers the place `id` of the
     /// drive `drive`, or why its own store cannot be read.
     fn registered_at(&self, drive: &str, id: &str) -> Result<Option<PlaceId>, String> {
-        let records = self.drives.host_records().records_of(id)?;
-        let newest = records.iter().rev().find_map(|record| match record {
-            host_store::Event::PlaceRegistered(of) => Some(Some(of)),
-            host_store::Event::PlaceUnregistered(_) => Some(None),
-            _ => None,
-        });
-        let here = newest.flatten().filter(|of| of.drive_id.as_str() == drive);
-        Ok(here.map(|of| PlaceId::new(of.path.to_string())))
+        let here = self.store.registration_of(id)?;
+        Ok(here.filter(|(of, _)| of == drive).map(|(_, place)| place))
     }
 
     /// Whether this computer's own store registered the place `id` of the

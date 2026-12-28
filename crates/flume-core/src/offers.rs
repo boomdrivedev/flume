@@ -573,7 +573,7 @@ impl Engine {
     /// repository's too where the host keeps no clone.
     fn registers_refused(&self, of: &str, offer: &OfferFacts, place: &str) -> Result<(), String> {
         let host = self.drives.host_records();
-        if !host.records_of(place)?.is_empty() {
+        if host.record_count(place)? > 0 {
             return Ok(());
         }
         let folder = self.store.folder(&PlaceId::new(place));

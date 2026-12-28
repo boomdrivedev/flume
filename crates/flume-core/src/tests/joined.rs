@@ -273,6 +273,11 @@ fn a_place_that_did_not_move_is_read_by_its_count() {
     let id = reader.id_of(&second.place.id).expect("the place");
     let [own, _] = read();
     assert_eq!(own, [format!("events_of {id}")], "the one that moved");
+    drives.host().log.clear();
+    let registered = reader.registration_of(&id).expect("its registration");
+    assert_eq!(registered.expect("registered").1, second.place.id);
+    let taken = drives.host().log.of("records_of");
+    assert_eq!(taken, Vec::<String>::new(), "its records did not move");
     let priority = |place| reader.read(place).expect("the place").state.priority;
     assert_eq!(priority(&second.place.id), 7);
     assert_eq!(priority(&first.place.id), first.priority);

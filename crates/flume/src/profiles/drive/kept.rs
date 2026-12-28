@@ -363,11 +363,12 @@ impl Kept {
             self.counts.read_before += u64::from(number <= before);
             self.greatest = self.greatest.max(number);
             let settled = heads.border.is_none_or(|border| number <= border.global);
-            if settled {
-                self.upto = number;
-            }
+            let at = number;
             // LiveStore's tables skip an event that the store does not know.
             let Some((&name, &rule)) = NAMED.get_key_value(row.name.as_str()) else {
+                if settled {
+                    self.upto = at;
+                }
                 continue;
             };
             self.counts.checked += 1;
@@ -389,7 +390,12 @@ impl Kept {
                 event,
             };
             match settled {
-                true => self.kept.add(None, entry, &row.args, rule),
+                // Passed only once it is kept: flume host goes on after a panic
+                // of a read, and the next read takes the event again.
+                true => {
+                    self.kept.add(None, entry, &row.args, rule);
+                    self.upto = at;
+                }
                 false => self.after.add(Some(&self.kept), entry, &row.args, rule),
             }
         }
@@ -675,5 +681,39 @@ mod tests {
         );
         assert_eq!(kept.count(&third), (0, 0));
         assert_eq!(kept.upto, 3);
+    }
+
+    /// The checkers of a store, the first ask of which panics.
+    struct PanicsOnce(HeldCheckers, std::cell::Cell<bool>);
+
+    impl Checkers for PanicsOnce {
+        fn checker(
+            &self,
+            name: &str,
+        ) -> Result<std::sync::Arc<flume_events::Checker>, flume_events::Refused> {
+            assert!(self.1.replace(true), "the first check panics");
+            self.0.checker(name)
+        }
+    }
+
+    /// A read that panics as it checks a settled event loses none: flume host
+    /// goes on after it, and the next read of the open store keeps the event.
+    #[test]
+    fn a_read_that_panics_loses_no_event() {
+        let checkers = PanicsOnce(HeldCheckers::new(flume_events::checker), Default::default());
+        let heads = || Heads {
+            head: SeqNum::new(2, 0, 0),
+            border: None,
+        };
+        let rows = |after: i64| Ok((after + 1..=2).map(row).collect());
+        let mut kept = Kept::default();
+        let read = std::panic::AssertUnwindSafe(|| kept.refresh("flume_a", &checkers, heads, rows));
+        assert!(std::panic::catch_unwind(read).is_err(), "no panic");
+        kept.refresh("flume_a", &checkers, heads, rows)
+            .expect("the next read");
+        for n in 1..=2 {
+            assert_eq!(kept.count(&format!("{n:032x}")).0, 1, "the event {n}");
+        }
+        assert_eq!(kept.upto, 2);
     }
 }
