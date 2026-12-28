@@ -666,9 +666,9 @@ impl Engine {
         let Some(mut clues) = self.clues(&held, None, group.as_ref()) else {
             return;
         };
-        // Nothing is written between the two counts, so one reading of the
-        // places gives both.
-        let every = self.every_held();
+        // A clue is display only, so memory gives both counts: a settle, which
+        // each event of a place causes, reads no other place for them.
+        let every = self.known();
         clues.base = self.base_count(&every, &held.place);
         let on_branch =
             base_place(&held.place.kind).then(|| on_branch_in(&every, &held.place).len());

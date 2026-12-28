@@ -546,6 +546,11 @@ impl Engine {
         if !left_at_places(&owing).any(|_| true) || !owing.unread.is_empty() {
             return;
         }
+        // A message at a place whose work is not over waits for its agent, so
+        // only one at a place that memory does not hold so has every place read.
+        if left_at_places(&owing).all(|(address, _)| self.known_at(address)) {
+            return;
+        }
         let every = self.every_held();
         for (address, delivery) in left_at_places(&owing) {
             if stands_at(&every, address) {

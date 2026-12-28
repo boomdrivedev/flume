@@ -104,7 +104,7 @@ impl crate::Engine {
     pub(crate) fn read_host(&self) {
         let mut counted: std::collections::BTreeMap<(String, String, Option<String>), u64> =
             std::collections::BTreeMap::new();
-        let every = self.every_held();
+        let every = self.known();
         for held in &every {
             if matches!(held.phase, Phase::Tidied { .. }) {
                 continue;

@@ -147,6 +147,11 @@ fn stands(held: &HeldState) -> bool {
     matches!(held.phase, Phase::Making { .. } | Phase::Live)
 }
 
+/// Whether the agent of `held`, a place whose work is not over, has `address`.
+pub(crate) fn at_address(held: &HeldState, address: &str) -> bool {
+    stands(held) && Engine::address_of(held).as_deref() == Some(address)
+}
+
 /// The starts of `held` that hold room.
 fn holding(held: &HeldState) -> BTreeSet<String> {
     let starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
@@ -397,6 +402,17 @@ impl Wakes {
         Some(every)
     }
 
+    /// The first place, in order of their ids, that `is` holds of; none where
+    /// it holds of none, or until every place was read once. `is` reads the
+    /// place alone.
+    fn first(&self, is: impl Fn(&HeldState) -> bool) -> Option<PlaceId> {
+        let memory = self.lock();
+        memory.unread.as_ref()?;
+        let mut places = memory.places.values().map(|entry| &entry.held);
+        let found = places.find(|held| is(held));
+        found.map(|held| held.place.id.clone())
+    }
+
     /// Whether a stage of any place waits for room; none until every place was
     /// read once.
     pub(crate) fn any_waits(&self) -> Option<bool> {
@@ -451,6 +467,38 @@ impl Engine {
     pub(crate) fn known(&self) -> Vec<SharedState> {
         let known = self.store.wakes().every();
         known.unwrap_or_else(|| self.every_held())
+    }
+
+    /// The place that `is` holds of, as the stores hold it now. Memory says
+    /// which it is, so no other place is read; only where memory holds none, as
+    /// for a place launched a moment ago, is each place read.
+    pub(crate) fn place_where(&self, is: impl Fn(&HeldState) -> bool) -> Option<SharedState> {
+        let named = self.store.wakes().first(&is);
+        let read = named.and_then(|id| self.store.read(&id));
+        let held = read.map(|read| read.state).filter(|held| is(held));
+        held.or_else(|| self.every_held().into_iter().find(|held| is(held)))
+    }
+
+    /// The place whose agent has `address` and whose work is not over, as the
+    /// stores hold it now, for what tells that agent something. Memory alone
+    /// says which it is once every place was read, so an address of no place,
+    /// as a role's standing agent has, reads none. A place launched a moment
+    /// ago has no agent to tell yet, and the messages' next wake finds it.
+    pub(crate) fn place_at(&self, address: &str) -> Option<SharedState> {
+        let at = |held: &HeldState| at_address(held, address);
+        if self.store.wakes().unread().is_none() {
+            return self.place_where(at);
+        }
+        let id = self.store.wakes().first(at)?;
+        let held = self.store.read(&id)?.state;
+        at(&held).then_some(held)
+    }
+
+    /// Whether memory holds a place whose agent has `address` and whose work is
+    /// not over. One whose work ends wakes the messages again.
+    pub(crate) fn known_at(&self, address: &str) -> bool {
+        let at = |held: &HeldState| at_address(held, address);
+        self.store.wakes().first(at).is_some()
     }
 
     /// Reads again each of `places`, whose events grew: a place by its id in
@@ -667,5 +715,138 @@ mod tests {
         changes.whole("/one");
         changes.branch("/one", "main");
         assert!(changes.holds("/one", "bolt/b"), "the whole stands");
+    }
+
+    /// Counts, over a computer's own places, what each event wakes. It reads
+    /// the held states in the folder that `FLUME_PLACES` names, a copy of the
+    /// `places/*.json` of flume's state folder, writes nothing and says no
+    /// name. `FLUME_PLACES=<copy> cargo test -p flume-core --lib
+    /// what_each_event_wakes_among_real_places -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "it reads a copy of a computer's own places, which FLUME_PLACES names"]
+    fn what_each_event_wakes_among_real_places() {
+        use flume_seams::{Exit, Observation};
+        let folder = std::env::var("FLUME_PLACES").expect("FLUME_PLACES names the copy");
+        let (mut every, mut unread) = (vec![], 0);
+        for file in std::fs::read_dir(folder).expect("the copy") {
+            let path = file.expect("a file of it").path();
+            if path.extension().is_none_or(|of| of != "json") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("a document");
+            let mut document: serde_json::Value = serde_json::from_str(&text).expect("its JSON");
+            match serde_json::from_value::<HeldState>(document["state"].take()) {
+                Ok(held) => every.push(SharedState::from(held)),
+                Err(_) => unread += 1,
+            }
+        }
+        assert!(!every.is_empty(), "no document reads");
+        let owing = Owing::default();
+        // Past each time that any place waits for, so none comes in the count.
+        let begun: Seconds = 4_000_000_000;
+        let wakes = Wakes::default();
+        for held in &every {
+            wakes.keeps(&held.place.id.0, held);
+        }
+        wakes.know(BTreeSet::new());
+        wakes.hears(|hears| hears.extend(every.iter().map(|held| held.place.repository.clone())));
+        // The places that the clock rings for at `now`, each then settled.
+        let settled = |now: Seconds| -> Vec<PlaceId> {
+            let mut memory = wakes.lock();
+            memory.times(&owing, now);
+            let due = memory.places.values();
+            let due = due.filter(|entry| entry.at().is_some_and(|at| at <= now));
+            let due: Vec<PlaceId> = due.map(|entry| entry.held.place.id.clone()).collect();
+            drop(memory);
+            for id in &due {
+                wakes.settles(id, now);
+            }
+            due
+        };
+        for held in &every {
+            wakes.settles(&held.place.id, begun);
+        }
+        let of = |id: &PlaceId| every.iter().find(|held| held.place.id == *id);
+        let at_work = |held: &SharedState| held.phase == Phase::Live && !holding(held).is_empty();
+        let count =
+            |is: &dyn Fn(&SharedState) -> bool| every.iter().filter(|held| is(held)).count();
+        println!(
+            "places {}, unread {unread}, live {}, base {}, agents at work {}, waiting for room {}",
+            every.len(),
+            count(&|held| held.phase == Phase::Live),
+            count(&|held| live_base(held)),
+            count(&at_work),
+            count(&|held| !waiting(held).is_empty()),
+        );
+        let old = count(&|held| {
+            let base = live_base(held).then(|| BaseRead::of(held, every.iter()));
+            pending(held, &owing, begun, base.as_ref(), false).is_some()
+        });
+        println!("a settle of each place with something pending: {old}");
+
+        let minute = settled(begun + AGAIN);
+        let idle = minute.iter().filter_map(of).filter(|held| !at_work(held));
+        let mut why: BTreeMap<String, usize> = BTreeMap::new();
+        for held in idle {
+            let base = live_base(held).then(|| BaseRead::of(held, every.iter()));
+            let reason = pending(held, &owing, begun, base.as_ref(), true);
+            *why.entry(format!("{reason:?}")).or_default() += 1;
+        }
+        println!(
+            "a minute with no event: {} settle, of them with no agent at work {why:?}",
+            minute.len()
+        );
+
+        let now = begun + AGAIN + 1;
+        assert_eq!(settled(now), vec![], "nothing more comes in that minute");
+        if let Some(held) = every.iter().find(|held| at_work(held)) {
+            let mut ended = HeldState::clone(held);
+            for start in ended.stages.iter_mut().filter_map(|at| at.start.as_mut()) {
+                if let Some(observed) = start.observed.as_mut() {
+                    observed.observation = Observation::Exited {
+                        exit: Exit::Code { code: 0 },
+                    };
+                }
+            }
+            wakes.keeps(&held.place.id.0, &ended.into());
+            wakes.settles(&held.place.id, now);
+            let others = settled(now);
+            println!("one agent's end: its place, and {} others", others.len());
+            assert_eq!(others, vec![], "the end wakes its own place alone");
+            let memory = wakes.lock();
+            println!(
+                "its seat: the seats wake {}, a stage waits {}",
+                memory.seats,
+                memory.waits()
+            );
+        }
+
+        let mut branches: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+        for held in every.iter().filter(|held| moved_by_its_merge_queue(held)) {
+            let place = &held.place;
+            *branches
+                .entry((&place.repository, &place.base))
+                .or_default() += 1;
+        }
+        let mut most = 0;
+        for (repository, branch) in branches.keys() {
+            let mut changes = QueueChanges::default();
+            changes.branch(repository, branch);
+            let moved: Vec<_> = every
+                .iter()
+                .filter(|held| changes.move_place(held))
+                .collect();
+            let on = |held: &&SharedState| {
+                let place = &held.place;
+                place.repository == *repository
+                    && (place.base == *branch || place.branch == *branch)
+            };
+            assert!(moved.iter().all(on), "a place off the branch moves");
+            most = most.max(moved.len());
+        }
+        println!(
+            "one decided branch: at most {most} settle, over {} branches",
+            branches.len()
+        );
     }
 }
