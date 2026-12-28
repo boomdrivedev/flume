@@ -15,9 +15,12 @@ use super::question_moves::question;
 use super::statecharts::{decide, one, one_stage, settles, stops_short, ON_PASSED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::machine::materials;
 use flume_core::{Answer, Retry};
 use flume_fakes::{FakeDriveStore, Plan};
 use flume_seams::*;
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// Every scenario of a place whose kind lands nothing.
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -66,6 +69,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "lands nothing: a place of either format that waited at its kind's end under an earlier version of flume is over as done at the first settle over the host",
             cites: &["114", "130"],
             run: a_place_that_waited_before,
+        },
+        Scenario {
+            name: "lands nothing: a place of either format whose stage's end an earlier version of flume wrote, and no wait after it, is over as done at the first settle over the host",
+            cites: &["114", "130"],
+            run: a_place_with_no_wait_before,
         },
         Scenario {
             name: "lands nothing: a command stage that exits 0 with nothing committed, whose kind takes the exit 0 to its final state, delivers, and its place is over as done",
@@ -331,31 +339,155 @@ fn a_kind_that_lands(_: &()) -> Outcome {
     Ok(())
 }
 
-/// An earlier version of flume had each place of a kind that lands nothing
-/// wait for its caller's done, and kept no policy of a statechart's stage. So
-/// the place is brought to its end as a manual one, and its stages are then
-/// read as that version kept them.
+/// The names of the events that say what the place `a` waited for and how it
+/// ended, in the store's order.
+fn waited_and_ended(world: &World) -> Vec<&'static str> {
+    const NAMES: [&str; 5] = [
+        "v10.StageEnded",
+        "v10.WaitBegan",
+        "v10.WaitStalled",
+        "v10.WaitEnded",
+        "v10.PlaceEnded",
+    ];
+    let events = world.drive.events().into_iter();
+    let named = events.filter_map(|event| NAMES.into_iter().find(|name| *name == event.name()));
+    named.collect()
+}
+
+/// Puts the events of the drive in the form that an earlier version of flume
+/// wrote them in, and starts flume again over them. That version had each
+/// place of a kind that lands nothing wait at its kind's end for its caller's
+/// done, whatever the policy of its last stage, by the events that a manual
+/// one has now. Its kind and its sessions said auto, a statechart's stage said
+/// no policy, and a good end closed with no words.
+fn kept_by_an_earlier_flume(world: &World) -> Outcome {
+    let mut older: BTreeMap<String, String> = BTreeMap::new();
+    for event in world.drive.events() {
+        let args = event.args();
+        for field in ["kind_file", "declaration_file"] {
+            let (Some(file), Some(of)) = (args[field].as_str(), args["place_id"].as_str()) else {
+                continue;
+            };
+            let of = PlaceId::new(of);
+            let text = materials::read(&*world.store, &of, file)?.ok_or("no file stands")?;
+            let mut said: Value = serde_json::from_str(&text).map_err(|why| why.to_string())?;
+            if field == "kind_file" {
+                let kind = serde_json::from_value(said["kind"].take());
+                let kind = ends_by_itself(kind.map_err(|why| why.to_string())?);
+                said["kind"] = serde_json::to_value(kind).map_err(|why| why.to_string())?;
+            } else {
+                said["declared"]["policy"] = "auto".into();
+            }
+            let written = materials::write(&*world.store, &of, &said.to_string())?;
+            older.insert(file.to_string(), written);
+        }
+    }
+    world.drive.write_as_earlier(|event| {
+        let mut args = event.args();
+        for field in ["kind_file", "declaration_file"] {
+            let written = args[field].as_str().and_then(|file| older.get(file));
+            if let Some(written) = written {
+                args[field] = written.as_str().into();
+            }
+        }
+        if event.name() == "v10.StageEnded" {
+            args["closing_message"] = Value::Null;
+        }
+        Event::read(event.name(), args).expect("the event as the earlier flume wrote it")
+    });
+    world.restart();
+    Ok(())
+}
+
+/// The first settle over the host makes the place `id` over, and those after
+/// it nothing more: its drive then has the events `told` of its wait and its
+/// end, each once.
+fn over_at_the_first_settle(world: &World, id: &PlaceId, told: &[&str]) -> Outcome {
+    let answer = world.engine().settle_every(60);
+    ensure!(
+        matches!(&answer, Answer::Settled { places, .. } if places.contains(id)),
+        "the first settle over the host left {id} alone: {answer:?}"
+    );
+    ensure_eq!(
+        waited_and_ended(world),
+        told.to_vec(),
+        "what the drive was told once the host settled first"
+    );
+    world.engine().settle(None);
+    world.engine().settle(None);
+    over_by_itself(world, id)?;
+    ensure_eq!(
+        waited_and_ended(world),
+        told.to_vec(),
+        "what the drive was told after two settles more"
+    );
+    Ok(())
+}
+
 fn a_place_that_waited_before(_: &()) -> Outcome {
+    for stalled in [false, true] {
+        for (kind, _) in kinds(false, true) {
+            let world = World::new();
+            let id = begun(&world, &kind)?;
+            delivers(&world, &id, &kind);
+            waits(&world, &id, Waits::Delivered)?;
+            let mut told = vec!["v10.StageEnded", "v10.WaitBegan"];
+            if stalled {
+                world.host.advance(STALL_AFTER);
+                world.settle(&id);
+                told.push("v10.WaitStalled");
+            }
+            kept_by_an_earlier_flume(&world)?;
+            ensure_eq!(
+                waited_and_ended(&world),
+                told,
+                "what the earlier flume wrote"
+            );
+
+            // Until it settles, it reads as that version left it.
+            let status = world.status(&id)?;
+            ensure_eq!(
+                status.waiting_on.map(|on| on.why),
+                Some(Waits::Delivered),
+                "what the place waits for before its first settle"
+            );
+            let stalls = status.ends.iter();
+            let stalls = stalls.filter(|end| matches!(end.end.of, EndOf::Stall { .. }));
+            ensure_eq!(stalls.count(), usize::from(stalled), "the stalls it holds");
+
+            told.extend(["v10.WaitEnded", "v10.PlaceEnded"]);
+            over_at_the_first_settle(&world, &id, &told)?;
+        }
+    }
+    Ok(())
+}
+
+/// An earlier version of flume wrote a simple kind's wait in one commit with
+/// its stage's end, and a statechart's with the transition after that end. So
+/// one that stopped at the stage's end left no wait.
+fn a_place_with_no_wait_before(_: &()) -> Outcome {
     for (kind, _) in kinds(false, true) {
         let world = World::new();
         let id = begun(&world, &kind)?;
         delivers(&world, &id, &kind);
         waits(&world, &id, Waits::Delivered)?;
-        world.store.again(&id, |held| {
-            held.place.kind = ends_by_itself(held.place.kind.clone());
-            for stage in &mut held.stages {
-                if let Some(session) = &mut stage.session {
-                    session.declared.policy = Policy::Auto;
-                }
-            }
+        let mut ended = false;
+        world.drive.lose(|event| {
+            ended |= event.name() == "v10.StageEnded";
+            let after = [
+                "v10.TransitionApplied",
+                "v10.WaitBegan",
+                "v10.QuestionAsked",
+            ];
+            ended && after.contains(&event.name())
         });
-        let answer = world.engine().settle_every(60);
-        ensure!(
-            matches!(&answer, Answer::Settled { places, .. } if places.contains(&id)),
-            "the first settle over the host left {id} alone: {answer:?}"
+        kept_by_an_earlier_flume(&world)?;
+        ensure_eq!(
+            waited_and_ended(&world),
+            vec!["v10.StageEnded"],
+            "what the earlier flume wrote"
         );
-        world.engine().settle(None);
-        over_by_itself(&world, &id)?;
+        over_at_the_first_settle(&world, &id, &["v10.StageEnded", "v10.PlaceEnded"])?;
     }
     Ok(())
 }

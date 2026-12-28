@@ -1377,7 +1377,7 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
             if place.kind.lands || at_its_end(held) {
                 None
             } else {
-                waits(Act::Done, None, Waits::Delivered, stage.since, None)
+                Some(waits_for_done(stage.since))
             }
         }
         _ => stage_waits(held, index),
@@ -1537,27 +1537,28 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
         return None;
     }
     // A run over whose kind lands nothing is over by itself, unless its last
-    // stage is manual and not finished, whose word is its caller's done; one that lands is
-    // submitted, and waits on the merge queue.
+    // stage is manual and not finished, whose word is its caller's done; one
+    // that lands is submitted, and waits on the merge queue.
     if held.place.kind.lands || at_its_end(held) {
         return None;
     }
-    let (act, why, words) = (Act::Done, Waits::Delivered, None);
-    Some(WaitingOn {
-        act,
+    let entered = chart.state.entered_at.iter();
+    let regions = entered.filter(|(path, _)| !path.contains('.'));
+    Some(waits_for_done(regions.map(|(_, at)| *at).max()))
+}
+
+/// The wait of a place at its kind's end, since `since`, on its caller's
+/// done.
+pub(crate) fn waits_for_done(since: Option<Seconds>) -> WaitingOn {
+    WaitingOn {
+        act: Act::Done,
         stage: None,
-        why,
-        since: chart
-            .state
-            .entered_at
-            .iter()
-            .filter(|(path, _)| !path.contains('.'))
-            .map(|(_, at)| *at)
-            .max(),
-        words,
+        why: Waits::Delivered,
+        since,
+        words: None,
         open_until: None,
         closed: None,
-    })
+    }
 }
 
 /// The move the stage at `index` waits on its caller for from its own

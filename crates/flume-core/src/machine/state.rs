@@ -1551,14 +1551,22 @@ impl PlaceState {
 
     /// Reads the move that the place waits on its caller for from its
     /// stages, its submission and its questions, while a wait on a person
-    /// stands.
+    /// stands. An earlier version of flume had a place whose kind lands
+    /// nothing wait at its kind's end for its caller's done. That wait, and
+    /// its stall, stand as its events say until the next write of the place
+    /// ends it, though the place is over by itself there now.
     pub(super) fn read_waiting(&mut self) {
         let Some(wait) = self.waits.iter().find(|wait| wait.caller) else {
             self.held.waiting = None;
             return;
         };
         let (since, stalled, words) = (wait.since, wait.stalled, wait.words.clone());
-        self.held.waiting = crate::status::waiting_on(&self.held, Some(0)).map(|mut on| {
+        let earlier = || {
+            crate::machine::asks::runs::at_its_end(&self.held)
+                .then(|| crate::status::waits_for_done(Some(since)))
+        };
+        let on = crate::status::waiting_on(&self.held, Some(0)).or_else(earlier);
+        self.held.waiting = on.map(|mut on| {
             on.since = Some(since);
             // No state of the stage says what it waits for.
             if on.why == Waits::KindWaits {

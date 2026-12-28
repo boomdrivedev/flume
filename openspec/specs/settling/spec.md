@@ -82,7 +82,12 @@ Once the last stage of a kind that lands nothing delivered, or was finished by i
 #### Scenario: A place that waited under an earlier version
 
 - **WHEN** a place of such a kind, its last stage auto, stands delivered and waits for its caller's done as an earlier version of flume left it, and a caller's watch settles the host
-- **THEN** that settle makes its work over as `done`
+- **THEN** that settle ends its wait and then makes its work over as `done`, each once; until it, status gives the wait, and the stall that the earlier version recorded of it, as they stood
+
+#### Scenario: A place that an earlier version left with no wait
+
+- **WHEN** such a place's store holds the end of its last stage, and no wait after it, as an earlier version of flume that stopped there left it, and a caller's watch settles the host
+- **THEN** that settle makes its work over as `done`, once
 
 ### Requirement: A stage's last words are in the store before its place is over
 

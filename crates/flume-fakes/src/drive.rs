@@ -418,6 +418,13 @@ impl FakeDriveStore {
         }
     }
 
+    /// Takes away each settled event that `lost` is true of, asked in the
+    /// store's order: what a flume that stopped earlier never wrote.
+    pub fn lose(&self, lost: impl FnMut(&Event) -> bool) {
+        let mut lost = lost;
+        lock(&self.state).events.retain(|event| !lost(event));
+    }
+
     /// Commits `events` as another writer's copy of the store committed
     /// them, another host's or planning's, brought by the store's sync
     /// settled: numbered among every event the store took and kept in its
