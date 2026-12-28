@@ -53,6 +53,20 @@ The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s
 - **WHEN** the stand-in boom exits 3 with a `boom-not-run/1` answer, and then boom is on no folder of `PATH`
 - **THEN** each read is one that could not run, the first with boom's words and the second naming boom
 
+### Requirement: The files that move with the store are its log's
+
+The boom profile SHALL name, for a drive, the log of Boom's store, `boom/stores/boom_<drive>/eventlog.db` under `$XDG_DATA_HOME`, else under `~/.local/share`, and the write-ahead file beside it.
+
+#### Scenario: The files of a drive's store
+
+- **WHEN** the unit test `the_files_of_a_store_are_its_log_under_the_data_folder` names the files of the drive `d1` with `XDG_DATA_HOME` set, and with it left out
+- **THEN** the first is the log under that folder, and then under the home folder's `.local/share`
+
+#### Scenario: An entry moves the pinned boom's log
+
+- **WHEN** the tools layer's test `an_entry_moves_the_files_of_the_store_and_a_read_does_not` proposes a version with the pinned boom, and then reads its round
+- **THEN** the files change at the proposal and not at the read
+
 ### Requirement: The boom the profile needs
 
 The boom profile SHALL need boom 0.38.0 or later by SemVer precedence, the first to give `boom wait`. It SHALL read boom's version from `boom.version` beside the `boom` it runs, resolved through every link, and else from a `boom --version` line `boom <version>`. Where it finds an older boom or none, it SHALL refuse a place's origin, naming the version it found, or that it found none, and the version it needs (`a-tool-reads-its-version-from-the-package-that-installed-it`).

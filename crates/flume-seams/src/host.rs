@@ -1098,6 +1098,12 @@ pub trait Host: Send + Sync {
     /// The host's clock.
     fn now(&self) -> Seconds;
 
+    /// How long this process has run by a clock that stands still while the
+    /// computer sleeps, as every timer of the process does. The host's clock
+    /// goes on meanwhile, so what the two differ by between two readings is
+    /// how long the computer slept.
+    fn awake(&self) -> Seconds;
+
     /// A wait inside a command of flume's.
     fn sleep(&self, seconds: Seconds);
 

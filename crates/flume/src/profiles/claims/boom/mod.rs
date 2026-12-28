@@ -53,6 +53,10 @@
 //!   signals of an intent, so the words are the intent's alone
 //!   (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 //! - The kinds of claims are Boom's seven.
+//! - The files that move with a drive's store are its log's,
+//!   `boom/stores/boom_<drive>/eventlog.db` under `$XDG_DATA_HOME`, else
+//!   under `~/.local/share`, and the write-ahead file beside it. An entry
+//!   writes the log, and no read of boom's does.
 //!
 //! It starts its process as every profile of flume's does today, outside
 //! weir-resident's child call, and the process ends before the call
@@ -636,7 +640,32 @@ fn round_of(code: Option<i32>, stdout: &str, stderr: &str) -> RoundRead {
     }
 }
 
+impl Boom {
+    /// The variable `name` as a process of boom's has it: as set over the
+    /// command's own environment, else the command's own; none where empty.
+    fn var(&self, name: &str) -> Option<std::ffi::OsString> {
+        let set = self.env.iter().rev().find(|(of, _)| of == name);
+        let value = match set {
+            Some((_, value)) => value.clone().map(std::ffi::OsString::from),
+            None => std::env::var_os(name),
+        };
+        value.filter(|value| !value.is_empty())
+    }
+}
+
 impl ClaimStore for Boom {
+    fn files(&self, drive: &str) -> Vec<PathBuf> {
+        let data = self.var("XDG_DATA_HOME").map(PathBuf::from).or_else(|| {
+            self.var("HOME")
+                .map(|home| Path::new(&home).join(".local/share"))
+        });
+        let Some(data) = data else { return vec![] };
+        let store = data.join("boom/stores").join(format!("boom_{drive}"));
+        ["eventlog.db", "eventlog.db-wal"]
+            .map(|file| store.join(file))
+            .to_vec()
+    }
+
     fn plugin(&self) -> Option<&str> {
         Some("boom")
     }
@@ -735,6 +764,18 @@ mod tests {
         for name in ["", "-a", "a-", "study--cache_1", "Study", "a b", "a.b"] {
             assert!(!an_elaborations_name(name), "{name}");
         }
+    }
+
+    /// The claims-profile spec's scenario "The files of a drive's store".
+    #[test]
+    fn the_files_of_a_store_are_its_log_under_the_data_folder() {
+        let boom = Boom::new().with_env("HOME", Some("/home/ada"));
+        let under = |boom: &Boom| boom.files("d1").first().cloned();
+        let log = |data: &str| Some(PathBuf::from(data).join("boom/stores/boom_d1/eventlog.db"));
+        let named = boom.clone().with_env("XDG_DATA_HOME", Some("/data"));
+        assert_eq!(under(&named), log("/data"));
+        let unnamed = boom.with_env("XDG_DATA_HOME", None);
+        assert_eq!(under(&unnamed), log("/home/ada/.local/share"));
     }
 
     /// A test's boom: the version its package names, and each call's

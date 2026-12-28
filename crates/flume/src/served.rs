@@ -2422,6 +2422,13 @@ pub fn watch_state(state: &Path, changes: Changes) -> Result<notify::Recommended
     Ok(watcher)
 }
 
+/// Whether `event` says that a file changed, and not only that one was opened,
+/// read, or closed after a read.
+pub(crate) fn changes(event: &notify::Event) -> bool {
+    use notify::event::{AccessKind, AccessMode, EventKind};
+    !matches!(event.kind, EventKind::Access(access) if access != AccessKind::Close(AccessMode::Write))
+}
+
 /// What `event`, in the state folder that `roots` name, changed of the held
 /// state: nothing, unless it changes a path there that counts
 /// ([`kept_status::counts`]), outside flume's stores. An event that says that
@@ -2437,12 +2444,10 @@ pub fn watch_state(state: &Path, changes: Changes) -> Result<notify::Recommended
 /// write is a change. The merge queue's host counts file events by the same
 /// rule.
 fn named_by(event: &notify::Event, roots: &[PathBuf]) -> BTreeSet<Named> {
-    use notify::event::{AccessKind, AccessMode, EventKind};
     if event.need_rescan() {
         return BTreeSet::from([Named::Everything]);
     }
-    if matches!(event.kind, EventKind::Access(access) if access != AccessKind::Close(AccessMode::Write))
-    {
+    if !changes(event) {
         return BTreeSet::new();
     }
     let named = event.paths.iter().filter_map(|path| {

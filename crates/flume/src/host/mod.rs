@@ -305,6 +305,15 @@ impl Host for RealHost {
             .map_or(0, |since| since.as_secs())
     }
 
+    /// By [`std::time::Instant`], the clock of the runtime's timers.
+    fn awake(&self) -> Seconds {
+        static BEGAN: OnceLock<std::time::Instant> = OnceLock::new();
+        BEGAN
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs()
+    }
+
     fn sleep(&self, seconds: Seconds) {
         std::thread::sleep(Duration::from_secs(seconds));
     }
