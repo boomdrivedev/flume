@@ -1457,8 +1457,9 @@ impl Engine {
     }
 
     /// What the stage at `index` made since its entry, and the state that its
-    /// caller's finish ends it in: finished for a talk, which owes nothing,
-    /// and delivered for any other. Or each thing that is missing: its
+    /// caller's finish ends it in: finished for a manual stage, whose word the
+    /// finish is, so the place waits for no other, and delivered for an auto
+    /// one (a-stages-end-takes-the-policy-auto-or-manual). Or each thing that is missing: its
     /// deliverable, with each task still open, a line of a thing it makes,
     /// and each file that git tracks and that holds an uncommitted change.
     fn finished_facts(
@@ -1514,7 +1515,7 @@ impl Engine {
             ));
         }
         match missing.is_empty() {
-            true if declared.talk() => Ok((StageState::Finished, facts)),
+            true if declared.policy == Policy::Manual => Ok((StageState::Finished, facts)),
             true => Ok((StageState::Delivered, facts)),
             false => Err(missing.join("; and ")),
         }

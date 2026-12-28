@@ -1,6 +1,7 @@
 //! A place's making, and the starts of its stages: their claims, what their
 //! opens came to, their prompts, and the stages that start afresh or resume.
 
+use super::ends::owes_word;
 use super::on_start;
 use crate::context::ContextUnread;
 use crate::joined::known;
@@ -819,7 +820,7 @@ impl Decides for NextStage {
         if next >= held.stages.len() || held.stages[next].state != StageState::NotReached {
             return Step::Keep(None);
         }
-        if held.declared(index).waits_for_word() {
+        if owes_word(held, index) {
             held.stages[next].state = StageState::WaitingOnCaller;
             return Step::Write(None);
         }

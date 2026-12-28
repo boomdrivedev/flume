@@ -2328,8 +2328,8 @@ fn a_question_with_something_missing(_: &()) -> Outcome {
     taken(&world.engine.finish(&id, false))?;
     ensure_eq!(
         world.stage_state(&id, "work"),
-        Some(StageState::Delivered),
-        "work once nothing is missing"
+        Some(StageState::Finished),
+        "work, a manual stage, once nothing is missing"
     );
 
     let world = World::new();

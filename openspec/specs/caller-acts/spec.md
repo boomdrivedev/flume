@@ -156,10 +156,11 @@ to end (109, 212).
 
 A finish SHALL take a stage that stopped short needing an answer: its
 agent SHALL be asked nothing and ended, once quiet or when forced, and
-the stage SHALL end delivered. No next stage SHALL start and nothing
-SHALL be submitted while that agent lives, and a settle SHALL end one
-that the finish did not. The finish SHALL be recorded as one, never as
-an answer (109, 24, 40, 42).
+the stage SHALL end delivered, or finished where it is manual. No next
+stage SHALL start, nothing SHALL be submitted and no place SHALL be over
+while that agent lives, and a settle SHALL end one that the finish did
+not. The finish SHALL be recorded as one, never as an answer (109, 24,
+40, 42).
 
 #### Scenario: A fix that committed and then asked
 
@@ -170,6 +171,25 @@ an answer (109, 24, 40, 42).
 
 - **WHEN** the terminal does not end the agent at the finish of its question
 - **THEN** the finish says that the stage is finished and the agent did not end, code reads delivered, nothing is submitted, and the settle that ends the agent submits the fix (31, 40, 109)
+
+### Requirement: A finish of a question is a manual stage's word
+
+A finish of a manual stage that waits on its question SHALL be the word that the stage waits for, so its place SHALL go on as after an auto stage: the next stage starts, or the place of a kind that lands nothing is over as `done` (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: The last stage of a kind that lands nothing
+
+- **WHEN** the one stage of a kind that lands nothing, auto or manual, of either format, commits and asks, and its caller finishes the place
+- **THEN** the place's work is over as `done`, nothing is submitted, and the place is removed
+
+#### Scenario: A stage with another after it
+
+- **WHEN** a manual stage commits and asks, another stage after it, and its caller finishes the place
+- **THEN** the next stage starts with no other word, and the place is not over
+
+#### Scenario: The agent of a statechart's stage does not end
+
+- **WHEN** the terminal does not end the agent at such a finish
+- **THEN** the place is live and nothing more starts, and the settle that ends the agent makes the place's work over
 
 ### Requirement: A finish of a question counts from the stage's entry
 

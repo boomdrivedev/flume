@@ -1373,7 +1373,7 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
     match stage.state {
         StageState::Delivered | StageState::Finished if index == last => {
             // A place whose kind lands nothing is over by itself here,
-            // unless its last stage is manual.
+            // unless its last stage is manual and still owes its word.
             if place.kind.lands || at_its_end(held) {
                 None
             } else {
@@ -1537,7 +1537,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
         return None;
     }
     // A run over whose kind lands nothing is over by itself, unless its last
-    // stage is manual, whose word is its caller's done; one that lands is
+    // stage is manual and not finished, whose word is its caller's done; one that lands is
     // submitted, and waits on the merge queue.
     if held.place.kind.lands || at_its_end(held) {
         return None;

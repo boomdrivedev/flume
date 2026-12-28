@@ -853,7 +853,8 @@ pub(crate) fn end_run(held: &mut HeldState, head: Option<Revision>, now: Seconds
 /// kind's end, with no word of a person owed there: a final state in each top
 /// region of a statechart kind with no decision standing, or the last stage of
 /// a simple kind delivered or finished. A manual last stage owes the caller's
-/// word (a-stages-end-takes-the-policy-auto-or-manual).
+/// word, unless its caller finished it
+/// (a-stages-end-takes-the-policy-auto-or-manual).
 pub(crate) fn at_its_end(held: &HeldState) -> bool {
     if held.phase != Phase::Live || held.place.kind.lands {
         return false;
@@ -866,14 +867,20 @@ pub(crate) fn at_its_end(held: &HeldState) -> bool {
         .checked_sub(1)
         .filter(|last| held.current == Some(*last))
         .is_some_and(|last| match held.stages[last].state {
-            StageState::Delivered => !held.declared(last).waits_for_word(),
-            StageState::Finished => true,
+            StageState::Delivered | StageState::Finished => !owes_word(held, last),
             _ => false,
         })
 }
 
-/// Whether the stage that a top region of the statechart of `held` ran last is
-/// manual.
+/// Whether the place owes its caller's word before it goes on from the stage
+/// at `index`, once that ended: one that its caller finished has it
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub(super) fn owes_word(held: &HeldState, index: usize) -> bool {
+    held.declared(index).waits_for_word() && held.stages[index].state != StageState::Finished
+}
+
+/// Whether the stage that a top region of the statechart of `held` ran last
+/// still owes its caller's word.
 fn manual_at_the_end(held: &HeldState) -> bool {
     let mut last: BTreeMap<&str, usize> = BTreeMap::new();
     for (index, stage) in held.stages.iter().enumerate() {
@@ -882,8 +889,7 @@ fn manual_at_the_end(held: &HeldState) -> bool {
             last.insert(region, index);
         }
     }
-    last.values()
-        .any(|index| held.declared(*index).waits_for_word())
+    last.values().any(|index| owes_word(held, *index))
 }
 
 /// Whether the work of `held` is over by itself now: it stands at its kind's
