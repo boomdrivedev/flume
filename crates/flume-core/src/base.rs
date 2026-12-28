@@ -162,7 +162,10 @@ impl Engine {
     /// worktree, no readiness and no start; or, where the merge queue
     /// refuses, the launch refused with its words and the held state
     /// removed, nothing else made
-    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing). A branch that the
+    /// launch takes up stands with what landed on it, so nothing is asked of
+    /// the merge queue for it
+    /// (a-launch-granted-again-starts-from-its-base).
     pub(crate) fn open_base_place(
         &self,
         held: &HeldState,
@@ -170,7 +173,13 @@ impl Engine {
     ) -> Result<HeldState, String> {
         let place = &held.place;
         let id = &place.id;
-        let revision = match queue.open(&place.repository, &place.branch, &place.base) {
+        let opened = match &place.take_up {
+            Some(_) => BranchOpened::Made {
+                revision: place.base_revision.clone(),
+            },
+            None => queue.open(&place.repository, &place.branch, &place.base),
+        };
+        let revision = match opened {
             BranchOpened::Made { revision } => revision,
             BranchOpened::Refused { reason } => {
                 return Err(self.refuse_launch(

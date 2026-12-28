@@ -202,12 +202,13 @@ impl Engine {
     /// not undone. It was not refused, and either its first stage is past
     /// not reached, so all before it was made and an agent may work there,
     /// or its launch has an id, or it is a base place's fix, whose number
-    /// gives one id in the store, and it is no base place and no standing
-    /// role, whose making is one ask that cannot be read back.
+    /// gives one id in the store, and it is no standing role and no base
+    /// place, whose making is one ask that cannot be read back, but for a
+    /// base place that took its branch up, which asks nothing.
     pub(crate) fn finishes(&self, held: &HeldState) -> bool {
         let place = &held.place;
         let goes_on = (place.launch_id.is_some() || place.fix_of.is_some())
-            && !crate::base::base_place(&place.kind)
+            && (!crate::base::base_place(&place.kind) || place.take_up.is_some())
             && !place.standing_role();
         (goes_on || first_stage_reached(held))
             && !self
@@ -245,10 +246,17 @@ impl Engine {
             ));
             false
         };
-        let seam = match self.bound(place) {
-            Ok(bound) => bound.place,
+        let bound = match self.bound(place) {
+            Ok(bound) => bound,
             Err(why) => return left(&why),
         };
+        if let (true, Some(queue)) = (crate::base::base_place(&place.kind), &bound.merge_queue) {
+            return match self.open_base_place(held, queue.as_ref()) {
+                Ok(_) => true,
+                Err(why) => left(&why),
+            };
+        }
+        let seam = bound.place;
         if let Err(why) = self.make_folder(id) {
             return left(&why);
         }

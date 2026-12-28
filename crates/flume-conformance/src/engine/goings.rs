@@ -45,9 +45,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_that_does_not_read_is_dropped_by_force,
         },
         Scenario {
-            name: "goings: a base place whose launch is offered again stands, and the newer lease waits, while a place on its branch does not read",
+            name: "goings: a base place whose launch is offered again goes on at the newer lease while a place on its branch does not read, which is not ended",
             cites: &["52", "204"],
-            run: a_newer_lease_waits_for_a_place_that_does_not_read,
+            run: a_newer_lease_waits_for_no_place_on_its_branch,
         },
         Scenario {
             name: "goings: a base place's fix that landed and then stops reading has landed on its base place",
@@ -371,7 +371,7 @@ fn a_place_that_does_not_read_is_dropped_by_force(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_newer_lease_waits_for_a_place_that_does_not_read(_: &()) -> Outcome {
+fn a_newer_lease_waits_for_no_place_on_its_branch(_: &()) -> Outcome {
     let world = World::new();
     world.keep_clone();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -397,29 +397,23 @@ fn a_newer_lease_waits_for_a_place_that_does_not_read(_: &()) -> Outcome {
     }
 
     world.bring_offer(&Offer { lease: 2, ..first });
-    for _ in 0..2 {
+    let head = world.git.branch_head(REPOSITORY, "train/spring");
+    let (mut dropped, mut launched) = (0, 0);
+    for _ in 0..4 {
         let decided = world.decide_offers()?;
-        let done = (decided.dropped.len(), decided.taken.len());
-        ensure_eq!(done, (0, 0), format!("the decision: {decided:?}"));
-        let why = &decided.left.first().ok_or("nothing was left")?.2;
-        ensure!(why.contains("mend--spring-1 --force"), "{decided:?}");
+        store.settle();
+        ensure!(decided.refused.is_empty(), "a refused launch: {decided:?}");
+        dropped += decided.dropped.len();
+        launched += decided.launched.len();
     }
+    ensure_eq!((dropped, launched), (1, 1), "the base places");
+    let now = world.git.branch_head(REPOSITORY, "train/spring");
+    ensure_eq!(now, head, "the base place's branch");
+    let ended = |event: &Event| event.end().is_some() && event.place() == Some(one.as_str());
     ensure!(
-        world.git.branch_head(REPOSITORY, "train/spring").is_some(),
-        "the base place's branch went"
+        !store.events().iter().any(ended),
+        "the place on the branch was ended"
     );
-
-    let dropped = world.engine().drop_place(&fix, true);
-    ensure!(dropped.refusal().is_none(), "the forced drop: {dropped:?}");
-    let mut decided = world.decide_offers()?;
-    ensure_eq!(decided.dropped.len(), 1, format!("the drop: {decided:?}"));
-    store.settle();
-    for _ in 0..3 {
-        if decided.taken.is_empty() {
-            decided = world.decide_offers()?;
-        }
-    }
-    ensure_eq!(decided.taken.len(), 1, format!("the take: {decided:?}"));
     Ok(())
 }
 

@@ -27,6 +27,9 @@
 //! keeps, and a standing role's place, which has none, get no record
 //! (one-live-place-for-each-repository-kind-and-name,
 //! a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+//! The end of a dropped place whose launch the drive offers at a newer lease
+//! removes no branch, of whatever kind the place is: the newer lease goes on
+//! from it (a-launch-granted-again-starts-from-its-base).
 //! Nothing is removed while the merge queue cannot be read. Every hold
 //! of its starts ends before anything of it is removed, and an end that
 //! leaves a process keeps it, named with the host's words
@@ -71,6 +74,11 @@ fn ended_at(held: &HeldState) -> Option<&Revision> {
         EndOf::Nothing { head, .. } => head.as_ref(),
         _ => None,
     })
+}
+
+/// Whether the work of a place ended as `over` by a drop.
+fn dropped_over(over: &Over) -> bool {
+    matches!(over, Over::Dropped)
 }
 
 impl Engine {
@@ -357,8 +365,26 @@ impl Engine {
         // for it. That of a place that has its tidied name went already, and
         // a later place can stand on one of its name.
         let renamed = id.0 != place.location;
+        let goes_on = match dropped_over(&over) && !place.standing_role() && !renamed {
+            true => self.launch_goes_on(place),
+            false => Ok(false),
+        };
         let removed = match (base, &bound.merge_queue) {
             _ if place.standing_role() || renamed => BranchRemoved::Gone,
+            // An engine that reads no offers cannot say whose a base place's
+            // branch is now, and closing it would take it from its launch.
+            (true, _) if goes_on != Ok(false) => BranchRemoved::Refused {
+                reason: goes_on
+                    .err()
+                    .unwrap_or_else(|| "its launch goes on from it at a newer lease".into()),
+            },
+            (false, _) if goes_on == Ok(true) => {
+                match self.history.branch_held(&place.repository, &place.branch) {
+                    Ok(None) => BranchRemoved::Gone,
+                    Ok(Some(_)) => BranchRemoved::Kept { commits: vec![] },
+                    Err(reason) => BranchRemoved::Refused { reason },
+                }
+            }
             (true, Some(queue)) => {
                 match queue.close(&place.repository, &place.branch, &place.base) {
                     BranchClosed::Removed => BranchRemoved::Removed,
@@ -569,6 +595,32 @@ impl Engine {
         bound
             .place
             .unmerged_head(&place.repository, &place.branch, &place.base)
+    }
+
+    /// Whether the drive offers the launch of `place` at a newer lease than
+    /// the place's own, which goes on from its branch; or why the drive's
+    /// offers cannot be read, as a command's engine cannot
+    /// (a-launch-granted-again-starts-from-its-base).
+    pub(crate) fn launch_goes_on(&self, place: &PlaceRecord) -> Result<bool, String> {
+        let state = self.store.place_state(&place.id);
+        let Some(lease) = state.and_then(|state| state.lease.clone()) else {
+            return Ok(false);
+        };
+        let offer = self.drive_of(place).offer_of(&lease.launch)?;
+        Ok(offer.is_some_and(|offer| offer.lease > lease.number))
+    }
+
+    /// The head of the branch of `place` that a newer lease of its launch
+    /// goes on from, as the host's copy holds it.
+    pub(crate) fn goes_on_from(&self, place: &PlaceRecord) -> Option<Revision> {
+        if !self.launch_goes_on(place).unwrap_or(false) {
+            return None;
+        }
+        if !base_place(&place.kind) {
+            return self.history.head(&place.repository, &place.branch);
+        }
+        let queue = self.bound(place).ok()?.merge_queue?;
+        self.base_place_held(place, queue.as_ref()).ok()
     }
 
     /// The record of the place's branch, kept by remove-branch, written

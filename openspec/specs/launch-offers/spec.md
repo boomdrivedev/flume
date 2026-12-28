@@ -183,7 +183,7 @@ While its lease's expiry is at or before the host's clock, a place SHALL start n
 
 ### Requirement: A replaced lease drops its place
 
-Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`). While an older place of the launch cannot be dropped or stands untidied, or its branch is kept, flume host SHALL leave the newer lease, and SHALL say in its log and in status what it waits on.
+Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`). While an older place of the launch cannot be dropped or stands untidied, flume host SHALL leave the newer lease, and SHALL say in its log and in status what it waits on.
 
 #### Scenario: An offer at the next number
 
@@ -195,20 +195,47 @@ Where the store's settled order offers a place's launch at a newer lease's numbe
 - **WHEN** the engine scenario `a_newer_lease_waits_for_an_old_place_with_files` offers a launch at lease 2 while its place holds a file that is not committed, with its end and without, and then the file goes
 - **THEN** lease 2 is not taken while the place stands, its status names the folder and the file, and the launch is launched once the place is gone
 
-#### Scenario: An old place that had commits
+### Requirement: A replaced lease leaves the branch and the places on it
 
-- **WHEN** the engine scenario `a_newer_lease_waits_for_a_kept_branch` offers a launch at lease 2 whose place at lease 1, a fix and then a base place, holds work that its base lacks, and then the branch goes
-- **THEN** the old place is dropped and tidied and its branch is kept, lease 2 waits and status names the branch and the launch, and the launch is launched once the branch is gone
-
-#### Scenario: A base place's branch that is gone from its remote
-
-- **WHEN** the engine scenario `a_newer_lease_waits_for_no_branch_that_is_gone` offers a base place's launch at lease 2 while the host's copy still names the branch of lease 1, which its remote no longer holds
-- **THEN** the host's fetcher is asked for the branch at the first look and then once in five minutes, and lease 2 is taken once the remote answers that it holds no such branch
+The end of a place for a newer lease of its launch SHALL remove no branch. A place on the branch of a base place SHALL neither hold up the base place's newer lease nor be ended by it (`places-are-independent`, `a-launch-granted-again-starts-from-its-base`).
 
 #### Scenario: A place on the old one's branch that does not read
 
-- **WHEN** the engine scenario `a_newer_lease_waits_for_a_place_that_does_not_read` offers the launch of a base place again while a place on its branch does not read, and a caller then drops that place by force
-- **THEN** the base place stands and lease 2 waits, and it is taken after the forced drop
+- **WHEN** the engine scenario `a_newer_lease_waits_for_no_place_on_its_branch` offers the launch of a base place again while a place on its branch does not read
+- **THEN** the base place goes on at lease 2 with its branch at the head it had, and the place on its branch has no end
+
+### Requirement: A launch granted again goes on from its branch
+
+A launch from a take of a lease whose launch had an earlier place SHALL go on from that place's branch, at the branch's head, with no head named. A base place SHALL take its branch up where the merge queue lands it, on its remote or on the computer that holds it, and any other place the branch that this computer kept. Only where the branch is gone SHALL the launch start from its base (`a-launch-granted-again-starts-from-its-base`).
+
+#### Scenario: An old place that had commits
+
+- **WHEN** the engine scenario `a_newer_lease_goes_on_from_a_kept_branch` offers a launch at lease 2 whose place at lease 1, a fix and then a base place, holds work that its base lacks
+- **THEN** the old place is dropped and tidied, and the new one stands on the same branch at the same head, with no branch removed, closed or opened for it
+
+#### Scenario: A computer that slept over a base place
+
+- **WHEN** the engine scenario `a_base_place_goes_on_when_its_computer_is_back` lands one unit on a base place's branch and leaves another with a commit, moves the clock past each lease, and offers the base place at lease 2 and then each unit, in a repository with a remote and in one without
+- **THEN** the base place goes on at its branch's head, which holds the landed unit, while the other unit's place stands; the landed unit is not launched again; and the other goes on from its commit under its own lease 2
+
+#### Scenario: A file that nobody committed
+
+- **WHEN** the same engine scenario has the half built unit's place hold a file that is not committed
+- **THEN** the base place goes on, the unit's lease 2 waits naming the folder and the file, and the unit goes on from its commit once the file is gone
+
+### Requirement: A base place's branch is never opened anew while it may stand
+
+While the branch of a base place granted again cannot be read, the take SHALL wait and say why. A host that lacks a branch that lands on no remote, and that another computer took before, SHALL decline the offer naming `repository` (`a-launch-granted-again-starts-from-its-base`).
+
+#### Scenario: Another computer takes the newer lease
+
+- **WHEN** the engine scenario `another_computer_takes_a_base_place_up` offers at lease 2 a base place that another computer took at lease 1, whose branch the host's copy lacks, with the branch on a remote and with none, and then has the first computer come back once another holds lease 2
+- **THEN** the place stands at the branch's head on the remote, the offer with no remote is declined naming `repository` and the branch, and the first computer drops its old place and closes no branch
+
+#### Scenario: A base place's branch that is gone from its remote
+
+- **WHEN** the engine scenario `a_newer_lease_opens_a_branch_that_is_gone` offers a base place's launch at lease 2 while the host's copy still names the branch, which its remote no longer holds, with the remote out of reach and then in reach
+- **THEN** the take waits with the fetcher's words while the remote is out of reach, and the branch is opened anew from the base once the remote answers that it holds none
 
 ### Requirement: An offer's decision reads the copy
 

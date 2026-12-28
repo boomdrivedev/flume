@@ -1082,7 +1082,8 @@ impl Engine {
     /// launch made is removed, so nothing of it is left. Where its make was
     /// refused, what stands there is left as it is, and flume's log names it,
     /// since it can be somebody else's work. A
-    /// branch that the launch took up stays as it stands, with its record. A base place's
+    /// branch that the launch took up stays as it stands, with its record, as
+    /// does one whose launch the drive granted again. A base place's
     /// branch is closed by the merge queue into its base, where its open
     /// made it, and nothing is asked of the place seam. A standing role's
     /// checkouts made so far, and what stands at its location, are removed
@@ -1152,7 +1153,10 @@ impl Engine {
             return self.remove_held(&place.id);
         }
         if crate::base::base_place(&place.kind) {
-            if let Some(queue) = &bound.merge_queue {
+            // A branch taken up is not the launch's to close, nor is one that
+            // a newer lease goes on from.
+            let opened = place.take_up.is_none() && !self.launch_goes_on(place).unwrap_or(true);
+            if let Some(queue) = bound.merge_queue.as_ref().filter(|_| opened) {
                 if let BranchClosed::Kept { reason } =
                     queue.close(&place.repository, &place.branch, &place.base)
                 {
@@ -1179,7 +1183,7 @@ impl Engine {
             }
         }
         self.forget_worktree(&place.id);
-        if place.take_up.is_none() {
+        if place.take_up.is_none() && !self.launch_goes_on(place).unwrap_or(false) {
             bound
                 .place
                 .remove_branch(&place.repository, &place.branch, &place.base, None);

@@ -150,7 +150,9 @@ the base launches it (43, 112, 203, 204).
 ### Requirement: A base place's drop waits on the places on its branch
 
 A drop of a base place SHALL be refused, naming them, while a place
-whose base is its branch is live (52, 204).
+whose base is its branch is live (52, 204). A drop for a newer lease of
+its launch SHALL wait on none of them
+(`a-launch-granted-again-starts-from-its-base`).
 
 #### Scenario: A drop while a change works
 
@@ -184,6 +186,15 @@ make it again refused while it stands (3, 62, 64 to 67, 204, 206).
 
 - **WHEN** a dropped `train--spring`, with nothing on its branch live, is tidied and the fake merge queue keeps `train/spring` saying `work main lacks`
 - **THEN** the answer to the drop names `train/spring` kept with those words, once, and a launch of `train--spring` is refused while the branch stands (3, 67, 206)
+
+### Requirement: A base place granted again takes its standing branch up
+
+A base place dropped for a newer lease of its launch SHALL have its branch kept, with no close asked. The newer lease's launch SHALL take the standing branch up with no open asked. One whose command died while making SHALL be finished by the next settle, and its branch never closed (`a-launch-granted-again-starts-from-its-base`).
+
+#### Scenario: A base place's launch offered again
+
+- **WHEN** the engine scenario `a_newer_lease_goes_on_from_a_kept_branch` offers the launch of `train--spring`, whose branch holds work that `main` lacks, at lease 2
+- **THEN** the fake merge queue logs one open and no close, and the new place stands on `train/spring` at the head it had
 
 ### Requirement: Status says what a base place waits on
 

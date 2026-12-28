@@ -1076,7 +1076,7 @@ impl Engine {
         self.give_up(place, force, Act::Done, over, None)
     }
 
-    fn give_up(
+    pub(crate) fn give_up(
         &self,
         place: &PlaceId,
         force: bool,

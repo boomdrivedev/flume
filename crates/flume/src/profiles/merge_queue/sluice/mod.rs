@@ -1365,17 +1365,29 @@ enum Lands {
 
 /// Where the policy at the base's revision lands `base`.
 fn lands(repository: &str, base: &str) -> Result<Lands, String> {
-    let policy = policy(repository, base)?;
-    let Some(table) = policy
+    policy(repository, base).map(|policy| lands_by(&policy, base))
+}
+
+/// Where `policy` lands `branch`.
+fn lands_by(policy: &Option<toml::Table>, branch: &str) -> Lands {
+    let table = policy
         .as_ref()
-        .and_then(|policy| branch_table(policy, base))
-    else {
-        return Ok(Lands::Not);
-    };
-    Ok(match table.get("remote").and_then(toml::Value::as_str) {
-        Some(remote) => Lands::On(remote.to_string()),
-        None => Lands::Locally,
-    })
+        .and_then(|policy| branch_table(policy, branch));
+    match table.map(|table| table.get("remote").and_then(toml::Value::as_str)) {
+        Some(Some(remote)) => Lands::On(remote.to_string()),
+        Some(None) => Lands::Locally,
+        None => Lands::Not,
+    }
+}
+
+/// What the policy says of where a branch lands, as the seam gives it.
+fn lives(read: Result<Lands, String>) -> BaseLives {
+    match read {
+        Ok(Lands::On(remote)) => BaseLives::Remote { remote },
+        Ok(Lands::Locally) => BaseLives::Local,
+        Ok(Lands::Not) => BaseLives::Unlanded,
+        Err(reason) => BaseLives::Refused { reason },
+    }
 }
 
 /// The remote the policy lands `base` on, none where it lands it locally
@@ -2032,12 +2044,18 @@ impl MergeQueue for Sluice {
     /// (sluice-host-alone-fetches-and-only-when-an-act-asks,
     /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fn base_lives(&self, repository: &str, base: &str) -> BaseLives {
-        match lands(repository, base) {
-            Ok(Lands::On(remote)) => BaseLives::Remote { remote },
-            Ok(Lands::Locally) => BaseLives::Local,
-            Ok(Lands::Not) => BaseLives::Unlanded,
-            Err(reason) => BaseLives::Refused { reason },
-        }
+        lives(lands(repository, base))
+    }
+
+    /// Where the policy lands the branch, read at the branch where the copy
+    /// holds a ref of it, else at `base`, whose policy `sluice branch
+    /// create` opens it by; nowhere where that names no table for it.
+    fn branch_lives(&self, repository: &str, branch: &str, base: &str) -> BaseLives {
+        let read = match lands(repository, branch) {
+            Ok(Lands::Not) => policy(repository, base).map(|policy| lands_by(&policy, branch)),
+            read => read,
+        };
+        lives(read)
     }
 
     /// The base where its table lands it, as the host's copy holds it,
@@ -2267,7 +2285,7 @@ mod tests {
         std::fs::create_dir_all(at.join(".config")).expect("the policy's folder");
         std::fs::write(
             at.join(POLICY),
-            "[branches.main]\nremote = \"origin\"\n\n[branches.local]\n",
+            "[branches.main]\nremote = \"origin\"\n\n[branches.\"train/*\"]\nremote = \"origin\"\n\n[branches.local]\n",
         )
         .expect("the policy");
         git(at, &["add", POLICY]);
@@ -2298,6 +2316,21 @@ mod tests {
             matches!(seam.base_lives(&clone, "torn"), BaseLives::Refused { .. }),
             "a base whose ref stands and cannot be read"
         );
+        // A branch that the copy holds no ref of lives where its base's
+        // policy opens it, and nowhere where that names no table for it.
+        for (branch, base, at) in [
+            (
+                "train/spring",
+                "main",
+                BaseLives::Remote {
+                    remote: "origin".into(),
+                },
+            ),
+            ("local", "main", BaseLives::Local),
+            ("gone", "main", BaseLives::Unlanded),
+        ] {
+            assert_eq!(seam.branch_lives(&clone, branch, base), at, "{branch}");
+        }
         assert!(!counter.exists(), "origin answered a call");
         assert_eq!(
             answers.ran.lock().expect("the calls").clone(),

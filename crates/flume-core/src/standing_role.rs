@@ -138,7 +138,7 @@ impl Engine {
                         repository,
                         &base,
                         merge_queue.as_deref(),
-                        crate::launch::Resolving::Offered,
+                        crate::launch::Resolving::Offered(Default::default()),
                     )
                     .map_err(|of| unread(format!("could not be read: {}", of.words)))?;
                 Ok(CheckoutHeld {
