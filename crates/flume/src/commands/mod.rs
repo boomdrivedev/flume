@@ -2559,6 +2559,38 @@ mod tests {
         }
     }
 
+    /// command-line's "What the help says of a rule": the help of `--rule`
+    /// and the description of the `launch` tool's `rule`
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[test]
+    fn a_rules_help_says_who_gets_its_name() {
+        use clap::CommandFactory;
+        let cli = Cli::command();
+        let help = cli
+            .find_subcommand("launch")
+            .and_then(|launch| launch.get_arguments().find(|of| of.get_id() == "rule"))
+            .and_then(|rule| rule.get_long_help().or(rule.get_help()))
+            .expect("the help of --rule")
+            .to_string();
+        let tools = mcp::tools();
+        let described = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .and_then(|launch| launch["inputSchema"]["properties"]["rule"]["description"].as_str())
+            .expect("the description of rule");
+        for said in [help.as_str(), described] {
+            let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+            for words in [
+                "hands their names to the command of each source that a stage's `context` asks",
+                "While a command fails, no agent of such a stage starts: the stage waits",
+            ] {
+                assert!(said.contains(words), "{words:?} is not in: {said}");
+            }
+        }
+    }
+
     /// command-line's "An id on the command line": the launch the core is
     /// given has the id that `--id` gives, and none with no `--id`.
     #[test]

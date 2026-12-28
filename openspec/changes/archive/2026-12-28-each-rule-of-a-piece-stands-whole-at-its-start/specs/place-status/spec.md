@@ -8,8 +8,8 @@ Status SHALL give the rules that a place's launch named, each as `<name>@<versio
 
 #### Scenario: Rules in status
 
-- **WHEN** the engine scenario "piece rules: status names them" launches a place with two rules and one with none, and asks status
-- **THEN** status gives the first place's two rules in order and the second none, and no command is run for it
+- **WHEN** the engine scenario "piece rules: status names them" launches a place with two rules and one with none, of a kind whose stage asks a command, and asks status
+- **THEN** status gives the first place's two rules in order and the second none, and status runs no command
 
 #### Scenario: Rules in the person's form
 
