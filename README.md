@@ -124,22 +124,25 @@ gives them.
 | `deny.toml` | the licenses that a crate of flume's build may carry, which `root:lint` reads each crate's license against with cargo-deny |
 | `CONTRIBUTING.md` | how a contribution comes in: its license and its sign-off |
 
-moon runs the checks (`.moon/workspace.yml`). sluice's gate on every
-branch requires `check-static`, every check that reads only what a
+moon runs the checks (`.moon/workspace.yml`). sluice's gate on main
+requires `check-static`, every check that reads only what a
 change declares, with no key and no network: each project's format,
 lint and typecheck, `events:schema-generated`, and the root's reads of
 the policies, the workflows, the manifests and the commits;
 `check-openspec`, the specs and the open changes, by plugin-openspec's
-program of that name; and `check-fast` (every crate's format, lint and
+program of that name; `check-fast` (every crate's format, lint and
 tests, the plugin's, the site's build, and the root's checks over the
-whole tree). The slow layers are run by hand: `check-tools` (the sluice
-and herdr profiles against the pinned tools, and the walkthroughs) and
-`check-live` (the walkthroughs with the pinned Claude Code under herdr,
-with a test account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
+whole tree); and `check-tools` (the profiles against the real programs at
+the versions the tree pins, and the walkthroughs), which runs again only
+where a file it reads changed. A bolt's gate requires `check-static` and
+`check-openspec` of these. One layer is run by hand: `check-live` (the
+walkthroughs with the pinned Claude Code under herdr, with a test
+account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
 
 ```sh
 devenv shell -- moon run :#check-static
 devenv shell -- moon run :#check-fast
+devenv shell -- moon run :#check-tools
 devenv shell -- moon run :#check-openspec
 devenv shell -- site-build   # the site, through moon
 devenv shell -- prose        # the prose, through Vale, for its writers
