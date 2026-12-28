@@ -127,6 +127,19 @@ pub const NEVER: &[Never] = &[
     never("QuestionAsked", "/region_state/state", &["largest"]),
     // changes.rs, `questions`: at most the three moves.
     never("QuestionAsked", "/allowed_moves", &["empty", "largest"]),
+    // questions.rs, `QuestionSet::read`: a list of a set has an item or is
+    // left out, and `answer` and `takes` are each a word that flume knows.
+    never("QuestionAsked", "/question_set/questions", &["empty"]),
+    never(
+        "QuestionAsked",
+        "/question_set/questions/*/answer",
+        &["largest"],
+    ),
+    never(
+        "QuestionAsked",
+        "/question_set/questions/*/takes",
+        &["largest"],
+    ),
     // A place that stands changes its priority by its caller or a control,
     // and its stream by a control's move (requests.rs).
     never(
@@ -3195,6 +3208,17 @@ fn asks(t: &mut Table) {
         SHORT,
         move |h, s| answers(h, "this".into(), None, true, unread_boom(s)),
     );
+    t.turn("", Written, SHORT, move |h| {
+        answers(h, "this".into(), None, true, None);
+        let picks = serde_json::json!({
+            "who": { "options": ["second"], "words": "On a weekend, the lead." },
+            "days": { "number": 14 },
+            "mail": { "words": "w".repeat(8000) },
+        });
+        let answer = h.ends[0].answer.as_mut().expect("the answer");
+        answer.answers = Some(serde_json::from_value(picks).expect("the answers"));
+    })
+    .what = " with the answer of each part";
 
     t.event = "QuestionAnswered";
     t.text("/answered_by", CHART, |h, by| {
@@ -3258,6 +3282,38 @@ fn asks(t: &mut Table) {
         &["answer", "retry", "drop"],
         |h, _| stops_short(h),
     );
+    let asks_set = |h: &mut HeldState, set: QuestionSet| {
+        let end = StageEnd {
+            words: Some(set.text()),
+            set: Some(set),
+            ..short_end()
+        };
+        ended(h, StageState::EndedShort, end);
+    };
+    t.turn("", Written, BEGUN, move |h| asks_set(h, doors::whole_set()))
+        .what = " of a set with each place of the form";
+    // What a part leaves out, its lists among it, is not in the event.
+    t.turn("", Written, BEGUN, move |h| {
+        let set = QuestionSet::read(r#"{"questions": [{"text": "What is the street now?"}]}"#);
+        asks_set(h, set.expect("a set"))
+    })
+    .what = " of a set of one text";
+    for field in [
+        "/question_set/view",
+        "/question_set/questions/*/id",
+        "/question_set/questions/*/advice/option",
+        "/question_set/questions/*/only_if/question",
+        "/question_set/questions/*/only_if/option",
+        "/question_set/questions/*/options/*/id",
+        "/question_set/questions/*/options/*/writes/*/claim",
+        "/question_set/questions/*/options/*/writes/*/context",
+        "/question_set/questions/*/writes/*/claim",
+        "/question_set/questions/*/writes/*/context",
+    ] {
+        t.text(field, BEGUN, move |h, s| {
+            asks_set(h, doors::set_with(field, &s))
+        });
+    }
 
     t.event = "RetryRequested";
     let retry = |h: &mut HeldState, words: Option<String>| {

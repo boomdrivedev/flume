@@ -12,6 +12,7 @@
 
 use crate::joined::SharedState;
 use crate::machine::asks::requests::StoppedShort;
+use crate::machine::words::unsayable;
 use crate::open_sessions::open_question;
 use crate::prompt::{addressed, group_text, listed_names};
 use crate::reading::{find_group, Facts};
@@ -24,23 +25,6 @@ use flume_seams::*;
 /// act reads the answer received every [`POLL`] seconds and records it at
 /// once.
 pub const ANSWER_RECORDED_WITHIN: Seconds = 2 * POLL;
-
-/// The JSON Pointer of the first text within `value`, itself at `at`, that is
-/// `unfit`.
-fn text_at(at: &str, value: &serde_json::Value, unfit: &dyn Fn(&str) -> bool) -> Option<String> {
-    use serde_json::Value::{Array, Object, String as Text};
-    match value {
-        Text(text) => unfit(text).then(|| at.to_string()),
-        Array(items) => items
-            .iter()
-            .enumerate()
-            .find_map(|(n, item)| text_at(&format!("{at}/{n}"), item, unfit)),
-        Object(fields) => fields
-            .iter()
-            .find_map(|(key, field)| text_at(&format!("{at}/{key}"), field, unfit)),
-        _ => None,
-    }
-}
 
 impl Engine {
     /// The place and stage index whose live current start `identity`
@@ -140,7 +124,10 @@ impl Engine {
         {
             return Answer::refused(format!("the secret is not {identity}'s start's"));
         }
-        if let Some(why) = set.as_ref().and_then(|set| self.unsayable(&held, set)) {
+        if let Some(why) = set
+            .as_ref()
+            .and_then(|set| unsayable(set, &self.known_words(&held)))
+        {
             return Answer::refused(why);
         }
         let Some((held, index)) = self.once_answered(identity, held, index) else {
@@ -225,29 +212,6 @@ impl Engine {
                 Answer::refused(words)
             }
         }
-    }
-
-    /// Why no event may hold `set`, a question of the place `held`: the first
-    /// text of it with a path of the computer or a secret, by its place and
-    /// never by its value; none where each may be held. A set is never
-    /// cleaned, since it stands as it was asked.
-    fn unsayable(&self, held: &HeldState, set: &QuestionSet) -> Option<String> {
-        let known = self.known_words(held);
-        let folders = [&known.place, &known.repository, &known.home];
-        let own: Vec<&str> = folders
-            .into_iter()
-            .flatten()
-            .chain(&known.secrets)
-            .map(String::as_str)
-            .filter(|own| !own.is_empty())
-            .collect();
-        let unfit = |text: &str| {
-            weir_words::find(text).is_some() || own.iter().any(|own| text.contains(own))
-        };
-        let at = text_at("", &serde_json::json!(set), &unfit)?;
-        Some(format!(
-            "the set of questions cannot be asked, and nothing was recorded: {at} holds a path of this computer or what looks like a secret; name a file from the repository's root, and a secret by where it is kept, and ask again"
-        ))
     }
 
     /// The place and stage index of the live current start `identity`

@@ -2,10 +2,11 @@
 //! its value through the same function that the program calls where it reads
 //! one, so a door that lets it pass unchecked fails the table (core rule 50h).
 
-use flume_core::machine::words::check_name;
+use flume_core::machine::words::{check_name, unsayable, Known};
 use flume_seams::doors;
 use flume_seams::limits::{Address, List, Name, PlaceName};
-use flume_seams::{Contester, UsageWindow, Windows};
+use flume_seams::{Contester, QuestionSet, UsageWindow, Windows};
+use serde_json::json;
 
 /// What a door does with a value that no form holds.
 pub enum Door {
@@ -108,6 +109,72 @@ fn windows(count: usize) -> Result<usize, String> {
     }
 }
 
+/// A set with a part of each kind, and each place of the form in one of them.
+const SET: &str = r#"{
+  "view": "the-pages",
+  "questions": [
+    { "id": "who", "text": "Who may give a refund?", "answer": "one",
+      "options": [
+        { "id": "second", "label": "A second person", "detail": "Anyone else says yes first.",
+          "writes": [{ "claim": "a-claim", "context": "a-context", "paragraph": 1,
+                       "words": "A second person says yes." }] },
+        { "id": "lead", "label": "The lead", "detail": "The lead says yes first." }
+      ],
+      "advice": { "option": "second", "why": "One is there on each shift." } },
+    { "id": "days", "text": "Within how many days?", "answer": "number",
+      "least": 1, "most": 90, "unit": "days", "start": 30,
+      "only_if": { "question": "who", "option": "second" },
+      "writes": [{ "claim": "a-claim", "context": "a-context", "paragraph": 2,
+                   "words": "Within {number} days." }] },
+    { "id": "told", "text": "Who is told?", "answer": "several", "least": 1, "most": 2,
+      "options": [
+        { "id": "buyer", "label": "The buyer", "detail": "By email." },
+        { "id": "shop", "label": "The shop", "detail": "In the morning." }
+      ] },
+    { "id": "from", "text": "From which address?", "answer": "words", "takes": "email",
+      "suggestions": [{ "text": "help@example.com", "from": "The page's footer" }] },
+    { "id": "mail", "text": "What does the mail say?", "answer": "words", "long": true,
+      "optional": true, "draft": "Your refund is on its way." }
+  ]
+}"#;
+
+/// The value of [`SET`] that stands at `field` of `QuestionAsked`, and at each
+/// place that names the same thing.
+fn stands(field: &str) -> Option<&'static str> {
+    let of = field.strip_prefix("/question_set/")?;
+    Some(match of.rsplit('/').next()? {
+        "view" => "the-pages",
+        "claim" => "a-claim",
+        "context" => "a-context",
+        "option" => "second",
+        "id" if of.contains("/options/") => "second",
+        "id" | "question" => "who",
+        _ => return None,
+    })
+}
+
+/// [`SET`] with `text` for its value `value`, as `flume needs` reads it.
+fn read_with(value: &str, text: &str) -> Result<QuestionSet, String> {
+    QuestionSet::read(&SET.replace(&json!(value).to_string(), &json!(text).to_string()))
+}
+
+/// The whole set.
+pub fn whole_set() -> QuestionSet {
+    QuestionSet::read(SET).expect("a set")
+}
+
+/// The whole set with `text` at `field`.
+pub fn set_with(field: &str, text: &str) -> QuestionSet {
+    let value = stands(field).expect("a field of the set");
+    read_with(value, text).expect("a set")
+}
+
+/// The two that `flume needs` holds a set to before it asks it.
+fn asked(value: &str, text: &str) -> Result<(), String> {
+    let set = read_with(value, text)?;
+    unsayable(&set, &Known::default()).map_or(Ok(()), Err)
+}
+
 /// The door of `field` of `event`, whose form is of the type `definition`.
 /// None where a value past the form goes into the state as it is, for words
 /// that their event cuts.
@@ -117,6 +184,17 @@ pub fn of(event: &str, field: &str, definition: &str) -> Option<Door> {
         .rsplit('/')
         .next()
         .unwrap_or_default();
+    if event == "QuestionAsked" {
+        if let Some(value) = stands(field) {
+            return Some(match value {
+                "the-pages" => Refuses(400, |view| asked("the-pages", view)),
+                "a-claim" => Refuses(200, |claim| asked("a-claim", claim)),
+                "a-context" => Refuses(200, |context| asked("a-context", context)),
+                "second" => Refuses(64, |option| asked("second", option)),
+                _ => Refuses(64, |part| asked("who", part)),
+            });
+        }
+    }
     Some(match (event, field) {
         ("DecisionAnswered", "/answer_id") | ("TransitionApplied", "/transition") => {
             Refuses(PATH + 2, answer)
