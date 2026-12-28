@@ -117,7 +117,7 @@ pub use prompt::{
 };
 pub use question_moves::{MemberMove, MovesDone};
 pub use refresh::Refresh;
-pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
+pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands};
 pub use repository::{KindLands, MergeQueueBound, RepositoryPart, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use settle::WatchBegun;

@@ -1086,7 +1086,7 @@ at, checked against the pinned release (7, 132, C.5; core.29).
 
 The herdr profile's relay SHALL find the agent's pane as its other
 operations do, refusing where herdr holds none of the agent. Its handle
-SHALL state 250 milliseconds, read by `pane read <pane> --source
+SHALL state 100 milliseconds, read by `pane read <pane> --source
 visible --format ansi`, type text by `pane send-text <pane> <text>` and
 keys by `pane send-keys <pane> <key>…`, each call with
 `HERDR_SOCKET_PATH` the pane's server and the caller's `HERDR_*`
@@ -1095,7 +1095,7 @@ stripped (107, 221, 222, C.5; core.29).
 #### Scenario: Reads and types over a stand-in herdr
 
 - **WHEN** the profile relays an agent whose pane is `w1:p2` at the socket `S`, over a stand-in `herdr` that logs its arguments and environment, reads twice, types the text `yes`, then the keys `ctrl+c` and `enter`
-- **THEN** the handle states 250 milliseconds, and the stand-in ran `pane read w1:p2 --source visible --format ansi` twice, `pane send-text w1:p2 yes` and `pane send-keys w1:p2 ctrl+c enter`, each with `HERDR_SOCKET_PATH=S` (222, C.5)
+- **THEN** the handle states 100 milliseconds, each read gives the pane's rows, and the stand-in ran `pane read w1:p2 --source visible --format ansi` twice, `pane send-text w1:p2 yes` and `pane send-keys w1:p2 ctrl+c enter`, each with `HERDR_SOCKET_PATH=S` (222, C.5)
 
 #### Scenario: The terminal's scenarios against the pinned herdr
 
@@ -1159,11 +1159,23 @@ a terminal a person can be shown, with nothing run (222, C.5).
 - **WHEN** the printed command's profile is asked to relay an agent it printed
 - **THEN** it is refused saying it holds no part of a terminal a person can be shown, and nothing is run or written (222, C.5)
 
+### Requirement: herdr's relay gives the pane's rows
+
+The herdr profile's relay SHALL give the pane's rows with each screen, as
+`pane get <pane>` gives them in `scroll.viewport_rows`, read once a second
+at most, and SHALL give neither columns nor a cursor, which herdr 0.9.5
+does not tell.
+
+#### Scenario: The rows over a stand-in herdr
+
+- **WHEN** the stand-in `herdr` answers `pane get w1:p2` with 41 `viewport_rows`, and the relay reads
+- **THEN** the screen has 41 rows, no columns and no cursor
+
 ### Requirement: Rex relays an agent's block
 
 The Rex profile's relay SHALL find the agent's block from its record,
 making no Rex call, and refuse with `no agent runs under <agent>` where
-no record names a block. Its handle SHALL state 250 milliseconds and
+no record names a block. Its handle SHALL state 100 milliseconds and
 read by `capture -s <session> -b <block> --format vt --trim` and `block
 call size`, giving the capture's last `rows` lines as Rex wrote them,
 never read as JSON (136, 221, 222, C.5).
@@ -1171,7 +1183,12 @@ never read as JSON (136, 221, 222, C.5).
 #### Scenario: Reads over a stand-in rex
 
 - **WHEN** the profile relays an agent whose record names the block `block:b1` in the Rex session `s1`, over a stand-in `rex` that logs its arguments, answers `size` with 3 rows and `capture` with five lines, each opening with `ESC[0m` and `ESC[38;5;1m` and ending `\r\n`, and the handle reads twice
-- **THEN** the handle states 250 milliseconds, the stand-in ran `capture -s s1 -b block:b1 --format vt --trim` and `block call -s s1 -b block:b1 size` at each read, each read gave the last three lines exactly as the stand-in wrote them, their `\r\n` and colours kept, and dropping the handle called nothing (136, 222, C.5)
+- **THEN** the handle states 100 milliseconds, the stand-in ran `capture -s s1 -b block:b1 --format vt --trim` and `block call -s s1 -b block:b1 size` at each read, each read gave the last three lines exactly as the stand-in wrote them, their `\r\n` and colours kept, and dropping the handle called nothing (136, 222, C.5)
+
+#### Scenario: The block's size
+
+- **WHEN** the stand-in answers `size` with 3 rows and 80 columns
+- **THEN** each screen has 80 columns and 3 rows, and no cursor, which Rex 1.0.1 does not tell
 
 #### Scenario: A screen that reads as JSON
 

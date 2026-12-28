@@ -908,6 +908,17 @@ SHALL end nothing in the terminal (107, 221, 222).
 - **WHEN** the terminal seam's scenarios run against a terminal that offers no relay
 - **THEN** its relay of an open agent is refused with words (222)
 
+### Requirement: A relay's screen gives the terminal's own size and cursor
+
+A relay's screen SHALL give the terminal's own columns and rows and where
+its cursor stands, each only where the terminal gives it, and SHALL change
+no terminal's size.
+
+#### Scenario: A screen with its size and cursor
+
+- **WHEN** `round_trip.rs` writes a screen alone, and one with its columns, its rows and its cursor, and reads each back
+- **THEN** each reads as written, the first naming none of the three
+
 ### Requirement: A relay refuses a key its terminal cannot type
 
 A relay's handle SHALL refuse a key its terminal cannot type, naming

@@ -7725,9 +7725,13 @@ fn a_persons_typed_input() {
         ])
     );
     assert!(serde_json::from_str::<Typed>(r#"{"keys":["hyper+x"]}"#).is_err());
-    round_trips(RelayScreen::Shows {
-        screen: "\u{1b}[1mready\u{1b}[0m".into(),
-    });
+    round_trips(RelayScreen::shows("\u{1b}[1mready\u{1b}[0m"));
+    round_trips(RelayScreen::Shows(ScreenShown {
+        screen: "> ".into(),
+        columns: Some(120),
+        rows: Some(40),
+        cursor: Some(CursorAt { column: 2, row: 0 }),
+    }));
     round_trips(RelayScreen::Gone);
     round_trips(RelayScreen::Unread {
         reason: "slow".into(),

@@ -493,6 +493,17 @@ core.14).
 - **WHEN** `flume relay` names a place whose first stage waits for room
 - **THEN** the only line written is the refusal's JSON, naming the place, and the exit is 1 (4, 221)
 
+### Requirement: relay's screen lines give the terminal's size and cursor
+
+A `{"screen": …}` line SHALL hold `columns`, `rows` and `cursor`, its
+`column` and its `row` each from 0, beside `screen`, each of the three only
+where the terminal gives it.
+
+#### Scenario: A terminal that gives them all
+
+- **WHEN** a screen of `> ` in 120 columns and 40 rows, its cursor at column 2 of row 0, is written as a line
+- **THEN** the line is `{"screen":"> ","columns":120,"rows":40,"cursor":{"column":2,"row":0}}`, and a screen alone is `{"screen":…}`
+
 ### Requirement: relay reads JSON lines
 
 `flume relay` SHALL read standard input one line at a time on a thread

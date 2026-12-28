@@ -1053,9 +1053,7 @@ impl FakeTerminal {
     pub fn relay_screens(&self, screens: &[&str]) {
         lock(&self.state)
             .relay_reads
-            .extend(screens.iter().map(|screen| RelayScreen::Shows {
-                screen: screen.to_string(),
-            }));
+            .extend(screens.iter().map(|screen| RelayScreen::shows(*screen)));
     }
 
     /// The next read of a relay, after those scripted before it, is
@@ -1177,7 +1175,7 @@ impl Relay for FakeRelay<'_> {
         state
             .relay_reads
             .pop_front()
-            .unwrap_or(RelayScreen::Shows { screen })
+            .unwrap_or(RelayScreen::shows(screen))
     }
 
     fn typed(&mut self, input: &Typed) -> Result<(), String> {

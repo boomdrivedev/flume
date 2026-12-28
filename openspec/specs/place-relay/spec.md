@@ -50,8 +50,10 @@ terminal refuses, in that terminal's words (4, 221, 222).
 ### Requirement: A relay gives the screen at once and again only when it changes
 
 The core SHALL give the caller what the terminal shows of the agent at
-once, then read it again at each tick of the bound the terminal's relay
-states and give it only where it differs from the last given; a read
+once, its text and, each only where the terminal gives it, its columns, its
+rows and its cursor's column and row, each from 0; then read it again at
+each tick of the bound the terminal's relay states and give it only where
+any of them differs from the last given; a read
 the terminal does not answer SHALL be given once as unread, until a read
 answers again, and the agent's state read at once (96, 136, 221, 222).
 
@@ -64,6 +66,19 @@ answers again, and the agent's state read at once (96, 136, 221, 222).
 
 - **WHEN** the fake terminal's read is unread with `slow` at the second and third reads and answers `one` at the fourth
 - **THEN** the link is given `one`, then `unread` with `slow` once, and no second screen, and the agent's state is read after the second read (96, 98)
+
+### Requirement: The core tells how a place stands for a relay
+
+The core SHALL answer, for a drive and a place's id in flume's store,
+writing nothing and asking no terminal, that it holds no such place of that
+drive; or the place, and that its agent lives, that its agent sleeps and a
+resume brings its session back, that its agent sleeps waiting on an answer,
+or that it holds no agent any more.
+
+#### Scenario: How a place stands
+
+- **WHEN** the core is asked of a live fix, of the fix's id under another drive, of an id it does not hold, of the fix once dropped, of a talk that hibernates, and of a code stage that hibernated waiting on its answer
+- **THEN** it answers live, no place, no place, ended, asleep, and asleep on its question
 
 ### Requirement: A relay types the person's input as typed
 

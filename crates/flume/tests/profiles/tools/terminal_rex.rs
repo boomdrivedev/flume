@@ -2059,7 +2059,9 @@ fn relay_gives_the_blocks_screen_and_not_its_scrollback() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let screen = loop {
         match relay.screen() {
-            RelayScreen::Shows { screen } if screen.contains("row 60\x1b[") => break screen,
+            RelayScreen::Shows(shown) if shown.screen.contains("row 60\x1b[") => {
+                break shown.screen
+            }
             read => assert!(
                 Instant::now() < deadline,
                 "no read showed line 60: {read:?}"
@@ -2236,7 +2238,7 @@ fn relay_types_each_of_flumes_key_names_into_a_block() {
         }
         let typed = read_apart(&cat, steps.len());
         assert!(
-            matches!(relay.screen(), RelayScreen::Shows { .. }),
+            matches!(relay.screen(), RelayScreen::Shows(_)),
             "the block reads gone once every key was typed"
         );
         (steps, typed)
