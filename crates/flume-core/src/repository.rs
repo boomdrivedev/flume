@@ -21,8 +21,8 @@ use crate::reading::reads_change;
 use crate::status::{merge_queue_by, CopiesReading};
 use crate::Engine;
 use flume_seams::{
-    BindingHeld, HeldFrom, Kind, KindIdentity, KindsRead, LandsOn, Launch, LockRead, OriginBranch,
-    Revision, Seconds, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    BindingHeld, HeldFrom, History, Kind, KindIdentity, KindsRead, LandsOn, Launch, LockRead,
+    OriginBranch, Revision, Seconds, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

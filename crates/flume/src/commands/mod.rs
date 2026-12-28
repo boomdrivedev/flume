@@ -976,8 +976,12 @@ where
 {
     let own = OwnCalls::over(&crate::host::config::flume_state);
     let built = own.build(build);
+    let args = words_of(args);
+    if Cli::try_parse_from(&args).is_ok_and(|cli| cli.command.runs_by_settings()) {
+        says_left_out();
+    }
     run_in(
-        words_of(args),
+        args,
         &Caller::of_process(env),
         &built,
         &|| own.calls(),
@@ -995,6 +999,21 @@ where
                 .and_then(|socket| crate::served::command_at(&socket, ask, &shows))
         }),
     )
+}
+
+/// Says on the error stream that the host's local layer is not taken,
+/// where it is not, with its file, line and key, so the output stays the
+/// command's answer alone. A managed layer that refuses is the command's own
+/// refusal to say.
+pub(crate) fn says_left_out() {
+    use std::io::Write as _;
+    let Ok(config) = crate::host::config::HostConfig::of_host() else {
+        return;
+    };
+    if let Some(left_out) = &config.configuration.left_out {
+        let lines = print::left_out_lines(left_out).join("\n");
+        let _ = writeln!(std::io::stderr(), "{lines}");
+    }
 }
 
 /// Says on the error stream that the command still waits, in flume host's
@@ -1149,6 +1168,49 @@ impl Command {
             Command::Status { .. }
             | Command::Store
             | Command::Open { .. }
+            | Command::Relay { .. }
+            | Command::Mcp
+            | Command::Hook { .. }
+            | Command::Ack { .. }
+            | Command::Host { .. } => false,
+        }
+    }
+
+    /// Whether the host's settings can change what the command does: each
+    /// that starts an agent, or that lets a stage that waits start one. The
+    /// rest read or write records alone, and `flume status` says of the
+    /// settings itself.
+    fn runs_by_settings(&self) -> bool {
+        match self {
+            Command::Launch(_)
+            | Command::Message { .. }
+            | Command::Answer { .. }
+            | Command::Stop(_)
+            | Command::Finish(_)
+            | Command::Drop(_)
+            | Command::Done(_)
+            | Command::Hibernate(_)
+            | Command::Resume { .. }
+            | Command::Take { .. }
+            | Command::Retry { .. }
+            | Command::Tidy { .. }
+            | Command::Settle { .. }
+            | Command::Priority { .. }
+            | Command::Wake { .. }
+            | Command::Open { .. } => true,
+            Command::Needs { .. }
+            | Command::Wait { .. }
+            | Command::Inbox { .. }
+            | Command::Confirm { .. }
+            | Command::Kinds { .. }
+            | Command::List { .. }
+            | Command::Clone { .. }
+            | Command::Prompt { .. }
+            | Command::Intent { .. }
+            | Command::Launches { .. }
+            | Command::Merge { .. }
+            | Command::Status { .. }
+            | Command::Store
             | Command::Relay { .. }
             | Command::Mcp
             | Command::Hook { .. }

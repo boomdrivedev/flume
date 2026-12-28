@@ -306,9 +306,24 @@ impl Engine {
 }
 
 impl Engine {
+    /// The change of `place` at `head`, read through `change`: once in a pass
+    /// over the place.
+    pub(crate) fn change_read(
+        &self,
+        change: &dyn Change,
+        place: &PlaceRecord,
+        head: &Revision,
+    ) -> ChangeRead {
+        let (repository, name) = (&place.repository, &place.name);
+        self.history.change(repository, head, name, || {
+            change.read_change(repository, head, name)
+        })
+    }
+
     /// The place's head, unread where its branch gives none, the deliverable of
-    /// the stage at `index` and the place's change, every fact read at one head: if the head moved by
-    /// the end of the read, every fact is read again. A `commits`
+    /// the stage at `index` and the place's change, every fact read at one head: the one that the
+    /// pass over the place read, or, outside a pass, one that stands at the
+    /// end of the read, else every fact is read again. A `commits`
     /// deliverable with a commit past its last ask reads the place's tree
     /// through the bound place seam in the same pass, and counts only where
     /// the tree stands at that head and no file git tracks differs from it
@@ -326,9 +341,7 @@ impl Engine {
             // Where no head was read, the place is read at its base.
             let at = place.counts_from(&head);
             let change = match (&bound.change, reads_change(&place.kind)) {
-                (Some(change), true) => {
-                    Some(change.read_change(&place.repository, at, &place.name))
-                }
+                (Some(change), true) => Some(self.change_read(change.as_ref(), place, at)),
                 _ => None,
             };
             let (delivered, report) = match index {

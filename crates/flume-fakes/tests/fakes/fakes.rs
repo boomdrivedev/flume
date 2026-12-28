@@ -3799,6 +3799,7 @@ fn the_hosts_shares_and_layers_are_scripted() {
             key: "streams.work.agents".into(),
             pin: "streams.work.agents".into(),
         }],
+        left_out: None,
     };
     host.set_configuration(configuration.clone());
     assert_eq!(host.configuration(), configuration);

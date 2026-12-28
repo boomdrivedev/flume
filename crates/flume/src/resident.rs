@@ -3556,6 +3556,7 @@ pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<
         StartError::Refused(_) => Refused::StartsNoResident,
         error => Refused::Words(error.to_string()),
     })?;
+    crate::commands::says_left_out();
     let (ran, socket) = hosted(over, queue, every, &state);
     if let Some(socket) = socket {
         let _ = std::fs::remove_file(&socket);

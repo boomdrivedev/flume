@@ -628,8 +628,7 @@ impl Engine {
             return None;
         }
         let change = self.bound(place).ok()?.change?;
-        let ChangeRead::Read { facts } = change.read_change(&place.repository, head, &place.name)
-        else {
+        let ChangeRead::Read { facts } = self.change_read(change.as_ref(), place, head) else {
             return None;
         };
         Some(facts.first_unticked_group().map(|at| {
@@ -1743,7 +1742,7 @@ impl Engine {
             ) => OpenIn::Session { name },
             (None, _) => OpenIn::Own,
         };
-        self.asked.forget_all();
+        self.reads_anew();
         let opened = terminal.open(
             &place,
             &folder,

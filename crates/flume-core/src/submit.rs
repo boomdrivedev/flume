@@ -1195,6 +1195,7 @@ impl Engine {
         // commit is passed over for the next one. The head is read again, as
         // the entry can have the one that the branch came to meanwhile.
         while let Submitted::Another { submission } = &answered {
+            self.history.anew();
             head = match read_head() {
                 Ok(head) => head,
                 Err(reason) => {
