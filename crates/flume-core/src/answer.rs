@@ -159,6 +159,15 @@ pub enum Answer {
         launches: Vec<LaunchRead>,
         last: u64,
     },
+    /// A request to merge a base place's branch, asked or taken back by
+    /// `flume merge`: the drive whose store holds it, and the request with
+    /// its statuses, none yet where the store waits for the cloud's
+    /// confirmation or a later run does the request
+    /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
+    Merge {
+        drive: String,
+        request: MergeRequestFacts,
+    },
     /// Each delivery key a recipient confirmed, with whether it moved the
     /// recipient's position and when, and the position after the call in
     /// the store of the last key, with its drive and when it moved there;

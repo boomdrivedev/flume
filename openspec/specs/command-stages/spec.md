@@ -106,6 +106,34 @@ A run SHALL fail where its recorded exit is not 0, it exited 0 with nothing comm
 - **WHEN** update@1's move runs through a terminal that reads its run's state as unknown, and no exit is recorded
 - **THEN** the move's session stays begun, and nothing fails it
 
+### Requirement: A run's exit is read again once its program is gone
+
+A run SHALL be read stopped with no exit recorded only where no exit stands at a read made after the settle heard its program gone, with what the run left taken in first (`a-commands-run-script-keeps-its-output-and-tells-its-exit`).
+
+#### Scenario: An exit told in each order with the program's end
+
+- **WHEN** update@1's move commits and its program ends just after a settle's first read of its exit, 0, which is told before that read, between it and the program's end, after the program is heard gone, after the second read, once the run is judged, and in another place never
+- **THEN** the first three are delivered with exit 0; the next two are failed once, and status gives their exit 0 with words saying it was told only once the run was judged; and the last is failed with no exit at that same settle
+
+#### Scenario: An exit left as a message
+
+- **WHEN** the test `a_commands_exit_and_its_programs_end_in_each_order` leaves a run's exit and has it taken in before its program's end is heard, leaves it to stand as that end is judged, and leaves it once the run was judged
+- **THEN** the first two runs are delivered with exit 0, the last stays failed with status giving exit 0, and no message stands
+
+#### Scenario: A command that ends at once
+
+- **WHEN** the test `a_command_that_ends_at_once_is_delivered_each_time` has a run that committed leave its exit and end at once while settles read it, forty times over
+- **THEN** each run is delivered with exit 0
+
+### Requirement: An exit told once its run was judged is given and judges nothing
+
+`flume host` SHALL keep in the run's folder an exit told once its run was judged stopped with no exit recorded, and status SHALL give it. It SHALL judge nothing again, and an exit of a run that is over in any other way SHALL be refused (`status-reads-each-fact-where-it-lives-and-changes-nothing`).
+
+#### Scenario: An exit told after the judgement
+
+- **WHEN** update@1's move is judged stopped with no exit recorded, its exit 0 is then told, and the place settles again
+- **THEN** the move stays failed with its one end, and status gives exit 0, its words saying it was told only once the run was judged
+
 ### Requirement: A failed run is an end that status gives
 
 A failed run SHALL be an end, `failed`, recorded once and delivered to the place's recipients as any end is. Its words SHALL name the session, how its command exited and its output's path, and never what the output holds. Status SHALL give the run's state, its exit and its output's path (`status-reads-each-fact-where-it-lives-and-changes-nothing`).

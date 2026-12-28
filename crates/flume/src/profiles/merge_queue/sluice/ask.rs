@@ -373,6 +373,22 @@ pub fn confirm(folder: &str, key: &str, agent: Option<&str>) -> Value {
     ask
 }
 
+/// The ask that withdraws the submission `id` of `base` in the repository
+/// at `folder`, as `sluice withdraw <id> --branch <base> --as operator
+/// --json` run there asks it. sluice lets `operator` withdraw any
+/// submission, and the one that made a base place's is its repository, which
+/// is no session, so the ask names no caller.
+pub fn withdraw(folder: &str, base: &str, id: u64) -> Value {
+    json!({
+        "ask": "withdraw",
+        "folder": folder,
+        "id": id,
+        "branch": base,
+        "by": "operator",
+        "json": true,
+    })
+}
+
 /// The ask of a forecast of `head`, a branch, onto `base` in the
 /// repository at `folder`, as `sluice submit <base> --check --head <head>
 /// --json` run there asks it: the repository its folder and its worktree.

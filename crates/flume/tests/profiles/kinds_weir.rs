@@ -54,6 +54,7 @@ use flume_core::Answer;
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1392,6 +1393,11 @@ const LEAVE_TO_THE_QUEUE: &str = "Leave to the merge queue what the merge queue 
 /// on what it wrote, never what its agent remembers.
 const HANDS_ON: &str = "A stage hands on what it wrote, never what its agent remembers: the next agent starts fresh and reads the branch, not your session. Before you are quiet, see that what it needs is written there, and that `git status` shows nothing of yours left uncommitted.";
 
+/// The paragraph each prompt of flume's own newest kinds holds directly after
+/// the launch's brief where its stage plans or builds, byte for byte. It names
+/// no tool: what to read comes with the brief.
+const READ_THE_BRIEF: &str = "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.";
+
 /// What change@14's propose adds to what it says of a task's check, byte
 /// for byte, so a test that the change breaks is run by its coder where the
 /// merge queue would run none.
@@ -1474,9 +1480,12 @@ fn each_versions_prompts_are_its_own() {
     // change@11's and its verify adds to change@11's, change@13's three are
     // change@12's, change@14's three are change@13's with its commits' words
     // and the paragraph on handing on, its propose's with the sentence on
-    // the tests that its tasks name too, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
+    // the tests that its tasks name too, its apply's with the brief, its
+    // propose's and apply's with the sentence on reading what the brief
+    // names, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
     // taken out of its last line and the one way to ask after it, and
-    // fix@3's and chore@3's are fix@2's with the one paragraph added
+    // fix@3's and chore@3's are fix@2's with that sentence and the one
+    // paragraph on the merge queue added
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
     let mut versions: Vec<String> = std::fs::read_dir(&dir)
@@ -1855,7 +1864,8 @@ fn each_versions_prompts_are_its_own() {
     // change@14's stages are change@13's, each prompt change@13's once its
     // commits' words are put back and its paragraph on handing on, which
     // lies directly before the one that gives its way to stop short, is
-    // cut, as is propose's sentence on the tests that its tasks name
+    // cut, as are propose's sentence on the tests that its tasks name, the
+    // brief in apply, and in both the sentence on reading what it names
     // (flumes-kinds-make-one-commit-for-each-task-with-its-tick,
     // a-kinds-content-matches-its-locks-hash-at-each-launch).
     let fourteen = own("change", 14);
@@ -1889,7 +1899,11 @@ fn each_versions_prompts_are_its_own() {
         );
         let mut put_back = prompt
             .replacen(&paragraph, "", 1)
-            .replacen(NAME_THE_TESTS, "", 1);
+            .replacen(NAME_THE_TESTS, "", 1)
+            .replacen(&format!("{READ_THE_BRIEF}\n\n"), "", 1);
+        if path == "main.apply" {
+            put_back = put_back.replacen("{{brief}}\n\n", "", 1);
+        }
         for (earlier, words) in words {
             assert_eq!(
                 put_back.matches(words).count(),
@@ -1947,12 +1961,17 @@ fn each_versions_prompts_are_its_own() {
     let stop_short = "If you cannot go on without an answer, stop short: ";
     let fix_2 = own("fix", 2).stages[0].prompt.clone();
     assert_eq!(fix_2.matches(stop_short).count(), 1, "fix@2's way to stop");
-    let expected = fix_2.replace(stop_short, &format!("{LEAVE_TO_THE_QUEUE}\n\n{stop_short}"));
+    let expected = fix_2
+        .replace(stop_short, &format!("{LEAVE_TO_THE_QUEUE}\n\n{stop_short}"))
+        .replace(
+            "{{brief}}\n\n",
+            &format!("{{{{brief}}}}\n\n{READ_THE_BRIEF}\n\n"),
+        );
     for name in ["fix", "chore"] {
         assert_eq!(
             own(name, 3).stages[0].prompt,
             expected,
-            "{name}@3's code is fix@2's with the one paragraph added"
+            "{name}@3's code is fix@2's with the two paragraphs added"
         );
     }
 }
@@ -2298,6 +2317,7 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
             LEAVE_TO_THE_QUEUE,
         ),
         ("the paragraph on handing on", HANDS_ON),
+        ("the paragraph on reading the brief", READ_THE_BRIEF),
     ] {
         let lower = words.to_lowercase();
         assert!(!asks_a_merge(words), "{paragraph} asks a merge");
@@ -4197,6 +4217,82 @@ fn change_12s_propose_and_apply_are_change_11s() {
         "change@12's propose is change@11's"
     );
     assert_eq!(apply, eleventh_apply, "change@12's apply is change@11's");
+}
+
+#[test]
+fn each_stage_that_plans_or_builds_holds_the_brief_and_reads_it_first() {
+    // The newest version of each of flume's own kinds gives the launch's
+    // brief to each stage that plans or builds, every stage but one that
+    // archives, once, and directly after it the paragraph that has the agent
+    // read what the brief names before it writes.
+    let mut newest: BTreeMap<String, Kind> = BTreeMap::new();
+    for kind in own_kinds() {
+        let held = newest.get(&kind.name).map_or(0, |held| held.version);
+        if kind.version > held {
+            newest.insert(kind.name.clone(), kind);
+        }
+    }
+    let mut held = vec![];
+    for (name, kind) in &newest {
+        let stages: Vec<(String, Vec<Deliverable>, String)> = match &kind.statechart {
+            Some(chart) => chart
+                .stages
+                .iter()
+                .map(|(path, stage)| {
+                    let prompt = stage.prompt.clone().expect("a prompt");
+                    (path.clone(), stage.deliverables.clone(), prompt)
+                })
+                .collect(),
+            None => kind
+                .stages
+                .iter()
+                .map(|stage| {
+                    let delivers = stage.deliverables.clone();
+                    (stage.name.clone(), delivers, stage.prompt.clone())
+                })
+                .collect(),
+        };
+        for (stage, delivers, prompt) in stages {
+            if delivers.contains(&Deliverable::ChangeArchived) {
+                continue;
+            }
+            let named = format!("{name}@{}'s {stage}", kind.version);
+            assert_eq!(prompt.matches("{{brief}}").count(), 1, "{named}: {prompt}");
+            assert_eq!(
+                prompt
+                    .matches(&format!("\n\n{{{{brief}}}}\n\n{READ_THE_BRIEF}\n\n"))
+                    .count(),
+                1,
+                "{named} reads what the brief names first: {prompt}"
+            );
+            held.push(named);
+        }
+    }
+    assert_eq!(
+        held,
+        [
+            "change@14's main.apply",
+            "change@14's main.propose",
+            "chore@3's code",
+            "fix@3's code"
+        ],
+        "the stages that plan or build"
+    );
+}
+
+#[test]
+fn change_14s_apply_prompt_gives_the_launchs_brief() {
+    // change@14's apply prompt, rendered for a place launched with the brief
+    // "plan it", gives that brief and then has the agent read what it names,
+    // before it reads the change; change@13's, as released, gives none.
+    let (_, _, [_, apply, _]) = change_14_rendered();
+    let brief = apply
+        .find(&format!("\n\nplan it\n\n{READ_THE_BRIEF}\n\n"))
+        .unwrap_or_else(|| panic!("change@14's apply gives no brief: {apply}"));
+    let change = apply.find("Read the change at").expect("the change");
+    assert!(brief < change, "the brief after the change: {apply}");
+    let (_, _, [_, released, _]) = change_13_rendered();
+    assert!(!released.contains("plan it"), "{released}");
 }
 
 #[test]

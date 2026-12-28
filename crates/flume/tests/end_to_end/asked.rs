@@ -194,12 +194,13 @@ fn a_command_that_waits_and_fails_says_both() {
 fn a_command_with_no_flume_host_is_refused_and_writes_nothing() {
     let (scratch, socket) = a_host("asked-none");
     let place = scratch.path("fix--one").display().to_string();
-    let every: [&[&str]; 13] = [
+    let every: [&[&str]; 14] = [
         &["relay", &place],
         &["open"],
         &["list"],
         &["prompt", &place, "code"],
         &["launches", "--after", "0"],
+        &["merge", "lch-1", "--number", "1", "--cancel"],
         &["drop", &place, "--force"],
         &["message", &place, "go on"],
         &["retry", &place],

@@ -48,7 +48,7 @@ Each open of a socket, its TCP connection, its TLS and its upgrade, SHALL end wi
 
 ### Requirement: Each frame is one message of a version flume host speaks
 
-Each frame that `flume host` sends on the socket SHALL be text holding one JSON object with exactly `id`, a string of 1 to 128 characters, `name`, the message's full name, `v1.Capacity`, `v2.Repositories`, `v4.Capacity` or `v5.Versions`, and `args`, which that message's JSON Schema takes. `flume host` SHALL send no other frame but pings, pongs and a close.
+Each frame that `flume host` sends on the socket SHALL be text holding one JSON object with exactly `id`, a string of 1 to 128 characters, `name`, the message's full name, `v1.Capacity`, `v2.Repositories`, `v4.Capacity`, `v5.Versions` or `v9.Kinds`, and `args`, which that message's JSON Schema takes. `flume host` SHALL send no other frame but pings, pongs and a close.
 
 #### Scenario: A frame read by its schema
 
@@ -69,6 +69,11 @@ Each frame that `flume host` sends on the socket SHALL be text holding one JSON 
 
 - **WHEN** a stand-in cloud that sent `v4.Spoken` naming 5 reads a `v5.Versions` frame of the socket
 - **THEN** it is text, its object holds `id`, `name` and `args` alone, and `args` passes version 5's `Versions.schema.json`
+
+#### Scenario: A frame of version 9 read by its schema
+
+- **WHEN** a stand-in cloud that sent `v4.Spoken` naming 9 reads a `v9.Kinds` frame of the socket
+- **THEN** it is text, its object holds `id`, `name` and `args` alone, and `args` passes version 9's `Kinds.schema.json`
 
 ### Requirement: The capacity is the host's as status gives it
 
@@ -562,3 +567,80 @@ Where the next frame within 1 second of a `v2.Drives` is a `v8.Drives` that its 
 
 - **WHEN** the file gives `atlas` stores, and the socket reads `v2.Drives` naming `atlas` and `boreas`, and then `v8.Drives` naming `boreas` with a store `No Store`
 - **THEN** the file names both, `atlas` with its stores as before and `boreas` with none, and one line names the account and the check of the `v8.Drives`
+
+### Requirement: The host's kinds are its own lock's
+
+`v9.Kinds` SHALL give each entry of the host's own lock of kinds, in the lock's order: its identity and its hash as they stand there, and the label its package declares, or null where it declares none or the host holds no package at the lock's hash. It SHALL name no kind that only a repository declares or locks. A lock that holds no entry, or no lock, SHALL give an empty list (`nothing-starts-on-a-kind-no-host-holds`).
+
+#### Scenario: The host's lock whole
+
+- **WHEN** the host's lock records `acme/review@1`, whose package at the lock's hash declares the label `a review`
+- **THEN** the kinds are `acme/review@1` alone, with the lock's hash and the label `a review`
+
+#### Scenario: A kind that only a repository declares
+
+- **WHEN** a repository declares the kind `secret` and its lock records `acme/sweep@1`, and the host's lock records neither
+- **THEN** the host's kinds name neither
+
+#### Scenario: A package that is not the lock's
+
+- **WHEN** the host's lock records `acme/review@1` at a hash that its package does not have, and `other/gone@4`, whose source the host does not declare
+- **THEN** the kinds hold both, each with the lock's hash and a null label
+
+#### Scenario: An empty lock
+
+- **WHEN** the host's lock holds no entry
+- **THEN** the kinds are an empty list
+
+### Requirement: The host's kinds go whole where the cloud spoke version 9
+
+`flume host` SHALL send no `v9.Kinds` on a connection until it has read there a `v4.Spoken` that names 9. At the first such `v4.Spoken` it SHALL send the host's kinds whole, after the `v5.Versions` due there, and it SHALL send them whole again at each change of the host's lock, which it reads at each reading of the host's capacity, each time under a new id (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
+
+#### Scenario: A cloud that speaks version 9
+
+- **WHEN** a stand-in cloud sends `v4.Spoken` naming 1 to 9
+- **THEN** it reads `v1.Capacity`, one `v4.Capacity`, one `v5.Versions` and one `v9.Kinds`, in that order
+
+#### Scenario: A cloud that does not name version 9
+
+- **WHEN** a stand-in cloud sends `v4.Spoken` naming 1 to 8, and the host's lock then changes
+- **THEN** it reads no frame of version 9
+
+#### Scenario: Version 9 named later on the connection
+
+- **WHEN** the same stand-in later sends `v4.Spoken` naming 1 to 9, twice
+- **THEN** it reads one `v9.Kinds`, of the lock as it stands then
+
+#### Scenario: The lock changes
+
+- **WHEN** the host's lock gains `acme/sweep@1` before a settle
+- **THEN** the stand-in that spoke version 9 reads one more `v9.Kinds`, holding both kinds, under an id it has not read before
+
+#### Scenario: A settle that changes no kind
+
+- **WHEN** a settle ends and the host's lock is as it was
+- **THEN** no `v9.Kinds` goes
+
+#### Scenario: A lock that empties
+
+- **WHEN** the last entry of the host's lock is removed
+- **THEN** the stand-in reads a `v9.Kinds` whose list is empty
+
+#### Scenario: A reconnect
+
+- **WHEN** the socket drops and the stand-in sends `v4.Spoken` naming 9 on the next one
+- **THEN** it reads the kinds whole again, under a new id
+
+### Requirement: Kinds that flume host cannot read or carry are said
+
+Where the host's lock cannot be read, `flume host` SHALL send no `v9.Kinds` for it, and SHALL say so in one line while its words stand. `v9.Kinds` SHALL hold only what version 9 takes, its first 256 kinds, each source and name of at most 64 characters and each label of at most 64, a longer label going as null, and `flume host` SHALL name in one line each kind and each label that it leaves out.
+
+#### Scenario: A lock that cannot be read
+
+- **WHEN** the host's lock becomes no TOML, and two settles end
+- **THEN** no `v9.Kinds` goes, and one line names the lock and why
+
+#### Scenario: More than version 9 carries
+
+- **WHEN** the lock records a kind whose label has 65 characters, one whose name has 65 characters, and 256 more
+- **THEN** the message holds 256 kinds and passes version 9's schema, the first kind's label is null, and the words name the label, the long name and the last kind

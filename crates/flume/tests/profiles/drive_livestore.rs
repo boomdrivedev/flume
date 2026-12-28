@@ -2321,3 +2321,157 @@ fn a_control_committed_wakes_the_wait_on_the_controls() {
         assert_eq!(wait.seen(), Vec::<String>::new());
     });
 }
+
+/// A status of the request 1 of `lch-1` to merge the place [`PLACE`].
+fn merge_status(status: MergeStatusWord, at: &str) -> MergeStatusFacts {
+    MergeStatusFacts {
+        status,
+        place: Some(PLACE.into()),
+        active_places: vec![],
+        head: None,
+        reason: None,
+        at: at.into(),
+    }
+}
+
+const FIRST_HEAD: &str = "056c3fe5cfcbc85096f914c1e68d74ea88856225";
+const SECOND_HEAD: &str = "1c6bd02e5cb1ce3f3f6f1c0fe8a2b1b0b40a1c55";
+
+/// drive-store-profile's "A request, a status and a request again": a store
+/// of `local` takes request 1, its status `blocked` and request 1 at another
+/// head, and gives one request, open, at the second head, with its one
+/// status.
+#[test]
+fn the_profile_gives_the_merge_requests_in_the_stores_order() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let blocked = merge_status(MergeStatusWord::Blocked, "2026-12-27T10:01:00Z");
+        let events = [
+            merge_requested_event("lch-1", 1, FIRST_HEAD, "2026-12-27T10:00:00Z"),
+            blocked.event("lch-1", 1),
+            merge_requested_event("lch-1", 1, SECOND_HEAD, "2026-12-27T10:02:00Z"),
+        ];
+        let requests = kit
+            .tasks()
+            .core(move |_| {
+                for event in &events {
+                    asked
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                asked.merge_requests().expect("the requests")
+            })
+            .await;
+        assert_eq!(
+            requests,
+            [MergeRequestFacts {
+                launch: "lch-1".into(),
+                request_number: 1,
+                head: Some(SECOND_HEAD.into()),
+                at: "2026-12-27T10:02:00Z".into(),
+                canceled: false,
+                open: true,
+                statuses: vec![blocked],
+            }]
+        );
+        opened.stop().await;
+    });
+}
+
+/// drive-store-profile's "A status committed twice": request 1 and its
+/// status `queued`, and then that status again with a later time, which
+/// commits nothing (every-act-of-flume-is-safe-to-repeat).
+#[test]
+fn a_repeated_status_of_a_merge_request_commits_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let (taken, requests) = kit
+            .tasks()
+            .core(move |_| {
+                let queued = |at| merge_status(MergeStatusWord::Queued, at).event("lch-1", 1);
+                let request = merge_requested_event("lch-1", 1, FIRST_HEAD, "2026-12-27T10:00:00Z");
+                let taken = [
+                    asked.commit(&[request, queued("2026-12-27T10:01:00Z")]),
+                    asked.commit(&[queued("2026-12-27T10:02:00Z")]),
+                ];
+                (taken, asked.merge_requests().expect("the requests"))
+            })
+            .await;
+        assert_eq!(taken, [Ok(2), Ok(0)]);
+        let statuses: Vec<_> = requests.iter().flat_map(|held| &held.statuses).collect();
+        assert_eq!(
+            statuses,
+            [&merge_status(
+                MergeStatusWord::Queued,
+                "2026-12-27T10:01:00Z"
+            )]
+        );
+        opened.stop().await;
+    });
+}
+
+/// drive-store-profile's "A request asked, answered and canceled": the wait
+/// on the open requests wakes at once at request 1, its status `queued`, its
+/// cancel and its status `canceled`, and gives the request, none, the
+/// request and none
+/// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+#[test]
+fn a_merge_request_committed_wakes_the_wait_on_them() {
+    kit::run(Setup::default(), |kit| async move {
+        let drive = Arc::new(
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
+        );
+        let stop = tokio_util::sync::CancellationToken::new();
+        let mut wait = drive
+            .follow_merge_requests()
+            .expect("the wait on the requests");
+        assert_eq!(wait.seen(), Vec::<String>::new());
+        let status = |word, at| merge_status(word, at).event("lch-1", 1);
+        let open = vec!["lch-1 1".to_string()];
+        let steps = [
+            (
+                merge_requested_event("lch-1", 1, FIRST_HEAD, "2026-12-27T10:00:00Z"),
+                open.clone(),
+            ),
+            (
+                status(MergeStatusWord::Queued, "2026-12-27T10:01:00Z"),
+                vec![],
+            ),
+            (
+                merge_cancel_requested_event("lch-1", 1, "2026-12-27T10:02:00Z"),
+                open,
+            ),
+            (
+                status(MergeStatusWord::Canceled, "2026-12-27T10:03:00Z"),
+                vec![],
+            ),
+        ];
+        let before = tokio::time::Instant::now();
+        for (event, given) in steps {
+            let name = event.name();
+            let asked = drive.clone();
+            kit.tasks()
+                .core(move |_| {
+                    asked.commit(&[event]).expect("the commit");
+                })
+                .await;
+            wait.changed(&stop).await.expect("the wait wakes");
+            assert_eq!(
+                tokio::time::Instant::now(),
+                before,
+                "the wait woke at its minute after {name}"
+            );
+            assert_eq!(wait.seen(), given, "after {name}");
+        }
+    });
+}

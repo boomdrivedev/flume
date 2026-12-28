@@ -25,6 +25,7 @@ sidebar:
 | `flume wait <place>` | Wait on a stage's end or the submission's outcome, as a recipient; `--confirm` confirms the end as it is answered. |
 | `flume inbox [<place>]` | Collect every end and every message pending for a recipient, on every place of the host, or the ends of the place named alone; `--confirm` confirms on receipt what it gave from the recipient's position in each store; `--after <number> [--drive <drive>]` reads past a reader's own position in a drive's store, recording nothing. |
 | `flume launches --after <number>` | Each place's launch and end past a reader's own position in a drive's store, of every host, recording nothing; `--drive <drive>` names the drive. |
+| `flume merge <launch> --number <n>` | Ask for the merge of a base place's branch at `--head <commit>`, or take the ask back with `--cancel`, by the place's launch and a number of the caller's own; the same number asked again is the same request; `--drive <drive>` names the drive. |
 | `flume confirm <key>…` | Confirm, as a recipient, each end's or message's delivery by its key, moving its position there, so that delivery and each earlier one owed to it are delivered and pending for it no more. |
 | `flume wake <address>` | Wake a role's address, `<stream>/<role>`: launch its run where none stands, and nothing where an agent already holds it. |
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
@@ -86,7 +87,8 @@ the command that acts on it settles it.
 `flume status`, `flume list`, `flume clone`, `flume prompt`, `flume store`,
 `flume launches` and `flume mcp` only read, `flume status --line` and `flume hook status-line` among
 them. `flume open` and `flume relay` settle nothing, and `flume kinds
-lock` writes its lock and settles nothing.
+lock` writes its lock and settles nothing. `flume merge` settles no
+place, and does the requests to merge of its drive's store.
 
 ## `flume launch`
 
@@ -968,9 +970,9 @@ but flume host reaches through these asks. An ask that names `host` in
 the place of a drive reaches the store of the host:
 
 - `{"ask":"read"}`: flume host opens each store that is not open, answers one
-  `{"document": {"stores": [{"store": …, "drive": …, "places": […], "controls": […], "sync": {…}}, …], "closed": [{"store": …, "drive": …, "why": …}, …], "host": {"store": "flume_host", "sync": {…}}}}`
+  `{"document": {"stores": [{"store": …, "drive": …, "places": […], "controls": […], "merge_requests": […], "sync": {…}}, …], "closed": [{"store": …, "drive": …, "why": …}, …], "host": {"store": "flume_host", "sync": {…}}}}`
   line, each open store of a drive in order of its drive's id with its
-  live controls and its `sync` read at the ask, as [`flume store`](#flume-store) gives it, each store
+  live controls, its requests to merge and its `sync` read at the ask, as [`flume store`](#flume-store) gives it, each store
   of a drive that is not open with why, and the store of the host apart
   with its `sync`, and closes the connection;
 - `{"ask":"place","drive":<id>,"place":<id>}`: that place's facts alone,
@@ -1093,10 +1095,12 @@ any more stops syncing, and a drive that a file names once flume host
 runs starts, with no restart. Each core it builds reads and commits
 through them.
 Each run of the lead opens the stores that are not open, and does the
-members' moves and the live controls that no answer stands for, one run
+members' moves and the live controls that no answer stands for, and the
+[requests to merge](#flume-merge) that are open or queued, one run
 at a time, each store in order of its drive's id. It runs at once, after
 each settle, after each commit, after each change of flume's state
-folder, and when the sync brings a move or a control. A place's own
+folder, and when the sync brings a move, a control or a request to
+merge. A place's own
 events are committed by the act that makes them, and never by the lead.
 What a store refuses is one line on flume host's standard error, and the
 next run tries again.
@@ -1241,6 +1245,33 @@ name, as for a flume whose package names no version on a host with no
 `[set.tools]`, none goes. Every account's socket carries the same
 versions under the same id. On a connection where the cloud does not
 name version 5, flume host sends no frame of version 5.
+
+Where the cloud names version 9, flume host also tells it the kinds the
+host holds, so that the cloud knows before a launch whether a computer can
+start its kind, as `{"id": …, "name": "v9.Kinds", "args": {"kinds": […]}}`:
+each entry of the host's own lock of kinds,
+[`$XDG_CONFIG_HOME/flume/flume.lock`](/reference/configuration/#the-locks-of-kinds),
+its identity and its hash as they stand there, and the label that its
+package declares, or null:
+
+```json
+{"kinds": [
+  {"kind": "acme/review@1", "hash": "sha256:ab12…", "label": "a review"},
+  {"kind": "boomdrive/research@1", "hash": "sha256:cd34…", "label": null}
+]}
+```
+
+The label is null too where the host holds no package at the lock's hash.
+A kind that only a repository declares or locks is never in it, since a
+computer can serve two drives and each would read the other's names. The
+list goes whole at that `v4.Spoken`, after the versions, and again whole
+at each change of the lock, which flume host reads with the capacity after
+each settle, each time under a new id. An empty lock, or none, sends an
+empty list. A lock that cannot be read sends nothing, and flume host says
+so in one line. Version 9 carries at most 256 kinds, each source and name
+of at most 64 characters, and labels of at most 64, and flume host says in
+one line what it leaves out. On a connection where the cloud does not name
+version 9, flume host sends no frame of version 9.
 
 The cloud also sends each drive's follows of other drives' releases
 that stand, one drive at a time and whole, as
@@ -1444,18 +1475,19 @@ flume store [--json]
 Asks flume host to read flume's stores: for each drive it serves, in
 order of the drive's id, its store's id, `flume_<drive>`, the drive,
 each place the store holds, each live control the store holds with each
-host's answer of it, in the store's settled order, and the store's sync,
-or, for a store that is not open, why; and, apart from them under
+host's answer of it, in the store's settled order, each [request to
+merge](#flume-merge) the store holds with its statuses, and the store's
+sync, or, for a store that is not open, why; and, apart from them under
 `host`, its store of the host's id, `flume_host`, and its sync, which
 is always none. flume host opens each store that is not open
-before it reads them, and does no member's move and no live
-control for the read. It answers only after each run that a change heard
-before the read calls for, and that run does the members' moves and the
-live controls. With or without `--json`, it prints
+before it reads them, and does no member's move, no live
+control and no request to merge for the read. It answers only after each
+run that a change heard before the read calls for, and that run does the
+members' moves, the live controls and the requests to merge. With or without `--json`, it prints
 the document:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": [], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
+{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "merge_requests": [{"launch": "spring-7", "request_number": 1, "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "at": "…", "canceled": false, "open": false, "statuses": [{"status": "queued", "place": "4bf9…", "active_places": [], "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "reason": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": [], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
 ```
 
 A host that is not attached serves `local` alone, so the document printed holds
@@ -1464,7 +1496,7 @@ among `stores`. A store that is not open is in `closed`, with
 its id, its drive and why, and the open stores answer as ever:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": […], "controls": […], "sync": {"backend": "none"}}], "closed": [{"store": "flume_drv-a", "drive": "drv-a", "why": "…/accounts/acct-1/host.toml does not read: …"}], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
+{"stores": [{"store": "flume_local", "drive": "local", "places": […], "controls": […], "merge_requests": […], "sync": {"backend": "none"}}], "closed": [{"store": "flume_drv-a", "drive": "drv-a", "why": "…/accounts/acct-1/host.toml does not read: …"}], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
 ```
 
 Each open store's `sync` says whether anything of the store leaves the
@@ -1679,6 +1711,81 @@ the last number of the store of local: 9; save it with local as the reader's pos
       }
     ],
     "last": 9
+  }
+}
+```
+
+## `flume merge`
+
+```sh
+flume merge <launch> --number <n> --head <commit> [--drive <drive>]
+flume merge <launch> --number <n> --cancel [--drive <drive>]
+```
+
+Asks for the merge of a [base place's](/guides/merge-queue/#branches-that-land-on-branches)
+branch into its base, or takes the ask back. `<launch>` is the id that
+the base place was launched under, its [`--id`](#a-launch-asked-again).
+
+| Flag | |
+|---|---|
+| `--number <n>` | The request's number, from 1, which the caller counts for the launch. The same number asked again is the same request, so asking twice merges once. A new try takes the next number. Required. |
+| `--head <commit>` | The commit that the caller judged, by its full id. flume submits the branch only while it stands there. |
+| `--cancel` | Take the request back. flume withdraws its submission from the merge queue where it has not landed. |
+| `--drive <drive>` | The drive whose store holds the request. It may be left out on a host that serves one drive. Where the host serves more, an ask naming none is refused, naming each drive. |
+
+Exactly one of `--head` and `--cancel` is given. The request goes into
+the drive's store, and the host that holds the place does it. A cloud
+that writes the same request into the store reaches the same act through
+the sync. The answer gives the `drive` and the `request` with every
+status it has, the last the one that stands:
+
+| Status | What it says | What the caller does |
+|---|---|---|
+| `queued` | The branch is in the merge queue. | Wait for the next status. |
+| `merged` | The branch landed. | Nothing. Where the request was canceled, the reason says that the merge came first. |
+| `blocked` | A place on the branch still works, or a fix of the base place does. `active_places` names each by its id in flume's store. Nothing was submitted. | Ask the same number again once they ended. |
+| `head-changed` | The branch stands at `head`, not at the commit asked, from the start or since a fix landed on it. | Judge the branch at `head`, and ask under the next number. |
+| `rejected` | The ask can never be done: no such launch, a place that is no base place, work that is over, or the merge queue's refusal, in its words. | Read the reason. A new try takes the next number. |
+| `failed` | The submission conflicted or failed, and flume launches no fix for it. | Fix the branch, and ask under the next number. |
+| `canceled` | The request was taken back before it merged. | Ask under the next number to merge after all. |
+
+A request with no status yet waits: for the cloud to confirm it on a
+drive that syncs, for a take of the base place to end, for a branch or a
+merge queue that could not be read, or for the host that holds the
+place. flume host tries it again at each of its runs.
+
+The command exits `0` once the store holds the ask, whatever the
+status, and `1` where the store did not take it.
+
+```console
+$ flume merge spring-7 --number 1 --head 056c3fe5cfcbc85096f914c1e68d74ea88856225
+spring-7 1 queued
+$ flume merge spring-7 --number 1 --cancel
+spring-7 1 canceled
+```
+
+```json
+{
+  "merge": {
+    "drive": "local",
+    "request": {
+      "launch": "spring-7",
+      "request_number": 1,
+      "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225",
+      "at": "2026-12-27T10:00:00Z",
+      "canceled": false,
+      "open": false,
+      "statuses": [
+        {
+          "status": "queued",
+          "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "active_places": [],
+          "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225",
+          "reason": null,
+          "at": "2026-12-27T10:00:02Z"
+        }
+      ]
+    }
   }
 }
 ```

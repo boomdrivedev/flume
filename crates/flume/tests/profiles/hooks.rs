@@ -2022,6 +2022,132 @@ fn a_limit_and_an_exit_end_alike_in_each_order() {
 }
 
 #[test]
+fn a_commands_exit_and_its_programs_end_in_each_order() {
+    // The command-stages spec's "An exit left as a message": a run's exit
+    // left and taken in before its program's end is heard, left and still
+    // standing as the end is judged, and left once it was judged. The first
+    // two end by the exit; the last stays failed as it was judged, status
+    // giving the exit (a-commands-run-script-keeps-its-output-and-tells-its-exit).
+    use flume::messages::{leave, Message, Said, MESSAGES};
+    use flume_conformance::engine::command_stages::{update, update_launch, PARAMS};
+    for order in ["taken-end", "left-end", "judged-left"] {
+        let host = Host::new(order);
+        host.world.kinds.set_kinds(REPOSITORY, vec![update()]);
+        // Its submission is held, so its folder stands to the end.
+        let held = vec![flume_fakes::Plan::Hold];
+        host.world.queue.plan_submits(held);
+        let answer = host.engine().launch(&update_launch("one", Some(PARAMS)));
+        launched(&answer).expect("the launch");
+        let place = World::id("update", "one").0;
+        let identity = World::identity("update", "one", "main.move#1/1", 1).to_string();
+        let drives = host.world.drives.clone();
+        let lease = lease_of(&host.path("state/flume"), drives, &place, &identity);
+        hold_lease(&lease);
+        host.settle(&place);
+        host.world.commit("update/one", &["pins.lock"]);
+        let exits = || {
+            let said = Said::Exited(0);
+            let agent = identity.clone();
+            leave(&host.folder(&place), &Message { agent, said }).expect("the exit left");
+        };
+        let run = || {
+            let status = host.status(&place);
+            let stages = status["places"][0]["stages"].as_array().cloned();
+            let mut stages = stages.into_iter().flatten();
+            let run = stages.find(|stage| stage["name"] == "main.move#1/1");
+            let run = run.expect("status gives the run");
+            (run["state"].clone(), run["end"]["ran"]["exit"].clone())
+        };
+        let judged = if order == "judged-left" {
+            end_lease(&lease);
+            host.settle(&place);
+            assert_eq!(run(), (json!("failed"), Value::Null), "{order}: judged");
+            exits();
+            host.take_in();
+            "failed"
+        } else {
+            exits();
+            if order == "taken-end" {
+                host.take_in();
+            }
+            end_lease(&lease);
+            "delivered"
+        };
+        host.settle(&place);
+        assert_eq!(run(), (json!(judged), json!(0)), "{order}");
+        let left = std::fs::read_dir(Path::new(&host.folder(&place)).join(MESSAGES));
+        assert_eq!(
+            left.expect("the messages").count(),
+            0,
+            "{order}: what stands"
+        );
+    }
+}
+
+#[test]
+fn a_command_that_ends_at_once_is_delivered_each_time() {
+    // The command-stages spec's "A command that ends at once", ten times
+    // over on each of four hosts side by side.
+    std::thread::scope(|hosts| {
+        for host in 0..4 {
+            hosts.spawn(move || ten_that_end_at_once(&format!("at-once-{host}")));
+        }
+    });
+}
+
+/// Ten runs on a host of their own: each leaves its exit and its program
+/// ends, as its script does, while settles read it, in whatever order the
+/// two threads fall, and is delivered by that exit. It waits on no clock:
+/// it settles until the run is judged.
+fn ten_that_end_at_once(label: &str) {
+    use flume::messages::{leave, Message, Said};
+    use flume_conformance::engine::command_stages::{update, update_launch, PARAMS};
+    let host = Host::new(label);
+    host.world.kinds.set_kinds(REPOSITORY, vec![update()]);
+    let held = vec![flume_fakes::Plan::Hold; 10];
+    host.world.queue.plan_submits(held);
+    for n in 0..10 {
+        let name = format!("n{n}");
+        let answer = host.engine().launch(&update_launch(&name, Some(PARAMS)));
+        launched(&answer).expect("the launch");
+        let id = World::id("update", &name);
+        let identity = World::identity("update", &name, "main.move#1/1", 1).to_string();
+        let drives = host.world.drives.clone();
+        let lease = lease_of(&host.path("state/flume"), drives, &id.0, &identity);
+        hold_lease(&lease);
+        let folder = host.folder(&id.0);
+        host.world.commit(&format!("update/{name}"), &["pins.lock"]);
+        let both = std::sync::Barrier::new(2);
+        let run = std::thread::scope(|threads| {
+            threads.spawn(|| {
+                both.wait();
+                let said = Said::Exited(0);
+                let agent = identity.clone();
+                leave(&folder, &Message { agent, said }).expect("the exit left");
+                end_lease(&lease);
+            });
+            both.wait();
+            loop {
+                host.settle(&id.0);
+                let held = host.engine().held(&id).expect("the place").state;
+                let mut stages = held.stages.into_iter();
+                let run = stages.find(|stage| stage.name == "main.move#1/1");
+                let run = run.expect("the run");
+                if !run.state.running() && run.state != StageState::Starting {
+                    break run;
+                }
+            }
+        });
+        let exit = run.end.and_then(|end| end.ran).and_then(|ran| ran.exit);
+        assert_eq!(
+            (run.state, exit),
+            (StageState::Delivered, Some(0)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn a_limit_told_of_a_begun_start_read_lost_goes_on() {
     // The same third order of a start whose stage had begun, so its exit
     // was judged lost.

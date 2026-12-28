@@ -9,6 +9,8 @@ pub struct FakeStore {
     root: String,
     /// What runs once just before the next material of a place is written.
     before_material: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// What runs once just after the next read of a file, by its path.
+    after_read: Mutex<BTreeMap<String, Box<dyn FnOnce() + Send>>>,
     pub log: Log,
 }
 
@@ -35,6 +37,7 @@ impl FakeStore {
             state: Mutex::default(),
             root: root.into(),
             before_material: Mutex::default(),
+            after_read: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -43,6 +46,13 @@ impl FakeStore {
     /// which a turn does after it decided and before it commits.
     pub fn before_next_material(&self, act: impl FnOnce() + Send + 'static) {
         *lock(&self.before_material) = Some(Box::new(act));
+    }
+
+    /// `act` runs once, just after the next read of the file at `path` took
+    /// what it gives and before the reader has it, so a test says what
+    /// happens between two reads and waits on no clock.
+    pub fn after_next_read(&self, path: &str, act: impl FnOnce() + Send + 'static) {
+        lock(&self.after_read).insert(path.to_string(), Box::new(act));
     }
 
     /// A line written to the place's `made.jsonl`, as a stage's run
@@ -177,11 +187,16 @@ impl Store for FakeStore {
         if !path.starts_with(&under) || path.split('/').any(|part| part == "..") {
             return None;
         }
-        lock(&self.state)
+        let text = lock(&self.state)
             .files
             .get(place)
             .and_then(|files| files.get(path))
-            .map(|(text, _)| text.clone())
+            .map(|(text, _)| text.clone());
+        let act = lock(&self.after_read).remove(path);
+        if let Some(act) = act {
+            act();
+        }
+        text
     }
 
     fn file_stands(&self, place: &PlaceId, path: &str) -> bool {
