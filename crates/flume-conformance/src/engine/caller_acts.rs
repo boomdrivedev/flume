@@ -3,10 +3,13 @@
 //! (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
 
 use super::carried_conversations::{by_hand, retry_talk, talk, talking};
+use super::decisions::until;
+use super::role_waking::{configure, fix_for, planner_id, planner_run, runs, PLANNER};
+use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Answer, Answering, Retry, ANSWER_BOUND, KEEP_OPEN};
-use flume_fakes::{Plan, FAKE_MACHINE};
+use flume_fakes::{Gate, Plan, FAKE_MACHINE};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -106,6 +109,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "stop: an end the agent did not take is reported a failure, never done",
             cites: &["31", "97", "98"],
             run: an_end_not_taken,
+        },
+        Scenario {
+            name: "stop: with no watch kept, a stop ends its agent while another place's settle hangs at its submit, and opens no agent of a place that waits for room",
+            cites: &["31", "51"],
+            run: a_stop_while_another_place_settles,
+        },
+        Scenario {
+            name: "stop: a stop ends its agent while a settle of its own place launches a role's run that hangs, and that settle starts nothing again",
+            cites: &["31", "51"],
+            run: a_stop_while_a_settle_opens_another_place,
         },
         Scenario {
             name: "held state: a stop and a retry at once leave one agent",
@@ -685,9 +698,128 @@ fn an_end_not_taken(_: &()) -> Outcome {
         reason.contains("did not end"),
         "the refusal names no failure: {reason}"
     );
+    ensure!(
+        reason.contains(&format!("flume stop {id}")),
+        "the refusal names not what to do: {reason}"
+    );
     let status = world.status(&id)?;
     ensure!(!status.failures.is_empty(), "status reports no failure");
     ensure!(status.agent.is_some(), "the agent reads ended");
+    Ok(())
+}
+
+/// Asks a stop of `id` once a call of `settles`, which runs beside it, waits
+/// at `gate`, and opens the gate once the stop answered or did not. The fake
+/// clock stands still. It gives the stop's answer, or that it waited too.
+fn stopped_beside(
+    world: &World,
+    id: &PlaceId,
+    gate: &Gate,
+    settles: impl FnOnce() + Send,
+) -> Outcome {
+    std::thread::scope(|scope| {
+        let settling = scope.spawn(settles);
+        let hangs = until("the other place hangs", || gate.waiting() == 1);
+        let stop = scope.spawn(|| world.engine().stop(id, true));
+        let answered = hangs.and_then(|()| {
+            until("the stop answers while the other place hangs", || {
+                stop.is_finished()
+            })
+        });
+        let still = gate.waiting();
+        gate.open();
+        let answer = stop.join().map_err(|_| "the stop panicked")?;
+        settling.join().map_err(|_| "the settle panicked")?;
+        answered?;
+        ensure_eq!(still, 1, "the calls that hang once the stop answered");
+        taken(&answer)
+    })
+}
+
+fn a_stop_while_another_place_settles(_: &()) -> Outcome {
+    let world = World::new();
+    let one = fix_begun(&world, "one")?;
+    let two = fix_begun(&world, "two")?;
+    ensure!(world.engine.attended(), "a caller keeps watch");
+    world.queue.plan_submits(vec![Plan::Hold]);
+    deliver_fix(&world, &two);
+    let gate = world.queue.hold_submits();
+    stopped_beside(&world, &one, &gate, || {
+        world.engine().settle(Some(&two));
+    })?;
+    ensure_eq!(
+        world.stage_state(&one, "code"),
+        Some(StageState::Stopped),
+        "the stopped stage"
+    );
+    ensure_eq!(
+        world
+            .terminal
+            .state(&World::identity("fix", "one", "code", 1)),
+        AgentState::Stopped,
+        "the stopped agent"
+    );
+    // A stop starts nothing that waits for room, and the next settle does.
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    let one = fix_begun(&world, "one")?;
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    world.host.set_bound(Some(2));
+    let opened = world.terminal.log.count("open");
+    taken(&world.engine().stop(&one, true))?;
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        opened,
+        "the agents opened once the stop answered"
+    );
+    world.engine().settle(None);
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        opened + 1,
+        "the agents opened once a settle ran"
+    );
+    Ok(())
+}
+
+fn a_stop_while_a_settle_opens_another_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    configure(
+        &world,
+        "Read what is pending for you.",
+        planner_run(None, None),
+    );
+    let id = fix_for(&world, "one", &[PLANNER])?;
+    let start = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("no start")?;
+    let gate = world.place.hold_makes();
+    stopped_beside(&world, &id, &gate, || {
+        world.engine().needs(
+            &start.identity.to_string(),
+            &start.secret.0,
+            "Which design?",
+            StopKind::NeedsAnswer,
+        );
+        world.settle(&id);
+    })?;
+    ensure_eq!(
+        world.terminal.state(&start.identity),
+        AgentState::Stopped,
+        "the stopped agent"
+    );
+    ensure_eq!(runs(&world), vec![planner_id()], "the run woken once");
+    // Neither the settle that ran beside the stop nor a later one moves the
+    // stage on or starts it again, and its question stands.
+    world.settle(&id);
+    let held = world.held(&id).ok_or("no place")?;
+    ensure_eq!(held.stages[0].starts, 1, "the starts of the stage");
+    ensure_eq!(
+        held.stages[0].state,
+        StageState::EndedShort,
+        "the stage after the stop"
+    );
     Ok(())
 }
 

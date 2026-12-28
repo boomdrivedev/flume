@@ -396,7 +396,12 @@ impl Engine {
     /// Every fact of one place, as it stands when asked, the host's queue
     /// read once for it where a stage of it waits for room.
     pub(crate) fn place_status(&self, held: &HeldState) -> PlaceStatus {
-        let until = merge_queue_by();
+        self.place_status_by(held, merge_queue_by())
+    }
+
+    /// [`Engine::place_status`], which waits for the merge queue until
+    /// `until`.
+    pub(crate) fn place_status_by(&self, held: &HeldState, until: Instant) -> PlaceStatus {
         let read = self
             .repository_reads(&[held], &[], until)
             .places
