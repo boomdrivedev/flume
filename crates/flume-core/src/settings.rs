@@ -525,7 +525,10 @@ pub(crate) fn expand(
 
 impl Engine {
     /// What `stage`'s session in `place` starts with under `env`, as the
-    /// profile of its agent finds it, or why the stage is refused, naming it
+    /// profile of its agent finds it, or why the stage is refused, naming it.
+    /// Where the `sources` cannot be read they are the start whose
+    /// conversation this one goes on with, if any, and it keeps that start's
+    /// plugins, so it never opens without a guard that its session had
     /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     pub(crate) fn held_of(
         &self,
@@ -533,7 +536,7 @@ impl Engine {
         resolution: &Resolution,
         terminal: &dyn Terminal,
         stage: &Stage,
-        sources: &crate::context::Named,
+        sources: Result<&crate::context::Named, Option<&Held>>,
         env: &BTreeMap<String, String>,
     ) -> Result<Held, String> {
         let refused = |words: String| format!("the stage `{}` cannot start: {words}", stage.name);
@@ -562,13 +565,25 @@ impl Engine {
             }
             // The plugin that comes with a source goes to a stage that asks
             // the source, and to no other, whoever named it.
-            let (with, without) = crate::context::plugins(stage, sources);
-            for (plugin, layer) in with {
-                Named::join(&mut contents.plugins, &[plugin], layer);
+            match sources {
+                Ok(sources) => {
+                    let (with, without) = crate::context::plugins(stage, sources);
+                    for (plugin, layer) in with {
+                        Named::join(&mut contents.plugins, &[plugin], layer);
+                    }
+                    contents
+                        .plugins
+                        .retain(|plugin| !without.contains(&plugin.name));
+                }
+                Err(Some(earlier)) if earlier.from == Servers::Listed => {
+                    contents.plugins = earlier
+                        .plugins
+                        .iter()
+                        .map(|plugin| plugin.named.clone())
+                        .collect();
+                }
+                Err(_) => {}
             }
-            contents
-                .plugins
-                .retain(|plugin| !without.contains(&plugin.name));
             contents.session_hook = match resolution.agent.kind() {
                 Some(kind) => terminal.session_hook(kind, env).map_err(refused)?,
                 None => None,

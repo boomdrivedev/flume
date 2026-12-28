@@ -9,6 +9,7 @@ use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::machine::materials;
 use flume_core::Retry;
+use flume_fakes::FakeAgent;
 use flume_seams::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -99,6 +100,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "session contents: A source of the host's: the host's rules name the plugin claims, and the agent of a stage that asks for them is given it from host",
             cites: &["32"],
             run: a_source_of_the_hosts,
+        },
+        Scenario {
+            name: "session contents: A session resumed while the sources do not read: its stage asks the source of the plugin claims, and the resumed session is given the plugins that it began with",
+            cites: &["32", "213"],
+            run: a_session_resumed_while_the_sources_do_not_read,
         },
     ]
 }
@@ -464,6 +470,54 @@ fn a_source_of_the_hosts(_: &()) -> Outcome {
         plugins(&held),
         vec![("claims", Layer::Host, "/opt/claims")],
         "the plugins of code"
+    );
+    Ok(())
+}
+
+fn a_session_resumed_while_the_sources_do_not_read(_: &()) -> Outcome {
+    let world = World::new();
+    let mut research = research_that_hibernates();
+    research.stages[0].context = Some(vec![ContextEntry::Name("store".into())]);
+    research.stages[0].prompt = "Talk {{name}} over.\n\n{{needs}}".into();
+    world.kinds.set_kinds(REPOSITORY, vec![research]);
+    world
+        .kinds
+        .set_source(REPOSITORY, "store", the_store(), Some("claims"));
+    world.place.set_answer("print-all", "Every rule.");
+    world.host.set_plugin("claims", Some("/opt/claims"));
+    let talk = World::identity("research", "one", "talk", 1);
+    world.agent.set_session(&talk, "s-1");
+    let session = "s-1".to_string();
+    world
+        .agent
+        .carry_to(FakeAgent::LOGIN, Carry::Yes { session });
+    launched(
+        &world
+            .engine
+            .launch(&launch("research", "one", Some("talk"))),
+    )?;
+    let id = World::id("research", "one");
+    world.settle(&id);
+    let first = world.agent.given(&talk).ok_or("the talk got no command")?;
+    ensure_eq!(
+        plugins(&first),
+        vec![("claims", Layer::Repository, "/opt/claims")],
+        "the plugins that the session began with"
+    );
+    let answer = world.engine().hibernate(&id, false);
+    ensure!(answer.refusal().is_none(), "the hibernation: {answer:?}");
+    world
+        .kinds
+        .unreadable_context(REPOSITORY, "context.store.run: is no list");
+    let answer = world.engine().resume(&id);
+    ensure!(answer.refusal().is_none(), "the resume: {answer:?}");
+    world.settle(&id);
+    let resumed = Identity { resume: 1, ..talk };
+    let held = world.agent.given(&resumed).ok_or("no resumed session")?;
+    ensure_eq!(
+        plugins(&held),
+        plugins(&first),
+        "the plugins of the resumed session"
     );
     Ok(())
 }
