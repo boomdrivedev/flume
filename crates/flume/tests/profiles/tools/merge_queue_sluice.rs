@@ -1007,9 +1007,13 @@ fn a_base_places_branch_over_a_scratch_repository() {
         base: "main".into(),
         drive: "local".into(),
     };
+    let subject = "chore(bolt): people sign in with a passkey";
     let submission = match seam.submit(
         &base_place,
-        &submission_of(&base_place),
+        &SubmissionOf {
+            subject: Some(subject.into()),
+            ..submission_of(&base_place)
+        },
         &SubmitHead::Branch {
             branch: "train/a".into(),
             revision: Revision::new(train.clone()),
@@ -1026,11 +1030,22 @@ fn a_base_places_branch_over_a_scratch_repository() {
     );
     let landed = read_until_decided(&seam, &repository, "main", "train/a");
     assert_eq!(landed.id, submission.id, "the landing read by its branch");
-    assert!(
-        matches!(landed.state, SubmissionState::Landed { .. }),
-        "train/a came to {landed:?}"
-    );
+    let SubmissionState::Landed { commit } = &landed.state else {
+        panic!("train/a came to {landed:?}");
+    };
     let main = on_origin("main").expect("main on the origin");
+    let line = git(
+        &harness.repository.dir,
+        &[
+            "--git-dir",
+            &remote.to_string_lossy(),
+            "log",
+            "-1",
+            "--format=%s",
+            &commit.0,
+        ],
+    );
+    assert!(line.contains(subject), "the landing's first line: {line}");
     assert_eq!(
         git(
             &harness.repository.dir,

@@ -14,8 +14,9 @@
 //! folder, its branch, its head where it has one, its drive, `no_wait` and
 //! `json`, and no `caller`, and but for a take its `launch`, whose
 //! submission it is. A submission given a subject names it as the one line
-//! of `subject`, which sluice writes as the landing's first line, and a
-//! base place's and a take, given none, name none
+//! of `subject`, which sluice writes as the landing's first line, a base
+//! place's by name as any other, and one given none, as a base place's
+//! with no title, and a take name none
 //! (a-landing-writes-one-commit-per-entry-naming-its-work-and-its-verdict).
 //! sluice host
 //! answers `stdout` and `stderr` lines while it runs, then `submitted`,
