@@ -2106,11 +2106,13 @@ impl Engine {
             // the one settle that its launch runs
             // (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
             self.making_written(&id, ReadyAndLive { readiness })?;
+            let live = self.store.read(&id).map(|read| read.state.into_owned());
             self.settle_place(&id);
             return self
                 .store
                 .read(&id)
                 .map(|read| read.state.into_owned())
+                .or_else(|| self.done_and_gone(live?))
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let waits = failed && !kind.starts_unready;
@@ -2124,6 +2126,24 @@ impl Engine {
             .read(&id)
             .map(|read| read.state.into_owned())
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
+    }
+
+    /// The place `live`, as its launch made it live, with its work over: its
+    /// launch's own settle took its run to its kind's end, and nobody waits
+    /// for its ends, so this computer let go of it. None where the store of
+    /// its drive holds no such end
+    /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+    fn done_and_gone(&self, mut live: HeldState) -> Option<HeldState> {
+        let id = crate::drive::store_id(live.trace.as_ref())?;
+        let ended = self.drive_of(&live.place).place(&id).ok()??.ended?;
+        if ended.outcome != "done" {
+            return None;
+        }
+        live.phase = Phase::Over {
+            over: Over::Done,
+            kept: None,
+        };
+        Some(live)
     }
 
     /// Records that what the place `id` stands on is made, before anything

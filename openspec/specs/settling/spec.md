@@ -74,6 +74,11 @@ Once the last stage of a kind that lands nothing delivered, or was finished by i
 - **WHEN** the one stage of a kind that lands nothing delivers its commit, its agent quiet, and the place has the recipient `ops`
 - **THEN** the place's work is over as `done` in words that name no caller, nothing is submitted, the place is removed, its branch is kept, and `ops` still collects the stage's end
 
+#### Scenario: A launch that reaches its kind's end
+
+- **WHEN** a statechart kind lands nothing, and the settle that its launch runs moves its every region to its final state
+- **THEN** each region that reads another's state moved before the place was over, the launch is answered as launched, its place over as `done`, and no place stands
+
 #### Scenario: A bad end and a question
 
 - **WHEN** the agent of such a stage is lost, and in another place asks its caller a question
