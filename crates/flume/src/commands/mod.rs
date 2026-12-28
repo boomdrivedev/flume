@@ -686,7 +686,10 @@ struct LaunchArgs {
     /// The line that the work lands under, after the type that its kind
     /// lands as, for a reader of the release notes: one line of 1 to 200
     /// characters. The place's name in words where none is given. A title
-    /// with a type of its own, such as `fix: `, keeps it.
+    /// with a type of its own, such as `fix: `, keeps it. The title of a
+    /// base place, one whose kind has no stages, lands after the type
+    /// `chore(bolt)` instead; a base place with no title lands under the
+    /// merge queue's own line.
     #[arg(long, value_name = "TITLE")]
     title: Option<String>,
     #[arg(long, conflicts_with = "brief_file")]
@@ -2444,6 +2447,38 @@ mod tests {
         let title = "A settle reads each place once";
         assert_eq!(launched(&["--title", title]).title.as_deref(), Some(title));
         assert_eq!(launched(&[]).title, None);
+    }
+
+    /// command-line's "What the help says of a base place": the help of
+    /// `--title` and the description of the `launch` tool's `title`
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[test]
+    fn a_titles_help_says_what_a_base_place_lands_under() {
+        use clap::CommandFactory;
+        let cli = Cli::command();
+        let help = cli
+            .find_subcommand("launch")
+            .and_then(|launch| launch.get_arguments().find(|of| of.get_id() == "title"))
+            .and_then(|title| title.get_long_help().or(title.get_help()))
+            .expect("the help of --title")
+            .to_string();
+        let tools = mcp::tools();
+        let described = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .and_then(|launch| launch["inputSchema"]["properties"]["title"]["description"].as_str())
+            .expect("the description of title");
+        for said in [help.as_str(), described] {
+            let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+            for words in [
+                "lands after the type `chore(bolt)`",
+                "a base place with no title lands under the merge queue's own line",
+            ] {
+                assert!(said.contains(words), "{words:?} is not in: {said}");
+            }
+        }
     }
 
     /// command-line's "An id on the command line": the launch the core is

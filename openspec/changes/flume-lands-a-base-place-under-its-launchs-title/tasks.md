@@ -10,7 +10,7 @@ No task runs a test, a browser or the gate: each names the tests to write, and t
 
 ## 2. The words of a launch
 
-- [ ] 2.1 The help of `--title` in `crates/flume/src/commands/mod.rs` and the description of `title` in `mcp.rs` say what `command-line`'s delta asks for, in words for any host's operator. Write the unit test `a_titles_help_says_what_a_base_place_lands_under`, which reads both. Done when the commit holds the words and the test.
+- [x] 2.1 The help of `--title` in `crates/flume/src/commands/mod.rs` and the description of `title` in `mcp.rs` say what `command-line`'s delta asks for, in words for any host's operator. Write the unit test `a_titles_help_says_what_a_base_place_lands_under`, which reads both. Done when the commit holds the words and the test.
 - [ ] 2.2 The site says it. In `guides/merge-queue.md`, "The line a place lands under" gives a base place's line, its type, a title with a type of its own and the launch with no title, with a row of the table for a bolt with a title and one for a bolt without; "Launching one, and the places on its branch" launches `train--spring` with a `--title` that says its goal. `reference/commands.md` says it at `--title`, and `guides/kinds.mdx` says at `lands_as` that a base place's title takes `chore(bolt)` instead. Done when each of the three pages says it and no page says that a base place never gives a line.
 
 ## 3. The last look
