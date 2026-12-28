@@ -15,4 +15,4 @@ No task runs a test, a browser or the gate: each names the tests to write, and t
 
 ## 3. The last look
 
-- [ ] 3.1 Format by itself with `devenv shell -- cargo fmt --all`, then run the lint and the type check of the crates changed, once, in one run: `sluice exec <base> -- moon run seams:lint core:lint conformance:lint flume:lint`. Clippy compiles every target of each crate, so it is their type check too. Done when both pass and the commit holds what they changed.
+- [x] 3.1 Format by itself with `devenv shell -- cargo fmt --all`, then run the lint and the type check of the crates changed, once, in one run: `sluice exec <base> -- moon run seams:lint core:lint conformance:lint flume:lint`. Clippy compiles every target of each crate, so it is their type check too. Done when both pass and the commit holds what they changed.
