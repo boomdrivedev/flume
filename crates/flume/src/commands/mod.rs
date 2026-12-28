@@ -205,7 +205,8 @@ enum Command {
     },
     /// End the place's agent and nothing else.
     Stop(Forced),
-    /// End a conversation, which then counts as delivered.
+    /// End a conversation, or a stage that stopped short on a question and
+    /// owes nothing more; either then counts as delivered.
     Finish(Forced),
     /// Give up the place's work.
     Drop(Forced),

@@ -13,9 +13,9 @@
 use crate::joined::SharedState;
 use crate::machine::asks::requests::StoppedShort;
 use crate::prompt::{addressed, group_text, listed_names};
-use crate::reading::find_group;
+use crate::reading::{find_group, Facts};
 use crate::start::Starts;
-use crate::{Act, Answer, Engine, KEEP_OPEN, POLL};
+use crate::{Act, Answer, Bound, Engine, KEEP_OPEN, POLL};
 use flume_seams::*;
 
 /// How long a stop-short its agent makes in its session after taking an
@@ -317,9 +317,44 @@ impl Engine {
                 unmade?,
             ));
         }
+        let what = self.owed_words(&held, &bound, index, start, &facts)?;
+        let unmade = unmade
+            .map(|unmade| format!(" {unmade}"))
+            .unwrap_or_default();
+        // A commits deliverable never counts while a file git tracks differs
+        // from the head (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+        let tree = match (&facts.tree, facts.changed.as_slice()) {
+            (Some(why), _) => format!(" Its commit does not count while {why}."),
+            (None, []) => String::new(),
+            (None, changed) => format!(
+                " Its commit does not count while a file git tracks differs from the head: commit or restore {}.",
+                changed.join(", ")
+            ),
+        };
+        Some(format!(
+            "The {} stage's deliverable does not exist yet. It is {what}.{tree}{unmade} Deliver it before you stop, or stop short: {stop_short}",
+            declared.name,
+        ))
+    }
+
+    /// What the stage at `index` owes, in the stop check's words: its
+    /// deliverable, made since the last ask of `start`, its start, as `facts`
+    /// read it; none for a stage that delivers nothing or whose deliverable
+    /// does not read.
+    pub(crate) fn owed_words(
+        &self,
+        held: &HeldState,
+        bound: &Bound,
+        index: usize,
+        start: &StartHeld,
+        facts: &Facts,
+    ) -> Option<String> {
+        let place = &held.place;
+        let declared = held.declared(index);
+        let since = since_last_ask(start);
         let change = bound.change.as_ref().map(|change| change.path(&place.name));
         let change = change.as_deref().unwrap_or("the place's change");
-        let what = match declared.deliverables.first()? {
+        Some(match declared.deliverables.first()? {
             Deliverable::Claims => format!(
                 "claims: a version proposed {since} under the origin {}",
                 place.claims_origin.as_deref().unwrap_or("the place keeps")
@@ -349,24 +384,7 @@ impl Engine {
                 "committed report: the file {path} in a commit made {since}"
             ),
             Deliverable::Unreadable { .. } => return None,
-        };
-        let unmade = unmade
-            .map(|unmade| format!(" {unmade}"))
-            .unwrap_or_default();
-        // A commits deliverable never counts while a file git tracks differs
-        // from the head (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
-        let tree = match (&facts.tree, facts.changed.as_slice()) {
-            (Some(why), _) => format!(" Its commit does not count while {why}."),
-            (None, []) => String::new(),
-            (None, changed) => format!(
-                " Its commit does not count while a file git tracks differs from the head: commit or restore {}.",
-                changed.join(", ")
-            ),
-        };
-        Some(format!(
-            "The {} stage's deliverable does not exist yet. It is {what}.{tree}{unmade} Deliver it before you stop, or stop short: {stop_short}",
-            declared.name,
-        ))
+        })
     }
 }
 

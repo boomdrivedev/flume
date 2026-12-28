@@ -143,6 +143,65 @@ to end (109, 212).
 - **WHEN** a caller finishes a place whose talk conversation hibernates
 - **THEN** talk reads delivered and the next stage starts as 40 and 47 allow, no agent closed through the terminal (40, 109, 212)
 
+### Requirement: A finish ends a stage that waits on its question
+
+A finish SHALL take a stage that stopped short needing an answer: its
+agent SHALL be asked nothing and ended, once quiet or when forced, and
+the stage SHALL end delivered. No next stage SHALL start and nothing
+SHALL be submitted while that agent lives, and a settle SHALL end one
+that the finish did not. The finish SHALL be recorded as one, never as
+an answer (109, 24, 40, 42).
+
+#### Scenario: A fix that committed and then asked
+
+- **WHEN** a fix's code agent commits, stops short needing an answer, and its caller finishes the place
+- **THEN** code reads delivered, its agent is sent no word and is ended, and the fix is submitted (24, 47, 109)
+
+#### Scenario: The agent does not end
+
+- **WHEN** the terminal does not end the agent at the finish of its question
+- **THEN** the finish says that the stage is finished and the agent did not end, code reads delivered, nothing is submitted, and the settle that ends the agent submits the fix (31, 40, 109)
+
+### Requirement: A finish of a question counts from the stage's entry
+
+A finish of a stage that waits on its question SHALL count its
+deliverable from the stage's entry, whatever answers it took since. It
+SHALL be refused, naming what is missing, where the deliverable does not
+exist or a file that git tracks holds an uncommitted change, forced or
+not (24, 25, 109).
+
+#### Scenario: Committed before its last answer
+
+- **WHEN** a code agent commits, asks, takes an answer in its session, asks again with no new commit, and its caller finishes the place
+- **THEN** code reads delivered at that commit (25, 109)
+
+#### Scenario: Something is missing
+
+- **WHEN** a caller finishes a stage that asked with a task open, with a tracked file changed, or with nothing made
+- **THEN** the finish is refused naming the task, the file or the commits that are missing, the agent is not ended, and the question stands (24, 109)
+
+### Requirement: A finish of a question that is refused
+
+A finish of a stage that waits on its question SHALL be refused while a
+take on the question holds, for a stage that delivers claims, and where
+versions of the place wait on the person. Of a finish and an answer that
+come at one moment, one alone SHALL be taken (42, 53, 109, 212).
+
+#### Scenario: A finish while an answer is taken
+
+- **WHEN** a caller finishes the place while an answer's words are being handed to its agent
+- **THEN** the finish is refused naming the answer being taken, the answer is recorded and the stage goes on (42, 53)
+
+#### Scenario: An answer after the finish
+
+- **WHEN** an answer names the question of a stage that its caller finished
+- **THEN** the answer is refused and nothing is typed (42)
+
+#### Scenario: Claims wait
+
+- **WHEN** a caller finishes a stage that asked and delivers claims, or one whose place has versions that wait on the person
+- **THEN** the finish is refused naming the stage, and the versions where they wait (109, 212)
+
 ### Requirement: A retry of a lost conversation waits while its session runs
 
 A retry of a conversation's stage reported lost SHALL be taken at once

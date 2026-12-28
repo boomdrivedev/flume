@@ -851,7 +851,7 @@ impl Engine {
         }
         match held.stages[index].state {
             StageState::Delivered | StageState::Finished | StageState::Repeating => {
-                self.run_over(id) || self.advance(id)
+                self.end_finished(id, &held, index) || self.run_over(id) || self.advance(id)
             }
             StageState::EndedShort => {
                 self.found_work(id, held.current) || self.close_step(id, &held, index)
@@ -877,8 +877,9 @@ impl Engine {
     /// `brought_back`, which ends what stands in its pane once quiet, or
     /// leaves it for a person in a conversation's; `read_end`
     /// for a begun, stuck or lost one, which closes it delivered or lost,
-    /// or ends what stands in a lost stage's pane once quiet; and
-    /// `close_session` for one ended short, which lets its agent go. It
+    /// or ends what stands in a lost stage's pane once quiet;
+    /// `close_session` for one ended short, which lets its agent go; and
+    /// `end_finished` for one its caller finished on its question. It
     /// reads the agent and the place's deliverable, and never the merge
     /// queue (every-step-of-a-start-reads-whether-its-agent-lives-first,
     /// places-are-independent). True when it changed something.
@@ -921,8 +922,45 @@ impl Engine {
             }
             StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),
             StageState::EndedShort => self.close_session(id, at),
+            StageState::Delivered | StageState::Finished => self.end_finished(id, held, index),
             _ => false,
         }
+    }
+
+    /// Ends, once quiet, the agent of the stage at `index` that its caller
+    /// finished while it waited on an answer, where the finish ended the
+    /// stage and not its agent. Until then the place starts and submits
+    /// nothing. True once its exit is heard
+    /// (a-conversation-ends-only-on-its-callers-finish,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    fn end_finished(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+        let stage = &held.stages[index];
+        let Some(start) = stage
+            .start
+            .as_ref()
+            .filter(|start| !start.exited() && !start.command)
+        else {
+            return false;
+        };
+        let asked = EndKey::Stage {
+            stage: stage.name.clone(),
+            start: start.n,
+            state: StageState::EndedShort,
+            answered: start.answered,
+        };
+        let finished = held
+            .ends
+            .iter()
+            .any(|end| end.answer.is_none() && end.of.end_key() == asked);
+        if !finished
+            || self.observe(id, start, crate::Look::Life).exited()
+            || !self.read_agent(id, start).quiet()
+            || self.close_agent(id, start).is_err()
+        {
+            return false;
+        }
+        self.record_of(id, Some(&start.identity));
+        self.observe(id, start, crate::Look::Life).exited()
     }
 
     /// Closes each start of the place `id` under `exited`, which flume

@@ -17,7 +17,7 @@ sidebar:
 | `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
 | `flume stop <place>` | End the place's agent and nothing else. |
-| `flume finish <place>` | End a conversation's agent; the conversation counts as delivered. |
+| `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered. |
 | `flume drop <place>` | Give up the place's work, and tidy it. |
 | `flume done <place>` | Declare complete the work of a place whose kind does not land, and tidy it. |
 | `flume priority <place> <n>` | Set the place's priority in the host's queue. |
@@ -781,7 +781,7 @@ flume done <place> [--force]
 | Command | Ends the agent, then |
 |---|---|
 | `stop` | nothing more: the stage waits for a retry or a drop |
-| `finish` | the conversation counts as delivered |
+| `finish` | the conversation, or the stage that waits on its question, counts as delivered |
 | `drop` | starts nothing more and tidies the place |
 | `done` | declares the work complete and tidies the place; refused for a kind that lands |
 
@@ -799,6 +799,17 @@ hibernation and the stage reads stopped, or, where it waits on its
 answer, leaves it waiting with its close read stopped, so nothing
 resumes it. `finish` counts a hibernating conversation delivered, and
 `drop` and `done` end its work.
+
+`finish` also takes a stage that stopped short on a question, when you
+want nothing more of it. Its agent is asked nothing and ended, and the
+stage counts as delivered with what it made since it was entered, before
+or after an answer. `finish` is refused, and `--force` does not change it:
+
+- where the stage's deliverable does not exist, or a file that git tracks
+  holds an uncommitted change: the refusal names what is missing
+- while an answer to the question is being taken
+- for a stage that delivers claims, and where versions of the place wait
+  on the person
 
 `drop` first withdraws what the merge queue holds of the place
 ([A dropped place leaves the queue](/guides/merge-queue/#a-dropped-place-leaves-the-queue)).

@@ -11,17 +11,19 @@ use crate::accounts::{Choice, Programs};
 use crate::base::base_place;
 use crate::context::{ContextUnread, ContextWanted, StartContext};
 use crate::ends::tidied_in;
-use crate::hibernate::{hibernated_waiting, hibernating};
+use crate::hibernate::{hibernated_waiting, hibernating, hibernation_claimed};
 use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::requests::{
-    AnswerClaimed, CallerAsked, ClaimLetGo, DecisionAnswered, HandingEnded, HandingMarked,
-    HibernatedStopped, MoveTaken, RetryTaken, SessionStopped, WordsSent,
+    being_taken, AnswerClaimed, CallerAsked, ClaimLetGo, DecisionAnswered, HandingEnded,
+    HandingMarked, HibernatedStopped, MoveTaken, RetryTaken, SessionStopped, StageFinished,
+    WordsSent,
 };
-use crate::machine::asks::runs::{Resuming, StartEnds};
+use crate::machine::asks::runs::{Resuming, StageEnded, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
+use crate::reading::{tree_at, Facts};
 use crate::start::{headed, Start, Starts};
 use crate::status::{merge_queue_by, waiting_on};
 use crate::{Act, Answer, Engine, PlaceLanded, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
@@ -1195,7 +1197,9 @@ impl Engine {
     /// end: its agent hibernates, its session kept, and it waits on the
     /// person's round, whose end ends it; one that waits on its round
     /// already is refused, naming its origin
-    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). A stage
+    /// that stopped short on a question is finished too, as
+    /// [`Engine::finish_asking`] finishes it.
     pub fn finish(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
@@ -1210,7 +1214,7 @@ impl Engine {
                     || state == StageState::Hibernating)
         });
         let Some(index) = current else {
-            return Answer::refused(format!("the place {place} runs no conversation"));
+            return self.finish_asking(place, force);
         };
         let Some(start) = held.stages[index].start.clone() else {
             return Answer::refused(format!("the place {place}'s conversation has no agent"));
@@ -1228,21 +1232,9 @@ impl Engine {
         }
         // A talk whose claims still wait ends by the person's round on them
         // (a-stages-end-takes-the-policy-auto-or-manual).
-        let proposes = match held.place.claims_origin {
-            None => false,
-            Some(_) => match self.bound(&held.place) {
-                Err(reason) => return Answer::refused(reason),
-                Ok(bound) => match self.round_of(&held, &bound) {
-                    RoundRead::Waiting { versions } => !versions.is_empty(),
-                    RoundRead::Ended { .. } => false,
-                    RoundRead::CouldNotRead { .. } if force => false,
-                    RoundRead::CouldNotRead { reason } => {
-                        return Answer::refused(format!(
-                            "whether claims of the place {place} wait on the person could not be read: {reason}; ask again forced to finish it without that"
-                        ));
-                    }
-                },
-            },
+        let proposes = match self.versions_wait(&held, force) {
+            Ok(versions) => !versions.is_empty(),
+            Err(why) => return Answer::refused(why),
         };
         let reading = (!start.exited()).then(|| self.read_agent(place, &start));
         let running = reading
@@ -1317,6 +1309,214 @@ impl Engine {
         }
         self.settle_place(place);
         self.acted(Act::Finish, place)
+    }
+
+    /// The versions of the place `held` that wait on the person, or why that
+    /// could not be read, which a forced finish passes over.
+    fn versions_wait(&self, held: &HeldState, force: bool) -> Result<Vec<String>, String> {
+        if held.place.claims_origin.is_none() {
+            return Ok(vec![]);
+        }
+        let bound = self.bound(&held.place)?;
+        match self.round_of(held, &bound) {
+            RoundRead::Waiting { versions } => Ok(versions),
+            RoundRead::Ended { .. } => Ok(vec![]),
+            RoundRead::CouldNotRead { .. } if force => Ok(vec![]),
+            RoundRead::CouldNotRead { reason } => Err(format!(
+                "whether claims of the place {} wait on the person could not be read: {reason}; ask again forced to finish it without that",
+                held.place.id
+            )),
+        }
+    }
+
+    /// Finishes the stage that the place waits on an answer of: its caller
+    /// wants nothing more, so its agent is asked nothing and ended, once
+    /// quiet or forced, and the stage ends delivered. It counts what the
+    /// stage made since its entry, whatever answers it took since
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask). It is
+    /// refused, naming why, where the deliverable is missing, where a file
+    /// that git tracks holds an uncommitted change, while an answer's take
+    /// holds, for a stage that delivers claims, and where versions of the
+    /// place wait on the person
+    /// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+    /// The stage ends in the write that takes the finish, before its agent is
+    /// ended, so no answer is taken between the two. No next stage starts
+    /// and nothing is submitted while the agent lives, and a settle ends one
+    /// that did not end here.
+    fn finish_asking(&self, place: &PlaceId, force: bool) -> Answer {
+        let settling = self.settling(place, true);
+        self.settle_takes(place);
+        let Some(read) = self.store.read(place) else {
+            return Answer::refused(self.no_place(place));
+        };
+        let held = read.state;
+        let asking = waited_key(&held).zip(answer_index(&held));
+        let Some((key, index)) = asking else {
+            return Answer::refused(format!(
+                "the place {place} runs no conversation, and waits on no answer to a question"
+            ));
+        };
+        let stage = &held.stages[index];
+        let Some(start) = stage.start.clone() else {
+            return Answer::refused(format!("the stage {} of {place} has no start", stage.name));
+        };
+        let taking = held
+            .ends
+            .iter()
+            .find(|end| end.of.end_key() == key)
+            .and_then(|end| being_taken(end, place, self.host.now()));
+        if let Some(taking) = taking {
+            return Answer::refused(format!("{taking}, so nothing was finished"));
+        }
+        if held.declared(index).proposes() {
+            return Answer::refused(format!(
+                "the stage {} of {place} delivers claims, which the person's round ends and no finish does",
+                stage.name
+            ));
+        }
+        match self.versions_wait(&held, force) {
+            Ok(versions) if versions.is_empty() => {}
+            Ok(versions) => {
+                return Answer::refused(format!(
+                    "versions of the place {place} wait on the person, so its stage {} is not finished: {}",
+                    stage.name,
+                    versions.join(", ")
+                ))
+            }
+            Err(why) => return Answer::refused(why),
+        }
+        // An agent that is closed to hibernate goes on closing first.
+        if hibernation_claimed(&held) {
+            return Answer::refused(format!(
+                "the agent {} is being ended to hibernate; ask again once it ended",
+                start.identity
+            ));
+        }
+        let lives = !start.exited() && {
+            let reading = self.read_agent(place, &start);
+            let lives = reading.state != AgentState::Stopped;
+            if lives && !reading.quiet() && !force {
+                return Answer::refused(format!(
+                    "the agent {} is not quiet; ask again forced to finish it",
+                    start.identity
+                ));
+            }
+            lives
+        };
+        let (state, facts) = match self.finished_facts(&held, index) {
+            Ok(read) => read,
+            Err(missing) => {
+                return Answer::refused(format!(
+                    "the stage {} of {place} is not finished: {missing}",
+                    stage.name
+                ))
+            }
+        };
+        let finished = self.ask_or_why(
+            place,
+            StageFinished {
+                key,
+                finish: CallerAsk::Finish {
+                    stage: index,
+                    words: None,
+                    by: self.giver(None),
+                    forced: force,
+                },
+                ended: StageEnded {
+                    identity: start.identity.clone(),
+                    state,
+                    head: facts.head,
+                    report: facts.report,
+                    lines: self.store.made(place),
+                    round: None,
+                },
+            },
+        );
+        match finished {
+            Ok(Some(Ok(()))) => {}
+            Ok(Some(Err(why))) | Err(why) => return Answer::refused(why),
+            Ok(None) => return Answer::refused(self.no_place(place)),
+        }
+        if lives {
+            let what = format!("the agent {}", start.identity);
+            let unended = match self.close_agent(place, &start) {
+                Ok(closed) => unrecorded(&what, None, closed, true),
+                Err(reason) => Some(format!(
+                    "the stage {} of {place} is finished, and {what} did not end: {reason}; a settle ends it once it is quiet",
+                    stage.name
+                )),
+            };
+            if let Some(why) = unended {
+                return Answer::refused(why);
+            }
+        }
+        drop(settling);
+        self.settle_place(place);
+        self.acted(Act::Finish, place)
+    }
+
+    /// What the stage at `index` made since its entry, and the state that its
+    /// caller's finish ends it in: finished for a talk, which owes nothing,
+    /// and delivered for any other. Or each thing that is missing: its
+    /// deliverable, with each task still open, a line of a thing it makes,
+    /// and each file that git tracks and that holds an uncommitted change.
+    fn finished_facts(
+        &self,
+        held: &HeldState,
+        index: usize,
+    ) -> Result<(StageState, Facts), String> {
+        let bound = self.bound(&held.place)?;
+        // At a finish the stage's last ask is its entry.
+        let mut entry = held.clone();
+        if let Some(start) = entry.stages[index].start.as_mut() {
+            start.asked = None;
+        }
+        let facts = self.facts(&entry, &bound, Some(index));
+        let declared = held.declared(index);
+        let mut missing = vec![];
+        // A commits deliverable that only the tree holds back is made.
+        let made = facts.deliverable || !facts.changed.is_empty() || facts.tree.is_some();
+        let open: Vec<&str> = match (&facts.change, declared.deliverables.first()) {
+            (Some(ChangeRead::Read { facts }), Some(Deliverable::TasksTicked)) => facts
+                .tasks
+                .iter()
+                .filter(|task| !task.ticked)
+                .map(|task| task.text.as_str())
+                .collect(),
+            _ => vec![],
+        };
+        if !declared.talk() && (!made || !open.is_empty()) {
+            let start = entry.stages[index].start.as_ref();
+            let owed = start
+                .and_then(|start| self.owed_words(&entry, &bound, index, start, &facts))
+                .unwrap_or_else(|| "a deliverable that flume can read".into());
+            let open = match open.as_slice() {
+                [] => String::new(),
+                open => format!("; still open: {}", open.join("; ")),
+            };
+            missing.push(format!("its deliverable does not exist, {owed}{open}"));
+        }
+        if !facts.unmade.is_empty() {
+            missing.push(format!(
+                "no line names what it makes, {}",
+                facts.unmade.join(", ")
+            ));
+        }
+        let place = &held.place;
+        let read = bound.place.read(&place.place_ref());
+        let (changed, unread) = tree_at(read, place.counts_from(&facts.head));
+        missing.extend(unread);
+        if !changed.is_empty() {
+            missing.push(format!(
+                "files that git tracks hold uncommitted changes, {}",
+                changed.join(", ")
+            ));
+        }
+        match missing.is_empty() {
+            true if declared.talk() => Ok((StageState::Finished, facts)),
+            true => Ok((StageState::Delivered, facts)),
+            false => Err(missing.join("; and ")),
+        }
     }
 
     /// Answers the decision standing at `region` of a statechart place
