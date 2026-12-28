@@ -1033,7 +1033,7 @@ With a place, status SHALL give its agent's address and each message there in th
 #### Scenario: A message in each state
 
 - **WHEN** the engine scenario `place status: status gives each message at a place's address` asks status of a begun fix, its agent working and giving no channel, with one message confirmed, one noticed twice and unread, and one waiting
-- **THEN** status gives the three in that order, the second with the later notice's time, and the third waiting on its agent's work
+- **THEN** status gives the three in that order, each with when it was sent, the second with the later notice's time, the third waiting on its agent's work, and the last two alone waiting until their agent confirms them
 
 #### Scenario: A message behind a standing notice
 
@@ -1043,7 +1043,16 @@ With a place, status SHALL give its agent's address and each message there in th
 #### Scenario: The person's form
 
 - **WHEN** the unit test `status_gives_a_places_messages` writes the person's form of a place with a message from `ops` noticed at 14:02 and one waiting on its stage's answer
-- **THEN** the form gives, under the place, the first noticed at 14:02 with its first line, and the second naming that the stage waits on an answer
+- **THEN** the form gives, under the place, the first noticed at 14:02 with its first line, and the second naming that the stage waits on an answer, each with when it was sent and that it waits until its agent confirms it
+
+### Requirement: Status says when a message was sent and until when it waits
+
+Status SHALL give each unconfirmed message at an address with when it was sent and that it waits until its agent confirms it, `at` and `waits_until`, `confirmed`, in the machine's form. The person's form SHALL say both, and give each time of a message in the reader's local time (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+
+#### Scenario: The reader's local time
+
+- **WHEN** the unit test `a_messages_times_are_in_the_readers_zone` writes a message sent at 14:02 UTC for a reader five hours west of UTC
+- **THEN** the line says that it was sent at 09:02 with its day, and that it waits until its agent confirms it
 
 ### Requirement: Status gives each message left at a place that ended
 

@@ -1771,6 +1771,15 @@ pub enum MessageWaits {
     Question,
 }
 
+/// What ends the wait of a message at an address: its agent's confirm, and
+/// nothing else, no time among it
+/// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageWaitsUntil {
+    Confirmed,
+}
+
 /// A message unconfirmed at the address of a place that ended, as status
 /// of the host gives it, read from the log alone: the address, the
 /// message's key, who sent it, when, its first line, whether it is
@@ -1793,8 +1802,9 @@ pub struct UndeliveredMessage {
 /// key, who sent it where its first line names one, when it was recorded,
 /// its words' first line, each hand-over with its way and when, whether it
 /// is expired for the address, its state and since when, when its last
-/// notice was posted, when and by what its agent read it, and what one
-/// that waits waits on.
+/// notice was posted, when and by what its agent read it, what one that no
+/// notice covered waits on, and, until its agent confirms it, that it waits
+/// until then.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingMessage {
     pub key: String,
@@ -1814,6 +1824,8 @@ pub struct PendingMessage {
     pub read: Option<Delivery>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<MessageWaits>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_until: Option<MessageWaitsUntil>,
 }
 
 /// A role's run as status gives it under its address: what its source's

@@ -48,7 +48,8 @@ toml.workspace = true
 toml_edit.workspace = true
 clap.workspace = true
 libc.workspace = true
-chrono.workspace = true
+# With the local zone, in which a person reads when a message was sent.
+chrono = { workspace = true, features = ["clock"] }
 chrono-tz.workspace = true
 opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true
