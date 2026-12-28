@@ -1230,6 +1230,35 @@ fn submit_holds_no_wait_and_a_step_decides() {
     );
 }
 
+/// seam-fakes' "A test's count of the asks".
+#[test]
+fn the_fake_queue_counts_what_it_is_asked() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    let queue = FakeMergeQueue::new(git.clone());
+    for branch in ["fix/one", "fix/two"] {
+        git.set_branch("/r", branch, &base);
+        git.commit("/r", branch, &["a"]);
+    }
+    let open = queue.hand_submission("/r", "fix/one", "main", SubmissionState::Waiting);
+    let heard = |branch: &str| queue.heard("/r", "main", branch);
+    let found = Some(ReadAcross::from(SubmissionRead::Found { submission: open }));
+    assert_eq!(heard("fix/one"), found);
+    assert_eq!(heard("fix/one"), found);
+    assert_eq!(queue.asks(), vec!["status main"], "two reads of one record");
+    queue.hand_submission("/r", "fix/two", "main", SubmissionState::Waiting);
+    assert_eq!(heard("fix/one"), found);
+    assert_eq!(queue.asks().len(), 2, "once main's records moved");
+    assert_eq!(heard("fix/none"), Some(SubmissionRead::None.into()));
+    assert_eq!(queue.asks().len(), 2, "a branch submitted nowhere");
+    queue.hear_nothing();
+    assert_eq!(heard("fix/one"), None);
+    assert_eq!(queue.asks().len(), 2, "with nothing heard");
+    assert_eq!(queue.log.count("heard"), 5, "the reads of what was heard");
+    queue.hear_again();
+    assert_eq!(heard("fix/one"), found);
+}
+
 #[test]
 fn the_fakes_checks_name_the_base_and_log_nothing() {
     // Forming the checks is no act of the merge queue: the fake names the

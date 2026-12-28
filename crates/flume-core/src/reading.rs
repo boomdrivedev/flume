@@ -645,7 +645,7 @@ impl Engine {
         start: &StartHeld,
     ) -> AgentState {
         let identity = &start.identity;
-        match (self.agent_on(start).state(), agent) {
+        let state = match (self.agent_on(start).state(), agent) {
             (AgentState::Asking, Some(agent))
                 if !agent.parts().builds(Part::Asking)
                     || agent.asking(folder, identity) == Reading::Yes =>
@@ -654,7 +654,9 @@ impl Engine {
             }
             (AgentState::Asking, _) => AgentState::Unknown,
             (state, _) => state,
-        }
+        };
+        self.watches.note(start, state);
+        state
     }
 
     /// Whether the agent of `start` waits on a question it put to a
@@ -672,7 +674,9 @@ impl Engine {
         if agent.parts().builds(Part::Asking) {
             return agent.asking(folder, &start.identity);
         }
-        asking_of(self.agent_on(start).state())
+        let state = self.agent_on(start).state();
+        self.watches.note(start, state);
+        asking_of(state)
     }
 
     /// Whether own work the agent of `start` started still runs: its

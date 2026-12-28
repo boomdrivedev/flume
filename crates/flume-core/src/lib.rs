@@ -257,6 +257,12 @@ pub struct Engine {
     /// now reads through, so it reads each start's watch once; none
     /// outside a status (one-observation-says-whether-a-starts-agent-lives).
     seen: Mutex<Option<Arc<observe::Seen>>>,
+    /// What the terminal answered of the agents of the place that this
+    /// engine settles now, none outside a settle.
+    asked: observe::Asked,
+    /// What a settle that names no place read of the branches with nothing
+    /// submitted, none outside such a settle.
+    unsubmitted: submit::Unsubmitted,
     /// Takes in what a place's agent left for flume host, which a step
     /// calls once it reads the agent exited and before it judges the
     /// start, and a stop-short before it reads its prompt's receipt; none in an engine whose agents leave nothing
@@ -413,6 +419,8 @@ impl Engine {
             watches: Arc::default(),
             turns: None,
             seen: Mutex::default(),
+            asked: observe::Asked::default(),
+            unsubmitted: submit::Unsubmitted::default(),
             left: None,
         }
     }

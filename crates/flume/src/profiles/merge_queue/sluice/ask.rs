@@ -46,6 +46,17 @@
 //! (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
 //! Nothing is written to disk.
 //!
+//! What flume host's subscription hears of a folder is kept here too, each
+//! overview whole ([`heard`]), so a settle asks for no overview of a folder
+//! that is heard. The subscription and an ask are two connections, so an
+//! overview can be older than flume's own act. Each act of flume's that
+//! changes a queue so marks its folder as it begins and as it ends
+//! ([`mark`]), and a marked folder is not heard until sluice host has
+//! answered an overview that flume asked for since. Of two overviews the one
+//! whose versions are later stands, since sluice's version of a base only
+//! grows
+//! (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+//!
 //! Each wait ends at [`WITHIN`] for a line, and where the profile gives
 //! them, at the read's moment and at its process's halt
 //! ([`crate::line`]).
@@ -55,7 +66,7 @@ use flume_seams::{LaunchedBy, Seconds, SubmissionOf};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 /// How long flume waits for each line sluice host answers.
@@ -450,6 +461,32 @@ pub fn kept_at(folder: &str, base: &str, version: &Value) -> Option<Value> {
         .map(|(_, records)| records.clone())
 }
 
+/// Which of `bases`, each with its version, `names` picks by the records of
+/// `folder` kept at that version, none given for a base whose records are not
+/// kept there.
+pub fn picked(
+    folder: &str,
+    bases: &[(String, Value)],
+    names: impl Fn(&str, Option<&Value>) -> bool,
+) -> Vec<(String, Value)> {
+    let kept = kept()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut key = (folder.to_string(), String::new());
+    bases
+        .iter()
+        .filter(|(base, version)| {
+            key.1.clone_from(base);
+            let records = kept
+                .get(&key)
+                .filter(|(at, _)| !version.is_null() && at == version)
+                .map(|(_, records)| records);
+            names(base, records)
+        })
+        .cloned()
+        .collect()
+}
+
 /// Keeps the records of `base` in `folder` read at `version`, and lets go
 /// of the bases of `folder` that `bases` no longer names.
 pub fn keep(folder: &str, bases: &[String], base: &str, version: &Value, records: &Value) {
@@ -517,5 +554,248 @@ pub fn keep_whole(folder: &str, whole: Whole) {
     let last = lasts.entry(folder.to_string()).or_default();
     if last.whole.as_ref().is_none_or(|kept| kept.at <= whole.at) {
         last.whole = Some(whole);
+    }
+}
+
+/// What the subscription holds of one folder, and whether flume's own acts
+/// let it be heard.
+#[derive(Default)]
+struct Hearing {
+    /// The subscription follows the folder.
+    followed: bool,
+    /// The subscription sent an overview since it follows the folder.
+    sent: bool,
+    /// How often an act of flume's marked the folder.
+    marks: u64,
+    /// No overview that flume asked for was answered since the last mark.
+    marked: bool,
+    overview: Option<Arc<Value>>,
+    /// Whether that overview answered an ask of flume's, and did not come by
+    /// the subscription.
+    asked: bool,
+}
+
+impl Hearing {
+    fn mark(&mut self) {
+        self.marks += 1;
+        self.marked = true;
+    }
+}
+
+/// What is heard of each folder, kept in this process.
+fn hearings() -> std::sync::MutexGuard<'static, BTreeMap<String, Hearing>> {
+    static HEARINGS: OnceLock<Mutex<BTreeMap<String, Hearing>>> = OnceLock::new();
+    HEARINGS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// How the versions of one overview's bases stand to another's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stands {
+    Later,
+    Earlier,
+    Same,
+    /// Neither is later: some versions grew and others fell, or the versions
+    /// are the same and the bases are not.
+    Unclear,
+}
+
+/// How `one` stands to `other`, by the version of each base that both name;
+/// a base with no version, or one that sluice could not read, says nothing.
+fn stands(one: &Value, other: &Value) -> Stands {
+    let versions = |overview: &Value| -> BTreeMap<String, u64> {
+        let branches = overview.get("branches").and_then(Value::as_array);
+        branches
+            .into_iter()
+            .flatten()
+            .filter_map(|branch| {
+                let name = branch.get("branch")?.as_str()?;
+                Some((name.to_string(), branch["version"].as_u64().unwrap_or(0)))
+            })
+            .collect()
+    };
+    let (one, other) = (versions(one), versions(other));
+    let both = one.iter().filter_map(|(name, at)| {
+        let was = other.get(name)?;
+        (*at > 0 && *was > 0).then_some((at, was))
+    });
+    let (mut grew, mut fell) = (false, false);
+    for (at, was) in both {
+        grew |= at > was;
+        fell |= at < was;
+    }
+    match (grew, fell) {
+        (true, false) => Stands::Later,
+        (false, true) => Stands::Earlier,
+        (false, false) if one.keys().eq(other.keys()) => Stands::Same,
+        _ => Stands::Unclear,
+    }
+}
+
+/// The subscription follows `folder` from now on.
+pub fn follow(folder: &str) {
+    let mut hearings = hearings();
+    let hearing = hearings.entry(folder.to_string()).or_default();
+    hearing.followed = true;
+    hearing.sent = false;
+    hearing.overview = None;
+}
+
+/// The subscription follows `folder` no more, so nothing is heard of it. Its
+/// mark stays.
+pub fn unfollow(folder: &str) {
+    if let Some(hearing) = hearings().get_mut(folder) {
+        hearing.followed = false;
+        hearing.sent = false;
+        hearing.overview = None;
+    }
+}
+
+/// Keeps `overview`, which the subscription sent of `folder`, unless one that
+/// flume asked for is later. Where neither is later, the folder is marked,
+/// so the next read asks.
+pub fn hear(folder: &str, overview: &Value) {
+    let mut hearings = hearings();
+    let Some(hearing) = hearings.get_mut(folder).filter(|one| one.followed) else {
+        return;
+    };
+    hearing.sent = true;
+    // The subscription sends its overviews in the order that they were made.
+    let stands = match &hearing.overview {
+        Some(kept) if hearing.asked => stands(overview, kept),
+        _ => Stands::Later,
+    };
+    match stands {
+        Stands::Later | Stands::Same => {
+            hearing.overview = Some(Arc::new(overview.clone()));
+            hearing.asked = stands == Stands::Same;
+        }
+        Stands::Earlier => {}
+        Stands::Unclear => hearing.mark(),
+    }
+}
+
+/// How often `folder` was marked, read before an overview of it is asked for.
+pub fn marks(folder: &str) -> u64 {
+    hearings().get(folder).map_or(0, |hearing| hearing.marks)
+}
+
+/// Takes `overview`, which sluice host answered flume's ask of `folder` with.
+/// `marks` is the count of its marks from before the ask: where none was made
+/// since, the folder is heard again.
+pub fn answered(folder: &str, marks: u64, overview: &Value) {
+    let mut hearings = hearings();
+    let Some(hearing) = hearings.get_mut(folder).filter(|one| one.marks == marks) else {
+        return;
+    };
+    let was_marked = std::mem::take(&mut hearing.marked);
+    if !hearing.followed {
+        return;
+    }
+    let stands = match &hearing.overview {
+        None => Stands::Later,
+        Some(kept) => match stands(overview, kept) {
+            // With no act of flume's to wait for, what is heard goes on, and
+            // the subscription sends what the answer holds beyond it. Else
+            // the folder stays marked, and the next read asks again.
+            Stands::Unclear if !was_marked => Stands::Earlier,
+            stands => stands,
+        },
+    };
+    match stands {
+        Stands::Later => {
+            hearing.overview = Some(Arc::new(overview.clone()));
+            hearing.asked = true;
+        }
+        // What stands holds all that the answer holds, so an overview from
+        // before the answer never replaces it.
+        Stands::Same | Stands::Earlier => hearing.asked = true,
+        Stands::Unclear => {
+            hearing.overview = None;
+            hearing.marked = true;
+        }
+    }
+}
+
+/// The overview that is heard of `folder`: none where the subscription does
+/// not follow it or sent nothing of it yet, or an act of flume's marked it.
+pub fn heard(folder: &str) -> Option<Arc<Value>> {
+    hearings()
+        .get(folder)
+        .filter(|hearing| hearing.followed && hearing.sent && !hearing.marked)
+        .and_then(|hearing| hearing.overview.clone())
+        .filter(|overview| overview["gone"] != true)
+}
+
+/// An act of flume's that changes a queue of `folder`: the folder is marked
+/// now, and once more when this drops, whatever the act came to.
+#[must_use = "the folder is marked again when the act ends"]
+pub struct Marked(String);
+
+/// Marks `folder` for an act that begins now.
+pub fn mark(folder: &str) -> Marked {
+    let mut hearings = hearings();
+    hearings.entry(folder.to_string()).or_default().mark();
+    Marked(folder.to_string())
+}
+
+impl Drop for Marked {
+    fn drop(&mut self) {
+        hearings().entry(self.0.clone()).or_default().mark();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn overview(bases: &[(&str, u64)]) -> Value {
+        let branches: Vec<Value> = bases
+            .iter()
+            .map(|(name, version)| json!({ "branch": name, "version": version }))
+            .collect();
+        json!({ "branches": branches })
+    }
+
+    #[test]
+    fn of_two_overviews_the_one_with_the_later_versions_stands() {
+        let was = overview(&[("main", 4), ("train/x", 2), ("unread", 0)]);
+        for (now, stand) in [
+            (
+                overview(&[("main", 5), ("train/x", 2), ("unread", 0)]),
+                Stands::Later,
+            ),
+            (
+                overview(&[("main", 4), ("train/x", 1), ("unread", 9)]),
+                Stands::Earlier,
+            ),
+            (was.clone(), Stands::Same),
+            (overview(&[("main", 5), ("train/x", 1)]), Stands::Unclear),
+            (overview(&[("main", 4)]), Stands::Unclear),
+        ] {
+            assert_eq!(stands(&now, &was), stand, "{now}");
+        }
+    }
+
+    #[test]
+    fn a_mark_made_while_an_overview_is_asked_stands() {
+        let folder = "/a-mark-made-while-an-overview-is-asked-stands";
+        let of_main = overview(&[("main", 1)]);
+        follow(folder);
+        assert_eq!(heard(folder), None, "before the subscription sent one");
+        hear(folder, &of_main);
+        assert!(heard(folder).is_some(), "once it sent one");
+        let act = mark(folder);
+        assert_eq!(heard(folder), None, "while the act runs");
+        let before = marks(folder);
+        drop(act);
+        answered(folder, before, &of_main);
+        assert_eq!(heard(folder), None, "asked for before the act ended");
+        answered(folder, marks(folder), &of_main);
+        assert!(heard(folder).is_some(), "asked for since");
+        unfollow(folder);
+        assert_eq!(heard(folder), None, "followed no more");
     }
 }

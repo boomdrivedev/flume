@@ -160,7 +160,10 @@ impl Engine {
     }
 
     /// The count of the live places of `every` of `place`'s repository on
-    /// its base, by what they do.
+    /// its base, by what they do: `place`'s own agent as this settle reads
+    /// it, and each other place's by the last state that a terminal gave
+    /// flume host of it, its terminal asked nothing. One with no known
+    /// state counts as running, as one whose terminal does not answer does.
     pub(crate) fn base_count(&self, every: &[SharedState], place: &PlaceRecord) -> BaseCount {
         let mut base = BaseCount::default();
         for other in every {
@@ -168,7 +171,12 @@ impl Engine {
                 && other.place.repository == place.repository
                 && other.place.base == place.base
             {
-                let state = self.counted_state(other, &BTreeMap::new());
+                let state = if other.place.id == place.id {
+                    self.counted_state(other, &BTreeMap::new())
+                } else {
+                    let start = other.live_start().filter(|_| other.waiting.is_none());
+                    start.map(|(_, start)| self.watches.last_known(start))
+                };
                 count(&mut base, other, state);
             }
         }

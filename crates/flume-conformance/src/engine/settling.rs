@@ -117,6 +117,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: opened_and_sent_under_a_watch,
         },
         Scenario {
+            name: "settle: a settle asks the terminal once of its place's agent, and anew before it ends it",
+            cites: &["46", "121", "30"],
+            run: the_terminal_asked_once,
+        },
+        Scenario {
             name: "settle: a settle repeated changes nothing",
             cites: &["74", "46"],
             run: a_settle_repeated,
@@ -1363,6 +1368,67 @@ pub fn fix_begun(world: &World, name: &str) -> Result<PlaceId, String> {
 pub fn deliver_fix(world: &World, id: &PlaceId) {
     let name = id.0.rsplit("--").next().unwrap_or_default();
     world.commit(&format!("fix/{name}"), &["fix.rs"]);
+}
+
+/// settling's "An agent that begins to work before its close".
+fn the_terminal_asked_once(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.terminal.log.clear();
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.log.of("state"),
+        vec![format!("state {code}")],
+        "the asks of a settle whose agent works"
+    );
+
+    deliver_fix(&world, &id);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.terminal.log.clear();
+    world.settle(&id);
+    let calls = world.terminal.log.calls();
+    let close = calls
+        .iter()
+        .position(|call| *call == format!("close {code}"))
+        .ok_or("the quiet agent was not closed")?;
+    ensure_eq!(
+        calls[..close]
+            .iter()
+            .filter(|call| **call == format!("state {code}"))
+            .count(),
+        2,
+        "the asks before the close"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Delivered),
+        "the quiet agent's stage"
+    );
+
+    let world = World::new();
+    world.keep_watch();
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.terminal.after_next_state(&code, AgentState::Working);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        0,
+        "closes of an agent that began to work"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "the stage of the agent that began to work"
+    );
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.failures.len(), 0, "failures recorded");
+    Ok(())
 }
 
 fn two_places_one_base(_: &()) -> Outcome {

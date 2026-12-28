@@ -141,12 +141,21 @@ impl Engine {
                 return self.keep(id, Kept::Teardown { step, words }, tidied);
             }
         }
-        if let Phase::Over { .. } = held.phase {
+        if let Phase::Over { kept, .. } = &held.phase {
+            // A place kept since its folder holds something is removed only
+            // once that is gone, so while it holds it, its merge queue is
+            // asked nothing.
+            if let (Some(Kept::Holds { .. }), None) = (kept, held.live_start()) {
+                if let PlaceRead::Live { holds, .. } = bound.place.read(&at) {
+                    if holds.any() {
+                        return self.keep(id, Kept::Holds { holds }, tidied);
+                    }
+                }
+            }
             if let (true, Some(queue)) = (place.kind.lands, &bound.merge_queue) {
-                if let SubmissionRead::CouldNotRead { reason } = crate::submit::on_base(
-                    &place.base,
-                    queue.read_submission(&place.repository, &place.branch),
-                ) {
+                if let SubmissionRead::CouldNotRead { reason } =
+                    self.read_over(&held, queue.as_ref())
+                {
                     return self.keep(id, Kept::Unreadable { reason }, tidied);
                 }
             }

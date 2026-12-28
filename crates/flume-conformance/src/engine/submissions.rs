@@ -10,7 +10,7 @@
 //! an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
 
 use super::base_places::{spring, spring_mended, take, takes};
-use super::settling::{archive, change_at_verify, deliver_fix};
+use super::settling::{archive, change_at_verify, deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Answer, Retry, Waits};
@@ -23,6 +23,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "submit: a withdrawal no settle read is told before the next submit",
             cites: &["111", "117", "133"],
             run: a_withdrawal_no_settle_read,
+        },
+        Scenario {
+            name: "submit: a place with nothing submitted asks the merge queue nothing",
+            cites: &["111", "46", "225"],
+            run: nothing_submitted_asks_nothing,
+        },
+        Scenario {
+            name: "submit: a submitted place reads what was heard, and asks where nothing is",
+            cites: &["111", "46", "124"],
+            run: what_was_heard_is_read,
         },
         Scenario {
             name: "submit: a failure or a conflict no settle read is told before the next submit and moves the place no more",
@@ -1466,6 +1476,91 @@ fn a_notice_past_what_was_not_read(_: &()) -> Outcome {
     open(&world, &id, 2)
 }
 
+/// settling's "Nothing heard" and "A settle that names no place".
+fn nothing_submitted_asks_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    world.queue.hear_nothing();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.queue.log.clear();
+    world.settle(&id);
+    deliver_fix(&world, &id);
+    world.queue.hand_landing(REPOSITORY, "fix/one", "main");
+    world.settle(&id);
+    ensure_eq!(
+        world.queue.asks(),
+        Vec::<String>::new(),
+        "asked of a fix at work"
+    );
+    ensure!(world.held(&id).is_some(), "the fix at work is gone");
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
+
+    let world = World::new();
+    world.keep_watch();
+    world.queue.hear_nothing();
+    for name in ["one", "two", "three"] {
+        fix_begun(&world, name)?;
+    }
+    let landed = World::id("fix", "two");
+    deliver_fix(&world, &landed);
+    world.queue.hand_landing(REPOSITORY, "fix/two", "main");
+    world.queue.log.clear();
+    world.engine().settle(None);
+    ensure_eq!(
+        world.queue.asks(),
+        vec![format!(
+            "read_submission {REPOSITORY} fix/one fix/three fix/two"
+        )],
+        "asked by a settle that names no place"
+    );
+    ensure!(world.held(&landed).is_none(), "the landed fix is kept");
+    for name in ["one", "three"] {
+        ensure!(
+            world.held(&World::id("fix", name)).is_some(),
+            "the fix {name} is gone"
+        );
+    }
+    Ok(())
+}
+
+/// settling's "Heard, then not heard".
+fn what_was_heard_is_read(_: &()) -> Outcome {
+    for hears in [true, false] {
+        let world = World::new();
+        world.queue.moves_on_its_own();
+        let id = submitted(&world, vec![Plan::Hold])?;
+        if !hears {
+            world.queue.hear_nothing();
+        }
+        for settle in ["first", "second"] {
+            world.queue.log.clear();
+            world.settle(&id);
+            ensure_eq!(
+                world.queue.log.count("read_submission"),
+                usize::from(!hears),
+                format!("reads of the {settle} settle where it hears: {hears}")
+            );
+        }
+        let held = world.held(&id).ok_or("the open fix is gone")?;
+        world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+        world.queue.log.clear();
+        world.settle(&id);
+        ensure_eq!(
+            world.ended(&held),
+            Some("landed".to_string()),
+            format!("its end where it hears: {hears}")
+        );
+        ensure_eq!(world.queue.log.count("submit"), 0, "submissions anew");
+        ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    }
+    Ok(())
+}
+
 fn a_requests_entry_held(_: &()) -> Outcome {
     let world = World::new();
     let id = submitted(
@@ -1482,13 +1577,19 @@ fn a_requests_entry_held(_: &()) -> Outcome {
     world.settle(&id);
     world.queue.log.clear();
     world.settle(&id);
-    let unheld = world.queue.log.calls();
+    // The hold moves main's records, so what is heard of them is read once.
+    let but_the_records = || {
+        let mut calls = world.queue.log.calls();
+        calls.retain(|call| !call.starts_with("status "));
+        calls
+    };
+    let unheld = but_the_records();
     main_held(&world, &id, 100)?;
     for settle in ["the first", "the second"] {
         world.queue.log.clear();
         world.settle(&id);
         ensure_eq!(
-            world.queue.log.calls(),
+            but_the_records(),
             unheld,
             format!("the calls of {settle} settle of the hold")
         );
