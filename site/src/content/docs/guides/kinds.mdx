@@ -33,9 +33,8 @@ words in its prompt. The newest `change`, `change@14`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
 ([the versions of `change`](#where-kinds-come-from)). Its `propose` and
-`verify` start with [every rule of the
-repository](/reference/configuration/#rules), and no other stage of a
-built-in kind does.
+`verify` start with every rule of the repository, and no other stage of a
+built-in kind does ([what a stage starts with](#what-a-stage-starts-with)).
 
 **Starts unready** says what happens when the place could not be made
 ready. A fix or a chore starts its first stage anyway, and the prompt
@@ -214,16 +213,18 @@ its agent remembers. Where the merge queue runs no tests, `propose` has
 the tasks name the tests of what the change touches, since `apply` runs
 only what its tasks name.
 
-The three stages start with different things:
+The three stages start with different things
+([what a stage starts with](#what-a-stage-starts-with)):
 
-- `propose` gets the launch's brief and the rules of the work, and reads
-  what the brief names before it writes. It names each rule that the work
-  must keep, and puts what each demands into the task that must keep it.
-- `apply` gets the change alone: no brief, no rule and no plugin that gives
-  the rules. Its tasks say all that it does. Where one leaves something
-  open, it stops short with what is missing, and `propose` starts again and
-  mends the change.
-- `verify` gets the brief and the rules. It holds the change against them,
+- `propose` gets the goals, every rule of the repository, the intent, the
+  launch's brief and the rules of the work, and reads what the brief names
+  before it writes. It names each rule that the work must keep, and puts
+  what each demands into the task that must keep it.
+- `apply` gets the change alone: no goals, no brief, no rule and no plugin
+  that gives the rules. Its tasks say all that it does. Where one leaves
+  something open, it stops short with what is missing, and `propose` starts
+  again and mends the change.
+- `verify` gets what `propose` does. It holds the change against the rules,
   opens each artifact that the brief names, such as a mockup or a schema,
   and names each difference in its report. A demand that no task carried
   goes back to `propose`: `apply` starts with it, builds nothing and hands
@@ -374,15 +375,14 @@ follows a base place from its launch to its tidy.
 |---|---|---|
 | `name` | the stage's name, unique in its kind | refused |
 | `prompt` | the path of its prompt, relative to the declaration's own folder | refused |
-| `standing` | the path of its standing instructions, relative as `prompt` is: text that each agent of the stage starts with, before its prompt ([standing instructions and goals](#standing-instructions-and-goals)) | none |
+| `standing` | the path of its standing instructions, relative as `prompt` is: text that each agent of the stage starts with, before its prompt ([standing instructions](#standing-instructions)) | none |
 | `deliverables` | its one deliverable, in a list of one | refused, unless a conversation |
 | `conversation` | `true` for a stage with no deliverable, ended by `flume finish` | `false` |
-| `agents` | a list of exactly one table: the stage's agent and its settings, what its session holds among them ([settings](#settings)) | refused by flume |
+| `agents` | a list of exactly one table: the stage's agent and its settings, what its session holds and the `context` it starts with among them ([settings](#settings), [what a stage starts with](#what-a-stage-starts-with)) | refused by flume |
 | `makes` | names of what the stage makes besides its deliverable | none |
 | `wait` | the stage waits for its caller before it starts, until a retry names it | `false` |
 | `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/reference/commands/#flume-hibernate-and-resume)) | `false` |
 | `proposes` | the kinds of claims the stage proposes, as `["narrative", "decision"]`; where it would end, flume waits on the person's round on its place's origin ([a stage that proposes](#a-stage-that-proposes)) | none |
-| `repository_rules` | `true` for a stage that starts with every rule of the repository, whole, as the command of the repository's [`[rules]`](/reference/configuration/#rules) prints them. Give it to a stage that plans, designs or judges. A stage that builds from a plan needs only the rules that its plan names | `false` |
 | `quiet` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short, as `45m` | 30 minutes |
 | `on_fail` | the stage a failed submission sends the place back to, and found work from the last stage where it names a stage before the last, read from the last stage; that stage and every one after it run again. Found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | how many times the place may go back, read from the last stage | 3 |
@@ -659,7 +659,7 @@ in the prompt: where the template does not place `{{needs}}`, flume
 adds it at the end. [Prompt parts](/reference/prompt-parts/)
 lists every part.
 
-### Standing instructions and goals
+### Standing instructions
 
 What is the same for every agent of a stage goes in the stage's
 `standing` file, and what one place is about stays in its prompt:
@@ -679,33 +679,75 @@ part, such as `{{branch}}`, is refused, naming the kind, the stage and
 the part. A statechart kind's state names its file in the state's
 `params`, beside its `prompt`.
 
-A statechart kind's stage can also leave out the goals, or the words of
-the intent that its place serves. A stage that builds from a plan needs
-the plan alone:
+[What an agent starts with](/guides/agent-settings/#what-an-agent-starts-with)
+says where the text stands.
+
+### What a stage starts with
+
+A stage lists what its agent starts with, as `context`, and the agent
+starts with that and nothing else. The list's order is the order of the
+texts. A statechart kind's state gives it in its `params`:
 
 ```toml
-[kinds.feature.regions.main.states.build]
+[kinds.feature.regions.main.states.design]
 machine = "stage"
-params = { agents = [{}], deliverables = ["commits"], prompt = "prompts/build.md", goals = false, intent = false }
+
+[kinds.feature.regions.main.states.design.params]
+agents = [{}]
+deliverables = ["change"]
+prompt = "prompts/design.md"
+context = [
+  "goals",
+  { from = "handbook", of = "repository" },
+  "intent",
+  "brief",
+  { from = "handbook", of = "work" },
+]
 ```
 
-A stage that says nothing takes both, and so does each stage of a simple
-kind. Of flume's own kinds, `change`'s apply leaves out both: it builds
-from the change that propose wrote.
-
-A repository names a file of its goals in its `.config/flume.toml`,
-relative to `.config/`, and each agent of the repository starts with
-them, whatever kind it runs:
+A simple kind's stage gives it in its one agent's table:
 
 ```toml
-[prompt]
-goals = "goals.md"
+agents = [{ context = ["goals", "brief"] }]
 ```
 
-flume reads both at the base's current revision, with the kinds. A
-launch's own `--goals` stands in place of the repository's. [What an
-agent starts with](/guides/agent-settings/#what-an-agent-starts-with)
-gives the layers in order.
+An entry is one of these:
+
+| Entry | What the agent gets |
+|---|---|
+| `"goals"` | the launch's `--goals`, else the source `goals` |
+| `"intent"` | the words of the intent that the place serves |
+| `"brief"` | the launch's brief, whole |
+| `"instructions"` | the stage's `standing` text and the settings' `instructions`, here and not at the end |
+| any other name | the text of the source of that name |
+| a table with `from` | what the command of the source that `from` names prints for the table |
+
+A source is `[context.<name>]` of the repository's `.config/flume.toml`,
+else of the host's configuration: a command or a file
+([`[context]`](/reference/configuration/#context)). flume reads no word of
+a table but `from`. It hands the whole table to the command, with the
+names of the [rules that the launch gave](/reference/commands/#flume-launch).
+
+- Nothing is given by default. A stage with an empty list, or with none,
+  starts with its instructions, its prompt and the repository's own files
+  for agents.
+- A name that stands for nothing, and an entry listed twice, refuse the
+  launch, naming the stage and the entry.
+- An entry that nobody gives is left out, and the start goes on. The
+  launch's answer and `flume status` name it.
+- A source whose command fails holds the stage until it answers ([a stage
+  that waits on its context](/guides/callers-and-waits/#a-stage-that-waits-on-its-context)).
+- A stage with a list gets its brief from the list: a prompt of it that
+  asks for `{{brief}}` refuses the launch.
+
+flume's own newest kinds list these, `boom` a source that the repository
+names:
+
+| Stage | Its list |
+|---|---|
+| `propose` and `verify` of `change@14` | the goals, the repository's rules from `boom`, the intent, the brief, the work's rules from `boom` |
+| `apply` of `change@14` | nothing |
+| `code` of `fix@3` and `chore@3` | the goals, the intent, the brief, the work's rules from `boom` |
 
 ## Statechart kinds
 
@@ -777,7 +819,7 @@ regions' names and its own, joined by `.`, as `stages.test`. Its
 | `on_fail` | the stage it sends the place back to, which the kind's transition out of a `sent-back` end names | none |
 | `max_send_backs` | how many times the stage is sent back before it stops | 3 |
 | `skills`, `tools`, `subagents`, `plugins` | what each of its sessions holds, added to what its `agents` name ([settings](#settings)) | none, and the tools every stage has |
-| `work_rules`, `repository_rules` | `true` where its sessions ask for the rules of the work, or for every rule of the repository; a stage that asks for either gets the plugin that gives the rules ([the plugin that gives the rules](/guides/agent-settings/#the-plugin-that-gives-the-rules)) | `false` |
+| `context` | the ordered list of what each of its sessions starts with ([what a stage starts with](#what-a-stage-starts-with)) | nothing |
 
 A session is one agent's life, run by the rules a simple kind's stage
 runs by: it waits for room, takes an account, is prompted, ends on its

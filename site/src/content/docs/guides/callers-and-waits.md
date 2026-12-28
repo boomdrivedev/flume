@@ -329,24 +329,24 @@ Once the last stage delivers, the submission is made. It waits on
 nothing but its merge queue, the policy that queue lands by, or a
 question to its caller.
 
-## A stage that waits on its repository's rules
+## A stage that waits on its context
 
-A stage whose kind sets
-[`repository_rules`](/guides/kinds/#a-stages-fields) starts only with
-every rule of its repository. While the [command that prints
-them](/reference/configuration/#rules) fails, the stage waits for room
-with no agent. It holds no room and no account, and other stages start
-past it. `flume status` gives the reason:
+A stage starts only with [what it lists](/guides/kinds/#what-a-stage-starts-with).
+While the command of a [source](/reference/configuration/#context) that it
+asks fails, the stage waits for room with no agent. It holds no room and
+no account, and other stages start past it. `flume status` gives the
+reason:
 
 ```text
-waits: the rules of its repository, which flume could not read: no store for the drive
+waits: the text of its context that handbook gives, which flume could not read: no store for the drive
 ```
 
 The stage goes on by itself, and nobody has to retry it. flume runs the
 command again a minute after it failed, once there is room for the
-stage, and starts the stage once the rules are read. Mend what the
+stage, and starts the stage once the command answers. Mend what the
 reason names: the command on the repository's default branch, or what it
-needs on the host.
+needs on the host. A stage whose sources cannot be read at all, such as
+for a key that flume does not know in `[context]`, waits the same way.
 
 ## Stopping short
 

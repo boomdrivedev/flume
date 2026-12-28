@@ -22,7 +22,7 @@ manifest naming the binary's revision as its version, and starts each
 agent with it:
 
 ```sh
-claude --setting-sources project --strict-mcp-config --mcp-config <servers> --tools <tools> [--add-dir <person>] --plugin-dir <plugin>... --settings <file> [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] [--append-system-prompt-file <file>] '<prompt>'
+claude --setting-sources project --strict-mcp-config --mcp-config <servers> --tools <tools> [--add-dir <person>] --plugin-dir <plugin>... --settings <file> [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] --exclude-dynamic-system-prompt-sections [--append-system-prompt-file <file>] '<prompt>'
 ```
 
 The options before `--settings` hold the session to its list ([a session
@@ -62,8 +62,13 @@ and status says so on the agent's line, naming the variable.
 
 `--resume` is there only for a start that carries a spent agent's
 conversation ([a conversation carried](#a-conversation-carried)).
+`--exclude-dynamic-system-prompt-sections` has Claude Code say what differs
+from machine to machine and folder to folder, such as the working
+directory, in the first message and not ahead of the standing prompt. So
+two starts of one stage in two places share the start of their requests,
+and the second reads it from the prompt cache.
 `--append-system-prompt-file` names a file beside the start's record
-holding the agent's instructions as given, since herdr starts no
+holding the agent's standing prompt as given, since herdr starts no
 program whose arguments hold a newline.
 
 The command runs in the place, with the agent's environment and these

@@ -14,7 +14,7 @@ anything.
 
 | Part | Filled with | With nothing to fill it |
 |---|---|---|
-| `{{brief}}` | the launch's brief, whole | the launch is refused when a stage asks for it and the launch gives none |
+| `{{brief}}` | the launch's brief, whole | the launch is refused when a stage asks for it and the launch gives none, or when the stage lists a `context`, which gives the brief ([what a stage starts with](/guides/kinds/#what-a-stage-starts-with)) |
 | `{{name}}` | the work's name, as in `the-parser-reads-tabs` | always filled |
 | `{{kind}}` | the kind's name, as in `fix` | always filled |
 | `{{stage}}` | the stage's name, as in `code` | always filled |
@@ -102,8 +102,7 @@ readiness only where the template does not place them itself:
   start, so the list comes after every part a stage's repetitions share
   ([asking a role](/guides/callers-and-waits/#asking-a-role)).
 
-What each agent of a stage starts with alike, the goals, its intent's
-words and its standing instructions, stands ahead of the prompt in the
+What a stage lists as its `context`, and its standing instructions, stand ahead of the prompt in the
 agent's [standing prompt](/guides/agent-settings/#what-an-agent-starts-with),
 where no part is filled.
 

@@ -25,13 +25,13 @@ $ARGUMENTS
    after a quote`. The work lands under it, after the type its kind lands
    as. A title that starts with a type of its own, such as `fix: `, keeps
    it.
-4. Where the repository's `.config/flume.toml` names a command that prints
-   one rule, `one` under `[rules]`, find the rules that bind this work and
-   pass each that you know to bind it as `--rule <name>@<version>`, with
-   the version that stands now. The agent of each stage that asks for
-   them gets the full text of each at its start. flume takes none from the brief, so a rule that only the
-   brief names reaches the agent as a name alone. Where the file names no
-   such command, pass no `--rule`: the launch would be refused.
+4. Where the repository's `.config/flume.toml` names a source of context
+   that keeps its rules, a command under `[context.<name>]`, find the rules
+   that bind this work and pass each that you know to bind it as
+   `--rule <name>@<version>`, with the version that stands now. flume hands
+   the names to the source of each stage that asks it. It takes none from
+   the brief, so a rule that only the brief names reaches the agent as a
+   name alone. Where the file names no such source, pass no `--rule`.
 5. Run `flume launch --kind <kind> --name <name> --title "<title>"
    --brief "<brief>" --json` in the repository, the brief whole, with each
    `--rule` of step 4. Pass

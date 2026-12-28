@@ -39,23 +39,28 @@ Every other setting is empty unless a layer gives it.
 ## What an agent starts with
 
 Each agent starts with a standing prompt, ahead of the prompt of its
-stage. It holds up to four layers, each as written, in this order:
+stage. It holds the texts that the stage lists as its `context`, in the
+list's order and each as written, and no other ([what a stage starts
+with](/guides/kinds/#what-a-stage-starts-with)):
 
-| Layer | Who gives it |
+| Text | Who gives it |
 |---|---|
-| the goals | the launch's `--goals`, else the file that the repository's `[prompt] goals` names ([standing instructions and goals](/guides/kinds/#standing-instructions-and-goals)) |
+| the goals | the launch's `--goals`, else the repository's `[context.goals]`, else the host's |
 | the words of the intent that the place serves | the launch's `--intent-brief`, else the claims store that the repository binds, by the name that `--intent` gives |
-| the stage's standing instructions | the stage's `standing` file |
-| the settings' `instructions` | the highest layer of settings that gives them |
+| the brief | the launch |
+| any other | the source that the entry names, a command or a file ([`[context]`](/reference/configuration/#context)) |
 
-A layer that nobody gives is left out, as are the goals and the intent's
-words for a stage whose kind says so
-([standing instructions and goals](/guides/kinds/#standing-instructions-and-goals)), and a line of `---` stands
-between two. The place keeps the goals and the intent's words as its
-launch read them, so every agent of the place starts from the same text.
-Nothing of the place itself is in it, no name, branch or time: agents of
-one repository, intent, stage and settings start with the same bytes,
-which a program can read from its prompt cache.
+The stage's `standing` instructions and the settings' `instructions`
+follow the list, in that order, or stand where the list names
+`instructions`. An entry that nobody gives is left out, and a line of
+`---` stands between two texts. flume adds nothing of its own, no name,
+branch or time, so two agents whose texts are the same start with the
+same bytes, which a program can read from its prompt cache. A kind that
+lists what is the same for much work first, and the brief late, makes the
+most of it.
+
+flume asks a source's command anew at each fresh start. The place keeps
+the goals and the intent's words as its launch read them.
 
 A claims store keeps an intent's words and not its signals, so a launch
 that wants its agents to start from both gives them in `--intent-brief`.
@@ -65,8 +70,9 @@ on without the words, and `flume status` says that the place holds none.
 Under Claude Code the standing prompt is written to a file of the
 start's own and passed as `--append-system-prompt-file`. A program with
 no such way gets it at the head of its first prompt, and one started with
-the settings' `instructions` is refused as before. A resumed session is
-given it again. An agent reads its intent again with
+the settings' `instructions` is refused as before. A resumed session keeps
+the texts that it started with, and a session that compacts is given
+nothing again. An agent reads its intent again with
 [`flume intent`](/reference/commands/#flume-intent).
 
 ## The eight layers
@@ -800,22 +806,21 @@ The host and a launch give none of the four, since the stage and the
 repository know the work: a host's table that gives one refuses the file,
 and `--agent skills=<value>` refuses the launch.
 
-### The plugin that gives the rules
+### The plugin that comes with a source
 
-A repository whose rules a plugin gives names that plugin once, in
-`.config/flume.toml`:
+A source of context can name the plugin that comes with it, such as the
+one of the tool that keeps the repository's rules:
 
 ```toml
-[rules]
-plugin = "review"
+[context.handbook]
+run = ["handbook", "print"]
+plugin = "handbook"
 ```
 
-A stage that asks for rules, by `work_rules = true` or
-`repository_rules = true`, starts with it. Every other stage starts
-without it, its hooks and its skills, even where `[agents]` names it. In
-flume's own kinds every stage asks but `change@14`'s `apply`, which builds
-from what the change says. flume reads the table at the repository's
-default branch at each start.
+A stage whose [context](/guides/kinds/#what-a-stage-starts-with) asks that
+source starts with the plugin. Every other stage starts without it, its
+hooks and its skills, even where `[agents]` names it. flume reads the
+table at the repository's default branch at each start.
 
 ### What is not there
 
@@ -2123,11 +2128,12 @@ program differed and the modes asked and begun, never a value.
     its terminal herdr, the host's
     effort = high (from host-kind)
     env.CLAUDE_CONFIG_DIR = <set> (from account)
+    context.1 = goals, 1824 characters, sha256:0d4f3b1c7a5e2968b0c7f1d2e3a4958677685940312f2e1d0cbfae9d8c7b6a50 (from repository)
+    context.2 = handbook {"of":"repository"}: handbook print, 113446 characters, sha256:6b0f5c1e9d274a83b5e6f0c2d7a19e48c3b2f6a05d8e7194ab60c5d3f2e81b97 (from repository)
     keep_open = 1h (from default)
     mode = edits (from host-kind)
     model = sonnet (from host-kind)
     program = claude (from default)
-    repository_rules = boom rules, 113446 characters, sha256:6b0f5c1e9d274a83b5e6f0c2d7a19e48c3b2f6a05d8e7194ab60c5d3f2e81b97 (from repository)
 ```
 
 A place gives its stream and its label, each with where it came from,
@@ -2140,10 +2146,10 @@ current agent gives its account, with `from` saying whether the pool's
 strategy or the conversation it carries chose it, and each variable `env.<NAME>` from `account` as `<set>`, its
 `model` with its layer, and for a table the entry it took and the name
 passed, and its `mode` with the value passed and whether it was read
-back. For a stage that asks for [every rule of its
-repository](/reference/configuration/#rules), its `repository_rules`
-gives the command, how many characters the text has and its SHA-256, or
-that the default branch names no command. Its `effort` gives the word passed, and for a table the entry it
+back. Each `context.<n>` gives an entry of [what it started
+with](#what-an-agent-starts-with), by its place in the list: the entry,
+the command where one gave the text, how many characters it has and its
+SHA-256, or that it was left out and why. Its `effort` gives the word passed, and for a table the entry it
 took, which nothing reads back, and the account's
 variable that outranks it where its account's `env` names one ([give it
 in the layers](#give-it-in-the-layers-not-the-account)), and its
@@ -2218,8 +2224,7 @@ caller:`, the earliest first. Each gives `waits:` and the one reason
 that holds it, the first of these: its caller's retry, as its kind says;
 its place's readiness, which failed and waits on its
 caller's retry, with the step; its conversation, which a process still
-runs; the rules of its repository, which flume could not read, with
-why; a pause of the stream for its drive; room, under the stream's
+runs; a source of its context, which flume could not ask, with why; a pause of the stream for its drive; room, under the stream's
 bound, past its other labels' reserved share or under the host's
 bound, with that bound; an account, none of its pool usable, with the
 soonest time one is free; else its turn, with how many stages ahead of
