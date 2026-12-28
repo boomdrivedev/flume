@@ -2,3 +2,8 @@
 place = "git-worktree"
 change = "openspec"
 merge_queue = "sluice"
+
+# The command that prints every rule of this repository, which each stage that
+# asks for them starts with.
+[rules]
+command = ["boom", "rules"]

@@ -657,6 +657,108 @@ fn flumes_own_kinds_end_each_stage_by_itself() {
     }
 }
 
+/// The kinds-profile spec's "Both formats": a stage asks for its
+/// repository's rules by `repository_rules`, a simple kind's stage and a
+/// statechart's alike, a session asks as its stage does, and a value that is
+/// no boolean fails the declaration, naming the field.
+#[test]
+fn a_stage_asks_for_its_repositorys_rules() {
+    let simple = |asks: &str| {
+        let stage = |name: &str, more: &str| {
+            format!(
+                "[[kinds.bump.stages]]\nname = \"{name}\"\nprompt = \"p.md\"\ndeliverables = [\"commits\"]\nagents = [{{}}]\n{more}\n"
+            )
+        };
+        stage("code", &format!("repository_rules = {asks}\n")) + &stage("check", "")
+    };
+    let chart = |asks: &str| {
+        let state = |name: &str, to: &str, more: &str| {
+            format!(
+                "[kinds.plan.regions.main.states.{name}]\nmachine = \"stage\"\nparams = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"p.md\"{more} }}\ntransitions = [{{ when = {{ final = \"passed\" }}, to = \"{to}\" }}]\n\n"
+            )
+        };
+        format!(
+            "[kinds.plan]\ntitle = \"Plan\"\nlands = false\n\n[kinds.plan.regions.main]\ninitial = \"first\"\n\n{}{}[kinds.plan.regions.main.states.done]\nfinal = true\n",
+            state("first", "second", &format!(", repository_rules = {asks}")),
+            state("second", "done", "")
+        )
+    };
+    let read = |declaration: &str| {
+        let repository = Repository::new("asks");
+        repository.write(DECLARATION, declaration);
+        repository.write(".config/p.md", "{{brief}}\n\n{{needs}}\n");
+        let at = Revision::new(repository.commit("kinds"));
+        Weir.read_kinds(&repository.name(), &at)
+    };
+    let kinds = match read(&(simple("true") + &chart("true"))) {
+        KindsRead::Read { kinds, .. } => kinds,
+        refused => panic!("the declaration did not read: {refused:?}"),
+    };
+    assert_eq!(
+        stages_that_ask(&kinds),
+        ["bump@1's code", "plan@1's main.first"]
+    );
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, kinds);
+    launched(&world.engine.launch(&launch("plan", "one", Some("x")))).expect("the launch taken");
+    let held = world.held(&World::id("plan", "one")).expect("the place");
+    assert!(held.declared(0).repository_rules, "the first's session");
+    world.settle(&held.place.id);
+    world.commit("plan/one", &["plan.md"]);
+    world.settle(&held.place.id);
+    world.settle(&held.place.id);
+    let held = world.held(&held.place.id).expect("the place");
+    assert_eq!(held.stages.len(), 2, "the second's session begun");
+    assert!(!held.declared(1).repository_rules, "the second's session");
+    for (declaration, field) in [
+        (simple("\"yes\""), "kinds.bump.stages[0].repository_rules"),
+        (
+            chart("\"yes\""),
+            "kinds.plan.regions.main.states.first.params.repository_rules",
+        ),
+    ] {
+        match read(&declaration) {
+            KindsRead::CouldNotRead { reason } => {
+                assert!(reason.contains(field), "{field}: {reason}")
+            }
+            read => panic!("{field} read: {read:?}"),
+        }
+    }
+}
+
+/// Each stage of `kinds` that asks for its repository's rules, as
+/// `<kind>@<version>'s <stage>`, a statechart's by its path.
+fn stages_that_ask(kinds: &[Kind]) -> Vec<String> {
+    let mut asks = vec![];
+    for kind in kinds {
+        let charted = kind
+            .statechart
+            .iter()
+            .flat_map(|chart| &chart.stages)
+            .map(|(path, stage)| (path, stage.repository_rules));
+        let simple = kind
+            .stages
+            .iter()
+            .map(|stage| (&stage.name, stage.repository_rules));
+        for (name, _) in simple.chain(charted).filter(|(_, asks)| *asks) {
+            asks.push(format!("{}@{}'s {name}", kind.name, kind.version));
+        }
+    }
+    asks
+}
+
+/// The stages of flume's own kinds that plan or judge ask, and no other
+/// does.
+#[test]
+fn flumes_own_stages_that_ask_for_their_repositorys_rules() {
+    let mut asks = stages_that_ask(&own_kinds());
+    asks.sort();
+    assert_eq!(
+        asks,
+        ["change@14's main.propose", "change@14's main.verify"]
+    );
+}
+
 #[test]
 fn a_launchs_declaration_reads_its_settings_file_on_disk() {
     // A launch's declaration's file is read beside it on disk, as its
@@ -1099,6 +1201,91 @@ fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() 
         }
         other => panic!("a binding read where HEAD names no commit: {other:?}"),
     }
+}
+
+/// The kinds-profile spec's "A command named" and "None, and one of another
+/// form": the command is the default branch's, a repository's kinds and
+/// binding read as they do without it, `one` alone names none, and a value
+/// or a key of another form could not be read, naming it.
+#[test]
+fn a_repositorys_command_for_all_its_rules_is_read() {
+    let none = RulesRead::Read { command: None };
+    let bare = Repository::new("rules-undeclared");
+    bare.write("README.md", "no declaration\n");
+    bare.commit("no declaration");
+    assert_eq!(Weir.read_rules(&bare.name()), none, "no file");
+
+    let declared = |rules: &str| {
+        format!("[profiles]\nplace = \"git-worktree\"\n\n[agents]\nmodel = \"one\"\n{rules}")
+    };
+    let repository = Repository::new("rules");
+    repository.write(DECLARATION, &declared(""));
+    let before = Revision::new(repository.commit("no table"));
+    let name = repository.name();
+    let kinds = Weir.read_kinds(&name, &before);
+    assert!(matches!(kinds, KindsRead::Read { .. }), "{kinds:?}");
+    let binding = Weir.read_binding(&name);
+    assert_eq!(Weir.read_rules(&name), none, "no [rules]");
+
+    let named = |rules: &str| declared(&format!("\n[rules]\n{rules}\n"));
+    repository.write(DECLARATION, &named("command = [\"boom\", \"rules\"]"));
+    let at = Revision::new(repository.commit("a command"));
+    repository.git(&["checkout", "--quiet", "-b", "other"]);
+    repository.write(DECLARATION, &named("command = [\"another\"]"));
+    repository.commit("another command on a branch");
+    repository.git(&["checkout", "--quiet", "main"]);
+    assert_eq!(
+        Weir.read_rules(&name),
+        RulesRead::Read {
+            command: Some(vec!["boom".into(), "rules".into()])
+        },
+        "the default branch's"
+    );
+    assert_eq!(Weir.read_kinds(&name, &at), kinds, "the kinds beside it");
+    assert_eq!(Weir.read_binding(&name), binding, "the binding beside it");
+
+    repository.write(DECLARATION, &named("one = [\"boom\", \"show\"]"));
+    repository.commit("one alone");
+    assert_eq!(Weir.read_rules(&name), none, "one alone");
+    for (declaration, field) in [
+        (named("command = \"boom rules\""), "rules.command"),
+        (named("command = []"), "rules.command"),
+        (named("command = [\"boom\", \"\"]"), "rules.command"),
+        (
+            format!("rules = \"boom rules\"\n\n{}", declared("")),
+            "rules",
+        ),
+        (named("comand = [\"boom\", \"rules\"]"), "rules.comand"),
+    ] {
+        repository.write(DECLARATION, &declaration);
+        repository.commit("another form");
+        match Weir.read_rules(&name) {
+            RulesRead::CouldNotRead { reason } => assert!(
+                reason.contains(DECLARATION) && reason.contains(&format!(": {field}: ")),
+                "{field}: {reason}"
+            ),
+            read => panic!("{declaration} read as {read:?}"),
+        }
+    }
+}
+
+#[test]
+fn this_repository_names_its_command_for_all_its_rules() {
+    let own = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(DECLARATION);
+    let repository = Repository::new("own-rules");
+    repository.write(
+        DECLARATION,
+        &std::fs::read_to_string(own).expect("this repository's declaration"),
+    );
+    repository.commit("this repository's declaration");
+    assert_eq!(
+        Weir.read_rules(&repository.name()),
+        RulesRead::Read {
+            command: Some(vec!["boom".into(), "rules".into()])
+        }
+    );
 }
 
 /// The kinds-profile spec's "A repository that binds boom", "A repository
@@ -1915,6 +2102,7 @@ fn each_versions_prompts_are_its_own() {
         assert_eq!(
             ChartStage {
                 prompt: Some(put_back),
+                repository_rules: false,
                 ..stage.clone()
             },
             thirteen.stages[path],
