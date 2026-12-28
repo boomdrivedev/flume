@@ -1403,6 +1403,20 @@ The claim store SHALL give the entry of its log on a drive that proposed a versi
 - **WHEN** the claim store scenario `the entry that proposed a version` runs
 - **THEN** the seam gives an entry past the log's last before the version was proposed, and words where the read cannot run
 
+### Requirement: The claim store withdraws a version for its author
+
+The claim store SHALL withdraw a version on a drive, with a reason, in the name of the agent that proposed it (`the-author-of-a-proposal-withdraws-it`). It SHALL answer that it withdrew it; that the version was closed already; that a person proposed it; or, in words, why it could not. It SHALL change nothing but in the first case.
+
+#### Scenario: A version withdrawn
+
+- **WHEN** the claim store scenario `a version withdrawn for its author` withdraws a version that waits, withdraws it again, and then withdraws where the store cannot be read
+- **THEN** the round reads ended dropped by one act `withdrawn` of no person with the reason, the second answers that it was closed and adds no act, and the third gives words
+
+#### Scenario: A version that no agent withdraws
+
+- **WHEN** the claim store scenario `a version that is no agent's to withdraw` withdraws a version that ada proposed, and one that ada accepted
+- **THEN** the first answers that a person proposed it and it waits still, and the second that it was closed, its accept as it was
+
 ### Requirement: The claim store names the files that move with it
 
 The claim store SHALL name the files that change with each entry of its store on a drive, and with no read of it, or none (`news-from-outside-wakes-a-tool-and-decides-nothing`).

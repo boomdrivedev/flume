@@ -15,12 +15,13 @@ use super::command_stages::{command_stage, params_of, the_move, update_of, UPDAT
 use super::kept_branches::record;
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
+use super::proposing_stages::{paper, PAPER};
 use super::selected::{LAUNCH_OFFERED, PLACE_ENDED, PLACE_LAUNCHED, STAGE_STARTED};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::seams::kinds::{entry, hash_of};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_fakes::{every_version_but, Plan, QUEUE_REMOTE};
+use flume_fakes::{every_version_but, FakeClaimStore, Plan, QUEUE_REMOTE};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -259,6 +260,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: an_offer_from_before_the_start_is_taken_once: an offer of version 7 written ten minutes before flume host starts, its lease live, is taken and launched once, over three starts",
             cites: &["2", "102"],
             run: an_offer_from_before_the_start_is_taken_once,
+        },
+        Scenario {
+            name: "launch offers: a_newer_try_keeps_the_drafts: a place that proposed a@1 is dropped since its launch is offered again at lease 2, and in another run since a later try of its work is offered, and flume withdraws nothing and the new place stands, a@1 waiting",
+            cites: &["52", "102"],
+            run: a_newer_try_keeps_the_drafts,
         },
     ]
 }
@@ -1705,6 +1711,52 @@ fn a_newer_lease_goes_on_from_a_kept_branch(_: &()) -> Outcome {
         ensure_eq!(world.place.log.count("remove_branch"), 0, "the removals");
         let opens = usize::from(kind == "train");
         ensure_eq!(world.queue.log.count("open"), opens, "the opens");
+    }
+    Ok(())
+}
+
+/// launch-offers' "A newer try goes on from the drafts".
+fn a_newer_try_keeps_the_drafts(_: &()) -> Outcome {
+    for launch in ["launch-a", "launch-b"] {
+        let world = World::new();
+        world.keep_clone();
+        world.bind_claims();
+        world.kinds.set_kinds(REPOSITORY, vec![paper(false)]);
+        let offer = Offer {
+            kind: "paper".into(),
+            name: "cache".into(),
+            ..try_of(&world, "launch-a", "work-1")
+        };
+        let id = launched_from(&world, &offer)?;
+        let round = FakeClaimStore::waiting(&["a@1"]);
+        world.claim_store.answer(PAPER, round.clone());
+        match launch == offer.launch {
+            true => {
+                granted_again(&world, &offer);
+            }
+            false => {
+                world.host.advance(60);
+                world.bring_offer(&Offer {
+                    launch: launch.into(),
+                    expires_at: half_an_hour(&world),
+                    ..offer
+                });
+            }
+        }
+        let (launched, left) = looks(&world)?;
+        ensure_eq!(launched, 1, format!("{launch}: the places, left {left:?}"));
+        let held = world.held(&id).ok_or("no place of the newer try")?;
+        ensure_eq!(held.phase, Phase::Live, "{launch}: its phase");
+        ensure_eq!(
+            world.claim_store.log.count("withdraw"),
+            0,
+            "{launch}: the withdrawals"
+        );
+        ensure_eq!(
+            world.claim_store.round(PAPER, &held.place.drive),
+            round,
+            "{launch}: what waits"
+        );
     }
     Ok(())
 }

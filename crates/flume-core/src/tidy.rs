@@ -151,6 +151,23 @@ impl Engine {
                 ..
             }
         );
+        // So is what the place proposed and nobody answered, whatever the
+        // merge queue still owes. A place kept since its folder holds
+        // something had it withdrawn before that, and one whose agent can
+        // still propose has it withdrawn once that agent is closed
+        // (a-waiting-proposal-is-a-card-on-the-rail).
+        let holds = matches!(
+            held.phase,
+            Phase::Over {
+                kept: Some(Kept::Holds { .. }),
+                ..
+            }
+        );
+        let agent_left = held.live_start().is_some();
+        let mut drafts = match dropped && !holds && !agent_left {
+            true => self.drafts_owed(&held),
+            false => None,
+        };
         if dropped {
             if let Some(words) = self.withdrawal_owed(&held) {
                 let step = WITHDRAWAL.into();
@@ -237,6 +254,9 @@ impl Engine {
                 }
                 self.record_of(id, Some(&identity));
             }
+            if dropped && agent_left {
+                drafts = self.drafts_owed(&held);
+            }
             // No stage of a place whose work is over goes on, so its log
             // leaves no run open.
             for stage in &held.stages {
@@ -244,6 +264,10 @@ impl Engine {
                 if let Some(start) = stage.start.as_ref().filter(|_| open) {
                     self.end_start(id, &start.identity, StartEnds::PlaceOver, None);
                 }
+            }
+            if let Some(words) = drafts {
+                let step = DRAFTS.into();
+                return self.keep(id, Kept::Teardown { step, words }, tidied);
             }
             // A place whose kind holds a conversation is kept while a
             // process runs its last conversation start's session, or flume
@@ -763,6 +787,10 @@ const STILL_QUEUED: &str = "the merge queue's end of it";
 /// The step of a dropped place's removal that what the merge queue has not
 /// withdrawn of it keeps it at.
 const WITHDRAWAL: &str = "the withdrawal from the merge queue";
+
+/// The step of a dropped place's removal that a version of its own that
+/// still waits in the claim store keeps it at.
+const DRAFTS: &str = "the withdrawal of its proposals";
 
 /// The step of a place's removal that git's refusal to delete its branch
 /// keeps it at.

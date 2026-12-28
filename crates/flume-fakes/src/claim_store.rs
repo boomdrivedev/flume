@@ -1,9 +1,9 @@
 use crate::{lock, Log};
 use flume_seams::{
     ClaimStore, IntentRead, IntentWords, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote,
-    RoundRead, Seconds, SelectedWords, SendsRead, SentNote,
+    RoundRead, Seconds, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
 };
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -38,9 +38,12 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// test gives, and no other. While told it cannot read, a read of an
 /// intent could not run either. Each call is logged in order: `origin
 /// <repository> <drive> <place>`, `round <origin> <drive>`, `sends <drive>
-/// <after>`, `proposed_in <version> <drive>`, `intent <name> <drive>` and
-/// `kinds`. A version was proposed in the entry a test gives it, else past
-/// every entry.
+/// <after>`, `proposed_in <version> <drive>`, `withdraw <version> <drive>
+/// <reason>`, `intent <name> <drive>` and `kinds`. A version was proposed in the entry a test gives it, else past
+/// every entry. It withdraws a version that a scripted round waits on, and
+/// a round left with none ends withdrawn by its author; it withdraws
+/// nothing that no round waits on, nor what a test says a person proposed,
+/// and nothing while told it cannot read.
 pub struct FakeClaimStore {
     /// The plugin that it names, as scripted once.
     plugin: std::sync::OnceLock<String>,
@@ -61,6 +64,7 @@ struct ClaimsState {
     intents: BTreeMap<String, IntentRead>,
     files: BTreeMap<String, Vec<PathBuf>>,
     proposed: BTreeMap<String, u64>,
+    persons: BTreeSet<String>,
 }
 
 impl Default for FakeClaimStore {
@@ -141,6 +145,11 @@ impl FakeClaimStore {
     /// `version` was proposed in `entry` of the store's log.
     pub fn propose_in(&self, version: &str, entry: u64) {
         lock(&self.state).proposed.insert(version.into(), entry);
+    }
+
+    /// A person proposed `version`, and no agent.
+    pub fn propose_by_person(&self, version: &str) {
+        lock(&self.state).persons.insert(version.into());
     }
 
     /// Each read could not run with `reason` until a test lets it read
@@ -383,6 +392,44 @@ impl ClaimStore for FakeClaimStore {
             Some(reason) => Err(reason.clone()),
             None => Ok(state.proposed.get(version).copied().unwrap_or(u64::MAX)),
         }
+    }
+
+    fn withdraw(&self, version: &str, drive: &str, reason: &str) -> VersionWithdrawal {
+        self.log
+            .push(format!("withdraw {version} {drive} {reason}"));
+        let mut state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return VersionWithdrawal::CouldNot {
+                reason: reason.clone(),
+            };
+        }
+        let waits = |round: &RoundRead| matches!(round, RoundRead::Waiting { versions } if versions.iter().any(|one| one == version));
+        if !state.rounds.values().flatten().any(waits) {
+            return VersionWithdrawal::Closed;
+        }
+        if state.persons.contains(version) {
+            return VersionWithdrawal::APersons;
+        }
+        let acts = state
+            .rounds
+            .values()
+            .flatten()
+            .filter_map(|round| match round {
+                RoundRead::Ended { acts, .. } => acts.iter().map(|act| act.entry).max(),
+                _ => None,
+            });
+        let entry = acts.max().unwrap_or_default() + 1;
+        for round in state.rounds.values_mut().flatten() {
+            let RoundRead::Waiting { versions } = round else {
+                continue;
+            };
+            let before = versions.len();
+            versions.retain(|one| one != version);
+            if versions.is_empty() && before > 0 {
+                *round = FakeClaimStore::withdrawn(entry, 0, &[version], reason);
+            }
+        }
+        VersionWithdrawal::Withdrawn
     }
 
     fn sends(&self, drive: &str, after: u64) -> SendsRead {

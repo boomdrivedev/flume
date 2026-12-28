@@ -7,7 +7,7 @@
 //! a-reader-keeps-its-own-position,
 //! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 //! An agent proposes under an origin;
-//! ada notes, sends back and accepts; the agent withdraws; ada notes an
+//! ada proposes, notes, sends back and accepts; the agent withdraws; ada notes an
 //! accepted version and sends her notes by `boom send --person ada`,
 //! which signs nothing; each as its scenario asks, by boom's own commands.
 //!
@@ -324,6 +324,11 @@ cat "$d/sig.$n"
     /// The narrative `the-cache` proposed by an agent under the origin of
     /// `place`: its version, `the-cache@<version>`.
     fn proposed(&self, place: &str) -> (String, String) {
+        self.proposed_by(place, ["--provenance", "run-1"])
+    }
+
+    /// The same, proposed as `by` names its author.
+    fn proposed_by(&self, place: &str, by: [&str; 2]) -> (String, String) {
         let body = self.folder.join("the-cache.md");
         fs::write(&body, BODY).expect("the narrative's body");
         let answer = self.boom(&[
@@ -335,8 +340,8 @@ cat "$d/sig.$n"
             &body.to_string_lossy(),
             "--origin",
             &Harness::origin(place),
-            "--provenance",
-            "run-1",
+            by[0],
+            by[1],
         ]);
         let version = answer["version"]
             .as_str()
@@ -515,6 +520,18 @@ impl ClaimStoreHarness for Harness {
         let (_, target) = self.proposed("study--waits");
         Made {
             origin: Harness::origin("study--waits"),
+            drive: DRIVE.into(),
+            round: RoundRead::Waiting {
+                versions: vec![target],
+            },
+            between: (0, 0),
+        }
+    }
+
+    fn persons(&self) -> Made {
+        let (_, target) = self.proposed_by("study--persons", ["--key", &self.key_arg()]);
+        Made {
+            origin: Harness::origin("study--persons"),
             drive: DRIVE.into(),
             round: RoundRead::Waiting {
                 versions: vec![target],

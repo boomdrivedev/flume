@@ -785,6 +785,13 @@ flume done <place> [--force]
 | `drop` | starts nothing more and tidies the place |
 | `done` | declares the work complete and tidies the place; refused for a kind that lands |
 
+`drop` also withdraws each claim that the place proposed and nobody
+answered yet, in the name that proposed it. Where Boom cannot be read,
+the drop still stands: flume keeps the place, `flume status` says that
+the withdrawal is still owed and why, and each settle asks it again. A
+place that a newer try of its launch replaces keeps its drafts for the
+next agent.
+
 Each ends an agent only once it is quiet, unless `--force` is given.
 A place runs the agents of one stage entry at a time, since a retry and
 an answer to a decision end each agent of the place first, so `stop`
