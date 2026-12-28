@@ -848,3 +848,12 @@ Where the newest entry is another than the one an open take holds, the settle SH
 
 - **WHEN** the fake merge queue no longer holds the entry of `train--spring`'s open take, a settle runs while the merge queue cannot be read, and another once it can
 - **THEN** the first settle leaves the take open, the second holds it refused saying that the merge queue no longer holds its entry and launches nothing, and the caller's second ask is taken as take 2 (212)
+
+### Requirement: A fix carries its base place's rules
+
+The fix that flume launches for a base place SHALL name the rules that the base place's launch named, in the same order.
+
+#### Scenario: A fix of a bolt with rules
+
+- **WHEN** the engine scenario "piece rules: a bolt's fix gets them" launches a base place with a rule, and its submission fails so that flume launches its fix
+- **THEN** the fix's place names that rule, and the sources of its agent's context are given that name
