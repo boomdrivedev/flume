@@ -235,10 +235,7 @@ pub(crate) fn checked(
             }
         }
     }
-    if let Some(Reserved { key, owner }) = reserved
-        .iter()
-        .find(|reserved| holds(&entry.settings, &reserved.key))
-    {
+    if let Some(Reserved { key, owner }) = given_reserved(&entry, reserved) {
         return Err(format!(
             "`programs.{program}.settings.{key}`, which the layer `{layer}` gives {of}, is a key `{program}`'s agent profile reserves for {owner}: it is given there, and never among a program's own settings"
         ));
@@ -258,6 +255,13 @@ pub(crate) fn checked(
         }
     }
     Ok(entry)
+}
+
+/// The first key of `reserved` that the table's `settings` give in `entry`.
+fn given_reserved<'a>(entry: &ProgramSettings, reserved: &'a [Reserved]) -> Option<&'a Reserved> {
+    reserved
+        .iter()
+        .find(|reserved| holds(&entry.settings, &reserved.key))
 }
 
 /// One key of a table's own settings, folded: its value as written, and
@@ -310,8 +314,18 @@ impl Engine {
             .programs
             .iter()
             .map(|(program, entry)| {
-                checked(program, entry, &self.reserved_of(program), table)
+                let reserved = self.reserved_of(program);
+                checked(program, entry, &reserved, table)
                     .map(|entry| (program.clone(), entry))
+                    .map_err(|words| {
+                        // Where another key of flume's says the same, the
+                        // refusal gives the line to write.
+                        let line = given_reserved(entry, &reserved).and_then(|given| {
+                            let value = entry.settings.get(&given.key)?;
+                            self.agent(program)?.instead(&given.key, value)
+                        });
+                        line.map_or(words.clone(), |line| format!("{words}: write {line}"))
+                    })
             })
             .collect::<Result<_, _>>()?;
         let beside = settings.beside.as_deref();

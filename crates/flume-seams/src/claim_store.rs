@@ -17,6 +17,13 @@ use serde::{Deserialize, Serialize};
 /// answers at once and waits for nothing, as the merge queue's submit
 /// holds no wait (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
 pub trait ClaimStore: Send + Sync {
+    /// The name of the plugin that the store gives an agent's program, none
+    /// by default
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn plugin(&self) -> Option<&str> {
+        None
+    }
+
     /// The origin each claim a stage of the place `place` proposes names,
     /// for the repository at `repository` on the drive `drive`, or the
     /// store's words where it cannot name one. `place` is the place's

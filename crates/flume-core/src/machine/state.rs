@@ -2229,6 +2229,7 @@ impl PlaceState {
             from,
             account,
             start_record: file.start_record,
+            holds: file.holds,
             record: None,
             prompt: Prompt {
                 text: file.prompt,
@@ -2426,6 +2427,7 @@ impl PlaceState {
                     from: made.from,
                     account: file.account.clone(),
                     start_record: made.start_record,
+                    holds: made.holds,
                     record: None,
                     prompt: Prompt {
                         text: made.prompt,

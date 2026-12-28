@@ -122,6 +122,14 @@ pub struct ChartStage {
     /// the state names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<StageCommand>,
+    /// Whether its sessions get the full text of each rule that the place's
+    /// launch names, as [`Stage::work_rules`] says it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub work_rules: bool,
+    /// Whether its sessions start with every rule of their repository, as
+    /// [`Stage::repository_rules`] says it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repository_rules: bool,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
@@ -186,7 +194,15 @@ pub enum ChartAgents {
         rule: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pattern: Option<String>,
+        /// What the stage names for the sessions that the rule gives it,
+        /// and no other setting.
+        #[serde(default, skip_serializing_if = "gives_nothing")]
+        names: Box<Settings>,
     },
+}
+
+fn gives_nothing(names: &Settings) -> bool {
+    *names == Settings::default()
 }
 
 /// How a stage's sessions join: every one, any one, or a count.
@@ -266,6 +282,27 @@ pub struct Stage {
     /// declares nothing.
     #[serde(default)]
     pub hibernates: bool,
+    /// Whether its agent gets the full text of each rule that its place's
+    /// launch names. False when the stage says nothing, and then nothing is
+    /// read for it
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub work_rules: bool,
+    /// Whether its agent starts with every rule of its repository, as its
+    /// kind says. False when the kind says nothing, and then nothing is read
+    /// for it
+    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repository_rules: bool,
+}
+
+impl Stage {
+    /// Whether its agent asks for rules, and so for the plugin that gives
+    /// its repository's
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    pub fn asks_for_rules(&self) -> bool {
+        self.work_rules || self.repository_rules
+    }
 }
 
 /// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).
@@ -393,6 +430,31 @@ pub struct Settings {
     /// gives none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive_variables: Option<Vec<String>>,
+    /// What the agent's session remembers of earlier ones, taken whole from
+    /// the first layer that gives it
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    /// None when the layer gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memories: Option<crate::Memories>,
+    /// The skills that the agent's session holds, each by its name, one of
+    /// a plugin's as `<plugin>:<name>`. A kind and a repository give it, and
+    /// flume adds their names together, as it does those of the three below
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    /// None when the layer gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<String>>,
+    /// The tools that it holds beside the six of every stage, each by
+    /// flume's own word ([`crate::Tool`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
+    /// The sub-agents that it may start, each by its name, one of a plugin's
+    /// as `<plugin>:<name>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagents: Option<Vec<String>>,
+    /// The plugins that it is given beside those of the tools that its
+    /// repository uses, each by its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugins: Option<Vec<String>>,
 }
 
 /// One program's own settings as one table of a layer gives them, each
@@ -693,7 +755,8 @@ pub const SET: &str = "<set>";
 
 impl Settings {
     /// These settings with `over`'s fields set over them, field by field,
-    /// each taken whole: a model's, an effort's or a mode's table of
+    /// each taken whole but the four lists of names, `skills`, `tools`,
+    /// `subagents` and `plugins`, which are added together, these first: a model's, an effort's or a mode's table of
     /// programs is never merged with another's. Own settings are taken
     /// whole too, `over`'s when they give any. Folding them key by key, each
     /// table's file kept beneath its own keys, is the core's work
@@ -724,8 +787,28 @@ impl Settings {
                 .drive_variables
                 .clone()
                 .or_else(|| self.drive_variables.clone()),
+            memories: over.memories.or(self.memories),
+            skills: joined(&self.skills, &over.skills),
+            tools: joined(&self.tools, &over.tools),
+            subagents: joined(&self.subagents, &over.subagents),
+            plugins: joined(&self.plugins, &over.plugins),
         }
     }
+}
+
+/// Two lists of names added together, `first`'s first and each name once;
+/// none where neither is given.
+fn joined(first: &Option<Vec<String>>, then: &Option<Vec<String>>) -> Option<Vec<String>> {
+    if first.is_none() && then.is_none() {
+        return None;
+    }
+    let mut names: Vec<String> = Vec::new();
+    for name in first.iter().chain(then).flatten() {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    Some(names)
 }
 
 /// Settings given for a kind's agents: for every stage, and for each
@@ -1030,6 +1113,20 @@ pub enum BindingRead {
     CouldNotRead { reason: String },
 }
 
+/// What a repository's `[rules]` gives: the plugin that gives its rules, or
+/// none where it names none; or why it could not be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RulesRead {
+    Read {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plugin: Option<String>,
+    },
+    CouldNotRead {
+        reason: String,
+    },
+}
+
 /// Where a binding held by the repository was read: its default branch
 /// as its remote `origin` was last fetched, or its own branch when it has
 /// no `origin` or holds no copy of origin's.
@@ -1112,6 +1209,13 @@ pub trait Kinds: Send + Sync {
         BindingHeld::CouldNotRead {
             reason: "its kinds profile reads no binding the repository holds".into(),
         }
+    }
+
+    /// What the repository's `[rules]` gives, read where and as
+    /// [`Kinds::read_binding`] reads its binding, with no call to a remote.
+    /// A profile that reads no such table gives no plugin.
+    fn read_rules(&self, _repository: &str) -> RulesRead {
+        RulesRead::Read { plugin: None }
     }
 
     /// A held statechart kind's text and the text of the templates flume

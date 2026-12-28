@@ -139,13 +139,12 @@ agents = [{}]
     let agent = place.agent.expect("the stage's agent");
     assert_eq!(agent.program, DEFAULT_PROGRAM);
     let printed = agent.printed.expect("the command printed");
-    assert!(printed.contains("--plugin-dir"), "{printed}");
+    // The start is given its own view of the plugin, which leads to the one
+    // written.
+    assert!(printed.contains(" --plugin-dir "), "{printed}");
+    assert!(printed.contains("/plugins/flume "), "{printed}");
     assert!(
-        printed.contains(
-            &*scratch
-                .path("home/.local/share/flume/plugins")
-                .to_string_lossy()
-        ),
+        scratch.path("home/.local/share/flume/plugins").is_dir(),
         "{printed}"
     );
 }
@@ -418,7 +417,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/change@14",
-        "sha256:89ce74e9b63f7316557dfbd8712511a9b34c4c80c4dec8dc933194a0d243980b",
+        "sha256:e20c0dae94ddb5c40b5c1bbd9b23a371a90aa23dfc230365c0d5e24e2b7c1527",
     ),
     (
         "flume/chore@1",
@@ -430,7 +429,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/chore@3",
-        "sha256:92e42b6aa44e51b556abcf12343831dab90b19076f0edd7be42fb5c9581ff3db",
+        "sha256:f61c62b0c0ff7b9c5b84d613cb04700611b6c8bb2214dedeb64abbbf6c2553fe",
     ),
     (
         "flume/fix@1",
@@ -442,7 +441,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/fix@3",
-        "sha256:7cd0e261aab267c739ec59851650c742a1d7e5bc1b2ce5946cf07e0d98df9691",
+        "sha256:3cd060cb1b5e0de19b1b8d710df03d2ffc460e9e8ef69198c9ffffb65187a4e2",
     ),
 ];
 
@@ -747,6 +746,11 @@ fn the_modules_files_read_whole() {
 
     // every-key.nix's settings, under the names the file gives each key.
     let config = &read["every-key.toml"];
+    assert_eq!(config.servers, Servers::Account, "whose setup agents hold");
+    assert_eq!(
+        config.plugins["review"], "/opt/agent-plugins/review",
+        "where a plugin stands"
+    );
     assert_eq!(config.agents, Some(8));
     assert_eq!(config.ends_expire, 48 * 60 * 60, "ends_expire, 48 hours");
     assert_eq!(
@@ -1067,4 +1071,56 @@ fn the_modules_files_read_whole() {
 /// The host user's home, as `~` is read.
 fn home() -> String {
     std::env::var("HOME").expect("a home")
+}
+
+/// This repository's own declaration names Boom's plugin as the one that
+/// gives its rules, and names no plugin for every stage
+/// (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
+#[test]
+fn this_repository_names_booms_plugin() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/flume.toml");
+    let text = std::fs::read_to_string(&file).expect("this repository's declaration");
+    let repository = Repository::new("this-repositorys-plugin");
+    repository.write(".config/flume.toml", &text);
+    let revision = Revision::new(repository.commit("its declaration"));
+    assert_eq!(
+        Weir.read_rules(&repository.name()),
+        RulesRead::Read {
+            plugin: Some("boom".into())
+        }
+    );
+    let agents = match Weir.read_kinds(&repository.name(), &revision) {
+        KindsRead::Read { agents, .. } => agents,
+        KindsRead::CouldNotRead { reason } => panic!("{reason}"),
+    };
+    assert_eq!(agents.plugins, None);
+}
+
+/// The skill that sets flume up asks whether agents remember, in the words of
+/// the claude-code-plugin spec's scenario "The skill holds the question".
+#[test]
+fn the_setup_guide_asks_whether_agents_remember() {
+    let (_, skill) = flume::profiles::agent::claude::PLUGIN
+        .iter()
+        .find(|(path, _)| *path == "skills/setting-up-flume/SKILL.md")
+        .expect("the skill");
+    let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in [
+        // The question, whole.
+        "\"Should your agents remember things from one piece of work to the next? Off is the default.\"",
+        // What each answer does.
+        "Yes: each agent reads the notes that its program saved in earlier sessions, and saves more.",
+        "No: each agent starts with none of them and saves none. The notes on disk stay.",
+        // The line for a yes, and the tables that it may stand in.
+        "memories = \"program\"",
+        "`[agents]`",
+        "`[agents.streams.<stream>]`",
+        "`[kinds.<kind>.agents]`",
+        "`[repos.\"<repository>\".agents]`",
+        // A no writes nothing.
+        "Where the answer is no, write nothing",
+    ] {
+        assert!(skill.contains(words), "the skill holds no {words}");
+    }
+    assert_eq!(skill.matches("memories = ").count(), 1, "the one line");
 }

@@ -412,6 +412,8 @@ impl Host for RealHost {
                 .cloned()
                 .unwrap_or_default(),
             every_agent: config.every_agent.clone(),
+            servers: config.servers,
+            plugins: config.plugins.clone(),
         }
     }
 

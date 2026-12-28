@@ -72,7 +72,25 @@ let
     "terminal"
     "app"
   ];
-  agents = unset toml "An agents table, free-form whole: flume reads and judges its keys at each start (32, 195 to 198). Its `keep_open` is how long an agent that stops short is kept open for an answer, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `0` keeping none; flume's one hour where every layer leaves it unset (198).";
+  # An agents table: `memories` and `more`, the keys of that table alone,
+  # and every other key free-form.
+  agentsTable =
+    more:
+    unset
+      (table (
+        {
+          memories =
+            unset
+              (types.enum [
+                "off"
+                "program"
+              ])
+              "Whether the agents read and save the notes their program keeps between sessions: `off`, neither, or `program`, as the program does by itself; the next layer's where unset, flume's `off` last.";
+        }
+        // more
+      ))
+      "An agents table, free-form whole: flume reads and judges its keys at each start (32, 195 to 198). Its `keep_open` is how long an agent that stops short is kept open for an answer, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `0` keeping none; flume's one hour where every layer leaves it unset (198).";
+  agents = agentsTable { };
   # A collector on the host's loopback, as flume reads one: `http://`,
   # `localhost`, an address of 127.0.0.0/8 or `[::1]`, a port, and at most
   # a path.
@@ -217,7 +235,16 @@ in
               kinds = unset (tables kind) "Each kind's agents' settings in the repository.";
             })
             "Each repository's agents' settings, `[repos.\"<repository>\"]`, its key an address, `<owner>/<name>`, or a folder, as written.";
-        inherit agents;
+        agents = agentsTable {
+          servers =
+            unset
+              (types.enum [
+                "listed"
+                "account"
+              ])
+              "Whose setup each agent of the host starts with: `listed`, what its stage and its repository name, or `account`, its person's own whole; flume's `listed` where unset.";
+        };
+        plugins = unset (types.attrsOf (types.strMatching "/.*")) "Where each plugin stands on the host, `[plugins]`: the absolute path of its folder by the plugin's name, which a kind or a repository names.";
         telemetry =
           unset
             (table {

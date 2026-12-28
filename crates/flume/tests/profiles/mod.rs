@@ -5,6 +5,8 @@
 //! (code-outside-a-profile-names-no-tool).
 
 mod agent_claude;
+mod agent_claude_session;
+
 mod agent_common;
 mod built_in;
 mod change_openspec;
@@ -18,8 +20,10 @@ mod kinds_weir;
 mod merge_queue_sluice_documents;
 pub mod pane_stand_in;
 mod place_git_worktree;
+mod session_host;
 mod store_state_dir;
 mod terminal_herdr_shell;
+mod terminal_hooks;
 mod terminal_printed;
 mod window_ghostty;
 mod window_printed;

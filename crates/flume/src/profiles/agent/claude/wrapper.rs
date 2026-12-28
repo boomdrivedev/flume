@@ -58,6 +58,71 @@ pub fn located(program: &str, path: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+/// The shells whose script a host puts before the program to add its own
+/// arguments. A script of another interpreter is the program itself, as an
+/// installation by npm is.
+const SHELLS: [&str; 5] = ["sh", "bash", "dash", "ksh", "zsh"];
+
+/// Whether the file at `file` is a host's shell script and no nix wrapper of
+/// the program, neither one this reads nor one that runs the program beside
+/// it, as nixpkgs' on Linux does.
+pub fn script(file: &Path) -> bool {
+    let mut first = vec![];
+    let read = fs::File::open(file).and_then(|file| file.take(512).read_to_end(&mut first));
+    if read.is_err() {
+        return false;
+    }
+    let first = String::from_utf8_lossy(&first);
+    let Some(line) = first
+        .strip_prefix("#!")
+        .and_then(|rest| rest.lines().next())
+    else {
+        return false;
+    };
+    let shell = line
+        .split_whitespace()
+        .filter_map(|word| Path::new(word).file_name()?.to_str())
+        .find(|word| *word != "env" && !word.starts_with('-'));
+    shell.is_some_and(|shell| SHELLS.contains(&shell))
+        && unwrapped(file).is_none()
+        && wrapped(file).is_empty()
+}
+
+/// The Claude Code program that `program` names, by its path or on `path`'s
+/// folders, never a host's shell script that adds arguments to it: the
+/// first of the name on `path` that is none; none where nothing of the name
+/// is there. Or why the start is refused, naming the script and the setting
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+pub fn itself(program: &str, path: &str) -> Result<Option<PathBuf>, String> {
+    let refused = |file: &Path, more: &str| {
+        Err(format!(
+            "its program would be {}, a shell script of the host's, which adds arguments of its own, {more}: name the program itself by its path in the setting `program`",
+            file.display()
+        ))
+    };
+    if program.contains('/') {
+        let file = PathBuf::from(program);
+        return if script(&file) {
+            refused(&file, "and never the program itself")
+        } else {
+            Ok(Some(file))
+        };
+    }
+    let mut found = std::env::split_paths(path)
+        .map(|dir| dir.join(program))
+        .filter(|candidate| candidate.is_file());
+    let Some(first) = found.next() else {
+        return Ok(None);
+    };
+    if !script(&first) {
+        return Ok(Some(first));
+    }
+    match found.find(|candidate| !script(candidate)) {
+        Some(file) => Ok(Some(file)),
+        None => refused(&first, &format!("and `PATH` gives no other `{program}`")),
+    }
+}
+
 /// Each file that counts as the program at `file`, by its canonical path,
 /// as the terminal counts the program a start runs: the file itself; the
 /// program a nix wrapper there runs in its place, which the start runs

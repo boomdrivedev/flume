@@ -790,6 +790,8 @@ pub(crate) mod tests {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            work_rules: false,
+            repository_rules: false,
         }
     }
 
@@ -840,6 +842,7 @@ pub(crate) mod tests {
                 pool_from: Some(flume_seams::PoolFrom::Stream),
             }),
             start_record: StartRecord::default(),
+            holds: None,
             record: None,
             prompt: Prompt {
                 text: format!("the brief: {PHRASE}"),

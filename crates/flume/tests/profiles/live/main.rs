@@ -163,6 +163,15 @@ impl Live {
                     "{\"hasCompletedOnboarding\": true, \"theme\": \"dark\"}\n",
                 )
                 .expect("the agents' Claude Code configuration");
+                // The hook by which herdr learns the agent's state, which a
+                // start under herdr needs in the account's home.
+                let installed = walk
+                    .command("herdr", &walk.repository.dir)
+                    .args(["integration", "install", "claude"])
+                    .env("CLAUDE_CONFIG_DIR", &home)
+                    .output()
+                    .expect("herdr runs");
+                assert!(installed.status.success(), "herdr's hook: {installed:?}");
                 home
             })
             .collect();

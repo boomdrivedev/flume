@@ -229,6 +229,8 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// entry's record gives its head and its priority
 /// (a-submission-carries-its-places-priority).
 pub struct FakeMergeQueue {
+    /// The plugin that it names, as scripted once.
+    plugin: std::sync::OnceLock<String>,
     git: Arc<FakeGit>,
     state: Mutex<QueueState>,
     /// What runs once just before the next release of a worktree's claim
@@ -357,8 +359,14 @@ struct QueueState {
 }
 
 impl FakeMergeQueue {
+    /// It names `plugin` as the one that it gives an agent's program.
+    pub fn names_plugin(&self, plugin: &str) {
+        self.plugin.get_or_init(|| plugin.to_string());
+    }
+
     pub fn new(git: Arc<FakeGit>) -> FakeMergeQueue {
         FakeMergeQueue {
+            plugin: Default::default(),
             git,
             state: Mutex::default(),
             before_release: Mutex::default(),
@@ -1608,6 +1616,10 @@ impl FakeMergeQueue {
 }
 
 impl MergeQueue for FakeMergeQueue {
+    fn plugin(&self) -> Option<&str> {
+        self.plugin.get().map(String::as_str)
+    }
+
     fn submit(
         &self,
         place: &PlaceRef,

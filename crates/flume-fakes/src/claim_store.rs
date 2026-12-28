@@ -37,6 +37,8 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// in order: `origin <repository> <drive> <place>`, `round <origin>
 /// <drive>`, `sends <drive> <after>` and `kinds`.
 pub struct FakeClaimStore {
+    /// The plugin that it names, as scripted once.
+    plugin: std::sync::OnceLock<String>,
     state: Mutex<ClaimsState>,
     after_sends: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub log: Log,
@@ -60,8 +62,14 @@ impl Default for FakeClaimStore {
 }
 
 impl FakeClaimStore {
+    /// It names `plugin` as the one that it gives an agent's program.
+    pub fn names_plugin(&self, plugin: &str) {
+        self.plugin.get_or_init(|| plugin.to_string());
+    }
+
     pub fn new() -> FakeClaimStore {
         FakeClaimStore {
+            plugin: Default::default(),
             state: Mutex::default(),
             after_sends: Mutex::default(),
             log: Log::default(),
@@ -291,6 +299,10 @@ impl FakeClaimStore {
 }
 
 impl ClaimStore for FakeClaimStore {
+    fn plugin(&self) -> Option<&str> {
+        self.plugin.get().map(String::as_str)
+    }
+
     fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed {
         self.log
             .push(format!("origin {repository} {drive} {place}"));

@@ -2,7 +2,7 @@ use crate::{lock, Log};
 use flume_seams::{
     Binding, BindingHeld, BindingRead, Charts, HeldFrom, Kind, KindIdentity, KindNamed,
     KindSettings, KindStatechart, Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged,
-    Revision, Settings, SourceRead,
+    Revision, RulesRead, Settings, SourceRead,
 };
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -48,6 +48,8 @@ struct KindsState {
     /// test sets one apart from its binding
     /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
     held_bindings: BTreeMap<String, BindingHeld>,
+    /// What each repository's `[rules]` gives, where a test sets it.
+    rules: BTreeMap<String, RulesRead>,
     /// The texts read-named refuses, with why.
     unnamed: BTreeMap<String, String>,
     /// Each source's directory, by its path.
@@ -198,6 +200,11 @@ impl FakeKinds {
         lock(&self.state)
             .bindings
             .insert(repository.into(), BindingRead::Read { binding });
+    }
+
+    /// What `repository`'s `[rules]` gives, as `read` says it.
+    pub fn set_rules(&self, repository: &str, read: RulesRead) {
+        lock(&self.state).rules.insert(repository.into(), read);
     }
 
     /// `repository`'s binding as it holds its default branch: read at
@@ -388,6 +395,15 @@ impl Kinds for FakeKinds {
             .unwrap_or(BindingRead::Read {
                 binding: Binding::default(),
             })
+    }
+
+    fn read_rules(&self, repository: &str) -> RulesRead {
+        self.log.push(format!("read_rules {repository}"));
+        lock(&self.state)
+            .rules
+            .get(repository)
+            .cloned()
+            .unwrap_or(RulesRead::Read { plugin: None })
     }
 
     /// The binding [`FakeKinds::set_binding`] left, whatever the branch,

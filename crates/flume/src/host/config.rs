@@ -148,7 +148,7 @@ use crate::profiles::kinds::weir::source_fault;
 use flume_seams::{
     read_span, Account, ConfigLayer, ConfigValue, HostConfiguration, HostSource, HostSourceRead,
     KindSessions, KindSettings, LabelFrom, LabelHeld, LocalLayer, NamedBy, PinnedKey, Pool,
-    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, SelectorMatch, SetVersions,
+    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, SelectorMatch, Servers, SetVersions,
     Settings, Share, StageSession, Strategy, Stream, StreamDisplay, StreamFrom, StreamHeld,
     TelemetryTable, View, ViewHeld, DEFAULT_STREAM, ENDS_EXPIRE, SET,
 };
@@ -167,7 +167,8 @@ const PRINTED: &str = "printed";
 /// stage, a label's `owed` and `reserved`, and every agents table, a kind's
 /// every stage's and one stage's, a repository's for every kind, a
 /// stream's and every agent's, each of its settings and in its `programs`
-/// each program's `file` and each of its own settings a key of its own
+/// each program's `file` and each of its own settings a key of its own,
+/// and each plugin's folder
 /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 /// Each is one unit, its value taken whole. A change that gives the local
 /// layer another key adds it here. The local layer's `[[selectors]]` are
@@ -211,6 +212,7 @@ pub const LOCAL_KEYS: &[&[&str]] = &[
     &["repos", "*", "agents", "*"],
     &["repos", "*", "agents", "programs", "*", "file"],
     &["repos", "*", "agents", "programs", "*", "settings", "*"],
+    &["plugins", "*"],
     &["agents", "*"],
     &["agents", "programs", "*", "file"],
     &["agents", "programs", "*", "settings", "*"],
@@ -301,6 +303,13 @@ pub struct HostConfig {
     pub streams_agents: BTreeMap<String, Settings>,
     /// The settings given every agent on the host, its `[agents]`.
     pub every_agent: Settings,
+    /// Whose skills, tools, servers and hooks the host's agents start with,
+    /// its `[agents] servers`, `listed` where it gives none
+    /// (agents-that-run-as-their-person-may-keep-that-persons-claude-setup).
+    pub servers: Servers,
+    /// Where each plugin stands, its `[plugins]`, by the plugin's name
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    pub plugins: BTreeMap<String, String>,
     /// The streams declared, by name, `default` among them always
     /// (each-place-runs-in-one-stream-that-the-host-declares).
     pub streams: BTreeMap<String, Stream>,
@@ -386,6 +395,8 @@ impl Default for HostConfig {
             repos_agents: BTreeMap::new(),
             streams_agents: BTreeMap::new(),
             every_agent: Settings::default(),
+            servers: Servers::default(),
+            plugins: BTreeMap::new(),
             streams: BTreeMap::from([(DEFAULT_STREAM.to_string(), Stream::default())]),
             selectors: BTreeMap::new(),
             pool: None,
@@ -701,6 +712,12 @@ impl HostConfig {
         if let Some(agents) = table.get("agents") {
             (config.every_agent, config.streams_agents) =
                 every_agent(agents, &config.streams, directory)?;
+            config.servers = agents
+                .as_table()
+                .map_or(Ok(Servers::default()), servers_of)?;
+        }
+        if let Some(plugins) = table.get("plugins") {
+            config.plugins = plugins_of(plugins)?;
         }
         if let Some(host) = table.get("host") {
             let host = host.as_table().ok_or("[host] is not a table".to_string())?;
@@ -2039,10 +2056,19 @@ fn refuse(table: &Table, at: &str, whose: &str, names: &[&str]) -> Result<(), St
 /// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 /// `keep_open` is read by [`keep_open_of`], `hibernate_after` by
 /// [`hibernate_after_of`], `drive_variables` by [`drive_variables_of`],
+/// `memories` by [`crate::names::memories`],
 /// and `programs` by flume's one reader of them, a
-/// file read by [`host_file`]. Any other key, `stages` among them, is not
+/// file read by [`host_file`]. `skills`, `tools`, `subagents` and `plugins`,
+/// which a stage and its repository name, are refused, and so is `servers`
+/// anywhere but in `[agents]`. Any other key, `stages` among them, is not
 /// a setting of the host's.
 fn agent_settings(table: &Table, at: &str, directory: &Path) -> Result<Settings, String> {
+    crate::names::none_of(table, at)?;
+    if at != "agents" && table.contains_key("servers") {
+        return Err(format!(
+            "[{at}] servers stands in [agents] alone: it is the host's one word for every agent"
+        ));
+    }
     let text = |name: &str| match table.get(name) {
         None => Ok(None),
         Some(Value::String(value)) => Ok(Some(value.clone())),
@@ -2074,8 +2100,46 @@ fn agent_settings(table: &Table, at: &str, directory: &Path) -> Result<Settings,
         keep_open: keep_open_of(table, at)?,
         hibernate_after: hibernate_after_of(table, at)?,
         drive_variables: drive_variables_of(table, at)?,
+        memories: crate::names::memories(table)
+            .map_err(|reason| format!("{at}.memories: {reason}"))?,
         ..Settings::default()
     })
+}
+
+/// The host's `[agents] servers`, `listed` where it gives none; any other
+/// value refused naming it and the two
+/// (agents-that-run-as-their-person-may-keep-that-persons-claude-setup).
+fn servers_of(agents: &Table) -> Result<Servers, String> {
+    let Some(value) = agents.get("servers") else {
+        return Ok(Servers::default());
+    };
+    [Servers::Listed, Servers::Account]
+        .into_iter()
+        .find(|servers| value.as_str() == Some(servers.word()))
+        .ok_or_else(|| {
+            format!(
+                "agents.servers: {value} is not whose setup an agent starts with, which is \"listed\" or \"account\""
+            )
+        })
+}
+
+/// The host's `[plugins]`: the folder of each plugin, an absolute path, by
+/// the plugin's name.
+fn plugins_of(plugins: &Value) -> Result<BTreeMap<String, String>, String> {
+    let plugins = plugins
+        .as_table()
+        .ok_or("[plugins] is not a table of folders by plugin")?;
+    let mut read = BTreeMap::new();
+    for (name, folder) in plugins {
+        let at = format!("plugins.{}", quoted(name));
+        crate::names::plugin(name).map_err(|reason| format!("{at}: {reason}"))?;
+        let folder = folder
+            .as_str()
+            .filter(|folder| Path::new(folder).is_absolute())
+            .ok_or_else(|| format!("{at}: {folder} is not the absolute path of its folder"))?;
+        read.insert(name.clone(), folder.to_string());
+    }
+    Ok(read)
 }
 
 /// An agents table's `drive_variables` at `at`, the names of the

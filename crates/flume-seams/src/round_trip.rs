@@ -24,6 +24,11 @@ fn settings() -> Settings {
         keep_open: None,
         hibernate_after: None,
         drive_variables: None,
+        memories: Some(Memories::Program),
+        skills: None,
+        tools: None,
+        subagents: None,
+        plugins: None,
     }
 }
 
@@ -103,6 +108,8 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
+        work_rules: false,
+        repository_rules: false,
     }
 }
 
@@ -145,6 +152,8 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.build".into(),
                     ChartStage {
+                        work_rules: false,
+                        repository_rules: false,
                         command: None,
                         agents: ChartAgents::Entries(vec![settings(), Settings::default()]),
                         join: Join::Count(2),
@@ -157,10 +166,13 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.test".into(),
                     ChartStage {
+                        work_rules: false,
+                        repository_rules: false,
                         command: None,
                         agents: ChartAgents::Rule {
                             rule: "every-file".into(),
                             pattern: Some("personas/*.md".into()),
+                            names: Box::default(),
                         },
                         join: Join::All,
                         deliverables: vec![Deliverable::CommittedReport {
@@ -462,6 +474,7 @@ pub(crate) fn held() -> HeldState {
                     pool_from: Some(PoolFrom::Stream),
                 }),
                 start_record: start_record(),
+                holds: None,
                 record: Some("record-1".into()),
                 prompt: prompt(),
                 begun_at: Some(75),
@@ -996,6 +1009,8 @@ fn a_held_state_with_a_command_stage() {
     // of each of the three kinds among its words.
     let mut kind = statechart_kind();
     let command = |program: CommandProgram| ChartStage {
+        work_rules: false,
+        repository_rules: false,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
@@ -2804,6 +2819,7 @@ impl Agent for Bare {
         _settings: &Settings,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
+        _holds: &crate::Held,
         _resume: Option<&str>,
         _env: &BTreeMap<String, String>,
         _place: &PlaceRef,
@@ -4039,6 +4055,140 @@ fn settings_take_drive_variables_whole() {
     round_trips(none);
 }
 
+/// The four lists of names read back unchanged, settings that name none
+/// write none, and a kind's and a repository's are added together, the
+/// kind's first and each name once
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn settings_add_their_names_together() {
+    let names = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
+    let kind = Settings {
+        skills: names(&["one"]),
+        tools: names(&["search"]),
+        subagents: names(&["Explore"]),
+        ..Settings::default()
+    };
+    let repository = Settings {
+        skills: names(&["two", "one"]),
+        plugins: names(&["claims"]),
+        ..Settings::default()
+    };
+    round_trips(kind.clone());
+    round_trips(repository.clone());
+    let both = kind.under(&repository);
+    assert_eq!(both.skills, names(&["one", "two"]));
+    assert_eq!(both.tools, names(&["search"]));
+    assert_eq!(both.subagents, names(&["Explore"]));
+    assert_eq!(both.plugins, names(&["claims"]));
+    let bare = serde_json::to_value(settings()).unwrap();
+    for key in ["skills", "tools", "subagents", "plugins"] {
+        assert!(bare.get(key).is_none(), "{key} is written");
+    }
+    assert_eq!(settings().under(&settings()).skills, None);
+}
+
+/// Each of flume's words names its tool and no other word does, in words
+/// that name it and flume's own.
+#[test]
+fn a_tool_is_one_of_flumes_words() {
+    for tool in Tool::ALL {
+        assert_eq!(Tool::from_word(tool.word()), Ok(tool));
+        assert_eq!(serde_json::to_value(tool).unwrap(), tool.word());
+        round_trips(tool);
+    }
+    let refused = Tool::from_word("Bash").unwrap_err();
+    for tool in Tool::ALL {
+        assert!(refused.contains(&format!("`{}`", tool.word())), "{refused}");
+    }
+    assert!(refused.contains("`Bash`"), "{refused}");
+}
+
+/// What a start holds: each thing with its layer, one not found, one not
+/// passed and a server dropped.
+fn session_held() -> Held {
+    let missing = |what, name: &str, from, why| Missing {
+        what,
+        named: Named::new(name, from),
+        why,
+    };
+    Held {
+        from: Servers::Listed,
+        skills: vec![Named::new("one", Layer::Kind)],
+        tools: vec![Named::new("shell", Layer::Default)],
+        subagents: vec![Named::new("Explore", Layer::Repository)],
+        plugins: vec![PluginHeld {
+            named: Named::new("queue", Layer::Repository),
+            folder: "/opt/queue".into(),
+        }],
+        servers: vec![Named::new("flume", Layer::Default)],
+        missing: vec![
+            missing(
+                What::Skill,
+                "two",
+                Layer::Repository,
+                Why::NotFound {
+                    looked_in: vec!["the repository".into(), "the plugin queue".into()],
+                },
+            ),
+            missing(What::Tool, "search", Layer::Kind, Why::NotPassed),
+            missing(What::Server, "flume", Layer::Repository, Why::Dropped),
+        ],
+        session_hook: Some("sh '/home/a/hook' session".into()),
+        memories: Some(MemoriesWay::Switched),
+    }
+}
+
+/// A start that recorded what its session holds reads back unchanged, and
+/// one that recorded nothing of it, as an older flume's, writes none.
+#[test]
+fn a_start_with_what_it_holds_round_trips() {
+    let bare = held().stages[0].start.clone().unwrap();
+    let written = serde_json::to_value(&bare).unwrap();
+    assert!(written.get("holds").is_none(), "{written}");
+    round_trips(bare.clone());
+    let start = StartHeld {
+        holds: Some(session_held()),
+        ..bare
+    };
+    let written = serde_json::to_value(&start).unwrap();
+    assert_eq!(written["holds"]["skills"][0]["from"], "kind");
+    assert_eq!(written["holds"]["missing"][0]["name"], "two");
+    round_trips(start);
+    round_trips(Held {
+        from: Servers::Account,
+        ..Held::default()
+    });
+}
+
+/// A profile that gives its program no list answers each thing that a layer
+/// named as not passed, and none of the tools that every stage has.
+#[test]
+fn a_profile_with_no_list_passes_nothing() {
+    let contents = Contents {
+        skills: vec![Named::new("one", Layer::Kind)],
+        tools: vec![
+            Named::new("shell", Layer::Default),
+            Named::new("search", Layer::Kind),
+        ],
+        ..Contents::default()
+    };
+    let held = Held::not_passed(&contents);
+    assert!(held.skills.is_empty() && held.tools.is_empty());
+    let missing: Vec<_> = held
+        .missing
+        .iter()
+        .map(|missing| (missing.what, missing.named.name.as_str(), &missing.why))
+        .collect();
+    assert_eq!(
+        missing,
+        [
+            (What::Skill, "one", &Why::NotPassed),
+            (What::Tool, "search", &Why::NotPassed)
+        ]
+    );
+    round_trips(contents);
+}
+
 #[test]
 fn a_role_runs_address() {
     let held = held();
@@ -5119,6 +5269,8 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
         send_back_limit: None,
         repeats: false,
         hibernates: true,
+        work_rules: false,
+        repository_rules: false,
         ..stage()
     };
     let research = Kind {
@@ -6395,6 +6547,14 @@ fn the_agent_seams_answers() {
             "/state/fix--one/agent/own.json".into(),
             r#"{"line":"a"}"#.into(),
         )]),
+        session: SessionFiles {
+            files: BTreeMap::from([("/state/fix--one/agent/servers.json".into(), "{}".into())]),
+            links: BTreeMap::from([("/state/fix--one/agent/hooks".into(), "/opt/hooks".into())]),
+        },
+        unwritten: Some(Unwritten {
+            names: ["KEY".to_string()].into(),
+            giver: vec!["flume".into(), "ack".into()],
+        }),
         launcher: vec![],
         hold: vec![],
     });

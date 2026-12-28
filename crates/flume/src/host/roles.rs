@@ -85,6 +85,7 @@ const AGENTS: &[&str] = &[
     "session",
     "mode",
     "keep_open",
+    "memories",
     "programs",
 ];
 
@@ -513,6 +514,9 @@ fn settings_of(
         programs,
         hibernate_after: None,
         drive_variables: None,
+        memories: crate::names::memories(table)
+            .map_err(|reason| format!("[{at}] memories: {reason}"))?,
+        ..Settings::default()
     })
 }
 

@@ -159,6 +159,7 @@ fn settings() -> Settings {
         keep_open: None,
         hibernate_after: None,
         drive_variables: None,
+        ..Settings::default()
     }
 }
 
@@ -302,6 +303,18 @@ fn place_status() -> PlaceStatus {
         }],
         current: Some("code".into()),
         agent: Some(AgentStatus {
+            session_contents: Some(Held {
+                skills: vec![Named::new("one", Layer::Kind)],
+                missing: vec![Missing {
+                    what: What::Skill,
+                    named: Named::new("two", Layer::Repository),
+                    why: Why::NotFound {
+                        looked_in: vec!["the repository".into()],
+                    },
+                }],
+                memories: Some(MemoriesWay::Switched),
+                ..Held::default()
+            }),
             left_in_pane: true,
             identity: "flume:/r:fix--one:code:2".into(),
             stage: "code".into(),
@@ -2104,6 +2117,17 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].agent.terminal",
             "status.places[].agent.terminal.from",
             "status.places[].agent.terminal.profile",
+            "status.places[].agent.session_contents",
+            "status.places[].agent.session_contents.from",
+            "status.places[].agent.session_contents.memories",
+            "status.places[].agent.session_contents.missing",
+            "status.places[].agent.session_contents.missing[].from",
+            "status.places[].agent.session_contents.missing[].name",
+            "status.places[].agent.session_contents.missing[].what",
+            "status.places[].agent.session_contents.missing[].why",
+            "status.places[].agent.session_contents.skills",
+            "status.places[].agent.session_contents.skills[].from",
+            "status.places[].agent.session_contents.skills[].name",
             "status.places[].agent.settings",
             "status.places[].agent.settings.beside",
             "status.places[].agent.settings.effort",

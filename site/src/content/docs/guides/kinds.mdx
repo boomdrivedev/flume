@@ -209,9 +209,24 @@ of work, so the history reads as the work was done:
 Each prompt also says that a stage hands on what it wrote, never what
 its agent remembers. Where the merge queue runs no tests, `propose` has
 the tasks name the tests of what the change touches, since `apply` runs
-only what its tasks name. `propose` and `apply` each get the launch's
-brief, and read what it names before they write. A `change@14` place's
-landing is a `feat`, the type its declaration gives as `lands_as =
+only what its tasks name.
+
+The three stages start with different things:
+
+- `propose` gets the launch's brief and the rules of the work, and reads
+  what the brief names before it writes. It names each rule that the work
+  must keep, and puts what each demands into the task that must keep it.
+- `apply` gets the change alone: no brief, no rule and no plugin that gives
+  the rules. Its tasks say all that it does. Where one leaves something
+  open, it stops short with what is missing, and `propose` starts again and
+  mends the change.
+- `verify` gets the brief and the rules. It holds the change against them,
+  opens each artifact that the brief names, such as a mockup or a schema,
+  and names each difference in its report. A demand that no task carried
+  goes back to `propose`: `apply` starts with it, builds nothing and hands
+  it on.
+
+A `change@14` place's landing is a `feat`, the type its declaration gives as `lands_as =
 "feat"`.
 
 A repository that wants to stay on an earlier version locks it:
@@ -230,11 +245,18 @@ the merge queue what the merge queue checks. It formats what it changed,
 runs the tests of what it touched, commits and ends. It runs no lint, no
 type check and no whole gate, even where the repository's own files for
 agents ask for one. What the merge queue finds comes back to `code` in
-its prompt. The agent also reads what the brief names before it writes.
-A `fix@3` place's landing on the default branch is a `fix`, the type its
+its prompt, whose last part is then what was found, so the agent reads
+last what it was sent back for. The agent also reads what the brief names
+before it writes, and searches the repository's rules where the brief
+names none. A `fix@3` place's landing on the default branch is a `fix`, the type its
 declaration gives as `lands_as = "fix"`; on any other base it is a
 `chore` ([the line a place lands
 under](/guides/merge-queue/#the-line-a-place-lands-under)).
+
+Each prompt of `change@14`, `chore@3` and `fix@3` holds four standing
+lines: end a process only by its ID, take the base in with a merge, ask
+no git remote for anything, and write to a file any text that names a
+command that lands work.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`
@@ -351,7 +373,7 @@ follows a base place from its launch to its tidy.
 | `prompt` | the path of its prompt, relative to the declaration's own folder | refused |
 | `deliverables` | its one deliverable, in a list of one | refused, unless a conversation |
 | `conversation` | `true` for a stage with no deliverable, ended by `flume finish` | `false` |
-| `agents` | a list of exactly one table: the stage's agent and its settings | refused by flume |
+| `agents` | a list of exactly one table: the stage's agent and its settings, what its session holds among them ([settings](#settings)) | refused by flume |
 | `makes` | names of what the stage makes besides its deliverable | none |
 | `wait` | the stage waits for its caller before it starts, until a retry names it | `false` |
 | `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/reference/commands/#flume-hibernate-and-resume)) | `false` |
@@ -507,7 +529,9 @@ none of the lines once the place is tidied.
 
 A kind's `agents` table, and a stage's one agent table, give the
 agent's `program`, `model`, `effort` and `instructions`, `beside` for
-where its pane opens, `mode` and `programs`. The mode says how far the
+where its pane opens, `mode`, `memories` and `programs`, and four lists
+of what its session holds, `skills`, `tools`, `subagents` and `plugins`.
+The mode says how far the
 agent may act without asking a person: one of `plan`, `ask`, `edits`
 and `full`, or a table of programs such as `{ claude = "auto" }`
 ([the mode](/guides/agent-settings/#the-mode)).
@@ -535,6 +559,26 @@ A `model` or an `effort` that is neither a string nor a table of
 programs whose entries are strings, a table that names no program among
 them, refuses the launch, naming the field. A word the agent's program
 does not take refuses it naming the word, the stage and the program.
+
+The four lists name what the stage's work needs, and its session starts
+with that and no more ([what a session
+holds](/guides/agent-settings/#what-a-session-holds)). A stage that reads
+documentation on the web and writes a report by a skill of the
+repository's:
+
+```toml
+[[kinds.spike.stages]]
+name = "explore"
+prompt = "prompts/spike.md"
+deliverables = ["committed:notes/spike.md"]
+agents = [{ skills = ["writing-reports"], tools = ["search", "fetch"] }]
+```
+
+`tools` takes flume's own words, never a program's name for a tool. A
+list in the kind's `agents` table reaches every stage, and one in the
+stage's table that stage alone; the two add up. `memories`, `off` or
+`program`, says whether the agent reads and saves its program's own notes
+([memories](/guides/agent-settings/#memories)).
 
 `programs` gives each program's own settings, in that program's own
 words: a settings file the table names, `file`, and keys it gives
@@ -679,6 +723,8 @@ regions' names and its own, joined by `.`, as `stages.test`. Its
 | `prompt` | the path of the sessions' prompt, relative to the declaration's own folder | refused |
 | `on_fail` | the stage it sends the place back to, which the kind's transition out of a `sent-back` end names | none |
 | `max_send_backs` | how many times the stage is sent back before it stops | 3 |
+| `skills`, `tools`, `subagents`, `plugins` | what each of its sessions holds, added to what its `agents` name ([settings](#settings)) | none, and the tools every stage has |
+| `work_rules`, `repository_rules` | `true` where its sessions ask for the rules of the work, or for every rule of the repository; a stage that asks for either gets the plugin that gives the rules ([the plugin that gives the rules](/guides/agent-settings/#the-plugin-that-gives-the-rules)) | `false` |
 
 A session is one agent's life, run by the rules a simple kind's stage
 runs by: it waits for room, takes an account, is prompted, ends on its

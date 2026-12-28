@@ -2707,7 +2707,7 @@ fn chart_stage_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
     }
     reports_lie_in_the_own_folder(&stage.deliverables).map_err(|why| format!("{at} {why}"))?;
     match &stage.agents {
-        ChartAgents::Rule { rule, pattern } => {
+        ChartAgents::Rule { rule, pattern, .. } => {
             if rule != atoms::EVERY_FILE {
                 return Err(format!(
                     "{at} names its agents by the rule `{rule}`, which flume does not bind: flume binds `{}` alone (4, 175)",

@@ -97,6 +97,7 @@ impl Agent for StandInAgent {
         settings: &Settings,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
+        _holds: &flume_seams::Held,
         _resume: Option<&str>,
         env: &BTreeMap<String, String>,
         _place: &PlaceRef,
@@ -115,6 +116,8 @@ impl Agent for StandInAgent {
             args.extend(["--instructions".to_string(), instructions.clone()]);
         }
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: settings.program.clone().unwrap_or_default(),
             args,
             env: env.clone(),

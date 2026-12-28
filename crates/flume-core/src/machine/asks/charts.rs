@@ -151,7 +151,7 @@ impl Decides for ChartTicked {
             if sessions.is_empty() {
                 // A rule that matched no file ends its stage stopped at
                 // the next tick, and status says so.
-                if let Some(ChartAgents::Rule { rule, pattern }) = held
+                if let Some(ChartAgents::Rule { rule, pattern, .. }) = held
                     .place
                     .kind
                     .statechart

@@ -65,6 +65,10 @@ pub struct StartFile {
     pub program: String,
     pub settings: Settings,
     pub start_record: StartRecord,
+    /// What the session is started with, none where a flume recorded
+    /// nothing of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holds: Option<Held>,
     pub from: BTreeMap<String, Given>,
     pub pool_from: Option<PoolFrom>,
     pub group: Option<GroupHeld>,

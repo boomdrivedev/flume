@@ -672,6 +672,12 @@ pub struct HostSettings {
     /// For every agent on the host, its `[agents]`.
     #[serde(default)]
     pub every_agent: Settings,
+    /// Whose setup its agents' sessions start with, its `[agents] servers`.
+    #[serde(default)]
+    pub servers: crate::Servers,
+    /// The folder of each plugin, its `[plugins]`, by the plugin's name.
+    #[serde(default)]
+    pub plugins: BTreeMap<String, String>,
 }
 
 /// The run a source declares for a role's address, as the

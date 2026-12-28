@@ -14,6 +14,7 @@ pub mod host;
 pub mod line;
 pub mod messages;
 pub mod mode;
+pub mod names;
 pub mod own;
 pub mod per_program;
 pub mod profiles;

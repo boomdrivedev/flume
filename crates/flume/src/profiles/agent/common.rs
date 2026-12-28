@@ -4,7 +4,8 @@
 //! profile is (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 //! Its command runs the program the settings name, by its name or its
 //! path, in the place: its entry's way of passing a model, an effort and
-//! a mode where the settings give one, the account's environment with
+//! a mode where the settings give one, its entry's way of turning its own
+//! notes on or off as `memories` says, the account's environment with
 //! flume's four words over it, as Claude Code's command sets them, and
 //! its entry's kind; it passes no prompt argument, answers no
 //! folder-trust question and writes no file. Its way to stop short names
@@ -25,8 +26,8 @@ use super::claude::{AGENT, PLACE, SECRET, STAGE};
 use super::programs::Program;
 use crate::shell::quote;
 use flume_seams::{
-    Agent, AgentCommand, Guarded, Identity, ModeEntry, PerProgram, PlaceRef, Reading, Received,
-    Secret, Settings,
+    Agent, AgentCommand, Guarded, Identity, Memories, MemoriesWay, ModeEntry, PerProgram, PlaceRef,
+    Reading, Received, Secret, Settings,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -86,6 +87,7 @@ impl Agent for Common {
         settings: &Settings,
         mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
+        _holds: &flume_seams::Held,
         _resume: Option<&str>,
         env: &BTreeMap<String, String>,
         place: &PlaceRef,
@@ -109,12 +111,21 @@ impl Agent for Common {
         if let (Some(_), Some(mode)) = (self.entry.modes, mode) {
             args.push(mode.to_string());
         }
+        if let Some(switch) = self.entry.memories {
+            let words = match settings.memories.unwrap_or_default() {
+                Memories::Program => switch.on,
+                Memories::Off => switch.off,
+            };
+            args.extend(words.iter().map(|word| word.to_string()));
+        }
         let mut env = env.clone();
         env.insert(AGENT.into(), identity.to_string());
         env.insert(SECRET.into(), secret.0.clone());
         env.insert(PLACE.into(), place.location.clone());
         env.insert(STAGE.into(), identity.stage.clone());
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: settings
                 .program
                 .clone()
@@ -176,6 +187,15 @@ impl Agent for Common {
         match self.entry.model {
             Some(_) => Ok(()),
             None => Err(self.no_way("a model")),
+        }
+    }
+
+    /// Whether its entry names a way to turn its program's notes on and
+    /// off.
+    fn memories(&self) -> MemoriesWay {
+        match self.entry.memories {
+            Some(_) => MemoriesWay::Switched,
+            None => MemoriesWay::NotPassed,
         }
     }
 

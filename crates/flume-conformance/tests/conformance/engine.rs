@@ -64,6 +64,25 @@ fn the_drive_store_agrees_with_status() {
     pass_all("drive store", &engine::drive_store::scenarios(), || ());
 }
 
+/// What a session holds, run alone as the drive store's scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn sessions_hold_what_is_named() {
+    pass_all(
+        "session contents",
+        &engine::session_contents::scenarios(),
+        || (),
+    );
+}
+
+/// What a session remembers of earlier ones, run alone as the drive store's
+/// scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn memories_are_a_setting_of_their_own() {
+    pass_all("memories", &engine::memories::scenarios(), || ());
+}
+
 /// flume host as each place's one submitter, run alone as the drive
 /// store's scenarios are (a-worktree-names-its-one-submitter).
 #[test]

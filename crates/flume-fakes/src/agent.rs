@@ -1,9 +1,10 @@
 use crate::{lock, FakeTerminal, Log};
 use flume_seams::{
-    no_effort, no_model, Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live,
-    LiveProcess, Mode, ModeBegan, ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Posted,
-    Reading, Received, Reserved, Seconds, Secret, Settings, Spent, TrustForm, Unsettled,
-    UsageWindow, Windows, NO_CHANNEL, NO_OWN, READS_NO_SESSION,
+    no_effort, no_model, Agent, AgentCommand, Carry, Contents, FolderTrust, Guarded, Held,
+    Identity, Layer, Live, LiveProcess, Memories, MemoriesWay, Missing, Mode, ModeBegan, ModeEntry,
+    Named, OwnTask, Part, Parts, PerProgram, PlaceRef, PluginHeld, Posted, Reading, Received,
+    Reserved, Seconds, Secret, Settings, Spent, TrustForm, Unsettled, UsageWindow, What, Why,
+    Windows, NO_CHANNEL, NO_OWN, READS_NO_SESSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -56,7 +57,9 @@ use std::sync::{Arc, Mutex};
 /// unknown; scripted to read any of received, asking, own work and last
 /// words from its terminal, it degrades each, which then answers the
 /// seam's lesser way, unknown or none for last words, its read logged as
-/// any other.
+/// any other. It finds each name that a start's session is to hold, unless
+/// scripted to lack it, and each plugin where the host or the account
+/// scripted gives its folder, and keeps what each command was given.
 pub struct FakeAgent {
     terminal: Arc<FakeTerminal>,
     /// The other terminals its agents may open in, a stream's.
@@ -120,6 +123,22 @@ struct AgentModel {
     /// The parts of the four the core reads from the terminal, which the
     /// profile does not build, as scripted.
     from_terminal: BTreeSet<Part>,
+    /// The names of skills, sub-agents and servers that its places lack, as
+    /// scripted.
+    lacking: Vec<String>,
+    /// The repository gives a server of the name of flume's own, as
+    /// scripted.
+    drops_server: bool,
+    /// The folder of each plugin that its account gives, as scripted.
+    account_plugins: BTreeMap<String, String>,
+    /// What the profile answers of its program's own notes, as scripted.
+    memories: Option<MemoriesWay>,
+    /// What each agent's command was given of `memories`.
+    remembers: BTreeMap<String, Option<Memories>>,
+    /// Why every start is refused, as scripted.
+    holds_refused: Option<String>,
+    /// What each agent's command was given that its session holds.
+    given: BTreeMap<String, flume_seams::Held>,
     /// The way to stop short the profile gives in place of its fixed
     /// words, as scripted.
     stop_short: Option<String>,
@@ -233,6 +252,49 @@ impl FakeAgent {
     fn with(&self, agent: &Identity, change: impl FnOnce(&mut Record)) {
         let mut state = lock(&self.state);
         change(state.agents.entry(agent.to_string()).or_default());
+    }
+
+    /// No place holds the skill or the sub-agent `name`.
+    pub fn lacks(&self, name: &str) {
+        lock(&self.state).lacking.push(name.to_string());
+    }
+
+    /// The repository gives a server of the name of flume's own, which is
+    /// dropped for it.
+    pub fn drops_the_repositorys_server(&self) {
+        lock(&self.state).drops_server = true;
+    }
+
+    /// The account's own list of plugins gives `name` at `folder`.
+    pub fn account_gives_plugin(&self, name: &str, folder: &str) {
+        lock(&self.state)
+            .account_plugins
+            .insert(name.to_string(), folder.to_string());
+    }
+
+    /// Every start is refused for `why` before it opens, or none is again.
+    pub fn refuse_starts(&self, why: Option<&str>) {
+        lock(&self.state).holds_refused = why.map(str::to_string);
+    }
+
+    /// The profile answers `way` of its program's own notes, which it
+    /// switches until a test says otherwise.
+    pub fn memories_are(&self, way: MemoriesWay) {
+        lock(&self.state).memories = Some(way);
+    }
+
+    /// What the command of `agent` was given of `memories`.
+    pub fn remembers(&self, agent: &Identity) -> Option<Memories> {
+        lock(&self.state)
+            .remembers
+            .get(&agent.to_string())
+            .copied()
+            .flatten()
+    }
+
+    /// What the command of `agent` was given that its session holds.
+    pub fn given(&self, agent: &Identity) -> Option<flume_seams::Held> {
+        lock(&self.state).given.get(&agent.to_string()).cloned()
     }
 
     pub fn set_asking(&self, agent: &Identity, reading: Reading) {
@@ -742,6 +804,7 @@ impl Agent for FakeAgent {
         settings: &Settings,
         mode: Option<&str>,
         own: &BTreeMap<String, serde_json::Value>,
+        holds: &flume_seams::Held,
         resume: Option<&str>,
         env: &BTreeMap<String, String>,
         place: &PlaceRef,
@@ -753,6 +816,13 @@ impl Agent for FakeAgent {
             Some(session) => format!("command {identity} --resume {session}"),
             None => format!("command {identity}"),
         });
+        {
+            let mut state = lock(&self.state);
+            state.given.insert(identity.to_string(), holds.clone());
+            state
+                .remembers
+                .insert(identity.to_string(), settings.memories);
+        }
         let mut args = vec![];
         if let Some(model) = settings.model.as_ref().and_then(PerProgram::one) {
             args.extend(["--model".to_string(), model.to_string()]);
@@ -793,6 +863,8 @@ impl Agent for FakeAgent {
         env.insert("AGENT_PLACE".into(), place.location.clone());
         env.insert("AGENT_STAGE".into(), identity.stage.clone());
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: settings.program.clone().unwrap_or_else(|| "agent".into()),
             args,
             env,
@@ -813,6 +885,73 @@ impl Agent for FakeAgent {
             launcher: vec![],
             hold: vec![],
         }
+    }
+
+    fn memories(&self) -> MemoriesWay {
+        lock(&self.state).memories.unwrap_or(MemoriesWay::Switched)
+    }
+
+    /// Each name found but those scripted as lacking, each plugin at the
+    /// folder that the host gives it, else the account's, and the start
+    /// refused where neither does or where a test says so.
+    fn holds(
+        &self,
+        _place: &PlaceRef,
+        _env: &BTreeMap<String, String>,
+        contents: &Contents,
+    ) -> Result<Held, String> {
+        self.log.push("holds");
+        let state = lock(&self.state);
+        if let Some(why) = &state.holds_refused {
+            return Err(why.clone());
+        }
+        let mut held = Held {
+            from: contents.servers,
+            tools: contents.tools.clone(),
+            session_hook: contents.session_hook.clone(),
+            ..Held::default()
+        };
+        for named in &contents.plugins {
+            let folder = contents
+                .folders
+                .get(&named.name)
+                .or_else(|| state.account_plugins.get(&named.name))
+                .ok_or_else(|| flume_seams::no_plugin(&named.name))?;
+            held.plugins.push(PluginHeld {
+                named: named.clone(),
+                folder: folder.clone(),
+            });
+        }
+        if state.drops_server {
+            held.servers.push(Named::new("own", Layer::Default));
+            held.missing.push(Missing {
+                what: What::Server,
+                named: Named::new("own", Layer::Repository),
+                why: Why::Dropped,
+            });
+        }
+        let mut find = |what, names: &[Named]| {
+            let (lacking, found): (Vec<Named>, Vec<Named>) = names
+                .iter()
+                .cloned()
+                .partition(|named| state.lacking.contains(&named.name));
+            held.missing
+                .extend(lacking.into_iter().map(|named| Missing {
+                    what,
+                    named,
+                    why: Why::NotFound {
+                        looked_in: vec!["the repository".into()],
+                    },
+                }));
+            found
+        };
+        let skills = find(What::Skill, &contents.skills);
+        let subagents = find(What::Subagent, &contents.subagents);
+        Ok(Held {
+            skills,
+            subagents,
+            ..held
+        })
     }
 
     fn started(&self, folder: &str, agent: &Identity) -> Reading {

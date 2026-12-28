@@ -115,6 +115,8 @@ pub fn bump(agents: usize) -> Kind {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            work_rules: false,
+            repository_rules: false,
         }],
         fix: None,
         fix_limit: None,
@@ -335,7 +337,18 @@ fn by_version(own: &[Kind], which: impl Fn(&Kind) -> bool) -> Vec<String> {
         .collect()
 }
 
-/// `agents` with each entry's programs' own settings taken out.
+/// `settings` with what a stage's sessions hold taken out, since a skill's
+/// name is a tool's word.
+fn but_names(settings: &Settings) -> Settings {
+    Settings {
+        skills: None,
+        tools: None,
+        ..settings.clone()
+    }
+}
+
+/// `agents` with each entry's programs' own settings, and what its sessions
+/// hold, taken out.
 fn but_programs(agents: &ChartAgents) -> ChartAgents {
     match agents {
         ChartAgents::Entries(entries) => ChartAgents::Entries(
@@ -343,7 +356,7 @@ fn but_programs(agents: &ChartAgents) -> ChartAgents {
                 .iter()
                 .map(|entry| Settings {
                     programs: BTreeMap::new(),
-                    ..entry.clone()
+                    ..but_names(entry)
                 })
                 .collect(),
         ),
@@ -407,8 +420,9 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
         ensure!(kind.stages.is_empty(), "{at} has simple stages");
         ensure_eq!(kind.fix, None, "{at}'s landing fix");
         let chart = kind.statechart.as_ref().ok_or("no statechart")?;
-        // A program's own settings are its profile's words, so they are read
-        // apart (each-stage-of-a-kind-declares-its-agents-window).
+        // A program's own settings are its profile's words, and the names of
+        // what a session holds are its tools', so they are read apart
+        // (each-stage-of-a-kind-declares-its-agents-window).
         let stages: Vec<(&str, ChartAgents, &[Deliverable], Option<u32>)> = chart
             .stages
             .iter()
@@ -501,7 +515,7 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
         };
         for stage in &kind.stages {
             ensure_eq!(
-                stage.agents,
+                stage.agents.iter().map(but_names).collect::<Vec<_>>(),
                 vec![agent.clone()],
                 format!("{}@{}'s {}'s agents", kind.name, kind.version, stage.name)
             );

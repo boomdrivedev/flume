@@ -609,6 +609,21 @@ enum Ack {
         #[arg(last = true, required = true, value_name = "PROGRAM")]
         command: Vec<String>,
     },
+    /// The variables of an account's settings file given to a start's
+    /// program: `names`, read from `settings` as this process begins, each
+    /// where its environment does not hold it, and in no file of flume's;
+    /// this process then becomes the program.
+    Given {
+        /// The account's settings file.
+        #[arg(long, value_name = "FILE")]
+        settings: PathBuf,
+        /// The names, joined by commas.
+        #[arg(long, value_delimiter = ',', value_name = "NAMES")]
+        names: Vec<String>,
+        /// The program and then its arguments, after `--`.
+        #[arg(last = true, required = true, value_name = "PROGRAM")]
+        command: Vec<String>,
+    },
     /// A printed start's lease, held while its command runs: refused,
     /// running nothing, where the secret is not its start's; else the lease
     /// written in the place's own folder, its command run as the one child,
@@ -1237,6 +1252,11 @@ fn run_in(
                 }
                 Ack::Launched { command } => return launch_command(command),
                 Ack::Leased { command } => return ack_leased(command),
+                Ack::Given {
+                    settings,
+                    names,
+                    command,
+                } => return ack_given(settings, names, command),
                 Ack::Exited { code } => return ack_exited(*code),
             };
             if let Some(why) = unanswered {
@@ -1912,6 +1932,31 @@ fn launch_command(command: &[String]) -> Outcome {
         usage: false,
         code: 127,
     }
+}
+
+/// This process become `command`'s program with each of `names` that the
+/// account's settings file `settings` gives and this environment does not
+/// hold, since a value of that file goes into no file of flume's
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+fn ack_given(settings: &Path, names: &[String], command: &[String]) -> Outcome {
+    use std::os::unix::process::CommandExt;
+    let refused = |reason: String, code: u8| Outcome {
+        text: format!("refused: {reason}"),
+        usage: false,
+        code,
+    };
+    let Some((program, args)) = command.split_first() else {
+        return refused("flume ack given names no program".into(), LAUNCH_REFUSED);
+    };
+    let given = match crate::profiles::agent::claude::account::Account::read(settings.into()) {
+        Ok(account) => account.variables(&std::env::vars().collect()),
+        Err(reason) => return refused(reason, LAUNCH_REFUSED),
+    };
+    let error = std::process::Command::new(program)
+        .args(args)
+        .envs(given.iter().filter(|(name, _)| names.contains(name)))
+        .exec();
+    refused(format!("{program} could not be run: {error}"), 127)
 }
 
 /// A printed start's lease held while `command` runs, the start's record's

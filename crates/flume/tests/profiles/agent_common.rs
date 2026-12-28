@@ -44,6 +44,7 @@ fn command(common: &Common, program: &str, env: &BTreeMap<String, String>) -> Ag
         },
         None,
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         env,
         &place(),
@@ -155,9 +156,64 @@ fn the_common_profile_refuses_what_its_entry_cannot_pass() {
             assert!(words.contains(&named), "{words}");
         }
         assert_eq!(common.kind(), Some(program.kind));
+        // The one way an entry gives today.
+        let way = match program.name {
+            "codex" => MemoriesWay::Switched,
+            _ => MemoriesWay::NotPassed,
+        };
+        assert_eq!(common.memories(), way, "{}", program.name);
     }
     assert_eq!(
         amp().model("opus"),
         Err("the entry for `amp` names no way to give it a model".into())
+    );
+}
+
+/// The agent-programs spec's scenarios "Off" and "On" of "Codex's memories
+/// follow memories", and that a start where no layer says is off.
+#[test]
+fn codex_is_given_memories_on_or_off() {
+    let codex = Common::new(entry("codex").expect("codex's entry"), Path::new(BINARY));
+    let args = |memories: Option<Memories>| {
+        let settings = Settings {
+            memories,
+            ..Settings::default()
+        };
+        codex
+            .command(
+                "/state/fix--one",
+                &settings,
+                None,
+                &BTreeMap::new(),
+                &Held::default(),
+                None,
+                &BTreeMap::new(),
+                &place(),
+                &identity(),
+                &Secret("s3".into()),
+                "mend it",
+            )
+            .args
+    };
+    let off = [
+        "--disable",
+        "memories",
+        "-c",
+        "memories.use_memories=false",
+        "-c",
+        "memories.generate_memories=false",
+    ];
+    assert_eq!(args(Some(Memories::Off)), off);
+    assert_eq!(args(None), off);
+    assert_eq!(
+        args(Some(Memories::Program)),
+        [
+            "--enable",
+            "memories",
+            "-c",
+            "memories.use_memories=true",
+            "-c",
+            "memories.generate_memories=true",
+        ]
     );
 }

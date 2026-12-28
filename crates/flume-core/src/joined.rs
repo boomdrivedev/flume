@@ -1424,6 +1424,10 @@ impl Joined {
         self.store.write_file(place, path, text)
     }
 
+    pub fn write_link(&self, place: &PlaceId, path: &str, target: &str) -> Result<(), String> {
+        self.store.write_link(place, path, target)
+    }
+
     /// A file of the place's own folder written once: none once written,
     /// and the text that stands where a file does, writing nothing.
     pub fn create_file(
