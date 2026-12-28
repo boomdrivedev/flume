@@ -1146,7 +1146,7 @@ impl Engine {
                 })
                 | Err(why) => {
                     return Answer::refused(format!(
-                        "the work of the place {place} is over, and {why}"
+                        "the work of the place {place} is over, and {why}; flume tidy removes it once nothing runs in it"
                     ))
                 }
             }

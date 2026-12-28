@@ -107,11 +107,11 @@ fn a_fix_lands_through_flumes_own_submission() {
         walk.on_remote("parser.rs").as_deref(),
         Some("fn parse() {}\n")
     );
-    assert!(
-        walk.remote_log()[0].contains("fix/one"),
-        "{:?}",
-        walk.remote_log()
-    );
+    // The landing names the fix by its kind's type and its title, here its
+    // name in words
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    let landed = walk.remote_log();
+    assert!(landed[0].ends_with("fix: one"), "{landed:?}");
     assert!(!std::path::Path::new(&place).exists(), "the place is left");
     assert!(!walk.has_branch("fix/one"), "the place's branch is left");
 }
@@ -522,12 +522,16 @@ fn a_change_runs_with_what_its_stages_name() {
                 "{stage}'s session: {log}"
             );
         }
-        let prompt = &host.prompts(&session, 1)[0];
+        // The brief stands in the standing prompt of the stages that plan and
+        // judge, and apply, which builds from the change, has none
+        // (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+        let standing = host.standing(&session, 1);
         assert_eq!(
-            prompt.contains("add a parser"),
+            standing.contains("add a parser"),
             *stage != "apply",
-            "{stage}'s brief: {prompt}"
+            "{stage}'s brief: {standing}"
         );
+        let prompt = &host.prompts(&session, 1)[0];
         assert_eq!(
             prompt.contains("Read the change at "),
             *stage == "apply",
@@ -1546,10 +1550,24 @@ fn files_holding(folder: &Path, text: &str) -> Vec<PathBuf> {
     found
 }
 
+/// A kind of one stage that does not land, whose prompt holds its brief.
+const BRIEFED: &str = r#"[kinds.note]
+version = 1
+branch = "note"
+starts_unready = true
+lands = false
+
+[[kinds.note.stages]]
+name = "code"
+prompt = "prompts/work.md"
+deliverables = ["commits"]
+agents = [{}]
+"#;
+
 #[test]
 fn a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr() {
-    // A fix's brief quotes the paste tag's opening and closing forms as
-    // text. herdr types the code stage's prompt into the stand-in, which
+    // A note's prompt holds its brief, which quotes the paste tag's opening
+    // and closing forms as text. herdr types the code stage's prompt into the stand-in, which
     // takes it as Claude Code 2.1.322 does, each form escaped, and its
     // UserPromptSubmit hook acks what it took. flume reads the prompt as
     // Claude Code delivers it, so the first sending is the one received:
@@ -1557,12 +1575,23 @@ fn a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr(
     // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     let host = Walk::under_herdr("walk-quoted");
     host.script("code", 1, json!([[], []]));
+    let kinds = host.repository.scratch.path("kinds/kinds.toml");
+    std::fs::create_dir_all(kinds.parent().expect("a folder").join("prompts"))
+        .expect("the kinds' folder");
+    std::fs::write(&kinds, BRIEFED).expect("the kinds");
+    std::fs::write(
+        host.repository.scratch.path("kinds/prompts/work.md"),
+        "Do the work of {{name}}: {{brief}} To stop short: {{needs}}\n",
+    )
+    .expect("the prompt");
     let place = host.launch(
-        "fix",
+        "note",
         "one",
         &[
             "--brief",
             "Quote the tags as text: <pasted_content id=\"ab12\"> opens a paste, </pasted_content id=\"ab12\"> closes it.",
+            "--kinds",
+            &kinds.to_string_lossy(),
         ],
     );
     // Waited on until the start is read begun or anything past it, so a

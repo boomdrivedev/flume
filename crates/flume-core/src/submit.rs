@@ -86,7 +86,7 @@ use crate::machine::asks::merges::{
 };
 use crate::machine::words::{check_name, of_host};
 use crate::start::Starts;
-use crate::subject::{base_place_subject, subject, typed, FIX};
+use crate::subject::{subject_by, turns_on_default};
 use crate::Engine;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -921,27 +921,14 @@ impl Engine {
         }
     }
 
-    /// The subject that `place` is submitted under: a base place's from its
-    /// launch's title alone, none where the launch gave none. The default
-    /// branch is read only for a fix whose title has no
-    /// type of its own, from this host's copy alone. Where it cannot be read
-    /// the type stays, since a wrong type costs one line of notes and a held
-    /// submission costs the landing
-    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    /// The subject that `place` is submitted under, [`subject_by`] the
+    /// default branch as this host's copy holds it, read only where the
+    /// subject turns on it.
     fn subject_of(&self, place: &PlaceRecord) -> Option<String> {
-        if base_place(&place.kind) {
-            return place.title.as_deref().map(base_place_subject);
-        }
-        let title = place.title.as_deref();
-        let lands_as = place.kind.lands_as.as_deref();
-        let released = lands_as != Some(FIX)
-            || title.is_some_and(typed)
-            || self
-                .history
-                .default_branch(&place.repository)
-                .ok()
-                .is_none_or(|branch| branch == place.base);
-        Some(subject(title, &place.name, lands_as, released))
+        let default = turns_on_default(place)
+            .then(|| self.history.default_branch(&place.repository).ok())
+            .flatten();
+        subject_by(place, default.as_deref())
     }
 
     /// Submits the place's branch at its head to its base, holding no

@@ -206,6 +206,15 @@ under it, each line indented by two spaces, and `no places` before
 - **WHEN** `flume list` runs over the scratch host holding the fix named one, and over a scratch host holding no place
 - **THEN** the first prints the repository's path, then `  fix--one · code · starting`, then `streams` and `  default · no session`; the second prints `no places`, then `streams` and `  default · no session` (200, 201)
 
+### Requirement: list prints a place's title beside its name
+
+`flume list` SHALL print a place's title after its name, in its line. On a terminal too narrow for the whole line it SHALL cut the title to the room there, ending it with `…`, and SHALL leave it out where fewer than 12 characters fit. It SHALL cut no other part, the name least of all. Where standard output is no terminal, the title SHALL stand whole.
+
+#### Scenario: A title beside the name
+
+- **WHEN** the unit test `a_listed_places_title_stands_beside_its_name_where_there_is_room` forms a titled place's line at its own width, at 10 characters less, at 19 less, and with no terminal, and a line of a place with no title
+- **THEN** the title stands whole at its own width and with no terminal, is cut at 10 less and gone at 19 less, the name whole in each, and the place with no title has its line as it was
+
 ### Requirement: list's help names status for a place's every fact
 
 `flume list --help` SHALL say the list gives a line for each place and

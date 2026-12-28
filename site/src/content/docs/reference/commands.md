@@ -251,6 +251,10 @@ its own; where no `flume host` runs, `flume status` is refused, naming
 the socket it asked. Each place gives:
 
 - its line, the one `--line` prints;
+- its title, after the type that its landing shows, as `Title: fix: a
+  long line wraps`; or, where its launch gave none, what it lands under
+  instead: its name in words, or for a base place the merge queue's own
+  words;
 - its kind, version and origin, and its phase, live or tidied;
 - its kind's identity, where it came from, and for a package its hash
   and the lock that recorded it;
@@ -424,7 +428,9 @@ Each repository's path stands on a line of its own, its places' lines
 under it. A place's line is `<kind>--<name> · <stage> · <state>`, the
 stage its line names, without a repeating stage's group, and the state
 in the words its line gives it. A place that is not live names no
-stage. Then come the parts that hold:
+stage. A place whose launch gave a title has it after its name, cut to
+the room there on a narrow terminal, and left out where fewer than 12 of
+its characters fit; the name is never cut. Then come the parts that hold:
 
 - whom it waits on: `waits on its caller`, where its next move is its
   caller's, stalled or not; `waits on the host`, where a stage waits for
@@ -497,7 +503,8 @@ left: where no caller keeps watch over the host, places move on only
 at flume's commands and their agents' quiet. It settles, starts, sends and writes nothing.
 
 With `--json` the answer is `{"list":{"places":[…],"streams":[…]}}`,
-the same lines and their parts. The [state
+the same lines, without the titles, and their parts, each `title` among
+them. The [state
 reference](/reference/state/#the-answer-of-flume-list-json)
 lists the fields.
 

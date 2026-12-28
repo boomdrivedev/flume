@@ -7,7 +7,7 @@
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, CallerWait, ChartStatus,
     CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus, LastReadStatus, LaunchOrEnd,
-    MessageState, MessageWaits, MessageWaitsUntil, OwnStatus, OwnTaskStatus, PlaceStatus,
+    Listed, MessageState, MessageWaits, MessageWaitsUntil, OwnStatus, OwnTaskStatus, PlaceStatus,
     PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer,
     SessionWait, SourceStatus, StageStatus, StageWait, StandingFound, StandingStatus,
     StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, UnreadPlace,
@@ -49,8 +49,14 @@ fn of_launch(id: Option<&str>) -> String {
     id.map_or(String::new(), |id| format!(" (launch {id})"))
 }
 
-/// The answer as a person reads it.
+/// The answer as a person reads it, on lines of any width.
 pub fn person(answer: &Answer) -> String {
+    person_in(answer, None)
+}
+
+/// The answer as a person reads it on a terminal `width` characters wide,
+/// or on lines of any width where there is none.
+pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
     let mut lines = vec![];
     match answer {
         Answer::Status {
@@ -472,7 +478,7 @@ pub fn person(answer: &Answer) -> String {
                     repository = Some(&place.repository);
                     lines.push(place.repository.clone());
                 }
-                lines.push(format!("  {}", place.line));
+                lines.push(listed_line(place, width));
             }
             lines.push("streams".to_string());
             lines.extend(streams.iter().map(|stream| format!("  {}", stream.line)));
@@ -595,6 +601,47 @@ fn word(value: Value) -> String {
     }
 }
 
+/// The fewest characters of a title that the list cuts it to: fewer say
+/// nothing of the work.
+const SHORTEST_TITLE: usize = 12;
+
+/// A place's line in the list, its title after its name: whole where the
+/// line fits `width`, else cut to the room there, and left out where that is
+/// too little. The name and every other part always stand whole.
+fn listed_line(place: &Listed, width: Option<usize>) -> String {
+    let bare = format!("  {}", place.line);
+    let (Some(title), Some(rest)) = (&place.title, place.line.strip_prefix(&place.name)) else {
+        return bare;
+    };
+    let with = |title: &str| format!("  {} · {title}{rest}", place.name);
+    let room = width.map_or(usize::MAX, |width| {
+        width.saturating_sub(with("").chars().count())
+    });
+    if title.chars().count() <= room {
+        with(title)
+    } else if room >= SHORTEST_TITLE {
+        let cut: String = title.chars().take(room - 1).collect();
+        with(&format!("{}…", cut.trim_end()))
+    } else {
+        bare
+    }
+}
+
+/// What the place's work lands under: its title, with the type before it as
+/// its landing shows it, or what stands in for one; none for a place that
+/// lands nothing and has no title
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+fn title_line(place: &PlaceStatus) -> Option<String> {
+    match (&place.title, &place.subject) {
+        (Some(title), subject) => Some(format!("  Title: {}", subject.as_ref().unwrap_or(title))),
+        (None, Some(subject)) => Some(format!("  No title: lands under its name, as {subject}")),
+        (None, None) if place.lands => {
+            Some("  No title: lands under the merge queue's own words".to_string())
+        }
+        (None, None) => None,
+    }
+}
+
 /// A place's facts under its heading, its one line first
 /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 fn place_lines(place: &PlaceStatus) -> Vec<String> {
@@ -609,6 +656,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         ),
         format!("  {}", place.line.full),
     ];
+    lines.extend(title_line(place));
     // A standing role's place has no branch: its checkouts stand in its
     // branch's line's place.
     let mut facts = if place.checkouts.is_empty() {
@@ -6898,6 +6946,8 @@ mod tests {
             declared: Declared::Flume,
             kind_from: None,
             name: "one".into(),
+            title: None,
+            subject: Some("fix: one".into()),
             branch: "fix/one".into(),
             base: "main".into(),
             base_from: None,
@@ -8055,6 +8105,38 @@ mod tests {
         };
         assert!(place_lines(&stays)
             .contains(&"  not yet tidied: the branch fix/one stays: git's words".to_string()));
+    }
+
+    /// place-status's "The title in the person's form".
+    #[test]
+    fn a_places_title_line() {
+        let third = |title: Option<&str>, subject: Option<&str>, lands| {
+            let place = PlaceStatus {
+                title: title.map(str::to_string),
+                subject: subject.map(str::to_string),
+                lands,
+                ..a_place()
+            };
+            place_lines(&place)[2].clone()
+        };
+        let title = Some("Release notes name each piece");
+        assert_eq!(
+            third(title, Some("feat: Release notes name each piece"), true),
+            "  Title: feat: Release notes name each piece"
+        );
+        assert_eq!(
+            third(None, Some("fix: one"), true),
+            "  No title: lands under its name, as fix: one"
+        );
+        assert_eq!(
+            third(None, None, true),
+            "  No title: lands under the merge queue's own words"
+        );
+        assert_eq!(
+            third(title, None, false),
+            "  Title: Release notes name each piece"
+        );
+        assert_eq!(third(None, None, false), "  branch fix/one from main");
     }
 
     #[test]
@@ -10023,6 +10105,7 @@ mod tests {
             place: PlaceId::new(format!("{repository}/places/{name}")),
             repository: repository.into(),
             name: name.into(),
+            title: None,
             kind: "fix@1".into(),
             stage: stage.map(str::to_string),
             state: rest[0].into(),
@@ -10126,6 +10209,31 @@ mod tests {
              · not running\n  work · no session\n  office · session office · not read\n  trial · \
              session trial · no profile for cmux"
         );
+    }
+
+    /// command-line's "A title beside the name".
+    #[test]
+    fn a_listed_places_title_stands_beside_its_name_where_there_is_room() {
+        let place = Listed {
+            title: Some("A settle reads each place once".into()),
+            ..listed("/r", "fix--one", Some("code"), &["working"])
+        };
+        let whole = "  fix--one · A settle reads each place once · code · working";
+        let long = whole.chars().count();
+        assert_eq!(listed_line(&place, None), whole);
+        assert_eq!(listed_line(&place, Some(long)), whole);
+        let cut = listed_line(&place, Some(long - 10));
+        assert_eq!(cut, "  fix--one · A settle reads each… · code · working");
+        assert!(cut.chars().count() <= long - 10);
+        for narrow in [long - 19, 10, 0] {
+            assert_eq!(
+                listed_line(&place, Some(narrow)),
+                "  fix--one · code · working",
+                "{narrow}"
+            );
+        }
+        let untitled = listed("/r", "fix--one", Some("code"), &["working"]);
+        assert_eq!(listed_line(&untitled, None), "  fix--one · code · working");
     }
 
     #[test]

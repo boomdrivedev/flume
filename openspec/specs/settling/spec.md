@@ -548,6 +548,17 @@ and what was missed
 - **WHEN** the unit test `the_net_says_a_time_that_the_clock_did_not_ring_for` lets a place's time pass by a minute with no ring
 - **THEN** the next look says so in flume's log, naming the place
 
+### Requirement: An agent that ended before its watch was armed is no fault
+
+Where a watch finds its agent ended as it is armed, a settle of the agent's own
+place that armed it SHALL take that exit. Any other reader SHALL hand the end on
+to the place's queue (`flume-host-decides-each-places-events-in-turn`).
+
+#### Scenario: An agent that ended while flume host was down
+
+- **WHEN** the unit test `an_exit_found_as_its_watch_is_armed_is_no_fault` ends one agent while flume host is down and starts the host, and then has a place's own settle arm the watch on an agent that ended
+- **THEN** the host's start hands the first end on once, the settle takes the second, and no look finds a fault
+
 ### Requirement: A sleep of the computer is no fault
 
 A look SHALL count how late a ring is by the time that the computer was awake.
