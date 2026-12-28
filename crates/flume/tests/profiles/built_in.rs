@@ -417,7 +417,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/change@14",
-        "sha256:7f1496ffce8e63c7a6c5d78429065a2a7ce691c31119f32ca1b875f65d739ad9",
+        "sha256:e20c0dae94ddb5c40b5c1bbd9b23a371a90aa23dfc230365c0d5e24e2b7c1527",
     ),
     (
         "flume/chore@1",
@@ -429,7 +429,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/chore@3",
-        "sha256:f30c5930b53065e67e3fef7e4fd931a3a261f45f9446ecb53afc46963366866c",
+        "sha256:f61c62b0c0ff7b9c5b84d613cb04700611b6c8bb2214dedeb64abbbf6c2553fe",
     ),
     (
         "flume/fix@1",
@@ -441,7 +441,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/fix@3",
-        "sha256:74e362e8d2e45e9db465862e34c9747dcbbc6a679f3f3fa5a6dfa31e2fd09709",
+        "sha256:3cd060cb1b5e0de19b1b8d710df03d2ffc460e9e8ef69198c9ffffb65187a4e2",
     ),
 ];
 
@@ -1073,8 +1073,8 @@ fn home() -> String {
     std::env::var("HOME").expect("a home")
 }
 
-/// This repository's own declaration names Boom's plugin for every stage
-/// run in it, since Boom holds its rules
+/// This repository's own declaration names Boom's plugin as the one that
+/// gives its rules, and names no plugin for every stage
 /// (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
 #[test]
 fn this_repository_names_booms_plugin() {
@@ -1083,11 +1083,17 @@ fn this_repository_names_booms_plugin() {
     let repository = Repository::new("this-repositorys-plugin");
     repository.write(".config/flume.toml", &text);
     let revision = Revision::new(repository.commit("its declaration"));
+    assert_eq!(
+        Weir.read_rules(&repository.name()),
+        RulesRead::Read {
+            plugin: Some("boom".into())
+        }
+    );
     let agents = match Weir.read_kinds(&repository.name(), &revision) {
         KindsRead::Read { agents, .. } => agents,
         KindsRead::CouldNotRead { reason } => panic!("{reason}"),
     };
-    assert_eq!(agents.plugins, Some(vec!["boom".to_string()]));
+    assert_eq!(agents.plugins, None);
 }
 
 /// The skill that sets flume up asks whether agents remember, in the words of

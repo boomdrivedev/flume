@@ -8,11 +8,22 @@
 # too that a stage hands on what it wrote, never what its agent remembers.
 # Propose has the tasks name the tests of what the change touches where the
 # merge queue runs none, since apply runs only what its tasks name.
-# Propose and apply, which plan and build, each hold the launch's brief and have
-# the agent read what the brief names before it writes. Propose has its agent
-# name each rule that the work must keep, and say what a changed requirement
-# keeps; apply has its agent search the rules where the brief names none
-# (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep). Each prompt
+# Propose holds the launch's brief and has the agent read what the brief names
+# before it writes, name each rule that the work must keep
+# (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep), put all that
+# binds the work into the change, and say what a changed requirement keeps.
+# Apply starts with the change alone: no brief, no rule and none of Boom's
+# skills. Its tasks say all that it does, and where one leaves something open
+# it stops short having found work, so propose mends the change
+# (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+# Verify holds the brief after what it checks. Its agent holds the change
+# against the rules, opens each artifact that the brief names and names each
+# difference (an-agents-start-links-each-file-that-its-rules-came-from). A
+# demand that no task carried goes back through apply, which hands it on, to
+# propose. Propose and verify ask for the text of each rule that the launch
+# names, by `work_rules`, and apply does not
+# (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+# Each prompt
 # holds four standing lines, on ending a process, taking the base in, asking no
 # git remote and writing text that names a command that lands work
 # (an-agent-ends-only-the-processes-it-started,
@@ -34,7 +45,7 @@
 # its commits do all that the change names, and propose writes a change whose
 # tasks cover all that it names, each stopping short naming each part left (the
 # person, 2026-12-18, "It seems unambiguous to
-# me"); propose and apply have the agent load and follow Boom's
+# me"); propose has the agent load and follow Boom's
 # proposing-claims skill before it proposes a claim to Boom
 # (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills),
 # and apply and verify give a question only the caller can settle as a
@@ -93,7 +104,7 @@ params = { skills = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], max_send_backs = 3, deliverables = [
   "change",
-], prompt = "prompts/propose.md" }
+], prompt = "prompts/propose.md", work_rules = true }
 transitions = [
   { when = { final = "passed" }, to = "apply" },
   { when = { final = "sent-back" }, to = "propose", bump = "proposed-again" },
@@ -108,10 +119,8 @@ transitions = [
 [kinds.change.regions.main.states.apply]
 machine = "stage"
 params = { skills = [
-  "boom:using-boom",
-  "boom:proposing-claims",
-  "sluice:using-sluice",
   "openspec-apply-change",
+  "sluice:using-sluice",
 ], tools = [
   "shell",
   "wait",
@@ -147,7 +156,7 @@ params = { skills = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], max_send_backs = 3, deliverables = [
   "archived",
-], prompt = "prompts/verify.md" }
+], prompt = "prompts/verify.md", work_rules = true }
 transitions = [
   { when = { final = "passed" }, to = "landing" },
   { when = { final = "sent-back" }, to = "apply" },

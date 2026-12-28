@@ -767,6 +767,23 @@ The host and a launch give none of the four, since the stage and the
 repository know the work: a host's table that gives one refuses the file,
 and `--agent skills=<value>` refuses the launch.
 
+### The plugin that gives the rules
+
+A repository whose rules a plugin gives names that plugin once, in
+`.config/flume.toml`:
+
+```toml
+[rules]
+plugin = "review"
+```
+
+A stage that asks for rules, by `work_rules = true` or
+`repository_rules = true`, starts with it. Every other stage starts
+without it, its hooks and its skills, even where `[agents]` names it. In
+flume's own kinds every stage asks but `change@14`'s `apply`, which builds
+from what the change says. flume reads the table at the repository's
+default branch at each start.
+
 ### What is not there
 
 The host says where each plugin stands, in

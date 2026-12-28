@@ -834,7 +834,7 @@ impl Engine {
         // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
         let mut holds = Held::default();
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
-            holds = self.held_of(place, &resolution, terminal.0.as_ref(), stage_name, &env)?;
+            holds = self.held_of(place, &resolution, terminal.0.as_ref(), stage, &env)?;
             Ok((resolution, terminal, opens_in))
         });
         // The program of the start whose conversation the start would

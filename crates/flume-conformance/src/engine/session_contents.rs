@@ -89,6 +89,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["32"],
             run: a_terminals_hook,
         },
+        Scenario {
+            name: "session contents: One stage asks and one does not: the repository's rules name the plugin claims and its agents claims and other, code alone asks for rules, and code is given both and verify other alone",
+            cites: &["32"],
+            run: one_stage_asks_and_one_does_not,
+        },
+        Scenario {
+            name: "session contents: The table cannot be read: the start is refused in the words that name rules.plugin, and no terminal opens",
+            cites: &["32"],
+            run: the_table_of_rules_cannot_be_read,
+        },
     ]
 }
 
@@ -357,6 +367,75 @@ fn a_plugin_named_by_the_repository(_: &()) -> Outcome {
         "the plugins of code"
     );
     ensure_eq!(from(&held.skills), vec![], "the skills of code");
+    Ok(())
+}
+
+/// The plugins of the code agent of a `pair` whose repository names the
+/// plugin `claims` for its rules and for every agent, beside `other`, its
+/// code stage as `asks` changes it.
+fn plugins_where(asks: impl Fn(&mut Stage)) -> Result<Vec<String>, String> {
+    let world = World::new();
+    let mut coding = stage("code", Some(Deliverable::Commits), "Code {{name}}.");
+    asks(&mut coding);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind(PAIR, false, vec![coding])]);
+    world.kinds.set_every_kind(
+        REPOSITORY,
+        Settings {
+            plugins: listed_names(&["claims", "other"]),
+            ..Settings::default()
+        },
+    );
+    world.kinds.set_rules(
+        REPOSITORY,
+        RulesRead::Read {
+            plugin: Some("claims".into()),
+        },
+    );
+    world.host.set_plugin("claims", Some("/opt/claims"));
+    world.host.set_plugin("other", Some("/opt/other"));
+    let held = given(&world)?;
+    Ok(held
+        .plugins
+        .iter()
+        .map(|plugin| plugin.named.name.clone())
+        .collect())
+}
+
+fn one_stage_asks_and_one_does_not(_: &()) -> Outcome {
+    let both = vec!["claims".to_string(), "other".to_string()];
+    ensure_eq!(
+        plugins_where(|stage| stage.work_rules = true)?,
+        both,
+        "the plugins of a stage that asks for the rules of its work"
+    );
+    ensure_eq!(
+        plugins_where(|stage| stage.repository_rules = true)?,
+        both,
+        "the plugins of a stage that asks for its repository's rules"
+    );
+    ensure_eq!(
+        plugins_where(|_| ())?,
+        vec!["other".to_string()],
+        "the plugins of a stage that asks for none"
+    );
+    Ok(())
+}
+
+fn the_table_of_rules_cannot_be_read(_: &()) -> Outcome {
+    let world = World::new();
+    declares(&world, Settings::default(), Settings::default());
+    world.kinds.set_rules(
+        REPOSITORY,
+        RulesRead::CouldNotRead {
+            reason: "rules.plugin: must be a plugin's name".into(),
+        },
+    );
+    let (id, code) = paired(&world)?;
+    let refusal = refusal(&world, &id)?;
+    ensure!(refusal.contains("rules.plugin"), "the refusal: {refusal}");
+    ensure!(world.terminal.opened(&code).is_none(), "a terminal opened");
     Ok(())
 }
 

@@ -1111,6 +1111,18 @@ place's folder name, and reads the person's round on it with
 `boom wait --origin <origin> --timeout 0s` on the place's drive
 ([a stage that proposes](/guides/kinds/#a-stage-that-proposes)).
 
+### `[rules]`
+
+Where the repository's rules come from, read at the default branch at each
+start.
+
+| Key | Values | Meaning |
+|---|---|---|
+| `plugin` | a plugin's name | The plugin that gives the repository's rules. A stage that asks for rules, by `work_rules` or `repository_rules`, starts with it, and no other stage does ([the plugin that gives the rules](/guides/agent-settings/#the-plugin-that-gives-the-rules)). |
+
+A `plugin` that is no plugin's name refuses each start, naming
+`rules.plugin`.
+
 ### `[kinds]`
 
 The repository's own kinds, in the kind format below. A kind named
@@ -1208,7 +1220,8 @@ known fields fail, naming every field that does.
 | `prompt` | a path | its prompt, relative to the declaring file's folder; for a repository, read from git at the same revision | refused |
 | `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless a conversation |
 | `conversation` | `true`, `false` | a stage with no deliverable, ended by `flume finish` | `false` |
-| `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `memories`, `programs`, `skills`, `tools`, `subagents`, `plugins`, of which `model` and `effort` are each a string or a table of programs and the last four each a list of names; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
+| `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `memories`, `programs`, `skills`, `tools`, `subagents`, `plugins`, of which `model` and `effort` are each a string or a table of programs and the last four each a list of names, and `work_rules`, `true` where it asks for the rules of the work; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
+| `repository_rules` | `true`, `false` | the stage asks for every rule of its repository | `false` |
 | `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |
 | `makes` | a list of names | what it makes besides its deliverable, each recorded as a line of `made.jsonl` | none |
 | `wait` | `true`, `false` | the stage waits for its caller before it starts, until a retry names it | `false` |
@@ -1227,7 +1240,7 @@ kind. A table holding both refuses the launch, naming the field.
 | `version`, `branch`, `lands`, `label` | as a kind's | as a kind's | as a kind's |
 | `regions.<region>` | a table | a region: `initial`, the state it starts at, and `states.<state>`, its states | refused |
 | `states.<state>.machine` | `"stage"` | the state is a stage, running flume's stage template; any other template refuses the launch | not a stage |
-| `states.<state>.params` | a table | a stage's parameters: `agents`, `join`, `deliverables`, `prompt`, `on_fail`, `max_send_backs`, and `skills`, `tools`, `subagents` and `plugins`, what each of its sessions holds ([a stage's sessions](/guides/kinds/#a-stages-sessions)); keys flume does not name are ignored | refused on a stage |
+| `states.<state>.params` | a table | a stage's parameters: `agents`, `join`, `deliverables`, `prompt`, `on_fail`, `max_send_backs`, `skills`, `tools`, `subagents` and `plugins`, what each of its sessions holds, and `work_rules` and `repository_rules`, which rules it asks for ([a stage's sessions](/guides/kinds/#a-stages-sessions)); keys flume does not name are ignored | refused on a stage |
 | `states.<state>.final` | `true`, `false` | its region's run is over once it holds the state | `false` |
 | `states.<state>.decision` | `{ kind, answers }` | a question its caller answers while the region holds the state | none |
 | `states.<state>.transitions` | an array of `{ when, to }` | where the region moves, and on what: `final`, a stage's end; `response`, an answer; `ev`, one of `region.entered`, `stage.exit`, `place.submission` and `place.submissions` | none |

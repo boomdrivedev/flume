@@ -108,6 +108,8 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
+        work_rules: false,
+        repository_rules: false,
     }
 }
 
@@ -150,6 +152,8 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.build".into(),
                     ChartStage {
+                        work_rules: false,
+                        repository_rules: false,
                         command: None,
                         agents: ChartAgents::Entries(vec![settings(), Settings::default()]),
                         join: Join::Count(2),
@@ -162,6 +166,8 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.test".into(),
                     ChartStage {
+                        work_rules: false,
+                        repository_rules: false,
                         command: None,
                         agents: ChartAgents::Rule {
                             rule: "every-file".into(),
@@ -1003,6 +1009,8 @@ fn a_held_state_with_a_command_stage() {
     // of each of the three kinds among its words.
     let mut kind = statechart_kind();
     let command = |program: CommandProgram| ChartStage {
+        work_rules: false,
+        repository_rules: false,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
@@ -5261,6 +5269,8 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
         send_back_limit: None,
         repeats: false,
         hibernates: true,
+        work_rules: false,
+        repository_rules: false,
         ..stage()
     };
     let research = Kind {

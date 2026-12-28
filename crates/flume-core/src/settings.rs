@@ -49,7 +49,7 @@ use crate::{Engine, HIBERNATE_AFTER, KEEP_OPEN};
 use flume_seams::{
     Account, Agent, Contents, Deliverable, Given, Held, HostSettings, Kind, KindSettings, Layer,
     Memories, Mode, ModeEntry, Named, OwnFile, Part, PerProgram, PlaceRecord, ProgramSettings,
-    Servers, Settings, Stage, Terminal, Tool,
+    RulesRead, Servers, Settings, Stage, Terminal, Tool,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -532,10 +532,10 @@ impl Engine {
         place: &PlaceRecord,
         resolution: &Resolution,
         terminal: &dyn Terminal,
-        stage: &str,
+        stage: &Stage,
         env: &BTreeMap<String, String>,
     ) -> Result<Held, String> {
-        let refused = |words: String| format!("the stage `{stage}` cannot start: {words}");
+        let refused = |words: String| format!("the stage `{}` cannot start: {words}", stage.name);
         let settings = &resolution.resolved.settings;
         let mut contents = Contents {
             program: settings.program.clone().unwrap_or_default(),
@@ -559,6 +559,15 @@ impl Engine {
             for plugin in named {
                 Named::join(&mut contents.plugins, &[plugin.name], plugin.from);
             }
+            // The plugin that gives the repository's rules goes to a stage
+            // that asks for rules, and to no other, whoever named it.
+            if let Some(rules) = self.rules_plugin(place).map_err(refused)? {
+                if stage.asks_for_rules() {
+                    Named::join(&mut contents.plugins, &[rules], Layer::Repository);
+                } else {
+                    contents.plugins.retain(|plugin| plugin.name != rules);
+                }
+            }
             contents.session_hook = match resolution.agent.kind() {
                 Some(kind) => terminal.session_hook(kind, env).map_err(refused)?,
                 None => None,
@@ -572,6 +581,17 @@ impl Engine {
             memories: Some(resolution.agent.memories()),
             ..held
         })
+    }
+
+    /// The plugin that gives the rules of `place`'s repository, by its
+    /// `[rules]`, none where it names none; or why it could not be read.
+    fn rules_plugin(&self, place: &PlaceRecord) -> Result<Option<String>, String> {
+        match self.resolver.kinds().read_rules(&place.repository) {
+            RulesRead::Read { plugin } => Ok(plugin),
+            RulesRead::CouldNotRead { reason } => Err(format!(
+                "which plugin gives the repository's rules could not be read: {reason}"
+            )),
+        }
     }
 
     /// The eight layers of `stage`'s settings in `place`, most specific

@@ -16,6 +16,8 @@ Where the change does not yet stand, make it with `openspec new change {{name}}`
 Name in the proposal and the design each rule that the work must keep, as `<name>@<version>`, with what the work does to keep it.
 A changed requirement of a spec keeps every scenario that it had, and stays under 500 characters.
 
+The agent that builds sees this change and nothing else. Put into its specs, design and tasks all that binds the work: what each rule demands, in the task that must keep it. A task that follows a mockup or another artifact names it, with the command that opens it. Each task says how one sees that it is done.
+
 Give each task the narrowest check that shows that task done, named so it runs as written: one test by name, one package's tests, or a lint of the files the task touches. No task runs `{{checks}}`, a suite or a layer of the repository's checks, and no task checks a task group or every part the change touches: the task groups are headings for reading, and the verify stage runs `{{checks}}` once, after every task is done. Where the merge queue runs no tests, name in the tasks the tests of what the change touches.
 
 Then run OpenSpec's strict check, `openspec validate {{name}} --strict`, and fix the change until it passes.

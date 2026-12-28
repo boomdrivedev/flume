@@ -122,6 +122,14 @@ pub struct ChartStage {
     /// the state names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<StageCommand>,
+    /// Whether its sessions get the full text of each rule that the place's
+    /// launch names, as [`Stage::work_rules`] says it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub work_rules: bool,
+    /// Whether its sessions start with every rule of their repository, as
+    /// [`Stage::repository_rules`] says it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repository_rules: bool,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
@@ -274,6 +282,27 @@ pub struct Stage {
     /// declares nothing.
     #[serde(default)]
     pub hibernates: bool,
+    /// Whether its agent gets the full text of each rule that its place's
+    /// launch names. False when the stage says nothing, and then nothing is
+    /// read for it
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub work_rules: bool,
+    /// Whether its agent starts with every rule of its repository, as its
+    /// kind says. False when the kind says nothing, and then nothing is read
+    /// for it
+    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repository_rules: bool,
+}
+
+impl Stage {
+    /// Whether its agent asks for rules, and so for the plugin that gives
+    /// its repository's
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    pub fn asks_for_rules(&self) -> bool {
+        self.work_rules || self.repository_rules
+    }
 }
 
 /// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).
@@ -1084,6 +1113,20 @@ pub enum BindingRead {
     CouldNotRead { reason: String },
 }
 
+/// What a repository's `[rules]` gives: the plugin that gives its rules, or
+/// none where it names none; or why it could not be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RulesRead {
+    Read {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plugin: Option<String>,
+    },
+    CouldNotRead {
+        reason: String,
+    },
+}
+
 /// Where a binding held by the repository was read: its default branch
 /// as its remote `origin` was last fetched, or its own branch when it has
 /// no `origin` or holds no copy of origin's.
@@ -1166,6 +1209,13 @@ pub trait Kinds: Send + Sync {
         BindingHeld::CouldNotRead {
             reason: "its kinds profile reads no binding the repository holds".into(),
         }
+    }
+
+    /// What the repository's `[rules]` gives, read where and as
+    /// [`Kinds::read_binding`] reads its binding, with no call to a remote.
+    /// A profile that reads no such table gives no plugin.
+    fn read_rules(&self, _repository: &str) -> RulesRead {
+        RulesRead::Read { plugin: None }
     }
 
     /// A held statechart kind's text and the text of the templates flume

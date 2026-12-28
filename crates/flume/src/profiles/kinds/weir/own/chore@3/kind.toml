@@ -34,6 +34,6 @@ agents = [
     "read",
     "edit",
     "write",
-  ] },
+  ], work_rules = true },
 ]
 on_fail = "code"

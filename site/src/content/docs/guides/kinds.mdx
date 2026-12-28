@@ -209,11 +209,24 @@ of work, so the history reads as the work was done:
 Each prompt also says that a stage hands on what it wrote, never what
 its agent remembers. Where the merge queue runs no tests, `propose` has
 the tasks name the tests of what the change touches, since `apply` runs
-only what its tasks name. `propose` and `apply` each get the launch's
-brief, and read what it names before they write. `propose` names in the
-proposal and the design each rule that the work must keep, and `apply`
-searches the repository's rules where the brief names none. A
-`change@14` place's landing is a `feat`, the type its declaration gives as `lands_as =
+only what its tasks name.
+
+The three stages start with different things:
+
+- `propose` gets the launch's brief and the rules of the work, and reads
+  what the brief names before it writes. It names each rule that the work
+  must keep, and puts what each demands into the task that must keep it.
+- `apply` gets the change alone: no brief, no rule and no plugin that gives
+  the rules. Its tasks say all that it does. Where one leaves something
+  open, it stops short with what is missing, and `propose` starts again and
+  mends the change.
+- `verify` gets the brief and the rules. It holds the change against them,
+  opens each artifact that the brief names, such as a mockup or a schema,
+  and names each difference in its report. A demand that no task carried
+  goes back to `propose`: `apply` starts with it, builds nothing and hands
+  it on.
+
+A `change@14` place's landing is a `feat`, the type its declaration gives as `lands_as =
 "feat"`.
 
 A repository that wants to stay on an earlier version locks it:
@@ -711,6 +724,7 @@ regions' names and its own, joined by `.`, as `stages.test`. Its
 | `on_fail` | the stage it sends the place back to, which the kind's transition out of a `sent-back` end names | none |
 | `max_send_backs` | how many times the stage is sent back before it stops | 3 |
 | `skills`, `tools`, `subagents`, `plugins` | what each of its sessions holds, added to what its `agents` name ([settings](#settings)) | none, and the tools every stage has |
+| `work_rules`, `repository_rules` | `true` where its sessions ask for the rules of the work, or for every rule of the repository; a stage that asks for either gets the plugin that gives the rules ([the plugin that gives the rules](/guides/agent-settings/#the-plugin-that-gives-the-rules)) | `false` |
 
 A session is one agent's life, run by the rules a simple kind's stage
 runs by: it waits for room, takes an account, is prompted, ends on its

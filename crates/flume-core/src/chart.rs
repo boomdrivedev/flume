@@ -614,6 +614,8 @@ fn session(
             makes: vec![],
             repeats: false,
             hibernates: false,
+            work_rules: stage.work_rules,
+            repository_rules: stage.repository_rules,
         },
         command: vec![],
     };
@@ -671,6 +673,8 @@ fn command_session(
             makes: vec![],
             repeats: false,
             hibernates: false,
+            work_rules: false,
+            repository_rules: false,
         },
         command,
     };
