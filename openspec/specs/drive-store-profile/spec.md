@@ -280,6 +280,15 @@ The profile SHALL register every event that flume-events names with its store, s
 - **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of `v6.ReadingTaken` and version 9's four events of a delivery to a store of `local`, and the test `a_signed_move_that_the_sync_brings` has weir's fake cloud write the examples of `v9.MoveSigned`, which the cloud alone writes, to a store of a drive that syncs with it
 - **THEN** the store takes each, and gives the places, offers and moves it gave before them
 
+### Requirement: An offer that does not read is given apart
+
+The profile SHALL give each settled offer, take and decline that does not read apart, with why, so that it holds back neither the other offers nor a commit of a take or a decline.
+
+#### Scenario: A refused offer in the log
+
+- **WHEN** the unit test `an_offer_that_its_schema_refuses_holds_up_no_other` brings an offer that its version's schema refuses into a store beside two good ones, and flume host takes the good ones
+- **THEN** the store gives the two good offers, takes their takes, and gives the refused one apart until a good offer of its launch follows it
+
 ### Requirement: An offer of version 7 is an offer as one of version 1 is
 
 The profile SHALL give a `v7.LaunchOffered` as it gives a `v1.LaunchOffered`, in its launch's one row and one fold, and with its parameters byte for byte (`a-launch-carries-parameters-that-flume-never-reads`). It SHALL give one that was written before the store opened as it gives one after.

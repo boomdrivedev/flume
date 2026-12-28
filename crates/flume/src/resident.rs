@@ -2024,6 +2024,10 @@ impl DriveStore for Telling<dyn DriveStore> {
         self.store.offer_of(launch)
     }
 
+    fn unread_offers(&self) -> Result<Vec<flume_seams::UnreadFacts>, String> {
+        self.store.unread_offers()
+    }
+
     fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
         let taken = self.store.commit(events)?;
         if taken > 0 {

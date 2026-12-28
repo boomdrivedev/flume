@@ -10,7 +10,7 @@
 
 use super::livestore::OFFER_EVENTS;
 use flume_events::{host, name_of, Checkers, Event};
-use flume_seams::{MoveFacts, PlaceFacts, Places};
+use flume_seams::{MoveFacts, Offers, PlaceFacts, Places, UnreadFacts};
 use livestore_core::SeqNum;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -138,9 +138,20 @@ pub(super) struct Entry {
     /// The event, or why it does not read. One that does not read holds back
     /// only the reads that would give it.
     event: Result<Checked, String>,
+    /// What can be told of an offer, a take or a decline that does not read.
+    unread: Option<Box<UnreadFacts>>,
 }
 
 impl Entry {
+    /// Folds it into `offers`, an event of a launch's offers.
+    fn fold_into(&self, offers: &mut Offers) {
+        match (&self.event, &self.unread) {
+            (Ok(Checked::Drive(event)), _) => offers.apply(event),
+            (_, Some(unread)) => offers.pass_over((**unread).clone()),
+            _ => {}
+        }
+    }
+
     fn checked(&self) -> Result<&Checked, String> {
         self.event.as_ref().map_err(Clone::clone)
     }
@@ -200,6 +211,8 @@ struct Index {
     names: HashMap<&'static str, Vec<usize>>,
     /// The offers, takes and declines of each launch, by its id.
     launches: HashMap<String, Vec<usize>>,
+    /// Whether one of them does not read.
+    unread_offers: bool,
     registrations: BTreeMap<String, Registration>,
 }
 
@@ -257,6 +270,7 @@ impl Index {
                 of.deciding.push(at);
             }
         }
+        self.unread_offers |= entry.unread.is_some();
         if OFFER_EVENTS.contains(&entry.name) {
             if let Some(launch) = field("launch") {
                 self.launches.entry(launch).or_default().push(at);
@@ -391,7 +405,10 @@ impl Kept {
                     )),
                 ),
             };
+            let refused = event.as_ref().err();
+            let refused = refused.filter(|_| OFFER_EVENTS.contains(&name));
             let entry = Entry {
+                unread: refused.map(|why| Box::new(UnreadFacts::of(name, &row.args, why))),
                 number,
                 client: row.client_id,
                 name,
@@ -459,16 +476,39 @@ impl Kept {
         events.filter_map(Result::transpose).collect()
     }
 
-    /// The offers, takes and declines of the launch `launch`, in the store's
-    /// order, up to the border alone. Or why one of them does not read.
-    pub(super) fn offering(&self, launch: &str) -> Result<Vec<&Event>, String> {
+    /// The fold of the offers, takes and declines in the store's order, up to
+    /// the border alone where `settled`. One that does not read holds up no
+    /// other.
+    pub(super) fn offers(&self, settled: bool) -> Offers {
+        let mut offers = Offers::default();
+        for entry in self.named(&OFFER_EVENTS, 0, settled) {
+            entry.fold_into(&mut offers);
+        }
+        offers
+    }
+
+    /// Those of [`Kept::offers`] up to the border that do not read. It folds
+    /// nothing where each reads.
+    pub(super) fn unread_offers(&self) -> Vec<UnreadFacts> {
+        match self.kept.unread_offers {
+            true => self.offers(true).unread().to_vec(),
+            false => vec![],
+        }
+    }
+
+    /// The fold of the offers, takes and declines of the launch `launch`, in
+    /// the store's order, up to the border alone.
+    pub(super) fn offering(&self, launch: &str) -> Offers {
         let of = self
             .kept
             .launches
             .get(launch)
             .map_or(&[][..], Vec::as_slice);
-        let events = self.kept.at(of).map(Entry::drive);
-        events.filter_map(Result::transpose).collect()
+        let mut offers = Offers::default();
+        for entry in self.kept.at(of) {
+            entry.fold_into(&mut offers);
+        }
+        offers
     }
 
     /// Every event of the place `place`, in the store's order.

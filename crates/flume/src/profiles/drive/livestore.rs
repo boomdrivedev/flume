@@ -71,8 +71,8 @@ use flume_core::machine::words::LiveSecrets;
 use flume_events::name_of;
 use flume_seams::{
     CloudSync, CommittedDeliveries, ControlFacts, Controls, DriveStore, Event, HostRecords,
-    MergeRequestFacts, MergeRequests, MoveFacts, NumberedEvent, OfferFacts, OfferedFacts, Offers,
-    PlaceFacts, Places, StoreSync, SyncFailure, LAUNCH_AND_END_EVENTS,
+    MergeRequestFacts, MergeRequests, MoveFacts, NumberedEvent, OfferFacts, OfferedFacts,
+    PlaceFacts, Places, StoreSync, SyncFailure, UnreadFacts, LAUNCH_AND_END_EVENTS,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput};
@@ -865,10 +865,7 @@ impl DriveStore for LiveStoreDrive {
             .iter()
             .any(|event| matches!(event, Event::LeaseTaken(_) | Event::LaunchDeclined(_)))
         {
-            taken = self.read(|kept| {
-                let copy = kept.drives(&OFFER_EVENTS, false)?;
-                Ok(Offers::of(copy).admit(&taken))
-            })?;
+            taken = self.read(|kept| Ok(kept.offers(false).admit(&taken)))?;
         }
         if taken.is_empty() {
             return Ok(0);
@@ -943,14 +940,20 @@ impl DriveStore for LiveStoreDrive {
     /// the store's settled order: up to the border, so none of the host's own
     /// that waits for the cloud to confirm it is among them
     /// (one-host-at-a-time-holds-a-launchs-numbered-lease). Where the
-    /// store is shut, or its log cannot be read, the call gives why.
+    /// store is shut, or its log cannot be read, the call gives why. One of
+    /// them that does not read is passed over, and
+    /// [`DriveStore::unread_offers`] gives it.
     fn offers(&self) -> Result<Vec<OfferFacts>, String> {
-        self.read(|kept| Ok(Offers::of(kept.drives(&OFFER_EVENTS, true)?).offers()))
+        self.read(|kept| Ok(kept.offers(true).offers()))
+    }
+
+    fn unread_offers(&self) -> Result<Vec<UnreadFacts>, String> {
+        self.read(|kept| Ok(kept.unread_offers()))
     }
 
     /// The fold of the launch's own events alone, found by its id.
     fn offer_of(&self, launch: &str) -> Result<Option<OfferFacts>, String> {
-        self.read(|kept| Ok(Offers::of(kept.offering(launch)?).offers().pop()))
+        self.read(|kept| Ok(kept.offering(launch).offers().pop()))
     }
 
     /// The versions the store was opened speaking: those the cloud speaks
@@ -2367,6 +2370,98 @@ mod tests {
                 assert_eq!(said("read /home/someone/notes"), Err(path), "{event} {at}");
             }
         }
+    }
+
+    /// launch-offers' "One bad offer among good ones": an offer that its
+    /// version's schema refuses, which the store's sync brought, is said once
+    /// and holds up no other launch; a renewal that is refused moves nothing;
+    /// and a good offer of the same launch stands in for the bad one.
+    #[test]
+    fn an_offer_that_its_schema_refuses_holds_up_no_other() {
+        use flume_conformance::engine::world::{Offer, World, HOST_ID, OFFERED_DRIVE};
+        kit::run(Setup::default(), |kit| async move {
+            let folders = folders(kit.state());
+            let live = Arc::<LiveSecrets>::default;
+            let drive =
+                crate::profiles::drive_store(&folders, OFFERED_DRIVE, None, kit.tasks(), live());
+            let drive = Arc::new(drive.await.expect("the drive's store opens"));
+            let host = crate::profiles::host_store(&folders, kit.tasks(), live());
+            let host = Arc::new(host.await.expect("the computer's own store opens"));
+            let opened = Arc::new(crate::resident::Opened::default());
+            opened.fill(OFFERED_DRIVE, Ok(drive.clone()));
+            opened.fill_host(host);
+            kit.tasks()
+                .core(move |_| {
+                    let world = World::new();
+                    world.host.set_attached_drives(&[OFFERED_DRIVE]);
+                    world.keep_clone();
+                    let states = Arc::new(flume_core::HeldStates::default());
+                    let now = flume_seams::Host::now(&*world.host);
+                    let offer = |of: &str, minutes: u64| Offer {
+                        name: of.into(),
+                        work: Some(of.into()),
+                        ..Offer::new(&format!("launch-{of}"), 1, now + minutes * 60)
+                    };
+                    let good = |offer: Offer| offer.event().input().expect("it fits");
+                    let bad = |offer: Offer| {
+                        let Event::V9LaunchOffered(mut offered) = offer.event() else {
+                            panic!("no offer of version 9");
+                        };
+                        offered.planned_work.as_mut().expect("its work").id = "u-1".into();
+                        livestore_schema::EventInput::from(offered)
+                    };
+                    let look = || {
+                        let (mut launched, mut left) = (0, vec![]);
+                        for _ in 0..3 {
+                            let engine = world.engine().with_drives(opened.clone());
+                            let engine = engine.with_held_states(states.clone());
+                            let decided = engine.decide_offers(OFFERED_DRIVE, HOST_ID);
+                            let decided = decided.expect("the offers are read");
+                            assert_eq!(decided.refused, []);
+                            assert_eq!(decided.dropped, Vec::<String>::new());
+                            launched += decided.launched.len();
+                            left = decided.left.into_iter().map(|(of, ..)| of).collect();
+                        }
+                        (launched, left)
+                    };
+                    let said = |of: &str| {
+                        let lines = world.host.logged.calls();
+                        let of = format!("lease 1 of the launch {of} is left");
+                        let said = lines.iter().filter(|line| line.contains(&of));
+                        said.filter(|line| line.contains("v9.LaunchOffered"))
+                            .count()
+                    };
+
+                    let first = [
+                        good(offer("a", 30)),
+                        bad(offer("b", 30)),
+                        good(offer("c", 30)),
+                    ];
+                    drive.brought_as(first.into()).expect("the offers");
+                    assert_eq!(look(), (2, vec!["launch-b".to_string()]));
+                    assert_eq!(said("launch-b"), 1, "said once");
+                    assert_eq!(drive.offer_of("launch-b"), Ok(None));
+
+                    let expiry = |of: &str| {
+                        let offer = drive.offer_of(of).expect("the offers are read");
+                        offer.and_then(|of| of.expires_at(1).map(str::to_string))
+                    };
+                    let before = expiry("launch-a");
+                    let renewals = vec![bad(offer("a", 40)), bad(offer("a", 50))];
+                    drive.brought_as(renewals).expect("the renewals");
+                    let left = vec!["launch-b".to_string(), "launch-a".to_string()];
+                    assert_eq!(look(), (0, left));
+                    assert_eq!((said("launch-a"), said("launch-b")), (1, 1));
+                    assert_eq!(expiry("launch-a"), before, "a refused renewal");
+
+                    let mended = vec![good(offer("a", 50)), good(offer("b", 50))];
+                    drive.brought_as(mended).expect("the good offers");
+                    assert_eq!(look(), (1, vec![]));
+                    assert_ne!(expiry("launch-a"), before, "a good renewal");
+                    assert_eq!(drive.unread_offers(), Ok(vec![]));
+                })
+                .await;
+        });
     }
 
     /// Each part of weir-resident's health, built as weir's plain data, read

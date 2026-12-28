@@ -24,6 +24,7 @@ use flume::profiles::drive::livestore::LiveStoreDrive;
 use flume::profiles::{drive_store, host_store as open_host};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, launch_of, runs_of, DriveStoreHarness, RUN};
+use flume_fakes::made_up_work_id;
 use flume_seams::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -585,7 +586,7 @@ fn an_offer_of_version_9_is_given_with_its_planned_work() {
         let fields = args.as_object_mut().expect("an object");
         fields.remove("hold_submission");
         args["parameters"] = serde_json::Value::Null;
-        args["planned_work"] = serde_json::json!({"type": "unit", "id": "u-1"});
+        args["planned_work"] = serde_json::json!({"type": "unit", "id": made_up_work_id("u-1")});
         let brought = [
             offered(1, "2026-12-11T10:00:00Z"),
             Event::read("v9.LaunchOffered", args).expect("an offer of version 9"),
@@ -614,7 +615,10 @@ fn an_offer_of_version_9_is_given_with_its_planned_work() {
         assert_eq!(offers.len(), 1, "{offers:?}");
         assert_eq!(offers[0].lease, 2);
         let work = offers[0].offer.planned_work.as_ref().expect("its work");
-        assert_eq!((work.type_.as_str(), work.id.as_str()), ("unit", "u-1"));
+        assert_eq!(
+            (work.type_.as_str(), &work.id),
+            ("unit", &made_up_work_id("u-1"))
+        );
         again.stop().await;
     });
 }

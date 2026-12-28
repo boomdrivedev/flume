@@ -36,6 +36,7 @@ pub use claim_store::{FakeClaimStore, CLAIMS_REPOSITORY, KEPT_KINDS};
 pub use claims::FakeClaims;
 pub use drive::{every_version_but, FakeDriveStore, FakeDriveStores, StopAt, STOPS};
 pub use fetcher::FakeFetcher;
+pub use flume_events::made_up_work_id;
 pub use flume_events::v10::ActKind;
 pub use gate::Gate;
 pub use git::{commit, FakeGit, FakeHistory};

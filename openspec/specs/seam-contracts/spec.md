@@ -1517,6 +1517,15 @@ The drive store seam SHALL give, for each launch that its settled events offer: 
 - **WHEN** the drive store scenario `offers_takes_and_declines_in_settled_order` commits planning's offer at lease 1, an offer at lease 1 with a later expiry, the takes of lease 1 by the hosts `b` and then `a`, an offer at lease 2 and the host `a`'s decline of lease 2, and reads the offers
 - **THEN** the launch's newest lease is 2 with its expiry, lease 1 holds the takes of `b` and `a` in that order, lease 2 holds `a`'s decline, and the offer's facts are lease 2's
 
+### Requirement: The drive store gives apart the offers that do not read
+
+The drive store seam SHALL give each settled offer, take and decline that does not read, and that no later offer of its launch stands in for, with why. A store that takes only events that read SHALL give none, the default, and a store that wraps another SHALL forward it.
+
+#### Scenario: A store that holds a refused offer
+
+- **WHEN** the unit test `an_offer_that_its_schema_refuses_holds_up_no_other` asks the drive store's profile for them, through the store that flume host wraps it in, once it holds a refused offer and once a good one of the same launch followed
+- **THEN** the first answer names the refused offer's launch, and the second is none
+
 ### Requirement: The drive store gives one launch's offer by its id
 
 The drive store seam SHALL give the offers, takes and declines of one launch by its id, as it gives them among every launch's, or none where no settled event offers it. The drive store's profile SHALL read no other launch's events for it, so what a place's lease costs does not grow with the launches beside it.
