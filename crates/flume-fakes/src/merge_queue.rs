@@ -228,6 +228,14 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// with the priority it was given, ` at <priority>` at its end, and each
 /// entry's record gives its head and its priority
 /// (a-submission-carries-its-places-priority).
+///
+/// It hears each repository's records as they stand, as a profile with a
+/// subscription does, unless a test has it hear nothing; while it cannot be
+/// read it hears nothing either. It logs a read of what was heard as `heard
+/// <branch>`, and beside it `status <base>` only where the records of a base
+/// that the branch was submitted to moved since they were last read so,
+/// since that alone asks the merge queue. `asks` gives each call that asked
+/// it (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 pub struct FakeMergeQueue {
     /// The plugin that it names, as scripted once.
     plugin: std::sync::OnceLock<String>,
@@ -349,6 +357,11 @@ struct QueueState {
     /// Each read of a repository for status, by its repository and its
     /// bound.
     bounds: Vec<(String, Instant)>,
+    /// It hears nothing, as a merge queue with no subscription.
+    hears_nothing: bool,
+    /// The records of each base as they were last read of what was heard, by
+    /// repository and base.
+    heard_at: BTreeMap<(String, String), Vec<Submission>>,
     /// A halted submit or take makes its entry all the same.
     halted_makes: bool,
     /// A submit at the head of the branch's newest entry, open still, is
@@ -377,6 +390,25 @@ impl FakeMergeQueue {
             clock: Mutex::default(),
             log: Log::default(),
         }
+    }
+
+    /// It hears nothing from now on, until [`FakeMergeQueue::hear_again`].
+    pub fn hear_nothing(&self) {
+        lock(&self.state).hears_nothing = true;
+    }
+
+    /// It hears each repository's records again.
+    pub fn hear_again(&self) {
+        lock(&self.state).hears_nothing = false;
+    }
+
+    /// Each call in its log that asked the merge queue something: not what
+    /// was heard, nor what the host's own copy or its policy answers.
+    pub fn asks(&self) -> Vec<String> {
+        let silent = ["heard", "base_held", "base_lives", "lands_on"];
+        let mut calls = self.log.calls();
+        calls.retain(|call| !silent.contains(&call.split(' ').next().unwrap_or_default()));
+        calls
     }
 
     /// The host's copy still holds `base` at `revision`, which its remote
@@ -1712,6 +1744,43 @@ impl MergeQueue for FakeMergeQueue {
             .iter()
             .map(|branch| Self::newest_of(&queue, repository, branch))
             .collect()
+    }
+
+    fn heard(&self, repository: &str, base: &str, branch: &str) -> Option<ReadAcross> {
+        self.log.push(format!("heard {branch}"));
+        let mut queue = lock(&self.state);
+        if queue.hears_nothing || queue.unreadable.is_some() {
+            return None;
+        }
+        let own = queue
+            .submissions
+            .get(&(repository.to_string(), branch.to_string()));
+        let mut bases: BTreeSet<String> = own
+            .into_iter()
+            .flatten()
+            .map(|submission| submission.target.clone())
+            .collect();
+        if !bases.is_empty() {
+            bases.insert(base.to_string());
+        }
+        for base in bases {
+            let records: Vec<Submission> = queue
+                .submissions
+                .iter()
+                .filter(|((at, _), _)| at == repository)
+                .flat_map(|(_, all)| all.iter().filter(|one| one.target == base))
+                .cloned()
+                .collect();
+            let key = (repository.to_string(), base);
+            if queue.heard_at.get(&key) != Some(&records) {
+                // A base with no record yet has none to ask for.
+                if !records.is_empty() {
+                    self.log.push(format!("status {}", key.1));
+                }
+                queue.heard_at.insert(key, records);
+            }
+        }
+        Some(Self::newest_of(&queue, repository, branch))
     }
 
     /// The seam's own form while it answers, whatever the bound, which it

@@ -12,6 +12,7 @@ pub mod commands;
 pub mod context;
 pub mod git;
 pub mod host;
+pub mod kept_status;
 pub mod line;
 pub mod messages;
 pub mod mode;

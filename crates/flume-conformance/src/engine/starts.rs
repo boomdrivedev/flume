@@ -67,6 +67,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_line_alone_changes,
         },
         Scenario {
+            name: "clues: a base's count takes each other agent's last known state",
+            cites: &["139", "46", "56"],
+            run: a_count_of_last_known_states,
+        },
+        Scenario {
             name: "identity: an agent's identity names its repository by the id of its common git directory",
             cites: &["33", "29"],
             run: the_identity_names_the_repository_by_its_id,
@@ -806,6 +811,77 @@ fn refused_at_open(_: &()) -> Outcome {
             .is_some_and(|said| said.contains(words)),
         "the end's words: {:?}",
         end.words
+    );
+    Ok(())
+}
+
+/// Three fixes on main, the first's agent asking and the others' at work,
+/// each settled, the first last.
+fn three_on_main(world: &World) -> Result<[PlaceId; 3], String> {
+    world.keep_watch();
+    for name in ["one", "two", "three"] {
+        launched(&world.engine.launch(&launch("fix", name, Some("x"))))?;
+        world.settle(&World::id("fix", name));
+        let code = World::identity("fix", name, "code", 1);
+        world.terminal.set_state(&code, AgentState::Working);
+    }
+    let asks = World::identity("fix", "one", "code", 1);
+    world.agent.set_asking(&asks, Reading::Yes);
+    world.terminal.set_state(&asks, AgentState::Asking);
+    let places = ["one", "two", "three"].map(|name| World::id("fix", name));
+    for place in places.iter().rev() {
+        world.settle(place);
+    }
+    Ok(places)
+}
+
+/// The base's count that the last show of `place` gave.
+fn count_shown(world: &World, place: &PlaceId) -> Result<BaseCount, String> {
+    let shown = world.terminal.shown();
+    let of = shown.into_iter().rev().find(|(at, _)| *at == place.0);
+    Ok(of.ok_or("nothing was shown of the place")?.1.base)
+}
+
+/// stage-runs' "Three places on one base" and "After a restart and after an
+/// exit".
+fn a_count_of_last_known_states(_: &()) -> Outcome {
+    let world = World::new();
+    let [_, two, _] = three_on_main(&world)?;
+    world.terminal.log.clear();
+    world.settle(&two);
+    let count = count_shown(&world, &two)?;
+    ensure_eq!((count.asking, count.running), (1, 2), "asking and running");
+    let own = World::identity("fix", "two", "code", 1);
+    ensure_eq!(
+        world.terminal.log.of("state"),
+        vec![format!("state {own}")],
+        "the agents whose state was asked"
+    );
+
+    let memory = std::sync::Arc::new(flume_core::Watches::default());
+    world.engine().with_watches(memory).settle(Some(&two));
+    let count = count_shown(&world, &two)?;
+    ensure_eq!(
+        (count.asking, count.running),
+        (0, 3),
+        "asking and running with nothing known of the others"
+    );
+
+    let world = World::new();
+    let [one, two, _] = three_on_main(&world)?;
+    world.settle(&two);
+    let count = count_shown(&world, &two)?;
+    ensure_eq!(count.asking, 1, "asking before the exit");
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(&one);
+    world.settle(&two);
+    let count = count_shown(&world, &two)?;
+    ensure_eq!(
+        (count.asking, count.running),
+        (0, 2),
+        "asking and running once the asking agent exited"
     );
     Ok(())
 }

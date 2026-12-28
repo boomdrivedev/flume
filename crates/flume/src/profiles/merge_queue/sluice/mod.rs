@@ -609,11 +609,18 @@ impl Sluice {
 
     /// sluice host's records of `branch`'s queue in `repository`, its
     /// `status <branch> --all`, kept by the version the overview gives
-    /// them: none where sluice keeps no queue for the branch, or why they
-    /// could not be read. read-taken and read-entry share them.
+    /// them, the heard one where the subscription holds it: none where sluice
+    /// keeps no queue for the branch, or why they could not be read.
+    /// read-taken and read-entry share them.
     fn records_of(&self, repository: &str, branch: &str) -> Result<Option<Value>, String> {
         let folder = folder_of(repository);
-        let (_, overview) = self.overview(&folder, None).map_err(ask::Failed::words)?;
+        let overview = match ask::heard(&folder) {
+            Some(heard) => heard,
+            None => {
+                let (_, asked) = self.overview(&folder, None).map_err(ask::Failed::words)?;
+                std::sync::Arc::new(asked)
+            }
+        };
         let bases = bases_of(&overview);
         let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
         let Some((_, version)) = bases.iter().find(|(name, _)| name == branch) else {
@@ -631,14 +638,17 @@ impl Sluice {
 
     /// sluice host's overview of the repository in `folder`, the one ask
     /// that gives both its bases and its copies, ended by `until` where it
-    /// has a moment, with when it was read; kept as the folder's last.
+    /// has a moment, with when it was read; kept as the folder's last, and
+    /// given to what is heard of the folder.
     fn overview(
         &self,
         folder: &str,
         until: Option<Until>,
     ) -> Result<(Seconds, Value), ask::Failed> {
+        let marks = ask::marks(folder);
         let overview = self.host_read(&ask::overview(folder), until)?;
         let at = now();
+        ask::answered(folder, marks, &overview);
         ask::keep_overview(folder, at, &overview);
         Ok((at, overview))
     }
@@ -663,19 +673,13 @@ impl Sluice {
         let mut records: ask::Records = vec![];
         let mut unanswered = None;
         for (base, version) in bases {
-            let read = match ask::kept_at(folder, &base, &version) {
-                Some(kept) => Ok(kept),
-                None => match self.host_read(&ask::status(folder, &base), until) {
-                    Ok(status) => {
-                        ask::keep(folder, &names, &base, &version, &status);
-                        Ok(status)
-                    }
-                    Err(ask::Failed::Refused(words)) => Err(words),
-                    Err(ask::Failed::Unanswered(words)) => {
-                        unanswered.get_or_insert_with(|| words.clone());
-                        Err(words)
-                    }
-                },
+            let read = match self.base_records(folder, &names, &base, &version, until) {
+                Ok(records) => Ok(records),
+                Err(ask::Failed::Refused(words)) => Err(words),
+                Err(ask::Failed::Unanswered(words)) => {
+                    unanswered.get_or_insert_with(|| words.clone());
+                    Err(words)
+                }
             };
             records.push((base, read));
             if until.is_some() && unanswered.is_some() {
@@ -693,6 +697,24 @@ impl Sluice {
             );
         }
         (records, unanswered)
+    }
+
+    /// The records of `base`, one of the `names` that an overview of `folder`
+    /// gives, kept at `version`, else asked by `status <base> --all` and kept.
+    fn base_records(
+        &self,
+        folder: &str,
+        names: &[String],
+        base: &str,
+        version: &Value,
+        until: Option<Until>,
+    ) -> Result<Value, ask::Failed> {
+        if let Some(kept) = ask::kept_at(folder, base, version) {
+            return Ok(kept);
+        }
+        let status = self.host_read(&ask::status(folder, base), until)?;
+        ask::keep(folder, names, base, version, &status);
+        Ok(status)
     }
 
     /// The repository in `folder` as sluice host last answered it whole, or
@@ -747,12 +769,7 @@ fn submissions_of(records: &ask::Records, branches: &[&str]) -> Vec<ReadAcross> 
                 continue;
             }
         };
-        for record in status
-            .get("submissions")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
+        for record in entries(status) {
             let number = record.get("id").and_then(Value::as_u64).unwrap_or_default();
             for (branch, newest) in branches.iter().zip(newest.iter_mut()) {
                 if submitted_from(record, branch)
@@ -1099,6 +1116,40 @@ fn request_of(asked: &str, stdout: &str, stderr: &str) -> RequestRead {
     }
 }
 
+/// The records of the submissions that a base's status or its part of an
+/// overview gives.
+fn entries(of: &Value) -> impl Iterator<Item = &Value> {
+    of.get("submissions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+/// The branch that each submission of a base's latest lines came from, as an
+/// overview gives it: its worktree's, or `pull/<n>` for a pull request's.
+fn recent_from(view: &Value) -> impl Iterator<Item = &str> {
+    view.get("recent_from")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|from| from.values())
+        .filter_map(Value::as_str)
+}
+
+/// Whether `view`, a base's part of an overview, names `branch` as what one
+/// of its entries or its latest lines came from.
+fn names(view: &Value, branch: &str) -> bool {
+    entries(view).any(|record| submitted_from(record, branch))
+        || recent_from(view).any(|from| from == branch)
+}
+
+/// Whether `view`, a base's part of an overview, can hold a branch that it
+/// does not name: its latest lines name a pull request by its number alone,
+/// and one that sluice could not read names nothing.
+fn may_name(view: &Value) -> bool {
+    view.get("unread").is_some_and(|unread| !unread.is_null())
+        || recent_from(view).any(|from| from.starts_with("pull/"))
+}
+
 /// Whether a record was submitted from `branch`: by a worktree on it, or
 /// by intake from a pull request opened from it, which sluice records as
 /// `from.head`.
@@ -1433,6 +1484,7 @@ impl Sluice {
         asked: Option<&Revision>,
     ) -> Submitted {
         let args = ["submit"];
+        let _marked = ask::mark(&folder_of(&place.repository));
         let host = match self.host() {
             Ok(host) => host,
             Err(reason) => {
@@ -1739,7 +1791,9 @@ impl MergeQueue for Sluice {
                 reason: format!("sluice withdraw: {id} is no submission's number"),
             };
         };
-        let ask = ask::withdraw(&folder_of(repository), base, number);
+        let folder = folder_of(repository);
+        let _marked = ask::mark(&folder);
+        let ask = ask::withdraw(&folder, base, number);
         let output = match self.host_changed(&ask) {
             Ok(output) => output,
             Err(reason) => return Withdrawal::Refused { reason },
@@ -1916,6 +1970,49 @@ impl MergeQueue for Sluice {
         }
     }
 
+    /// The branch's newest submission by the overview that the subscription
+    /// heard last. Where no base of it can name the branch, sluice host is
+    /// asked nothing. Else the place's base and each base that names it are
+    /// read, each base's records kept at the version the overview gives them,
+    /// or asked by one `status <base> --all`. The records of a base kept at
+    /// that version say whether it names the branch, before the overview
+    /// does, which holds the live entries and the latest few decided ones.
+    fn heard(&self, repository: &str, base: &str, branch: &str) -> Option<ReadAcross> {
+        let folder = folder_of(repository);
+        let overview = ask::heard(&folder)?;
+        let bases = bases_of(&overview);
+        let named: std::collections::BTreeSet<&str> = overview
+            .get("branches")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|view| {
+                let own = view["branch"] == base;
+                names(view, branch) || (own && may_name(view))
+            })
+            .filter_map(|view| view["branch"].as_str())
+            .collect();
+        let mut picked = ask::picked(&folder, &bases, |base, records| match records {
+            Some(records) => entries(records).any(|record| submitted_from(record, branch)),
+            None => named.contains(base),
+        });
+        if picked.is_empty() {
+            return Some(SubmissionRead::None.into());
+        }
+        if !picked.iter().any(|(name, _)| name == base) {
+            picked.extend(bases.iter().find(|(name, _)| name == base).cloned());
+        }
+        let names: Vec<String> = bases.into_iter().map(|(name, _)| name).collect();
+        let records: ask::Records = picked
+            .into_iter()
+            .map(|(base, version)| {
+                let read = self.base_records(&folder, &names, &base, &version, None);
+                (base, read.map_err(ask::Failed::words))
+            })
+            .collect();
+        submissions_of(&records, &[branch]).pop()
+    }
+
     /// Nothing: sluice's queue moves on its own once submitted, whichever
     /// way runs it, and the settles' reads start sluice's host process
     /// where work waits and none runs, so no sluice command is run.
@@ -2057,6 +2154,7 @@ impl MergeQueue for Sluice {
     /// (sluice-makes-a-branch-only-from-a-branch-it-lands-on).
     fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
         let args = ["branch", "create", branch, "--from", base, "--json"];
+        let _marked = ask::mark(&folder_of(repository));
         let (code, stdout, stderr) = match self.exited(Reader::at(repository).path(), &args) {
             Ok(output) => output,
             Err(reason) => return BranchOpened::Refused { reason },
@@ -2084,6 +2182,7 @@ impl MergeQueue for Sluice {
     /// (sluice-removes-a-branch-only-once-its-work-landed-elsewhere).
     fn close(&self, repository: &str, branch: &str, into: &str) -> BranchClosed {
         let args = ["branch", "delete", branch, "--into", into, "--json"];
+        let _marked = ask::mark(&folder_of(repository));
         let (code, stdout, stderr) = match self.exited(Reader::at(repository).path(), &args) {
             Ok(output) => output,
             Err(reason) => return BranchClosed::Kept { reason },
@@ -4217,5 +4316,224 @@ mod tests {
         assert_eq!(id_of(&read.submissions[0]), "7", "the new read");
         assert_eq!(begun(&read).as_deref(), Some("2026-12-12T11:00:00Z"));
         assert_eq!(read.last_read, None);
+    }
+
+    /// The subscription of flume host to a stand-in sluice host of its own,
+    /// which follows `repositories`.
+    struct Hearing {
+        dir: PathBuf,
+        send: tokio::sync::mpsc::UnboundedSender<Value>,
+        heard: std::sync::Arc<crate::resident::Heard>,
+        holding: tokio::task::JoinHandle<String>,
+        // Dropped, it would end the hold.
+        _follow: tokio::sync::watch::Sender<std::collections::BTreeSet<String>>,
+        _received: tokio::sync::mpsc::UnboundedReceiver<Value>,
+    }
+
+    impl Hearing {
+        async fn of(test: &str, repositories: &[&str]) -> Hearing {
+            use crate::resident::Subscribes;
+            let dir = subscription::tests::scratch(test);
+            let socket = dir.join("h.sock");
+            let (send, _received, _) = subscription::tests::stand_in(&socket).await;
+            let set = repositories.iter().map(|name| name.to_string()).collect();
+            let (_follow, following) = tokio::sync::watch::channel(set);
+            let heard = std::sync::Arc::new(crate::resident::Heard::default());
+            let hears = heard.clone();
+            let holding = tokio::spawn(async move {
+                subscription::Subscription::at(socket)
+                    .hold(following, hears, Default::default())
+                    .await
+            });
+            Hearing {
+                dir,
+                send,
+                heard,
+                holding,
+                _follow,
+                _received,
+            }
+        }
+
+        fn sends(&self, repository: &str, overview: &Value) {
+            let document = serde_json::json!({
+                "document": { "folder": folder_of(repository), "overview": overview }
+            });
+            self.send.send(document).expect("the stand-in");
+        }
+
+        /// `overview` sent as the first of `repository`, once it is heard.
+        async fn first(&self, repository: &str, overview: &Value) {
+            self.sends(repository, overview);
+            let folder = folder_of(repository);
+            for _ in 0..500 {
+                if ask::heard(&folder).is_some() {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            panic!("nothing heard of {repository}");
+        }
+
+        /// `overview` sent as a change of `repository`, once it is told.
+        async fn change(&self, repository: &str, overview: &Value) {
+            self.sends(repository, overview);
+            tokio::time::timeout(std::time::Duration::from_secs(5), self.heard.notified())
+                .await
+                .expect("the change heard");
+            self.heard.take();
+        }
+
+        /// The stand-in closes the subscription, which ends.
+        async fn ends(self) {
+            drop(self.send);
+            let words = self.holding.await.expect("the hold");
+            assert!(words.contains("closed the subscription"), "{words}");
+            let _ = std::fs::remove_dir_all(self.dir);
+        }
+    }
+
+    /// The entry 7 of fix/one, queued on main.
+    fn entry_7() -> Value {
+        serde_json::json!({
+            "id": 7, "branch": "main", "state": "waiting", "from": { "head": "fix/one" },
+        })
+    }
+
+    /// The id of the submission that a read gives.
+    fn id_read(read: Option<ReadAcross>) -> String {
+        match read.map(|across| across.read) {
+            Some(SubmissionRead::Found { submission }) => submission.id,
+            other => panic!("no submission found: {other:?}"),
+        }
+    }
+
+    /// What the stand-in was asked, each with the base it named.
+    fn asked(host: &StandInHost) -> Vec<String> {
+        host.asks()
+            .iter()
+            .map(|ask| {
+                let word = |key: &str| ask[key].as_str().unwrap_or_default().to_string();
+                format!("{} {}", word("ask"), word("target"))
+                    .trim()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    /// merge-queue-profile's "Heard, moved and ended".
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_heard_overview_answers_a_settle() {
+        let (seam, host, _) = StandInHost::answering(
+            Some("0.129.0"),
+            std::sync::Arc::new(|ask| {
+                Some(match ask["ask"].as_str() {
+                    Some("status") => printed(serde_json::json!({ "submissions": [entry_7()] })),
+                    _ => overview_of_main(9, "2026-12-12T10:00:00Z"),
+                })
+            }),
+        );
+        let repository = host.place().repository;
+        let overview = |version: u64| {
+            let mut branches = vec![serde_json::json!({
+                "branch": "main", "version": version, "submissions": [entry_7()],
+            })];
+            branches.extend((1..700).map(|number| {
+                serde_json::json!({
+                    "branch": format!("train/{number}"),
+                    "version": 1,
+                    "submissions": [],
+                    "recent_from": { "3": format!("fix/of-{number}") },
+                })
+            }));
+            serde_json::json!({ "branches": branches })
+        };
+        let heard = |branch: &str| seam.heard(&repository, "main", branch);
+        assert_eq!(heard("fix/one"), None, "with no subscription");
+
+        let hearing = Hearing::of("heard", &[&repository]).await;
+        hearing.first(&repository, &overview(1)).await;
+        assert_eq!(id_read(heard("fix/one")), "7");
+        assert_eq!(id_read(heard("fix/one")), "7", "asked twice");
+        assert_eq!(heard("fix/none"), Some(SubmissionRead::None.into()));
+        assert_eq!(asked(&host), vec!["status main"], "at one version");
+
+        hearing.change(&repository, &overview(2)).await;
+        assert_eq!(id_read(heard("fix/one")), "7", "once main moved");
+        assert!(
+            matches!(
+                seam.read_entry(&repository, "main", "7"),
+                SubmissionRead::Found { .. }
+            ),
+            "the entry by its id"
+        );
+        assert_eq!(asked(&host), vec!["status main"; 2], "at two versions");
+
+        hearing.ends().await;
+        assert_eq!(heard("fix/one"), None, "once the subscription ended");
+    }
+
+    /// merge-queue-profile's "A late overview after a submit".
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_overview_from_before_a_submit_is_not_heard() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        /// The overview with main's records and train/x's at these versions,
+        /// main's holding `entries`.
+        fn overview(main: u64, train: u64, entries: &[Value]) -> Value {
+            serde_json::json!({ "branches": [
+                { "branch": "main", "version": main, "submissions": entries },
+                { "branch": "train/x", "version": train, "submissions": [] },
+            ] })
+        }
+        let submitted = std::sync::Arc::new(AtomicBool::new(false));
+        let made = submitted.clone();
+        let (seam, host, _) = StandInHost::answering(
+            Some("0.129.0"),
+            std::sync::Arc::new(move |ask| {
+                let entries = match made.load(Ordering::SeqCst) {
+                    true => vec![entry_7()],
+                    false => vec![],
+                };
+                Some(match (ask["ask"].as_str(), ask["target"].as_str()) {
+                    (Some("submit"), _) => {
+                        made.store(true, Ordering::SeqCst);
+                        submitted_lines(ENTRY, 0)
+                    }
+                    (Some("overview"), _) => {
+                        printed(overview(1 + entries.len() as u64, 2, &entries))
+                    }
+                    (_, Some("main")) => printed(serde_json::json!({ "submissions": entries })),
+                    _ => printed(serde_json::json!({ "submissions": [] })),
+                })
+            }),
+        );
+        let place = host.place();
+        let repository = place.repository.clone();
+        let other = format!("{repository}-other");
+        let heard = || seam.heard(&repository, "main", "fix/one");
+        let hearing = Hearing::of("before", &[&repository, &other]).await;
+        hearing.first(&repository, &overview(1, 1, &[])).await;
+        assert_eq!(heard(), Some(SubmissionRead::None.into()));
+
+        let answer = seam.submit(&place, &a_submission(), &from_its_worktree(), 0);
+        assert!(
+            matches!(answer, Submitted::Submitted { .. }),
+            "the submit: {answer:?}"
+        );
+        let before = overview(1, 2, &[]);
+        hearing.change(&repository, &before).await;
+        assert_eq!(heard(), None, "an overview from before the submit");
+        let read = seam.read_submission(&repository, "fix/one");
+        assert_eq!(id_read(Some(read)), "7", "read anew");
+        let count = |of: &str| asked(&host).iter().filter(|ask| *ask == of).count();
+        assert_eq!(count("overview"), 1, "the overviews asked");
+
+        hearing.sends(&repository, &before);
+        // Lines are heard in order, so the one sent before is heard too.
+        hearing.first(&other, &before).await;
+        let asks = asked(&host);
+        assert_eq!(id_read(heard()), "7", "past the overview sent again");
+        assert_eq!(asked(&host), asks, "asked for what was heard");
+        hearing.ends().await;
     }
 }

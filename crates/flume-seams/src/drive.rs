@@ -70,6 +70,15 @@ pub trait DriveStore: Send + Sync {
         ))
     }
 
+    /// How many events [`DriveStore::events_of`] gives of the place whose id
+    /// is `place`, which only grows, so a reader that kept what it built from
+    /// so many takes them again only where the count moved. A store that can
+    /// count without a copy of them does, and one that wraps another forwards
+    /// it. It answers why when the store cannot be read.
+    fn event_count(&self, place: &str) -> Result<u64, String> {
+        Ok(self.events_of(place)?.len() as u64)
+    }
+
     /// Each move that the store holds with no answer, in order of id. It
     /// answers why when the store cannot be read
     /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
@@ -183,8 +192,16 @@ pub trait HostRecords: Send + Sync {
     /// Every event of the place whose id is `place`, in the store's order.
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String>;
 
+    /// How many events [`HostRecords::records_of`] gives of the place whose id
+    /// is `place`, which only grows. A store that can count without a copy of
+    /// them does, and one that wraps another forwards it.
+    fn record_count(&self, place: &str) -> Result<u64, String> {
+        Ok(self.records_of(place)?.len() as u64)
+    }
+
     /// Each event of no place whose number is past `after`, with its number,
-    /// in the store's order. The numbers only grow.
+    /// in the store's order. The numbers only grow. A reader keeps the last
+    /// number while the store is open, as its mark there alone.
     fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String>;
 
     /// Commits `events` in order, all or none.

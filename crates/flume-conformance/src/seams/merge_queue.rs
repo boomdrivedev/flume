@@ -61,6 +61,15 @@ pub trait MergeQueueHarness {
     /// The merge queue cannot be read.
     fn unreadable(&self);
 
+    /// Whether the seam hears the merge queue by a subscription here; one
+    /// that does not hears nothing of any branch.
+    fn hears(&self) -> bool {
+        false
+    }
+
+    /// Nothing is heard from now on, as once the subscription ended.
+    fn hear_nothing(&self) {}
+
     /// Another branch the merge queue keeps, not the place's base and
     /// holding a submission of its own, that the merge queue refuses to
     /// read from now on, as one refuses a branch whose policy it can no
@@ -300,6 +309,11 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             name: "merge queue: read-submission gives the newest of a branch, whoever made it",
             cites: &["99", "63", "71"],
             run: read_gives_the_newest::<H>,
+        },
+        Scenario {
+            name: "merge queue: what was heard of a branch is what read-submission gives",
+            cites: &["99", "124"],
+            run: heard_as_read::<H>,
         },
         Scenario {
             name: "merge queue: read-submission asked of two branches at once gives each its own newest, in the order asked, and one of them alone the same",
@@ -714,6 +728,42 @@ fn read_gives_the_newest<H: MergeQueueHarness>(harness: &H) -> Outcome {
         submission.state.open(),
         "a hand's open submission read {submission:?}"
     );
+    Ok(())
+}
+
+/// What was heard of a branch with an open entry, of one landed by a hand
+/// and of one submitted nowhere, and then with nothing heard
+/// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+fn heard_as_read<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, _) = harness.place();
+    let seam = harness.seam();
+    let heard = |branch: &str| seam.heard(&place.repository, &place.base, branch);
+    let nowhere = format!("{}-none", place.branch);
+    if harness.hears() {
+        harness.open_submission(&place);
+        for landed in [false, true] {
+            if landed {
+                decided(harness, &place)?;
+            }
+            let read = seam.read_submission(&place.repository, &place.branch);
+            let state = found(read.clone())?.state;
+            ensure_eq!(
+                matches!(state, SubmissionState::Landed { .. }),
+                landed,
+                "whether the entry landed"
+            );
+            ensure_eq!(heard(&place.branch), Some(read), "what was heard");
+        }
+        ensure_eq!(
+            heard(&nowhere),
+            Some(SubmissionRead::None.into()),
+            "what was heard of a branch submitted nowhere"
+        );
+        harness.hear_nothing();
+    }
+    for branch in [&place.branch, &nowhere] {
+        ensure_eq!(heard(branch), None, "what was heard with nothing heard");
+    }
     Ok(())
 }
 

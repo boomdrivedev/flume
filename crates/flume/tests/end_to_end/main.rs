@@ -26,6 +26,7 @@ mod goings;
 mod host;
 mod real_stores;
 mod scratch;
+mod settle_costs;
 mod socket;
 mod stuck_agents;
 mod telemetry;

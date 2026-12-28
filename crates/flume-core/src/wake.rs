@@ -44,6 +44,7 @@
 //! checkouts are read before anything is made, and its place is made of
 //! them, as `standing_role.rs` says.
 
+use crate::deliveries::AgentRead;
 use crate::joined::SharedState;
 use crate::machine::asks::requests::RolesUnwoken;
 use crate::message::is_message_key;
@@ -294,12 +295,14 @@ impl Engine {
     /// run a source declares for it, its run standing and why it was not
     /// woken; for a standing address, where its agent lives, each
     /// terminal and part asked once; for a carried one, its entry; and,
-    /// where no source declares anything for it, why.
+    /// where no source declares anything for it, why. `agents` holds what
+    /// was read of the agent of each place, by the place's path.
     pub(crate) fn addresses(
         &self,
         every: &[SharedState],
         roles: &HostRoles,
         owing: &Owing,
+        agents: &BTreeMap<PlaceId, AgentRead>,
     ) -> Vec<AddressStatus> {
         let mut by = pending_addresses(every, owing);
         for (address, stall) in unheard_stalls(every) {
@@ -384,8 +387,10 @@ impl Engine {
                 .iter()
                 .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
                 .find(|held| held.role.as_deref() == Some(status.address.as_str()));
+            let agent = run.and_then(|held| agents.get(&held.place.id)).copied();
+            let run = run.map(|held| &**held);
             status.messages = self
-                .messages_at(&status.address, run.map(|held| &**held), standing, owing)
+                .messages_at(&status.address, run, agent, standing, owing)
                 .into_iter()
                 .filter(|message| message.state != MessageState::Confirmed)
                 .collect();

@@ -76,7 +76,9 @@ impl Engine {
     /// Closes the agent of `start` as an act of its place. One that already
     /// stopped has ended, whatever its terminal answers. Or why
     /// the agent did not end, which the place records as a failure
-    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). Where the
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). An agent
+    /// that this settle read is read anew first: one that began to work since
+    /// is not closed, and nothing is recorded of it. Where the
     /// act's start cannot be recorded, the terminal is not asked and flume's
     /// log says why. An end that the store does not take is said again at the
     /// place's next settle, and whoever waits on the close is given the
@@ -87,6 +89,10 @@ impl Engine {
         start: &StartHeld,
     ) -> Result<Option<String>, String> {
         let identity = start.identity.clone();
+        // A command's run is no agent: it has no quiet to wait for.
+        if !start.command && !self.agent_on(start).still_ends() {
+            return Err(format!("{identity} is not quiet now"));
+        }
         let begins = Closing::Begins {
             identity: identity.clone(),
         };

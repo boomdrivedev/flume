@@ -84,6 +84,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_slow_command,
         },
         Scenario {
+            name: "stage context: a status reads a repository's sources once",
+            cites: &["28", "56"],
+            run: a_status_reads_the_sources_once,
+        },
+        Scenario {
             name: "stage context: an entry that nobody gives",
             cites: &["28", "56"],
             run: an_entry_that_nobody_gives,
@@ -876,6 +881,23 @@ fn an_entry_that_nobody_gives(_: &()) -> Outcome {
         )],
         "what status gives of it"
     );
+    Ok(())
+}
+
+/// place-status's "Three places of one repository".
+fn a_status_reads_the_sources_once(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    let reads = || world.kinds.log.count("read_context");
+    begins(&world, "fix", "none")?;
+    let before = reads();
+    world.engine().status(None);
+    ensure_eq!(reads(), before, "the reads where no stage lists an entry");
+    for name in ["one", "two", "three"] {
+        begins(&world, "plan", name)?;
+    }
+    let before = reads();
+    world.engine().status(None);
+    ensure_eq!(reads(), before + 1, "the reads for three places");
     Ok(())
 }
 

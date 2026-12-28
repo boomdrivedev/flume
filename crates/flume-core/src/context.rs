@@ -455,6 +455,37 @@ fn wrong_part(what: &str, part: &str) -> Option<String> {
     }
 }
 
+/// Each stage of `held`'s place that lists an entry, with its list, none
+/// where the place's work is over.
+fn listing(held: &HeldState) -> Vec<(&str, &[ContextEntry])> {
+    if !matches!(held.phase, Phase::Making { .. } | Phase::Live) {
+        return vec![];
+    }
+    crate::launch::contexts(&held.place.kind)
+        .filter_map(|(name, list, _)| Some((name, list?)))
+        .filter(|(_, list)| !list.is_empty())
+        .collect()
+}
+
+/// Whether what a status says of `held`'s place needs its repository's
+/// sources: a stage of it lists an entry and its work is not over.
+pub(crate) fn lists_an_entry(held: &HeldState) -> bool {
+    !listing(held).is_empty()
+}
+
+/// Each entry that a stage of `held`'s place lists and that its next start
+/// would go on without, with why, by the `sources` read for its repository;
+/// or why those could not be read.
+pub(crate) fn left_out_of(held: &HeldState, sources: &Sources) -> Vec<String> {
+    match sources {
+        Ok(sources) => listing(held)
+            .into_iter()
+            .flat_map(|(name, list)| left_out(&held.place, name, list, sources))
+            .collect(),
+        Err(why) => vec![format!("the sources of context could not be read: {why}")],
+    }
+}
+
 impl Engine {
     /// The sources of context that `repository` names at its default branch
     /// now, over those that its host names.
@@ -468,29 +499,6 @@ impl Engine {
         let mut sources: Named = host.into_iter().map(of(Layer::Host)).collect();
         sources.extend(read.into_iter().map(of(Layer::Repository)));
         Ok(sources)
-    }
-
-    /// Each entry that a stage of `held`'s place lists and that its next
-    /// start would go on without, with why; or why that cannot be read. It
-    /// reads the sources only where a stage lists an entry and the place's
-    /// work is not over, and runs no command
-    /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
-    pub(crate) fn context_left_out(&self, held: &HeldState) -> Vec<String> {
-        let stages: Vec<(&str, &[ContextEntry])> = crate::launch::contexts(&held.place.kind)
-            .filter_map(|(name, list, _)| Some((name, list?)))
-            .filter(|(_, list)| !list.is_empty())
-            .collect();
-        let works = matches!(held.phase, Phase::Making { .. } | Phase::Live);
-        if stages.is_empty() || !works {
-            return vec![];
-        }
-        match self.sources_of(&held.place.repository) {
-            Ok(sources) => stages
-                .iter()
-                .flat_map(|(name, list)| left_out(&held.place, name, list, &sources))
-                .collect(),
-            Err(why) => vec![format!("the sources of context could not be read: {why}")],
-        }
     }
 
     /// The context of the stage `of` as [`Engine::read_context`] reads it.

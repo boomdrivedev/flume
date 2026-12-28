@@ -1553,6 +1553,14 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
         self.queue.unreadable("the merge queue is down");
     }
 
+    fn hears(&self) -> bool {
+        true
+    }
+
+    fn hear_nothing(&self) {
+        self.queue.hear_nothing();
+    }
+
     fn refuse_another(&self, place: &PlaceRef) -> String {
         let other = "bolt/x";
         let base = self
