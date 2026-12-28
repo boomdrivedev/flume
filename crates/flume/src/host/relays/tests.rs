@@ -12,7 +12,9 @@ use flume_conformance::engine::world::{
 };
 use flume_core::KEEP_OPEN;
 use flume_fakes::FakeAgent;
-use flume_seams::{Carry, EndHeld, EndOf, Identity, Launch, PromptBy, StageState, StopKind};
+use flume_seams::{
+    Carry, EndHeld, EndOf, Host as _, Identity, Launch, PromptBy, StageState, StopKind,
+};
 use serde_json::{json, Value};
 use weir_attach::{write_attachment, Attachment, HostKey, KeyError, KeyName, KeyStore, Origin};
 
