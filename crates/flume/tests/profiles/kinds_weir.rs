@@ -587,6 +587,8 @@ fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
     repository.git(&["checkout", "--quiet", "-b", "work"]);
     repository.write("GOALS.md", "Goals that the work wrote.\n");
     repository.commit("other goals on a branch");
+    // With no remote, the default branch is the one checked out.
+    repository.git(&["checkout", "--quiet", "main"]);
     let goals = ContextSource {
         gives: ContextGives::File {
             path: "GOALS.md".into(),
@@ -600,7 +602,6 @@ fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
             sources: BTreeMap::from([("goals".into(), goals)])
         }
     );
-    repository.git(&["checkout", "--quiet", "main"]);
     for (file, says) in [
         ("3", "a string"),
         ("\"nowhere.md\"", ".config/nowhere.md is not in"),
@@ -1406,12 +1407,13 @@ fn a_repositorys_sources_of_context_are_read() {
     repository.git(&["checkout", "--quiet", "-b", "other"]);
     repository.write(DECLARATION, &named("run = [\"another\"]"));
     repository.commit("another command on a branch");
+    // With no remote, the default branch is the one checked out.
+    repository.git(&["checkout", "--quiet", "main"]);
     assert_eq!(
         Weir.read_context(&name),
         boom_rules(),
         "the default branch's"
     );
-    repository.git(&["checkout", "--quiet", "main"]);
     assert_eq!(Weir.read_kinds(&name, &at), kinds, "the kinds beside it");
     assert_eq!(Weir.read_binding(&name), binding, "the binding beside it");
 
