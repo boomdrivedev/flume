@@ -332,6 +332,15 @@ neither where the start carries none (88, 179, C.4).
 - **WHEN** the profile gives the command for a start resuming the session `s-1`, and for a start resuming none
 - **THEN** the first holds `--resume s-1` beside `--plugin-dir`, and the second holds no `--resume` (88, 179)
 
+### Requirement: A failed turn's reason gives way to a later message
+
+The Claude Code profile SHALL give as an agent's last words the reason that the StopFailure hook recorded only while the failed turn is the agent's latest. After another prompt it SHALL give the last message of the transcript, and the reason only where the transcript holds none (43).
+
+#### Scenario: Last words after a failed turn
+
+- **WHEN** a turn failed at a usage limit, the agent then took another prompt, and its last message says `the parser is done`
+- **THEN** its last words are the limit's reason until that message, and then `the parser is done` (43)
+
 ### Requirement: Each start reads only its own part of its transcript
 
 The Claude Code profile SHALL read own work, last words, asking's answer
