@@ -4,12 +4,17 @@
 
 ### Requirement: A command of the repository answers in a place
 
-The place profile SHALL run a command of the repository, given as its words, in the place's folder and through no shell, under the login environment with the variables that the core gives, and nothing of its caller's environment. Where the command exits 0 within 30 seconds, the profile SHALL answer with all that it printed on its output, byte for byte.
+The place profile SHALL run a command of the repository, given as its words, in the place's folder and through no shell, under the login environment with the variables that the core gives, and nothing of its caller's environment. The command SHALL read what the core hands it on its standard input, and one that reads none of it SHALL NOT fail for that. Where the command exits 0 within 30 seconds, the profile SHALL answer with all that it printed on its output, byte for byte.
 
 #### Scenario: What it printed
 
 - **WHEN** the test `a_command_of_the_repository_answers_in_its_place` runs a stand-in with a word that holds spaces and `$HOME`, which prints its folder, that word, a variable that the core gives, one of the caller's, and 300,000 characters
 - **THEN** the answer is that output whole, with the place's folder, the word as given, the core's variable and nothing for the caller's
+
+#### Scenario: What it reads
+
+- **WHEN** the same test runs a stand-in that prints its standard input, and one that reads none of an input of 300,000 characters
+- **THEN** the first's answer is the input byte for byte, and the second's is what it printed
 
 ### Requirement: A command that gives no whole text answers why
 
