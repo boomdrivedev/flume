@@ -1080,10 +1080,12 @@ impl Place for GitWorktree {
             return BranchRemoved::Gone;
         };
         // A branch git refuses to delete, as one checked out in a worktree,
-        // stays.
+        // stays, given with git's words. One that somebody else deleted
+        // meanwhile is gone.
         let delete = || match git.delete_branch(branch) {
             Ok(()) => BranchRemoved::Removed,
-            Err(_) => BranchRemoved::Kept { commits: vec![] },
+            Err(_) if branch_head(repository, branch).is_none() => BranchRemoved::Gone,
+            Err(reason) => BranchRemoved::Refused { reason },
         };
         // A branch at the commit its work ended at holds nothing left to
         // do, so its commits are not judged

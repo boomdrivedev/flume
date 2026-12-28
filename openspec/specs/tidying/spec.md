@@ -50,6 +50,15 @@ When a place goes, its branch SHALL go through the place seam's remove-branch, w
 - **WHEN** a record of a kept branch stands, a place on that branch goes with its base holding each change of it, and the tidy removes the branch
 - **THEN** no record of the branch stands (67; `one-live-place-for-each-repository-kind-and-name`)
 
+### Requirement: A branch that git does not delete is said once and tried again
+
+Where a branch may go and git refuses to delete it, the place SHALL stay held with its worktree gone. Its status and one line of flume's log SHALL say that the branch stays and give git's words, cleaned of secrets. Each later settle SHALL try again, and the log SHALL say nothing more while the words are the same. A branch that is gone already SHALL be no failure (`no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name`, `no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A branch that git does not delete
+
+- **WHEN** a fix lands, git refuses to delete its branch over several settles with words that hold a token, then with other words, and then deletes it
+- **THEN** status gives each cause in git's words with no token, the log holds one line for each cause, and the settle after git deletes the branch removes the place
+
 ### Requirement: Nothing removed while over cannot be read
 
 A tidy SHALL remove nothing while the merge queue seam cannot be read

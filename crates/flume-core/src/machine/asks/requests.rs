@@ -1139,6 +1139,7 @@ impl Decides for WorktreeGone {
         held.phase = Phase::Gone {
             over: self.over.clone(),
             at: Some(now),
+            stopped: None,
         };
         Step::Write(())
     }

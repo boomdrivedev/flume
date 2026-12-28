@@ -17,7 +17,13 @@
 //! place's held state goes only once it is written: a write that does not
 //! land keeps the place, logged, for the next settle's tidy to keep the
 //! branch and record it again. A branch that remove-branch removes or
-//! reads gone takes its record with it. A branch that the merge queue
+//! reads gone takes its record with it. A branch that may go and that git
+//! refuses to delete stays, and the place with it, its worktree gone:
+//! its status and one line of flume's log say that the branch stays, in
+//! git's words cleaned of secrets, and each later settle tries again and
+//! says nothing more for the same words
+//! (no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name,
+//! no-tool-repeats-a-secret-or-a-private-name). A branch that the merge queue
 //! keeps, and a standing role's place, which has none, get no record
 //! (one-live-place-for-each-repository-kind-and-name,
 //! a-hosts-own-bookkeeping-stays-apart-from-every-drive).
@@ -52,6 +58,7 @@ use crate::base::base_place;
 use crate::machine::asks::requests::{TidyKept, WorktreeGone};
 use crate::machine::asks::runs::StartEnds;
 use crate::machine::going::Going;
+use crate::machine::words::{without_secrets, Known};
 use crate::start::Starts;
 use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
 use flume_seams::*;
@@ -330,6 +337,7 @@ impl Engine {
         // remove-branch's answer, and none for a base place or a standing
         // role's place, whose branch it never judged.
         let judged = !base && !place.standing_role() && !renamed;
+        let mut stays = None;
         match removed {
             BranchRemoved::Kept { commits } => {
                 if let Err(words) = self.record_kept(place) {
@@ -349,6 +357,9 @@ impl Engine {
                     reason: None,
                 })
             }
+            BranchRemoved::Refused { reason } if judged => {
+                stays = Some(self.branch_stays(&held, &reason));
+            }
             BranchRemoved::Refused { reason } => tidied.branches_kept.push(BranchKept {
                 place: id.clone(),
                 branch: place.branch.clone(),
@@ -363,7 +374,16 @@ impl Engine {
         // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
         // Those of a place that has its tidied name went already, and a later
         // place's tabs can stand at its location.
-        let (terminals, unreached) = match renamed {
+        // Nor are they asked again at each later try to remove a branch that
+        // git does not delete.
+        let tried = matches!(
+            &held.phase,
+            Phase::Gone {
+                stopped: Some(_),
+                ..
+            }
+        );
+        let (terminals, unreached) = match renamed || (tried && stays.is_some()) {
             true => (vec![], vec![]),
             false => self.tidy_terminals(&held),
         };
@@ -377,6 +397,10 @@ impl Engine {
             ));
         }
         self.hand_batches(Some(id));
+        if let Some(why) = stays {
+            terminals_tidied(id, answers, tidied);
+            return self.stopped_at_branch(id, &held, why, tidied);
+        }
         let read = self.store.read(id);
         // A place whose ends stand pending, or that records a member's move
         // whose answer the store does not yet hold, is removed only once
@@ -396,16 +420,7 @@ impl Engine {
         if gone {
             self.forget_worktree(id);
             tidied.removed.push(id.clone());
-            for (profile, terminal) in answers {
-                if !terminal.closed.is_empty() || !terminal.kept.is_empty() {
-                    tidied.terminal.push(TerminalTidied {
-                        place: id.clone(),
-                        profile,
-                        closed: terminal.closed,
-                        kept: terminal.kept,
-                    });
-                }
-            }
+            terminals_tidied(id, answers, tidied);
         }
         gone
     }
@@ -425,6 +440,44 @@ impl Engine {
     /// gets.
     fn removal_stopped(&self, id: &PlaceId, why: String, tidied: &mut Tidied) -> bool {
         self.not_removed(id, why.clone(), tidied);
+        if let Err(why) = self.go(id, Going::Stopped { why }) {
+            self.log(&why);
+        }
+        false
+    }
+
+    /// That the branch of the place stays, for git's words `reason`, cleaned
+    /// of secrets (no-tool-repeats-a-secret-or-a-private-name). The paths in
+    /// them stay: they name what holds the branch.
+    fn branch_stays(&self, held: &HeldState, reason: &str) -> String {
+        let known = crate::joined::known(held, &Known::default());
+        let lines: Vec<&str> = reason.lines().map(str::trim).collect();
+        let reason = without_secrets(&lines.join(" "), &known);
+        format!("the branch {} stays: {reason}", held.place.branch)
+    }
+
+    /// The removal of the place `held` stopped at its branch, for `why`,
+    /// which its status gives until a later settle removes the branch. The
+    /// log says it once for each cause.
+    fn stopped_at_branch(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        why: String,
+        tidied: &mut Tidied,
+    ) -> bool {
+        let said =
+            matches!(&held.phase, Phase::Gone { stopped: Some(stopped), .. } if *stopped == why);
+        if !said {
+            self.log(&format!("the place {id} was not removed: {why}"));
+        }
+        tidied.kept.push(KeptPlace {
+            place: id.clone(),
+            why: Kept::Teardown {
+                step: ITS_BRANCH.into(),
+                words: why.clone(),
+            },
+        });
         if let Err(why) = self.go(id, Going::Stopped { why }) {
             self.log(&why);
         }
@@ -576,6 +629,25 @@ impl Engine {
     }
 }
 
+/// What each terminal closed and kept of the place, told to the asker of the
+/// tidy; nothing of one that did neither.
+fn terminals_tidied(
+    id: &PlaceId,
+    answers: Vec<(Option<String>, TerminalTidy)>,
+    tidied: &mut Tidied,
+) {
+    for (profile, terminal) in answers {
+        if !terminal.closed.is_empty() || !terminal.kept.is_empty() {
+            tidied.terminal.push(TerminalTidied {
+                place: id.clone(),
+                profile,
+                closed: terminal.closed,
+                kept: terminal.kept,
+            });
+        }
+    }
+}
+
 /// The step of a place's removal that an end of its agents' processes
 /// keeps it at, while one left a process.
 const PROCESSES_LEFT: &str = "the end of its agents' processes";
@@ -583,6 +655,10 @@ const PROCESSES_LEFT: &str = "the end of its agents' processes";
 /// The step of a landed place's removal that what the merge queue holds of
 /// it still keeps it at.
 const STILL_QUEUED: &str = "the merge queue's end of it";
+
+/// The step of a place's removal that git's refusal to delete its branch
+/// keeps it at.
+const ITS_BRANCH: &str = "the removal of its branch";
 
 /// The step of a place's removal that a store's refusal keeps it at.
 const NOT_RECORDED: &str = "flume's record of its removal";

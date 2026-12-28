@@ -103,8 +103,9 @@ pub enum Removed {
 }
 
 /// remove-branch: the branch removed, or the commits it holds whose
-/// change the base lacks. For a base place's branch, which the merge
-/// queue closes, it is the branch the merge queue kept, in its words
+/// change the base lacks, or refused, in git's words, where git does not
+/// delete a branch that may go. For a base place's branch, which the merge
+/// queue closes, refused is the branch the merge queue kept, in its words
 /// (a-base-places-branch-is-the-merge-queues-to-make-and-close).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

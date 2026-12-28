@@ -793,6 +793,7 @@ impl PlaceState {
                     self.held.phase = Phase::Gone {
                         over,
                         at: Some(at(&of.at)),
+                        stopped: None,
                     };
                 }
                 at(&of.at)
@@ -1763,14 +1764,16 @@ impl PlaceState {
                 }
             }
             ("close_agent", Some(_)) if !done => self.not_closed(words),
-            ("remove_place", _) if !done => {
-                if let Phase::Over { kept, .. } = &mut self.held.phase {
+            ("remove_place", _) if !done => match &mut self.held.phase {
+                Phase::Over { kept, .. } => {
                     *kept = words.map(|words| {
                         let kept = read::<Kept>(files, &of.result_file.0);
                         kept.unwrap_or(Kept::Unreadable { reason: words })
                     });
                 }
-            }
+                Phase::Gone { stopped, .. } => *stopped = words,
+                _ => {}
+            },
             _ => {}
         }
         at(&of.at)

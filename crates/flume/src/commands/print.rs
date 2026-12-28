@@ -682,6 +682,12 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     {
         lines.extend(session_runs_words(kept).map(|words| format!("  kept {words}")));
     }
+    if let Phase::Gone {
+        stopped: Some(why), ..
+    } = &place.phase
+    {
+        lines.push(format!("  not yet tidied: {why}"));
+    }
     lines.push(stream_line(
         &place.stream,
         place.label.as_ref(),
@@ -7882,6 +7888,16 @@ mod tests {
         };
         assert!(place_lines(&kept)
             .contains(&"  kept while its session runs: process 4242, started 9000".to_string()));
+        let stays = PlaceStatus {
+            phase: Phase::Gone {
+                over: flume_seams::Over::Dropped,
+                at: Some(9000),
+                stopped: Some("the branch fix/one stays: git's words".into()),
+            },
+            ..a_place()
+        };
+        assert!(place_lines(&stays)
+            .contains(&"  not yet tidied: the branch fix/one stays: git's words".to_string()));
     }
 
     #[test]

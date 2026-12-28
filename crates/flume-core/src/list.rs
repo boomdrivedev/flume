@@ -388,6 +388,7 @@ mod tests {
                 Phase::Gone {
                     over: Over::Done,
                     at: None,
+                    stopped: None,
                 },
                 Some("being tidied"),
             ),
@@ -432,6 +433,7 @@ mod tests {
                 Phase::Gone {
                     over: Over::Dropped,
                     at: None,
+                    stopped: None,
                 },
                 true,
             ),

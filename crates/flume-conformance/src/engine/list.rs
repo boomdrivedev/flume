@@ -168,7 +168,7 @@ fn phased(world: &World, id: &PlaceId, phase: Phase) -> Outcome {
     let mut held = world.held(id).ok_or("no place")?;
     let (over, read_at) = match &phase {
         Phase::Over { over, .. } => (over, world.host.now()),
-        Phase::Gone { over, at } => (over, at.ok_or("no time at which the place went")?),
+        Phase::Gone { over, at, .. } => (over, at.ok_or("no time at which the place went")?),
         Phase::Tidied { over, at, .. } => (over, *at),
         other => return Err(format!("the work of the place is not over: {other:?}")),
     };
@@ -531,6 +531,7 @@ fn landed_and_dropped_places_left_out_unless_every_place_is_asked(_: &()) -> Out
             Phase::Gone {
                 over: landed(),
                 at: Some(world.host.now()),
+                stopped: None,
             },
         ),
         (

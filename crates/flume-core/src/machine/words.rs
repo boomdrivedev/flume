@@ -70,6 +70,20 @@ pub fn secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
     named_secret(words, known).or_else(|| shaped_secret(words))
 }
 
+/// `words` with each secret that [`secret_in`] finds replaced, and all else
+/// as it was said, each path among it: for this computer's own log and
+/// status, never for an event, which holds [`clean`]'s.
+pub(crate) fn without_secrets(words: &str, known: &Known) -> String {
+    let (mut shown, mut rest) = (String::new(), words);
+    while let Some((start, end)) = secret_in(rest, known).filter(|(start, end)| start < end) {
+        shown.push_str(&rest[..start]);
+        shown.push_str(SECRET);
+        rest = &rest[end..];
+    }
+    shown.push_str(rest);
+    shown
+}
+
 fn named_secret(words: &str, known: &Known) -> Option<(usize, usize)> {
     known
         .secrets
