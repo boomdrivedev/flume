@@ -910,7 +910,7 @@ fn a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent() {
     // (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
     let host = Host::new("silent-mode");
     // The person accepted the mode, or the start is refused
-    // (no-agent-stops-at-a-prompt-no-member-sees).
+    // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     std::fs::create_dir_all(host.path("home/.claude")).expect("the account's home");
     std::fs::write(
         host.path("home/.claude/settings.json"),

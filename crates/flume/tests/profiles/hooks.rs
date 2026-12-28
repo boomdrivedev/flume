@@ -1485,7 +1485,7 @@ fn another_mode() {
     // (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
     let host = Host::new("another-mode");
     // The account's person accepted the mode, or the start is refused
-    // (no-agent-stops-at-a-prompt-no-member-sees).
+    // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     let account = with_an_account(&host, &[]);
     std::fs::write(
         account.join("settings.json"),
