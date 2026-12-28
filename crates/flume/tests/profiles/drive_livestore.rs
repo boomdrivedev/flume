@@ -535,6 +535,43 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
     });
 }
 
+/// drive-store-profile's "An offer of version 7": it takes its launch's
+/// row, by which the wait on the offers wakes, and is given with its
+/// parameters byte for byte, also by the store opened again, as an offer
+/// written before flume host started is.
+#[test]
+fn an_offer_of_version_7_is_given_with_its_parameters() {
+    const PARAMETERS: &str = "{\"unit\": \"it's one\"}\r\n{{brief}} $HOME\n\n";
+    kit::run(Setup::default(), |kit| async move {
+        let mut args = offered(2, "2026-12-11T11:00:00Z").args();
+        args["parameters"] = PARAMETERS.into();
+        let brought = [
+            offered(1, "2026-12-11T10:00:00Z"),
+            Event::read("v7.LaunchOffered", args).expect("an offer of version 7"),
+        ];
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        kit.tasks()
+            .core(move |_| drive.commit(&brought).expect("the offers taken"))
+            .await;
+        opened.stop().await;
+        let again = Opened::at(kit.state()).await;
+        assert_eq!(
+            offers_and_takes(&again.drive).await,
+            [format!("{LAUNCH} 2 2026-12-11T11:00:00Z")]
+        );
+        let drive = again.drive.clone();
+        let offers = kit
+            .tasks()
+            .core(move |_| drive.offers().expect("the offers"))
+            .await;
+        assert_eq!(offers.len(), 1, "{offers:?}");
+        assert_eq!(offers[0].lease, 2);
+        assert_eq!(offers[0].offer.parameters.as_deref(), Some(PARAMETERS));
+        again.stop().await;
+    });
+}
+
 /// The place of the host's own take.
 const OURS: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
 
@@ -1367,11 +1404,11 @@ fn the_tables_give_what_the_events_mean() {
         let mut idle = vec![];
         for (version, event) in [
             (6, "ReadingTaken"),
-            (7, "LaunchOffered"),
             (9, "Delivery"),
             (9, "Handover"),
             (9, "Confirmation"),
             (9, "Known"),
+            (9, "LaunchOffered"),
         ] {
             for example in examples_in(version, event) {
                 idle.push(read(&format!("v{version}.{event}"), example));

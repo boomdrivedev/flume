@@ -85,6 +85,7 @@ impl Engine {
                 priority: 0,
                 intent: None,
                 hold_submission: false,
+                parameters: None,
             },
             lease: 1,
             leases: vec![],

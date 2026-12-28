@@ -71,8 +71,8 @@ use flume_core::machine::words::LiveSecrets;
 use flume_events::name_of;
 use flume_seams::{
     CloudSync, CommittedDeliveries, ControlFacts, Controls, DriveStore, Event, HostRecords,
-    MergeRequestFacts, MergeRequests, MoveFacts, NumberedEvent, OfferFacts, Offers, PlaceFacts,
-    Places, StoreSync, SyncFailure, LAUNCH_AND_END_EVENTS,
+    MergeRequestFacts, MergeRequests, MoveFacts, NumberedEvent, OfferFacts, OfferedFacts, Offers,
+    PlaceFacts, Places, StoreSync, SyncFailure, LAUNCH_AND_END_EVENTS,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput};
@@ -1612,11 +1612,36 @@ const ENDS: [&str; 2] = [
 /// The names of a launch's offer, a host's take and a host's decline,
 /// which the profile reads from the store's log
 /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
-const OFFER_EVENTS: [&str; 3] = [
+const OFFER_EVENTS: [&str; 4] = [
     name_of::<flume_events::v1::LaunchOffered>(),
+    name_of::<flume_events::v7::LaunchOffered>(),
     name_of::<flume_events::v1::LeaseTaken>(),
     name_of::<flume_events::v5::LaunchDeclined>(),
 ];
+
+/// The row of `offers` that an offer of `launch` makes, or replaces.
+fn offer_row(launch: &str, offered: &OfferedFacts) -> Made {
+    Ok(vec![statement(
+        r#"insert or replace into "offers" ("launch", "lease", "expires_at",
+             "repository", "kind", "name", "brief", "base", "stream", "priority",
+             "intent", "hold_submission")
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+        vec![
+            text(launch),
+            number(offered.lease),
+            text(&offered.expires_at),
+            text(&offered.repository),
+            text(&offered.kind),
+            text(&offered.name),
+            text(&offered.brief),
+            maybe(offered.base.as_deref()),
+            maybe(offered.stream.as_deref()),
+            number(offered.priority),
+            maybe(offered.intent.as_deref()),
+            number(i64::from(offered.hold_submission)),
+        ],
+    )])
+}
 
 /// The schema of flume's store, as LiveStore keeps it. The schema holds
 /// every event that flume-events names, since LiveStore skips an event it
@@ -1706,28 +1731,10 @@ pub fn schema() -> SchemaBuilder {
             ));
             Ok(made)
         })
-        .materialize::<v1::LaunchOffered, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"insert or replace into "offers" ("launch", "lease", "expires_at",
-                     "repository", "kind", "name", "brief", "base", "stream", "priority",
-                     "intent", "hold_submission")
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
-                vec![
-                    text(&e.launch),
-                    number(e.lease),
-                    text(&e.expires_at),
-                    text(&e.repository),
-                    text(&e.kind),
-                    text(&e.name),
-                    text(&e.brief),
-                    maybe(e.base.as_deref()),
-                    maybe(e.stream.as_deref()),
-                    number(e.priority),
-                    maybe(e.intent.as_deref()),
-                    number(i64::from(e.hold_submission)),
-                ],
-            )])
-        })
+        // An offer takes its launch's one row, whatever its version. Its
+        // parameters stay in the log, since the row is there to wake a wait.
+        .materialize::<v1::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
+        .materialize::<v7::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
         // A delivery's events are read from the store's log, and make no
         // row of any table.
         .materialize::<v4::Delivery, _>(|e, _| kept(&e))
@@ -1737,16 +1744,16 @@ pub fn schema() -> SchemaBuilder {
         // A host's decline is read from the store's log, and makes no row
         // of any table.
         .materialize::<v5::LaunchDeclined, _>(|e, _| kept(&e))
-        // flume does nothing of an account's reading, an offer of version 7,
-        // a delivery's events in version 9 or a member's signed claim of a
-        // move, and knows each, so that the store takes it.
+        // flume does nothing of an account's reading, a delivery's events in
+        // version 9 or a member's signed claim of a move, and knows each, so
+        // that the store takes it.
         .materialize::<v6::ReadingTaken, _>(|e, _| kept(&e))
-        .materialize::<v7::LaunchOffered, _>(|e, _| kept(&e))
         .materialize::<v9::Delivery, _>(|e, _| kept(&e))
         .materialize::<v9::Handover, _>(|e, _| kept(&e))
         .materialize::<v9::Confirmation, _>(|e, _| kept(&e))
         .materialize::<v9::Known, _>(|e, _| kept(&e))
         .materialize::<v9::MoveSigned, _>(|e, _| kept(&e))
+        // It names a saved commit to go on from, which no launch here can do.
         .materialize::<v9::LaunchOffered, _>(|e, _| kept(&e))
         // A request to merge opens its row at its first event and again
         // after `blocked`, unless it is canceled. A cancel opens it until its
@@ -2000,8 +2007,8 @@ mod tests {
     /// definition": a live control's ask and its answer, a request to merge,
     /// its cancel and its status, a delivery's four
     /// events, a launch's offer, a take and a decline, and a place's
-    /// launches, and the check of each as read, with version 7's offer and
-    /// version 9's delivery events and launch passed over, answers nothing
+    /// launches, and the check of each as read, with version 9's offer,
+    /// delivery events and launch passed over, answers nothing
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
     fn the_profiles_selections_are_held_to_the_definition() {
@@ -2015,14 +2022,16 @@ mod tests {
         );
         assert_eq!(
             OFFER_EVENTS,
-            ["v1.LaunchOffered", "v1.LeaseTaken", "v5.LaunchDeclined"]
+            [
+                "v1.LaunchOffered",
+                "v7.LaunchOffered",
+                "v1.LeaseTaken",
+                "v5.LaunchDeclined"
+            ]
         );
-        // flume takes no offer of versions 7 and 9 yet, whose parameters no launch
-        // of flume's holds, and planning offers it none.
-        let offers = [
-            name_of::<flume_events::v7::LaunchOffered>(),
-            name_of::<flume_events::v9::LaunchOffered>(),
-        ];
+        // flume takes no offer of version 9, which can name a saved commit
+        // to go on from, and no launch of flume's does so.
+        let offers = [name_of::<flume_events::v9::LaunchOffered>()];
         // flume makes and reads a delivery's events in version 4 alone, so
         // no store of its own holds one of version 9.
         let deliveries = [

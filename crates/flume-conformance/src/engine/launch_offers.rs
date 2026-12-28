@@ -11,6 +11,7 @@
 //! call to a remote (flumes-reads-start-no-git-process).
 
 use super::base_places::{mend, train_naming};
+use super::command_stages::{command_stage, params_of, the_move, update_of, UPDATE};
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
 use super::selected::{LAUNCH_OFFERED, PLACE_ENDED, PLACE_LAUNCHED, STAGE_STARTED};
@@ -182,6 +183,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: An offer's priority and a role's: an offer at priority 4, taken and settled, launches its place at 4, which status gives from an offer",
             cites: &["56", "70"],
             run: an_offers_priority_from_the_offer,
+        },
+        Scenario {
+            name: "launch offers: an_offers_parameters_reach_its_command: an offer of version 7 of a kind whose first stage runs `rollway planning find {{params}}` is taken and launched, and the command is given the path of a file with exactly the offer's parameters, which no event of flume's, held state, status or line of its log holds",
+            cites: &["102", "223"],
+            run: an_offers_parameters_reach_its_command,
+        },
+        Scenario {
+            name: "launch offers: an_offer_of_version_7_with_null_parameters: one of a kind that asks for none launches its place with no parameters, and one of a kind whose command asks for them is declined for its kind, its words saying first that the kind is here and the launch brought no parameters",
+            cites: &["102", "223"],
+            run: an_offer_of_version_7_with_null_parameters,
+        },
+        Scenario {
+            name: "launch offers: an_offer_from_before_the_start_is_taken_once: an offer of version 7 written ten minutes before flume host starts, its lease live, is taken and launched once, over three starts",
+            cites: &["2", "102"],
+            run: an_offer_from_before_the_start_is_taken_once,
         },
     ]
 }
@@ -1246,6 +1262,110 @@ pub(crate) fn launched_from(world: &World, offer: &Offer) -> Result<PlaceId, Str
     let id = World::id(&offer.kind, &offer.name);
     world.settle(&id);
     Ok(id)
+}
+
+/// A kind whose first stage, `main.move`, runs
+/// `rollway planning find {{params}}`, as Rollway's kind of a plan does.
+fn finding() -> Kind {
+    let rollway = CommandProgram::Named("rollway".into());
+    let find = command_stage(rollway, &["planning", "find", "{{params}}"], None);
+    update_of(UPDATE, find)
+}
+
+/// launch-offers' "An offer's parameters".
+fn an_offers_parameters_reach_its_command(_: &()) -> Outcome {
+    let text = "{\"item\": \"it's \\\"one\\\"\"}\r\n{{brief}} $HOME `date`\nnot JSON at all\n\n";
+    let world = World::new();
+    world.keep_clone();
+    world.kinds.set_kinds(REPOSITORY, vec![finding()]);
+    let offer = offer(&world, "launch-a", |offer| {
+        offer.kind = "update".into();
+        offer.parameters = Some(text.into());
+    });
+    let id = launched_from(&world, &offer)?;
+    let words = the_move(&world, &offer.name, 1)?
+        .session
+        .ok_or("the first stage holds no session")?
+        .command;
+    let path = params_of(&world, &id);
+    ensure_eq!(
+        words,
+        ["rollway", "planning", "find", path.as_str()].map(String::from),
+        "the command's words"
+    );
+    ensure_eq!(
+        world.store.file(&path).map(|(kept, _)| kept),
+        Some(text.to_string()),
+        "the file that the command is given"
+    );
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    let events = world.offers_drive().events();
+    let ours = events
+        .iter()
+        .filter(|event| event.name() != offer.event().name());
+    let mut said: Vec<String> = ours.map(|event| event.args().to_string()).collect();
+    said.push(serde_json::to_string(&held).unwrap_or_default());
+    said.push(format!("{:?}", world.status(&id)?));
+    said.extend(world.host.logged.calls());
+    for part in ["it's", "`date`", "not JSON at all"] {
+        ensure!(
+            said.iter().all(|said| !said.contains(part)),
+            "flume says the parameters' {part}"
+        );
+    }
+    Ok(())
+}
+
+/// launch-offers' "An offer of version 7 with null parameters".
+fn an_offer_of_version_7_with_null_parameters(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let none = |offer: &mut Offer| offer.parameters = Some(serde_json::Value::Null);
+    let id = launched_from(&world, &offer(&world, "launch-a", none))?;
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure_eq!(held.place.params, None, "the place's parameters");
+
+    let world = World::new();
+    world.keep_clone();
+    world.kinds.set_kinds(REPOSITORY, vec![finding()]);
+    world.bring_offer(&offer(&world, "launch-a", |offer| {
+        none(offer);
+        offer.kind = "update".into();
+    }));
+    let decided = world.decide_offers()?;
+    ensure_eq!(
+        decided.declined,
+        vec![("launch-a".to_string(), 1, flume_core::Lack::Kind)],
+        "the declines"
+    );
+    let words = world.declines().remove(0).4;
+    ensure!(
+        words.starts_with("the kind ")
+            && words.contains(" is here, and the launch brought no parameters"),
+        "the decline's words: {words}"
+    );
+    ensure_eq!(world.takes(), vec![], "the takes");
+    Ok(())
+}
+
+/// launch-offers' "An offer that came before flume host started".
+fn an_offer_from_before_the_start_is_taken_once(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    world.kinds.set_kinds(REPOSITORY, vec![finding()]);
+    world.bring_offer(&offer(&world, "launch-a", |offer| {
+        offer.kind = "update".into();
+        offer.parameters = Some("{}".into());
+    }));
+    world.host.advance(10 * 60);
+    for _ in 0..3 {
+        world.restart();
+        world.decide_offers()?;
+    }
+    ensure_eq!(world.takes().len(), 1, "the takes");
+    ensure_eq!(launches(&world).len(), 1, "the launches");
+    ensure_eq!(world.declines(), vec![], "the declines");
+    Ok(())
 }
 
 /// Whether the stage `stage` of the place has started.

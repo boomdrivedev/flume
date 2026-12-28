@@ -1,20 +1,22 @@
 //! What flume's store gives of each launch that planning offers: the fold
-//! of `v1.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`, in the
-//! order the store gives them, into one [`OfferFacts`] for each launch
+//! of `v1.LaunchOffered`, `v7.LaunchOffered`, `v1.LeaseTaken` and
+//! `v5.LaunchDeclined`, in the order the store gives them, into one [`OfferFacts`] for each launch
 //! (a-launch-is-offered-only-to-hosts-that-can-take-it,
 //! one-host-at-a-time-holds-a-launchs-numbered-lease,
 //! planning-renews-a-taken-lease-while-its-host-is-alive). The drive store
 //! gives the events in its settled order, so the first take of a lease that
 //! the fold gives is the first that every host of the drive reads.
 
-use crate::{v1, v5, Event};
+use crate::{v1, v5, v7, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-/// A launch as planning's newest offer gives it, `v1.LaunchOffered`'s
-/// facts: the lease's number and expiry, the repository's `owner/name`, the
+/// A launch as planning's newest offer gives it, `v1.LaunchOffered`'s or
+/// `v7.LaunchOffered`'s facts: the lease's number and expiry, the repository's `owner/name`, the
 /// kind's identity, the place's name, the brief, the base, the stream, the
-/// priority, the intent and whether its submission is held.
+/// priority, the intent and whether its submission is held; and the
+/// parameters, byte for byte, which version 7 alone can give and flume
+/// never reads (a-launch-carries-parameters-that-flume-never-reads).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfferedFacts {
     pub lease: i64,
@@ -28,6 +30,45 @@ pub struct OfferedFacts {
     pub priority: i64,
     pub intent: Option<String>,
     pub hold_submission: bool,
+    pub parameters: Option<String>,
+}
+
+impl From<&v1::LaunchOffered> for OfferedFacts {
+    fn from(offered: &v1::LaunchOffered) -> OfferedFacts {
+        OfferedFacts {
+            lease: offered.lease,
+            expires_at: offered.expires_at.0.clone(),
+            repository: offered.repository.clone(),
+            kind: offered.kind.clone(),
+            name: offered.name.clone(),
+            brief: offered.brief.clone(),
+            base: offered.base.clone(),
+            stream: offered.stream.clone(),
+            priority: offered.priority,
+            intent: offered.intent.clone(),
+            hold_submission: offered.hold_submission,
+            parameters: None,
+        }
+    }
+}
+
+impl From<&v7::LaunchOffered> for OfferedFacts {
+    fn from(offered: &v7::LaunchOffered) -> OfferedFacts {
+        OfferedFacts {
+            lease: offered.lease,
+            expires_at: offered.expires_at.0.clone(),
+            repository: offered.repository.clone(),
+            kind: offered.kind.clone(),
+            name: offered.name.clone(),
+            brief: offered.brief.clone(),
+            base: offered.base.clone(),
+            stream: offered.stream.clone(),
+            priority: offered.priority,
+            intent: offered.intent.clone(),
+            hold_submission: offered.hold_submission,
+            parameters: offered.parameters.clone(),
+        }
+    }
 }
 
 /// A host's take of a lease, as `v1.LeaseTaken` gives it: the place it
@@ -146,7 +187,8 @@ impl Offers {
 
     /// The fold of one event:
     ///
-    /// - `v1.LaunchOffered` makes its number's lease where none is held,
+    /// - `v1.LaunchOffered` or `v7.LaunchOffered`, one launch's offers in
+    ///   either form alike, makes its number's lease where none is held,
     ///   sets the number's expiry to its own, and where its number is at
     ///   least the launch's newest, makes it the newest and its facts the
     ///   offer's.
@@ -156,15 +198,8 @@ impl Offers {
     /// Every other event changes nothing.
     pub fn apply(&mut self, event: &Event) {
         match event {
-            Event::LaunchOffered(offered) => {
-                let launch = self.launch_mut(&offered.launch);
-                let facts = offered_of(offered);
-                if offered.lease >= launch.lease {
-                    launch.lease = offered.lease;
-                    launch.offer = Some(facts.clone());
-                }
-                number_mut(&mut launch.leases, offered.lease).expires_at = Some(facts.expires_at);
-            }
+            Event::LaunchOffered(offered) => self.offer(&offered.launch, offered.into()),
+            Event::V7LaunchOffered(offered) => self.offer(&offered.launch, offered.into()),
             Event::LeaseTaken(taken) => {
                 let launch = self.launch_mut(&taken.launch);
                 number_mut(&mut launch.leases, taken.lease)
@@ -187,6 +222,16 @@ impl Offers {
                     });
             }
             _ => {}
+        }
+    }
+
+    /// The fold of one offer of `launch`, whatever its version.
+    fn offer(&mut self, launch: &str, facts: OfferedFacts) {
+        let launch = self.launch_mut(launch);
+        number_mut(&mut launch.leases, facts.lease).expires_at = Some(facts.expires_at.clone());
+        if facts.lease >= launch.lease {
+            launch.lease = facts.lease;
+            launch.offer = Some(facts);
         }
     }
 
@@ -270,22 +315,6 @@ fn number_mut(leases: &mut Vec<NumberFacts>, number: i64) -> &mut NumberFacts {
         }
     };
     &mut leases[at]
-}
-
-fn offered_of(offered: &v1::LaunchOffered) -> OfferedFacts {
-    OfferedFacts {
-        lease: offered.lease,
-        expires_at: offered.expires_at.0.clone(),
-        repository: offered.repository.clone(),
-        kind: offered.kind.clone(),
-        name: offered.name.clone(),
-        brief: offered.brief.clone(),
-        base: offered.base.clone(),
-        stream: offered.stream.clone(),
-        priority: offered.priority,
-        intent: offered.intent.clone(),
-        hold_submission: offered.hold_submission,
-    }
 }
 
 /// The word that a generated text value writes as.
@@ -454,6 +483,37 @@ mod tests {
         assert_eq!(offers[0].lease, 2);
         assert_eq!(offers[0].offer.name, "second");
         assert_eq!(offers[0].expires_at(1), Some("2026-12-11T10:45:00Z"));
+    }
+
+    /// launch-offers' "Two forms of one launch's offers": offers of versions
+    /// 1 and 7 of one launch are one launch, whose newest lease counts, with
+    /// the parameters that its offer gives, byte for byte, and none where
+    /// it gives null or is of version 1
+    /// (a-launch-carries-parameters-that-flume-never-reads).
+    #[test]
+    fn offers_of_two_versions_are_one_launch() {
+        let text = "{\"unit\": \"it's \\\"one\\\"\"}\r\n{{brief}} $HOME\n\n";
+        let seventh = |lease: i64, parameters: serde_json::Value| {
+            let first = offered("one", lease, "2026-12-11T10:00:00Z", "first");
+            let mut args = first.args();
+            args["parameters"] = parameters;
+            Event::read("v7.LaunchOffered", args).expect("an offer of version 7")
+        };
+        let first = |lease| offered("one", lease, "2026-12-11T10:30:00Z", "first");
+        let newest = |events: &[Event]| {
+            let offers = Offers::of(events).offers();
+            assert_eq!(offers.len(), 1, "{offers:?}");
+            (offers[0].lease, offers[0].offer.parameters.clone())
+        };
+        let given = Some(text.to_string());
+        assert_eq!(newest(&[seventh(1, json!(text))]), (1, given.clone()));
+        assert_eq!(newest(&[seventh(1, json!(null))]), (1, None));
+        assert_eq!(
+            newest(&[first(1), seventh(2, json!(text))]),
+            (2, given.clone())
+        );
+        assert_eq!(newest(&[seventh(2, json!(text)), first(1)]), (2, given));
+        assert_eq!(newest(&[seventh(1, json!(text)), first(2)]), (2, None));
     }
 
     /// The guard against a repeated take or decline: a host's second take
