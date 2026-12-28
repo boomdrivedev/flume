@@ -915,10 +915,12 @@ flume host [--every <bound>]
 
 flume's resident, which the host's service manager runs and keeps
 running, one on a host. It keeps watch over the host: it settles the
-places where something is pending at once, at each change it hears in
-the merge queue, and at least every `<bound>`, a minute by default.
-Each of those settles begins the settle of each such place in the
-place's own task and records its end once each is begun, so a place
+places where something is pending at once, and every `<bound>` after,
+a minute by default. What it hears settles its own places at once and no
+others: a change in the merge queue the places on the branch that
+changed, and an agent's end the agent's place.
+Each settle of a place runs in the place's own task, and the host's
+settle records its end once each is begun, so a place
 whose settle waits on the merge queue or another tool holds no other
 place and not the watch. A place whose settle still runs is passed over
 until it ends, and no more places settle at once than

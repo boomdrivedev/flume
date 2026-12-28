@@ -22,13 +22,11 @@
 //! waiting for room, is pending too, so a state no reason foresaw is
 //! settled as before rather than left.
 
-use crate::base::{base_place, queue_has, submission_in_flight};
+use crate::base::{base_place, submission_in_flight};
 use crate::held::{read_stall, wait_moved};
 use crate::start::Starts;
 use crate::status::waiting_on;
-use flume_seams::{
-    is_address, EndHeld, EndOf, FixEnded, HeldState, Owing, Phase, Seconds, StageState,
-};
+use flume_seams::{is_address, EndHeld, EndOf, HeldState, Owing, Phase, Seconds, StageState};
 
 /// What a pass read of a live base place from its one reading of the
 /// places.
@@ -38,9 +36,8 @@ pub(crate) struct BaseRead {
     pub on_branch: usize,
     /// Whether a fix of it is written live and no place stands for it.
     pub unlaunched: bool,
-    /// Whether its base may have moved since its last settle, or that
-    /// settle is too old to say; always, where no flume host remembers its
-    /// settles.
+    /// Whether its base may have moved since its last settle: always, where
+    /// nobody hears its merge queue.
     pub due: bool,
 }
 
@@ -184,17 +181,6 @@ fn base_moved(held: &HeldState, base: &BaseRead, now: Seconds) -> bool {
         || (take.fix_waits && base.on_branch == 0)
         || held.contested.is_some()
         || wait_moved(held, base.on_branch, now)
-}
-
-/// Whether a settle of the live base place `held` would ask its forecast,
-/// with `on_branch` places on its branch, as `forecast_base` tests.
-pub(crate) fn forecasts(held: &HeldState, on_branch: usize) -> bool {
-    on_branch == 0
-        && held.place.fixes_as.is_some()
-        && !held.fixes.iter().any(|fix| fix.ended == FixEnded::Live)
-        && !queue_has(held)
-        && !held.take.open()
-        && held.contested.is_none()
 }
 
 /// Whether `end` of `held` waits to be handed on by a settle of its
