@@ -367,6 +367,11 @@ fn a_program_with_no_standing_prompt(_: &()) -> Outcome {
         None,
         "its standing prompt"
     );
+    ensure_eq!(
+        rules_given(&world, &id)?,
+        given("those that its conversation began with"),
+        "what the start that carries the conversation was given"
+    );
     ensure_eq!(commands(&world), 1, "the commands run");
     Ok(())
 }
