@@ -589,14 +589,18 @@ fn last_words_before_the_place_goes(_: &()) -> Outcome {
 }
 
 /// The place `a` of `kind`, its stage `stage` having committed and then asked
-/// its caller a question, [`SAID`] the last words of its agent.
+/// its caller a question, [`SAID`] the last words of its agent. The agent works
+/// until it asked, as one that runs `flume needs` does: one quiet once its
+/// commit stands has delivered.
 fn committed_and_asking(world: &World, kind: &Kind, stage: &str) -> Result<PlaceId, String> {
     let id = begun(world, kind)?;
-    world.commit(&format!("{}/a", kind.name), &["work.md"]);
     let who = World::identity(&kind.name, "a", stage, 1);
+    world.terminal.set_state(&who, AgentState::Working);
+    world.commit(&format!("{}/a", kind.name), &["work.md"]);
     world.agent.set_last_words(&who, SAID);
     let of = (kind.name.as_str(), "a");
     stops_short(world, of, stage, "Anything more?", StopKind::NeedsAnswer)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
     settles(world, &id, 3);
     waits(world, &id, Waits::Answer)?;
     Ok(id)

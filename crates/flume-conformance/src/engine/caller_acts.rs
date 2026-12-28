@@ -2168,10 +2168,14 @@ fn a_hibernating_conversation_finished(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The agent `who` of the place's stage at `index` stops short with
-/// [`ASKED`], and a settle reads it, its agent kept open.
+/// The agent `who` of the place's stage at `index`, working as it runs
+/// `flume needs`, stops short with [`ASKED`] and ends its turn, and a settle
+/// reads it, its agent kept open. An agent that is quiet once its deliverable
+/// exists has delivered, and asks nothing.
 fn asks(world: &World, id: &PlaceId, index: usize, who: &Identity) -> Outcome {
+    world.terminal.set_state(who, AgentState::Working);
     super::open_sessions::stops_short(world, id, index, who, ASKED, StopKind::NeedsAnswer)?;
+    world.terminal.set_state(who, AgentState::Waiting);
     world.settle(id);
     ensure_eq!(
         world.held(id).map(|held| held.stages[index].state),
