@@ -212,6 +212,7 @@ impl Engine {
                     PromptReceived {
                         identity: identity.clone(),
                         record,
+                        inbox: agent.posts(&self.store.folder(id), identity),
                     },
                 );
                 return true;
@@ -302,6 +303,7 @@ impl Engine {
                             PromptReceived {
                                 identity: identity.clone(),
                                 record: None,
+                                inbox: agent.posts(&self.store.folder(id), identity),
                             },
                         );
                         return true;
@@ -440,6 +442,7 @@ impl Engine {
             BegunAfter {
                 identity: identity.clone(),
                 received,
+                inbox: agent.posts(&self.store.folder(id), identity),
             },
         )
         .unwrap_or(false)

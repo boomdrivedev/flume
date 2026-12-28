@@ -2590,6 +2590,14 @@ fn starts(t: &mut Table) {
         start(h).begun_at = Some(now());
         stage(h).state = StageState::Begun;
     });
+    for (inbox, what) in [(true, " with an inbox"), (false, " with no inbox")] {
+        t.turn("", Written, at(unopened), move |h| {
+            start(h).begun_at = Some(now());
+            start(h).inbox = Some(inbox);
+            stage(h).state = StageState::Begun;
+        })
+        .what = what;
+    }
     t.event = "BranchHeadMoved";
     t.turn("", Written, BEGUN, |h| {
         start(h).last_head = commit(8);

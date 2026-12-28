@@ -2992,6 +2992,12 @@ pub struct StartHeld {
     pub record: Option<String>,
     pub prompt: Prompt,
     pub begun_at: Option<Seconds>,
+    /// Whether its session had an inbox when it began, by which an answer
+    /// reaches it with nothing typed in its terminal, as its program's
+    /// profile gives it ([`crate::Agent::posts`]). None before it begins,
+    /// for a command's run, and for a start of a flume that kept none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<bool>,
     /// flume's first reading of the agent quiet with nothing delivered.
     pub first_quiet: Option<Seconds>,
     pub last_head: Revision,

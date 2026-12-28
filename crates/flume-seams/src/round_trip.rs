@@ -502,6 +502,7 @@ pub(crate) fn held() -> HeldState {
                 record: Some("record-1".into()),
                 prompt: prompt(),
                 begun_at: Some(75),
+                inbox: Some(true),
                 first_quiet: Some(100),
                 last_head: Revision::new("c3"),
                 last_head_move: 90,

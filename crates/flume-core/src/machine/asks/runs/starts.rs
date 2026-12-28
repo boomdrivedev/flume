@@ -450,6 +450,7 @@ impl Decides for StageClaimed {
                 ..Prompt::default()
             },
             begun_at: None,
+            inbox: None,
             first_quiet: None,
             last_head: head.clone(),
             last_head_move: now,
@@ -628,6 +629,7 @@ impl Decides for RunClaimed {
             record: None,
             prompt: Prompt::default(),
             begun_at: None,
+            inbox: None,
             first_quiet: None,
             last_head: head.clone(),
             last_head_move: now,
@@ -1026,6 +1028,8 @@ impl Decides for AgentStarted {
 pub(crate) struct PromptReceived {
     pub identity: Identity,
     pub record: Option<String>,
+    /// Whether its session has an inbox.
+    pub inbox: bool,
 }
 
 impl Decides for PromptReceived {
@@ -1034,7 +1038,7 @@ impl Decides for PromptReceived {
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
         let step = on_start(held, &self.identity, |start, state| {
             if !start.exited() && matches!(*state, StageState::Starting | StageState::Started) {
-                received(start, self.record.as_deref(), now);
+                received(start, self.record.as_deref(), self.inbox, now);
                 *state = StageState::Begun;
             }
         });
@@ -1053,12 +1057,17 @@ fn begun_asking(held: &mut HeldState, identity: &Identity, now: Seconds) {
 }
 
 /// The start's prompt read received at `now`, in the agent's `record`
-/// where its profile names one, and the start begun then, any dialog it
-/// showed gone.
-pub(crate) fn received(start: &mut StartHeld, record: Option<&str>, now: Seconds) {
+/// where its profile names one, and the start begun then, its session with
+/// an `inbox` or none, any dialog it showed gone.
+pub(crate) fn received(start: &mut StartHeld, record: Option<&str>, inbox: bool, now: Seconds) {
     start.prompt.received_at = Some(now);
     if let Some(record) = record {
         start.record = Some(record.to_string());
+    }
+    // The event that the agent started says it, and one that began before
+    // has no second.
+    if start.begun_at.is_none() {
+        start.inbox = Some(inbox);
     }
     start.begun_at = Some(now);
     start.dialog = None;
@@ -1073,6 +1082,8 @@ pub(crate) struct BegunAfter {
     /// Whether its prompt was received, with the record that its agent
     /// keeps where its profile names one.
     pub received: Option<Option<String>>,
+    /// Whether its session has an inbox.
+    pub inbox: bool,
 }
 
 impl Decides for BegunAfter {
@@ -1093,7 +1104,7 @@ impl Decides for BegunAfter {
         stage.end = None;
         match &self.received {
             Some(record) => {
-                received(start, record.as_deref(), now);
+                received(start, record.as_deref(), self.inbox, now);
                 stage.begun();
             }
             None => stage.state = StageState::Started,

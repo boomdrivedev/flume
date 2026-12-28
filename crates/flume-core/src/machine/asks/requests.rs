@@ -644,6 +644,8 @@ pub(crate) struct StoppedShort {
     /// The agent's record that read its prompt received, where no settle
     /// had read it before.
     pub receipt: Option<String>,
+    /// Whether its session has an inbox.
+    pub inbox: bool,
     pub words: String,
     /// The question's parts, where it is asked as a set.
     pub set: Option<QuestionSet>,
@@ -677,7 +679,7 @@ impl Decides for StoppedShort {
         }
         if let (Some(record), Some(start)) = (&self.receipt, stage.start.as_mut()) {
             if start.prompt.received_at.is_none() {
-                super::runs::received(start, Some(record), now);
+                super::runs::received(start, Some(record), self.inbox, now);
             }
         }
         // The agent stops short on words that it read.

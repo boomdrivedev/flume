@@ -1547,13 +1547,16 @@ impl<'a> Turn<'a> {
         );
     }
 
-    pub fn agent_started(&mut self, index: usize) {
+    /// The agent of the stage at `index` began, its session with an `inbox`
+    /// or none; not said for a command's run.
+    pub fn agent_started(&mut self, index: usize, inbox: Option<bool>) {
         let (run_id, resume) = (self.run(index), self.resume(index));
         drive!(
             self,
             AgentStarted {
                 run_id: run_id,
-                resume: resume
+                resume: resume,
+                inbox: inbox
             }
         );
     }

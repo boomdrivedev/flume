@@ -427,6 +427,20 @@ Version 10 of flume's store's schema SHALL hold each event that the design lists
 - **WHEN** the test `a_typed_answer_is_read_and_one_without_it_too` reads an `AnswerReceived` with `typed` and one without
 - **THEN** the first gives the computer and the prompts in order, and the second none
 
+### Requirement: Version 10 says whether an agent's session has an inbox
+
+`AgentStarted` of version 10 SHALL hold `inbox`, true where the session of the agent has a channel by which an answer reaches it with nothing typed in its terminal, and false where it has none, as the profile of the agent's program gives it when the agent began. It SHALL require no such field: a command's run, and the start of an older flume, leave it out (`a-released-schema-version-only-grows`).
+
+#### Scenario: An agent's start
+
+- **WHEN** the conformance scenario of `whether_a_session_has_an_inbox` begins an agent whose program gives a channel, and one whose program gives none
+- **THEN** the event of the first says true and of the second false, and the held state reads the same after a restart
+
+#### Scenario: A start that says nothing of it
+
+- **WHEN** the test `an_agents_start_says_whether_its_session_has_an_inbox` reads an `AgentStarted` with true, with false and without the field
+- **THEN** each reads back as written
+
 ### Requirement: Version 10's events say what a reader may pass over
 
 An event of version 10 SHALL be marked skippable only where a reader that passes over it gets no state wrong that Flume decides on (`each-event-is-critical-unless-its-schema-marks-it-skippable`).

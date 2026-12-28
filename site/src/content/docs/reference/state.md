@@ -185,7 +185,8 @@ A start commits its run, `StageStarted`, before flume opens its agent:
 its `run_id`, a UUID version 7, the stage's name, the run's number
 within its stage, its account and stream, and whether it runs its kind's
 command. `AgentOpened`, `AgentStarted`, `PromptSent` and `PromptReceived`
-follow as each is so. A resume goes on with its run and
+follow as each is so. `AgentStarted` gives `inbox`: whether an answer
+reaches the agent's session with nothing typed in its terminal. A resume goes on with its run and
 commits `StageResumed`. An end of a run is a `StageEnded`: the run's id,
 the end's number within its run, its `outcome`, its words and its head. A
 run kept open for an answer ends once for each stop-short. Where the

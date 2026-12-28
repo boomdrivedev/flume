@@ -1780,3 +1780,26 @@ fn a_typed_answer_is_read_and_one_without_it_too() {
     assert!(bare.typed.is_none());
     assert!(json!(bare).get("typed").is_none());
 }
+
+/// The start of an agent says whether its session has an inbox, and one of an
+/// older flume, or of a command's run, says nothing of it
+/// (a-released-schema-version-only-grows).
+#[test]
+fn an_agents_start_says_whether_its_session_has_an_inbox() {
+    for inbox in [Some(true), Some(false), None] {
+        let mut fields = json!({
+            "place_id": PLACE, "run_id": SECOND, "resume": 0,
+            "cause": SECOND, "at": "2026-12-28T09:31:00Z"
+        });
+        if let Some(inbox) = inbox {
+            fields["inbox"] = json!(inbox);
+        }
+        match event("v10.AgentStarted", fields) {
+            Event::AgentStarted(of) => {
+                assert_eq!(of.inbox, inbox);
+                assert_eq!(json!(of).get("inbox"), inbox.map(Value::from).as_ref());
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}

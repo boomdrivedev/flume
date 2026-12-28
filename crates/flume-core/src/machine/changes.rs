@@ -524,7 +524,7 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
     // A run that began and ended since the last write says both.
     let begun = held.begun_at.is_none() && start.begun_at.is_some();
     if begun && stage.state != StageState::Begun {
-        turn.agent_started(index);
+        turn.agent_started(index, start.inbox);
     }
     let words = stage.end.as_ref().and_then(|end| end.last_words.clone());
     match stage.state {
@@ -536,7 +536,7 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
         // The decision that begins a run gives it the time that it began, so
         // one that has a time already is a recovery.
         StageState::Begun if held.begun_at.is_some() => turn.stage_recovered(index),
-        StageState::Begun => turn.agent_started(index),
+        StageState::Begun => turn.agent_started(index, start.inbox),
         StageState::Stuck if stage.end.is_none() => {}
         StageState::Stuck => {
             if let Some(quiet) = start.first_quiet {

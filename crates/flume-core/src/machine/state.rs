@@ -1029,6 +1029,7 @@ impl PlaceState {
             AgentStarted(of) => {
                 if let Some(start) = self.start_of(&of.run_id) {
                     start.begun_at = Some(at(&of.at));
+                    start.inbox = of.inbox;
                     start.dialog = None;
                 }
                 if let Some(stage) = self.running(&of.run_id) {
@@ -2268,6 +2269,7 @@ impl PlaceState {
                 ..Prompt::default()
             },
             begun_at: None,
+            inbox: None,
             first_quiet: None,
             last_head: head,
             last_head_move: began,
@@ -2521,6 +2523,7 @@ impl PlaceState {
                         ..Prompt::default()
                     },
                     begun_at: None,
+                    inbox: None,
                     first_quiet: None,
                     last_head: head,
                     last_head_move: began,

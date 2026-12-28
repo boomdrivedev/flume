@@ -201,6 +201,9 @@ impl Engine {
             StoppedShort {
                 identity: start.identity.clone(),
                 receipt,
+                inbox: agent
+                    .as_deref()
+                    .is_some_and(|agent| agent.posts(&folder, &start.identity)),
                 words: words.to_string(),
                 set,
                 kind,
