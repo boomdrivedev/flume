@@ -506,21 +506,33 @@ impl Engine {
         // watch is kept and this one dropped.
         let told = Arc::new(AtomicBool::new(false));
         let wake = self.watches.waker(id, &start.identity, &told);
-        let watch = self.agent_on(start).watch(wake);
+        let watch = self.agent_on(start).watch(wake.clone());
         let heard = watch.heard();
-        let mut held = lock(&self.watches.held);
-        if let Some(kept) = held.get(&key) {
-            return kept.watch.heard();
+        {
+            let mut held = lock(&self.watches.held);
+            if let Some(kept) = held.get(&key) {
+                return kept.watch.heard();
+            }
+            let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
+            held.insert(
+                key,
+                Kept {
+                    watch,
+                    lost_at,
+                    told: told.clone(),
+                },
+            );
         }
-        let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
-        held.insert(
-            key,
-            Kept {
-                watch,
-                lost_at,
-                told,
-            },
-        );
+        // A terminal gives an agent that ended before its watch was armed a
+        // watch that calls no wake. A settle of the start's own place that
+        // armed it takes the exit now; any other reader hands the end on.
+        if matches!(heard, Heard::Exited { .. }) {
+            if lock(&self.settling).contains(id) {
+                told.store(true, Ordering::SeqCst);
+            } else if !told.load(Ordering::SeqCst) {
+                wake();
+            }
+        }
         heard
     }
 
@@ -1061,6 +1073,36 @@ mod tests {
             engine.observe(&id, &start, Look::Life),
             Observation::Exited { exit: Exit::Ended }
         );
+    }
+
+    /// The settling spec's scenario "An agent that ended while flume host was
+    /// down".
+    #[test]
+    fn an_exit_found_as_its_watch_is_armed_is_no_fault() {
+        let world = World::new();
+        let (one, first) = begun(&world, &world.engine(), "one");
+        let (two, second) = begun(&world, &world.engine(), "two");
+        world.host.restart();
+        world.terminal.kill(&first.identity);
+        let engine = world.engine();
+        let heard: Arc<Mutex<Vec<AgentEnd>>> = Arc::default();
+        let hears = heard.clone();
+        engine.on_exit(Arc::new(move |end| lock(&hears).push(end)));
+        assert_eq!(engine.on_host_start().closed, 1);
+        let end = AgentEnd {
+            place: one,
+            start: first.identity,
+        };
+        assert_eq!(*lock(&heard), [end], "handed on once, by the host's start");
+        // The second's watch is lost with its agent, and its place's own
+        // settle arms the next one.
+        engine.forget_watch(&second.identity);
+        world.terminal.kill(&second.identity);
+        lock(&heard).clear();
+        engine.settle(Some(&two));
+        assert_eq!(*lock(&heard), [], "the settle took it");
+        let later = world.host.now() + 60;
+        assert_eq!(engine.watches.never_told(later), [], "no fault");
     }
 
     #[test]
