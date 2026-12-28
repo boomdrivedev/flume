@@ -934,26 +934,10 @@ impl Engine {
     /// (a-conversation-ends-only-on-its-callers-finish,
     /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     fn end_finished(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
-        let stage = &held.stages[index];
-        let Some(start) = stage
-            .start
-            .as_ref()
-            .filter(|start| !start.exited() && !start.command)
-        else {
+        let Some(start) = left_by_finish(held, index) else {
             return false;
         };
-        let asked = EndKey::Stage {
-            stage: stage.name.clone(),
-            start: start.n,
-            state: StageState::EndedShort,
-            answered: start.answered,
-        };
-        let finished = held
-            .ends
-            .iter()
-            .any(|end| end.answer.is_none() && end.of.end_key() == asked);
-        if !finished
-            || self.observe(id, start, crate::Look::Life).exited()
+        if self.observe(id, start, crate::Look::Life).exited()
             || !self.read_agent(id, start).quiet()
             || self.close_agent(id, start).is_err()
         {
@@ -1053,8 +1037,9 @@ impl Engine {
     }
 
     /// After a stage delivered and its agent ended, starts the next stage,
-    /// unless the ended one is manual, and the place waits on its caller's
-    /// word before it goes on (a-stages-end-takes-the-policy-auto-or-manual)
+    /// unless the ended one is manual and its caller did not finish it, and
+    /// the place waits on its caller's word before it goes on
+    /// (a-stages-end-takes-the-policy-auto-or-manual)
     /// (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
     /// After a repetition delivered its group with a task still unticked,
     /// starts the same stage again, waiting for room like any start
@@ -1230,6 +1215,27 @@ impl Engine {
         }
         self.remove_held(&place.id)
     }
+}
+
+/// The start of the stage at `index` that its caller finished while it waited
+/// on an answer, where its record holds no exit of its agent: the finish ended
+/// the stage and not the agent (a-conversation-ends-only-on-its-callers-finish).
+pub(crate) fn left_by_finish(held: &HeldState, index: usize) -> Option<&StartHeld> {
+    let stage = &held.stages[index];
+    let ended = matches!(stage.state, StageState::Delivered | StageState::Finished);
+    let start = stage
+        .start
+        .as_ref()
+        .filter(|start| ended && !start.exited() && !start.command)?;
+    let asked = EndKey::Stage {
+        stage: stage.name.clone(),
+        start: start.n,
+        state: StageState::EndedShort,
+        answered: start.answered,
+    };
+    let mut ends = held.ends.iter();
+    ends.any(|end| end.answer.is_none() && end.of.end_key() == asked)
+        .then_some(start)
 }
 
 #[cfg(test)]

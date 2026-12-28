@@ -51,7 +51,11 @@ impl Engine {
         if (0..held.stages.len()).any(|index| self.step_session(id, held, index)) {
             return true;
         }
-        if *ticked {
+        // An agent that its caller's finish left alive holds the statechart:
+        // its stage goes on, and the run is over, once the agent ended
+        // (a-conversation-ends-only-on-its-callers-finish).
+        let left = |index| crate::settle::left_by_finish(held, index).is_some();
+        if *ticked || (0..held.stages.len()).any(left) {
             return false;
         }
         match self.tick_chart(id) {
