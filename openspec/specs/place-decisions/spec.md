@@ -325,3 +325,26 @@ Flume SHALL hold one table, to read by, that names for each fact of a place's st
 
 - **WHEN** the test `each_fact_of_a_place_has_one_home` compares the table with every field of a place's state
 - **THEN** each field has one row and each row names a field: 323 rows for the facts of a state, and 8 for facts that events alone say
+
+### Requirement: A place of an older Flume keeps each of its waits
+
+A place that is written whole from an older Flume's record SHALL keep each wait of the record by the event that says when such a wait began, at the time that the record gives. What waits for the caller's word in the record SHALL wait on the place's caller, with its own words (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: A submission that waited for its caller
+
+- **WHEN** the test `a_taken_submission_that_waits_for_its_caller_keeps_its_words_and_since_when` writes a place whose submission waited long before
+- **THEN** the place reads the same words and the same time, also once `flume host` started again
+
+#### Scenario: A stage that waited for its caller
+
+- **WHEN** the test `a_stage_that_waited_for_its_caller_under_an_older_flume_keeps_its_words` writes a place from a record with a stage that waited so
+- **THEN** the stage waits on the place's caller, with the same words and since the same time
+
+### Requirement: A record that cannot be written whole is refused with what to do
+
+A record of an older Flume with a wait for the caller at what the place has not come to, or that has a fact that no event gives by itself, SHALL be refused by a sentence that says what to do first, with nothing written.
+
+#### Scenario: A wait at a later stage
+
+- **WHEN** the test `a_wait_at_what_a_place_has_not_come_to_is_refused_with_what_to_do` reads a record with a wait at a stage or a submission that the place has not come to
+- **THEN** the record is refused, and the refusal says when the place can be taken

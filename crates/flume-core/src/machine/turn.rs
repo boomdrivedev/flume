@@ -634,6 +634,15 @@ impl<'a> Turn<'a> {
         self.given.now
     }
 
+    /// What `write` writes, at the time `since`, or now where it is none: a
+    /// wait that began before the turn has its own time.
+    pub(super) fn begun_at(&mut self, since: Option<Seconds>, write: impl FnOnce(&mut Self)) {
+        let now = self.given.now;
+        self.given.now = since.unwrap_or(now);
+        write(self);
+        self.given.now = now;
+    }
+
     pub(super) fn last_event(&self) -> Seconds {
         self.last_event
     }
