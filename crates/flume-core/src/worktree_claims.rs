@@ -1,7 +1,7 @@
 //! flume host as each place's one submitter
 //! (a-worktree-names-its-one-submitter): the claim of a place's worktree
 //! in the merge queue for flume host, made at its launch, at flume host's
-//! start and again after each settle while the merge queue refuses it,
+//! start and again each minute while the merge queue refuses it,
 //! and released before the place is removed; and the memory of each
 //! claim, which flume host holds for every engine it builds. A refused
 //! claim leaves the launch whole, and is said once for each words the
@@ -232,7 +232,7 @@ impl Engine {
     }
 
     /// Claims again each place whose claim the memory holds refused, as
-    /// flume host does after each settle; a place no longer live leaves
+    /// flume host does each minute; a place no longer live leaves
     /// the memory.
     pub fn claim_refused_worktrees(&self) {
         for id in self.worktree_claims.refused_places() {

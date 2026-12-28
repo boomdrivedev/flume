@@ -82,9 +82,9 @@
 //! stops once no `host.toml` names the drive, and starts once one does,
 //! with no restart (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
 //! flume host does the members' moves, the live controls, the requests to
-//! merge and the offers that each store holds. It does so at once, after each settle, at each commit
-//! that a store takes, at each event in flume's state folder and at each
-//! wake of its waits on them. It makes one run at a time
+//! merge and the offers that each store holds. It does so at once and each
+//! minute, and at each wake of a wait on one of them, over that one alone. It
+//! makes one run at a time
 //! (flume-host-does-a-members-move-once-while-its-question-takes-it,
 //! flume-host-does-each-live-control-and-each-host-answers-it). Each write
 //! of a place commits its own events, so no run writes a place's state to
@@ -1333,7 +1333,7 @@ async fn run_for<K: Keeps>(keeps: &K, woke: &Woke, say: &Say) {
         Woke::Merges(of) => keeps.merges(of.as_deref()).await,
     };
     for why in done.err().unwrap_or_default() {
-        say(&format!("{why}; tried again at the next change"));
+        say(&format!("{why}; tried again within a minute"));
     }
 }
 
@@ -6412,8 +6412,7 @@ mod tests {
                 .unwrap()
                 .iter()
                 .filter(|words| {
-                    *words
-                        == "the core panicked: a core that panics; tried again at the next change"
+                    *words == "the core panicked: a core that panics; tried again within a minute"
                 })
                 .count()
         };
