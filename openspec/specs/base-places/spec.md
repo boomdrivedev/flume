@@ -89,13 +89,13 @@ over; a base that is no place's branch SHALL be launched on as before
 
 ### Requirement: A base place is submitted by name on its caller's retry once no place on its branch is live
 
-A base place SHALL never be submitted by a settle on its own. A retry
-naming its submission SHALL be refused, naming them, while a place
-whose base is its branch is live, or naming the take while a take of
-its base is open, and otherwise SHALL submit its branch through the
-merge queue seam by name, from the repository, at the revision the
-merge queue's base reads for it, holding no wait (47, 49, 111, 117,
-203, 212; core.6).
+A base place SHALL never be submitted by a settle on its own. Its caller's
+ask, a retry naming its submission or a request to merge it, SHALL submit
+its branch through the merge queue seam by name, from the repository, at
+the revision the merge queue's base reads for it, holding no wait. The ask
+SHALL be refused, naming them, while a place whose base is its branch is
+live, and a retry, naming the take, while a take of its base is open (47,
+49, 111, 117, 203, 212; core.6).
 
 #### Scenario: A retry while a change still works
 
