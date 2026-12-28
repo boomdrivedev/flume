@@ -16,6 +16,8 @@ They are the proof of a sentence of `place-status`' requirement "Status gives th
 
 To mend: in that scenario, after the second start, assert that the start's `repository_rules` is `those that its conversation began with`, from the repository, as `rules_given` and `given` of the same file read and form it.
 
+Mended in `2dd3f44073`: the scenario asserts that value, from the repository. `conformance:lint` passed there. No test was run on it: `conformance:test` is owed on the Mac Studio.
+
 ## Requirements and scenarios
 
 Judged by reading the code and the tests, whose run is the one above. Every scenario has the test it names.
