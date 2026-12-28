@@ -44,6 +44,24 @@ Rendering SHALL start nothing (29).
 - **WHEN** a stage's prompt is rendered for a place
 - **THEN** the text holds the brief whole as the caller wrote it and the way to stop short, and no fake records a call (5, 29)
 
+### Requirement: Words a stage is started again with stand in its prompt
+
+Words that a stage is started again with SHALL stand in its prompt
+always: at `{{words}}` where the prompt has it, else once at its end,
+before the way to stop short where that comes last, under one line that
+says that they answer what the stage asked or say what to do now
+(`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: A prompt with no place for words
+
+- **WHEN** the engine scenario "retry: words stand once in every fresh prompt, at its end where it has no place for them" retries with words a lost stage whose prompt has no `{{words}}`, one that ends with `{{needs}}`, one that begins with it, and one that has `{{words}}`
+- **THEN** the first two agents get the words whole and once, under that line and before the way to stop short, the third gets them so at the end, and the fourth gets them at `{{words}}` alone
+
+#### Scenario: A conversation whose prompt has no place for words
+
+- **WHEN** the engine scenario "retry: words reach a lost talk whose prompt has no place for them, resumed or fresh" retries such a lost talk with words, its conversation carried and then not
+- **THEN** each agent gets the words whole and once, before the way to stop short
+
 ### Requirement: A prompt is received or reported never begun
 
 The core SHALL send a prompt only once its agent is waiting and not

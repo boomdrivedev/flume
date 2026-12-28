@@ -719,18 +719,6 @@ impl Engine {
                 return self.answer_hibernated(place, index, words, Act::Retry, answering);
             }
         }
-        // Words for a fresh agent whose prompt has no place for them would
-        // reach nobody. A lost conversation's go to its session where its
-        // program carries it
-        // (a-retry-runs-the-stage-it-names-afresh-with-its-words).
-        if let Some(index) = index.filter(|_| words.is_some()) {
-            let carried = held.declared(index).talk() && carries_lost(&held.stages[index]);
-            if !carried {
-                if let Some(why) = takes_no_words(&held, index) {
-                    return Answer::refused(why);
-                }
-            }
-        }
         // An answer naming its key, carried by a fresh agent: claimed on
         // its stop-short before any agent is ended or started, so a second
         // answer at once is refused, and let go where it is not recorded.
@@ -1923,18 +1911,6 @@ pub(crate) fn asked_of(untaken: &Untaken) -> Option<String> {
 /// is given it.
 pub(crate) fn untaken_words(stage: &StageHeld) -> Option<String> {
     stage.untaken.as_ref().and_then(asked_of)
-}
-
-/// Why words can reach no fresh agent of the stage at `index`, where its
-/// prompt asks for none; none where it asks for them.
-pub(crate) fn takes_no_words(held: &HeldState, index: usize) -> Option<String> {
-    let stage = held.declared(index);
-    (!crate::prompt::asks(&stage.prompt, PromptPart::Words)).then(|| {
-        format!(
-            "the prompt of the stage {} takes no words, so its agent would read none: retry it with none",
-            held.stages[index].name
-        )
-    })
 }
 
 /// What the start of the stage `name` a retry asked came to: made, or why

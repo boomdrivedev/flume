@@ -110,13 +110,18 @@ A carried start read never begun, or whose agent came up otherwise than
 its record, SHALL not be delivered: its agent SHALL be ended once quiet
 and the stage started afresh at once, carrying nothing, counting no
 bound and waiting on no caller, its words those its cause gives, a spent
-agent's or a lost conversation's with the retry's after them, and status
+agent's with what its stage was told before after them, or a lost conversation's with the retry's after them, and status
 saying why (35, 49, 112, 146, 161).
 
 #### Scenario: No such conversation
 
 - **WHEN** a carried code start's program finds no such conversation and ends before it says it started
 - **THEN** no end is delivered, code starts afresh at once with flume's words, status says the conversation could not be carried and why, and the kind's bound is not counted (S79)
+
+#### Scenario: Words given before the carried start
+
+- **WHEN** the engine scenario "retry: words outlive a carried start that never begins" has a code start retried with words stop at its account's usage limit, and its carried start end before it says it started
+- **THEN** the fresh start's prompt holds flume's words, then the retry's, each once
 
 #### Scenario: Another session
 

@@ -492,17 +492,12 @@ An agent that stops short has read the words. Its stop-short SHALL be taken the 
 
 ### Requirement: A retry whose words can reach no agent is refused
 
-A retry with words SHALL be refused, saying why, before it ends or changes anything, where it names the submission, or a stage whose prompt asks for no words and whose start would be a fresh one. Where the stage waits on readiness and readiness fails again, the retry SHALL be refused with the failed step's words, and its own words SHALL be kept for the next retry (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+A retry with words SHALL be refused, saying why, before it ends or changes anything, where it names the submission or a command stage, which run no agent. Where the stage waits on readiness and readiness fails again, the retry SHALL be refused with the failed step's words, and its own words SHALL be kept for the next retry (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
 
 #### Scenario: The submission
 
 - **WHEN** the engine scenario "retry: words for the submission are refused" retries a fix's submission that the merge queue refused with words, then a base place's
 - **THEN** each is refused saying that a submission runs no agent, the place waits as before, and the fake merge queue logs no submit
-
-#### Scenario: A prompt that asks for no words
-
-- **WHEN** the engine scenario "retry: words for a stage whose prompt asks for none are refused" retries a lost stage of such a kind with words, then with none
-- **THEN** the first is refused naming the stage and that its prompt takes no words, no agent opened, and the second starts it
 
 #### Scenario: Readiness fails again
 

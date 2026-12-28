@@ -41,8 +41,9 @@ is left as written.
 with words: a retry's `--words`, a failed or conflicting submission's
 words, or found work that sends the place back to its fix round. Each
 fresh agent of a stage that was sent back has those words first. With no
-words, the whole section is left out. A retry with `--words` of a stage
-whose prompt has no `{{words}}` is refused. flume's own code prompt uses it so:
+words, the whole section is left out. Where a prompt has no `{{words}}`,
+flume adds the words itself
+([what flume adds](#what-flume-adds)). flume's own code prompt uses it so:
 
 ```markdown
 {{#words}}This stage has been sent back to you with these words:
@@ -66,8 +67,17 @@ The answer: The root's README.
 
 ## What flume adds
 
-flume adds these to a prompt, the way to stop short and a failed
-readiness only where the template does not place them itself:
+flume adds these to a prompt, the words of a new start, the way to stop
+short and a failed readiness only where the template does not place them
+itself:
+
+- **The words of a new start.** Where a stage starts with words and the
+  template has no `{{words}}`, flume puts them at the end, before
+  the way to stop short where that comes last, under this line:
+
+  ```text
+  These words answer what this stage asked, or say what to do now:
+  ```
 
 - **The way to stop short.** Every prompt carries it. Where the
   template has no `{{needs}}`, flume appends it at the end:
