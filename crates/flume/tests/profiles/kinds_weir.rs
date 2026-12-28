@@ -619,9 +619,10 @@ fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
     }
 }
 
-/// The stage-context spec's "A worktree on another branch": a repository's
-/// context and its binding are read at its default branch, by the repository's
-/// folder and by a worktree's of it alike
+/// The stage-context spec's "A worktree on another branch" and "A clone on
+/// another branch": a repository's context and its binding are read at its
+/// default branch, by the repository's folder and by a worktree's of it alike,
+/// and at origin's where it has a remote
 /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
 #[test]
 fn a_repositorys_context_is_read_at_its_default_branch_from_each_worktree() {
@@ -664,7 +665,16 @@ fn a_repositorys_context_is_read_at_its_default_branch_from_each_worktree() {
     for folder in [&name, &worktree] {
         assert_eq!(Weir.read_context(folder), read, "{folder}");
     }
-    assert_eq!(Weir.read_binding(&worktree), Weir.read_binding(&name));
+    let binding = Weir.read_binding(&name);
+    assert!(matches!(binding, BindingRead::Read { .. }), "{binding:?}");
+    assert_eq!(Weir.read_binding(&worktree), binding);
+
+    // With a remote it is origin's, whatever the clone itself has checked out.
+    let remote = repository.bare_remote();
+    let clone = Repository::clone_of(&remote, Scratch::new("context-clone"));
+    clone.git(&["checkout", "--quiet", "work"]);
+    assert_eq!(Weir.read_context(&clone.name()), read, "origin's");
+    assert_eq!(Weir.read_binding(&clone.name()), binding, "origin's");
 }
 
 /// The kinds-profile spec's "Both formats" and "A file that the revision

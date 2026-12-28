@@ -83,6 +83,11 @@ A repository's `[context.<name>]`, its command's words and its file's text SHALL
 - **WHEN** the test `a_repositorys_context_is_read_at_its_default_branch_from_each_worktree` reads a repository with no remote by its own folder and by the folder of a worktree whose branch holds another goals file, another command and another binding
 - **THEN** both reads give the default branch's
 
+#### Scenario: A clone on another branch
+
+- **WHEN** the same test reads a clone that has that other branch checked out itself, while `origin/HEAD` names `origin/main`
+- **THEN** it reads what `origin`'s `main` holds
+
 ### Requirement: A stage waits while a source cannot be asked
 
 While a source that its list asks cannot be asked, no agent of the stage SHALL start. The stage SHALL wait, holding no room of the host, its stream or an account, and keeping back no other stage. A source cannot be asked where its command exits other than 0, cannot run, does not end in time or prints no whole UTF-8 text, or where the default branch's sources cannot be read. A launch of a kind that lists an entry SHALL be refused where the sources cannot be read.
