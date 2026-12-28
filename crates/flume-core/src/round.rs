@@ -1,9 +1,10 @@
 //! The person's round a stage that proposes waits on, read at each settle
 //! of its place (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 //! flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
-//! A place whose current stage hibernates by its round is pending, so the
-//! host's watch settles it
-//! (a-settle-reads-only-the-places-where-something-is-pending), and its
+//! A place whose current stage hibernates by its round is settled as an
+//! entry of its claim store wakes it, and each minute only while flume host
+//! does not hear that store or the last read did not run
+//! (news-from-outside-wakes-a-tool-and-decides-nothing), and its
 //! settle reads the round on the place's origin once, on the place's
 //! drive, through the claim store its binding names, waiting for nothing.
 //! A round that waits records the versions that wait; a read that could
@@ -76,6 +77,7 @@ impl Engine {
                         found: RoundFound::Waiting(versions),
                     },
                 );
+                self.store.wakes().round_goes_on(id);
                 false
             }
             RoundRead::CouldNotRead { reason } => {

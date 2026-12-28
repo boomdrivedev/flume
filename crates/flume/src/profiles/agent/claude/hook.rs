@@ -1102,10 +1102,13 @@ mod tests {
         // native `bin/.claude-wrapped` beside it, and the hook runs as the
         // direct child of that process: that is the program, the
         // terminal's file and the record's alike. A `claude` of another
-        // folder first on PATH, a plain script that runs the program from
-        // another folder, and a process that runs another file are still
-        // another program
+        // folder first on PATH that is no shell script, a shell script with
+        // no other `claude` behind it, and a process that runs another file
+        // are still another program
         // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+        // A host's shell script first on PATH is passed over for the program
+        // behind it, as a listed start passes over it
+        // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
         let scratch =
             std::env::temp_dir().join(format!("flume-hook-program-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&scratch);
@@ -1190,8 +1193,7 @@ mod tests {
             compare(&recorded, &secret, |_| None, Some(ran), path, "a session")
         };
         let found = ran.map(|ran| (ran.canonicalize().ok(), compared(&ran, &hooks)));
-        std::fs::write(scratch.join("other/claude"), "#!/bin/sh\nexit 0\n")
-            .expect("another program");
+        std::fs::copy(&bash, scratch.join("other/claude")).expect("another program");
         let first_another = compared(
             &native,
             &format!("{}:{hooks}", scratch.join("other").display()),
@@ -1203,10 +1205,9 @@ mod tests {
                 package.display()
             ),
         );
-        let a_plain_script = compared(
-            &native,
-            &format!("{}:{packaged}", scratch.join("account/bin").display()),
-        );
+        let account = scratch.join("account/bin").display().to_string();
+        let script_passed_over = compared(&native, &format!("{account}:{packaged}"));
+        let script_alone = compared(&native, &account);
         let runs_another = compared(&bash, &hooks);
         let _ = std::fs::remove_dir_all(&scratch);
 
@@ -1214,7 +1215,8 @@ mod tests {
         assert_eq!(file, Some(native), "the hook's parent runs .claude-wrapped");
         assert_eq!(unsettled, Unsettled::default());
         assert!(first_another.program, "a claude of another folder first");
-        assert!(a_plain_script.program, "a plain script of another folder");
+        assert!(!script_passed_over.program, "a script before the program");
+        assert!(script_alone.program, "a script with no program behind it");
         assert!(runs_another.program, "a process that runs another file");
     }
 }

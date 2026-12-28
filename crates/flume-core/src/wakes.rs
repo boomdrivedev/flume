@@ -10,6 +10,12 @@
 //! that place. A place's time is worked out again only once its state, a
 //! place on its branch or what is heard of its merge queue changed.
 //!
+//! A place whose stage waits on the person's round waits for its claim store.
+//! An entry of the store wakes each place whose round waits there
+//! ([`Engine::claims_moved`]), and such a place has no time while flume host
+//! hears its store (news-from-outside-wakes-a-tool-and-decides-nothing,
+//! each-wait-names-whom-or-what-it-waits-on).
+//!
 //! The seats of the host have a queue of their own beside the places'. It
 //! wakes as a start gives its room back and as a stage comes to wait for room,
 //! and starts what waits ([`Engine::start_waiting`]). So do its messages, which
@@ -24,11 +30,27 @@ use crate::submit::REQUEST_AGAIN;
 use crate::Engine;
 use flume_seams::{HeldState, Owing, Phase, PlaceId, PlaceRecord, Seconds, StageState};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How long after a settle of a place began the place is settled again, while
 /// something is pending on it that no event tells of.
 const AGAIN: Seconds = 60;
+
+/// The shortest sleep of the computer that the log names. Two clocks read in
+/// whole seconds differ by a second or two with no sleep.
+const SLEPT: Seconds = 5;
+
+/// A store of claims that a round waits in: the claims profile that reaches
+/// it, and its drive.
+pub type ClaimsAt = (String, String);
+
+/// The store that the round of `held` waits in, where its stage waits on one.
+fn claims_at(held: &HeldState) -> Option<ClaimsAt> {
+    crate::round::waits_on_round(held)?;
+    let profile = held.place.binding.claims.clone()?;
+    Some((profile, held.place.drive.clone()))
+}
 
 /// What a merge queue was heard to change, by its repositories, each as the
 /// places name it: the branches that moved, or the whole of a repository
@@ -110,6 +132,10 @@ struct Memory {
     unread: Option<BTreeSet<String>>,
     /// The repositories whose merge queue the standing subscription read.
     hears: BTreeSet<String>,
+    /// Each store of claims that flume host hears, with how it last stood.
+    claims: BTreeMap<ClaimsAt, String>,
+    /// The host's clock and its waking clock at the last look.
+    looked: Option<(Seconds, Seconds)>,
     /// Whether a start gave its room back, or a stage came to wait for room,
     /// since the seats last woke.
     seats: bool,
@@ -130,7 +156,20 @@ struct Entry {
     rung: Option<Seconds>,
     /// A place on its branch came, went or ended since its last settle.
     woken: bool,
+    round: Round,
     time: Time,
+}
+
+/// What is known of the person's round that a place's stage waits on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Round {
+    /// The stage came to wait, and no settle began since.
+    New,
+    /// The newest settle read no round that goes on: its read did not run, or
+    /// what the round asks was not done.
+    Unread,
+    /// The newest settle read that the round goes on.
+    GoesOn,
 }
 
 /// When something is next pending on a place.
@@ -205,6 +244,14 @@ impl Memory {
         })
     }
 
+    /// What flume host hears of what `held` waits on.
+    fn hears_for(&self, held: &HeldState) -> Hears {
+        Hears {
+            queue: self.hears.contains(&held.place.repository),
+            claims: claims_at(held).is_some_and(|at| self.claims.contains_key(&at)),
+        }
+    }
+
     /// Works out the time of each place that changed.
     fn times(&mut self, owing: &Owing, now: Seconds) {
         let changed = self.places.iter();
@@ -212,7 +259,7 @@ impl Memory {
             .filter(|(_, entry)| entry.time == Time::Unknown)
             .map(|(id, entry)| {
                 let base = self.base_read(&entry.held);
-                let hears = self.hears.contains(&entry.held.place.repository);
+                let hears = self.hears_for(&entry.held);
                 (id.clone(), entry.next(owing, now, base.as_ref(), hears))
             })
             .collect();
@@ -222,6 +269,15 @@ impl Memory {
             }
         }
     }
+}
+
+/// What flume host hears of what a place waits on.
+#[derive(Clone, Copy, Debug, Default)]
+struct Hears {
+    /// Each change of its merge queue.
+    queue: bool,
+    /// Each entry of the store that its round waits in.
+    claims: bool,
 }
 
 /// What the look over all places finds on a place that nobody announced.
@@ -236,17 +292,19 @@ enum Missed {
 impl Memory {
     /// What nobody announced of each place, by its time as it was last worked
     /// out and as `owing` and `now` give it. A place whose time is to be
-    /// worked out again was announced.
-    fn missed(&self, owing: &Owing, now: Seconds) -> Vec<(PlaceId, Missed)> {
+    /// worked out again was announced. No clock rings while the computer sleeps,
+    /// so a time is late by the time awake since: `slept` is how long it slept
+    /// since the last look.
+    fn missed(&self, owing: &Owing, now: Seconds, slept: Seconds) -> Vec<(PlaceId, Missed)> {
         let entries = self.places.values();
         let known = entries.filter(|entry| entry.time != Time::Unknown);
         let missed = known.filter_map(|entry| {
             let at = entry.at();
-            let missed = if at.is_some_and(|at| at + AGAIN <= now) {
+            let missed = if at.is_some_and(|at| at + AGAIN + slept <= now) {
                 Missed::Ring
             } else {
                 let base = self.base_read(&entry.held);
-                let hears = self.hears.contains(&entry.held.place.repository);
+                let hears = self.hears_for(&entry.held);
                 let next = entry.next(owing, now, base.as_ref(), hears);
                 let due = next.is_some_and(|next| next <= now);
                 (due && at.is_none_or(|at| at > now)).then_some(Missed::Change)?
@@ -264,6 +322,7 @@ impl Entry {
             settled: None,
             rung: None,
             woken: false,
+            round: Round::Unread,
             time: Time::Unknown,
         }
     }
@@ -277,7 +336,8 @@ impl Entry {
 
     /// When something is next pending on the place, as it stands at `now`. A
     /// place whose merge queue is heard (`hears`) waits for its change, and a
-    /// place that waits on its caller for its stall. What nothing tells of is
+    /// place that waits on its caller for its stall. A round that goes on waits
+    /// for its store, where that is heard. What nothing tells of is
     /// read again [`AGAIN`] after its last settle began. A time that came and
     /// that a settle did not serve comes again as late, so no place is
     /// settled in a loop.
@@ -286,18 +346,20 @@ impl Entry {
         owing: &Owing,
         now: Seconds,
         base: Option<&BaseRead>,
-        hears: bool,
+        hears: Hears,
     ) -> Option<Seconds> {
         let held = &*self.held;
         let again = self.settled.map_or(0, |at| at + AGAIN);
         let unsettled = self.settled.is_none() && moved_by_its_merge_queue(held);
-        let asked = match pending(held, owing, now, base, hears) {
+        let asked = match pending(held, owing, now, base, hears.queue) {
             _ if self.woken || unsettled => Some(0),
             None | Some(Pending::Time) => None,
+            Some(Pending::Round) if self.round == Round::New => Some(0),
+            Some(Pending::Round) if self.round == Round::GoesOn && hears.claims => None,
             Some(_) => Some(again),
         };
         let submission = &held.submission;
-        let request = (hears && held.phase == Phase::Live && submission.request.is_some())
+        let request = (hears.queue && held.phase == Phase::Live && submission.request.is_some())
             .then(|| submission.request_read.map_or(0, |at| at + REQUEST_AGAIN))
             .map(|at| at.max(again));
         let stall = stalls_at(held, now, base.map(|base| base.on_branch)).map(|at| {
@@ -343,12 +405,17 @@ impl Wakes {
         memory.seats |= freed || !waiting(held).is_subset(&waited);
         memory.freed |= freed;
         let stood = was.as_deref().is_some_and(stands);
+        let on_round = |held: &HeldState| crate::round::waits_on_round(held).is_some();
+        let new = on_round(held) && was.as_deref().is_some_and(|was| !on_round(was));
         memory.messages |= stood && !stands(held);
         let entry = memory.places.entry(id.to_string());
         let entry = entry
             .and_modify(|entry| {
                 entry.held = held.clone();
                 entry.time = Time::Unknown;
+                if new {
+                    entry.round = Round::New;
+                }
             })
             .or_insert_with(|| Entry::new(held.clone()));
         if stood != stands(&entry.held) {
@@ -429,8 +496,29 @@ impl Wakes {
             entry.settled = Some(now);
             entry.rung = None;
             entry.woken = false;
+            entry.round = Round::Unread;
             entry.time = Time::Unknown;
         }
+    }
+
+    /// The settle of `place` that runs read that its round goes on.
+    pub(crate) fn round_goes_on(&self, place: &PlaceId) {
+        let mut memory = self.lock();
+        let mut of_place = memory.places.values_mut();
+        if let Some(entry) = of_place.find(|entry| entry.held.place.id == *place) {
+            entry.round = Round::GoesOn;
+            entry.time = Time::Unknown;
+        }
+    }
+
+    /// A look begins at `now` by the host's clock and at `awake` by its waking
+    /// one: how long the computer slept since the last look, 0 at the first.
+    fn looks(&self, now: Seconds, awake: Seconds) -> Seconds {
+        let was = self.lock().looked.replace((now, awake));
+        was.map_or(0, |(was_now, was_awake)| {
+            let passed = now.saturating_sub(was_now);
+            passed.saturating_sub(awake.saturating_sub(was_awake))
+        })
     }
 
     /// The standing subscription read the merge queue of `repositories`, or of
@@ -546,6 +634,42 @@ impl Engine {
         self.store.wakes().hears(BTreeSet::clear);
     }
 
+    /// The files that move with each store of claims that a place's round waits
+    /// in, as its claims profile names them. It reads held state alone.
+    pub fn claim_files(&self) -> BTreeMap<ClaimsAt, Vec<PathBuf>> {
+        let known = self.known();
+        let stores: BTreeSet<ClaimsAt> = known.iter().filter_map(|held| claims_at(held)).collect();
+        let named = stores.into_iter().filter_map(|at| {
+            let files = self.resolver.claims(&at.0)?.files(&at.1);
+            (!files.is_empty()).then_some((at, files))
+        });
+        named.collect()
+    }
+
+    /// The places that wait on a round in a store of claims that moved, each to
+    /// be settled now. `claims` is how each store that flume host hears stands.
+    /// One heard from now on moved too, since what came before is not known. A
+    /// place whose store is in `claims` no more is settled each minute.
+    pub fn claims_moved(&self, claims: BTreeMap<ClaimsAt, String>) -> Vec<PlaceId> {
+        let mut memory = self.store.wakes().lock();
+        let was = std::mem::replace(&mut memory.claims, claims);
+        let Memory { places, claims, .. } = &mut *memory;
+        let mut moved = vec![];
+        for entry in places.values_mut() {
+            let Some(at) = claims_at(&entry.held) else {
+                continue;
+            };
+            let stands = claims.get(&at);
+            if stands != was.get(&at) {
+                entry.time = Time::Unknown;
+                if stands.is_some() {
+                    moved.push(entry.held.place.id.clone());
+                }
+            }
+        }
+        moved
+    }
+
     /// The memory with the time of each place that changed worked out, and the
     /// second that it was worked out at. Where none changed it reads nothing.
     fn reckoned(&self) -> (MutexGuard<'_, Memory>, Seconds) {
@@ -659,11 +783,19 @@ impl Engine {
 
     /// Says each thing that moved a place and that nobody announced, as a fault
     /// of flume's own, naming the place and what was missed. It reads memory
-    /// alone, and nothing before every place was read into it. Each place's
+    /// alone, and nothing before every place was read into it. A computer that
+    /// slept since the last look is said in one line, and what came due while
+    /// it slept is no fault. Each place's
     /// time is worked out again after it, so what it found is settled at once
     /// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
     pub(crate) fn say_missed(&self) {
         let now = self.host.now();
+        let slept = self.store.wakes().looks(now, self.host.awake());
+        if slept >= SLEPT {
+            self.log(&format!(
+                "this computer slept for {slept} seconds since the last look over all places, and what came due meanwhile is settled now"
+            ));
+        }
         let read = {
             let memory = self.store.wakes().lock();
             memory.unread.as_ref().and(memory.read.clone())
@@ -671,7 +803,7 @@ impl Engine {
         let mut missed: Vec<(PlaceId, String)> = vec![];
         if let Some(read) = read {
             let owing = self.owing_of(&read);
-            let found = self.store.wakes().lock().missed(&owing, now);
+            let found = self.store.wakes().lock().missed(&owing, now, slept);
             missed.extend(found.into_iter().map(|(place, what)| {
                 let words = match what {
                     Missed::Ring => "its time came, and the clock did not ring for it",
@@ -680,7 +812,10 @@ impl Engine {
                 (place, words.to_string())
             }));
         }
-        let exits = self.watches.never_told(now).into_iter();
+        let exits = self
+            .watches
+            .never_told(now.saturating_sub(slept))
+            .into_iter();
         missed.extend(exits.map(|(place, start)| {
             let words = format!("the watch on {start} heard its agent's exit, and told nobody");
             (place, words)

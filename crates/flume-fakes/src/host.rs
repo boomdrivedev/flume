@@ -144,6 +144,8 @@ struct HostState {
     now: Seconds,
     /// Whether each reading moves the clock by a second.
     moves: bool,
+    /// How long the computer slept, in all.
+    slept: Seconds,
     /// When the host last booted, none until a test reboots it.
     booted_at: Option<Seconds>,
     secrets: u64,
@@ -317,6 +319,7 @@ impl Default for FakeHost {
     fn default() -> Self {
         FakeHost {
             state: Mutex::new(HostState {
+                slept: 0,
                 now: 1_000_000,
                 moves: MOVES.get(),
                 booted_at: None,
@@ -369,6 +372,14 @@ impl Default for FakeHost {
 impl FakeHost {
     pub fn advance(&self, seconds: Seconds) {
         lock(&self.state).now += seconds;
+    }
+
+    /// The computer sleeps `seconds`: its clock goes on, and no timer of a
+    /// process on it does.
+    pub fn sleeps(&self, seconds: Seconds) {
+        let mut state = lock(&self.state);
+        state.now += seconds;
+        state.slept += seconds;
     }
 
     /// `then` runs once, at the next sleep, once the clock has moved: as
@@ -887,6 +898,11 @@ impl Host for FakeHost {
         let mut state = lock(&self.state);
         state.now += Seconds::from(state.moves);
         state.now
+    }
+
+    fn awake(&self) -> Seconds {
+        let state = lock(&self.state);
+        state.now.saturating_sub(state.slept)
     }
 
     fn booted_at(&self) -> Option<Seconds> {

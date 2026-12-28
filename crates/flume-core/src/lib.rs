@@ -126,7 +126,7 @@ pub use start_record::{
 };
 pub use turned::TAKE_GONE;
 pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
-pub use wakes::QueueChanges;
+pub use wakes::{ClaimsAt, QueueChanges};
 pub use worktree_claims::WorktreeClaims;
 
 use flume_seams::{

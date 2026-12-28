@@ -1283,6 +1283,15 @@ pub fn ack_received(digest: &str, mode: Option<&str>) -> (Result<String, String>
     (acked, start.why_unanswered())
 }
 
+/// The variables that the account's settings file `settings` gives a start
+/// beneath this process's environment, or why the file does not read, as the
+/// agent program's profile reads it
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+pub fn account_variables(settings: &Path) -> Result<BTreeMap<String, String>, String> {
+    let account = agent::claude::account::Account::read(settings.into())?;
+    Ok(account.variables(&std::env::vars().collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

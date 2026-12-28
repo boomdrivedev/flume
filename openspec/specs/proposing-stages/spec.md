@@ -35,7 +35,7 @@ Where a stage that proposes would end delivered, at its deliverable read while i
 
 ### Requirement: The round is read at each settle
 
-While a stage waits on its round, each settle of its place SHALL read the round on the place's origin once through the claim store, waiting for nothing. A place whose stage waits on its round SHALL count as pending, so the host's watch settles it. A read that could not run SHALL change nothing, and status SHALL give its words until a read runs.
+While a stage waits on its round, each settle of its place SHALL read the round on the place's origin once through the claim store, waiting for nothing. A place whose stage waits on its round SHALL count as pending for a caller's watch, which settles it. A read that could not run SHALL change nothing, and status SHALL give its words until a read runs.
 
 #### Scenario: The round goes on
 
@@ -46,6 +46,24 @@ While a stage waits on its round, each settle of its place SHALL read the round 
 
 - **WHEN** draft waits, the fake claim store cannot read at one settle with the words "the store cannot be opened", and then answers the round ended accepted
 - **THEN** the first settle changes nothing and status gives "the store cannot be opened", and the next settle ends draft delivered
+
+### Requirement: An entry of the claim store wakes the stages that wait on it
+
+`flume host` SHALL watch the files that the claim store names for each drive on which a stage waits on its round. As one of them changes, it SHALL settle at once each place whose stage waits on a round in that store, and no other for it. While it hears the store, no minute SHALL settle a place whose round a settle read as going on (`news-from-outside-wakes-a-tool-and-decides-nothing`, `each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: An answer wakes its stage
+
+- **WHEN** the unit test `an_answer_in_the_claim_store_wakes_the_stage_that_waits_on_it` has draft wait three minutes on a store that is heard, and ada then accepts, which writes the store's log
+- **THEN** no minute settles the place or reads its round, and the write ends draft delivered with no look and no ring of the clock
+
+### Requirement: A round that nothing tells of is read each minute
+
+Where the claim store names no file, its files cannot be watched, or the last read of the round did not run, the place SHALL settle each minute. `flume host` SHALL compare the sizes and write times of the files that it watches once a minute, for an event that was lost (`residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`).
+
+#### Scenario: A store that nobody hears
+
+- **WHEN** the unit test `a_round_that_nothing_tells_of_is_read_each_minute` has draft wait on a store that names no file, and then on one that is heard and cannot be read
+- **THEN** each minute settles the place, until a read runs and finds the round going on
 
 ### Requirement: Accept ends the stage as it would have ended
 
