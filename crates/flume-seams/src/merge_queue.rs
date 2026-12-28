@@ -550,7 +550,7 @@ pub struct SubmissionOf {
     pub number: u32,
     /// The one line that the work lands under, a Conventional Commits
     /// subject, which the merge queue writes as given. None for a base
-    /// place's. It tells no submission from another
+    /// place whose launch gave no title. It tells no submission from another
     /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
     pub subject: Option<String>,
 }

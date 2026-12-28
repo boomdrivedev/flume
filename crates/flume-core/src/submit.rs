@@ -47,8 +47,9 @@
 //!
 //! Each place but a base place is submitted under a subject, the type that
 //! its kind lands as and its launch's title ([`crate::subject`]), which the
-//! merge queue writes as the landing's first line. A base place's
-//! submission and a take give none
+//! merge queue writes as the landing's first line. A base place is
+//! submitted under its launch's title as a `chore(bolt)`, and under no
+//! subject where its launch gave no title. A take gives none
 //! (flume-lands-a-place-under-its-title-and-its-kinds-type).
 //!
 //! A base place's submission is made only by its caller's ask, a retry or a
@@ -85,7 +86,7 @@ use crate::machine::asks::merges::{
 };
 use crate::machine::words::{check_name, of_host};
 use crate::start::Starts;
-use crate::subject::{subject, typed, FIX};
+use crate::subject::{base_place_subject, subject, typed, FIX};
 use crate::Engine;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -920,15 +921,16 @@ impl Engine {
         }
     }
 
-    /// The subject that `place` is submitted under, none for a base place.
-    /// The default branch is read only for a fix whose title has no type of
-    /// its own, from this host's copy alone. Where it cannot be read the
-    /// type stays, since a wrong type costs one line of notes and a held
+    /// The subject that `place` is submitted under: a base place's from its
+    /// launch's title alone, none where the launch gave none. The default
+    /// branch is read only for a fix whose title has no
+    /// type of its own, from this host's copy alone. Where it cannot be read
+    /// the type stays, since a wrong type costs one line of notes and a held
     /// submission costs the landing
     /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
     fn subject_of(&self, place: &PlaceRecord) -> Option<String> {
         if base_place(&place.kind) {
-            return None;
+            return place.title.as_deref().map(base_place_subject);
         }
         let title = place.title.as_deref();
         let lands_as = place.kind.lands_as.as_deref();

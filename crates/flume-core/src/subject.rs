@@ -1,12 +1,18 @@
 //! The title that a launch gives its place's work, one line that a reader
 //! of the release notes understands, and the subject that the place is
 //! submitted under, `<type>: <title>`, made of what the place keeps and of
-//! no commit, brief or agent's words
+//! no commit, brief or agent's words. A base place's is made of its title
+//! alone, `chore(bolt): <title>`, and one with no title has none
 //! (flume-lands-a-place-under-its-title-and-its-kinds-type).
 
 /// The type of a place whose kind gives none, and of a fix whose base is
 /// not released.
 const CHORE: &str = "chore";
+
+/// The type of every base place, whatever its kind lands as and whatever its
+/// base is: the work on its branch landed under types of its own, so a
+/// version's notes name each piece once.
+const BASE_PLACE: &str = "chore(bolt)";
 
 /// The type of a fix, which lands as itself only on the default branch: no
 /// release holds what a fix of another base mends.
@@ -79,6 +85,15 @@ pub(crate) fn subject(
     format!("{of}: {title}")
 }
 
+/// The subject of a base place whose launch gave `title`: the title after
+/// `chore(bolt)`, or the title whole where it has a type of its own.
+pub(crate) fn base_place_subject(title: &str) -> String {
+    if typed(title) {
+        return title.to_string();
+    }
+    format!("{BASE_PLACE}: {title}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +119,21 @@ mod tests {
                 subject(Some(title), "one", None, true),
                 format!("chore: {title}")
             );
+        }
+    }
+
+    /// place-submitter's "A base place is submitted under the title of its
+    /// launch".
+    #[test]
+    fn a_base_places_title_lands_as_a_chore_of_a_bolt() {
+        for title in ["People sign in with a passkey", "Fix: one"] {
+            assert_eq!(base_place_subject(title), format!("chore(bolt): {title}"));
+        }
+        for own in [
+            "feat: people sign in with a passkey",
+            "fix(gate)!: count each run once",
+        ] {
+            assert_eq!(base_place_subject(own), own);
         }
     }
 }
