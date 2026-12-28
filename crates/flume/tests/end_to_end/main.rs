@@ -24,6 +24,7 @@ mod dropped;
 mod event_forms;
 mod goings;
 mod host;
+mod offered_places;
 mod real_stores;
 mod scratch;
 mod settle_costs;

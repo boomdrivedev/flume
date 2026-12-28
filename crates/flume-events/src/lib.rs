@@ -134,8 +134,8 @@ pub use merges::{
 };
 
 pub use offers::{
-    launch_declined_event, lease_taken_event, DeclineFacts, NumberFacts, OfferFacts, OfferedFacts,
-    Offers, PlannedWorkFacts, SavedFacts, TakeFacts,
+    launch_declined_event, lease_taken_event, made_up_work_id, DeclineFacts, NumberFacts,
+    OfferFacts, OfferedFacts, Offers, PlannedWorkFacts, SavedFacts, TakeFacts, UnreadFacts,
 };
 
 pub use places::{

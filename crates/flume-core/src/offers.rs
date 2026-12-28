@@ -198,7 +198,10 @@ impl Engine {
     /// launch in the same way, whatever its lease, and passes over the
     /// offer; so it does where a place of an earlier try of its work landed.
     /// A later try whose branch is refused is taken all the same: the launch
-    /// from its take is refused with those words, which end it. It answers what it
+    /// from its take is refused with those words, which end it. An offer, a
+    /// take or a decline that does not read is left with why, once, and holds
+    /// up no other launch; its own launch is neither taken nor launched while
+    /// it can be a newer lease or another host's take. It answers what it
     /// took, declined, launched, dropped and left, or why the store's
     /// offers cannot be read.
     pub fn decide_offers(&self, of: &str, host: &str) -> Result<OffersDecided, String> {
@@ -206,8 +209,26 @@ impl Engine {
         let offers = drive
             .offers()
             .map_err(|why| format!("flume's store {} gives no offers: {why}", drive.id()))?;
+        let unread = drive
+            .unread_offers()
+            .map_err(|why| format!("flume's store {} gives no offers: {why}", drive.id()))?;
         let now = self.host.now();
         let mut decided = OffersDecided::default();
+        for of in &unread {
+            let expired = of.expires_at.as_deref().and_then(rfc3339_read);
+            if of.is_offer() && expired.is_some_and(|at| at <= now) {
+                continue;
+            }
+            let words = format!(
+                "its {} does not read, so nothing is done from it: {}",
+                of.name, of.why
+            );
+            decided.left.push((
+                of.launch.clone().unwrap_or_else(|| "unknown".into()),
+                of.lease.unwrap_or_default(),
+                words.replace('\n', " "),
+            ));
+        }
         let tries: Vec<_> = (0..offers.len())
             .map(|at| tries_before(&offers, at))
             .collect();
@@ -233,6 +254,9 @@ impl Engine {
                 continue;
             }
             if !self.drop_replaced(of, offer, before, &places, &mut decided) {
+                continue;
+            }
+            if unread.iter().any(|of| of.holds_back(offer)) {
                 continue;
             }
             let number = offer.lease;

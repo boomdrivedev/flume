@@ -18,7 +18,7 @@ pub use flume_events::{
     HoldFacts, LaunchFacts, LeaseFacts, MergeRequestFacts, MergeRequests, MergeStatusFacts,
     MergeStatusWord, MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers,
     PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts,
-    TakeFacts, DECLINES, DELIVERIES, MERGES, NAMES, VERSIONS,
+    TakeFacts, UnreadFacts, DECLINES, DELIVERIES, MERGES, NAMES, VERSIONS,
 };
 
 /// The delivery events that a computer's own copy of a store committed.
@@ -157,6 +157,16 @@ pub trait DriveStore: Send + Sync {
     fn offer_of(&self, launch: &str) -> Result<Option<OfferFacts>, String> {
         let mut offers = self.offers()?.into_iter();
         Ok(offers.find(|offer| offer.launch == launch))
+    }
+
+    /// Each offer, take and decline of the settled order that does not read,
+    /// as one that its version's schema refuses, and that no later offer of
+    /// its launch stands in for. [`DriveStore::offers`] passes over it, so one
+    /// such event holds up no other launch. A store that wraps another
+    /// forwards it. A store that takes only events that read has none, the
+    /// default.
+    fn unread_offers(&self) -> Result<Vec<UnreadFacts>, String> {
+        Ok(vec![])
     }
 
     /// Commits `events` in order, all or none. The guards against a

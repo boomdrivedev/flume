@@ -112,10 +112,43 @@ flume host SHALL decide, take, decline and renew a `v9.LaunchOffered` as it does
 - **WHEN** the unit test `an_offer_of_version_9_names_its_work_and_its_saved_commit` folds an offer of version 1 at lease 1 and one of version 9 at lease 2 of one launch, and compares it with launches of the same work, of other work and of none
 - **THEN** they give one launch at lease 2 with its parameters, its planned work, its saved commit and no hold, and only a launch of the same work under the same kind and name is another try of it
 
+#### Scenario: A renewal in a newer form
+
+- **WHEN** the unit test `a_renewal_in_version_9_is_the_offer_that_version_7_made` and the test `a_renewal_in_version_9_starts_no_other_place` offer a launch in version 7, and again in version 9 at the same number with a later expiry, once its place runs and between its take and its launch
+- **THEN** they are one offer with one take and one place, which goes on past the first expiry, and a later try of the work that version 9 names goes on from its branch
+
+#### Scenario: An offer's whole way through the stores
+
+- **WHEN** the test `a_next_try_goes_on_from_the_branch_of_an_offer_in_the_store` writes an offer in version 9 to the store of a drive as flume host opens it, lets flume host decide it, commits on its branch, and offers the same planned work as another launch
+- **THEN** the first offer is read from the store, taken and launched under its lease, and the second place takes up the first one's branch at its head
+
 #### Scenario: An offer that is withdrawn or tried again
 
 - **WHEN** the engine scenario `an_offer_withdrawn_or_tried_again_starts_nothing` brings an offer of version 9 that nobody renews until it expired, and then an offer whose work a later launch tries again, both live
 - **THEN** the first is neither taken nor launched, and of the two the later launch alone is
+
+### Requirement: An event that does not read holds up no other launch
+
+An offer, a take or a decline in the store that its version's schema refuses SHALL change no launch, and every other launch SHALL be decided as it is without it. While it can be an offer of its launch at a newer lease, or another host's take of the launch's newest lease, flume host SHALL take and launch nothing of that launch.
+
+#### Scenario: One bad offer among good ones
+
+- **WHEN** the unit test `an_offer_that_its_schema_refuses_holds_up_no_other` brings into a store, as its sync would, an offer in version 9 whose planned work's id its schema refuses between two good ones, then two refused renewals of a good one, and then good offers of both launches
+- **THEN** the two good ones are launched, each refused launch is said once, the refused renewals move no expiry, and the good offers stand in for the refused
+
+#### Scenario: An event that does not read
+
+- **WHEN** the unit test `an_event_that_does_not_read_is_passed_over` folds offers of two launches with an offer, a take or a decline of one of them that does not read
+- **THEN** the offers are as they are without it, it holds back its own launch alone where it can be a newer offer or a take of the newest lease, and a later offer of its launch stands in for it
+
+### Requirement: An event that does not read is said once
+
+flume host SHALL say in its log, once while it stays so, each offer, take or decline that does not read, its launch, its lease and why. Status SHALL give it among the offers that wait, until it expired or a later offer of its launch stands in for it.
+
+#### Scenario: A refused offer looked at again
+
+- **WHEN** the unit test `an_offer_that_its_schema_refuses_holds_up_no_other` decides the store's offers three times while a refused offer stands, and again once a good offer of its launch followed
+- **THEN** the log names the refused offer's launch once, each look gives it among what it left, and the looks after the good offer do not
 
 ### Requirement: An offer that names a saved commit is never begun anew in silence
 
@@ -286,6 +319,11 @@ Where the newest place that this computer made under an offer's kind and name wa
 
 An offer whose branch stands SHALL be declined naming the branch and its head, with the branch left as it stands, where the branch is neither of the offer's work nor kept of other planned work of the same drive. A branch of a launch by hand, of an offer that names no planned work and of another drive's work is such a branch (`one-live-place-for-each-repository-kind-and-name`).
 
+#### Scenario: A branch of other work in the stores
+
+- **WHEN** the test `a_branch_of_other_work_is_told_by_the_stores` keeps a branch of an offer in version 9 that a drive's store holds, and offers another planned work under its name in the same drive, and in another
+- **THEN** in the same drive the branch moves aside with its commit and the place starts from its base, and in another the offer is declined naming the branch and its head
+
 #### Scenario: A branch of no planned work of the drive
 
 - **WHEN** the engine scenario `a_branch_of_no_work_of_the_drive_is_never_moved` offers a planned work under the name of a branch that flume kept of a launch by hand, of an offer in version 1, and of another drive's planned work
@@ -299,6 +337,11 @@ An offer whose branch stands SHALL be declined naming the branch and its head, w
 ### Requirement: A later try whose branch is refused ends refused
 
 flume host SHALL take a later try of planned work whose branch is refused, and end it `refused` with the words that name the branch and its head, so that its work comes back. It SHALL NOT decline it for that branch (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`).
+
+#### Scenario: A refused retry in the stores
+
+- **WHEN** the test `a_refused_retry_ends_once_in_the_store` offers a work again, over the stores as flume host opens them, whose kept branch a person took up by hand
+- **THEN** the store holds one take of it and one end `refused`, whose words name the branch and its head, and a flume host that starts again does nothing more of it
 
 #### Scenario: A second try whose branch is refused
 

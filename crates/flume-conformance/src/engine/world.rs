@@ -1182,8 +1182,9 @@ pub struct Offer {
     pub hold_submission: bool,
     /// Version 7's `parameters`, text or null. None in version 1.
     pub parameters: Option<serde_json::Value>,
-    /// The id of version 9's `planned_work`, a bolt's for a base place and
-    /// else a unit's. None in versions 1 and 7.
+    /// The name of version 9's `planned_work`, a bolt's for a base place and
+    /// else a unit's, whose id [`made_up_work_id`] gives. None in versions 1
+    /// and 7.
     pub work: Option<String>,
     /// The commit of version 9's `saved`, saved under lease 1 of
     /// `launch-saved`.
@@ -1235,7 +1236,8 @@ impl Offer {
                 args["parameters"] = parameters.clone().unwrap_or_default();
                 let fields = args.as_object_mut().expect("an object");
                 fields.remove("hold_submission");
-                if let Some(id) = &self.work {
+                if let Some(work) = &self.work {
+                    let id = made_up_work_id(work);
                     let type_ = if self.kind == "train" { "bolt" } else { "unit" };
                     args["planned_work"] = serde_json::json!({"type": type_, "id": id});
                 }

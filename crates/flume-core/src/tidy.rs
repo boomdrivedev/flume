@@ -598,7 +598,8 @@ impl Engine {
     }
 
     /// Whether the drive offers the launch of `place` at a newer lease than
-    /// the place's own, which goes on from its branch; or why the drive's
+    /// the place's own, one that does not read among them, which goes on from
+    /// its branch; or why the drive's
     /// offers cannot be read, as a command's engine cannot
     /// (a-launch-granted-again-starts-from-its-base).
     pub(crate) fn launch_goes_on(&self, place: &PlaceRecord) -> Result<bool, String> {
@@ -607,6 +608,11 @@ impl Engine {
             return Ok(false);
         };
         let drive = self.drive_of(place);
+        let unread = drive.unread_offers()?;
+        let mut newer = unread.iter();
+        if newer.any(|of| of.offers_past(&lease.launch, lease.number)) {
+            return Ok(true);
+        }
         let Some(offer) = drive.offer_of(&lease.launch)? else {
             return Ok(false);
         };

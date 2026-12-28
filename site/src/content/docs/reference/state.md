@@ -304,7 +304,11 @@ names, as the host that file names, at each run of its lead and at each
 change of the store's offers, takes and declines. An offer is open while
 its number is its launch's newest, its expiry is after the host's clock,
 and no settled take names it; an offer past its expiry, at an older
-number, or that a take holds, is neither taken nor declined. Of an open
+number, or that a take holds, is neither taken nor declined. An offer
+that its version's schema refuses holds up no other launch: flume host
+says it once in its log, and `flume status` gives it among the offers
+that wait, until it expires or a later offer of its launch stands in for
+it. Of an open
 offer, flume host makes the launch's own resolution, writing nothing,
 and the first thing it lacks, in this order: `repository`, no bare
 repository at `<clones>/<owner>/<name>/<name>.git` under the root
