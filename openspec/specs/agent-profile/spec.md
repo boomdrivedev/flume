@@ -157,6 +157,15 @@ nothing else
 - **WHEN** the tools layer runs the pinned release's own code that builds the pattern for its paste tag, under the devenv shell's Bun
 - **THEN** the pattern's shape is the one flume's escape follows, each of its character classes matches the code points flume's does, and the release holds the escape's source fragments byte for byte
 
+### Requirement: The latest turn read from Claude Code's own record
+
+The Claude Code profile's `turn` SHALL read broken off where the StopFailure hook recorded the latest turn's failure, or where the last message is an API error's. It SHALL read ended where the start's own part of the transcript ends with a message that stopped for no tool, and under way where it ends otherwise. What `/exit` and a local command write SHALL count for no turn. It SHALL read unknown where the record or the transcript cannot be read (`the-agent-seam-answers-from-the-programs-own-record-or-says-unknown`).
+
+#### Scenario: A turn ended, broken off and under way
+
+- **WHEN** the transcript ends in turn with a message that stopped by itself, a prompt, a tool's call, a tool's result and an API error's message
+- **THEN** `turn` reads ended, under way three times, and broken off
+
 ### Requirement: A usage limit read from Claude Code's own words
 
 The Claude Code profile's `spent` SHALL read yes only where the

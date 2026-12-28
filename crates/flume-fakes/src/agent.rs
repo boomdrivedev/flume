@@ -158,6 +158,7 @@ struct Record {
     started: Option<Reading>,
     last_words: Option<String>,
     spent: Spent,
+    turn: TurnRead,
     started_without: Option<Unsettled>,
     /// The mode the agent's word says it began in, as scripted.
     began_in: Option<String>,
@@ -197,6 +198,7 @@ impl Default for Record {
             started: None,
             last_words: None,
             spent: Spent::No,
+            turn: TurnRead::Ended,
             started_without: None,
             began_in: None,
             session: None,
@@ -409,6 +411,12 @@ impl FakeAgent {
     /// test writes.
     pub fn set_spent(&self, agent: &Identity, spent: Spent) {
         self.with(agent, |record| record.spent = spent);
+    }
+
+    /// How the agent's record shows its latest turn, ended until a test
+    /// says otherwise; one that a usage limit stopped is broken off.
+    pub fn set_turn(&self, agent: &Identity, turn: TurnRead) {
+        self.with(agent, |record| record.turn = turn);
     }
 
     /// The agent began without the settings its start recorded, as its
@@ -1041,6 +1049,14 @@ impl Agent for FakeAgent {
     fn spent(&self, folder: &str, agent: &Identity) -> Spent {
         self.read_in("spent", folder, agent)
             .map_or(Spent::Unknown, |record| record.spent)
+    }
+
+    fn turn(&self, folder: &str, agent: &Identity) -> TurnRead {
+        match self.read_in("turn", folder, agent) {
+            None => TurnRead::Unknown,
+            Some(record) if matches!(record.spent, Spent::Yes { .. }) => TurnRead::BrokenOff,
+            Some(record) => record.turn,
+        }
     }
 
     /// The windows scripted for the start, with the session its word

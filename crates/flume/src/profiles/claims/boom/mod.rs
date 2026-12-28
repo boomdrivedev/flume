@@ -557,6 +557,14 @@ impl From<IntentAnswer> for IntentRead {
     }
 }
 
+/// `boom-show/3`, the one field the profile reads of a version: the entry
+/// that proposed it.
+#[derive(Deserialize)]
+struct ShowAnswer {
+    format: String,
+    proposed_in: u64,
+}
+
 /// The answer of `boom <what>` that exited `code`: `stdout` as `T` where
 /// it exited 0 and `reads` takes it, and else why the read could not run,
 /// in boom's words.
@@ -711,6 +719,14 @@ impl ClaimStore for Boom {
             Err(why) => RoundRead::CouldNotRead { reason: why },
             Ok((code, stdout, stderr)) => doors::round(round_of(code, &stdout, &stderr)),
         }
+    }
+
+    fn proposed_in(&self, version: &str, drive: &str) -> Result<u64, String> {
+        let args = ["--drive", drive, "show", "--json", "--", version];
+        let shown = answer_of("show", self.run(None, &args)?, |answer: &ShowAnswer| {
+            answer.format.starts_with("boom-show/")
+        })?;
+        Ok(shown.proposed_in)
     }
 
     fn sends(&self, drive: &str, after: u64) -> SendsRead {

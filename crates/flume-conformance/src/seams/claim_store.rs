@@ -185,7 +185,36 @@ pub fn scenarios<H: ClaimStoreHarness>() -> Vec<Scenario<H>> {
             cites: &["105", "106"],
             run: a_read_of_an_intent_that_cannot_run::<H>,
         },
+        Scenario {
+            name: "claims: the entry that proposed a version",
+            cites: &["105", "106"],
+            run: the_entry_that_proposed_a_version::<H>,
+        },
     ]
+}
+
+fn the_entry_that_proposed_a_version<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let seam = harness.seam();
+    let before = match seam.sends(&harness.served().drive, 0) {
+        SendsRead::Read { last, .. } => last,
+        read => return Err(format!("the sends read {read:?}")),
+    };
+    let made = harness.waiting();
+    let RoundRead::Waiting { versions } = &made.round else {
+        return Err("the harness made no version that waits".into());
+    };
+    let version = versions.first().ok_or("no version waits")?;
+    let proposed = seam.proposed_in(version, &made.drive)?;
+    ensure!(
+        proposed > before,
+        "{version} was proposed in entry {proposed}, after entry {before}"
+    );
+    let missing = seam.proposed_in("no-claim-of-this-name@1", &harness.unreadable().1);
+    ensure!(
+        missing.is_err_and(|why| !why.trim().is_empty()),
+        "a read that cannot run gave an entry, or no words"
+    );
+    Ok(())
 }
 
 fn an_intent_and_its_accepted_claims<H: ClaimStoreHarness>(harness: &H) -> Outcome {

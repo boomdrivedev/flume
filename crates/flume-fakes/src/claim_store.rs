@@ -38,7 +38,9 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// test gives, and no other. While told it cannot read, a read of an
 /// intent could not run either. Each call is logged in order: `origin
 /// <repository> <drive> <place>`, `round <origin> <drive>`, `sends <drive>
-/// <after>`, `intent <name> <drive>` and `kinds`.
+/// <after>`, `proposed_in <version> <drive>`, `intent <name> <drive>` and
+/// `kinds`. A version was proposed in the entry a test gives it, else past
+/// every entry.
 pub struct FakeClaimStore {
     /// The plugin that it names, as scripted once.
     plugin: std::sync::OnceLock<String>,
@@ -58,6 +60,7 @@ struct ClaimsState {
     kinds: Option<Vec<String>>,
     intents: BTreeMap<String, IntentRead>,
     files: BTreeMap<String, Vec<PathBuf>>,
+    proposed: BTreeMap<String, u64>,
 }
 
 impl Default for FakeClaimStore {
@@ -133,6 +136,11 @@ impl FakeClaimStore {
     /// The reads of `origin` answer `round` from now, again and again.
     pub fn answer(&self, origin: &str, round: RoundRead) {
         self.script(origin, vec![round]);
+    }
+
+    /// `version` was proposed in `entry` of the store's log.
+    pub fn propose_in(&self, version: &str, entry: u64) {
+        lock(&self.state).proposed.insert(version.into(), entry);
     }
 
     /// Each read could not run with `reason` until a test lets it read
@@ -365,6 +373,15 @@ impl ClaimStore for FakeClaimStore {
                 .front()
                 .cloned()
                 .unwrap_or(RoundRead::Waiting { versions: vec![] })
+        }
+    }
+
+    fn proposed_in(&self, version: &str, drive: &str) -> Result<u64, String> {
+        self.log.push(format!("proposed_in {version} {drive}"));
+        let state = lock(&self.state);
+        match &state.unreadable {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(state.proposed.get(version).copied().unwrap_or(u64::MAX)),
         }
     }
 

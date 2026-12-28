@@ -47,7 +47,8 @@ use crate::git::Reader;
 use flume_seams::{
     Agent, AgentCommand, Carry, Contents, FolderTrust, Guarded, Held, Identity, Live, MemoriesWay,
     ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Posted, Reading, Received, Reserved,
-    Secret, Servers, SessionFiles, Settings, Spent, TrustForm, Unsettled, Unwritten, Windows,
+    Secret, Servers, SessionFiles, Settings, Spent, TrustForm, TurnRead, Unsettled, Unwritten,
+    Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -859,6 +860,27 @@ impl Agent for Claude {
                 words: failure.words,
             },
             _ => Spent::No,
+        }
+    }
+
+    /// Broken off where the StopFailure hook recorded the latest turn's
+    /// failure; else as the start's own part of the transcript shows it
+    /// ([`transcript::Transcript::turn`]), and unknown where that is not
+    /// written or cannot be read.
+    fn turn(&self, folder: &str, agent: &Identity) -> TurnRead {
+        let record = Record::at(folder, agent);
+        if !record.readable() {
+            return TurnRead::Unknown;
+        }
+        if record.failure().is_some() {
+            return TurnRead::BrokenOff;
+        }
+        let Some((transcript, from)) = record.transcript() else {
+            return TurnRead::Unknown;
+        };
+        match transcript::Transcript::read_from(Path::new(&transcript), from) {
+            transcript::Read::Read(transcript) => transcript.turn(),
+            transcript::Read::NotWritten | transcript::Read::Unreadable => TurnRead::Unknown,
         }
     }
 

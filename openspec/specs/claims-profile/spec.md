@@ -26,7 +26,7 @@ The boom profile SHALL name a place's origin `elaboration:<repository>/<place>`.
 
 ### Requirement: The round is boom wait's answer
 
-The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s --json` on the place's drive, named with `--drive`. It SHALL read the exit with its `boom-wait/1` answer: 0 accepted, 3 sent back and 4 dropped, each with its acts and their notes, and 5 waiting with the versions that wait. Any other exit or answer, `boom-not-run/1` among them, SHALL be a read that could not run, with boom's words.
+The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s --json` on the place's drive, named with `--drive`. It SHALL read the exit with its `boom-wait/1` answer: 0 accepted, 3 sent back and 4 dropped, each with its acts and their notes, and 5 waiting with the versions that wait. Any other exit or answer, `boom-not-run/1` among them, SHALL be a read that could not run, with boom's words. It SHALL read the entry that proposed a version as the `proposed_in` of `boom show`.
 
 #### Scenario: Accepted
 
@@ -47,6 +47,11 @@ The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s
 
 - **WHEN** the stand-in boom exits 5 with a `boom-wait/1` answer whose `waiting` names `a@1`
 - **THEN** the round reads waiting on `a@1`
+
+#### Scenario: The entry of a version
+
+- **WHEN** the stand-in boom answers `boom show --json -- a@1` on the place's drive with a `boom-show` object whose `proposed_in` is 3711, or refuses
+- **THEN** the profile gives entry 3711 for `a@1`, or boom's words
 
 #### Scenario: Boom could not run
 

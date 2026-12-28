@@ -2796,6 +2796,65 @@ fn last_words_before_the_carried_agent_wrote_any() {
     );
 }
 
+/// The agent-profile spec's "A turn ended, broken off and under way".
+#[test]
+fn how_the_latest_turn_stands() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    let turn = || harness.seam.turn(&folder, &who);
+    assert_eq!(turn(), TurnRead::Unknown, "no record yet");
+    // The fixture's session ends with a message that stopped by itself.
+    harness.start(&AgentCommand::default(), &who, &folder);
+    assert_eq!(turn(), TurnRead::Ended);
+    let line = |kind: &str, content: serde_json::Value, stop: Option<&str>| {
+        let line = serde_json::json!({
+            "type": kind,
+            "isSidechain": false,
+            "message": {"role": kind, "content": content, "stop_reason": stop},
+        });
+        append(&harness.transcript(&who), &format!("{line}\n"));
+    };
+    let said = |text: &str| serde_json::json!([{ "type": "text", "text": text }]);
+    // A person leaves the session, which begins no turn.
+    line("user", "<command-name>/exit</command-name>".into(), None);
+    line(
+        "user",
+        "<local-command-stdout>Bye</local-command-stdout>".into(),
+        None,
+    );
+    assert_eq!(turn(), TurnRead::Ended);
+    line("user", "propose the claims".into(), None);
+    assert_eq!(turn(), TurnRead::UnderWay, "a prompt with no answer");
+    line("assistant", said("The first claim."), Some("tool_use"));
+    assert_eq!(turn(), TurnRead::UnderWay, "words before a tool's call");
+    let result = serde_json::json!([{
+        "type": "tool_result", "tool_use_id": "toolu_01", "content": "proposed",
+    }]);
+    line("user", result, None);
+    assert_eq!(turn(), TurnRead::UnderWay, "a tool's result");
+    harness.hit_usage_limit(&who);
+    assert_eq!(turn(), TurnRead::BrokenOff, "the failure the hook recorded");
+    harness
+        .record(&who)
+        .clear_failure()
+        .expect("the next prompt");
+    let error = serde_json::json!({
+        "type": "assistant",
+        "isSidechain": false,
+        "isApiErrorMessage": true,
+        "message": {
+            "role": "assistant", "stop_reason": "stop_sequence", "content": said("API Error"),
+        },
+    });
+    append(&harness.transcript(&who), &format!("{error}\n"));
+    assert_eq!(turn(), TurnRead::BrokenOff, "an API error's message");
+    line("assistant", said("All are proposed."), Some("end_turn"));
+    assert_eq!(turn(), TurnRead::Ended);
+    harness.hide_record(&who);
+    assert_eq!(turn(), TurnRead::Unknown, "a record that cannot be read");
+}
+
 #[test]
 fn last_words_after_a_failed_turn() {
     // A turn failed, and its reason is the agent's last words while that

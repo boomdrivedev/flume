@@ -639,7 +639,7 @@ The fakes SHALL give the claims seam over a list in memory, shared by every engi
 
 ### Requirement: The fake claim store scripts origins and rounds
 
-The fake claim store SHALL name the origin a test gives it for a place, or refuse with words it is given. It SHALL answer each origin's reads in turn with the rounds a test scripts, the last answered again, and could not read while told. It SHALL keep the kinds of claims a test gives it, and SHALL record each call with its origin and drive, in order.
+The fake claim store SHALL name the origin a test gives it for a place, or refuse with words it is given. It SHALL answer each origin's reads in turn with the rounds a test scripts, the last answered again, and could not read while told. It SHALL give the entry a test gives a version, else one past every entry. It SHALL keep the kinds of claims a test gives it, and SHALL record each call with its origin and drive, in order.
 
 #### Scenario: Rounds in turn
 

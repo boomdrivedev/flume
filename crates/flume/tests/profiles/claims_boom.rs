@@ -51,6 +51,7 @@ case "$*" in
   "--drive "*" query --json") name=query ;;
   "--drive "*" wait --origin "*" --timeout 0s --json") name=wait ;;
   "--drive "*" sends --after "*" --json") name=sends ;;
+  "--drive "*" show --json -- "*) name=show ;;
   "--drive "*" intents --json") name=intents ;;
   "--drive "*" intent show --json -- "*) name=intent ;;
   *) name= ;;
@@ -258,6 +259,23 @@ fn the_boom_profile_reads_booms_version_from_its_package() {
 fn read(stand_in: &StandIn, fixture: &str, code: i32) -> RoundRead {
     stand_in.answer("wait", fixture, code);
     stand_in.seam.round("elaboration:acme/study--cache", "dev")
+}
+
+/// The claims-profile spec's "The entry of a version".
+#[test]
+fn the_boom_profile_reads_the_entry_that_proposed_a_version() {
+    let stand_in = StandIn::new("boom 0.38.0");
+    let why = stand_in
+        .seam
+        .proposed_in("a@1", "dev")
+        .expect_err("a refusal gives no entry");
+    assert!(why.contains("the stand-in answers no"), "{why}");
+    stand_in.answer("show", "show-version.json", 0);
+    assert_eq!(stand_in.seam.proposed_in("a@1", "dev"), Ok(3711));
+    assert_eq!(
+        stand_in.args().last().map(String::as_str),
+        Some("--drive dev show --json -- a@1")
+    );
 }
 
 /// The claims-profile spec's "Accepted", "Sent back with notes", "Dropped

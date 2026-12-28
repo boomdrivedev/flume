@@ -16,7 +16,7 @@
 
 use super::record::Asking;
 use super::{as_received, as_sent, collapsed};
-use flume_seams::OwnTask;
+use flume_seams::{OwnTask, TurnRead};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -295,6 +295,43 @@ impl Transcript {
                 other => content_text(other),
             })
             .collect()
+    }
+
+    /// How the latest turn stands. Each `assistant` record holds the
+    /// `stop_reason` of its whole message, so the turn ended where the last
+    /// record of the conversation is a message that stopped for no tool; an
+    /// API error's message broke it off; and any other last record, a
+    /// prompt, a tool's call or its result, or none, leaves it under way.
+    /// What `/exit` and a local command write is of no turn.
+    pub fn turn(&self) -> TurnRead {
+        let of_no_turn = |record: &Value| {
+            record["type"] == "user"
+                && content_text(&record["message"]["content"]).is_some_and(|text| {
+                    let text = text.trim_start();
+                    text.starts_with("<local-command-")
+                        || tagged(text, "command-name")
+                            .first()
+                            .is_some_and(|name| matches!(*name, "/exit" | "/quit"))
+                })
+        };
+        let last = self
+            .records
+            .iter()
+            .rev()
+            .filter(|record| record["type"] == "user" || record["type"] == "assistant")
+            .find(|record| !of_no_turn(record));
+        match last {
+            Some(record) if record["type"] == "assistant" => {
+                if record["isApiErrorMessage"] == true {
+                    return TurnRead::BrokenOff;
+                }
+                match record["message"]["stop_reason"].as_str() {
+                    None | Some("tool_use" | "pause_turn") => TurnRead::UnderWay,
+                    Some(_) => TurnRead::Ended,
+                }
+            }
+            _ => TurnRead::UnderWay,
+        }
     }
 
     /// The agent's last message's text.

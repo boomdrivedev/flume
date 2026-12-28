@@ -291,6 +291,18 @@ pub enum Spent {
     Unknown,
 }
 
+/// turn: how the agent's latest turn stands in its own record: ended by the
+/// agent itself; broken off, by a call that failed or a usage limit; under
+/// way, with no end written; or unknown when the record cannot say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnRead {
+    Ended,
+    BrokenOff,
+    UnderWay,
+    Unknown,
+}
+
 /// windows: the usage windows the agent's program last reported for the
 /// account it runs under, with when flume's own part of the program took
 /// them, by the host's clock, and the session they came from when the
@@ -750,6 +762,14 @@ pub trait Agent: Send + Sync {
     /// one. flume asks no program or its maker whether a limit has reset.
     fn spent(&self, _folder: &str, _agent: &Identity) -> Spent {
         Spent::Unknown
+    }
+
+    /// How the agent's latest turn stands in its own record, read in the
+    /// place's own `folder`. Unknown by default, for a program whose record
+    /// says nothing of its turns
+    /// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
+    fn turn(&self, _folder: &str, _agent: &Identity) -> TurnRead {
+        TurnRead::Unknown
     }
 
     /// The usage windows the agent's program last reported for the

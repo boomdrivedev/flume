@@ -18,6 +18,7 @@
 //! stage's end and the place going on, 213 for a resume, 42 for an end
 //! short, 52 for a drop, 56 for status.
 
+use super::account_pools::{account, account_of, on, pool};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Answer;
@@ -72,6 +73,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: A delivered stage waits on its round: draft, delivering claims and not hibernated by its kind, proposes a@1 and goes quiet while a@1 waits, and its agent is closed, its start not live with its session kept, no end, waiting on the person's round, review not started and no room or account held",
             cites: &["212"],
             run: a_delivered_stage_waits_on_its_round,
+        },
+        Scenario {
+            name: "proposing stages: After an answer only what was proposed since counts: draft, begun at entry 40, proposes a@1 in entry 41, stops short, and takes its answer at entry 44; quiet with a@1 alone waiting, it is not delivered and the stop check names a version proposed since the answer it took; and once b@1 waits too, proposed in entry 45, draft waits on its round",
+            cites: &["198", "212"],
+            run: after_an_answer_only_what_was_proposed_since_counts,
+        },
+        Scenario {
+            name: "proposing stages: A turn that a failed call broke off opens no round: draft's agent, a@1 waiting, reads waiting with its turn broken off, and draft waits on no round and ends short past its quiet limit with the failure's words; in another run, its next turn ended, draft waits on its round",
+            cites: &["42", "212"],
+            run: a_turn_that_a_failed_call_broke_off,
+        },
+        Scenario {
+            name: "proposing stages: A turn that a usage limit broke off opens no round: draft's agent, a@1 waiting, stops at its account's limit, and draft starts again under the pool's next account, and waits on its round once that agent's turn ended",
+            cites: &["151", "212"],
+            run: a_turn_that_a_usage_limit_broke_off,
+        },
+        Scenario {
+            name: "proposing stages: An agent that exits in the middle of its turn opens no round: draft's agent, a@1 waiting, exits with its turn under way, or with a record that cannot say, and draft reads lost; with its turn ended, draft waits on its round",
+            cites: &["42", "212"],
+            run: an_agent_that_exits_in_its_turn,
         },
         Scenario {
             name: "proposing stages: A long wait: draft waiting on its round three hours past its quiet limit is never read stuck, lost or working past its limit, and nothing of the place changes",
@@ -531,6 +552,150 @@ fn each_ask_holds_booms_last_entry(_: &()) -> Outcome {
         Vec::<String>::new(),
         "the reads of the sends for gather"
     );
+    Ok(())
+}
+
+fn after_an_answer_only_what_was_proposed_since_counts(_: &()) -> Outcome {
+    let world = World::new();
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 40);
+    let id = drafting(&world, false)?;
+    let who = draft_of(1);
+    world.claim_store.propose_in("a@1", 41);
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 44);
+    answered_in_session(&world, &id, "draft", 0, &who)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure!(
+        draft.state.running() && draft.round.is_none(),
+        "draft, quiet with nothing proposed since its answer: {:?}, its round {:?}",
+        draft.state,
+        draft.round
+    );
+    let words = match world.engine().stop_check(&who.to_string()) {
+        Answer::StopCheck { words } => words.unwrap_or_default(),
+        other => return Err(format!("the stop check answered {other:?}")),
+    };
+    ensure!(
+        words.contains("a version proposed since the answer it took"),
+        "the stop check's words: {words}"
+    );
+    world.claim_store.propose_in("b@1", 45);
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1", "b@1"]));
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 1)
+}
+
+fn a_turn_that_a_failed_call_broke_off(_: &()) -> Outcome {
+    let broken = || -> Result<(World, PlaceId), String> {
+        let world = World::new();
+        let id = drafting(&world, false)?;
+        world.agent.set_turn(&draft_of(1), TurnRead::BrokenOff);
+        world
+            .agent
+            .set_last_words(&draft_of(1), "the call failed (server_error)");
+        world
+            .claim_store
+            .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+        Ok((world, id))
+    };
+    let (world, id) = broken()?;
+    stuck_having_proposed_nothing(&world, &id, 0)?;
+    ensure_eq!(
+        stage_of(&world, &id, "draft")?
+            .end
+            .and_then(|end| end.last_words),
+        Some("the call failed (server_error)".to_string()),
+        "the last words that draft's end carries"
+    );
+    let (world, id) = broken()?;
+    world.settle(&id);
+    let state = world.stage_state(&id, "draft");
+    ensure!(
+        state.is_some_and(StageState::running),
+        "draft, its turn broken off: {state:?}"
+    );
+    world.agent.set_turn(&draft_of(1), TurnRead::Ended);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 1)
+}
+
+fn a_turn_that_a_usage_limit_broke_off(_: &()) -> Outcome {
+    let world = World::new();
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account("work-1", None), account("work-2", None)],
+    );
+    world.host.set_host_pool(Some("work"));
+    let id = drafting(&world, false)?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+    world.terminal.comes_up(AgentState::Working);
+    world.agent.set_spent(
+        &draft_of(1),
+        Spent::Yes {
+            until: Some(world.host.now() + 3600),
+            words: "a usage limit this test writes".into(),
+        },
+    );
+    world.settle(&id);
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure!(
+        draft.state.running() && draft.round.is_none(),
+        "draft after the limit: {:?}, its round {:?}",
+        draft.state,
+        draft.round
+    );
+    ensure_eq!(
+        (
+            draft.start.map(|start| start.identity),
+            account_of(&world, &id, "draft")
+        ),
+        (Some(draft_of(2)), on("work", "work-2")),
+        "draft's next start and its account"
+    );
+    world.terminal.set_state(&draft_of(2), AgentState::Waiting);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 2)
+}
+
+fn an_agent_that_exits_in_its_turn(_: &()) -> Outcome {
+    for (turn, state) in [
+        (TurnRead::UnderWay, StageState::Lost),
+        (TurnRead::Unknown, StageState::Lost),
+        (TurnRead::Ended, StageState::Hibernating),
+    ] {
+        let world = World::new();
+        let id = drafting(&world, false)?;
+        world.agent.set_turn(&draft_of(1), turn);
+        world
+            .claim_store
+            .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+        world.terminal.kill(&draft_of(1));
+        world.settle(&id);
+        let draft = stage_of(&world, &id, "draft")?;
+        ensure_eq!(
+            (draft.state, draft.round.is_some()),
+            (state, state == StageState::Hibernating),
+            format!("draft and whether it waits on a round, its agent's turn {turn:?}")
+        );
+    }
     Ok(())
 }
 

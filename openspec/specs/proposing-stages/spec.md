@@ -18,6 +18,28 @@ The prompt of a stage that proposes SHALL give, after its own text, the origin i
 
 Where a stage that proposes would end delivered, at its deliverable read while its agent is quiet, or a conversation at its caller's finish, flume SHALL instead hibernate its agent and keep its session, whatever its kind says of hibernating. Anything unread, or a message unconfirmed, at its live agent's address SHALL hold off a settle's doing so. The stage SHALL then wait on the person's round on its place's origin, with no end, its room and account free, and never stuck, lost or past its limit.
 
+A version that waits SHALL count only where Boom's log took it after the entry at the stage's last ask. Where the last ask is an answer at which that entry could not be read, or the version's own entry cannot be read, it SHALL NOT count (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`). An agent lost in the middle of its turn SHALL open no round, whatever waits: one whose record says that a failed call or a usage limit broke its latest turn off, and one that exited and whose record does not say that its turn ended.
+
+#### Scenario: After an answer only what was proposed since counts
+
+- **WHEN** draft proposes `a@1` in entry 41, stops short, takes its answer at entry 44, and goes quiet with nothing new, and then `b@1` is proposed in entry 45
+- **THEN** draft is not delivered and the stop check names a version proposed since the answer, and once `b@1` waits, draft waits on its round
+
+#### Scenario: A turn that a failed call broke off
+
+- **WHEN** a failed call breaks off the turn of draft's agent while `a@1` waits
+- **THEN** draft waits on no round, and past its quiet limit it ends short with the failure's words
+
+#### Scenario: A turn that a usage limit broke off
+
+- **WHEN** draft's agent stops at its account's usage limit while `a@1` waits
+- **THEN** draft waits on no round and starts again under the pool's next account
+
+#### Scenario: An agent that exits in its turn
+
+- **WHEN** draft's agent exits while `a@1` waits, its turn under way, or its record unable to say
+- **THEN** draft reads lost and waits on no round
+
 #### Scenario: A delivered stage waits on its round
 
 - **WHEN** a stage `draft` that proposes `decision`, which its kind does not hibernate, commits its deliverable and its agent goes quiet, while the fake claim store answers its origin with `a@1` waiting

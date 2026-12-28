@@ -40,6 +40,12 @@ pub trait ClaimStore: Send + Sync {
     /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
     fn round(&self, origin: &str, drive: &str) -> RoundRead;
 
+    /// The entry of the store's log on the drive `drive` that proposed
+    /// `version`, a `<name>@<version>` as a round names it, or the words of
+    /// a read that could not run
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    fn proposed_in(&self, version: &str, drive: &str) -> Result<u64, String>;
+
     /// Each send of the person's notes on the drive `drive` after the
     /// entry `after` of the store's log, the oldest first, with the
     /// store's last entry, read once with no wait. The store keeps no

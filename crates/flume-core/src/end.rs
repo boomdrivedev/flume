@@ -102,7 +102,8 @@ impl Engine {
         let foreign = reading.started == Reading::No || reading.own_record == Reading::No;
         let gone = reading.state == AgentState::Stopped || foreign;
         if gone && !declared.talk() {
-            let facts = self.facts(&held, &bound, Some(index));
+            let mut facts = self.facts(&held, &bound, Some(index));
+            facts.delivered = facts.delivered && !self.lost_in_turn(&held, index, &start, gone);
             // What it delivered ends its stage, and the limit it stopped at
             // is still its account's.
             if facts.delivered && !foreign {
@@ -120,7 +121,9 @@ impl Engine {
         }
         if !foreign
             && self.read_spent(id, &held, index, &start, &reading, || {
-                !declared.talk() && self.facts(&held, &bound, Some(index)).delivered
+                !declared.talk()
+                    && self.facts(&held, &bound, Some(index)).delivered
+                    && !self.lost_in_turn(&held, index, &start, gone)
             })
         {
             return true;
@@ -147,7 +150,8 @@ impl Engine {
         if declared.talk() {
             return declared.hibernates && self.idle(id, &start, &reading);
         }
-        let facts = self.facts(&held, &bound, Some(index));
+        let mut facts = self.facts(&held, &bound, Some(index));
+        facts.delivered = facts.delivered && !self.lost_in_turn(&held, index, &start, false);
         // A delivered stage that proposes waits on the person's round in
         // place of its end, its agent hibernated and its session kept; the
         // round's end ends it (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
