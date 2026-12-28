@@ -1637,11 +1637,12 @@ impl<'a> Turn<'a> {
         state: StageState,
         end: &StageEnd,
         last_words: Option<&str>,
+        answered: u32,
     ) {
         let run_id = self.run(index);
         let stage = self.stage_name(index);
         let start = self.state.held.stages[index].start.as_ref();
-        let (n, answered) = start.map_or((0, 0), |start| (start.n, start.answered));
+        let n = start.map_or(0, |start| start.n);
         let before = self
             .state
             .held

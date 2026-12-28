@@ -693,8 +693,8 @@ core.22, core.39).
 ### Requirement: The hooks' answers and the plan's tool pinned to the release the tree holds
 
 A `check-tools` test SHALL require the source of how the pinned Claude
-Code reads a SessionStart hook's context and a PreToolUse hook's
-refusal, and of `ExitPlanMode`'s input, its plan and its plan's file,
+Code reads a SessionStart hook's and a UserPromptSubmit hook's context
+and a PreToolUse hook's refusal, and of `ExitPlanMode`'s input, its plan and its plan's file,
 which the asking mark keeps, to stand byte for byte in the pinned
 release (43, 90, 108, C.4; core.22, core.39).
 
@@ -941,6 +941,15 @@ The profile SHALL post a notice as one line of JSON, a user's message from `flum
 
 - **WHEN** the profile test `claude_code_says_why_its_inbox_is_not_reached` posts with no address reported, to an address whose socket is gone, and to a listener that reads nothing
 - **THEN** each is answered not reached within its bound, with words that name no path
+
+### Requirement: The prompts of a session read from its transcript
+
+The profile SHALL give each prompt of a start's whole transcript with its key, the digest that its received ack has, its words with the paste tags off, when it was sent, a queued one's when it was queued, and whether a person typed it, which only the `human` origin of its record says. It SHALL read a line posted to the session's inbox taken where a record from then on holds its words (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: Prompts of each kind
+
+- **WHEN** the profile test `the_prompts_of_a_session_say_who_sent_each_and_when` reads a transcript with a typed prompt, a pasted one, a queued one, a line of the inbox and the end of a task
+- **THEN** the first three read typed, each at its time and whole, the others read sent by something else, and the posted line reads taken only from its time on
 
 ### Requirement: The inbox is pinned to the release the tree holds
 

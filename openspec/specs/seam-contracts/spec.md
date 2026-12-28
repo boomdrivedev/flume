@@ -2113,6 +2113,24 @@ The seams SHALL pass one type each for a reading, with when flume took it, the a
 - **WHEN** a stage's move with `why` `threshold`, `window` `5-hour` and `until` 17:00 is written and read, and a move of another `why` with neither
 - **THEN** the first reads back unchanged and the second with no window and no end (147, 185)
 
+### Requirement: The agent seam reads a session's prompts and what its channel took
+
+The agent seam SHALL say whether a start's session has a channel, whether the agent took a line given to it, the key of a text as a prompt, and each prompt that the session took, with its key, words and time and whether a person typed it. A profile that says nothing of them SHALL answer no channel, unknown, no key and no prompts. A prompt written out for a log SHALL show none of its words (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: Claude Code's
+
+- **WHEN** the profile tests `the_prompts_of_a_session_say_who_sent_each_and_when` and `a_session_posts_once_it_reported_an_inbox` ask the Claude Code profile
+- **THEN** it answers each from the session's transcript and its reported inbox
+
+### Requirement: The types of a typed answer
+
+The held state SHALL hold with an answer that a person typed in the agent's terminal the computer, left out where it has no name, and each prompt that it was taken from, with its words and its time (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A typed answer is read back
+
+- **WHEN** held state with an ended-short end whose answer was typed is written and read back
+- **THEN** it reads back equal, each prompt as written
+
 ### Requirement: The types of an answer that a session took
 
 The held state SHALL hold an end's `answer`, with its words, the act it came by, when it was taken and, where it was handed to a session, when it was sent and received; each start's count of the answers it took in its session; and an end's count of the answers its start took before it, each left out while there is none. An end's key SHALL count the answers only where there are some. (42, 43, 53, 75).

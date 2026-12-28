@@ -45,6 +45,24 @@ missing or not the current start's (41, C.4).
 - **WHEN** `flume needs "which design?"` runs with no `FLUME_AGENT`
 - **THEN** it is refused and nothing changes
 
+### Requirement: answered records what a person typed
+
+`flume answered <question> --prompt <key>` SHALL record a typed answer to an open question, with the identity and the secret from `FLUME_AGENT` and `FLUME_SECRET`, refused when either is missing or not the current start's. `--prompt` SHALL be taken once for each prompt, one at least, and `--answers <file>` SHALL give the answers to a set by its parts, `-` reading standard input (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: The forms of answered
+
+- **WHEN** the test `a_typed_answer_names_its_prompts` reads `flume answered` with one prompt, with two and a file, and with none
+- **THEN** the first two are taken, and the last is a usage error
+
+### Requirement: answered's help gives the form of the answers
+
+`flume answered --help` SHALL give the form of the answers to a set, with answers that flume takes, and SHALL say that an accept, a send back, a drop, a plan's yes and a start are never taken there (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: The help's answers
+
+- **WHEN** the test `answered_help_gives_answers_that_flume_takes` reads the answers that `flume answered --help` shows
+- **THEN** the set that `flume needs --help` shows takes them
+
 ### Requirement: needs takes a question as a set
 
 `flume needs --set <file>` SHALL ask a set of questions in place of the

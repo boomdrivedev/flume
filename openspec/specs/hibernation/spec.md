@@ -136,6 +136,15 @@ A caller's `flume resume`, a message to the place, and the answer to the stop-sh
 - **WHEN** a caller resumes a place whose current stage is running
 - **THEN** it is refused naming the place, and nothing changes (213)
 
+### Requirement: An agent woken with its question open waits on it still
+
+`flume resume` of a stage whose agent hibernated waiting on its answer SHALL resume its session with the question and that nobody has answered it as its prompt's words, and with no answer. Once the agent has begun, the stage SHALL read ended short again, its question open under the same key, told to nobody again, and the agent kept open for its answer from then (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A sleeping agent's typed answer
+
+- **WHEN** the conformance scenario of `a_sleeping_agent` resumes a code stage that hibernated waiting on its answer, and a person types the answer to the woken agent, which records it
+- **THEN** the question stands under its first key until then, and the answer is taken in that session, the stage's starts still 1
+
 ### Requirement: A resume's account and its wait
 
 A resume SHALL run on the account the hibernated agent ran under while

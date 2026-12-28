@@ -217,6 +217,12 @@ impl Engine {
                 return Reached::Yes(sent);
             }
         }
+        let took = agent
+            .as_deref()
+            .map(|agent| agent.took(&folder, &start.identity, words, sent));
+        if let Some(Received::Received { .. }) = took {
+            return Reached::Yes(sent);
+        }
         if start.exited() {
             return Reached::No;
         }

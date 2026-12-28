@@ -134,6 +134,15 @@ end of its own, keyed apart from the one answered (41, 42, 43, 131,
 - **WHEN** a code agent answered in its session stops short again with other words
 - **THEN** a second end of code's first start is recorded under its own key and delivered once to each recipient, the first staying delivered, and the agent is kept open for `keep_open` from the second stop-short (43, 74, 198)
 
+### Requirement: A stop-short while a question is open takes its place
+
+A stop-short of an agent whose question is open, no answer to it being taken, SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then. An answer that names the earlier question SHALL be refused, naming the one that the place waits on (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A second question before an answer
+
+- **WHEN** a code agent kept open stops short again, nobody having answered its first question
+- **THEN** the first end holds no answer, the second stands under a key of its own, and code waits on its answer since the second
+
 ### Requirement: The stop check
 
 When the agent seam asks whether an agent of a stage that is not a conversation may go quiet with its deliverable missing, nothing said, no own work and no question open, the core SHALL answer with words naming the deliverable as owed since the stage's last ask, the head at it where it is an answer, each file that git tracks and that differs from the head for `commits`, and the way to stop short (110, 115).
@@ -374,6 +383,24 @@ core SHALL keep no agent open (32, 42, 53, 95, 198).
 
 - **WHEN** a construct agent stops short having found work, construct not the kind's last stage
 - **THEN** its agent is kept open for an answer, as for a question (131, 198)
+
+### Requirement: Each prompt that a person types starts the time anew
+
+A prompt that a person types to an agent kept open SHALL start the time that it is kept open anew, `keep_open` long. A letting go for the time that passed, its agent not yet ended, SHALL stand no more then (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+
+#### Scenario: A person who types past the hour
+
+- **WHEN** the conformance scenario of `typing_past_the_hour` types a prompt to a code agent kept open each 59 minutes, three times, and then none
+- **THEN** each settle keeps the agent open, and one an hour after the last prompt ends it
+
+### Requirement: An agent that made something while its question is open is sent back once
+
+The stop check SHALL send back, once for each question, an agent that committed, or proposed a version, since it asked and has no answer recorded, with words to record the answer, naming the question's key and each prompt typed since, or to ask again. Otherwise it SHALL let the stop of an agent whose question is open through (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A commit while the question is open
+
+- **WHEN** the conformance scenario of `a_commit_while_it_is_open` has the agent commit after a prompt with nothing recorded, and go quiet twice
+- **THEN** the first stop is blocked with both keys, and the second goes through
 
 ### Requirement: An agent let go is ended
 

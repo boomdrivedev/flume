@@ -257,7 +257,7 @@ to end, naming each process, where one runs it (49, 50, 77, 207).
 
 ### Requirement: An answer reaches the agent kept open
 
-A retry with words naming a stage ended short needing an answer, or a message to its place, while its agent is kept open, SHALL be its answer: the core SHALL type the question and the answer at that agent's prompt by its terminal, as a prompt is sent, record the answer on that stop-short with its act and when it was sent and received, and carry the stage on as begun under the same start, starting and ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
+A retry with words naming a stage ended short needing an answer, or a message to its place, while its agent is kept open, SHALL be its answer: the core SHALL hand the question and the answer to that agent, record the answer on that stop-short with its act and when it was sent and received, and carry the stage on as begun under the same start, starting and ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
 
 #### Scenario: A retry's answer
 
@@ -399,9 +399,82 @@ not. An answer SHALL never be typed twice (42, 53, 75).
 - **WHEN** a take is left by a command that ended before any word was typed, and a retry from the pane `ops` names the key
 - **THEN** the take is let go, the retry's words are typed once and recorded as `ops`'s
 
+### Requirement: An answer goes through the agent's channel where it has one
+
+The core SHALL post the question and the answer once to the channel of the agent's session, whatever the agent does, and type nothing in its terminal. Where its program gives no channel, or the channel is not reached, it SHALL type them at the agent's prompt, as a prompt is sent (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+
+#### Scenario: An answer to an agent that works
+
+- **WHEN** the conformance scenario of `the_page_answers_by_the_channel` answers a code agent whose program gives a channel, kept open and working
+- **THEN** its channel takes one line, the question and the answer, its terminal is typed nothing, and the stop-short holds the answer
+
+#### Scenario: A half-typed line
+
+- **WHEN** a person typed a line in the terminal of an agent whose program gives a channel and did not send it, and an answer comes from elsewhere
+- **THEN** the answer reaches the agent by its channel, and the line stands as it was typed
+
+### Requirement: An answer posted to a channel is never typed besides
+
+Where the channel took the question and the answer and the agent's own record does not read them received within 60 seconds, the answer SHALL be refused with nothing typed, and the stage SHALL still wait on its answer (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+
+#### Scenario: A session that takes no line
+
+- **WHEN** the conformance scenario of `a_channel_that_holds_the_answer` answers an agent whose session does not take the line
+- **THEN** the answer is refused, nothing is typed, and the question still takes an answer
+
+### Requirement: Words typed to an agent answer its question once it records them
+
+`flume answered` SHALL record what a person typed in the terminal of a stage's live agent as the answer to its open question, only with the identity and the secret of the agent's start, and in one write. The answer SHALL be the words of the prompts named, whole, which the core reads from the agent's own session, for a question asked in words, and the parts given for one asked as a set (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A typed answer
+
+- **WHEN** the conformance scenario of `a_typed_answer` types an answer to a code agent whose question is open, and the agent commits and then records it
+- **THEN** the question and the place's wait close, no agent is started and nothing is typed, and code delivers at that commit
+
+#### Scenario: The parts of a set
+
+- **WHEN** the conformance scenario of `a_set_answered` records picks, words and a number from two prompts
+- **THEN** the end holds them as given and both prompts, in the order in which they were typed
+
+### Requirement: A typed answer names its prompts and no person
+
+The end SHALL hold with a typed answer its prompts with their times and the computer, and no name of who typed them. The stage SHALL go on under the same start, its last ask the first prompt named, with the head, the time and the claim store's entry that the core noted at that prompt (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: What was made before the record
+
+- **WHEN** the conformance scenario of `a_typed_answer` commits after the prompt and records the answer later
+- **THEN** the start's last ask holds the prompt's time and the head before the commit
+
+### Requirement: A record that rests on no person's words is refused
+
+The core SHALL refuse a recorded answer, say why and leave the question open, where the question is not the stage's open one; where the answer does not fit the question's form; where words given for a part are not in the prompts named; and where a prompt named is not in the session, came before the question, or was sent by flume, another agent or a task (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: Prompts that are no answer
+
+- **WHEN** the conformance scenario of `prompts_that_are_no_answer` names a prompt that flume sent, one of another agent, one from before the question, one that the session does not hold, and none
+- **THEN** each is refused with its reason, and the question stays open
+
+### Requirement: One answer counts, the first that flume took
+
+An answer recorded by the agent after another was taken SHALL be refused with that answer's words and who gave it, and an answer from elsewhere after a recorded one SHALL be refused as any second answer (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+
+#### Scenario: Two at one time
+
+- **WHEN** the conformance scenario of `the_first_counts` answers from elsewhere and then records a typed answer, and the other way round
+- **THEN** the first of each counts, the second is refused with the first's words, and the agent gets one answer
+
+### Requirement: A typed prompt closes no question
+
+A prompt that a person types SHALL change nothing of an open question but the time that its agent is kept open. The core SHALL note with it what stood then, under the prompt's key, in the place's own folder, and SHALL write none of its words anywhere (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`, `a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing`).
+
+#### Scenario: A question back
+
+- **WHEN** the conformance scenario of `a_question_back` types a question back to a code agent whose question is open
+- **THEN** the question stays open, neither the store nor the place's folder holds the words, and a later answer is taken
+
 ### Requirement: How a take's words are read reaching the agent kept open
 
-A take's words SHALL read reached where the agent's own record reads them received, or, for a profile that builds no such record, where the agent reads working or asking after a sending; and not reached where nothing was sent, the agent ended, or it waits for input 60 seconds after the last sending. An agent read neither way SHALL keep its take until it lapses. No answer SHALL wait on a start for its agent to take it (42, 53, 75).
+A take's words SHALL read reached where the agent's own record reads them received, as a prompt or from its channel, or, for a profile that builds no such record, where the agent reads working or asking after a sending; and not reached where nothing was sent, the agent ended, or it waits for input 60 seconds after the last sending. An agent read neither way SHALL keep its take until it lapses. No answer SHALL wait on a start for its agent to take it (42, 53, 75).
 
 #### Scenario: A take whose words the agent's program took
 

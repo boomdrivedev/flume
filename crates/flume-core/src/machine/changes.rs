@@ -516,7 +516,9 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
     let (Some(held), Some(start)) = (&was.start, &stage.start) else {
         return;
     };
-    if was.state == stage.state && end_core(&was) == end_core(stage) {
+    // The same words asked again are a question of their own, by its count.
+    let same = was.state == stage.state && held.answered == start.answered;
+    if same && end_core(&was) == end_core(stage) {
         return;
     }
     // A run that began and ended since the last write says both.
@@ -564,7 +566,7 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
                     }
                     _ => None,
                 });
-                turn.stage_ended(index, state, end, last_words);
+                turn.stage_ended(index, state, end, last_words, start.answered);
             }
         }
         _ => {}
@@ -1472,7 +1474,11 @@ fn waits(turn: &mut Turn, next: &HeldState) {
 fn waits_over(turn: &mut Turn, next: &HeldState) {
     let next = next.waiting.as_ref().filter(|_| next.phase == Phase::Live);
     let stands = match (&turn.waiting, next) {
-        (Some(was), Some(next)) => was.on.same_move(&next.on),
+        // A question asked again has a wait of its own, from when it was.
+        (Some(was), Some(next)) => {
+            let again = next.on.why == Waits::Answer && was.on.since != next.on.since;
+            was.on.same_move(&next.on) && !again
+        }
         _ => false,
     };
     let person = turn.waits.iter().find(|wait| wait.caller);

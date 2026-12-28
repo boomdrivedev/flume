@@ -414,6 +414,12 @@ impl Answers {
             .filter(|of| !of.options.is_empty() || of.number.is_some() || worded(of))
     }
 
+    /// The words given for each part that has any, with its key.
+    pub fn words(&self) -> impl Iterator<Item = (&str, &str)> {
+        let gave = self.0 .0.iter();
+        gave.filter_map(|(part, gave)| Some((part.as_str(), gave.words.as_deref()?)))
+    }
+
     /// The answers with the person's own words of each part as `fit` gives
     /// them, and with none where it gives an empty text, which the form
     /// refuses.

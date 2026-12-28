@@ -1751,8 +1751,64 @@ impl Engine {
         }
     }
 
-    /// Hands the agent of `start` `words` as a prompt, as a message hands
-    /// them: once it said it started, waits and asks nothing, within
+    /// Hands the agent of `start` `words` through its session's own channel,
+    /// whatever it does, so that a line somebody typed there and did not send
+    /// stays as it is: posted once, and read received within 60 seconds in
+    /// its program's own record. None where the channel was not reached,
+    /// flume's log saying why, so the words are typed; the message's words
+    /// where the agent is not live, or did not take what the channel took,
+    /// which is never typed besides
+    /// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+    fn hand_posted(
+        &self,
+        place: &PlaceId,
+        start: &StartHeld,
+        agent: &dyn Agent,
+        words: &str,
+    ) -> Result<Option<Handed>, String> {
+        let identity = &start.identity;
+        let folder = self.store.folder(place);
+        if self.state_of(Some(agent), place, start) == AgentState::Stopped {
+            return Err(format!(
+                "the agent {identity} is not live; nothing was sent"
+            ));
+        }
+        let sent_at = self.host.now();
+        let sending = WordsSent {
+            identity: identity.clone(),
+            command: self.host.command(),
+            sent_at,
+        };
+        self.ask_or_why(place, sending).map_err(|why| {
+            format!(
+                "a sending to the agent {identity} was not recorded, so nothing was sent: {why}"
+            )
+        })?;
+        if let Posted::NotReached { why } = agent.post(&folder, identity, words) {
+            self.log(&format!(
+                "the channel of the agent {identity} was not reached, so its terminal types the answer: {why}"
+            ));
+            return Ok(None);
+        }
+        loop {
+            if let Received::Received { .. } = agent.took(&folder, identity, words, sent_at) {
+                return Ok(Some(Handed {
+                    sent_at,
+                    received_at: self.host.now(),
+                }));
+            }
+            let waited = self.host.now().saturating_sub(sent_at);
+            if waited >= RECEIVED_WITHIN {
+                return Err(format!("the agent {identity} did not receive the words"));
+            }
+            self.host.sleep(POLL.min(RECEIVED_WITHIN - waited));
+            self.reads_anew();
+        }
+    }
+
+    /// Hands the agent of `start` `words`: through its session's channel
+    /// where it has one ([`Engine::hand_posted`]), and else as a prompt, as
+    /// a message hands them: once it said it started, waits and asks nothing, within
     /// [`ANSWER_BOUND`], its input cleared by the terminal's send, and read received within 60 seconds of each
     /// sending or sent once more. It answers when the words were last sent
     /// and read received, or the message's words saying why nothing more
@@ -1780,6 +1836,11 @@ impl Engine {
         let folder = self.store.folder(place);
         let deadline = self.host.now() + ANSWER_BOUND;
         let _handing = Handing::mark(self, place, identity, deadline + 2 * RECEIVED_WITHIN)?;
+        if agent.posts(&folder, identity) {
+            if let Some(handed) = self.hand_posted(place, start, agent.as_ref(), words)? {
+                return Ok(handed);
+            }
+        }
         loop {
             let state = self.state_of(Some(agent.as_ref()), place, start);
             let asking = self.read_asking(agent.as_ref(), &folder, start);
@@ -1814,6 +1875,7 @@ impl Engine {
         // (a-message-reaches-a-waiting-agent-or-nothing-at-all).
         let watched = !agent.parts().builds(Part::Received);
         let command = self.host.command();
+        self.note_sent(place, start, words);
         for _ in 0..2 {
             // A sending starts the agent's waiting afresh, and is marked on
             // this command's take of the stop-short's answer, where it

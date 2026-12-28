@@ -82,6 +82,7 @@ mod telemetry;
 mod terminals;
 mod tidy;
 mod turned;
+mod typed;
 mod uncarried;
 mod unread;
 mod unsettled;
@@ -127,6 +128,7 @@ pub use start_record::{
     STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
 };
 pub use turned::TAKE_GONE;
+pub use typed::question_notes;
 pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
 pub use wakes::{ClaimsAt, QueueChanges};
 pub use worktree_claims::WorktreeClaims;

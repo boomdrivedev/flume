@@ -603,6 +603,41 @@ pub enum Posted {
     NotReached { why: String },
 }
 
+/// A prompt that an agent's session holds, as its program's own record has
+/// it (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+/// Its words are a person's, so it is written out with none of them.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PromptHeld {
+    /// Its key, the same for the same words whoever sent them.
+    pub key: String,
+    pub by: PromptBy,
+    /// When it was sent to the agent; none where the record does not say.
+    pub at: Option<crate::Seconds>,
+    /// Its words, whole.
+    pub words: String,
+}
+
+impl fmt::Debug for PromptHeld {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PromptHeld")
+            .field("key", &self.key)
+            .field("by", &self.by)
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What sent an agent a prompt, as its program's own record says. A prompt
+/// that flume typed reads as the keyboard's too, so flume knows its own by
+/// their keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptBy {
+    /// It was typed at the agent's own terminal.
+    Keyboard,
+    /// Another agent, a task or a plugin of the program sent it.
+    Other,
+}
+
 /// guard: each act the agent would have taken that submits, merges or
 /// pushes its place's branch, refused and reported, or that the program
 /// gives no way to.
@@ -996,5 +1031,41 @@ pub trait Agent: Send + Sync {
         Posted::NotReached {
             why: NO_CHANNEL.into(),
         }
+    }
+
+    /// Whether the session of the live agent `agent` has told of the channel
+    /// that its program gives, by its record in the place's own `folder`, so
+    /// that [`Agent::post`] can reach it. Not by default.
+    fn posts(&self, _folder: &str, _agent: &Identity) -> bool {
+        false
+    }
+
+    /// Whether the agent under `agent` took `text`, which [`Agent::post`]
+    /// gave its channel at `since` or later, read from the program's own
+    /// record. By default nothing reads it.
+    fn took(
+        &self,
+        _folder: &str,
+        _agent: &Identity,
+        _text: &str,
+        _since: crate::Seconds,
+    ) -> Received {
+        Received::Unknown
+    }
+
+    /// The key that `text` has as a prompt of the agent, typed by whomever,
+    /// as [`PromptHeld::key`] gives it; none for a program whose prompts
+    /// flume does not read
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    fn prompt_key(&self, _text: &str) -> Option<String> {
+        None
+    }
+
+    /// Each prompt that the session of `agent` took, in the order in which
+    /// the program's own record holds them, those from before a resume among
+    /// them; none where the record cannot be read, or the profile reads none
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    fn prompts(&self, _folder: &str, _agent: &Identity) -> Option<Vec<PromptHeld>> {
+        None
     }
 }

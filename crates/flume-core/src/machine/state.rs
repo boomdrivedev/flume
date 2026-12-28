@@ -1155,6 +1155,9 @@ impl PlaceState {
                 let (kept, until) = (at(&of.at), at(&of.until_at));
                 if let Some(end) = self.end_of(&of.run_id) {
                     end.open_until = Some(until);
+                    // One let go for its time, which starts anew, is kept
+                    // open still.
+                    end.closed = None;
                 }
                 // The end that is owed says it as the stop-short was read.
                 self.owed_end(&of.run_id, |_, read_at, end| {
@@ -2334,9 +2337,32 @@ impl PlaceState {
         began
     }
 
+    /// The set that the stop-short of `of` asked where it is one told again,
+    /// as the end that it was told with first holds it.
+    fn set_asked(&self, of: &v10::StageEnded, files: Files) -> Option<QuestionSet> {
+        let run = self.runs.get(&*of.run_id)?;
+        let name = &self.held.stages[run.stage].name;
+        let words = text_of(files, &of.closing_message);
+        let count = count(*of.answer_count);
+        self.held.ends.iter().rev().find_map(|end| match &end.of {
+            EndOf::Stage {
+                stage,
+                start,
+                state: StageState::EndedShort,
+                answered,
+                end,
+                ..
+            } if stage == name && *start == run.n && *answered == count && end.words == words => {
+                end.set.clone()
+            }
+            _ => None,
+        })
+    }
+
     fn stage_ended(&mut self, of: &v10::StageEnded, files: Files) -> Seconds {
         let ended = at(&of.at);
         self.run_ends.insert(of.run_id.to_string(), *of.end_number);
+        let asked = self.set_asked(of, files);
         let Some(stage) = self.running(&of.run_id) else {
             return ended;
         };
@@ -2391,9 +2417,15 @@ impl PlaceState {
                 .unwrap_or_default(),
             went_to,
         });
-        // An end that is told again asks what it asked.
+        // An end that is told again asks what it asked, also where its agent
+        // slept and was woken since, which leaves it to the ends.
         let set = stage.end.take().filter(|end| end.words == words);
-        let set = set.and_then(|end| end.set);
+        let set = set.and_then(|end| end.set).or(asked);
+        let answered = count(*of.answer_count);
+        if let Some(start) = &mut stage.start {
+            // A question asked in place of an open one counts one more.
+            start.answered = start.answered.max(answered);
+        }
         stage.end = Some(StageEnd {
             set,
             head: revision_of(&of.branch_head.0),
