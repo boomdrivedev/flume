@@ -153,6 +153,19 @@ SHALL first settle that place alone where a stage of it runs
 - **WHEN** flume host keeps watch, one place's settle waits at the fake merge queue's submit, and a caller retries another place whose first stage delivered
 - **THEN** the retry settles that place first, reading its first stage delivered, while the first place's submit still waits (places-are-independent)
 
+### Requirement: A place's turn is held for that place alone
+
+A settle SHALL let go of its place's turn while it hands a delivery to
+another agent or launches a role's run, and take it again after. A stop
+SHALL settle its own place alone, also while no caller keeps watch, and
+while one does, a caller's retry or message SHALL start nothing of
+another place that waits for room (places-are-independent).
+
+#### Scenario: A stop beside a settle that launches a role's run
+
+- **WHEN** a settle of a place launches a role's run for an end of it, the launch hangs, and a caller stops the place
+- **THEN** the stop ends the place's agent while the launch still hangs, and the settle starts nothing of the place again
+
 ### Requirement: A caller keeps watch over the host
 
 A settle a caller asks with a bound SHALL record in the host's state, by

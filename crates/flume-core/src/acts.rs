@@ -23,9 +23,10 @@ use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
 use crate::start::{headed, Start, Starts};
-use crate::status::waiting_on;
+use crate::status::{merge_queue_by, waiting_on};
 use crate::{Act, Answer, Engine, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
+use std::time::{Duration, Instant};
 
 /// The first start of the place whose open went unanswered and which
 /// `observed` gives as unknown, with why: while there is one, flume refuses
@@ -334,9 +335,9 @@ impl Engine {
         // (a-caller-stops-or-retries-a-command-with-no-force).
         if start.command {
             record()?;
-            let closed = self
-                .close_agent(id, start)
-                .map_err(|reason| format!("the run {identity} did not end: {reason}"))?;
+            let closed = self.close_agent(id, start).map_err(|reason| {
+                did_not_end(&format!("the run {identity}"), &reason, id, stops)
+            })?;
             let what = format!("the run {identity}");
             let ended = self.end_start_or_why(id, &identity, StartEnds::Stopped, None);
             return Ok(AgentEnded {
@@ -359,9 +360,9 @@ impl Engine {
         // the last word over them.
         record()?;
         if lives {
-            closed = self
-                .close_agent(id, start)
-                .map_err(|reason| format!("the agent {identity} did not end: {reason}"))?;
+            closed = self.close_agent(id, start).map_err(|reason| {
+                did_not_end(&format!("the agent {identity}"), &reason, id, stops)
+            })?;
         }
         // An agent kept open for its answer is let go by its caller's
         // stop, recorded as its close in the write that ends it, so its
@@ -899,7 +900,9 @@ impl Engine {
     /// after. A stop is recorded only between two settles of its place, so
     /// no settle starts a stage again beside it, and what a settle started
     /// just before is what it stops
-    /// (flume-host-decides-each-places-events-in-turn).
+    /// (flume-host-decides-each-places-events-in-turn). It waits on nothing
+    /// that another place does, and answers once the agent ended, or with
+    /// why it did not and what to do (places-are-independent).
     pub fn stop(&self, place: &PlaceId, force: bool) -> Answer {
         self.stop_by(place, force, self.giver(None))
     }
@@ -907,13 +910,13 @@ impl Engine {
     /// As [`Engine::stop`], asked for by `by`, as [`Engine::giver`] names who
     /// runs the command.
     pub fn stop_by(&self, place: &PlaceId, force: bool, by: Option<String>) -> Answer {
-        self.settle_ending(place);
+        self.settle_stopping(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
         };
         if hibernating(&read.state).is_some() || hibernated_waiting(&read.state).is_some() {
             return match self.stop_hibernated(place) {
-                Ok(true) => self.acted(Act::Stop, place),
+                Ok(true) => self.stopped(place),
                 Ok(false) => Answer::refused(format!(
                     "the place {place} moved before its hibernating stage was stopped"
                 )),
@@ -926,7 +929,7 @@ impl Engine {
             if let Some((_, left)) = self.left_agent(&read.state) {
                 let left = left.clone();
                 return match self.end_left_in_pane(place, &left, force) {
-                    Ok(()) => self.acted(Act::Stop, place),
+                    Ok(()) => self.stopped(place),
                     Err(reason) => Answer::refused(reason),
                 };
             }
@@ -948,7 +951,7 @@ impl Engine {
             // The hibernation stands, so this is told before all else.
             (_, Err(why)) => Answer::refused(after_ends(&what, why)),
             (Some(why), Ok(_)) => Answer::refused(why),
-            (None, Ok(_)) => self.acted(Act::Stop, place),
+            (None, Ok(_)) => self.stopped(place),
         }
     }
 
@@ -1734,13 +1737,26 @@ impl Engine {
 
     /// The answer to an act taken: the place's status as it then stands.
     pub(crate) fn acted(&self, act: Act, place: &PlaceId) -> Answer {
+        self.acted_by(act, place, merge_queue_by())
+    }
+
+    /// The answer to a stop taken. The agent ended, so its caller hears so
+    /// without the wait that a status gives a merge queue that is slow to
+    /// answer: the status then gives what was last read.
+    fn stopped(&self, place: &PlaceId) -> Answer {
+        self.acted_by(Act::Stop, place, Instant::now() + STOP_READS_WITHIN)
+    }
+
+    /// [`Engine::acted`], whose status waits for the merge queue until
+    /// `until`.
+    fn acted_by(&self, act: Act, place: &PlaceId, until: Instant) -> Answer {
         Answer::Acted {
             act,
             place: place.clone(),
             status: self
                 .store
                 .read(place)
-                .map(|read| self.place_status(&read.state)),
+                .map(|read| self.place_status_by(&read.state, until)),
             tidy: None,
             key: None,
         }
@@ -1790,6 +1806,20 @@ impl Drop for Handing<'_> {
             },
         );
     }
+}
+
+/// How long the status in a stop's answer waits for the merge queue.
+const STOP_READS_WITHIN: Duration = Duration::from_secs(1);
+
+/// That `what` of the place `id` did not end, for `reason`, and, to the
+/// caller of a stop, what to do.
+fn did_not_end(what: &str, reason: &str, id: &PlaceId, stops: bool) -> String {
+    let next = if stops {
+        format!("; it can still run: ask flume stop {id} again, or end it in its terminal")
+    } else {
+        String::new()
+    };
+    format!("{what} did not end: {reason}{next}")
 }
 
 /// What is not recorded of `what`, which ended: its end, for `ended`, or, where
