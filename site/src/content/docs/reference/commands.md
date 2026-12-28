@@ -1383,6 +1383,22 @@ of at most 64 characters, and labels of at most 64, and flume host says in
 one line what it leaves out. On a connection where the cloud does not name
 version 9, flume host sends no frame of version 9.
 
+Version 10 carries an agent's terminal to a page of the cloud's, so that a
+member sees the agent at work and types to it. The page asks with one touch
+of the member's passkey, good for 8 hours. flume host checks the touch
+itself, by a key that stands for the member in the computer's own copy of
+the account's ledger, and answers with a key made for that relay, signed by
+the computer's own. Each screen and each key is then sealed between the
+page and the computer, so the cloud passes on what it cannot read, and
+flume host keeps nothing of it. A computer carries 8 such relays at once.
+A relay ends when its page leaves or its connection drops, when the
+agent's terminal goes, when the 8 hours pass, when the member's key no
+longer stands, or when flume host stops. Where the cloud names version 10,
+flume host says once on each connection whether this computer relays
+terminals, as `{"id": …, "name": "v10.Terminals", "args": {"relays": …}}`.
+It says `false` for now, and refuses each ask: it has no way yet to sign the
+answer with the computer's key.
+
 The cloud also sends each drive's follows of other drives' releases
 that stand, one drive at a time and whole, as
 `{"id": …, "name": "v7.DriveFollows", "args": {"drive": …, "follows": […]}}`,
@@ -2137,7 +2153,7 @@ on standard output:
 
 | Line | |
 |---|---|
-| `{"screen": "<text>"}` | What the terminal shows of the agent, as a person's view of it shows it, colours as the terminal gives them. The first comes at once, then one each time it differs from the last. |
+| `{"screen": "<text>", "columns": …, "rows": …, "cursor": {"column": …, "row": …}}` | What the terminal shows of the agent, as a person's view of it shows it, colours as the terminal gives them. The first comes at once, then one each time it differs from the last. `columns` and `rows` are the terminal's own size, and `cursor` is where its cursor stands, each from 0. Each of the three is left out where the terminal does not give it: herdr 0.9.5 gives `rows` alone, and Rex 1.0.1 `columns` and `rows`. |
 | `{"unread": "<why>"}` | A read the terminal did not answer, in its words, given once until a read answers again. |
 | `{"untyped": "<why>"}` | An input not typed: a line of neither form below, a key flume does not name, or the terminal's refusal, in its words. |
 | `{"relayed": {"place": …, "agent": …, "ended": …}}` | The last line, its answer: the place, the agent by its identity, and `caller` or `gone` for what ended it. |
@@ -2178,7 +2194,7 @@ refusal's JSON is the only line, and it exits `1`.
 
 **Nothing kept.** The relay settles nothing, writes nothing and keeps
 nothing it carried, and status and the list name no relay. Under herdr
-and Rex alike, the screen is read again at most every 250 milliseconds,
+and Rex alike, the screen is read again at most every 100 milliseconds,
 each read and each input bounded at a second, and a screen is the
 agent's visible screen, never its scrollback.
 

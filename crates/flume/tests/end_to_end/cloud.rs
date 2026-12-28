@@ -251,13 +251,17 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
     runtime.block_on(async {
         // No client gives this host repositories, and no keeper records a
         // drive's follows.
-        // No version and no kind goes: the cloud's proof here is the
+        // No version, no kind and no terminal goes: the cloud's proof here is the
         // capacity alone.
         let (_given, none) =
             tokio::sync::watch::channel(flume::host::repositories::Tells::default());
         let (_versioned, versions) = tokio::sync::watch::channel(None);
         let (_locked, kinds) = tokio::sync::watch::channel(None);
-        let reports = socket::HostReports { versions, kinds };
+        let reports = socket::HostReports {
+            versions,
+            kinds,
+            relays: flume::host::relays::Relays::none(),
+        };
         let (follows, _unheard) = flume::host::follows::Follows::channel();
         tasks.spawn(move |_| socket::hold(attached, follow, reports, none, follows, holding, say));
     });

@@ -48,7 +48,7 @@ Each open of a socket, its TCP connection, its TLS and its upgrade, SHALL end wi
 
 ### Requirement: Each frame is one message of a version flume host speaks
 
-Each frame that `flume host` sends on the socket SHALL be text holding one JSON object with exactly `id`, a string of 1 to 128 characters, `name`, the message's full name, `v1.Capacity`, `v2.Repositories`, `v4.Capacity`, `v5.Versions` or `v9.Kinds`, and `args`, which that message's JSON Schema takes. `flume host` SHALL send no other frame but pings, pongs and a close.
+Each frame that `flume host` sends on the socket SHALL be text holding one JSON object with exactly `id`, a string of 1 to 128 characters, `name`, the message's full name, `v1.Capacity`, `v2.Repositories`, `v4.Capacity`, `v5.Versions`, `v9.Kinds`, `v10.Terminals`, `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen` or `v10.RelayEnded`, and `args`, which that message's JSON Schema takes. `flume host` SHALL send no other frame but pings, pongs and a close.
 
 #### Scenario: A frame read by its schema
 
@@ -297,7 +297,7 @@ Where an account's `host.toml` does not begin with the attach's line, `flume hos
 
 ### Requirement: A frame of the cloud's that flume host does not take is left unread
 
-A frame of the cloud's that is not text holding one JSON object with exactly `id`, `name` and `args`, that names a message other than `v2.Drives`, `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows` or `v8.Drives`, or whose `args` its schema refuses, SHALL be left unread. `flume host` SHALL say one line for it naming the account and the check, and for a message that it does not take once on a connection for each name. The socket SHALL stay open.
+`flume host` SHALL leave unread a frame of the cloud's that is not text holding one JSON object with exactly `id`, `name` and `args`, whose `args` its schema refuses, or that names a message other than `v2.Drives`, `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows`, `v8.Drives`, `v10.RelayAsked`, `v10.RelayKeys` and `v10.RelayLeft`. It SHALL say one line naming the account and the check, once on a connection for each name it does not take. The socket SHALL stay open.
 
 #### Scenario: Frames left unread, then one read
 
@@ -644,3 +644,103 @@ Where the host's lock cannot be read, `flume host` SHALL send no `v9.Kinds` for 
 
 - **WHEN** the lock records a kind whose label has 65 characters, one whose name has 65 characters, and 256 more
 - **THEN** the message holds 256 kinds and passes version 9's schema, the first kind's label is null, and the words name the label, the long name and the last kind
+
+### Requirement: The computer says whether it relays terminals
+
+`flume host` SHALL send `v10.Terminals` once on each connection, at the first `v4.Spoken` there that names 10, after the `v9.Kinds` due there. Its `relays` SHALL be true only where something signs an offer with the host's key. While weir gives no function that signs one, `relays` SHALL be false, and each ask SHALL be refused as `terminal`, with no copy of the ledger opened (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
+
+#### Scenario: A cloud that speaks version 10
+
+- **WHEN** a stand-in cloud sends `v4.Spoken` naming 1 to 10, twice
+- **THEN** it reads one `v10.Terminals`
+
+#### Scenario: A cloud that does not name version 10
+
+- **WHEN** a stand-in cloud sends `v4.Spoken` naming 1 to 9
+- **THEN** it reads no frame of version 10
+
+#### Scenario: An ask of a computer that relays none
+
+- **WHEN** nothing signs an offer and the stand-in sends a `v10.RelayAsked`
+- **THEN** it reads a `v10.RelayRefused` of that relay for `terminal`
+
+### Requirement: The computer checks the member of each ask itself
+
+Before any word of the place, `flume host` SHALL check that the touch was made no more than 8 hours ago and no more than 5 minutes ahead, by a key that stands for the member in its own copy of the account's ledger, over that ask, its person present, and SHALL else refuse as `touch`, or as `ledger` where it cannot read the copy. It SHALL believe no key that the cloud alone names. The cloud alone SHALL check the member's role until weir's reader of the ledger reads roles.
+
+#### Scenario: Asks of a member who does not stand
+
+- **WHEN** asks come whose touch is 8 hours old, whose touch is more than 5 minutes ahead, of a member no key stands for, and with a ledger that cannot be read
+- **THEN** they are refused for `touch`, `touch`, `touch` and `ledger`, and one line names the account and why its ledger is not read
+
+### Requirement: The place and its terminal are checked in the form's words
+
+`flume host` SHALL refuse an ask with a `v10.RelayRefused` as `place` where the account's `host.toml` does not name its drive or the drive has no such place, as `ended` where the place's agent has ended, and as `terminal` where the agent's terminal offers no relay.
+
+#### Scenario: A place or a terminal that is not there
+
+- **WHEN** asks come of a drive the file does not name, of a place the drive does not have, and of a terminal that offers no relay
+- **THEN** they are refused for `place`, `place` and `terminal`
+
+### Requirement: A sleeping agent wakes only where the ask says so
+
+`flume host` SHALL refuse an ask of a sleeping agent as `asleep`, and where the ask says to wake it, SHALL resume its session with none of the member's words and then relay it. It SHALL refuse as `wake` where the agent does not live after that, and where the agent sleeps waiting on an answer, whose question stays open.
+
+#### Scenario: A sleeping agent
+
+- **WHEN** an ask comes for a talk that hibernates, and then the same with `wake`
+- **THEN** the first is refused for `asleep`, and the second wakes the agent and is offered
+
+### Requirement: A computer carries eight relays at once
+
+`flume host` SHALL carry at most 8 relays at once, over every account, and SHALL refuse an ask past them as `busy`.
+
+#### Scenario: A ninth relay
+
+- **WHEN** a computer carries eight relays over two connections and a ninth is asked
+- **THEN** it is refused for `busy`, and once one of the eight ends another is offered
+
+### Requirement: A relay is sealed between the page and the computer
+
+`flume host` SHALL answer an ask that stands with a `v10.RelayOffered` of a P-256 key made for that relay alone, signed with the ask by the host's Ed25519 key. It SHALL seal each line to the page, and open each of the page's, as version 10 names it, so that nobody between the two reads one (`a-launchs-terminal-is-relayed-encrypted-end-to-end`).
+
+#### Scenario: The cloud's own vector
+
+- **WHEN** the vector that the cloud made of one whole relay is read
+- **THEN** the offer's signed bytes, the touch's message and each sealed line of the computer's are the vector's, and each of the page's lines opens to the vector's
+
+### Requirement: A relay to a page keeps nothing it carried
+
+No screen, no key pressed and no typed word of a relay to a page SHALL stand in a store, a line of flume host's, a trace or an error (`a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing`).
+
+#### Scenario: A page that types
+
+- **WHEN** a page asks for a live fix whose screen is `secret-screen`, is offered, and types `secret-typed` and then `enter`
+- **THEN** it opens the screen, then a screen that holds what it typed, the agent took `secret-typed`, and no line of flume host's and no held state holds either
+
+### Requirement: A page gets the newest screen as fast as it draws
+
+`flume host` SHALL send the next screen only once the page has said that it saw the last, and then the newest alone. The first screen that changes after the page's keys SHALL go at once, and any other no sooner than 100 milliseconds after the one before. A line over 262,144 bytes SHALL go as `unread`.
+
+#### Scenario: A page that has not drawn the last screen
+
+- **WHEN** three screens come before the page has said that it saw the first
+- **THEN** the page gets the first alone, and once it has seen it the newest alone
+
+### Requirement: A relay to a page says why it ended
+
+A relay to a page SHALL end with a `v10.RelayEnded`: `gone` where the agent's terminal goes or the page sends lines faster than the terminal takes them, `time` 8 hours after the touch, `permission` where the member's key stands no more in the computer's copy of the ledger, read again each minute, `seal` where a line does not open or its number is not the next, and `stopped`, before the close, as `flume host` stops.
+
+#### Scenario: Each end
+
+- **WHEN** a relay's agent is killed, its time comes, its member's key stands no more, a line comes out of its turn, and `flume host` stops
+- **THEN** it ends for `gone`, `time`, `permission`, `seal` and `stopped`
+
+### Requirement: A relay ends soon after its page or its connection goes
+
+A relay SHALL end, with nothing sent, within a second after its page leaves it or its connection drops. A connection lost unseen drops within the bound of the socket's pings.
+
+#### Scenario: A connection that drops
+
+- **WHEN** the connection of four of eight relays drops
+- **THEN** four end, and the computer has room for four more

@@ -425,9 +425,32 @@ Version 9 SHALL hold one message, `Kinds`, which names `boomdrive.host.report` a
 
 ### Requirement: Version 9's Rust stands apart until the pinned copy holds it
 
-While the pinned copy lacks version 9, `crates/flume-host-socket/src/unpublished/v9.rs` SHALL hold what weir's generator writes from the cloud's own version 9, and `flume_host_socket::check` SHALL hold a `v9.Kinds` to it. Once the pinned copy holds version 9, that folder SHALL be gone.
+While the pinned copy lacks version 9, `crates/flume-host-socket/src/unpublished/v9.rs` SHALL hold what weir's generator writes from the cloud's own version 9, and `flume_host_socket::check` SHALL hold a `v9.Kinds` to it. Once the pinned copy holds version 9, that file SHALL be gone.
 
 #### Scenario: The pin moves to a copy that holds version 9
 
 - **WHEN** the test `version_nine_stands_apart_only_while_the_pinned_copy_lacks_it` runs with a pinned copy that holds `sockets/flume-host/v9/`
-- **THEN** it fails, naming the folder to remove
+- **THEN** it fails, naming what to remove
+
+### Requirement: Version 10 holds the messages of a terminal's relay
+
+Version 10 SHALL hold eight messages: `RelayAsked`, `RelayKeys` and `RelayLeft`, which name `boomdrive.account.write`, and `RelayOffered`, `RelayRefused`, `RelayScreen`, `RelayEnded` and `Terminals`, which name `boomdrive.host.report`.
+
+#### Scenario: The messages and their examples
+
+- **WHEN** the test `version_ten_holds_the_messages_of_a_relay` reads version 10
+- **THEN** it holds the eight alone, each naming its permission, and each example passes the check and comes back from its Rust type as the same JSON
+
+#### Scenario: Parts out of their form
+
+- **WHEN** the test `version_tens_messages_take_their_forms` checks messages each with one part out of its form, a short key, nonce or signature, a place that is no id of the store, a reason the form does not name, a number below 0 and a sealed line past its limit among them
+- **THEN** the check refuses each, naming the message and the part
+
+### Requirement: Version 10's Rust stands apart until the pinned copy holds it
+
+While the pinned copy lacks version 10, `crates/flume-host-socket/src/unpublished/v10.rs` SHALL hold what weir's generator writes from the cloud's own version 10, and `flume_host_socket::check` SHALL hold each `v10.` message to it. Once the pinned copy holds version 10, that file SHALL be gone.
+
+#### Scenario: The pin moves to a copy that holds version 10
+
+- **WHEN** the test `version_ten_stands_apart_only_while_the_pinned_copy_lacks_it` runs with a pinned copy that holds `sockets/flume-host/v10/`
+- **THEN** it fails, naming what to remove

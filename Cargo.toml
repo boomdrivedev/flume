@@ -140,6 +140,13 @@ weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "05c466cd495
 # weir's other crates
 # (weir-instance-holds-the-one-check-of-a-value-against-its-version).
 weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "05c466cd495a35522731a1b248ef3c55675bcd46" }
+# weir's one reader of a computer's own copy of an account's ledger, and
+# its one check of a member's signature, at the revision of weir's other
+# crates: flume host checks by them the member who asks for an agent's
+# terminal (weir-reads-the-hosts-copy-of-the-ledger-for-every-tool,
+# a-launchs-terminal-is-relayed-encrypted-end-to-end).
+weir-ledger = { git = "https://github.com/boomdrivedev/weir", rev = "05c466cd495a35522731a1b248ef3c55675bcd46" }
+weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "05c466cd495a35522731a1b248ef3c55675bcd46" }
 # weir's skeleton of a resident, at the revision of weir's other crates:
 # the opening of a tool's store for a drive, its runtime and the tasks it
 # tracks, the kit its tests run in, a tool's version and its order, and
