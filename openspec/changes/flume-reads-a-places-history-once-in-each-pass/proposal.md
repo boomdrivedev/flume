@@ -11,7 +11,7 @@ The history also grows with each restart of a stage: over nine retried starts of
 - **flume host keeps the checked events of each store while the store is open.** Every settle and every other read shares them, and each read adds the new events alone.
 - **It keeps only the events that have their place for good:** those up to the head that the store's object confirmed. It reads that border first and then the rows, and it reads the events after the border anew each time. The border is a number of the store's log. In a store with no cloud, every event has its place at once.
 - **A base's count takes each agent's last known state.** A settle asks the terminal about its own place's agent alone, and once.
-- **A place with nothing submitted asks the merge queue nothing.** A place that has something submitted takes its state from what flume host hears by its one subscription. A settle asks for a base's records only where they moved, and asks the inbox only where an outcome can wait there.
+- **A place with nothing submitted asks the merge queue nothing.** A place that has something submitted takes its state from what flume host hears by its one subscription. A settle asks for a base's records only where they moved.
 - **A place's state still comes from its events by the one function,** and each answer stays the same.
 - **Three proofs join the checks.** One counts the reads and the asks of one settle, with 20 places and with 200, of a base place too. One counts the old rows that each of nine restarts of one stage reads: none, at the ninth as at the first. The last compares each read with a read from nothing, in a store that syncs with a cloud that puts another computer's event before ours.
 

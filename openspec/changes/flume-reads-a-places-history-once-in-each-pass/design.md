@@ -17,7 +17,7 @@ See `proposal.md` for why. The state that shapes the approach:
 
 **Goals:**
 
-- One settle of one place reads the new rows alone, asks the terminal once and the merge queue at most once, with 20 places and with 200.
+- One settle of one place reads the new rows alone, asks the terminal once and the merge queue's records at most once, with 20 places and with 200.
 - One reading of the store's order: a read equals what a read from nothing gives, before and after the cloud orders events.
 
 **Non-Goals:**
@@ -51,7 +51,7 @@ An event that settles between steps 1 and 2 is read as not settled, which costs 
 
 A number is the log's `seq_num.global`. The row number `n` of a table is never a border or a kept number, since a rebase numbers rows again. `own_records` gives the log's number: its readers in the core hold their position in memory beside the same store, and use it only as a mark that grows.
 
-The query of step 2 runs only where the leader's head or border differs from the last read's, or a commit by this value ended since. Otherwise no event is new, and the last read's events after the border stand. So a settle that asks for 200 places runs no 200 queries.
+The query of step 2 runs only where the leader's head or border differs from the last read's. A commit moves the head before it returns, whichever writer of the process made it. Otherwise no event is new, and the last read's events after the border stand. So a settle that asks for 200 places runs no 200 queries.
 
 ### 3. A place's events are found as the materializers find them
 
@@ -100,8 +100,10 @@ This departs from `flume-reads-sluices-records-on-sluice-hosts-socket@fc1d9d42ad
 | nothing submitted, heard | reads what was heard, and asks nothing |
 | nothing submitted, not heard | asks nothing |
 | nothing submitted, in a settle that names no place, not heard | reads its repository once, for all such places together |
-| something submitted, heard | reads what was heard: at most one ask |
+| something submitted, heard | reads what was heard: at most one ask of the records, and one of the inbox while the submission is open |
 | something submitted, not heard | asks as now |
+
+The inbox is asked at each settle of an open submission, for the settled place alone (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
 
 Something is submitted where flume submitted the place, keeps an earlier entry of it, or holds a submit that a stop cut off.
 
@@ -109,22 +111,9 @@ flume host goes on following only the repositories of `flume-host-keeps-watch-an
 
 *Alternative: follow the repository of every working place.* It would read such a landing at once, against that claim, and each landing in a busy repository would then start a settle for work that it cannot move.
 
-### 9. The inbox is asked where an outcome can wait
+### 9. The counts
 
-The records are read before the inbox. A settle of an open submission asks the inbox where one of these holds:
-
-- nothing is heard
-- this process read no inbox of the place whole since its last submit
-- the records give the own entry or an earlier one decided, its landing refused, or no entry
-- the branch is held, and the entry is not a request's
-- the last inbox was not read, passed a branch over, or left an outcome not confirmed
-- flume acted on an outcome from the record that no inbox gave yet
-
-In every other case the records say that nothing of the place is decided, so the inbox has nothing new. The act on an outcome, its confirmation and the last inbox before a landed place is tidied stay (`flume-confirms-an-outcome-only-once-it-acted-on-it`). The marks are memory: after a restart the first settle asks.
-
-### 10. The counts
-
-`LiveStoreDrive` counts the rows of the log that it read, those among them that it had read before, the events that it checked and the events that it gave out. The fakes of the terminal and the merge queue log their calls. The proof of one settle runs the real stores with those fakes, as `real_stores.rs` does, and compares whole logs of calls between 20 and 200 places, so a new ask for each place fails it whatever its name. It settles a place at work, a submitted place and a base place, whose settle goes through `on_branch`.
+`LiveStoreDrive` counts the rows of the log that it read, those among them that it had read before, the events that it checked and the events that it gave out. The fakes of the terminal and the merge queue log their calls. The proof of one settle runs the real stores with those fakes, as `real_stores.rs` does, and compares whole logs of calls between 20 and 200 places, so a new ask for each place fails it whatever its name. It settles a place at work, a submitted place and a base place, whose settle goes through `on_branch`. The counts take the one ask of the inbox at each settle of an open submission as it is.
 
 The proof of the restarts retries one stage nine times over the same stores and reads the counts around each. The old rows are none at each. The build of the restarted place's own state goes over all its events in memory, which this change leaves so.
 
@@ -135,7 +124,6 @@ The proof with a cloud runs weir's fake cloud (`weir_resident::kit::Cloud`), whi
 - [The events of a store stay in memory while it is open] → They are the checked values that each read made and dropped, once and not many times over. `HeldStates` keeps the built states already.
 - [A read holds the lock while it checks new events] → Only the first read of an opened store checks its whole log, which each settle does many times now. Each later read checks the new events alone.
 - [An overview older than a change by a hand] → The next overview comes from the same subscription and starts a settle. flume's own acts mark the folder (decision 7).
-- [An outcome that waits in the inbox with no sign in the records] → sluice writes an outcome's delivery with the record it decides. The first inbox after a submit and after a restart is asked whatever the records say.
 - [weir's checker is not on weir's main] → The first task stops there and says so. No later task begins before it.
 
 ## Migration Plan
