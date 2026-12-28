@@ -420,6 +420,7 @@ mod tests {
             title: None,
             goals: None,
             intent_brief: None,
+            rules: vec![],
             notes_of: None,
             id: PlaceId::new("/d/places/1/train--spring"),
             repository: "/r".into(),

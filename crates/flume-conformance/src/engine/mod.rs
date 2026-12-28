@@ -54,6 +54,7 @@ pub mod offered_launches;
 pub mod open;
 pub mod open_sessions;
 pub mod own_settings;
+pub mod piece_rules;
 pub mod place_line;
 pub mod place_status;
 pub mod places;
@@ -165,5 +166,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(clones::scenarios());
     every.extend(titles::scenarios());
     every.extend(repository_rules::scenarios());
+    every.extend(piece_rules::scenarios());
     every
 }

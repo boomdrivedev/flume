@@ -379,6 +379,7 @@ pub fn flumes_own() -> Vec<Kind> {
             .cloned()
             .unwrap_or_else(|| panic!("the fake's own kinds hold {name}@2"));
         leaving.version = 3;
+        leaving.stages[0].work_rules = true;
         leaving.stages[0]
             .prompt
             .push_str("\n\nRun nothing that the merge queue runs on your work anyway.");

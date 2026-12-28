@@ -170,6 +170,23 @@ impl Engine {
         let group = self.group_at(&held, index, &head);
         let listed = self.may_name(&held);
         let kinds = self.kinds_named(&held);
+        // Read as a fresh start reads them, and nothing kept of it.
+        let rules = match held.place.rules.first().filter(|_| declared.work_rules) {
+            None => None,
+            Some(_) => {
+                let wanted =
+                    resolved.and_then(|resolved| RulesWanted::of(&held.place, stage, &resolved));
+                match wanted.map(|wanted| self.read_rules(&wanted)) {
+                    Ok(Ok(text)) => Some(text),
+                    Ok(Err(RuleUnread { rule, why })) => {
+                        return Answer::refused(format!(
+                            "the stage {stage}'s prompt holds the rule {rule}, which flume could not read: {why}"
+                        ))
+                    }
+                    Err(why) => return Answer::refused(why),
+                }
+            }
+        };
         match self.fill(
             &held,
             index,

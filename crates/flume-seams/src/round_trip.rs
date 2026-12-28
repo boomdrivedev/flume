@@ -114,6 +114,7 @@ fn stage() -> Stage {
         without_goals: false,
         without_intent: false,
         repository_rules: false,
+        work_rules: false,
     }
 }
 
@@ -162,6 +163,7 @@ fn statechart_kind() -> Kind {
                         standing: None,
                         without_goals: false,
                         without_intent: false,
+                        work_rules: true,
                         agents: ChartAgents::Entries(vec![settings(), Settings::default()]),
                         join: Join::Count(2),
                         deliverables: vec![Deliverable::Commits],
@@ -180,6 +182,7 @@ fn statechart_kind() -> Kind {
                         standing: None,
                         without_goals: false,
                         without_intent: false,
+                        work_rules: false,
                         agents: ChartAgents::Rule {
                             rule: "every-file".into(),
                             pattern: Some("personas/*.md".into()),
@@ -306,6 +309,7 @@ pub(crate) fn held() -> HeldState {
             title: None,
             goals: None,
             intent_brief: None,
+            rules: vec![],
             id: PlaceId::new("/r/places/bump--one"),
             repository: "/r".into(),
             address: Some("acme/acme".into()),
@@ -828,6 +832,7 @@ fn a_launch() {
         title: Some("A settle reads each place once".into()),
         goals: Some("Ship the surfaces.\n".into()),
         intent_brief: Some("The surfaces are quick".into()),
+        rules: vec!["b-rule@2".into(), "a-rule@1".into()],
         priority_from: PriorityFrom::Launch,
         id: Some("unit-7f3a".into()),
     });
@@ -927,6 +932,28 @@ fn a_places_goals_and_intent_words_round_trip() {
     assert_eq!(json["intent_brief"]["from"], "claims");
     round_trips(place);
     assert_eq!(TextFrom::Launch.to_string(), "launch");
+}
+
+/// A launch and a place that name no rule write none, so one kept before
+/// rules reads as one that names none.
+#[test]
+fn a_launchs_rules_round_trip() {
+    let rules = vec!["b-rule@2".to_string(), "a-rule@1".to_string()];
+    let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
+    assert!(json.get("rules").is_none(), "{json}");
+    round_trips(Launch::default());
+    round_trips(Launch {
+        rules: rules.clone(),
+        ..Launch::default()
+    });
+    let mut place = held().place;
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert!(json.get("rules").is_none(), "{json}");
+    round_trips(place.clone());
+    place.rules = rules;
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert_eq!(json["rules"], serde_json::json!(["b-rule@2", "a-rule@1"]));
+    round_trips(place);
 }
 
 /// kinds-profile's "A kind kept by an older flume".
@@ -1065,6 +1092,7 @@ fn a_held_state_with_a_command_stage() {
     let command = |program: CommandProgram| ChartStage {
         work_rules: false,
         repository_rules: false,
+        work_rules: false,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
@@ -5400,6 +5428,20 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
     assert_eq!(bare, stage());
 }
 
+/// A stage that asks for the rules of its work reads back so, and one that
+/// does not writes no key for it, so a kind held before reads as it did.
+#[test]
+fn a_stage_that_asks_for_the_works_rules() {
+    let asks = Stage {
+        work_rules: true,
+        ..stage()
+    };
+    round_trips(asks.clone());
+    assert_eq!(serde_json::to_value(&asks).unwrap()["work_rules"], true);
+    let silent = serde_json::to_value(stage()).unwrap();
+    assert_eq!(silent.get("work_rules"), None);
+}
+
 #[test]
 fn a_held_state_with_where_its_kind_came_from() {
     // A held state whose kind came from the host's source acme, with its
@@ -5647,6 +5689,19 @@ fn a_stage_with_two_agents_keeps_both() {
 fn a_binding() {
     round_trips(BindingRead::Read {
         binding: held().place.binding,
+    });
+    round_trips(Answered::Printed {
+        text: "a rule\n".into(),
+    });
+    round_trips(Answered::Not {
+        why: "it exited 2".into(),
+    });
+    round_trips(RulesRead::Read { one: None });
+    round_trips(RulesRead::Read {
+        one: Some(vec!["rules".into(), "print".into()]),
+    });
+    round_trips(RulesRead::CouldNotRead {
+        reason: "no such repository".into(),
     });
     round_trips(BindingRead::CouldNotRead {
         reason: "fetch failed".into(),

@@ -796,6 +796,7 @@ pub(crate) mod tests {
             without_goals: false,
             without_intent: false,
             repository_rules: false,
+            work_rules: false,
         }
     }
 

@@ -385,6 +385,7 @@ fn launch_event(
         title: place.title.clone(),
         goals: place.goals.clone(),
         intent_brief: place.intent_brief.clone(),
+        rules: place.rules.clone(),
     };
     let known = |of: &Option<String>| of.as_deref().map(digest);
     v10::PlaceLaunched {

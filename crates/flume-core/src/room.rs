@@ -650,6 +650,9 @@ pub struct WaitingStage {
     pub wants: RoomWanted,
 }
 
+/// A stage that waits: its place and its index there.
+type Waits = (PlaceId, usize);
+
 /// A stage waiting for room.
 pub(crate) struct Waiting {
     pub place: PlaceId,

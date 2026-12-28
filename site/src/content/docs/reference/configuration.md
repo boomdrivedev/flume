@@ -1031,8 +1031,8 @@ and status says why under the host's addresses.
 ## The repository's `.config/flume.toml`
 
 flume reads it from git at a revision, never from the working copy. It
-reads the `[profiles]` table at the repository's default branch as the
-host's copy holds it, with no fetch, and the kinds at the base's current
+reads the `[profiles]` and `[rules]` tables at the repository's default
+branch as the host's copy holds it, with no fetch, and the kinds at the base's current
 revision for each launch. A place keeps what its launch read. flume
 never writes it.
 
@@ -1069,6 +1069,9 @@ refused rather than taking it.
 place = "git-worktree"
 change = "openspec"
 merge_queue = "sluice"
+
+[rules]
+one = ["cat-rule", "--whole"]
 
 [kinds.docs]
 branch = "docs"
@@ -1184,6 +1187,37 @@ command = ["devenv", "shell", "--", "boom", "rules"]
 A key that flume does not know in this table, or a value of another
 form, gives no rules either, and the reason names the key.
 
+### `[rules]`
+
+How the repository prints a rule that a launch names by
+[`--rule`](/reference/commands/#flume-launch). flume knows nothing else of
+where or how a repository keeps its rules, and runs the command only for a
+stage that asks for them ([`work_rules`](#a-stage)).
+
+| Key | Values | Meaning |
+|---|---|---|
+| `one` | a list of words | The command that prints one rule: a program and its arguments, one word at least and none empty. flume adds the rule, `<name>@<version>`, as the last word. |
+
+With `one = ["cat-rule", "--whole"]`, the rule `names-are-lowercase@3` is
+what `cat-rule --whole names-are-lowercase@3` prints. flume runs it once
+for each rule at each fresh start of an agent of such a stage, in the place's folder and
+through no shell. It runs under your login environment, `PATH`, `HOME`,
+`USER`, `LOGNAME`, `SHELL`, `TMPDIR` and `LANG`, with the stage's
+[`drive_variables`](#drive_variables), each set to the place's drive. It
+gets no variable of an account, and nothing from the shell of the place's
+repository. A command that needs that shell names it first, as in
+`["devenv", "shell", "--", "cat-rule"]`.
+
+All that the command prints on its output goes to the agent byte for
+byte. A rule is not read where the command exits other than `0`, prints
+nothing or only white space, prints what is no UTF-8 text, or runs for
+more than 30 seconds, after which flume ends it. The stage then
+[waits](/guides/callers-and-waits/#a-stage-that-waits-on-a-rule).
+
+flume reads the table at each start, so a command mended on the default
+branch serves the places that stand already. A launch that names a rule is
+refused where the default branch gives no `one`, or one of another form.
+
 ### `[kinds]`
 
 The repository's own kinds, in the kind format below. A kind named
@@ -1218,8 +1252,8 @@ in it refuses the launch, naming the field.
 `flume launch --kinds <file>` names a file in the same format, read
 from disk at the launch with its prompts beside it, the source `launch`.
 Its kinds stand over the repository's and flume's own for a bare name,
-for that launch alone, and need no lock. Its `[profiles]` and
-`[agents]` tables, if any, are not read.
+for that launch alone, and need no lock. Its `[profiles]`, `[rules]`
+and `[agents]` tables, if any, are not read.
 
 ## The locks of kinds
 

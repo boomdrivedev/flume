@@ -52,6 +52,8 @@ pub struct SettingsFile {
     pub goals: Option<GivenText>,
     /// The words of the place's intent, with where they came from.
     pub intent_brief: Option<GivenText>,
+    /// The rules that the launch named for the place's work.
+    pub rules: Vec<String>,
     /// The newest entry of the branch that the merge queue held at the
     /// launch.
     pub before: Option<String>,

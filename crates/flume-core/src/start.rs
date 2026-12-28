@@ -622,7 +622,7 @@ impl Engine {
                 PromptPart::Checks => checks.clone(),
             }
         };
-        let mut text = render(&stage.prompt, fill)?;
+        let mut text = render(&stage.prompt, fill, rules)?;
         if !asks(&stage.prompt, PromptPart::Needs) {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);

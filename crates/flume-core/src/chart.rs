@@ -621,6 +621,7 @@ fn session(
             without_goals: stage.without_goals,
             without_intent: stage.without_intent,
             repository_rules: stage.repository_rules,
+            work_rules: stage.work_rules,
         },
         command: vec![],
     };
@@ -684,6 +685,7 @@ fn command_session(
             without_goals: false,
             without_intent: false,
             repository_rules: false,
+            work_rules: false,
         },
         command,
     };

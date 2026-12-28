@@ -2062,6 +2062,11 @@ pub struct PlaceRecord {
     /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent_brief: Option<GivenText>,
+    /// The rules that the launch named for the work, each as
+    /// `<name>@<version>`, as given and in its order. Nothing after the
+    /// launch changes them (a-launch-fixes-what-its-place-runs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its

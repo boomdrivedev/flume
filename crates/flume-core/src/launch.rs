@@ -65,6 +65,7 @@ use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::machine::decide::Decides;
 use crate::own::Table;
 use crate::reading::reads_change;
+use crate::rules::refused_rules;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
 use crate::standing::{Standing, StandingHere};
 use crate::subject::refused_title;
@@ -88,13 +89,15 @@ impl Engine {
     /// that its caller names, by the flag or by the environment, and that no
     /// event could hold is refused before anything is asked or made.
     pub fn launch(&self, launch: &Launch) -> Answer {
+        let rules = launch.rules.join("\n");
         for (what, text) in [
-            ("brief", &launch.brief),
-            ("goals", &launch.goals),
-            ("intent's words", &launch.intent_brief),
+            ("brief", launch.brief.as_deref()),
+            ("goals", launch.goals.as_deref()),
+            ("intent's words", launch.intent_brief.as_deref()),
+            ("rules", Some(rules.as_str())),
         ] {
             let what = format!("the {what} of {}", launch.name);
-            if let Some(refused) = self.refused_secret(&what, text.as_deref()) {
+            if let Some(refused) = self.refused_secret(&what, text) {
                 return refused;
             }
         }
@@ -959,6 +962,9 @@ impl Engine {
         if let Some(words) = launch.title.as_deref().and_then(refused_title) {
             return Err(Lack::Kind.of(words));
         }
+        if let Some(words) = refused_rules(&launch.rules) {
+            return Err(Lack::Kind.of(words));
+        }
         limits::Branch::asked("the launch's base", &launch.base)
             .map_err(|words| Lack::Repository.of(words))?;
         let kinds = self.resolver.kinds();
@@ -1004,6 +1010,13 @@ impl Engine {
         } = self
             .bind(repository, &binding)
             .map_err(|reason| Lack::Repository.of(format!("{repository}'s binding: {reason}")))?;
+        // The command alone is read, and never run, so no launch waits on it
+        // (a-launch-answers-without-waiting-on-an-agent).
+        if let Some(rule) = launch.rules.first() {
+            self.rule_command(repository).map_err(|why| {
+                Lack::Repository.of(format!("the launch names the rule {rule}, and {why}"))
+            })?;
+        }
         self.on_a_places_branch(repository, &launch.base)
             .map_err(|words| Lack::Repository.of(words))?;
         // A standing role's base was read for its first checkout at its
@@ -1378,6 +1391,7 @@ impl Engine {
                 title: launch.title.clone(),
                 goals,
                 intent_brief,
+                rules: launch.rules.clone(),
             },
             phase: Phase::Making {
                 by: self.host.command(),

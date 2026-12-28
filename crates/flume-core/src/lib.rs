@@ -683,6 +683,7 @@ mod tests {
             title: None,
             goals: None,
             intent_brief: None,
+            rules: vec![],
             notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),

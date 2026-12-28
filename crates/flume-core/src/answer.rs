@@ -619,6 +619,11 @@ pub struct PlaceStatus {
     /// none (a-launch-carries-parameters-that-flume-never-reads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<String>,
+    /// The rules that its launch named for the work, each as
+    /// `<name>@<version>`, in the launch's order; none where it named none
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
     pub lands: bool,
     pub phase: Phase,
     /// Each readiness step's outcome and words.

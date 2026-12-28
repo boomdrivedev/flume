@@ -727,6 +727,7 @@ impl Engine {
             brief: place.brief.clone(),
             goals: place.goals.as_ref().map(TextStatus::of),
             intent_brief: place.intent_brief.as_ref().map(TextStatus::of),
+            rules: place.rules.clone(),
             params: place.params.clone(),
             lands: place.kind.lands,
             phase: held.phase.clone(),

@@ -592,6 +592,7 @@ impl PlaceState {
                 title: settings.title,
                 goals: settings.goals,
                 intent_brief: settings.intent_brief,
+                rules: settings.rules,
             },
             phase: Phase::Making { by: String::new() },
             readiness: Readiness::default(),
