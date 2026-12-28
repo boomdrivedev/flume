@@ -81,9 +81,6 @@ pub enum Untaken {
 pub struct Taken {
     /// How many were taken in.
     pub taken: usize,
-    /// Whether one of them can move the place, as each can but an account's
-    /// windows.
-    pub moves: bool,
     /// Each that was refused and removed, in words.
     pub refused: Vec<String>,
     /// Each that does not read, by its path and why.
@@ -229,11 +226,9 @@ pub fn left_by(folder: &str, agent: &str) -> Vec<Value> {
 /// that stood when it was called is taken in, refused or found not to read,
 /// or waits by [`Taken::waits`].
 pub fn take_in(engine: &Engine, place: &PlaceId) -> Taken {
-    let mut moves = false;
-    let taken = take_in_from(&engine.place_folder(place), |id, message| {
-        take(engine, place, id, message).map(|took| moves |= took != Took::Windows)
-    });
-    Taken { moves, ..taken }
+    take_in_from(&engine.place_folder(place), |id, message| {
+        take(engine, place, id, message)
+    })
 }
 
 /// Takes in the messages of `place` within its settle, once the settle
@@ -335,8 +330,8 @@ fn take_in_each(
 }
 
 /// Takes in `message`, whose id is `id`, through the core's own acts, with
-/// the secret of the start that it names, and gives what it took.
-fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result<Took, Untaken> {
+/// the secret of the start that it names.
+fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result<(), Untaken> {
     let agent = message.agent.as_str();
     let held = engine
         .held(place)
@@ -357,7 +352,7 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
             }
             engine
                 .exited(agent, &start.secret.0, *code)
-                .map(|_| Took::Word)
+                .map(drop)
                 .map_err(Untaken::Failed)
         }
         Said::Hook(said) => {
@@ -376,7 +371,7 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
                     .map_err(Untaken::Refused)?,
             };
             let took = crate::profiles::take_said(&folder, agent, id, said)?;
-            let looked_at = match (took, live) {
+            match (took, live) {
                 // A limit goes to the account now, of a live start too: no
                 // settle reads the agent of a stage that its caller stopped.
                 (Took::Failure, _) => engine.limit_told(place, agent).map_err(Untaken::Failed),
@@ -385,16 +380,14 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
                     .map(drop)
                     .map_err(Untaken::Failed),
                 (Took::Windows, None) | (Took::Word, _) => Ok(()),
-            };
-            looked_at.map(|()| took)
+            }
         }
     }
 }
 
 /// Takes in the messages of `place`, or of every place where it is none, and
 /// says by `say` each that was refused, and each that waits or does not
-/// read, once while flume host runs. A place of which one that can
-/// move it was taken in is settled next.
+/// read, once while flume host runs.
 pub fn take_in_every(engine: &Engine, place: Option<&PlaceId>, say: &Say) {
     static STANDS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let once = |words: String| {
@@ -418,9 +411,6 @@ pub fn take_in_every(engine: &Engine, place: Option<&PlaceId>, say: &Say) {
     };
     for place in places {
         let taken = take_in(engine, &place);
-        if taken.moves {
-            engine.agent_said(&place);
-        }
         for words in &taken.refused {
             say(&refused(words));
         }

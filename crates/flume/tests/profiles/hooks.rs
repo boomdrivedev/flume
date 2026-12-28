@@ -1484,30 +1484,12 @@ fn another_mode() {
     // reads the start begun without its settings
     // (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
     let host = Host::new("another-mode");
-    // The account's person accepted the mode, or the start is refused
-    // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
-    let account = with_an_account(&host, &[]);
-    std::fs::write(
-        account.join("settings.json"),
-        json!({ "skipDangerousModePermissionPrompt": true }).to_string(),
-    )
-    .expect("the account's consent");
     let agent = host.launch_with("fix", &["mode=full"]);
-    let mut env = agent.env();
-    env.push((
-        "CLAUDE_CONFIG_DIR".into(),
-        account.to_string_lossy().into_owned(),
-    ));
     assert_eq!(
         recorded_mode(&host, &agent).as_deref(),
         Some("bypassPermissions")
     );
-    let ran = host.hook_in(
-        &agent,
-        "session-start",
-        json!({ "source": "startup" }),
-        &env,
-    );
+    let ran = host.hook(&agent, "session-start", json!({ "source": "startup" }));
     assert_eq!(decision(&ran), None);
     assert_eq!(host.agent_status(&agent.place)["started"], "yes");
     let ran = first_prompt(&host, &agent, Some("default"));

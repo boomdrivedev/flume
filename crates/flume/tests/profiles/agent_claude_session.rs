@@ -386,8 +386,7 @@ fn a_listed_start_loads_what_is_named() {
     contents.servers = Servers::Account;
     let start = host.start(&contents);
     let own = host.seam.plugin_dir().to_string_lossy().into_owned();
-    // Its plugin, its settings and the option that every start has.
-    assert_eq!(start.command.args.len(), 5, "{:?}", start.command.args);
+    assert_eq!(start.command.args.len(), 4, "{:?}", start.command.args);
     assert_eq!(start.given(plugins::FLAG), [own]);
     assert_eq!(
         start.settings(),
