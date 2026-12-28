@@ -288,7 +288,9 @@ by `LaunchOffered`: the `launch`, the `lease`'s number and its
 its brief, base, stream, priority and intent, and whether its submission
 is held. In version 7 it also holds the launch's `parameters`, text or
 null, which flume keeps byte for byte for the kind's command stages and
-never reads. It offers it again at the same number with a later expiry for
+never reads. In version 9 it holds no hold, and can hold the
+`planned_work`, the unit or the bolt of the plan that the launch runs, and
+`saved`, a saved commit to go on from. It offers it again at the same number with a later expiry for
 each renewal of a taken lease, and at the next number once a lease
 lapses. flume host reads each launch's offers, takes and declines from
 its store's log, of every writer, planning's and each host's, in the
@@ -315,7 +317,16 @@ the host's bound and the stream's. Where it lacks nothing, it takes the
 offer by `LeaseTaken`: the `launch`, the `lease`'s number, a new
 `place`'s id, its `host` and `at`, once for each number. Where it lacks
 one, it declines the offer by `LaunchDeclined`, once for each lack it
-names, and takes it once it lacks nothing.
+names, and takes it once it lacks nothing. flume fetches no saved commit
+yet, so it declines an offer that names one, for its `repository`.
+
+A launch at a newer lease, and a later launch of the same planned work
+under the same kind and name, goes on from the branch that this computer
+kept of the earlier one, at its head. It waits while the earlier place
+stands with files not committed. A branch that flume kept of other planned
+work under that name moves to `<branch>--<launch>-<lease>`, named for the
+lease that left it, with every commit; flume host's log gives its new name
+and its head.
 
 A take launches a place only once it is settled and the first take of
 its number in the store's order, while its lease's expiry is after the

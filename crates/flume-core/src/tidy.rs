@@ -606,12 +606,23 @@ impl Engine {
         let Some(lease) = state.and_then(|state| state.lease.clone()) else {
             return Ok(false);
         };
-        let offer = self.drive_of(place).offer_of(&lease.launch)?;
-        Ok(offer.is_some_and(|offer| offer.lease > lease.number))
+        let drive = self.drive_of(place);
+        let Some(offer) = drive.offer_of(&lease.launch)? else {
+            return Ok(false);
+        };
+        if offer.lease > lease.number {
+            return Ok(true);
+        }
+        if offer.offer.planned_work.is_none() {
+            return Ok(false);
+        }
+        let offers = drive.offers()?.into_iter();
+        let mut later = offers.skip_while(|of| of.launch != offer.launch);
+        Ok(later.any(|of| of.tries_the_work_of(&offer)))
     }
 
-    /// The head of the branch of `place` that a newer lease of its launch
-    /// goes on from, as the host's copy holds it.
+    /// The head of the branch of `place` that a newer lease of its launch, or
+    /// a later try of its work, goes on from, as the host's copy holds it.
     pub(crate) fn goes_on_from(&self, place: &PlaceRecord) -> Option<Revision> {
         if !self.launch_goes_on(place).unwrap_or(false) {
             return None;

@@ -128,7 +128,7 @@ pub trait DriveStore: Send + Sync {
 
     /// Each launch that the store's settled events offer, as
     /// [`Offers`] folds `v1.LaunchOffered`, `v7.LaunchOffered`,
-    /// `v1.LeaseTaken` and `v5.LaunchDeclined` in the store's settled order: its newest
+    /// `v9.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined` in the store's settled order: its newest
     /// offer's facts, its newest lease's number and the newest expiry
     /// offered at each number, each take of each lease in that order with
     /// its place, host and time, and each decline with its host, lack,

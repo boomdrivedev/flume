@@ -181,6 +181,11 @@ pub fn scenarios<H: PlaceHarness>() -> Vec<Scenario<H>> {
             cites: &["78", "83"],
             run: take_up_at_the_head::<H>,
         },
+        Scenario {
+            name: "place: set-aside moves a branch to another name at its head, and refuses a name that is taken and a branch that stands not",
+            cites: &["78", "83"],
+            run: set_aside_with_every_commit::<H>,
+        },
     ]
 }
 
@@ -267,6 +272,47 @@ fn take_up_at_the_head<H: PlaceHarness>(harness: &H) -> Outcome {
         other => return Err(format!("read the taken-up worktree as {other:?}")),
     }
     as_stood("the take-up", &place.location, true)
+}
+
+/// seam-contracts' "Set-aside over each place profile"
+/// (one-live-place-for-each-repository-kind-and-name).
+fn set_aside_with_every_commit<H: PlaceHarness>(harness: &H) -> Outcome {
+    let (place, _) = made(harness, "aside")?;
+    let head = harness.commit(&place);
+    ensure_eq!(harness.seam().remove(&place), Removed::Removed, "remove");
+    let (repository, branch) = (place.repository.as_str(), place.branch.as_str());
+    let taken = harness.branch(repository, "fix/taken");
+    ensure!(
+        harness
+            .seam()
+            .set_aside(repository, branch, "fix/taken")
+            .is_err(),
+        "a branch was moved over another"
+    );
+    ensure_eq!(
+        (
+            harness.head(repository, branch),
+            harness.head(repository, "fix/taken")
+        ),
+        (Some(head.clone()), Some(taken)),
+        "the two heads after a refusal"
+    );
+    ensure!(
+        harness
+            .seam()
+            .set_aside(repository, "fix/none", "fix/none--1")
+            .is_err(),
+        "a branch that stands not was moved"
+    );
+    let to = format!("{branch}--launch-a-1");
+    ensure_eq!(
+        harness.seam().set_aside(repository, branch, &to),
+        Ok(head.clone()),
+        "the head of the branch moved aside"
+    );
+    ensure_eq!(harness.head(repository, &to), Some(head), "its head");
+    ensure_eq!(harness.head(repository, branch), None, "its old name");
+    Ok(())
 }
 
 /// The location of the standing role's place `desk--<name>` of

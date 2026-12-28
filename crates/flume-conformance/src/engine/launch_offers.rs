@@ -12,6 +12,7 @@
 
 use super::base_places::{mend, train_naming};
 use super::command_stages::{command_stage, params_of, the_move, update_of, UPDATE};
+use super::kept_branches::record;
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
 use super::selected::{LAUNCH_OFFERED, PLACE_ENDED, PLACE_LAUNCHED, STAGE_STARTED};
@@ -188,6 +189,41 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: a newer lease waits while an older place of its launch stands with files not committed, says so in status, and is launched once they are gone",
             cites: &["52", "81"],
             run: a_newer_lease_waits_for_an_old_place_with_files,
+        },
+        Scenario {
+            name: "launch offers: a second try of a planned work goes on from the branch that its first try left on this computer, at its head and with no head named, whether the first place ended or its computer slept",
+            cites: &["52", "102"],
+            run: a_second_try_goes_on_from_the_kept_branch,
+        },
+        Scenario {
+            name: "launch offers: a second try whose first try ran on another computer starts from its base",
+            cites: &["102"],
+            run: a_second_try_with_no_kept_branch,
+        },
+        Scenario {
+            name: "launch offers: a second try waits while the first one's place stands with files not committed, and goes on from its commit once they are gone",
+            cites: &["52", "102"],
+            run: a_second_try_waits_for_files,
+        },
+        Scenario {
+            name: "launch offers: a branch that flume kept of other planned work moves aside with its commits and its record, and the launch starts from its base; one with no record of flume's is left and the offer declined",
+            cites: &["52", "102"],
+            run: a_branch_of_other_work_moves_aside,
+        },
+        Scenario {
+            name: "launch offers: an offer that names no planned work takes up no kept branch of another launch and moves none, and is declined naming the branch",
+            cites: &["52", "102"],
+            run: an_offer_of_no_planned_work_moves_nothing,
+        },
+        Scenario {
+            name: "launch offers: an offer of version 9 past its expiry, and one whose work a later launch tries again, start nothing",
+            cites: &["102"],
+            run: an_offer_withdrawn_or_tried_again_starts_nothing,
+        },
+        Scenario {
+            name: "launch offers: an offer that names a saved commit is declined for its repository, naming the commit, and begins nothing",
+            cites: &["102"],
+            run: an_offer_of_a_saved_commit_is_declined,
         },
         Scenario {
             name: "launch offers: An offer's priority and a role's: an offer at priority 4, taken and settled, launches its place at 4, which status gives from an offer",
@@ -1864,6 +1900,249 @@ fn another_computer_takes_a_base_place_up(_: &()) -> Outcome {
     ensure_eq!(now, head, "the branch");
     let half = world.held(&of.half_id).ok_or("the unit's place went")?;
     ensure_eq!(half.phase, Phase::Live, "the unit's phase");
+    Ok(())
+}
+
+/// The offer in version 9 of the planned work `work`, as `launch`.
+fn try_of(world: &World, launch: &str, work: &str) -> Offer {
+    Offer {
+        work: Some(work.into()),
+        ..Offer::new(launch, 1, half_an_hour(world))
+    }
+}
+
+/// The first try of `offer`'s work, launched, with one commit on its branch
+/// and nothing merged, and ended where `ended`: its place and that commit.
+fn first_try(world: &World, offer: &Offer, ended: bool) -> Result<(PlaceId, Revision), String> {
+    let id = launched_from(world, offer)?;
+    let head = world.commit(&format!("{}/{}", offer.kind, offer.name), &["mend.rs"]);
+    if ended {
+        let dropped = world.engine().drop_place(&id, true);
+        ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
+        world.offers_drive().settle();
+    }
+    Ok((id, head))
+}
+
+/// launch-offers' "A second try of a unit".
+fn a_second_try_goes_on_from_the_kept_branch(_: &()) -> Outcome {
+    for (kind, name, ended) in [
+        ("fix", "store-drives", true),
+        ("fix", "store-drives", false),
+        ("train", "spring", false),
+    ] {
+        let case = format!("{kind}, ended {ended}");
+        let world = World::new();
+        let spring = offered_spring(&world);
+        let offer = Offer {
+            kind: kind.into(),
+            name: name.into(),
+            ..spring
+        };
+        let of = |launch: &str| Offer {
+            launch: launch.into(),
+            work: Some("work-1".into()),
+            expires_at: half_an_hour(&world),
+            ..offer.clone()
+        };
+        let (id, head) = first_try(&world, &of("launch-a"), ended)?;
+        world.host.advance(60 * 60);
+        world.bring_offer(&of("launch-b"));
+        let (launched, left) = looks(&world)?;
+        ensure_eq!(launched, 1, format!("{case}: the places, left {left:?}"));
+        let held = world.held(&id).ok_or("no place of the second try")?;
+        ensure_eq!(held.phase, Phase::Live, "{case}: its phase");
+        let launch = held.place.launch_id.as_deref();
+        ensure_eq!(launch, Some("launch-b"), "{case}: its launch");
+        ensure_eq!(held.place.take_up, Some(head.clone()), "{case}: its start");
+        let branch = format!("{kind}/{name}");
+        let now = world.git.branch_head(REPOSITORY, &branch);
+        ensure_eq!(now, Some(head), "{case}: its branch");
+        ensure_eq!(world.declines(), vec![], "{case}: the declines");
+        ensure_eq!(record(&world, &branch), None, "{case}: the record");
+        ensure_eq!(world.place.log.count("set_aside"), 0, "{case}: moves aside");
+        ensure_eq!(world.queue.log.count("close"), 0, "{case}: the closes");
+    }
+    Ok(())
+}
+
+/// launch-offers' "A second try with no kept branch".
+fn a_second_try_with_no_kept_branch(_: &()) -> Outcome {
+    let first = "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0";
+    let world = World::new();
+    world.keep_clone();
+    world.bring_offer(&try_of(&world, "launch-a", "work-1"));
+    world.bring_take("launch-a", 1, first, "hst-other");
+    world.host.advance(60 * 60);
+    world.bring_offer(&try_of(&world, "launch-b", "work-1"));
+    let (launched, left) = looks(&world)?;
+    ensure_eq!(launched, 1, format!("the places, left {left:?}"));
+    let held = world.held(&World::id("fix", "store-drives"));
+    let held = held.ok_or("no place of the second try")?;
+    ensure_eq!(held.place.take_up, None, "what it took up");
+    let main = world.git.branch_head(REPOSITORY, "main");
+    ensure_eq!(Some(held.place.base_revision), main, "where it starts");
+    Ok(())
+}
+
+/// launch-offers' "A second try beside files that nobody committed".
+fn a_second_try_waits_for_files(_: &()) -> Outcome {
+    for ended in [true, false] {
+        let world = World::new();
+        world.keep_clone();
+        let offer = try_of(&world, "launch-a", "work-1");
+        let id = launched_from(&world, &offer)?;
+        let head = world.commit("fix/store-drives", &["mend.rs"]);
+        let holds = Holds {
+            uncommitted: vec!["notes.md".into()],
+            ..Holds::default()
+        };
+        world.place.set_holds(&id.0, holds);
+        if ended {
+            let dropped = world.engine().drop_place(&id, true);
+            ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
+            world.offers_drive().settle();
+        }
+        world.bring_offer(&try_of(&world, "launch-b", "work-1"));
+        let (launched, left) = looks(&world)?;
+        ensure_eq!(launched, 0, "launched beside the file");
+        ensure!(
+            left.iter()
+                .any(|why| why.contains(&id.0) && why.contains("notes.md")),
+            "{left:?}"
+        );
+        ensure!(world.place.exists(&id.0), "the file went");
+
+        world.place.set_holds(&id.0, Holds::default());
+        world.engine().settle(None);
+        let (launched, left) = looks(&world)?;
+        ensure_eq!(launched, 1, format!("the places, left {left:?}"));
+        let held = world.held(&id).ok_or("no place of the second try")?;
+        ensure_eq!(held.place.take_up, Some(head), "what it took up");
+    }
+    Ok(())
+}
+
+/// launch-offers' "A branch of other work under the same name".
+fn a_branch_of_other_work_moves_aside(_: &()) -> Outcome {
+    let branch = "fix/store-drives";
+    let moved = "fix/store-drives--launch-a-1";
+    for recorded in [true, false] {
+        let world = World::new();
+        world.keep_clone();
+        let (id, head) = first_try(&world, &try_of(&world, "launch-a", "work-1"), true)?;
+        let before = record(&world, branch).ok_or("no record of the kept branch")?;
+        if !recorded {
+            let key = HostKey::Kept {
+                repository: REPOSITORY.into(),
+                branch: branch.into(),
+            };
+            let version = world.store.read_host(&key).ok_or("no record")?.version;
+            world.store.write_host(&key, Some(version), None);
+        }
+        world.bring_offer(&try_of(&world, "launch-b", "work-2"));
+        let (launched, left) = looks(&world)?;
+        if !recorded {
+            ensure_eq!(launched, 0, "launched over a branch that is not flume's");
+            let now = world.git.branch_head(REPOSITORY, branch);
+            ensure_eq!(now, Some(head), "the branch that is not flume's");
+            let declines = world.declines();
+            ensure!(
+                matches!(declines.as_slice(), [(_, 1, _, lack, words)]
+                    if lack == "repository" && words.contains(branch)),
+                "the declines: {declines:?}"
+            );
+            continue;
+        }
+        ensure_eq!(launched, 1, format!("the places, left {left:?}"));
+        let held = world.held(&id).ok_or("no place of the other work")?;
+        ensure_eq!(held.place.take_up, None, "what it took up");
+        let main = world.git.branch_head(REPOSITORY, "main");
+        let now = world.git.branch_head(REPOSITORY, branch);
+        ensure_eq!(now, main, "the new branch");
+        let now = world.git.branch_head(REPOSITORY, moved);
+        ensure_eq!(now, Some(head.clone()), "the branch moved aside");
+        ensure_eq!(record(&world, moved), Some(before), "its record");
+        ensure_eq!(record(&world, branch), None, "the record of the old name");
+        let said = world.host.logged.calls();
+        ensure!(
+            said.iter()
+                .any(|line| line.contains(moved) && line.contains(&head.0)),
+            "the log names not the branch moved aside: {said:?}"
+        );
+    }
+    Ok(())
+}
+
+/// launch-offers' "An offer that names no planned work".
+fn an_offer_of_no_planned_work_moves_nothing(_: &()) -> Outcome {
+    for parameters in [None, Some(serde_json::Value::Null)] {
+        let world = World::new();
+        world.keep_clone();
+        let (_, head) = first_try(&world, &try_of(&world, "launch-a", "work-1"), true)?;
+        world.bring_offer(&Offer {
+            parameters,
+            ..Offer::new("launch-b", 1, half_an_hour(&world))
+        });
+        let (launched, _) = looks(&world)?;
+        ensure_eq!(launched, 0, "the places");
+        let declines = world.declines();
+        ensure!(
+            matches!(declines.as_slice(), [(_, 1, _, lack, words)]
+                if lack == "repository" && words.contains(&head.0)),
+            "the declines: {declines:?}"
+        );
+        let now = world.git.branch_head(REPOSITORY, "fix/store-drives");
+        ensure_eq!(now, Some(head), "the kept branch");
+    }
+    Ok(())
+}
+
+/// launch-offers' "An offer that is withdrawn or tried again".
+fn an_offer_withdrawn_or_tried_again_starts_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    world.bring_offer(&try_of(&world, "launch-a", "work-1"));
+    world.host.advance(31 * 60);
+    let (launched, _) = looks(&world)?;
+    ensure_eq!(launched, 0, "launched past its expiry");
+    ensure_eq!(world.takes().len(), 0, "the takes past its expiry");
+
+    world.bring_offer(&Offer {
+        expires_at: half_an_hour(&world),
+        ..try_of(&world, "launch-a", "work-1")
+    });
+    world.bring_offer(&try_of(&world, "launch-b", "work-1"));
+    let (launched, left) = looks(&world)?;
+    ensure_eq!(launched, 1, format!("the places, left {left:?}"));
+    let takes = world.takes();
+    ensure!(
+        matches!(takes.as_slice(), [(launch, ..)] if launch == "launch-b"),
+        "the takes: {takes:?}"
+    );
+    Ok(())
+}
+
+/// launch-offers' "An offer that names a saved commit".
+fn an_offer_of_a_saved_commit_is_declined(_: &()) -> Outcome {
+    let saved = "5598233e9f0c2b3a5598233e9f0c2b3a5598233e";
+    let world = World::new();
+    world.keep_clone();
+    let (_, head) = first_try(&world, &try_of(&world, "launch-a", "work-1"), true)?;
+    world.bring_offer(&Offer {
+        saved: Some(saved.into()),
+        ..try_of(&world, "launch-b", "work-1")
+    });
+    let (launched, _) = looks(&world)?;
+    ensure_eq!(launched, 0, "the places");
+    let declines = world.declines();
+    ensure!(
+        matches!(declines.as_slice(), [(launch, 1, _, lack, words)]
+            if launch == "launch-b" && lack == "repository" && words.contains(saved)),
+        "the declines: {declines:?}"
+    );
+    let now = world.git.branch_head(REPOSITORY, "fix/store-drives");
+    ensure_eq!(now, Some(head), "the kept branch");
     Ok(())
 }
 

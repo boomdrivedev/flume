@@ -441,6 +441,12 @@ impl Git {
         self.text(&["branch", "-D", branch]).map(drop)
     }
 
+    /// The branch `branch` renamed to `to`, `git branch -m`, which never
+    /// overwrites a branch; git's words where it refused.
+    pub fn rename_branch(&self, branch: &str, to: &str) -> Result<(), String> {
+        self.text(&["branch", "-m", branch, to]).map(drop)
+    }
+
     /// The git fetcher's one fetch of `remote`: every branch of it taken
     /// to `refs/remotes/<remote>/`, pruned, which sets
     /// `refs/remotes/<remote>/HEAD` where it is unset and never moves it,

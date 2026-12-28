@@ -17,8 +17,11 @@
 //! It drops a place of its own whose launch the settled order offers at a
 //! newer lease, and keeps its branch, from which the newer lease goes on
 //! (a-host-has-no-runner,
-//! a-launch-granted-again-starts-from-its-base). Once a place of a launch
-//! landed, on any host and under any lease, it drops each other place of its
+//! a-launch-granted-again-starts-from-its-base). A later launch of the same
+//! planned work, a second try of it, replaces the earlier launch in the same
+//! way, and goes on from its branch
+//! (a-unit-that-came-back-is-tried-again-or-dropped). Once a place of a
+//! launch landed, on any host and under any lease, it drops each other place of its
 //! own of that launch, and takes and declines no offer of it.
 
 use crate::joined::SharedState;
@@ -107,14 +110,39 @@ fn holds_words(holds: &Holds) -> String {
     format!("it holds {}", words.join("; "))
 }
 
-/// Where the places of the leases before the newest of `offer` ran, of
-/// `places`, the store's, for the host `host`. A place that a computer
+/// The tries of the work of the offer at `at` that `offers`, in the order in
+/// which each was first offered, hold before it.
+fn tries_before(offers: &[OfferFacts], at: usize) -> Vec<&OfferFacts> {
+    let earlier = offers[..at].iter();
+    earlier
+        .filter(|of| offers[at].tries_the_work_of(of))
+        .collect()
+}
+
+/// Whether `place` is of a lease that `offer` replaces: an older one of its
+/// launch, or one of a launch of `before`, the earlier tries of its work.
+fn replaces(offer: &OfferFacts, before: &[&OfferFacts], place: &PlaceFacts) -> bool {
+    place.lease.as_ref().is_some_and(|lease| {
+        (lease.launch == offer.launch && lease.number < offer.lease)
+            || before.iter().any(|of| of.launch == lease.launch)
+    })
+}
+
+/// Where the places of the leases before the newest of `offer`, and of each
+/// of `before`, the earlier tries of its work, ran, of `places`, the
+/// store's, for the host `host`. A place that a computer
 /// refused made no branch. One of this host's counts once it was launched,
 /// and one of another's once its lease was taken, since that computer can
 /// have opened its branch and gone to sleep before its launch reached here.
-fn ran_before(offer: &OfferFacts, places: &[PlaceFacts], host: &str) -> Again {
+fn ran_before(
+    offer: &OfferFacts,
+    before: &[&OfferFacts],
+    places: &[PlaceFacts],
+    host: &str,
+) -> Again {
     let mut again = Again::default();
     let earlier = offer.leases.iter().filter(|of| of.number < offer.lease);
+    let earlier = earlier.chain(before.iter().flat_map(|of| &of.leases));
     for take in earlier.filter_map(NumberFacts::first_take) {
         let place = places.iter().find(|place| place.id == take.place);
         let ended = place.and_then(|place| place.ended.as_ref());
@@ -152,8 +180,10 @@ impl Engine {
     /// again, so a take launches once across a restart
     /// (every-act-of-flume-is-safe-to-repeat). Before all else of an
     /// offer, it drops each place of its own whose launch the offer offers
-    /// at a newer lease, as `flume drop` drops it, its `PlaceEnded`
-    /// `dropped` committed under its own lease first. Where a place of the
+    /// at a newer lease, or whose work it offers again as a later launch, as
+    /// `flume drop` drops it, its `PlaceEnded` `dropped` committed under its
+    /// own lease first. It takes and launches nothing of a launch whose work
+    /// a later launch tries again. Where a place of the
     /// offer's launch landed, it drops each other place of its own of the
     /// launch in the same way, whatever its lease, and passes over the
     /// offer. It answers what it
@@ -166,9 +196,13 @@ impl Engine {
             .map_err(|why| format!("flume's store {} gives no offers: {why}", drive.id()))?;
         let now = self.host.now();
         let mut decided = OffersDecided::default();
+        let tries: Vec<_> = (0..offers.len())
+            .map(|at| tries_before(&offers, at))
+            .collect();
         // The store's places are read once, and only where a lease was
         // replaced.
-        let replaced = offers.iter().any(|offer| offer.lease > 1);
+        let replaced = offers.iter().any(|offer| offer.lease > 1)
+            || tries.iter().any(|before| !before.is_empty());
         let places = if replaced {
             drive
                 .places()
@@ -176,16 +210,21 @@ impl Engine {
         } else {
             vec![]
         };
-        for offer in &offers {
+        for (offer, before) in offers.iter().zip(&tries) {
             if let Some(landed) = landing_of(&offer.launch, &places) {
                 self.drop_landed(of, offer, landed, &places, &mut decided);
                 continue;
             }
-            if !self.drop_replaced(of, offer, &places, &mut decided) {
+            // The later try goes on from what this one left.
+            let later = tries.iter().flatten();
+            if later.into_iter().any(|of| of.launch == offer.launch) {
+                continue;
+            }
+            if !self.drop_replaced(of, offer, before, &places, &mut decided) {
                 continue;
             }
             let number = offer.lease;
-            let again = ran_before(offer, &places, host);
+            let again = ran_before(offer, before, &places, host);
             let live = offer.expires_at(number).is_some_and(|at| after(at, now));
             let first = offer.newest().and_then(NumberFacts::first_take);
             if let Some(take) = first {
@@ -274,7 +313,8 @@ impl Engine {
 
     /// Drops each place of this host's in the drive `of` that `places`, the
     /// store's, holds under a lease of `offer`'s launch older than its
-    /// newest, with no end: as `flume drop` drops it, its `PlaceEnded`
+    /// newest, or of a launch of `before`, the earlier tries of its work,
+    /// with no end: as `flume drop` drops it, its `PlaceEnded`
     /// `dropped` committed under its own lease, then its agent ended and
     /// the place tidied
     /// (a-host-has-no-runner, a-launch-granted-again-starts-from-its-base).
@@ -287,6 +327,7 @@ impl Engine {
         &self,
         of: &str,
         offer: &OfferFacts,
+        before: &[&OfferFacts],
         places: &[PlaceFacts],
         decided: &mut OffersDecided,
     ) -> bool {
@@ -296,8 +337,7 @@ impl Engine {
         );
         let mut clear = true;
         for place in places {
-            let lease = place.lease.as_ref();
-            if !lease.is_some_and(|of| of.launch == offer.launch && of.number < offer.lease) {
+            if !replaces(offer, before, place) {
                 continue;
             }
             let waits = match self.drop_older(of, place, &words, decided) {
@@ -377,7 +417,7 @@ impl Engine {
             None => "it is not removed yet".into(),
         };
         Some(format!(
-            "an earlier place of the launch still stands at {}: {why}",
+            "an earlier place of its work still stands at {}: {why}",
             held.place.location
         ))
     }
@@ -697,7 +737,10 @@ impl Engine {
     /// (a-launch-carries-parameters-that-flume-never-reads,
     /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
     /// No clone there, or no base the clone gives, is the lack
-    /// `repository`. A decision, `resolving` [`Resolving::Offered`], reads
+    /// `repository`. So is a saved commit that the offer names, since flume
+    /// fetches none yet: the launch goes on from it on another host, and is
+    /// never begun anew here in silence
+    /// (a-launch-granted-again-starts-from-its-base). A decision, `resolving` [`Resolving::Offered`], reads
     /// an offer naming no base at the branch [`Engine::decided_branch`]
     /// gives; the launch from a take records the default branch as every
     /// launch does.
@@ -714,6 +757,12 @@ impl Engine {
                 offered.repository
             ))
         })?;
+        if let Some(saved) = &offered.saved {
+            return Err(Lack::Repository.of(format!(
+                "the offer names the saved commit {} of the launch {}, lease {}, to go on from, and the flume of this host cannot fetch a saved commit",
+                saved.head, saved.launch, saved.lease
+            )));
+        }
         let base = match &offered.base {
             Some(base) => base.clone(),
             // A decision is a read, and records nothing: it decides at a

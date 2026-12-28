@@ -194,6 +194,13 @@ pub trait Place: Send + Sync {
     /// location (one-live-place-for-each-repository-kind-and-name).
     fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp;
 
+    /// The branch `branch` moved to the name `to`, with every commit that it
+    /// holds, and its head there; or why it was not, with the branch as it
+    /// stood. It is refused where a branch `to` stands, and no commit and no
+    /// other branch is touched
+    /// (one-live-place-for-each-repository-kind-and-name).
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String>;
+
     /// Each readiness step the repository declares at `revision`, run in
     /// the place with an environment that carries nothing of the
     /// caller's, stopping at the first that fails

@@ -386,6 +386,23 @@ impl Place for FakePlace {
         TakenUp::Made
     }
 
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.log
+            .push(format!("set_aside {repository} {branch} {to}"));
+        if let Some(reason) = &lock(&self.state).refusal {
+            return Err(reason.clone());
+        }
+        let Some(head) = self.git.branch_head(repository, branch) else {
+            return Err(format!("no branch named '{branch}'"));
+        };
+        if self.git.branch_exists(repository, to) {
+            return Err(format!("a branch named '{to}' already exists"));
+        }
+        self.git.set_branch(repository, to, &head);
+        self.git.delete_branch(repository, branch);
+        Ok(head)
+    }
+
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         let gate = lock(&self.ready_gate).clone();
         if let Some(gate) = gate {

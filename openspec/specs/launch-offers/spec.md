@@ -82,8 +82,7 @@ A place launched from a take SHALL have the take's place id and run in the host'
 
 ### Requirement: An offer brings its launch's parameters
 
-flume host SHALL decide a `v7.LaunchOffered` as it decides a `v1.LaunchOffered`, and offers of one launch in the two forms SHALL be one launch, whose newest lease counts. The parameters of a `v7.LaunchOffered` SHALL be the launch's, byte for byte, and null SHALL be none. flume SHALL read none of them, and put none of them in a prompt, its log or a status (`a-launch-carries-parameters-that-flume-never-reads`). flume SHALL pass over `v9.LaunchOffered`, which can name a saved commit to go on from.
-
+flume host SHALL decide a `v7.LaunchOffered` as it decides a `v1.LaunchOffered`, and offers of one launch in the two forms SHALL be one launch, whose newest lease counts. The parameters of a `v7.LaunchOffered` SHALL be the launch's, byte for byte, and null SHALL be none. flume SHALL read none of them, and put none of them in a prompt, its log or a status (`a-launch-carries-parameters-that-flume-never-reads`).
 #### Scenario: An offer's parameters
 
 - **WHEN** the engine scenario `an_offers_parameters_reach_its_command` launches a place from a settled take of a `v7.LaunchOffered` of a kind whose first stage runs `rollway planning find {{params}}`
@@ -103,6 +102,29 @@ flume host SHALL decide a `v7.LaunchOffered` as it decides a `v1.LaunchOffered`,
 
 - **WHEN** the unit test `offers_of_two_versions_are_one_launch` folds offers of one launch in versions 1 and 7, in either order
 - **THEN** they give one launch, at its newest lease, with that lease's parameters
+
+### Requirement: An offer of version 9 names its planned work
+
+flume host SHALL decide, take, decline and renew a `v9.LaunchOffered` as it does the two older forms, which are one launch with it. It asks for no hold. Two launches SHALL be tries of one work where the offers of both name the same planned work, in one repository and under one kind and name. flume host SHALL neither take nor launch a launch whose work a later launch tries again (`a-unit-that-came-back-is-tried-again-or-dropped`).
+
+#### Scenario: An offer of version 9
+
+- **WHEN** the unit test `an_offer_of_version_9_names_its_work_and_its_saved_commit` folds an offer of version 1 at lease 1 and one of version 9 at lease 2 of one launch, and compares it with launches of the same work, of other work and of none
+- **THEN** they give one launch at lease 2 with its parameters, its planned work, its saved commit and no hold, and only a launch of the same work under the same kind and name is another try of it
+
+#### Scenario: An offer that is withdrawn or tried again
+
+- **WHEN** the engine scenario `an_offer_withdrawn_or_tried_again_starts_nothing` brings an offer of version 9 that nobody renews until it expired, and then an offer whose work a later launch tries again, both live
+- **THEN** the first is neither taken nor launched, and of the two the later launch alone is
+
+### Requirement: An offer that names a saved commit is never begun anew in silence
+
+flume host SHALL decline an offer that names a saved commit, naming `repository` and, in its words, the commit, since flume fetches no saved commit yet. It SHALL start no place for it (`a-launch-granted-again-starts-from-its-base`).
+
+#### Scenario: An offer that names a saved commit
+
+- **WHEN** the engine scenario `an_offer_of_a_saved_commit_is_declined` brings an offer of version 9 whose `saved` names a commit, on a host that keeps a branch of the same work
+- **THEN** the host declines it naming `repository` and the commit, launches nothing, and the kept branch stands as it stood
 
 ### Requirement: A launch from a won take that flume refuses ends refused
 
@@ -195,6 +217,15 @@ Where the store's settled order offers a place's launch at a newer lease's numbe
 - **WHEN** the engine scenario `a_newer_lease_waits_for_an_old_place_with_files` offers a launch at lease 2 while its place holds a file that is not committed, with its end and without, and then the file goes
 - **THEN** lease 2 is not taken while the place stands, its status names the folder and the file, and the launch is launched once the place is gone
 
+### Requirement: A later try replaces an earlier try's place
+
+A place of an earlier try of a launch's planned work SHALL be dropped, and waited for, as a place of an older lease of the launch is (`a-unit-that-came-back-is-tried-again-or-dropped`).
+
+#### Scenario: A second try beside files that nobody committed
+
+- **WHEN** the engine scenario `a_second_try_waits_for_files` offers a work again while the place of its first try holds a file that is not committed, with its end and without, and then the file goes
+- **THEN** the offer waits naming the folder and the file, and the new place then goes on from the first try's commit
+
 ### Requirement: A replaced lease leaves the branch and the places on it
 
 The end of a place for a newer lease of its launch SHALL remove no branch. A place on the branch of a base place SHALL neither hold up the base place's newer lease nor be ended by it (`places-are-independent`, `a-launch-granted-again-starts-from-its-base`).
@@ -206,7 +237,7 @@ The end of a place for a newer lease of its launch SHALL remove no branch. A pla
 
 ### Requirement: A launch granted again goes on from its branch
 
-A launch from a take of a lease whose launch had an earlier place SHALL go on from that place's branch, at the branch's head, with no head named. A base place SHALL take its branch up where the merge queue lands it, on its remote or on the computer that holds it, and any other place the branch that this computer kept. Only where the branch is gone SHALL the launch start from its base (`a-launch-granted-again-starts-from-its-base`).
+A launch from a take of a lease whose launch, or an earlier try of whose work, had an earlier place SHALL go on from that place's branch, at the branch's head, with no head named. A base place SHALL take its branch up where the merge queue lands it, on its remote or on the computer that holds it, and any other place the branch that this computer kept. Only where the branch is gone SHALL the launch start from its base (`a-launch-granted-again-starts-from-its-base`).
 
 #### Scenario: An old place that had commits
 
@@ -222,6 +253,34 @@ A launch from a take of a lease whose launch had an earlier place SHALL go on fr
 
 - **WHEN** the same engine scenario has the half built unit's place hold a file that is not committed
 - **THEN** the base place goes on, the unit's lease 2 waits naming the folder and the file, and the unit goes on from its commit once the file is gone
+
+#### Scenario: A second try of a unit
+
+- **WHEN** the engine scenario `a_second_try_goes_on_from_the_kept_branch` ends a fix with one commit on its branch and nothing merged, or leaves it, or a base place, standing past its lease, and offers the same planned work as another launch in version 9
+- **THEN** the new place stands on the same branch at the same head, with no head named, no decline and no refusal
+
+#### Scenario: A second try with no kept branch
+
+- **WHEN** the engine scenario `a_second_try_with_no_kept_branch` offers a work again whose first try another computer took, and whose branch this computer does not hold
+- **THEN** the new place starts from its base
+
+### Requirement: A kept branch of other work moves aside
+
+Where the newest place that this computer made under an offer's kind and name was of other planned work, and flume keeps a record of its branch, flume SHALL move the branch to `<branch>--<launch>-<lease>` of the lease that left it, with every commit and its record. It SHALL name the branch, its head and its new name in its log, and start the new place from its base (`one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: A branch of other work under the same name
+
+- **WHEN** the engine scenario `a_branch_of_other_work_moves_aside` keeps a branch with one commit of one planned work, and offers another planned work under the same kind and name, with flume's record of the branch and without
+- **THEN** with the record the commit stands on the branch's new name, its record with it, and the new place starts from its base; without it the branch stands as it stood and the offer is declined naming it
+
+### Requirement: A branch of nobody's that flume knows blocks an offer
+
+An offer whose branch stands SHALL be declined naming the branch and its head, with the branch left as it stands, where flume knows neither that the branch is of the offer's work nor that it kept it of other planned work (`one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: An offer that names no planned work
+
+- **WHEN** the engine scenario `an_offer_of_no_planned_work_moves_nothing` offers a launch in version 1, and one in version 7, under the name of a kept branch of another launch
+- **THEN** the offer is declined naming `repository` and the branch's head, and the branch stands as it stood
 
 ### Requirement: A base place's branch is never opened anew while it may stand
 

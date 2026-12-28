@@ -576,6 +576,49 @@ fn an_offer_of_version_7_is_given_with_its_parameters() {
     });
 }
 
+/// drive-store-profile's "An offer of version 9": it takes its launch's row
+/// too, and is given with its planned work, also by the store opened again.
+#[test]
+fn an_offer_of_version_9_is_given_with_its_planned_work() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut args = offered(2, "2026-12-11T11:00:00Z").args();
+        let fields = args.as_object_mut().expect("an object");
+        fields.remove("hold_submission");
+        args["parameters"] = serde_json::Value::Null;
+        args["planned_work"] = serde_json::json!({"type": "unit", "id": "u-1"});
+        let brought = [
+            offered(1, "2026-12-11T10:00:00Z"),
+            Event::read("v9.LaunchOffered", args).expect("an offer of version 9"),
+        ];
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        kit.tasks()
+            .core(move |_| drive.commit(&brought).expect("the offers taken"))
+            .await;
+        opened.stop().await;
+        let again = Opened::at(kit.state()).await;
+        assert_eq!(
+            offers_and_takes(&again.drive).await,
+            [format!("{LAUNCH} 2 2026-12-11T11:00:00Z")]
+        );
+        let drive = again.drive.clone();
+        let offers = kit
+            .tasks()
+            .core(move |_| {
+                let offers = drive.offers().expect("the offers");
+                let alone = drive.offer_of(LAUNCH).expect("the launch's offer");
+                assert_eq!(alone.as_ref(), offers.first(), "the launch's alone");
+                offers
+            })
+            .await;
+        assert_eq!(offers.len(), 1, "{offers:?}");
+        assert_eq!(offers[0].lease, 2);
+        let work = offers[0].offer.planned_work.as_ref().expect("its work");
+        assert_eq!((work.type_.as_str(), work.id.as_str()), ("unit", "u-1"));
+        again.stop().await;
+    });
+}
+
 /// The place of the host's own take.
 const OURS: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
 
@@ -1412,7 +1455,6 @@ fn the_tables_give_what_the_events_mean() {
             (9, "Handover"),
             (9, "Confirmation"),
             (9, "Known"),
-            (9, "LaunchOffered"),
         ] {
             for example in examples_in(version, event) {
                 idle.push(read(&format!("v{version}.{event}"), example));

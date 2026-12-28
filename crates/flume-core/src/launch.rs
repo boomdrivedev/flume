@@ -62,7 +62,9 @@
 //! A launch that the drive grants again names no head and takes its own
 //! branch up: a base place's where the branch lives, on its remote or on
 //! this computer, with nothing opened, and any other's where this computer
-//! kept it (a-launch-granted-again-starts-from-its-base).
+//! kept it (a-launch-granted-again-starts-from-its-base). So does a later
+//! launch of the same planned work. A branch that this computer kept of
+//! other planned work moves aside to a name of its own.
 
 use crate::context::{refused_rules, GOALS};
 use crate::machine::asks::requests::SetupBegins;
@@ -1237,7 +1239,32 @@ impl Engine {
         // (one-live-place-for-each-repository-kind-and-name).
         let again = resolving.again();
         let queue = merge_queue.as_deref();
-        let earlier = queue.filter(|_| crate::base::base_place(&kind) && again.began());
+        // Whose branch stands is asked of an offer alone, since any other
+        // launch names the head that it takes up.
+        let held = match (resolving, checkouts) {
+            (Resolving::Asked, _) | (_, Some(_)) => None,
+            _ if again.here => self
+                .history
+                .branch_held(repository, &branch)
+                .map_err(|why| branch_unread(&branch, &why))?,
+            _ => self.history.head(repository, &branch),
+        };
+        let whose = match &held {
+            Some(_) => self
+                .whose_branch(launch, &location, &branch)
+                .map_err(|why| branch_unread(&branch, &why))?,
+            None => Whose::Unknown,
+        };
+        let aside = match (&whose, &held) {
+            (Whose::Other(lease), Some(head)) if !crate::base::base_place(&kind) => {
+                self.aside(repository, &branch, head, lease)?
+            }
+            _ => None,
+        };
+        let earlier = queue.filter(|_| {
+            let other = matches!(whose, Whose::Other(_));
+            crate::base::base_place(&kind) && again.began() && !other
+        });
         let stands = |head| (Some(TakeUp { head, record: None }), false);
         let (take_up, branch_gone) = match (checkouts, &launch.take_up) {
             (None, None) if earlier.is_some() => {
@@ -1254,15 +1281,13 @@ impl Engine {
                 )))
             }
             (Some(_), None) => (None, false),
+            (None, _) if aside.is_some() => (None, false),
             (None, named) => {
-                // A launch granted again goes on from the branch that this
-                // computer kept of it, at its head now
-                // (a-launch-granted-again-starts-from-its-base).
+                // A launch granted again, and a later try of its work, goes
+                // on from the branch that this computer kept of it, at its
+                // head now (a-launch-granted-again-starts-from-its-base).
                 let kept = match named {
-                    None if again.here => self
-                        .history
-                        .branch_held(repository, &branch)
-                        .map_err(|why| branch_unread(&branch, &why))?,
+                    None if matches!(whose, Whose::Own) => held,
                     named => named.clone(),
                 };
                 self.standing_branch(repository, &kind, &launch.name, &branch, &id, kept.as_ref())
@@ -1558,7 +1583,161 @@ impl Engine {
             params,
             take_up,
             branch_gone,
+            aside,
         })
+    }
+
+    /// Whose the branch `branch` is that stands in the repository of
+    /// `launch`, an offer's: that of the newest place that this computer
+    /// made at `location` on it, whatever its drive, a refused one aside,
+    /// since that made none. It is the launch's own where the place was of
+    /// the launch or of another try of its work, and another's where both
+    /// name their planned work and the two differ. Of any other place, a
+    /// person's or one whose offer names no work, it is not known. Or why a
+    /// store cannot be read (one-live-place-for-each-repository-kind-and-name).
+    fn whose_branch(&self, launch: &Launch, location: &str, branch: &str) -> Result<Whose, String> {
+        let (Some(of), Some(asked)) = (&launch.drive, &launch.id) else {
+            return Ok(Whose::Unknown);
+        };
+        let records = self.drives.host_records();
+        let made_here = |id: &str| -> Result<bool, String> {
+            Ok(records.records_of(id)?.iter().any(|event| match event {
+                host_store::Event::PlaceRegistered(of) => of.location_path.to_string() == location,
+                _ => false,
+            }))
+        };
+        let mut newest: Option<(Option<Seconds>, String, PlaceFacts)> = None;
+        for drive in self.drives.drives()? {
+            for place in self.drives.store(&drive).places()? {
+                let ended = place.ended.as_ref();
+                let refused = ended.is_some_and(|ended| ended.outcome == "refused");
+                let at = rfc3339_read(&place.launch.launched_at);
+                let older = newest.as_ref().is_some_and(|(newest, ..)| *newest > at);
+                if place.launch.branch == branch && !refused && !older && made_here(&place.id)? {
+                    newest = Some((at, drive.clone(), place));
+                }
+            }
+        }
+        let Some((_, drive, place)) = newest else {
+            return Ok(Whose::Unknown);
+        };
+        let Some(lease) = place.lease else {
+            return Ok(Whose::Unknown);
+        };
+        if drive == *of && lease.launch == *asked {
+            return Ok(Whose::Own);
+        }
+        let ours = self.drives.store(of).offer_of(asked)?;
+        let theirs = self.drives.store(&drive).offer_of(&lease.launch)?;
+        let (Some(ours), Some(theirs)) = (ours, theirs) else {
+            return Ok(Whose::Unknown);
+        };
+        if drive == *of && ours.tries_the_work_of(&theirs) {
+            return Ok(Whose::Own);
+        }
+        let named = ours.offer.planned_work.is_some() && theirs.offer.planned_work.is_some();
+        let differ = drive != *of || ours.offer.planned_work != theirs.offer.planned_work;
+        Ok(match named && differ {
+            true => Whose::Other(lease),
+            false => Whose::Unknown,
+        })
+    }
+
+    /// How the branch `branch` of `repository`, at `head`, which the lease
+    /// `lease` of other work left, moves aside: to a name that adds the
+    /// lease's launch and number. None where flume has no record that it
+    /// kept the branch, since somebody else can have made it
+    /// (one-live-place-for-each-repository-kind-and-name).
+    fn aside(
+        &self,
+        repository: &str,
+        branch: &str,
+        head: &Revision,
+        lease: &LeaseFacts,
+    ) -> Result<Option<Aside>, Lacking> {
+        let key = HostKey::Kept {
+            repository: repository.to_string(),
+            branch: branch.to_string(),
+        };
+        let read = self.store.read_host_or_why(&key);
+        let read = read.map_err(|why| branch_unread(branch, &why))?;
+        let Some(HostVersioned {
+            version,
+            document: HostDocument::Kept(kept),
+        }) = read
+        else {
+            return Ok(None);
+        };
+        let to = format!("{branch}--{}-{}", lease.launch, lease.number);
+        if !self.history.valid_branch(&to) {
+            return Err(Lack::Repository.of(format!(
+                "the branch {branch} of other work stands at {head}, and cannot move aside to {to}, which is no valid branch"
+            )));
+        }
+        Ok(Some(Aside {
+            to,
+            version,
+            kept: KeptBranch {
+                head: head.clone(),
+                ..kept
+            },
+        }))
+    }
+
+    /// Moves the branch of `place`, which other work left, aside as `aside`
+    /// says, with every commit, and its record with it. Its record under the
+    /// new name is written first, so a stop between the two loses neither.
+    /// Or why it was not moved, with the branch where it stood.
+    fn set_aside(
+        &self,
+        seam: &dyn Place,
+        place: &PlaceRecord,
+        aside: &Aside,
+    ) -> Result<(), String> {
+        let (repository, branch, to) = (&place.repository, &place.branch, &aside.to);
+        let key = |branch: &str| HostKey::Kept {
+            repository: repository.clone(),
+            branch: branch.to_string(),
+        };
+        let write = |branch: &str, at: Option<u64>, document: Option<HostDocument>| match self
+            .store
+            .write_host_or_why(&key(branch), at, document.as_ref())?
+        {
+            Written::Written { .. } => Ok(()),
+            Written::Moved => Err(format!("{} moved while it was written", key(branch))),
+        };
+        let version = |branch: &str| -> Result<Option<u64>, String> {
+            let read = self.store.read_host_or_why(&key(branch))?;
+            Ok(read.map(|read| read.version))
+        };
+        let unmoved = |why: String| {
+            format!("the branch {branch} of other work was not moved aside to {to}: {why}")
+        };
+        let kept = HostDocument::Kept(aside.kept.clone());
+        version(to)
+            .and_then(|at| write(to, at, Some(kept)))
+            .map_err(unmoved)?;
+        let head = match seam.set_aside(repository, branch, to) {
+            Ok(head) => head,
+            Err(why) => {
+                // No record is left of a branch that this did not make.
+                if self.history.head(repository, to).is_none() {
+                    if let Err(why) = version(to).and_then(|at| write(to, at, None)) {
+                        self.log(&format!("{} was not removed: {why}", key(to)));
+                    }
+                }
+                return Err(unmoved(why));
+            }
+        };
+        self.history.anew();
+        if let Err(why) = write(branch, Some(aside.version), None) {
+            self.log(&format!("{} was not removed: {why}", key(branch)));
+        }
+        self.log(&format!(
+            "the branch {branch}, which flume kept of other work, stands at {head} and is now {to}: the place {} takes its name",
+            place.id
+        ));
+        Ok(())
     }
 
     /// The branch of `launch`, a base place's that the drive granted again,
@@ -1764,6 +1943,7 @@ impl Engine {
             params,
             take_up,
             branch_gone,
+            aside,
         } = resolution;
         // Named before it is written, so a refusal ends this launch alone.
         let held = self.named(held);
@@ -1784,8 +1964,14 @@ impl Engine {
             (true, None) => None,
             (false, _) => {
                 let location = &held.place.location;
-                let stands = place_seam.stands(location);
-                stands.then(|| already_stands(place_seam.as_ref(), &held.place))
+                if place_seam.stands(location) {
+                    return Some(already_stands(place_seam.as_ref(), &held.place));
+                }
+                // Nothing stands of the other work but its branch, and the
+                // launch is not recorded yet.
+                let aside = aside.as_ref()?;
+                self.set_aside(place_seam.as_ref(), &held.place, aside)
+                    .err()
             }
         })?;
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
@@ -2199,6 +2385,29 @@ pub(crate) struct Resolution {
     /// Whether the branch of a base place granted again was read gone from
     /// where it lived, whatever the host's copy names.
     pub branch_gone: bool,
+    /// How a branch of other work under the place's name moves aside, before
+    /// the place is made.
+    pub aside: Option<Aside>,
+}
+
+/// Whose a branch is that stands under the name that an offer's launch gives
+/// its place (one-live-place-for-each-repository-kind-and-name).
+enum Whose {
+    /// The launch's own, or that of an earlier try of its work.
+    Own,
+    /// Of other planned work, whose place ran under this lease.
+    Other(LeaseFacts),
+    /// Of a launch that names no planned work, or of nobody's that flume
+    /// knows.
+    Unknown,
+}
+
+/// A kept branch of other work to move aside: the name it takes, the version
+/// its record was read at, and the record under its new name.
+pub(crate) struct Aside {
+    pub to: String,
+    pub version: u64,
+    pub kept: KeptBranch,
 }
 
 /// A branch a launch takes up: the head it names, the branch's head now,
