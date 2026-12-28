@@ -1006,6 +1006,8 @@ fn a_program_with_no_standing_prompt(_: &()) -> Outcome {
         "the first prompt: {prompt}"
     );
     world.settle(&id);
+    let first = given(&world, &id)?;
+    ensure_eq!(first.len(), 1, "the entries that status gives");
     stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
     world.place.fail_answer(COMMAND, "the store is gone");
     world.settle(&id);
@@ -1020,6 +1022,11 @@ fn a_program_with_no_standing_prompt(_: &()) -> Outcome {
         !start.prompt.text.contains("Every rule"),
         "its prompt holds the rules: {}",
         start.prompt.text
+    );
+    ensure_eq!(
+        given(&world, &id)?,
+        first,
+        "what status gives of the start that carries the conversation"
     );
     ensure_eq!(commands(&world), 1, "the commands run");
     Ok(())
