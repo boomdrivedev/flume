@@ -34,6 +34,7 @@ setup = "proto"
 [place]
 "#check-static" = ["hosts"]
 "#check-fast" = ["hosts"]
+"#check-tools" = ["hosts"]
 "#check-openspec" = ["hosts"]
 "site:release" = ["forge"]
 
@@ -45,6 +46,7 @@ required = [
   # A bolt's slow tests run elsewhere before it goes to main, and main still
   # asks for them.
   # "#check-fast",
+  # "#check-tools",
   "#check-openspec",
   "site:release",
 ]
@@ -58,7 +60,13 @@ timeout = "25m"
 remote = "origin"
 
 [branches.main]
-required = ["#check-static", "#check-fast", "#check-openspec", "site:release"]
+required = [
+  "#check-static",
+  "#check-fast",
+  "#check-tools",
+  "#check-openspec",
+  "site:release",
+]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
 parallel = 2
