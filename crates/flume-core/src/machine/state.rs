@@ -2351,19 +2351,22 @@ impl PlaceState {
             let mode = mode_began(&missing.actual_mode.0, stage.start.as_ref());
             Box::new(settings_differ(&difference, mode))
         });
-        // A good end closes with its agent's last words, which are the
-        // event's alone and no words of the end.
-        let words = match state {
-            StageState::Delivered | StageState::Finished | StageState::Repeating => None,
-            _ => text_of(files, &of.closing_message),
-        };
+        let closing = text_of(files, &of.closing_message);
         let exit = of.exit_code.0.and_then(|code| i32::try_from(code).ok());
         // The store holds an exit that its kind took as a failed run's end,
         // or an exit 0 as a delivered run's, whose words say where it went.
         let went_to = exit
             .filter(|_| matches!(state, StageState::Failed | StageState::Delivered))
-            .zip(words.as_deref())
+            .zip(closing.as_deref())
             .and_then(|(exit, words)| crate::command::went_to(&stage.name, exit, words));
+        // A good end closes with its agent's last words, which are the
+        // event's alone and no words of the end. A command has no agent, so
+        // what its delivered run closes with is the end's own.
+        let good = matches!(
+            state,
+            StageState::Delivered | StageState::Finished | StageState::Repeating
+        );
+        let words = closing.filter(|_| !good || went_to.is_some());
         let state = match went_to {
             Some(_) if state == StageState::Failed => StageState::Exited,
             _ => state,
