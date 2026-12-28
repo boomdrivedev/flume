@@ -103,6 +103,7 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
+        repository_rules: false,
     }
 }
 
@@ -152,6 +153,7 @@ fn statechart_kind() -> Kind {
                         prompt: Some("Build {{brief}}".into()),
                         on_fail: Some("build".into()),
                         send_back_limit: Some(2),
+                        repository_rules: true,
                     },
                 ),
                 (
@@ -169,6 +171,7 @@ fn statechart_kind() -> Kind {
                         prompt: Some("Test {{file}}".into()),
                         on_fail: None,
                         send_back_limit: None,
+                        repository_rules: false,
                     },
                 ),
             ]),
@@ -1006,6 +1009,7 @@ fn a_held_state_with_a_command_stage() {
             program,
             arguments: vec!["--level".into(), "{{params}}".into()],
         }),
+        repository_rules: false,
     };
     if let Some(chart) = kind.statechart.as_mut() {
         chart.stages.insert(
@@ -2802,6 +2806,7 @@ impl Agent for Bare {
         &self,
         _folder: &str,
         _settings: &Settings,
+        _standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
         _resume: Option<&str>,
@@ -5105,6 +5110,23 @@ fn a_kind_with_its_stages() {
     assert_eq!(serde_json::to_value(Declared::Host).unwrap(), "host");
 }
 
+/// A stage that asks for its repository's rules reads back so, and one that
+/// does not writes no key for it, so a kind held before reads as it did.
+#[test]
+fn a_stage_that_asks_for_its_repositorys_rules() {
+    let asks = Stage {
+        repository_rules: true,
+        ..stage()
+    };
+    round_trips(asks.clone());
+    assert_eq!(
+        serde_json::to_value(&asks).unwrap()["repository_rules"],
+        true
+    );
+    let silent = serde_json::to_value(stage()).unwrap();
+    assert_eq!(silent.get("repository_rules"), None);
+}
+
 /// A kind whose conversation hibernates, settings giving its hibernate
 /// time `20m` taken whole as `keep_open` is, and a stage that says nothing
 /// of it read as hibernating nothing.
@@ -5414,6 +5436,13 @@ fn a_binding() {
     });
     round_trips(BindingRead::CouldNotRead {
         reason: "fetch failed".into(),
+    });
+    round_trips(RulesRead::Read { command: None });
+    round_trips(RulesRead::Read {
+        command: Some(vec!["rules".into(), "print-all".into()]),
+    });
+    round_trips(RulesRead::CouldNotRead {
+        reason: "no such repository".into(),
     });
 }
 

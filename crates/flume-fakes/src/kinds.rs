@@ -2,7 +2,7 @@ use crate::{lock, Log};
 use flume_seams::{
     Binding, BindingHeld, BindingRead, Charts, HeldFrom, Kind, KindIdentity, KindNamed,
     KindSettings, KindStatechart, Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged,
-    Revision, Settings, SourceRead,
+    Revision, RulesRead, Settings, SourceRead,
 };
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -48,6 +48,9 @@ struct KindsState {
     /// test sets one apart from its binding
     /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
     held_bindings: BTreeMap<String, BindingHeld>,
+    /// What each repository gives as its command for all its rules; none
+    /// where a test set nothing.
+    rules: BTreeMap<String, RulesRead>,
     /// The texts read-named refuses, with why.
     unnamed: BTreeMap<String, String>,
     /// Each source's directory, by its path.
@@ -218,6 +221,22 @@ impl FakeKinds {
                 reason: reason.into(),
             },
         );
+    }
+
+    /// `repository`'s command for all its rules, as its words.
+    pub fn set_rules_command(&self, repository: &str, words: &[&str]) {
+        let command = Some(words.iter().map(|word| word.to_string()).collect());
+        lock(&self.state)
+            .rules
+            .insert(repository.into(), RulesRead::Read { command });
+    }
+
+    /// `repository`'s command for its rules cannot be read, for `reason`.
+    pub fn unreadable_rules(&self, repository: &str, reason: &str) {
+        let reason = reason.into();
+        lock(&self.state)
+            .rules
+            .insert(repository.into(), RulesRead::CouldNotRead { reason });
     }
 
     /// read-named refuses `text`, for `reason`; every other text is read
@@ -429,6 +448,15 @@ impl Kinds for FakeKinds {
                 }
             }
         }
+    }
+
+    fn read_rules(&self, repository: &str) -> RulesRead {
+        self.log.push(format!("read_rules {repository}"));
+        lock(&self.state)
+            .rules
+            .get(repository)
+            .cloned()
+            .unwrap_or(RulesRead::Read { command: None })
     }
 
     /// The held text and the template's, each read through weir-kinds to

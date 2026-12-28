@@ -403,6 +403,7 @@ mod tests {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            repository_rules: false,
         }];
         kind
     }

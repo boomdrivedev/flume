@@ -1372,6 +1372,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                 place: place.clone(),
                 stage: "code".into(),
                 text: "do it".into(),
+                standing: Some("every rule".into()),
             },
         ),
         (
@@ -3145,7 +3146,13 @@ pub const FIELDS: &[(&str, &[&str])] = &[
     ),
     (
         "prompt",
-        &["prompt", "prompt.place", "prompt.stage", "prompt.text"],
+        &[
+            "prompt",
+            "prompt.place",
+            "prompt.stage",
+            "prompt.standing",
+            "prompt.text",
+        ],
     ),
     (
         "acted",

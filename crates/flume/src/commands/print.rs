@@ -107,7 +107,18 @@ pub fn person(answer: &Answer) -> String {
                 lines.extend(place_lines(status));
             }
         }
-        Answer::Prompt { place, stage, text } => {
+        Answer::Prompt {
+            place,
+            stage,
+            text,
+            standing,
+        } => {
+            if let Some(standing) = standing {
+                lines.push(format!(
+                    "the standing prompt {place}'s {stage} would start with:"
+                ));
+                lines.push(standing.clone());
+            }
             lines.push(format!("the prompt {place}'s {stage} would be sent:"));
             lines.push(text.clone());
         }
@@ -8738,6 +8749,68 @@ mod tests {
             ]
             .map(|reason| format!("{head} {reason}"))
         );
+    }
+
+    /// host-queue's "The person's form": why the rules could not be read
+    /// stands on the entry's one line, though the command's words stood on
+    /// two.
+    #[test]
+    fn unread_rules_in_the_persons_form() {
+        let line = queued_line(&Queued {
+            place: flume_seams::PlaceId::new("/r/places/plan--one"),
+            stage: "propose".into(),
+            stream: "work".into(),
+            label: None,
+            priority: 0,
+            since: Some(5),
+            wants: RoomWanted::Rules {
+                why: "it exited 2:\n  no store for the drive\n".into(),
+            },
+        });
+        assert!(
+            line.ends_with(
+                "waits: the rules of its repository, which flume could not read: it exited 2: no store for the drive"
+            ),
+            "{line}"
+        );
+        assert_eq!(line.lines().count(), 1, "{line}");
+    }
+
+    /// place-status's "The person's form": what a start was given of its
+    /// repository's rules stands on a line of its own, whole.
+    #[test]
+    fn a_starts_repository_rules_line() {
+        let value = format!(
+            "devenv shell -- boom rules, 113446 characters, sha256:{}",
+            "0a".repeat(32)
+        );
+        let agent = with_own(
+            &[("repository_rules", Layer::Repository, &value, None)],
+            None,
+        );
+        let lines = agent_lines(&agent, "work", "change");
+        let line = format!("    repository_rules = {value} (from repository)");
+        assert!(lines.contains(&line), "{lines:?}");
+    }
+
+    /// command-line's "For a person": the standing prompt ahead of the
+    /// prompt, and the prompt alone where there is none.
+    #[test]
+    fn the_standing_prompt_in_the_persons_form() {
+        let answer = |standing: Option<&str>| Answer::Prompt {
+            place: flume_seams::PlaceId::new("/r/places/plan--one"),
+            stage: "propose".into(),
+            text: "Plan it.".into(),
+            standing: standing.map(str::to_string),
+        };
+        let prompt = "the prompt /r/places/plan--one's propose would be sent:\nPlan it.";
+        assert_eq!(
+            person(&answer(Some("Every rule."))).trim_end(),
+            format!(
+                "the standing prompt /r/places/plan--one's propose would start with:\nEvery rule.\n{prompt}"
+            )
+        );
+        assert_eq!(person(&answer(None)).trim_end(), prompt);
     }
 
     #[test]

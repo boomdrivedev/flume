@@ -1033,6 +1033,10 @@ pub struct Opened {
     /// core it builds shares, so it says it once for each expiry
     /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
     lease_lapses: Arc<flume_core::LeaseLapses>,
+    /// Each stage that waits since its repository's rules could not be read,
+    /// which every core it builds shares, so the queue of each says why the
+    /// stage waits and none reads the rules again within a minute.
+    unread_rules: Arc<flume_core::RulesUnread>,
     /// The watch on each start's agent's exit, which every core it builds
     /// shares, so a watch one settle armed is read by the next
     /// (an-agent-lives-until-its-machine-sends-its-exit).
@@ -1093,6 +1097,7 @@ impl Opened {
             worktree_claims: Arc::default(),
             queues: Arc::default(),
             lease_lapses: Arc::default(),
+            unread_rules: Arc::default(),
             watches: Arc::default(),
             deliveries_read: Arc::default(),
             held_states: Arc::new(held_states),
@@ -1250,6 +1255,7 @@ impl Opened {
                     .with_claims(opened.claims.clone() as Arc<dyn flume_seams::Claims>)
                     .with_worktree_claims(opened.worktree_claims.clone())
                     .with_lease_lapses(opened.lease_lapses.clone())
+                    .with_unread_rules(opened.unread_rules.clone())
                     .with_watches(opened.watches.clone())
                     .with_deliveries_read(opened.deliveries_read.clone())
                     .with_held_states(opened.held_states.clone())

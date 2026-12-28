@@ -21,7 +21,8 @@ use crate::machine::asks::requests::{
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
-use crate::start::{Start, Starts};
+use crate::rules::{RuleUnread, RulesWanted, StartRules};
+use crate::start::{headed, Start, Starts};
 use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
@@ -88,12 +89,15 @@ struct AgentEnded {
 }
 
 impl Engine {
-    /// The exact prompt the stage would be sent at its next start,
+    /// The exact prompt the stage would be sent at its next start, and the
+    /// standing prompt its agent would start with apart from it,
     /// rendered with nothing started, sent, settled or written. A stage
     /// whose layers name no program, on a pool, is filled with the profile
     /// of the program of the account a start would choose over one reading
     /// of the queue, else of the first account in the pool's order whose
-    /// program can run it.
+    /// program can run it. The rules of its repository, where the stage asks
+    /// for them, are read as a start reads them, and nothing is kept of the
+    /// read.
     pub fn prompt(&self, place: &PlaceId, stage: &str) -> Answer {
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
@@ -104,13 +108,31 @@ impl Engine {
         };
         let identity = self.next_identity(&held, index);
         let declared = held.declared(index);
-        let agent = self
-            .resolve(&held.place, declared, None)
-            .ok()
-            .and_then(|resolved| {
-                self.agent_on_pool(&held.place, declared, &resolved)
-                    .or_else(|| self.agent_for(&resolved, stage).ok())
-            });
+        let resolved = self.resolve(&held.place, declared, None);
+        let agent = resolved.as_ref().ok().and_then(|resolved| {
+            self.agent_on_pool(&held.place, declared, resolved)
+                .or_else(|| self.agent_for(resolved, stage).ok())
+        });
+        let rules = match (&resolved, declared.repository_rules) {
+            (Ok(resolved), true) => {
+                let read = RulesWanted::of(&held.place, stage, resolved)
+                    .map_err(|why| RuleUnread { why })
+                    .and_then(|wanted| self.read_rules(&wanted));
+                match read {
+                    Ok(StartRules { every, .. }) => every,
+                    Err(RuleUnread { why }) => {
+                        return Answer::refused(format!(
+                            "the stage {stage} starts with the rules of its repository, which flume could not read: {why}"
+                        ))
+                    }
+                }
+            }
+            _ => None,
+        };
+        let settings = resolved
+            .map(|resolved| resolved.settings)
+            .unwrap_or_default();
+        let standing = self.standing_prompt_of(declared, rules.as_deref(), &settings);
         let head = self
             .history
             .head(&held.place.repository, &held.place.branch)
@@ -132,12 +154,22 @@ impl Engine {
             &listed,
             &kinds,
             None,
+            rules.is_some(),
         ) {
-            Ok(text) => Answer::Prompt {
-                place: place.clone(),
-                stage: stage.into(),
-                text,
-            },
+            Ok(text) => {
+                let takes =
+                    |agent: &std::sync::Arc<dyn Agent>| agent.parts().builds(Part::Instructions);
+                let takes = agent.as_ref().is_none_or(takes);
+                Answer::Prompt {
+                    place: place.clone(),
+                    stage: stage.into(),
+                    text: match &agent {
+                        Some(agent) => headed(standing.as_deref(), agent.as_ref(), text),
+                        None => text,
+                    },
+                    standing: standing.filter(|_| takes),
+                }
+            }
             Err(part) => Answer::refused(format!(
                 "the stage {stage}'s prompt asks for {}, which has nothing to fill it",
                 part.name()

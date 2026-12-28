@@ -122,6 +122,10 @@ pub struct ChartStage {
     /// the state names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<StageCommand>,
+    /// Whether its sessions start with every rule of their repository, as
+    /// [`Stage::repository_rules`] says it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repository_rules: bool,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
@@ -266,6 +270,12 @@ pub struct Stage {
     /// declares nothing.
     #[serde(default)]
     pub hibernates: bool,
+    /// Whether its agent starts with every rule of its repository, as its
+    /// kind says. False when the kind says nothing, and then nothing is read
+    /// for it
+    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repository_rules: bool,
 }
 
 /// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).
@@ -1030,6 +1040,21 @@ pub enum BindingRead {
     CouldNotRead { reason: String },
 }
 
+/// The command by which a repository prints all its rules, `command` of its
+/// `[rules]`, as its words, or none where it names none; or why it could not
+/// be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RulesRead {
+    Read {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<Vec<String>>,
+    },
+    CouldNotRead {
+        reason: String,
+    },
+}
+
 /// Where a binding held by the repository was read: its default branch
 /// as its remote `origin` was last fetched, or its own branch when it has
 /// no `origin` or holds no copy of origin's.
@@ -1111,6 +1136,15 @@ pub trait Kinds: Send + Sync {
     fn read_binding_held(&self, _repository: &str) -> BindingHeld {
         BindingHeld::CouldNotRead {
             reason: "its kinds profile reads no binding the repository holds".into(),
+        }
+    }
+
+    /// The repository's command for all its rules, read where and as
+    /// [`Kinds::read_binding`] reads its binding, with no call to a remote.
+    /// A profile that reads none refuses.
+    fn read_rules(&self, _repository: &str) -> RulesRead {
+        RulesRead::CouldNotRead {
+            reason: "its kinds profile reads no command for a repository's rules".into(),
         }
     }
 

@@ -79,6 +79,7 @@ pub fn flumes_own() -> Vec<Kind> {
         makes: vec![],
         repeats: false,
         hibernates: false,
+        repository_rules: false,
     };
     let mut code = stage(
         "code",
@@ -189,6 +190,7 @@ pub fn flumes_own() -> Vec<Kind> {
     through_its_tool.stages[2].prompt = "Verify {{change}} against the work, commit the report, and archive it through its change tool's own archive.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}".into();
     own.push(through_its_tool);
     let chart_stage = |deliverable: Deliverable, prompt: &str| ChartStage {
+        repository_rules: false,
         command: None,
         agents: ChartAgents::Entries(vec![full.clone()]),
         join: Join::All,
@@ -352,6 +354,11 @@ pub fn flumes_own() -> Vec<Kind> {
                     "{prompt}\n\nMake one commit for each task, with its code, its test and its tick."
                 )
             });
+        }
+        for asks in ["main.propose", "main.verify"] {
+            if let Some(stage) = chart.stages.get_mut(asks) {
+                stage.repository_rules = true;
+            }
         }
     }
     own.push(committing);

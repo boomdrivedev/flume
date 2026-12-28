@@ -59,6 +59,7 @@ pub mod proposing_stages;
 pub mod question_moves;
 pub mod relay;
 pub mod repeating_stages;
+pub mod repository_rules;
 pub mod requests;
 pub mod restart;
 pub mod role_waking;
@@ -156,5 +157,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(decisions::scenarios());
     every.extend(clones::scenarios());
     every.extend(titles::scenarios());
+    every.extend(repository_rules::scenarios());
     every
 }
