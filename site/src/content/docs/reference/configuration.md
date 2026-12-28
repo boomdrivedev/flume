@@ -1117,7 +1117,7 @@ tool's files.
 | `place` | `"git-worktree"` | How places are made: plain `git worktree`. The one place profile, and the one bound where none is named. |
 | `change` | `"openspec"` | The change tool a change's stages read: OpenSpec, its change at `openspec/changes/<name>`. Needed by a kind with a `change`, `tasks` or `archived` deliverable. |
 | `merge_queue` | `"sluice"` | The merge queue a landing kind's work lands through. Needed by a kind that lands. |
-| `claims` | `"boom"` | The store of claims a stage that proposes proposes to: Boom. Needed by a kind with a stage that `proposes`. |
+| `claims` | `"boom"` | The store of claims a stage that proposes proposes to: Boom. Needed by a kind with a stage that delivers `claims`. |
 
 A name flume holds no profile for refuses the launch, naming it.
 
@@ -1293,12 +1293,11 @@ known fields fail, naming every field that does.
 | `name` | a non-empty string | unique in its kind | refused |
 | `prompt` | a path | its prompt, relative to the declaring file's folder; for a repository, read from git at the same revision | refused |
 | `standing` | a path | its standing instructions, read as its `prompt` is and given to each of its agents as written, with no part filled; one that asks for a part of a prompt refuses the launch | none |
-| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless a conversation |
-| `conversation` | `true`, `false` | a stage with no deliverable, ended by `flume finish` | `false` |
+| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `claims`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless `policy` is `manual`: the stage is then a conversation, ended by `flume finish` |
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `memories`, `programs`, `skills`, `tools`, `subagents`, `plugins`, of which `model` and `effort` are each a string or a table of programs and the last four each a list of names, and `context`, the ordered list of what it starts with ([what a stage starts with](/guides/kinds/#what-a-stage-starts-with)); an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
 | `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |
 | `makes` | a list of names | what it makes besides its deliverable, each recorded as a line of `made.jsonl` | none |
-| `policy` | `auto`, `manual` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for its caller's word, a retry that names the next stage, or `flume done` at the last stage of a kind that does not land | `auto` |
+| `policy` | `auto`, `manual` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for its caller's word, a retry that names the next stage, or `flume done` at the last stage of a kind that does not land. A stage with no deliverable, and one that delivers `claims`, is `manual`. The keys `conversation`, `proposes`, `wait` and `ending`, which `policy` stands in for, refuse the launch | `auto` |
 | `quiet` | a whole number then `s`, `m` or `h`, as `"45m"` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short | 30 minutes |
 | `on_fail` | a stage's name | read from the last stage: where a failed or conflicting submission sends the place back, and found work from the last stage where it names a stage before the last; found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | a whole number from 0 | read from the last stage: how many times the place may go back before it waits for you | 3 |

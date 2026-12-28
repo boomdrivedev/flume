@@ -387,19 +387,19 @@ follows a base place from its launch to its tidy.
 | `name` | the stage's name, unique in its kind | refused |
 | `prompt` | the path of its prompt, relative to the declaration's own folder | refused |
 | `standing` | the path of its standing instructions, relative as `prompt` is: text that each agent of the stage starts with, before its prompt ([standing instructions](#standing-instructions)) | none |
-| `deliverables` | its one deliverable, in a list of one | refused, unless a conversation |
-| `conversation` | `true` for a stage with no deliverable, ended by `flume finish` | `false` |
+| `deliverables` | its one deliverable, in a list of one; `claims` for a stage that proposes claims ([a stage that proposes](#a-stage-that-proposes)) | refused, unless `policy` is `manual`: the stage is then a conversation, ended by `flume finish` |
 | `agents` | a list of exactly one table: the stage's agent and its settings, what its session holds and the `context` it starts with among them ([settings](#settings), [what a stage starts with](#what-a-stage-starts-with)) | refused by flume |
 | `makes` | names of what the stage makes besides its deliverable | none |
-| `policy` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for your word: the next stage starts at your retry, and a place at the last stage of a kind that does not land goes at `flume done` | `auto` |
+| `policy` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for your word: the next stage starts at your retry, and a place at the last stage of a kind that does not land goes at `flume done`. A stage with no deliverable, and one that delivers `claims`, is `manual` | `auto` |
 | `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/reference/commands/#flume-hibernate-and-resume)) | `false` |
-| `proposes` | the kinds of claims the stage proposes, as `["narrative", "decision"]`; where it would end, flume waits on the person's round on its place's origin ([a stage that proposes](#a-stage-that-proposes)) | none |
 | `quiet` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short, as `45m` | 30 minutes |
 | `on_fail` | the stage a failed submission sends the place back to, and found work from the last stage where it names a stage before the last, read from the last stage; that stage and every one after it run again. Found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | how many times the place may go back, read from the last stage | 3 |
 
 flume ignores every table and key it does not know, so a declaration
-can carry sections another tool reads. A field of the wrong type, a
+can carry sections another tool reads. The keys `conversation`,
+`proposes`, `wait` and `ending`, which said who ends a stage before
+`policy` did, refuse the launch, each named with what to write instead. A field of the wrong type, a
 deliverable flume cannot read or an `on_fail` naming no stage refuses
 the launch, naming each field that fails.
 
@@ -412,20 +412,20 @@ without the binding is refused.
 
 ### A stage that proposes
 
-A stage whose `proposes` names kinds of claims proposes them to the
-store the repository binds as `claims` in its `[profiles]` table
-([`[profiles]`](/reference/configuration/#profiles)). A launch
-of its kind is refused, with nothing made, where the repository binds
-no claims profile, where the store keeps no such kind of claim, where
+A stage with `deliverables = ["claims"]` and `policy = "manual"` proposes
+claims to the store the repository binds as `claims` in its `[profiles]`
+table ([`[profiles]`](/reference/configuration/#profiles)). Its prompt
+says which kinds of claims to propose. A launch of its kind is refused,
+with nothing made, where the repository binds no claims profile, where
 the profile names no origin for the place, or where the stage repeats.
 
 - **Its origin.** The launch names the place's origin once, and the
   place keeps it. With Boom it is `elaboration:<repository>/<place>`.
-  The stage's prompt gives the origin and the kinds it proposes, after
-  the stage's own text and before the way to stop short, and says that
-  flume then waits on the person's round.
-- **Its wait.** Where the stage would end, at its deliverable with its
-  agent quiet, or a conversation at `flume finish`, flume hibernates its
+  flume gives the origin after the stage's own text and before the way to
+  stop short, and says that it then waits on the person's round.
+- **Its wait.** Where the stage would end, its claims proposed and its
+  agent quiet, or a conversation whose claims still wait at
+  `flume finish`, flume hibernates its
   agent and keeps its session, whatever `hibernate` says. The stage then
   waits on the person's round, its room and its account free, and is
   never stuck, lost or past its limit. `flume host` watches the claim
@@ -503,6 +503,7 @@ what its earlier place proposed.
 | `tasks` | every task of the change is ticked, in a commit |
 | `archived` | the change is archived on the place's branch, in a commit |
 | `report:{{state}}/<path>` | the file at the path is written, in the place's own folder on the host, outside the worktree, where no gate reads it; a launch whose stage's report lies anywhere else, inside the worktree, at an absolute path or out of the own folder by `..`, is refused, naming the kind, the stage and the path |
+| `claims` | the agent proposed at least one version to the claim store since it was last asked |
 | `committed:<path>` | a commit touches the file at the path |
 
 flume reads a deliverable at one head of the place's branch and counts

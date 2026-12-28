@@ -1982,8 +1982,8 @@ afresh. The fresh agent's prompt says, in flume's own words, that the
 earlier agent stopped at its account's usage limit and that what it
 committed and left is in the place. The agent reads only that.
 
-A retry of a conversation reported lost carries it too. A stage a
-kind declares a `conversation` ([kinds](/guides/kinds/)) is lost
+A retry of a conversation reported lost carries it too. A conversation, a
+`manual` stage with no deliverable ([kinds](/guides/kinds/)), is lost
 when its agent stops with nothing delivered: its pane was closed, or
 the host or the terminal restarted. `flume retry <place> --stage
 <stage>` then goes on with the lost agent's own session. Its start takes the
