@@ -346,6 +346,26 @@ impl Engine {
     }
 }
 
+/// The words of the end of the run of `session` whose exit its kind took,
+/// `taken` as [`Ran::taken`] gives it, its output at `output`.
+fn taken_words(session: &str, taken: &str, output: &str) -> String {
+    format!("`{session}` {taken}{TAKEN_OUTPUT}{output}")
+}
+
+/// What follows the state in [`taken_words`], before the output's path.
+const TAKEN_OUTPUT: &str = "; its output is at ";
+
+/// The state that the kind took the exit `exit` of the run of `session` to,
+/// as the words of its end say it ([`taken_words`]); none for the words of
+/// a failure. flume's store holds such an end as any failed run's, its
+/// outcome `failed`, so its words alone say where the exit went
+/// (a-failed-command-run-ends-in-version-two-of-flumes-store).
+pub(crate) fn went_to(session: &str, exit: i32, words: &str) -> Option<String> {
+    let said = words.strip_prefix(&format!("`{session}` exited with {exit}, went to "))?;
+    let (to, _) = said.split_once(TAKEN_OUTPUT)?;
+    Some(to.to_string())
+}
+
 /// The end of a run judged with no exit recorded as status gives it, once
 /// `exit` was told after: its words keep how the run was judged, and say the
 /// exit after them.
@@ -394,8 +414,9 @@ impl Engine {
     /// run can tell its exit and end between the two. It takes the first
     /// of these that holds: an exit 0 with a commit on the place's branch
     /// since the run started, delivered; any other exit, or an exit 0 with
-    /// nothing committed, failed; the launcher's word that the start began
-    /// otherwise, failed; the launcher's word that it matched and no exit,
+    /// nothing committed, exited where the kind takes that exit
+    /// ([`Engine::exit_goes_to`]) and failed otherwise; the launcher's word
+    /// that the start began otherwise, failed; the launcher's word that it matched and no exit,
     /// begun; the run read stopped, and no exit recorded at a read after
     /// that, failed. An unknown reading fails nothing. At an end, the
     /// run's exit and its output's path are recorded with words that say
@@ -453,8 +474,31 @@ impl Engine {
             ran: Some(Ran {
                 exit,
                 output: output.clone(),
+                went_to: None,
             }),
             ..StageEnd::default()
+        };
+        // An exit that the kind takes is said as what it is and where it
+        // went, and any other as the failure in `words`.
+        let judged = |code: i32, words: String| {
+            let end = ended(Some(words));
+            let Some(to) = self.exit_goes_to(id, &held, index, &end) else {
+                return (StageState::Failed, end);
+            };
+            let ran = Ran {
+                exit: Some(code),
+                output: output.clone(),
+                went_to: Some(to),
+            };
+            let words = ran
+                .taken()
+                .map(|taken| taken_words(&session, &taken, &output));
+            let end = StageEnd {
+                words,
+                ran: Some(ran),
+                ..end
+            };
+            (StageState::Exited, end)
         };
         let (state, end) = match (exit, otherwise) {
             (Some(0), None)
@@ -466,19 +510,22 @@ impl Engine {
             {
                 (StageState::Delivered, ended(None))
             }
-            (Some(0), None) => (
-                StageState::Failed,
-                ended(Some(format!(
+            (Some(0), None) => judged(
+                0,
+                format!(
                     "`{session}` exited with 0 and committed nothing on {} since it started; its output is at {output}",
                     place.branch
-                ))),
+                ),
             ),
-            (Some(code), otherwise) => (
+            (Some(code), None) => judged(
+                code,
+                format!("`{session}` exited with {code}; its output is at {output}"),
+            ),
+            (Some(code), Some(otherwise)) => (
                 StageState::Failed,
-                ended(Some(match otherwise {
-                    Some(otherwise) => format!("{otherwise}: it exited with {code}; its output is at {output}"),
-                    None => format!("`{session}` exited with {code}; its output is at {output}"),
-                })),
+                ended(Some(format!(
+                    "{otherwise}: it exited with {code}; its output is at {output}"
+                ))),
             ),
             (None, Some(otherwise)) => (
                 StageState::Failed,
@@ -547,6 +594,28 @@ mod tests {
     use super::*;
     use flume_fakes::FakeStore;
     use flume_seams::{PlaceId, Store};
+
+    /// The state that an exit went to is read back from the words of its
+    /// end, and from no failure's.
+    #[test]
+    fn where_an_exit_went_is_read_from_its_words() {
+        let ran = Ran {
+            exit: Some(4),
+            output: "/f/ran/a/output.log".into(),
+            went_to: Some("passed".into()),
+        };
+        let taken = ran.taken().expect("an exit taken");
+        let words = taken_words("main.move#1/1", &taken, &ran.output);
+        assert_eq!(
+            words,
+            "`main.move#1/1` exited with 4, went to passed; its output is at /f/ran/a/output.log"
+        );
+        assert_eq!(went_to("main.move#1/1", 4, &words), ran.went_to);
+        assert_eq!(went_to("main.move#2/1", 4, &words), None, "another run");
+        assert_eq!(went_to("main.move#1/1", 2, &words), None, "another exit");
+        let failed = "`main.move#1/1` exited with 4; its output is at /f/ran/a/output.log";
+        assert_eq!(went_to("main.move#1/1", 4, failed), None);
+    }
 
     /// A second launcher's word under one start writes nothing, naming the
     /// process the first became, and the first word stands

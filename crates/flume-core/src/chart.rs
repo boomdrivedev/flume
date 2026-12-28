@@ -414,6 +414,76 @@ impl Engine {
         }
     }
 
+    /// The state that the kind takes the exit of the command's run at
+    /// `index` to, the run just read ended as `end` and its exit not 0 or
+    /// with nothing committed: where the engine's ticks over the place take
+    /// the run's stage by a transition that reads the exit. None where the
+    /// stage stays, or where the same tick with no exit to read takes it to
+    /// the same state, as a transition on `failed` does. The kind gives the
+    /// exit its meaning, and flume none, so it asks the engine as
+    /// [`Engine::tick_chart`] does, before the write that records the run's
+    /// end and its deliveries, and writes nothing
+    /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+    pub(crate) fn exit_goes_to(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+        end: &StageEnd,
+    ) -> Option<String> {
+        let mut held = held.clone();
+        held.stages[index].state = StageState::Failed;
+        held.stages[index].end = Some(end.clone());
+        let path = held.stages[index].session.as_ref()?.stage.clone();
+        let (region, stage) = path.rsplit_once('.')?;
+        let chart = held.chart.as_ref()?;
+        let statechart = held.place.kind.statechart.as_ref()?;
+        // A statechart that cannot be read back takes nothing, and the
+        // place's tick says why.
+        let charts = self
+            .resolver
+            .kinds()
+            .read_statechart(statechart, &chart.template)
+            .ok()?;
+        let mut state = chart.state.state();
+        let now = self.host.now();
+        let commands = crate::launch::command_paths(&charts.chart);
+        let mut runs = self.runs_ended(id, &held, statechart, chart, &state, &commands);
+        let proofs = BTreeMap::from([(
+            atoms::START_SESSIONS.to_string(),
+            atoms::STAGE_STARTED.to_string(),
+        )]);
+        let tick = |state: &weir_engine::ObjectState, runs: &BTreeMap<String, RunEnded>| {
+            let bound = self.defaults.send_backs;
+            let ends = stage_ends(&held, statechart, chart, state, bound, &charts.chart);
+            let snapshot = snapshot_of(&held, chart, state, &ends, runs, now);
+            weir_engine::tick(&charts.chart, &charts.templates, &proofs, state, &snapshot).ok()
+        };
+        serve_last_exits(&mut runs, |path, runs| {
+            tick(&state, runs).is_some_and(|tick| goes_to_an_end(&charts.chart, &tick, path))
+        });
+        runs.get(&path)?.exit?;
+        let mut unread = runs.clone();
+        unread.get_mut(&path)?.exit = None;
+        let left = |tick: &weir_engine::Tick| {
+            tick.fired
+                .iter()
+                .find(|fired| fired.region == region && fired.from == stage)
+                .map(|fired| fired.to.clone())
+        };
+        // A transition that joins the exit and the failure is taken at the
+        // tick after the one that reads the failure.
+        for _ in 0..TICKS_TO_A_STAGE {
+            let next = tick(&state, &runs).filter(|tick| !tick.fired.is_empty())?;
+            if let Some(to) = left(&next) {
+                let without = tick(&state, &unread).as_ref().and_then(left);
+                return (without.as_ref() != Some(&to)).then_some(to);
+            }
+            state = next.next;
+        }
+        None
+    }
+
     /// The run of each of the `commands` stages that is live, at the entry
     /// it is recorded for, once that run delivered or failed. Its exit is
     /// given where the run recorded one and its launcher does not say that
@@ -452,7 +522,7 @@ impl Engine {
             };
             let failed = match run.state {
                 StageState::Delivered => false,
-                StageState::Failed => true,
+                StageState::Failed | StageState::Exited => true,
                 _ => continue,
             };
             let limit = statechart
@@ -771,7 +841,7 @@ pub(crate) fn finders(held: &HeldState, next: &ObjectHeld) -> Vec<String> {
             let needs = stage.end.as_ref().and_then(|end| end.needs);
             stage.state == StageState::EndedShort && needs == Some(StopKind::FoundWork)
         }
-        false => stage.state == StageState::Failed,
+        false => matches!(stage.state, StageState::Failed | StageState::Exited),
     };
     let took = |session: &ChartSession| {
         let aside = format!("{}#{}", session.stage, session.entry);
@@ -916,6 +986,7 @@ pub(crate) struct StageEnded {
 }
 
 /// A command stage's run that ended, as a tick reads it.
+#[derive(Clone)]
 struct RunEnded {
     /// The exit that `stage.exit` reads, none where it reads nothing.
     exit: Option<i32>,
@@ -1037,7 +1108,9 @@ pub(crate) fn stage_ends(
         if commands.contains(path) {
             let end = sessions.first().and_then(|run| match run.state {
                 StageState::Delivered => Some(ended(atoms::PASSED, None)),
-                StageState::Failed if takes_failure(read, path) && recorded.send_backs < limit => {
+                StageState::Failed | StageState::Exited
+                    if takes_failure(read, path) && recorded.send_backs < limit =>
+                {
                     Some(ended(
                         atoms::FAILED,
                         run.end.as_ref().and_then(|end| end.words.clone()),

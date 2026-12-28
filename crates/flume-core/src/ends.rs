@@ -391,6 +391,11 @@ pub fn what_ended(of: &EndOf) -> String {
                     None => format!("{stage} never begun"),
                 },
                 StageState::Stuck => format!("{stage} stuck"),
+                StageState::Failed => format!("{stage} failed"),
+                StageState::Exited => match end.ran.as_ref().and_then(Ran::taken) {
+                    Some(taken) => format!("{stage} {taken}"),
+                    None => format!("{stage} exited"),
+                },
                 other => format!("{stage} {other:?}"),
             }
         }

@@ -2852,6 +2852,7 @@ fn ends(t: &mut Table) {
                     ran: Some(Ran {
                         exit,
                         output: "it ran".into(),
+                        went_to: None,
                     }),
                     ..StageEnd::default()
                 },

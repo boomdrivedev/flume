@@ -47,6 +47,16 @@ pub fn exits_read() -> Vec<Scenario<()>> {
             run: a_guard_reads_an_exit,
         },
         Scenario {
+            name: "nothing left: a move whose exit 4 its kind takes to passed reads exited with 4, went to passed, in status, its JSON, its end's words and its delivery, and never failed, while the store holds its end as a failed run's",
+            cites: &["224"],
+            run: an_exit_that_its_kind_takes_is_no_failure,
+        },
+        Scenario {
+            name: "nothing left: a move that exits 0 with nothing committed, whose kind takes the exit 0 to passed, reads exited with 0, went to passed",
+            cites: &["224"],
+            run: an_exit_0_that_its_kind_takes,
+        },
+        Scenario {
             name: "nothing left: a move that exits 2, which no guard on the exit names, reads failed and starts main.fix's agent with the failure's words",
             cites: &["176", "224"],
             run: an_exit_no_guard_names,
@@ -217,10 +227,95 @@ fn a_guard_reads_an_exit(_: &()) -> Outcome {
     ran_to(&world, &id, 1, 4);
     ensure_eq!(at(&world, &id, "main"), Some("passed".into()), "the place");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    went(&world, &id, 1, "exited with 4, went to passed")
+}
+
+/// The move's run at `entry` read as an exit that its kind took, `taken`,
+/// in status, its JSON, its words and its end, and nowhere as failed.
+fn went(world: &World, id: &PlaceId, entry: u32, taken: &str) -> Outcome {
+    let session = format!("main.move#{entry}/1");
+    let status = world.status(id)?;
+    let stage = status
+        .stages
+        .iter()
+        .find(|stage| stage.name == session)
+        .ok_or("status gives no move")?;
+    ensure_eq!(stage.state, StageState::Exited, "the move's session");
+    let end = stage.end.as_ref().ok_or("status gives the move no end")?;
     ensure_eq!(
-        the_move(&world, "a", 1)?.state,
-        StageState::Failed,
-        "the move's session"
+        end.ran.as_ref().and_then(Ran::taken),
+        Some(taken.to_string()),
+        "where the exit went"
+    );
+    let words = end.words.as_deref().unwrap_or_default();
+    ensure!(
+        words.starts_with(&format!("`{session}` {taken}; its output is at ")),
+        "the end's words: {words}"
+    );
+    let json = serde_json::to_string(stage).map_err(|error| error.to_string())?;
+    ensure!(
+        json.contains(r#""state":"exited""#) && !json.contains("failed"),
+        "the stage's JSON: {json}"
+    );
+    let ended = end_keyed(world, id, &format!("stage/{session}/1/exited"))?;
+    ensure_eq!(
+        flume_core::what_ended(&ended.end.of),
+        format!("{session} {taken}"),
+        "what ended"
+    );
+    Ok(())
+}
+
+/// command-stages' "An exit that its kind takes".
+fn an_exit_that_its_kind_takes_is_no_failure(_: &()) -> Outcome {
+    let world = World::new();
+    let id = stands_once_over(&world, moving(&[PASSED, NOTHING, FAILED], None))?;
+    ran_to(&world, &id, 1, 4);
+    let taken = "exited with 4, went to passed";
+    went(&world, &id, 1, taken)?;
+    let inbox = collected(&world.engine().inbox(CALLER, None, true))?;
+    ensure!(
+        inbox
+            .iter()
+            .any(|end| end.contains(&format!("main.move#1/1 {taken}"))),
+        "what the caller collected: {inbox:?}"
+    );
+    let ended = world
+        .drive
+        .events()
+        .into_iter()
+        .filter(|event| event.name() == "v10.StageEnded")
+        .map(|event| event.args()["outcome"].clone())
+        .collect::<Vec<_>>();
+    ensure_eq!(ended, vec!["failed"], "the outcomes that the store holds");
+    Ok(())
+}
+
+/// command-stages' "An exit 0 that its kind takes".
+fn an_exit_0_that_its_kind_takes(_: &()) -> Outcome {
+    let world = World::new();
+    let nothing = NOTHING.replace("is = 4", "is = 0");
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![moving(&[PASSED, &nothing, FAILED], None)]);
+    launched(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    launcher_says(&world, "a", 1, 1, true);
+    exits(&world, "a", 1, 1, 0);
+    let id = World::id("update", "a");
+    // One step past the run's end, the place holds no change and its work
+    // is over, so its held state is read.
+    world.settle(&id);
+    let ends: Vec<String> = world
+        .held(&id)
+        .or_else(|| tidied(&world).into_iter().next())
+        .ok_or("the place holds no state")?
+        .ends
+        .iter()
+        .map(|end| flume_core::what_ended(&end.of))
+        .collect();
+    ensure!(
+        ends.contains(&"main.move#1/1 exited with 0, went to passed".to_string()),
+        "the place's ends: {ends:?}"
     );
     Ok(())
 }
@@ -274,7 +369,8 @@ fn an_exit_sent_to_an_agent(_: &()) -> Outcome {
     let world = World::new();
     let id = stands_once_over(&world, moving(&[PASSED, EXIT_TO_FIX], None))?;
     ran_to(&world, &id, 1, 2);
-    fixes_the_exit(&world, &id, 2)
+    fixes_the_exit(&world, &id, 2)?;
+    went(&world, &id, 1, "exited with 2, went to fix")
 }
 
 /// command-stages' "Past the bound by its exit".
@@ -309,6 +405,13 @@ fn an_exit_that_nothing_takes(_: &()) -> Outcome {
     exits(&world, "a", 1, 1, 5);
     world.settle(&id);
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    let run = the_move(&world, "a", 1)?;
+    ensure_eq!(run.state, StageState::Failed, "the move's session");
+    let words = run.end.and_then(|end| end.words).unwrap_or_default();
+    ensure!(
+        words.contains("exited with 5; its output is at"),
+        "the failure's words: {words}"
+    );
     waits_for_the_move(&world, &id, "main.move#1/1")
 }
 
@@ -320,7 +423,8 @@ fn a_guard_that_joins_the_exit_and_the_failure(_: &()) -> Outcome {
         r#"{ when = { all = [{ ev = "stage.exit", is = 2 }, { final = "failed" }] }, to = "fix" }"#;
     let id = stands_once_over(&world, moving(&[PASSED, both], Some(1)))?;
     ran_to(&world, &id, 1, 2);
-    fixes_the_exit(&world, &id, 2)
+    fixes_the_exit(&world, &id, 2)?;
+    went(&world, &id, 1, "exited with 2, went to fix")
 }
 
 /// The place `a` of update@1 whose move takes `transitions`, its bound one
@@ -367,6 +471,11 @@ fn an_exit_to_another_try_past_the_bound(_: &()) -> Outcome {
 fn two_exits_past_the_bound(_: &()) -> Outcome {
     let world = World::new();
     let id = spent_then(&world, &[PASSED, NOTHING, EXIT_TO_FIX], 2)?;
+    ensure_eq!(
+        the_move(&world, "a", 2)?.state,
+        StageState::Failed,
+        "the move that its bound held back"
+    );
     waits_for_the_move(&world, &id, "main.move#2/1")
 }
 

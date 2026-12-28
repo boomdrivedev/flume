@@ -398,7 +398,14 @@ pub(crate) fn state_words(
         return "submitted".into();
     }
     match at {
-        Some(index) => word(&held.stages[index].state),
+        // An exit that its kind took is said as itself, with where it went
+        // (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+        Some(index) => {
+            let stage = &held.stages[index];
+            let ran = stage.end.as_ref().and_then(|end| end.ran.as_ref());
+            ran.and_then(Ran::taken)
+                .unwrap_or_else(|| word(&stage.state))
+        }
         None => word(&StageState::NotReached),
     }
 }
