@@ -129,14 +129,7 @@ with the layer it came from, `managed` or `local`, an account's
 variables by name and `<set>` and never a value; and both forms SHALL
 give whether the local layer was taken, and where not, each key or the
 fault, each value it set, and each key passed over with its pin (56,
-C.7; core.30). While the local layer is not taken, the person's form
-SHALL say so before all else, with its file, that flume runs by the
-managed layer alone, and each fault's line, key and what would be right,
-and the JSON form SHALL give the same as `left_out`; the first status
-asked once the file is right SHALL give neither. A command that starts an
-agent, or lets a waiting stage start one, SHALL say it once on its error
-stream, and `flume host` once in its log as it starts. No such words
-SHALL give a value that could be a secret.
+C.7; core.30).
 
 #### Scenario: Values from both layers
 
@@ -147,6 +140,15 @@ SHALL give a value that could be a secret.
 
 - **WHEN** status is asked of a host whose local layer sets `[pools.work]`
 - **THEN** both forms give the local layer not taken, naming `pools.work`, and the JSON form every value from `managed` (56, S83)
+
+### Requirement: A local layer left out is said until it is right
+
+While the local layer is not taken, status SHALL say so before all else,
+its JSON form as `left_out`, with the file and each fault's line, key and
+what would be right, until the file is right. A command that runs by the
+settings SHALL say it once on its error stream, and `flume host` once in
+its log as it starts. None SHALL give a value that could be a secret
+(C.7; `the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it`).
 
 #### Scenario: A local layer left out and then mended
 

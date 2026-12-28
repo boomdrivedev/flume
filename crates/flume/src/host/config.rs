@@ -1157,7 +1157,7 @@ fn selector_at_fault(text: &str, given: &Value) -> (Option<usize>, String) {
             .get_ref()
             .iter()
             .find(|(key, _)| key.get_ref() == SELECTORS)?;
-        let item = selectors.get_ref().as_array()?.iter().nth(n)?;
+        let item = selectors.get_ref().as_array()?.get(n)?;
         Some(line_at(text, item.span().start))
     });
     (line, format!("{SELECTORS}[{n}]"))
