@@ -31,16 +31,20 @@ The standing prompts of two agents of one stage and settings, to which each entr
 
 ### Requirement: The goals are the launch's, else the repository's
 
-The goals of a place whose kind lists an entry in a `context` SHALL be those its launch gives, else the text of the file that `[context.goals]` of its repository names, at the head of the default branch. A place of any other kind SHALL keep those its launch gives alone. A file of white space alone SHALL give none. The place SHALL keep its goals as read at its launch, and no later stage SHALL read that file again, where its launch found none too. Goals that a command of that name or a host's source gives SHALL be asked at each fresh start, as each other source is (`the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds`).
+A place's goals SHALL be those its launch gives, else, where its kind lists an entry in a `context`, the text of the file that `[context.goals]` of its repository names, at the head of the default branch, else none. A file of white space alone SHALL give none (`the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds`).
 
 #### Scenario: The launch's goals over the repository's
 
 - **WHEN** the engine scenario "standing prompt: the goals are the launch's, else the repository's" launches one place with goals and one without, in a repository that names goals
 - **THEN** the first's agent starts with the launch's alone, and the second's with the repository's
 
+### Requirement: A place keeps the goals that its launch read
+
+A place SHALL keep its goals as read at its launch, and no later stage SHALL read the repository's file again, where the launch found no goals in it too. Goals that a command of that name or a host's source gives SHALL be asked at each fresh start, as each other source is.
+
 #### Scenario: Goals changed after the launch
 
-- **WHEN** the same scenario changes the repository's goals and builds the core anew over the same stores before the second place's next stage starts
+- **WHEN** the engine scenario "standing prompt: the goals are the launch's, else the repository's" changes the repository's goals and builds the core anew over the same stores before the second place's next stage starts
 - **THEN** that stage's agent starts with the goals as the launch read them
 
 #### Scenario: Goals that the launch did not find
