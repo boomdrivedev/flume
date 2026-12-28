@@ -1128,8 +1128,11 @@ one needed. It names a place's origin `elaboration:<repository>/<place>`,
 the repository as Boom finds it for the repository's folder and the
 place's folder name, and reads the person's round on it with
 `boom wait --origin <origin> --timeout 0s` on the place's drive
-([a stage that proposes](/guides/kinds/#a-stage-that-proposes)). It
-reads an intent and the claims accepted under it by `boom intents` and
+([a stage that proposes](/guides/kinds/#a-stage-that-proposes)). While a
+stage waits on a round, `flume host` watches the log of Boom's store of
+that drive, `boom/stores/boom_<drive>/eventlog.db` under
+`$XDG_DATA_HOME`, or under `~/.local/share`, and reads the round as it
+changes. It reads an intent and the claims accepted under it by `boom intents` and
 `boom intent show` on the same drive; with a boom that lacks them, a
 launch goes on without its intent's words.
 

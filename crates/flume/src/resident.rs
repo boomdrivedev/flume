@@ -19,6 +19,9 @@
 //! and flume host settles the places on that branch and no others
 //! ([`flume_core::QueueChanges`]). A place whose merge queue is not heard is
 //! settled each minute instead (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+//! It watches the files of each store of claims that a place's round waits
+//! in, and settles the places that wait there as the store moves
+//! ([`ClaimFiles`]; news-from-outside-wakes-a-tool-and-decides-nothing).
 //! flume host serves status, and a subscription to status, on its own
 //! socket ([`crate::served`]). It keeps the status in parts, and each settle,
 //! each commit that a store takes, each event in flume's state folder and each
@@ -116,13 +119,14 @@
 use crate::commands::{Build, BuildOver};
 use crate::host::files;
 use crate::kept_status::{Changes, Named};
-use flume_core::QueueChanges;
+use flume_core::{ClaimsAt, QueueChanges};
 use flume_seams::{
     AgentEnd, CommittedDeliveries, DriveStore, DriveStores, Ends, Halted, HostRecords,
     NoHostRecords, PlaceId, Seconds, HOST_STORE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
@@ -336,7 +340,8 @@ pub trait Settles: Send + Sync {
         async {}
     }
 
-    /// Ends once a place's settle ended since it last did; never, by
+    /// Ends once a place's settle ended, or a store of claims that a round
+    /// waits in moved, since it last did; never, by
     /// default.
     fn moved(&self) -> impl Future<Output = ()> + Send {
         std::future::pending()
@@ -669,7 +674,8 @@ pub struct Watch {
     /// Told of each place whose settle ended.
     changes: Changes,
     settlings: Arc<Settlings>,
-    /// Notified as each place's settle ends.
+    /// Notified as each place's settle ends, and as a store of claims that a
+    /// round waits in moves.
     moved: Arc<Notify>,
     /// The places whose settle was not asked, or that another command's
     /// settle held: what woke them stands, and the next watch's settle
@@ -682,6 +688,86 @@ pub struct Watch {
     stirs: Arc<Stirs>,
     /// The calls that wait for files.
     shortage: Arc<Shortage>,
+    /// The stores of claims that it hears.
+    claims: Arc<ClaimFiles>,
+}
+
+/// The files of the stores of claims that the places' rounds wait in, each
+/// folder of theirs watched while a round waits there.
+#[derive(Default)]
+struct ClaimFiles(std::sync::Mutex<BTreeMap<PathBuf, Option<notify::RecommendedWatcher>>>);
+
+impl ClaimFiles {
+    /// How each store of `files` stands, by its files' sizes and write times,
+    /// and `moved` told of each change of them from before that reading on. A
+    /// store that does not stand or cannot be watched is left out, the words of
+    /// a watch that failed said once.
+    fn stand(
+        &self,
+        files: BTreeMap<ClaimsAt, Vec<PathBuf>>,
+        moved: &Arc<Notify>,
+        say: &Say,
+    ) -> BTreeMap<ClaimsAt, String> {
+        let mut watched = self.0.lock().unwrap_or_else(|held| held.into_inner());
+        let folder = |files: &[PathBuf]| Some(files.first()?.parent()?.to_path_buf());
+        let wanted: BTreeSet<PathBuf> = files.values().filter_map(|of| folder(of)).collect();
+        watched.retain(|folder, _| wanted.contains(folder));
+        let mut stand = BTreeMap::new();
+        for (at, files) in files {
+            // Its log's own file, which stands once the store does.
+            let (Some(folder), true) = (folder(&files), files[0].exists()) else {
+                continue;
+            };
+            let watcher = watched.entry(folder.clone()).or_insert_with(|| {
+                let watcher = watch_files(&folder, &files, moved.clone());
+                let failed = |words: &String| {
+                    say(&format!(
+                        "{words}; the rounds that wait there are read each minute"
+                    ));
+                };
+                watcher.inspect_err(failed).ok()
+            });
+            if watcher.is_some() {
+                let written = files.iter().map(|file| {
+                    let read = std::fs::metadata(file).ok();
+                    read.map(|read| (read.len(), read.modified().ok()))
+                });
+                stand.insert(at, format!("{:?}", written.collect::<Vec<_>>()));
+            }
+        }
+        stand
+    }
+}
+
+/// Tells `moved` of each event that changes one of `files`, all in `folder`,
+/// for as long as the watcher that it gives lives.
+fn watch_files(
+    folder: &Path,
+    files: &[PathBuf],
+    moved: Arc<Notify>,
+) -> Result<notify::RecommendedWatcher, String> {
+    use notify::Watcher as _;
+    let failed = |error: notify::Error| format!("watching {}: {error}", folder.display());
+    let names: BTreeSet<_> = files
+        .iter()
+        .filter_map(|file| Some(file.file_name()?.to_os_string()))
+        .collect();
+    let heard = move |event: notify::Result<notify::Event>| {
+        let Ok(event) = event else { return };
+        let mut paths = event.paths.iter().filter_map(|path| path.file_name());
+        if event.need_rescan()
+            || (crate::served::changes(&event) && paths.any(|name| names.contains(name)))
+        {
+            moved.notify_one();
+        }
+    };
+    let config = notify::Config::default()
+        .with_event_kinds(notify::EventKindMask::CORE | notify::EventKindMask::ACCESS_CLOSE);
+    let mut watcher = notify::RecommendedWatcher::new(heard, config).map_err(failed)?;
+    watcher
+        .watch(folder, notify::RecursiveMode::NonRecursive)
+        .map_err(failed)?;
+    Ok(watcher)
 }
 
 /// What wakes the lead of flume host's stores beside its waits on them.
@@ -708,6 +794,7 @@ impl Watch {
             messages: Arc::default(),
             stirs: Arc::default(),
             shortage: Arc::default(),
+            claims: Arc::default(),
         }
     }
 
@@ -973,6 +1060,8 @@ impl Settles for Watch {
 
     async fn next(&self, named: &BTreeSet<Named>) -> Result<Next, String> {
         let (build, named) = (self.build.clone(), named.clone());
+        let (claims, moved) = (self.claims.clone(), self.moved.clone());
+        let say = self.say.clone();
         let next = core(&self.tasks, move || {
             let core = build()?;
             if named.contains(&Named::Everything) {
@@ -985,15 +1074,21 @@ impl Settles for Watch {
                 core.moved(Some(&places.collect()));
             }
             let messages = core.messages_wake();
+            let stand = claims.stand(core.claim_files(), &moved, &say);
+            let answered = core.claims_moved(stand);
             let next = Next {
                 follow: core.followed(),
                 rings: core.rings_in().map(Duration::from_secs),
                 seats: core.seats_wake(),
                 messages,
             };
-            Ok::<_, String>((next, core.room_freed()))
+            Ok::<_, String>((next, core.room_freed(), answered))
         });
-        let (next, freed) = next.await??;
+        let (next, freed, answered) = next.await??;
+        let stepped = flume_core::Stepped::default();
+        for id in &answered {
+            self.wake(id, &stepped);
+        }
         if freed {
             self.stirs.freed.notify_one();
         }
@@ -8267,6 +8362,156 @@ mod tests {
                 "{said:?}"
             );
         });
+    }
+
+    /// The settling spec's scenario "A computer that slept": two places at
+    /// work were due while it slept, and the look says one line of the sleep
+    /// and no fault. A ring missed while it was awake is a fault as before.
+    #[test]
+    fn a_sleep_is_said_in_one_line_and_no_late_ring_is_a_fault() {
+        let world = two_kinds();
+        launched_place(&world, "alpha", "a", "code");
+        launched_place(&world, "beta", "b", "one");
+        on_host(|tasks| async move {
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            let slept = || {
+                let logged = world.host.logged.calls().into_iter();
+                let said = logged.filter(|line| line.contains("this computer slept"));
+                said.collect::<Vec<_>>()
+            };
+            pass(&watch).await;
+            watch.next(&BTreeSet::new()).await.expect("their times");
+            world.host.advance(60);
+            world.host.sleeps(3600);
+            watch.settle().await.expect("the look");
+            assert_eq!(faults(&world), Vec::<String>::new(), "due while it slept");
+            let said = slept();
+            assert!(
+                said.len() == 1 && said[0].contains("3600 seconds"),
+                "{said:?}"
+            );
+            let next = watch.next(&BTreeSet::new()).await;
+            assert_eq!(next.expect("their times").rings, Some(Duration::ZERO));
+            world.host.advance(120);
+            watch.settle().await.expect("the look");
+            assert_eq!(faults(&world).len(), 2, "{:?}", faults(&world));
+            assert_eq!(slept().len(), 1, "one line for one sleep");
+        });
+    }
+
+    /// A place whose stage `draft` waits on the person's round of `a@1`.
+    fn waits_on_a_round() -> (
+        Arc<flume_conformance::engine::world::World>,
+        flume_seams::PlaceId,
+    ) {
+        use flume_conformance::engine::{proposing_stages, world::World};
+        let world = World::new();
+        let id = proposing_stages::drafting(&world, false).expect("draft begun");
+        let waiting = flume_fakes::FakeClaimStore::waiting(&["a@1"]);
+        proposing_stages::delivered_draft(&world, &id, waiting).expect("draft waits");
+        (Arc::new(world), id)
+    }
+
+    /// A folder of its own for the store of the test `name`, and the log in it.
+    fn claims_log(name: &str) -> (PathBuf, PathBuf) {
+        let folder =
+            std::env::temp_dir().join(format!("flume-claims-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("the store's folder");
+        let log = folder.join("eventlog.db");
+        std::fs::write(&log, "1").expect("the store's log");
+        (folder, log)
+    }
+
+    /// The proposing-stages spec's scenario "An answer wakes its stage": while
+    /// its store is heard, a round that goes on is read at no minute; the
+    /// person's answer writes the store's log, whose event wakes the place with
+    /// no look and no ring.
+    #[test]
+    fn an_answer_in_the_claim_store_wakes_the_stage_that_waits_on_it() {
+        use flume_conformance::engine::proposing_stages::PAPER;
+        use flume_seams::StageState;
+        let (world, id) = waits_on_a_round();
+        let (folder, log) = claims_log("wakes");
+        world
+            .claim_store
+            .keeps_in(flume_core::drive::LOCAL_DRIVE, std::slice::from_ref(&log));
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch).await;
+            watch.next(&BTreeSet::new()).await.expect("its store heard");
+            settles_end(&watch).await;
+            let reads = || world.claim_store.log.count("round");
+            let (settles, read) = (settled(&lines, &id), reads());
+            for minute in 1..=3 {
+                world.host.advance(60);
+                pass(&watch).await;
+                watch
+                    .next(&BTreeSet::new())
+                    .await
+                    .expect("what it waits for");
+                settles_end(&watch).await;
+                assert_eq!(settled(&lines, &id), settles, "minute {minute}");
+                assert_eq!(reads(), read, "the reads of its round, minute {minute}");
+            }
+            assert_eq!(faults(&world), Vec::<String>::new());
+            let at = flume_seams::Host::now(&*world.host);
+            let accepted = flume_fakes::FakeClaimStore::accepted("ada", 12, at, &["a@1"]);
+            world.claim_store.answer(PAPER, accepted);
+            std::fs::write(&log, "12").expect("the entry");
+            let woken = async {
+                while !self::at(&world, &id, "draft", StageState::Delivered) {
+                    watch.moved().await;
+                    watch
+                        .next(&BTreeSet::new())
+                        .await
+                        .expect("what it waits for");
+                }
+            };
+            let woken = tokio::time::timeout(WITHIN, woken).await;
+            assert!(woken.is_ok(), "{:?}", world.stage_state(&id, "draft"));
+            settles_end(&watch).await;
+        });
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// The proposing-stages spec's scenario "A store that nobody hears": a round
+    /// is read each minute while its store names no file, and while its last
+    /// read did not run.
+    #[test]
+    fn a_round_that_nothing_tells_of_is_read_each_minute() {
+        let (world, id) = waits_on_a_round();
+        let (folder, log) = claims_log("unheard");
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            let minute = || async {
+                world.host.advance(60);
+                pass(&watch).await;
+                watch
+                    .next(&BTreeSet::new())
+                    .await
+                    .expect("what it waits for");
+                settles_end(&watch).await;
+                settled(&lines, &id)
+            };
+            let first = minute().await;
+            assert_eq!(minute().await, first + 1, "its store names no file");
+            let files = std::slice::from_ref(&log);
+            world
+                .claim_store
+                .keeps_in(flume_core::drive::LOCAL_DRIVE, files);
+            world
+                .claim_store
+                .cannot_read(Some("the store cannot be opened"));
+            // Heard from now on, so it is read once more at once.
+            assert_eq!(minute().await, first + 3);
+            assert_eq!(minute().await, first + 4, "its read did not run");
+            world.claim_store.cannot_read(None);
+            assert_eq!(minute().await, first + 5, "its read runs again");
+            assert_eq!(minute().await, first + 5, "it waits for its store");
+        });
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     /// The settling spec's scenario "A place's own time": a base place whose

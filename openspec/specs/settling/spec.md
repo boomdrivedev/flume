@@ -535,6 +535,18 @@ and what was missed
 - **WHEN** the unit test `the_net_says_a_time_that_the_clock_did_not_ring_for` lets a place's time pass by a minute with no ring
 - **THEN** the next look says so in flume's log, naming the place
 
+### Requirement: A sleep of the computer is no fault
+
+A look SHALL count how late a ring is by the time that the computer was awake.
+Where the computer slept five seconds or more since the last look, the look
+SHALL say so in one line of flume's log, with how long it slept, and SHALL say
+no fault of a time that came due meanwhile.
+
+#### Scenario: A computer that slept
+
+- **WHEN** the unit test `a_sleep_is_said_in_one_line_and_no_late_ring_is_a_fault` has a computer sleep an hour while two places wait for their time
+- **THEN** the next look says one line of the sleep and no fault, both places' time is now, and a ring missed after it is a fault as before
+
 ### Requirement: flume host settles each place in its own task
 
 flume host SHALL settle each place that an event names, and each place that

@@ -417,8 +417,9 @@ the profile names no origin for the place, or where the stage repeats.
   agent quiet, or a conversation at `flume finish`, flume hibernates its
   agent and keeps its session, whatever `hibernate` says. The stage then
   waits on the person's round, its room and its account free, and is
-  never stuck, lost or past its limit. Each settle of its place reads
-  the round once, and `flume status` gives the versions that wait.
+  never stuck, lost or past its limit. `flume host` watches the claim
+  store and reads the round as the store changes, or each minute where
+  it cannot watch it. `flume status` gives the versions that wait.
 - **Accept** ends the stage as it would have ended, and the place goes
   on as its kind says.
 - **Send back** resumes the stage's own session with the person's

@@ -1394,6 +1394,15 @@ The claim store SHALL be one interface beside the nine of Part B, apart from the
 - **WHEN** the claim store scenario `the kinds of claims` runs
 - **THEN** the seam gives the kinds its harness's store keeps, each once
 
+### Requirement: The claim store names the files that move with it
+
+The claim store SHALL name the files that change with each entry of its store on a drive, and with no read of it, or none (`news-from-outside-wakes-a-tool-and-decides-nothing`).
+
+#### Scenario: A store that names its files
+
+- **WHEN** the unit test `an_answer_in_the_claim_store_wakes_the_stage_that_waits_on_it` runs over a claim store that names its log
+- **THEN** flume host watches that file, and its change wakes the stage
+
 ### Requirement: The types of a round
 
 A round's read SHALL be waiting, with each version that waits; ended, with its end and its acts; or could not read, with its words. An end SHALL be accepted, sent back or dropped. An act SHALL give its word, entry, person, time, reason, versions and notes. A note SHALL give its name, claim, version, paragraph and words, and its selected words with the words before and after them, or none.

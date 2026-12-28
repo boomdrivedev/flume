@@ -1,8 +1,8 @@
 //! The claim store seam: the store of claims a stage proposes to. It
 //! names a place's origin, reads the person's round on an origin once,
 //! reads the person's sends of notes after a reader's position, reads an
-//! intent with the claims accepted under it, and gives the kinds of claims
-//! its store keeps
+//! intent with the claims accepted under it, gives the kinds of claims its
+//! store keeps, and names the files that move with its store
 //! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 //! a-reader-keeps-its-own-position,
 //! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
@@ -15,6 +15,7 @@
 
 use crate::Seconds;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// The store of claims a repository's stages propose to. Each call
 /// answers at once and waits for nothing, as the merge queue's submit
@@ -54,6 +55,15 @@ pub trait ClaimStore: Send + Sync {
     /// The kinds of claims the store keeps, each once, by the names a
     /// kind's stage proposes them by.
     fn kinds(&self) -> Vec<String>;
+
+    /// The files that change with each entry of the store's log on the drive
+    /// `drive`, and with no read of it, all in one folder and the log's own
+    /// first. flume host watches them, so an entry wakes what waits on the
+    /// store. None by default, and then what waits is read each minute
+    /// (news-from-outside-wakes-a-tool-and-decides-nothing).
+    fn files(&self, _drive: &str) -> Vec<PathBuf> {
+        vec![]
+    }
 }
 
 /// intent: an intent as one read found it. Read gives its words, none

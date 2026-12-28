@@ -4,6 +4,7 @@ use flume_seams::{
     RoundRead, Seconds, SelectedWords, SendsRead, SentNote,
 };
 use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// The repository the fake names every origin under where a test names
@@ -56,6 +57,7 @@ struct ClaimsState {
     unsendable: BTreeMap<String, String>,
     kinds: Option<Vec<String>>,
     intents: BTreeMap<String, IntentRead>,
+    files: BTreeMap<String, Vec<PathBuf>>,
 }
 
 impl Default for FakeClaimStore {
@@ -65,6 +67,13 @@ impl Default for FakeClaimStore {
 }
 
 impl FakeClaimStore {
+    /// `files` change with each entry of the store of `drive`. The test
+    /// writes them. It names none for any other drive.
+    pub fn keeps_in(&self, drive: &str, files: &[PathBuf]) {
+        let mut state = lock(&self.state);
+        state.files.insert(drive.to_string(), files.to_vec());
+    }
+
     /// It names `plugin` as the one that it gives an agent's program.
     pub fn names_plugin(&self, plugin: &str) {
         self.plugin.get_or_init(|| plugin.to_string());
@@ -413,5 +422,10 @@ impl ClaimStore for FakeClaimStore {
             .kinds
             .clone()
             .unwrap_or_else(|| KEPT_KINDS.iter().map(|kind| kind.to_string()).collect())
+    }
+
+    fn files(&self, drive: &str) -> Vec<PathBuf> {
+        let state = lock(&self.state);
+        state.files.get(drive).cloned().unwrap_or_default()
     }
 }
