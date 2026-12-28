@@ -165,14 +165,24 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_replaced_lease_drops_its_place,
         },
         Scenario {
-            name: "launch offers: a newer lease waits while the branch of an older place of its launch is kept with its commits, and is launched once the branch is gone",
+            name: "launch offers: a newer lease goes on from the branch of an older place of its launch at its head, which the older place's end leaves",
             cites: &["52", "81"],
-            run: a_newer_lease_waits_for_a_kept_branch,
+            run: a_newer_lease_goes_on_from_a_kept_branch,
         },
         Scenario {
-            name: "launch offers: a newer lease of a base place whose branch the host's copy still names is taken once the remote answers that the branch is gone, which is asked once in five minutes",
+            name: "launch offers: a newer lease of a base place whose branch the host's copy still names opens it anew only once the remote answers that the branch is gone",
             cites: &["102"],
-            run: a_newer_lease_waits_for_no_branch_that_is_gone,
+            run: a_newer_lease_opens_a_branch_that_is_gone,
+        },
+        Scenario {
+            name: "launch offers: a base place whose computer slept past its leases goes on with each landed unit in its branch, with a remote and without, and its half built unit goes on from its commits once no file that nobody committed holds it",
+            cites: &["52", "102", "204"],
+            run: a_base_place_goes_on_when_its_computer_is_back,
+        },
+        Scenario {
+            name: "launch offers: another computer takes a base place up at its branch's head on the remote, declines one that lives on no remote, and the first one back closes no branch",
+            cites: &["102", "204"],
+            run: another_computer_takes_a_base_place_up,
         },
         Scenario {
             name: "launch offers: a newer lease waits while an older place of its launch stands with files not committed, says so in status, and is launched once they are gone",
@@ -1568,104 +1578,292 @@ fn a_newer_lease_waits_for_an_old_place_with_files(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The offers decided and settled in turn, as flume host's lead does: how
+/// many places were launched, with what the last look left.
+fn looks(world: &World) -> Result<(usize, Vec<String>), String> {
+    let mut launched = 0;
+    let mut left = vec![];
+    for _ in 0..5 {
+        let decided = world.decide_offers()?;
+        ensure!(decided.refused.is_empty(), "a refused launch: {decided:?}");
+        world.offers_drive().settle();
+        launched += decided.launched.len();
+        left = decided.left.into_iter().map(|(_, _, why)| why).collect();
+    }
+    Ok((launched, left))
+}
+
+/// `offer` granted again at lease 2, for half an hour from now.
+fn granted_again(world: &World, offer: &Offer) -> Offer {
+    let again = Offer {
+        lease: 2,
+        expires_at: half_an_hour(world),
+        ..offer.clone()
+    };
+    world.bring_offer(&again);
+    again
+}
+
+/// The offer of the base place `train--spring` at lease 1, in a repository
+/// that declares its kind.
+fn offered_spring(world: &World) -> Offer {
+    world.keep_clone();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    let kinds = vec![train_naming("mend", None), mend()];
+    world.kinds.set_kinds(REPOSITORY, kinds);
+    Offer {
+        kind: "train".into(),
+        name: "spring".into(),
+        ..Offer::new("launch-bolt", 1, half_an_hour(world))
+    }
+}
+
 /// launch-offers' "An old place that had commits".
-fn a_newer_lease_waits_for_a_kept_branch(_: &()) -> Outcome {
+fn a_newer_lease_goes_on_from_a_kept_branch(_: &()) -> Outcome {
     for (kind, name) in [("fix", "store-drives"), ("train", "spring")] {
         let world = World::new();
-        world.keep_clone();
-        world.terminal.add_session("ops", AgentState::Waiting);
-        // The fix delivers nothing, so its commit lands nowhere.
-        world.stands_unready(REPOSITORY, "fix");
-        if kind == "train" {
-            let kinds = vec![train_naming("mend", None), mend()];
-            world.kinds.set_kinds(REPOSITORY, kinds);
-        }
+        let spring = offered_spring(&world);
         let offer = Offer {
             kind: kind.into(),
             name: name.into(),
-            ..Offer::new("launch-a", 1, half_an_hour(&world))
+            ..spring
         };
         let id = launched_from(&world, &offer)?;
         let branch = format!("{kind}/{name}");
         let head = world.commit(&branch, &["mend.rs"]);
-        world.bring_offer(&Offer {
-            lease: 2,
-            expires_at: half_an_hour(&world),
-            ..offer
-        });
-        for look in 0..4 {
-            let decided = world.decide_offers()?;
-            world.offers_drive().settle();
-            let went = decided.taken.len() + decided.launched.len() + decided.refused.len();
-            ensure_eq!(went, 0, format!("{kind}, look {look}: {decided:?}"));
-            // A host says once in the store that it can not launch an offer.
-            if look == 0 && !decided.declined.is_empty() {
-                continue;
-            }
-            let why = &decided.left.first().ok_or("nothing was left")?.2;
-            ensure!(why.contains(&branch), "{kind}, look {look}: {why}");
+        granted_again(&world, &offer);
+        let (launched, left) = looks(&world)?;
+        ensure_eq!(launched, 1, format!("the places of {kind}, left {left:?}"));
+        let held = world.held(&id).ok_or("no place at lease 2")?;
+        ensure_eq!(held.phase, Phase::Live, "{kind}'s phase");
+        ensure_eq!(held.place.take_up, Some(head.clone()), "{kind}'s take-up");
+        let now = world.git.branch_head(REPOSITORY, &branch);
+        ensure_eq!(now, Some(head.clone()), "{kind}'s branch");
+        // A launch that a stop cut off is finished, and its branch stays.
+        if kind == "train" {
+            let by = world.host.another_command();
+            world.making(&id, by.clone());
+            world.host.end_command(&by);
+            world.engine().settle(None);
+            let held = world.held(&id).ok_or("the cut off launch was undone")?;
+            ensure_eq!(held.phase, Phase::Live, "the phase once finished");
+            let now = world.git.branch_head(REPOSITORY, &branch);
+            ensure_eq!(now, Some(head), "the branch once finished");
         }
-        let waiting = match world.engine().status(None) {
-            flume_core::Answer::Status { host, .. } => host.waiting_offers,
-            other => return Err(format!("status answered {other:?}")),
-        };
-        let named = |of: &flume_core::WaitingOffer| {
-            of.lease == 2 && of.launch_id == "launch-a" && of.reason.contains(&branch)
-        };
-        ensure!(waiting.iter().any(named), "status says not: {waiting:?}");
-        ensure!(!world.place.exists(&id.0), "the old place stands");
-        let kept = world.git.branch_head(REPOSITORY, &branch);
-        ensure_eq!(kept, Some(head), "the kept branch's head");
-
-        world.git.delete_branch(REPOSITORY, &branch);
-        let mut launched = 0;
-        for _ in 0..4 {
-            launched += world.decide_offers()?.launched.len();
-            world.offers_drive().settle();
-        }
-        ensure_eq!(launched, 1, format!("the places of {kind} at lease 2"));
+        ensure_eq!(world.queue.log.count("close"), 0, "the closes");
+        ensure_eq!(world.place.log.count("remove_branch"), 0, "the removals");
+        let opens = usize::from(kind == "train");
+        ensure_eq!(world.queue.log.count("open"), opens, "the opens");
     }
     Ok(())
 }
 
 /// launch-offers' "A base place's branch that is gone from its remote".
-fn a_newer_lease_waits_for_no_branch_that_is_gone(_: &()) -> Outcome {
+fn a_newer_lease_opens_a_branch_that_is_gone(_: &()) -> Outcome {
     let world = World::new();
-    world.keep_clone();
-    world.terminal.add_session("ops", AgentState::Waiting);
-    let kinds = vec![train_naming("mend", None), mend()];
-    world.kinds.set_kinds(REPOSITORY, kinds);
-    let offer = Offer {
-        kind: "train".into(),
-        name: "spring".into(),
-        ..Offer::new("launch-a", 1, half_an_hour(&world))
-    };
-    launched_from(&world, &offer)?;
+    let offer = offered_spring(&world);
+    let id = launched_from(&world, &offer)?;
     let head = world.git.branch_head(REPOSITORY, "train/spring");
     let head = head.ok_or("no branch of the base place")?;
-    world.bring_offer(&Offer {
-        lease: 2,
-        expires_at: half_an_hour(&world),
-        ..offer
-    });
-    let words = "no route to the remote";
+    world.git.delete_branch(REPOSITORY, "train/spring");
     world.queue.copy_lags(REPOSITORY, "train/spring", &head);
+    let words = "no route to the remote";
     world.fetcher.refuse(REPOSITORY, QUEUE_REMOTE, words);
-    let asked = || {
-        let of = world.fetcher.log.of("head");
-        of.iter().filter(|of| of.contains("train/spring")).count()
-    };
-    for _ in 0..3 {
-        let decided = world.decide_offers()?;
-        world.offers_drive().settle();
-        ensure!(decided.taken.is_empty(), "taken unread: {decided:?}");
-    }
-    ensure_eq!(asked(), 1, "the asks of the remote in one moment");
+    granted_again(&world, &offer);
+    let (launched, left) = looks(&world)?;
+    ensure_eq!(launched, 0, "the launches while the branch is unread");
+    ensure!(left.iter().any(|why| why.contains(words)), "{left:?}");
+    ensure_eq!(world.queue.log.count("open"), 1, "the opens while unread");
+
     world.fetcher.answer(REPOSITORY, QUEUE_REMOTE);
-    world.host.advance(5 * 60);
-    let decided = world.decide_offers()?;
-    ensure_eq!(decided.taken.len(), 1, format!("the take: {decided:?}"));
-    ensure_eq!(asked(), 2, "the asks of the remote");
+    let (launched, left) = looks(&world)?;
+    ensure_eq!(
+        launched,
+        1,
+        format!("the launches once it is gone: {left:?}")
+    );
+    ensure_eq!(world.queue.log.count("open"), 2, "the opens");
+    let held = world.held(&id).ok_or("no place at lease 2")?;
+    ensure_eq!(held.place.take_up, None, "what it took up");
+    Ok(())
+}
+
+/// The base place `train--spring` with one unit landed on its branch and one
+/// half built, whose computer sleeps past both leases: the offers of the base
+/// place and of the half built unit, and that unit's place and its commit.
+struct Asleep {
+    spring: Offer,
+    landed: Offer,
+    half: Offer,
+    half_id: PlaceId,
+    commit: Revision,
+}
+
+fn asleep(world: &World, remote: bool) -> Result<Asleep, String> {
+    let on_the_remote = |branch: &str| match remote {
+        true => world.base_on_the_queues_remote(branch),
+        false => Ok(()),
+    };
+    let spring = offered_spring(world);
+    on_the_remote("main")?;
+    launched_from(world, &spring)?;
+    on_the_remote("train/spring")?;
+    let unit = |launch: &str, name: &str| Offer {
+        name: name.into(),
+        base: Some("train/spring".into()),
+        ..Offer::new(launch, 1, half_an_hour(world))
+    };
+    let landed = unit("launch-landed", "one");
+    let one = launched_from(world, &landed)?;
+    let cut = world.git.branch_head(REPOSITORY, "train/spring");
+    deliver_fix(world, &one);
+    for _ in 0..4 {
+        world.engine().settle(None);
+    }
+    ensure!(
+        world.git.branch_head(REPOSITORY, "train/spring") != cut,
+        "the first unit did not land"
+    );
+    on_the_remote("train/spring")?;
+    world.offers_drive().settle();
+    let half = unit("launch-half", "two");
+    let half_id = launched_from(world, &half)?;
+    let commit = world.commit("fix/two", &["half.rs"]);
+    world.host.advance(3 * 60 * 60);
+    Ok(Asleep {
+        spring,
+        landed,
+        half,
+        half_id,
+        commit,
+    })
+}
+
+/// launch-offers' "A computer that slept over a base place" and "A file that
+/// nobody committed".
+fn a_base_place_goes_on_when_its_computer_is_back(_: &()) -> Outcome {
+    for (remote, file) in [(true, false), (false, false), (true, true), (false, true)] {
+        let case = format!("remote {remote}, file {file}");
+        let world = World::new();
+        let of = asleep(&world, remote)?;
+        if file {
+            let holds = Holds {
+                uncommitted: vec!["notes.md".into()],
+                ..Holds::default()
+            };
+            world.place.set_holds(&of.half_id.0, holds);
+        }
+        let head = world.git.branch_head(REPOSITORY, "train/spring");
+        let old = world.held(&of.half_id).and_then(|held| held.trace);
+
+        // The unit's place stands on the branch, and holds up nothing.
+        granted_again(&world, &of.spring);
+        let (launched, left) = looks(&world)?;
+        ensure_eq!(
+            launched,
+            1,
+            format!("{case}: the base place, left {left:?}")
+        );
+        let spring = world.held(&World::id("train", "spring"));
+        let spring = spring.ok_or("no base place at lease 2")?;
+        ensure_eq!(spring.phase, Phase::Live, "{case}: its phase");
+        ensure_eq!(spring.place.take_up, head, "{case}: what it took up");
+        let half = world.held(&of.half_id).ok_or("the unit's place went")?;
+        ensure_eq!(half.phase, Phase::Live, "{case}: the unit's phase");
+        ensure_eq!(half.trace, old, "{case}: the unit's place");
+
+        // Its own lease decides about it, and the landed unit is left alone.
+        granted_again(&world, &of.half);
+        granted_again(&world, &of.landed);
+        if file {
+            let (launched, left) = looks(&world)?;
+            ensure_eq!(launched, 0, "{case}: launched beside the file");
+            ensure!(
+                left.iter()
+                    .any(|why| why.contains(&of.half_id.0) && why.contains("notes.md")),
+                "{case}: {left:?}"
+            );
+            ensure!(world.place.exists(&of.half_id.0), "{case}: the file went");
+            world.place.set_holds(&of.half_id.0, Holds::default());
+            world.engine().settle(None);
+        }
+        let (launched, left) = looks(&world)?;
+        ensure_eq!(launched, 1, format!("{case}: the units, left {left:?}"));
+        let half = world.held(&of.half_id).ok_or("no unit at lease 2")?;
+        ensure!(half.trace != old, "{case}: the unit's place is the old one");
+        let taken = half.place.take_up;
+        ensure_eq!(taken, Some(of.commit.clone()), "{case}: the unit's take-up");
+        let now = world.git.branch_head(REPOSITORY, "fix/two");
+        ensure_eq!(now, Some(of.commit), "{case}: the unit's branch");
+        ensure!(
+            world.held(&World::id("fix", "one")).is_none(),
+            "{case}: the landed unit is built again"
+        );
+        let now = world.git.branch_head(REPOSITORY, "train/spring");
+        ensure_eq!(now, head, "{case}: the base place's branch");
+        ensure_eq!(world.queue.log.count("open"), 1, "{case}: the opens");
+        ensure_eq!(world.queue.log.count("close"), 0, "{case}: the closes");
+    }
+    Ok(())
+}
+
+/// launch-offers' "Another computer takes the newer lease".
+fn another_computer_takes_a_base_place_up(_: &()) -> Outcome {
+    let first = "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0";
+    for remote in [true, false] {
+        let world = World::new();
+        let offer = offered_spring(&world);
+        world.queue.copy_lacks(REPOSITORY, "train/spring");
+        // What landed is on the remote, and this computer never held it.
+        let main = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+        world.git.set_branch(REPOSITORY, "elsewhere", &main);
+        let head = world.commit("elsewhere", &["one.rs"]);
+        world.git.delete_branch(REPOSITORY, "elsewhere");
+        if remote {
+            world.base_on_the_queues_remote("main")?;
+            world
+                .git
+                .push_remote(REPOSITORY, QUEUE_REMOTE, "train/spring", &head);
+        }
+        world.bring_offer(&offer);
+        world.bring_take("launch-bolt", 1, first, "hst-other");
+        world.host.advance(60 * 60);
+        granted_again(&world, &offer);
+        let (launched, left) = looks(&world)?;
+        ensure_eq!(world.queue.log.count("open"), 0, "the opens");
+        ensure_eq!(launched, usize::from(remote), format!("left {left:?}"));
+        if remote {
+            let held = world.held(&World::id("train", "spring"));
+            let held = held.ok_or("no place at lease 2")?;
+            ensure_eq!(held.phase, Phase::Live, "its phase");
+            ensure_eq!(held.place.take_up, Some(head), "what it took up");
+        } else {
+            let declines = world.declines();
+            ensure!(
+                matches!(declines.as_slice(), [(_, 2, _, lack, words)]
+                    if lack == "repository" && words.contains("train/spring")),
+                "the declines: {declines:?}"
+            );
+        }
+    }
+
+    // The first computer comes back once another holds lease 2.
+    let world = World::new();
+    let of = asleep(&world, true)?;
+    let head = world.git.branch_head(REPOSITORY, "train/spring");
+    granted_again(&world, &of.spring);
+    world.bring_take("launch-bolt", 2, first, "hst-other");
+    let (launched, _) = looks(&world)?;
+    ensure_eq!(launched, 0, "launched beside the other computer's");
+    ensure!(
+        world.held(&World::id("train", "spring")).is_none(),
+        "the old place stands"
+    );
+    ensure_eq!(world.queue.log.count("close"), 0, "the closes");
+    let now = world.git.branch_head(REPOSITORY, "train/spring");
+    ensure_eq!(now, head, "the branch");
+    let half = world.held(&of.half_id).ok_or("the unit's place went")?;
+    ensure_eq!(half.phase, Phase::Live, "the unit's phase");
     Ok(())
 }
 

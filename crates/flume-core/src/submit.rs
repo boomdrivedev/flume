@@ -1669,7 +1669,9 @@ impl Engine {
     /// `with` does not
     /// hold, as where the place's work is over already. The end
     /// names the head of the branch that flume keeps of the place, as it
-    /// stands before the write ([`Engine::kept_head`]).
+    /// stands before the write ([`Engine::kept_head`]), and of a dropped
+    /// place that of the branch that its launch goes on from
+    /// ([`Engine::goes_on_from`]).
     pub(crate) fn over_when(
         &self,
         id: &PlaceId,
@@ -1689,8 +1691,14 @@ impl Engine {
         with: OverWith,
     ) -> Result<bool, String> {
         let read = self.store.read(id);
+        let dropped = matches!(over, Over::Dropped);
+        let head = read.and_then(|read| {
+            let place = &read.state.place;
+            let goes_on = dropped.then(|| self.goes_on_from(place)).flatten();
+            goes_on.or_else(|| self.kept_head(place))
+        });
         let ended = WorkOver {
-            head: read.and_then(|read| self.kept_head(&read.state.place)),
+            head,
             over,
             words,
             with,

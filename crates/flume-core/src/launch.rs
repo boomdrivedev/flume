@@ -59,6 +59,10 @@
 //! where no branch stands is refused naming both; each before anything is
 //! made, the branch and its record left as they stood
 //! (one-live-place-for-each-repository-kind-and-name).
+//! A launch that the drive grants again names no head and takes its own
+//! branch up: a base place's where the branch lives, on its remote or on
+//! this computer, with nothing opened, and any other's where this computer
+//! kept it (a-launch-granted-again-starts-from-its-base).
 
 use crate::context::{refused_rules, GOALS};
 use crate::machine::asks::requests::SetupBegins;
@@ -595,8 +599,8 @@ impl Engine {
         resolving: Resolving,
     ) -> Result<(Revision, BaseFrom), Unmade> {
         match resolving {
-            Resolving::Offered => Ok(self.base_held(repository, base, queue)?),
-            Resolving::Asked | Resolving::Taken => {
+            Resolving::Offered(_) => Ok(self.base_held(repository, base, queue)?),
+            Resolving::Asked | Resolving::Taken(_) => {
                 self.base_now(repository, base, queue, HeadFor::Launch)
             }
         }
@@ -970,7 +974,7 @@ impl Engine {
             // A decision records nothing: it reads the binding at the
             // default branch the copy names, else at a branch the copy
             // names (flumes-reads-start-no-git-process).
-            Resolving::Offered => match self.history.default_branch(repository) {
+            Resolving::Offered(_) => match self.history.default_branch(repository) {
                 Ok(_) => kinds.read_binding(repository),
                 Err(_) => match self.decided_branch(repository) {
                     Ok(branch) => kinds.read_binding_on(repository, &branch),
@@ -980,7 +984,7 @@ impl Engine {
             // The default branch the copy lacks is recorded before the
             // binding is read at it, so a launch never fails only because
             // the copy names none (a-host-fetches-only-for-an-act-even-under-load).
-            Resolving::Asked | Resolving::Taken => {
+            Resolving::Asked | Resolving::Taken(_) => {
                 self.launch_default_branch(repository)
                     .map_err(|unmade| Lacking {
                         passes: unmade.passes,
@@ -1231,37 +1235,54 @@ impl Engine {
         // A branch that stands is taken up only where the launch names its
         // head, whoever made it; that is decided before anything is made
         // (one-live-place-for-each-repository-kind-and-name).
-        let take_up = match (checkouts, &launch.take_up) {
+        let again = resolving.again();
+        let queue = merge_queue.as_deref();
+        let earlier = queue.filter(|_| crate::base::base_place(&kind) && again.began());
+        let stands = |head| (Some(TakeUp { head, record: None }), false);
+        let (take_up, branch_gone) = match (checkouts, &launch.take_up) {
+            (None, None) if earlier.is_some() => {
+                let queue = earlier.expect("a merge queue");
+                match self.granted_branch(launch, &branch, queue, resolving)? {
+                    GrantedBranch::At(head) => stands(head),
+                    GrantedBranch::Gone => (None, true),
+                    GrantedBranch::Unread => (None, false),
+                }
+            }
             (Some(_), Some(head)) => {
                 return Err(Lack::Repository.of(format!(
                     "a standing role's place has no branch to take up at {head}"
                 )))
             }
-            (Some(_), None) => None,
-            (None, named) => self
-                .standing_branch(
-                    repository,
-                    &kind,
-                    &launch.name,
-                    &branch,
-                    &id,
-                    named.as_ref(),
-                )
-                .map_err(|lacking| {
-                    // The make that was cut off left the branch too.
-                    let left = place_seam.cut_off(&PlaceRef {
-                        repository: repository.clone(),
-                        location: location.clone(),
-                        branch: branch.clone(),
-                        base: launch.base.clone(),
-                        drive: LOCAL_DRIVE.into(),
-                    });
-                    let words = lacking.words;
-                    lacking.lack.of(match left {
-                        Some(left) => format!("{words}; at {location}, {left}"),
-                        None => words,
-                    })
-                })?,
+            (Some(_), None) => (None, false),
+            (None, named) => {
+                // A launch granted again goes on from the branch that this
+                // computer kept of it, at its head now
+                // (a-launch-granted-again-starts-from-its-base).
+                let kept = match named {
+                    None if again.here => self
+                        .history
+                        .branch_held(repository, &branch)
+                        .map_err(|why| branch_unread(&branch, &why))?,
+                    named => named.clone(),
+                };
+                self.standing_branch(repository, &kind, &launch.name, &branch, &id, kept.as_ref())
+                    .map(|take_up| (take_up, false))
+                    .map_err(|lacking| {
+                        // The make that was cut off left the branch too.
+                        let left = place_seam.cut_off(&PlaceRef {
+                            repository: repository.clone(),
+                            location: location.clone(),
+                            branch: branch.clone(),
+                            base: launch.base.clone(),
+                            drive: LOCAL_DRIVE.into(),
+                        });
+                        let words = lacking.words;
+                        lacking.lack.of(match left {
+                            Some(left) => format!("{words}; at {location}, {left}"),
+                            None => words,
+                        })
+                    })?
+            }
         };
         // The launch's parameters are kept whole in the place's own folder,
         // and the place records the file's path alone
@@ -1350,7 +1371,7 @@ impl Engine {
             // The drive's members answer an offered place's questions by
             // moves in its store, and its end reaches planning as its
             // `PlaceEnded` (a-place-launched-from-an-offer-names-no-recipient).
-            (None, None) if resolving != Resolving::Asked => (vec![], None),
+            (None, None) if !matches!(resolving, Resolving::Asked) => (vec![], None),
             (None, None) => self
                 .recipients_of(launch, role, &stream.name)
                 .map_err(kind_lacks)?,
@@ -1361,7 +1382,7 @@ impl Engine {
         // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again,
         // a-launch-is-offered-only-to-hosts-that-can-take-it).
         let intent_brief = match &launch.intent {
-            Some(name) if intent_brief.is_none() && resolving != Resolving::Offered => {
+            Some(name) if intent_brief.is_none() && !resolving.decides() => {
                 self.words_of_intent(name, claims.as_deref(), &drive, &launch.name)
             }
             _ => intent_brief,
@@ -1400,7 +1421,7 @@ impl Engine {
                 params: params.clone(),
                 claims_origin,
                 launch_id: launch.id.clone(),
-                take_up: launch.take_up.clone(),
+                take_up: take_up.as_ref().map(|of| of.head.clone()),
                 title: launch.title.clone(),
                 goals,
                 intent_brief,
@@ -1536,7 +1557,56 @@ impl Engine {
             branch,
             params,
             take_up,
+            branch_gone,
         })
+    }
+
+    /// The branch of `launch`, a base place's that the drive granted again,
+    /// where the merge queue `queue` says that it lives: at its head, which
+    /// holds each unit that landed; or gone, so that it is opened anew from
+    /// its base. It is never opened anew while it stands, nor while that
+    /// cannot be read. A launch from a won take reads a branch on a remote
+    /// there through the host's fetcher, and a decision asks no remote and
+    /// leaves that unread. A branch that lives on no remote is on the
+    /// computer that made it alone, so a computer that lacks it, and that is
+    /// not the only one the launch ran on, lacks the repository's branch
+    /// (a-launch-granted-again-starts-from-its-base).
+    fn granted_branch(
+        &self,
+        launch: &Launch,
+        branch: &str,
+        queue: &dyn MergeQueue,
+        resolving: Resolving,
+    ) -> Result<GrantedBranch, Lacking> {
+        let repository = &launch.repository;
+        let unread = |why: String| Err(branch_unread(branch, &why));
+        let remote = match queue.branch_lives(repository, branch, &launch.base) {
+            BaseLives::Remote { .. } if resolving.decides() => return Ok(GrantedBranch::Unread),
+            BaseLives::Remote { remote } => remote,
+            BaseLives::Local => {
+                return match self.history.branch_held(repository, branch) {
+                    Ok(Some(head)) => Ok(GrantedBranch::At(head)),
+                    Ok(None) if resolving.again().elsewhere => Err(Lack::Repository.of(format!(
+                        "the branch {branch} of an earlier place of the launch lives on no remote, and another computer made it: it goes on there"
+                    ))),
+                    Ok(None) => Ok(GrantedBranch::Gone),
+                    Err(why) => unread(why),
+                };
+            }
+            // The merge queue refuses to open it, in its own words.
+            BaseLives::Unlanded => return Ok(GrantedBranch::Unread),
+            BaseLives::Refused { reason } => return unread(reason),
+        };
+        let fetcher = match self.fetcher() {
+            Ok(fetcher) => fetcher,
+            Err(why) => return unread(why.to_string()),
+        };
+        match fetcher.head(repository, &remote, branch, HeadFor::Launch) {
+            RemoteHead::At { revision } => Ok(GrantedBranch::At(revision)),
+            RemoteHead::Lacks => Ok(GrantedBranch::Gone),
+            RemoteHead::NoRemote => unread(format!("{repository} has no remote {remote}")),
+            RemoteHead::Refused { reason } => unread(reason),
+        }
     }
 
     /// The branch that a launch of `kind` named `name` takes up on `branch`,
@@ -1693,6 +1763,7 @@ impl Engine {
             branch,
             params,
             take_up,
+            branch_gone,
         } = resolution;
         // Named before it is written, so a refusal ends this launch alone.
         let held = self.named(held);
@@ -1701,7 +1772,11 @@ impl Engine {
         let id = held.place.id.clone();
         let params = params.as_deref().zip(launch.params.as_deref());
         let base = crate::base::base_place(&kind);
+        // What a base place takes up stands already, and a branch that its
+        // remote no longer holds can stand in the host's copy still.
+        let read = base && (take_up.is_some() || branch_gone);
         self.begin(&held, params, lease, || match (base, &merge_queue) {
+            _ if read => None,
             (true, Some(queue)) => match queue.base_held(repository, &branch) {
                 BaseRevision::At { .. } => Some(format!("the branch {branch} already exists")),
                 BaseRevision::Refused { .. } | BaseRevision::Unlanded => None,
@@ -1960,6 +2035,44 @@ pub(crate) fn worktree_refused(
     }
 }
 
+/// The branch of a base place whose launch the drive granted again.
+enum GrantedBranch {
+    /// It stands, at this head.
+    At(Revision),
+    /// It is gone from where it lived.
+    Gone,
+    /// A decision does not ask its remote, or no table lands it.
+    Unread,
+}
+
+/// The refusal of a launch granted again while its `branch` cannot be read,
+/// for `why`. It passes, so nothing is made beside a branch that may stand.
+fn branch_unread(branch: &str, why: &str) -> Lacking {
+    Lacking {
+        passes: true,
+        ..Lack::Repository.of(format!(
+            "the branch {branch} of an earlier place of the launch could not be read: {why}"
+        ))
+    }
+}
+
+/// Where the earlier places of an offer's launch ran, those that a computer
+/// refused aside: nowhere, for a launch offered once and for one that its
+/// caller asks for (a-launch-granted-again-starts-from-its-base).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Again {
+    /// One ran on this computer.
+    pub here: bool,
+    /// One was taken by another computer.
+    pub elsewhere: bool,
+}
+
+impl Again {
+    fn began(self) -> bool {
+        self.here || self.elsewhere
+    }
+}
+
 /// What a launch's resolution is made for: an act, which reads its base
 /// where the remote holds it, or an offer's decision, which writes
 /// nothing and reads it as the host's copy holds it
@@ -1970,9 +2083,24 @@ pub(crate) enum Resolving {
     Asked,
     /// A launch from the host's won take of an offer, naming no
     /// recipient (a-place-launched-from-an-offer-names-no-recipient).
-    Taken,
+    Taken(Again),
     /// The decision of an offer, naming no recipient.
-    Offered,
+    Offered(Again),
+}
+
+impl Resolving {
+    /// Whether it is an offer's decision, which writes nothing.
+    pub(crate) fn decides(self) -> bool {
+        matches!(self, Resolving::Offered(_))
+    }
+
+    /// Where the earlier places of the launch ran.
+    fn again(self) -> Again {
+        match self {
+            Resolving::Asked => Again::default(),
+            Resolving::Taken(again) | Resolving::Offered(again) => again,
+        }
+    }
 }
 
 /// The first thing a host lacks to run a launch, as its decline names it:
@@ -2068,6 +2196,9 @@ pub(crate) struct Resolution {
     pub params: Option<String>,
     /// The branch the place takes up, none where it cuts its branch.
     pub take_up: Option<TakeUp>,
+    /// Whether the branch of a base place granted again was read gone from
+    /// where it lived, whatever the host's copy names.
+    pub branch_gone: bool,
 }
 
 /// A branch a launch takes up: the head it names, the branch's head now,

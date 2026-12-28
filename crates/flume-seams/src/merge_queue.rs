@@ -701,6 +701,20 @@ pub trait MergeQueue: Send + Sync {
     /// a-host-fetches-only-for-an-act-even-under-load).
     fn base_lives(&self, repository: &str, base: &str) -> BaseLives;
 
+    /// Where `branch`, one that the merge queue opens from `base`, lives:
+    /// as [`MergeQueue::base_lives`] says, and where the host's copy holds
+    /// no ref of it to say so, where the merge queue would open it, read
+    /// from the copy of `base` with no call to a remote. So a computer that
+    /// never held the branch knows where to ask for it
+    /// (a-launch-granted-again-starts-from-its-base). This form takes it to
+    /// live where its base does.
+    fn branch_lives(&self, repository: &str, branch: &str, base: &str) -> BaseLives {
+        match self.base_lives(repository, branch) {
+            BaseLives::Unlanded => self.base_lives(repository, base),
+            lives => lives,
+        }
+    }
+
     /// Where `base`'s revision lives, as the host's copy holds it, with no
     /// call to a remote: what status, a settle and an offer's decision read
     /// (a-host-fetches-only-for-an-act-even-under-load).

@@ -55,6 +55,15 @@ When a place goes, its branch SHALL go through the place seam's remove-branch, w
 - **WHEN** a record of a kept branch stands, a place on that branch goes with its base holding each change of it, and the tidy removes the branch
 - **THEN** no record of the branch stands (67; `one-live-place-for-each-repository-kind-and-name`)
 
+### Requirement: The branch of a launch granted again stays
+
+The branch of a dropped place whose launch the drive offers at a newer lease SHALL be kept and recorded, whatever its base holds (`a-launch-granted-again-starts-from-its-base`).
+
+#### Scenario: A fix whose launch is offered again
+
+- **WHEN** the engine scenario `a_newer_lease_goes_on_from_a_kept_branch` offers a fix's launch at lease 2
+- **THEN** the old place goes with no branch removal asked of the place seam, and the new one stands on the branch
+
 ### Requirement: A branch that git does not delete is said once and tried again
 
 Where a branch may go and git refuses to delete it, the place SHALL stay held with its worktree gone. Its status and one line of flume's log SHALL say that the branch stays and give git's words, cleaned of secrets. Each later settle SHALL try again, and the log SHALL say nothing more while the words are the same. A branch that is gone already SHALL be no failure (`no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name`, `no-tool-repeats-a-secret-or-a-private-name`).

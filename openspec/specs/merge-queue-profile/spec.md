@@ -495,6 +495,15 @@ The sluice profile SHALL say where a base lives from the policy as the host's co
 - **WHEN** the unit test `where_a_base_lives_is_read_with_no_call` reads where `main`, landed on `origin`, `local`, landed in the host's refs, and `trial`, named by no table, live, in a clone whose `origin` counts each `upload-pack`, and the profile's `sluice` is no program
 - **THEN** `main` lives on `origin`, `local` in the host's own branch, and sluice lands no `trial`, `origin` answers no call, and no program ran
 
+### Requirement: Where a branch that the copy lacks lives is read from its base
+
+The sluice profile SHALL say where a branch that the host's copy holds no ref of lives by the policy of the base that it is opened from, with no call to a remote (`a-launch-granted-again-starts-from-its-base`).
+
+#### Scenario: A branch of no ref
+
+- **WHEN** the unit test `where_a_base_lives_is_read_with_no_call` asks where `train/spring` and `gone`, branches of no ref, live when opened from `main`, whose policy lands `train/*` on `origin`
+- **THEN** `train/spring` lives on `origin`, and sluice lands no `gone`
+
 ### Requirement: sluice's conflict names its entries, and an entry is read by its id
 
 The sluice profile SHALL read a conflict record's entries from its

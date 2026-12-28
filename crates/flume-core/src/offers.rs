@@ -15,15 +15,16 @@
 //! the store's settled order, while the lease is live by its clock
 //! (flume-host-launches-a-place-only-from-the-first-settled-take-of-its-lease).
 //! It drops a place of its own whose launch the settled order offers at a
-//! newer lease (a-host-has-no-runner,
+//! newer lease, and keeps its branch, from which the newer lease goes on
+//! (a-host-has-no-runner,
 //! a-launch-granted-again-starts-from-its-base). Once a place of a launch
 //! landed, on any host and under any lease, it drops each other place of its
 //! own of that launch, and takes and declines no offer of it.
 
 use crate::joined::SharedState;
-use crate::launch::{Lack, Lacking, Resolving, Unmade};
+use crate::launch::{Again, Lack, Lacking, Resolving, Unmade};
 use crate::machine::words::{clean, of_host, Known};
-use crate::{lock, Engine, RoomWanted};
+use crate::{lock, Act, Engine, RoomWanted};
 use flume_events::v10;
 use flume_seams::*;
 use std::collections::BTreeSet;
@@ -106,9 +107,27 @@ fn holds_words(holds: &Holds) -> String {
     format!("it holds {}", words.join("; "))
 }
 
-/// How often the remote is asked whether the branch that a newer lease of a
-/// base place waits for still stands there.
-const BRANCH_ASKED: Seconds = 5 * 60;
+/// Where the places of the leases before the newest of `offer` ran, of
+/// `places`, the store's, for the host `host`. A place that a computer
+/// refused made no branch. One of this host's counts once it was launched,
+/// and one of another's once its lease was taken, since that computer can
+/// have opened its branch and gone to sleep before its launch reached here.
+fn ran_before(offer: &OfferFacts, places: &[PlaceFacts], host: &str) -> Again {
+    let mut again = Again::default();
+    let earlier = offer.leases.iter().filter(|of| of.number < offer.lease);
+    for take in earlier.filter_map(NumberFacts::first_take) {
+        let place = places.iter().find(|place| place.id == take.place);
+        let ended = place.and_then(|place| place.ended.as_ref());
+        if ended.is_some_and(|ended| ended.outcome == "refused") {
+            continue;
+        }
+        match take.host.as_deref() == Some(host) {
+            true => again.here |= place.is_some(),
+            false => again.elsewhere = true,
+        }
+    }
+    again
+}
 
 impl Engine {
     /// Decides each open offer of flume's store of the drive `of`, as the
@@ -166,36 +185,20 @@ impl Engine {
                 continue;
             }
             let number = offer.lease;
+            let again = ran_before(offer, &places, host);
             let live = offer.expires_at(number).is_some_and(|at| after(at, now));
             let first = offer.newest().and_then(NumberFacts::first_take);
             if let Some(take) = first {
                 if live && take.host.as_deref() == Some(host) {
-                    self.launch_taken(of, offer, &take.place, &mut decided)?;
+                    self.launch_taken(of, offer, &take.place, again, &mut decided)?;
                 }
                 continue;
             }
             if !live {
                 continue;
             }
-            match self.offer_resolves(of, offer) {
-                Ok(new) => {
-                    // The branch of a dropped place stays where its base lacks
-                    // a change of it, and no launch adopts it.
-                    let older = |place: &PlaceFacts| {
-                        let lease = place.lease.as_ref();
-                        lease.is_some_and(|of| of.launch == offer.launch && of.number < number)
-                    };
-                    if places.iter().any(older)
-                        && self.branch_stands(&new)
-                        && !self.branch_went(&offer.launch, &new)
-                    {
-                        let words = format!(
-                            "the branch {} of an earlier place of the launch is kept, in {} or at its remote, and the launch would be refused while it stands",
-                            new.branch, new.repository
-                        );
-                        decided.left.push((offer.launch.clone(), number, words));
-                        continue;
-                    }
+            match self.offer_resolves(of, offer, again) {
+                Ok(()) => {
                     let place = self.new_id(32);
                     let take = lease_taken_event(
                         &offer.launch,
@@ -328,7 +331,11 @@ impl Engine {
             return Ok(());
         };
         let id = held.place.id.clone();
-        let answer = self.drop_for(&id, true, None, words);
+        // The places on a base place's branch hold up no newer lease of it
+        // and are not ended by it: each one's own lease decides about it, and
+        // the drive grants that again only once the base place stands
+        // (places-are-independent).
+        let answer = self.give_up(&id, true, Act::Drop, (Over::Dropped, words), None);
         // A place in the making is dropped once it was made, so the newer
         // lease is not taken beside it.
         let makes = self.store.read(&id);
@@ -457,6 +464,7 @@ impl Engine {
         of: &str,
         offer: &OfferFacts,
         place: &str,
+        again: Again,
         decided: &mut OffersDecided,
     ) -> Result<(), String> {
         // One look at a time launches the take or ends it as refused, as one
@@ -493,12 +501,12 @@ impl Engine {
             number: offer.lease,
         };
         let made = self
-            .offered_launch(of, offer, Resolving::Taken)
+            .offered_launch(of, offer, Resolving::Taken(again))
             .and_then(|launch| {
                 // A launch from a won take reads its base as a launch
                 // does.
-                let resolution =
-                    self.resolve_launch(&launch, None, None, None, None, Resolving::Taken)?;
+                let resolving = Resolving::Taken(again);
+                let resolution = self.resolve_launch(&launch, None, None, None, None, resolving)?;
                 Ok((launch, resolution))
             })
             .map_err(Unmade::from)
@@ -710,7 +718,7 @@ impl Engine {
             Some(base) => base.clone(),
             // A decision is a read, and records nothing: it decides at a
             // branch the copy names (flumes-reads-start-no-git-process).
-            None if resolving == Resolving::Offered => {
+            None if resolving.decides() => {
                 self.decided_branch(&folder).map_err(|reason| {
                     Lack::Repository.of(format!(
                         "the clone of {} at {folder} names no branch, and the offer names no base: {reason}",
@@ -757,64 +765,21 @@ impl Engine {
     /// order repository, kind, stream, room
     /// (a-launch-is-offered-only-to-hosts-that-can-take-it). A decision is
     /// made at each run of the lead and is a read: it makes no call to a
-    /// remote and starts no git process, and records no default branch. The
-    /// one ask of a remote beside it is [`Engine::branch_went`]'s.
+    /// remote and starts no git process, and records no default branch.
     /// Where the host's copy names none, it decides at a branch the copy
     /// names, and is never declined for that lack alone; the launch from
     /// the take reads the base where the remote holds it and records the
     /// default branch as every launch does
     /// (a-host-fetches-only-for-an-act-even-under-load,
     /// flumes-reads-start-no-git-process).
-    fn offer_resolves(&self, of: &str, offer: &OfferFacts) -> Result<PlaceRecord, Lacking> {
-        let launch = self.offered_launch(of, offer, Resolving::Offered)?;
-        let resolution =
-            self.resolve_launch(&launch, None, None, None, None, Resolving::Offered)?;
+    fn offer_resolves(&self, of: &str, offer: &OfferFacts, again: Again) -> Result<(), Lacking> {
+        let resolving = Resolving::Offered(again);
+        let launch = self.offered_launch(of, offer, resolving)?;
+        let resolution = self.resolve_launch(&launch, None, None, None, None, resolving)?;
         match self.room_lacking(&resolution.held.place) {
             Some(lacking) => Err(lacking),
-            None => Ok(resolution.held.place),
+            None => Ok(()),
         }
-    }
-
-    /// Whether the branch of `place`, a place not made yet, stands: a base
-    /// place's where its merge queue holds it.
-    fn branch_stands(&self, place: &PlaceRecord) -> bool {
-        if place.branch.is_empty() {
-            return false;
-        }
-        let queue = self.bound(place).ok().and_then(|bound| bound.merge_queue);
-        match queue.filter(|_| crate::base::base_place(&place.kind)) {
-            Some(queue) => matches!(
-                queue.base_held(&place.repository, &place.branch),
-                BaseRevision::At { .. }
-            ),
-            None => self
-                .history
-                .head(&place.repository, &place.branch)
-                .is_some(),
-        }
-    }
-
-    /// Whether the branch of `place`, a base place not made yet, is gone from
-    /// the remote that its merge queue lands it on, though the host's copy
-    /// still names it. The launch `launch` waits for that alone, so its lease
-    /// is the act that the host's fetcher is asked for, once in
-    /// [`BRANCH_ASKED`] (a-host-fetches-only-for-an-act-even-under-load).
-    fn branch_went(&self, launch: &str, place: &PlaceRecord) -> bool {
-        let queue = self.bound(place).ok().and_then(|bound| bound.merge_queue);
-        let Some(queue) = queue.filter(|_| crate::base::base_place(&place.kind)) else {
-            return false;
-        };
-        let BaseLives::Remote { remote } = queue.base_lives(&place.repository, &place.branch)
-        else {
-            return false;
-        };
-        let Ok(fetcher) = self.fetcher() else {
-            return false;
-        };
-        let now = self.host.now();
-        self.store.asks_branch(launch, now, BRANCH_ASKED)
-            && fetcher.head(&place.repository, &remote, &place.branch, HeadFor::Launch)
-                == RemoteHead::Lacks
     }
 
     /// Why a stage of `place` would wait for room in its stream now, as a
