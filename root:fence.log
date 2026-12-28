@@ -1,0 +1,201 @@
+--- stdout ---
+Running 10 tests
+
+----------- Case Details -----------
+PASS own-schema  ......
+PASS no-hold-of-work  ...............
+PASS git-remote-calls-rust  ..............
+PASS git-remote-calls-bash  ........
+PASS git-remote-calls-yaml  .....
+PASS git-remote-calls-nix  ....
+PASS git-remote-calls-typescript  ....
+PASS git-remote-calls-tsx  ..
+PASS git-remote-calls-javascript  ..
+PASS git-remote-calls-python  .....
+
+test result: ok. 10 passed; 0 failed;
+error[no-hold-of-work]: work has no hold, and this names one
+   ┌─ crates/flume-seams/src/old_holds.rs:34:9
+   │
+34 │     on: HoldOn,
+   │         ^^^^^^
+   │
+   = A stage waits by its kind's wait, and a submission on its merge queue, its
+     policy or a question to the caller
+     (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+     added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+     saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+   ┌─ crates/flume-seams/src/old_holds.rs:43:6
+   │
+43 │ enum HoldOn {
+   │      ^^^^^^
+   │
+   = A stage waits by its kind's wait, and a submission on its merge queue, its
+     policy or a question to the caller
+     (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+     added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+     saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+   ┌─ crates/flume-seams/src/old_holds.rs:76:36
+   │
+76 │     if record["waiting"]["why"] == "on_hold" {
+   │                                    ^^^^^^^^^
+   │
+   = A stage waits by its kind's wait, and a submission on its merge queue, its
+     policy or a question to the caller
+     (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+     added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+     saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+   ┌─ crates/flume-seams/src/old_holds.rs:82:13
+   │
+82 │             HoldOn::Stage { .. } => {}
+   │             ^^^^^^
+   │
+   = A stage waits by its kind's wait, and a submission on its merge queue, its
+     policy or a question to the caller
+     (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+     added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+     saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+   ┌─ crates/flume-seams/src/old_holds.rs:83:13
+   │
+83 │             HoldOn::Submission => held_submission(record, hold, &place)?,
+   │             ^^^^^^
+   │
+   = A stage waits by its kind's wait, and a submission on its merge queue, its
+     policy or a question to the caller
+     (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+     added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+     saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+   ┌─ crates/flume-seams/src/old_holds.rs:84:13
+   │
+84 │             HoldOn::Waiting if hold.lapsed.is_some() => {}
+   │             ^^^^^^
+   │
+   = A stage waits by its kind's wait, and a submission on its merge queue, its
+     policy or a question to the caller
+     (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+     added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+     saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+   ┌─ crates/flume-seams/src/old_holds.rs:85:13
+   │
+85 │             HoldOn::Waiting => held_move(record, hold),
+   │             ^^^^^^
+   │
+   = A stage waits by its kind's wait, and a submission on its merge queue, its
+     policy or a question to the caller
+     (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+     added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+     saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+   ┌─ crates/flume-seams/src/old_holds.rs:91:1
+   │  
+91 │ ╭ /// Each stage on hold waits on its caller, and the place waits on the first,
+92 │ │ /// with its hold's words and since the hold was put.
+   │ ╰^
+   │  
+   = A stage waits by its kind's wait, and a submission on its merge queue, its
+     policy or a question to the caller
+     (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+     added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+     saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+   ┌─ crates/flume-seams/src/old_holds.rs:97:13
+   │
+97 │         let HoldOn::Stage { stage: named } = &hold.on else {
+   │             ^^^^^^
+   │
+   = A stage waits by its kind's wait, and a submission on its merge queue, its
+     policy or a question to the caller
+     (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+     added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+     saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+    ┌─ crates/flume-seams/src/old_holds.rs:107:17
+    │
+107 │                 "the place {place} holds back its stage {named}, which it has not come to, so nothing could keep the hold: take the place once {named} waits on hold, or drop it"
+    │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    │
+    = A stage waits by its kind's wait, and a submission on its merge queue, its
+      policy or a question to the caller
+      (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+      added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+      saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+    ┌─ crates/flume-seams/src/old_holds.rs:115:39
+    │
+115 │             |hold| matches!(&hold.on, HoldOn::Stage { stage: named } if of_stage(stage, named)),
+    │                                       ^^^^^^
+    │
+    = A stage waits by its kind's wait, and a submission on its merge queue, its
+      policy or a question to the caller
+      (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+      added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+      saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+    ┌─ crates/flume-seams/src/old_holds.rs:189:23
+    │
+189 │     stage["state"] == "on_hold"
+    │                       ^^^^^^^^^
+    │
+    = A stage waits by its kind's wait, and a submission on its merge queue, its
+      policy or a question to the caller
+      (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+      added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+      saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+    ┌─ crates/flume-core/src/tests/joined.rs:411:40
+    │
+411 │         record["stages"][0]["state"] = "on_hold".into();
+    │                                        ^^^^^^^^^
+    │
+    = A stage waits by its kind's wait, and a submission on its merge queue, its
+      policy or a question to the caller
+      (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+      added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+      saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+    ┌─ crates/flume-core/src/tests/joined.rs:416:53
+    │
+416 │             "act": "retry", "stage": "code", "why": "on_hold", "since": LONG_AGO,
+    │                                                     ^^^^^^^^^
+    │
+    = A stage waits by its kind's wait, and a submission on its merge queue, its
+      policy or a question to the caller
+      (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+      added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+      saying why.
+
+error[no-hold-of-work]: work has no hold, and this names one
+    ┌─ crates/flume-core/src/tests/joined.rs:465:13
+    │
+465 │             "take the place once code waits on hold",
+    │             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    │
+    = A stage waits by its kind's wait, and a submission on its merge queue, its
+      policy or a question to the caller
+      (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+      added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+      saying why.
+
+--- stderr ---
+Error: 15 error(s) found in code.
+Help: Scan succeeded and found error level diagnostics in the codebase.
+
