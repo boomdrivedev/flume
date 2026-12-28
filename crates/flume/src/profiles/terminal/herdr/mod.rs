@@ -236,6 +236,7 @@ use super::common::{
     Addressed, Asked, Records, Running,
 };
 use super::unanswered::{NoAnswer, Silence};
+use crate::host::exit;
 use crate::host::process::program_path;
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
@@ -1020,6 +1021,7 @@ impl Herdr {
     /// watch never takes a process the open did not keep, the program run
     /// again by herdr's restore after its own restart among them; gone
     /// where no record stands (an-agent-lives-until-its-machine-sends-its-exit).
+    /// Out of reach where the host can arm no notice now.
     /// For a start whose open went unanswered, its pane's exit once what
     /// the open left is found; until then its sender is out of reach, in
     /// the look's words, and gone once nothing of it runs. Out of reach too
@@ -1047,7 +1049,8 @@ impl Herdr {
         if let (Some(pid), Some(started)) = (kept.pid, kept.started) {
             return match watch::ProcessWatch::on(pid, started, wake) {
                 Ok(watch) => Box::new(watch),
-                Err(_) => gone(),
+                Err(exit::Unarmed::Gone) => gone(),
+                Err(exit::Unarmed::Lost(why)) => lost(why),
             };
         }
         self.pane_watch(&kept.pane, wake)

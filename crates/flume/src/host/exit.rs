@@ -9,15 +9,43 @@
 //! each notice, and dropping the notice stops it and ends that thread. No
 //! tool is named here (code-outside-a-profile-names-no-tool).
 
-use super::process;
+use super::{files, process};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-/// The process was gone when its notice was asked: it is absent, or a
-/// process of its id started at another time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Gone;
+/// Why no notice was armed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unarmed {
+    /// The process was gone when its notice was asked: it is absent, or a
+    /// process of its id started at another time.
+    Gone,
+    /// The host could arm none now, in words, as where it may open no more
+    /// files. Whether the process lives is not known.
+    Lost(String),
+}
+
+impl Unarmed {
+    /// Why a call that failed with `error` armed no notice: lost where the
+    /// system opens no more files, and gone otherwise.
+    fn of(error: &std::io::Error) -> Unarmed {
+        let words = error.to_string();
+        match files::passes(&words) {
+            true => Unarmed::Lost(format!("no notice of its exit could be armed: {words}")),
+            false => Unarmed::Gone,
+        }
+    }
+
+    /// Why a process read absent, or started at another time, has no
+    /// notice: lost where no file opens, since that read opens files on
+    /// some systems and answers nothing without them.
+    fn absent() -> Unarmed {
+        match std::fs::File::open("/dev/null") {
+            Ok(_) => Unarmed::Gone,
+            Err(error) => Unarmed::of(&error),
+        }
+    }
+}
 
 /// A notice armed on one process's exit: it calls what it was given once
 /// when the process exits, and stops when it is dropped.
@@ -46,18 +74,18 @@ impl Drop for Notice {
 /// A notice on the exit of the process `pid`, which started at `started`
 /// seconds since the epoch, calling `on_exit` once when it exits; gone
 /// where it is absent, or started at another time, before or once the
-/// notice is registered.
+/// notice is registered, and lost where the host can arm none now.
 pub fn notice(
     pid: u32,
     started: u64,
     on_exit: impl FnOnce() + Send + 'static,
-) -> Result<Notice, Gone> {
+) -> Result<Notice, Unarmed> {
     if process::started(pid) != Some(started) {
-        return Err(Gone);
+        return Err(Unarmed::absent());
     }
     let wait = Arc::new(Wait::register(pid)?);
     if process::started(pid) != Some(started) {
-        return Err(Gone);
+        return Err(Unarmed::absent());
     }
     let exited = Arc::new(AtomicBool::new(false));
     let thread = {
@@ -70,7 +98,7 @@ pub fn notice(
                     on_exit();
                 }
             })
-            .map_err(|_| Gone)?
+            .map_err(|error| Unarmed::Lost(format!("no thread could wait for its exit: {error}")))?
     };
     Ok(Notice {
         exited,
@@ -102,11 +130,11 @@ impl Wait {
         }
     }
 
-    fn register(pid: u32) -> Result<Wait, Gone> {
+    fn register(pid: u32) -> Result<Wait, Unarmed> {
         // SAFETY: kqueue takes no argument and gives a descriptor or -1.
         let kqueue = unsafe { libc::kqueue() };
         if kqueue < 0 {
-            return Err(Gone);
+            return Err(Unarmed::of(&std::io::Error::last_os_error()));
         }
         let wait = Wait { kqueue };
         let changes = [
@@ -136,7 +164,7 @@ impl Wait {
                 )
             };
             if added < 0 {
-                return Err(Gone);
+                return Err(Unarmed::of(&std::io::Error::last_os_error()));
             }
         }
         Ok(wait)
@@ -206,23 +234,24 @@ struct Wait {
 
 #[cfg(target_os = "linux")]
 impl Wait {
-    fn register(pid: u32) -> Result<Wait, Gone> {
-        let pid = libc::pid_t::try_from(pid).map_err(|_| Gone)?;
+    fn register(pid: u32) -> Result<Wait, Unarmed> {
+        let pid = libc::pid_t::try_from(pid).map_err(|_| Unarmed::Gone)?;
         // SAFETY: pidfd_open takes a process id and no flags, and gives a
         // descriptor or -1.
         let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
-        let pidfd = libc::c_int::try_from(pidfd).map_err(|_| Gone)?;
+        let pidfd = libc::c_int::try_from(pidfd).map_err(|_| Unarmed::Gone)?;
         if pidfd < 0 {
-            return Err(Gone);
+            return Err(Unarmed::of(&std::io::Error::last_os_error()));
         }
         let mut pipe = [0 as libc::c_int; 2];
         // SAFETY: room for the pipe's two descriptors.
         if unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
+            let unarmed = Unarmed::of(&std::io::Error::last_os_error());
             // SAFETY: the descriptor is this call's own.
             unsafe {
                 libc::close(pidfd);
             }
-            return Err(Gone);
+            return Err(unarmed);
         }
         Ok(Wait {
             pidfd,
@@ -291,8 +320,8 @@ struct Wait;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl Wait {
-    fn register(_pid: u32) -> Result<Wait, Gone> {
-        Err(Gone)
+    fn register(_pid: u32) -> Result<Wait, Unarmed> {
+        Err(Unarmed::Gone)
     }
 
     fn until_exit(&self) -> bool {
@@ -377,5 +406,33 @@ mod tests {
         drop(notice);
         child.kill().expect("the child killed");
         child.wait().expect("the child reaped");
+    }
+
+    /// A process that lives is never heard gone for want of a file.
+    #[test]
+    fn a_notice_that_no_file_is_left_for_is_lost() {
+        files::tests::under(64, "host::exit::tests::no_file_is_left");
+    }
+
+    #[test]
+    #[ignore = "it takes every file of its process: a_notice_that_no_file_is_left_for_is_lost runs it"]
+    fn no_file_is_left() {
+        let own = std::process::id();
+        let started = process::started(own).expect("this process's start");
+        let mut held = vec![];
+        while let Ok(file) = std::fs::File::open("/dev/null") {
+            held.push(file);
+        }
+        let armed = notice(own, started, || {});
+        drop(held);
+        assert!(
+            matches!(&armed, Err(Unarmed::Lost(why)) if files::passes(why)),
+            "{:?}",
+            armed.err()
+        );
+        assert!(
+            notice(own, started, || {}).is_ok(),
+            "armed once files are free"
+        );
     }
 }
