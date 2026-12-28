@@ -141,6 +141,25 @@ C.7; core.30).
 - **WHEN** status is asked of a host whose local layer sets `[pools.work]`
 - **THEN** both forms give the local layer not taken, naming `pools.work`, and the JSON form every value from `managed` (56, S83)
 
+### Requirement: A local layer left out is said until it is right
+
+While the local layer is not taken, status SHALL say so before all else,
+its JSON form as `left_out`, with the file and each fault's line, key and
+what would be right, until the file is right. A command that runs by the
+settings SHALL say it once on its error stream, and `flume host` once in
+its log as it starts. None SHALL give a value that could be a secret
+(C.7; `the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it`).
+
+#### Scenario: A local layer left out and then mended
+
+- **WHEN** the local layer gives `[streams.work] agnets = 3` on its third line, status and a settle are asked, and the file is then written right and status asked again
+- **THEN** the first status opens with the file, line 3, `streams.work.agnets` and the keys it may set there, the settle says the same once on its error stream, and the second status says nothing of it
+
+#### Scenario: A secret in a local layer at fault
+
+- **WHEN** a value shaped as a credential, or one of a program's own settings, stands where the local layer's fault lies
+- **THEN** neither form gives it, the words giving `<set>` in its place
+
 ### Requirement: A stream's view, terminal app and title are the managed layer's
 
 A stream's `view`, `terminal_app` and `title`, and every key of
