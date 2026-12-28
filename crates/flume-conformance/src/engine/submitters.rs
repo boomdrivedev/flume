@@ -329,7 +329,7 @@ fn a_refused_release_removes_the_place(_: &()) -> Outcome {
 /// next tidy removes the place
 /// (flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it).
 fn a_failed_release_of_runs_keeps_the_place(_: &()) -> Outcome {
-    const STEP: &str = "sluice release";
+    const STEP: &str = "submitter-a release";
     const HELD: &str = "a run's process would not end, and port 4100 is still held";
     let world = World::new();
     let location = World::id("fix", "one").0;

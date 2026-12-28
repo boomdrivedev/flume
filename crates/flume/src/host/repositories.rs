@@ -576,7 +576,7 @@ mod tests {
         weir_attach::write_attachment(
             &file,
             &weir_attach::Attachment {
-                host_id: "hst-1".into(),
+                host_id: "hst-0123456789abcdef0123456789abcdef".into(),
                 account_id: "acct-1".into(),
                 cloud_origin: weir_attach::Origin::read("https://cloud.example")
                     .expect("an origin"),

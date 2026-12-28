@@ -37,6 +37,7 @@ use crate::live::waits_on_session;
 use crate::reading::{find_group, reads_change};
 use crate::settings::program_name;
 use crate::start::Starts;
+use crate::subject::{subject_by, turns_on_default};
 use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, AnswerStatus, Bound, ChartStageStatus,
     ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
@@ -123,13 +124,15 @@ pub(crate) fn merge_queue_by() -> Instant {
 
 /// What status reads of one place's repository: its submission where its
 /// merge queue was read for it, and the copies of its repository, whose
-/// last read, where they have one, is the submission's too; and its sources
-/// of context, where a stage of the place lists an entry.
+/// last read, where they have one, is the submission's too; its sources
+/// of context, where a stage of the place lists an entry; and its default
+/// branch, where the place's subject turns on it and it could be read.
 #[derive(Clone, Default)]
 pub(crate) struct RepositoryReading {
     submission: Option<ReadAcross>,
     copies: CopiesReading,
     sources: Option<Arc<Sources>>,
+    default_branch: Option<String>,
 }
 
 /// What one reading of the repositories gives: of each place, by its index,
@@ -306,7 +309,8 @@ impl Engine {
     /// one read, the repositories side by side, and the fetcher's copies
     /// of each repository once, with no call, each answered by `until`. The
     /// sources of context of each repository are read once too, for its
-    /// places whose stages list an entry
+    /// places whose stages list an entry, and so is the default branch, for
+    /// its places whose subject turns on it
     /// (a-host-fetches-only-for-an-act-even-under-load,
     /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub(crate) fn repository_reads(
@@ -403,6 +407,16 @@ impl Engine {
         for ((_, places), sources) in listing.into_iter().zip(sources) {
             for at in places {
                 reads.places.entry(at).or_default().sources = Some(sources.clone());
+            }
+        }
+        let mut defaults: BTreeMap<&str, Option<String>> = BTreeMap::new();
+        for (at, held) in held.iter().enumerate() {
+            let place = &held.place;
+            if place.kind.lands && turns_on_default(place) {
+                let default = defaults
+                    .entry(&place.repository)
+                    .or_insert_with(|| self.history.default_branch(&place.repository).ok());
+                reads.places.entry(at).or_default().default_branch = default.clone();
             }
         }
         reads
@@ -574,6 +588,7 @@ impl Engine {
             submission,
             copies,
             sources,
+            default_branch,
         } = read;
         let CopiesReading {
             copies,
@@ -887,6 +902,10 @@ impl Engine {
                 .map(|from| from.identity.spelled.clone()),
             kind_from: place.kind_from.clone(),
             name: place.name.clone(),
+            title: place.title.clone(),
+            subject: (place.kind.lands)
+                .then(|| subject_by(place, default_branch.as_deref()))
+                .flatten(),
             branch: place.branch.clone(),
             base: place.base.clone(),
             base_from: place.base_from,

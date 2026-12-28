@@ -4374,7 +4374,9 @@ mod tests {
             let folder = folder_of(repository);
             for _ in 0..500 {
                 if ask::heard(&folder).is_some() {
-                    return;
+                    // Its word is taken here, so the next change waits for
+                    // its own.
+                    return self.told().await;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
@@ -4384,6 +4386,11 @@ mod tests {
         /// `overview` sent as a change of `repository`, once it is told.
         async fn change(&self, repository: &str, overview: &Value) {
             self.sends(repository, overview);
+            self.told().await;
+        }
+
+        /// Takes the word of one overview that was heard.
+        async fn told(&self) {
             tokio::time::timeout(std::time::Duration::from_secs(5), self.heard.notified())
                 .await
                 .expect("the change heard");

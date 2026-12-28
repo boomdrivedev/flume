@@ -506,21 +506,33 @@ impl Engine {
         // watch is kept and this one dropped.
         let told = Arc::new(AtomicBool::new(false));
         let wake = self.watches.waker(id, &start.identity, &told);
-        let watch = self.agent_on(start).watch(wake);
+        let watch = self.agent_on(start).watch(wake.clone());
         let heard = watch.heard();
-        let mut held = lock(&self.watches.held);
-        if let Some(kept) = held.get(&key) {
-            return kept.watch.heard();
+        {
+            let mut held = lock(&self.watches.held);
+            if let Some(kept) = held.get(&key) {
+                return kept.watch.heard();
+            }
+            let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
+            held.insert(
+                key,
+                Kept {
+                    watch,
+                    lost_at,
+                    told: told.clone(),
+                },
+            );
         }
-        let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
-        held.insert(
-            key,
-            Kept {
-                watch,
-                lost_at,
-                told,
-            },
-        );
+        // A terminal gives an agent that ended before its watch was armed a
+        // watch that calls no wake. A settle of the start's own place that
+        // armed it takes the exit now; any other reader hands the end on.
+        if matches!(heard, Heard::Exited { .. }) {
+            if lock(&self.settling).contains(id) {
+                told.store(true, Ordering::SeqCst);
+            } else if !told.load(Ordering::SeqCst) {
+                wake();
+            }
+        }
         heard
     }
 
@@ -1063,6 +1075,36 @@ mod tests {
         );
     }
 
+    /// The settling spec's scenario "An agent that ended while flume host was
+    /// down".
+    #[test]
+    fn an_exit_found_as_its_watch_is_armed_is_no_fault() {
+        let world = World::new();
+        let (one, first) = begun(&world, &world.engine(), "one");
+        let (two, second) = begun(&world, &world.engine(), "two");
+        world.host.restart();
+        world.terminal.kill(&first.identity);
+        let engine = world.engine();
+        let heard: Arc<Mutex<Vec<AgentEnd>>> = Arc::default();
+        let hears = heard.clone();
+        engine.on_exit(Arc::new(move |end| lock(&hears).push(end)));
+        assert_eq!(engine.on_host_start().closed, 1);
+        let end = AgentEnd {
+            place: one,
+            start: first.identity,
+        };
+        assert_eq!(*lock(&heard), [end], "handed on once, by the host's start");
+        // The second's watch is lost with its agent, and its place's own
+        // settle arms the next one.
+        engine.forget_watch(&second.identity);
+        world.terminal.kill(&second.identity);
+        lock(&heard).clear();
+        engine.settle(Some(&two));
+        assert_eq!(*lock(&heard), [], "the settle took it");
+        let later = world.host.now() + 60;
+        assert_eq!(engine.watches.never_told(later), [], "no fault");
+    }
+
     #[test]
     fn a_start_that_ends_stopped_lets_go_of_its_claimed_hibernation() {
         // The end that a command's run and an agent of a stage that works no
@@ -1083,6 +1125,28 @@ mod tests {
         let recorded = held.stages[0].start.as_ref().expect("its start");
         assert_eq!(held.stages[0].state, StageState::Stopped);
         assert!(recorded.hibernated.is_none(), "{recorded:?}");
+    }
+
+    #[test]
+    fn a_callers_stop_adds_no_end_to_a_stage_that_its_agents_exit_ended() {
+        // A caller's stop read the stage starting, and closed its agent. The
+        // settle of that exit ended the stage before the stop wrote.
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        let of = &start.identity;
+        let stopped = crate::machine::asks::runs::StartEnds::PlaceOver;
+        assert_eq!(engine.end_start_or_why(&id, of, stopped, None), Ok(()));
+        let read = StageEnd {
+            screen: Some("the agent waits".into()),
+            ..StageEnd::default()
+        };
+        let by_caller = crate::machine::asks::runs::StartEnds::StoppedByCaller;
+        let ended = engine.end_start_or_why(&id, of, by_caller, Some(read));
+        assert_eq!(ended, Ok(()), "the stop is not refused");
+        let held = world.store.held(&id).expect("the place");
+        assert_eq!(held.stages[0].state, StageState::Stopped);
+        assert_eq!(held.stages[0].end, None);
     }
 
     #[test]
