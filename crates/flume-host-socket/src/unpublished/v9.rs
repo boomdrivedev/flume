@@ -12,13 +12,7 @@ pub struct HeldKind {
     pub label: ::std::option::Option<::std::string::String>,
 }
 ///The kinds that the host holds, whole: each entry of `[[kinds]]` in the host's own `flume.lock`. `flume host` sends it only where a `v4.Spoken` of its connection named 9: once at each such connection, and again at each change of that lock, each time under a new id. It holds no kind that only a repository declares, since each drive of the Account reads the one list. An empty list says that the host holds no kind. A host that sends no such message is not known to hold a kind or to lack one.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v9.Kinds")]
 pub struct Kinds {
     ///Each kind that the host's lock holds.
