@@ -16,6 +16,7 @@
 
 use super::livestore::LiveStoreDrive;
 use crate::commands::Build;
+use crate::kept_status::{Changes, Named};
 use flume_core::machine::queue::{ActCame, Asked, PlaceEvent, Places, Standing, Stored, Turns};
 use flume_core::machine::state::OpenAct;
 use flume_core::{Engine, HeldStates};
@@ -210,6 +211,7 @@ const ENDS_WITHIN: Duration = Duration::from_secs(10);
 /// The queues of one drive's places, and the tasks that they run on.
 struct Open {
     queues: Queues<Places>,
+    changes: Changes,
     tasks: Tasks,
 }
 
@@ -224,7 +226,8 @@ pub struct PlaceQueues {
 
 impl PlaceQueues {
     /// Opens the queues of the places of `drive` over its open store, on
-    /// `tasks`, each event that stands moving `changed`. `build` gives flume
+    /// `tasks`. Each event that stands names its place to `changes`, and each
+    /// turn that wrote does before its asker is answered. `build` gives flume
     /// host's cores with none of these queues, since a turn reads the stores
     /// alone.
     pub async fn open(
@@ -233,7 +236,7 @@ impl PlaceQueues {
         (store, host): (&LiveStoreDrive, &LiveStoreDrive),
         states: Arc<HeldStates>,
         build: Build,
-        changed: watch::Sender<u64>,
+        changes: Changes,
         tasks: &Tasks,
     ) -> Result<(), String> {
         let (moved, stood) = watch::channel(0u64);
@@ -256,15 +259,21 @@ impl PlaceQueues {
         };
         let queues = Queues::open(stores, turns, records, acts, vec![], &tasks).await?;
         let mut feed = queues.feed();
+        let told = changes.clone();
         tasks.spawn(move |_| async move {
-            while feed.next().await.is_some() {
+            while let Some(stood) = feed.next().await {
                 moved.send_modify(|count| *count += 1);
-                changed.send_modify(|count| *count += 1);
+                told.tell([Named::Place(stood.thing)]);
             }
         });
         *self.runtime.lock().unwrap_or_else(PoisonError::into_inner) = Some(Handle::current());
         let mut drives = self.drives.lock().unwrap_or_else(PoisonError::into_inner);
-        drives.insert(drive.to_string(), Open { queues, tasks });
+        let open = Open {
+            queues,
+            changes,
+            tasks,
+        };
+        drives.insert(drive.to_string(), open);
         self.serve();
         Ok(())
     }
@@ -297,23 +306,31 @@ impl PlaceQueues {
 
 impl Turns for PlaceQueues {
     fn turn(&self, drive: &str, id: &str, cause: &str, asked: Arc<Asked>) -> Result<(), String> {
-        let queues = {
+        let open = {
             let drives = self.drives.lock().unwrap_or_else(PoisonError::into_inner);
-            drives.get(drive).map(|open| open.queues.clone())
+            let open = drives.get(drive);
+            open.map(|open| (open.queues.clone(), open.changes.clone()))
         };
         let runtime = self
             .runtime
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let (Some(queues), Some(runtime)) = (queues, runtime) else {
+        let (Some((queues, changes)), Some(runtime)) = (open, runtime) else {
             return Err(format!("the store of the drive {drive} is not open"));
         };
         // weir begins the queue's task as the request is made, before anything
         // waits for its answer, on whatever thread asks.
         let _on = runtime.enter();
         match runtime.block_on(queues.request(id.to_string(), cause, asked)) {
-            Ok(_) => Ok(()),
+            Ok(wrote) => {
+                // The feed tells of the same events, and may come after this
+                // answer.
+                if !wrote.is_empty() {
+                    changes.tell([Named::Place(id.to_string())]);
+                }
+                Ok(())
+            }
             Err(Unanswered::Refused(why)) => Err(why),
             Err(unanswered) => Err(unanswered.to_string()),
         }

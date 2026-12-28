@@ -53,6 +53,7 @@ mod offers;
 mod open;
 mod open_sessions;
 mod own;
+mod parts;
 mod pending;
 mod prompt;
 mod question_moves;
@@ -96,7 +97,7 @@ pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
-pub use joined::{Clock, HeldStates, Joined, Read, SharedState, Standing, Writes};
+pub use joined::{Clock, HeldStates, Joined, Read, Remembered, SharedState, Standing, Writes};
 pub use kinds_lock::{HeldKind, KindsHeld, KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
@@ -105,11 +106,12 @@ pub use merge_requests::{MergeAsk, MergesDone};
 pub use observe::{HostStarted, Look, Watches};
 pub use offers::{LeaseLapses, OffersDecided};
 pub use own::shaped_as_credential;
+pub use parts::{Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts};
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
 pub use question_moves::{MemberMove, MovesDone};
 pub use refresh::Refresh;
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
-pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
+pub use repository::{KindLands, MergeQueueBound, RepositoryPart, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use settle::WatchBegun;
 pub use start_record::{
@@ -255,6 +257,12 @@ pub struct Engine {
     /// now reads through, so it reads each start's watch once; none
     /// outside a status (one-observation-says-whether-a-starts-agent-lives).
     seen: Mutex<Option<Arc<observe::Seen>>>,
+    /// What the terminal answered of the agents of the place that this
+    /// engine settles now, none outside a settle.
+    asked: observe::Asked,
+    /// What a settle that names no place read of the branches with nothing
+    /// submitted, none outside such a settle.
+    unsubmitted: submit::Unsubmitted,
     /// Takes in what a place's agent left for flume host, which a step
     /// calls once it reads the agent exited and before it judges the
     /// start, and a stop-short before it reads its prompt's receipt; none in an engine whose agents leave nothing
@@ -411,6 +419,8 @@ impl Engine {
             watches: Arc::default(),
             turns: None,
             seen: Mutex::default(),
+            asked: observe::Asked::default(),
+            unsubmitted: submit::Unsubmitted::default(),
             left: None,
         }
     }

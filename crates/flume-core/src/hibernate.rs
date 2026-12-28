@@ -387,6 +387,9 @@ impl Engine {
                 "the agent {identity} is not quiet; ask again forced to hibernate it"
             ));
         }
+        if !stopped && !self.agent_on(&due.start).still_ends() {
+            return Err(format!("the agent {identity} is not quiet now"));
+        }
         let claimed = self
             .ask_or_why(
                 id,
@@ -430,6 +433,9 @@ impl Engine {
         let identity = start.identity.clone();
         let observation = self.observe(id, start, crate::Look::Life);
         let live = !observation.exited();
+        if live && close && !self.agent_on(start).still_ends() {
+            return Err(format!("the agent {identity} is not quiet now"));
+        }
         let began = start
             .resumes
             .last()
@@ -522,7 +528,7 @@ impl Engine {
         };
         let reading = self.read_agent(id, &start);
         let stopped = reading.state == AgentState::Stopped;
-        if !stopped && !reading.quiet() {
+        if !stopped && (!reading.quiet() || !self.agent_on(&start).still_ends()) {
             return false;
         }
         self.end_hibernated(id, &Due { index, start }, !stopped)

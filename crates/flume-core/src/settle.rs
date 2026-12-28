@@ -89,10 +89,14 @@ impl Engine {
                 .map(|read| read.state.place.id.clone())
                 .collect(),
         };
+        // One read of each repository serves every place with nothing
+        // submitted.
+        let unsubmitted = place.is_none().then(|| self.read_unsubmitted());
         let mut tidy = Tidied::default();
         for id in &places {
             tidy.add(self.settle_place(id));
         }
+        drop(unsubmitted);
         if place.is_none() {
             self.settle_host();
         }
@@ -497,9 +501,12 @@ impl Engine {
     /// then starts what waits for room on the host, and gives what its
     /// tidy did. It holds the host's lock over the place's settle while it
     /// runs, so it waits for a settle of the place another task or command
-    /// runs, and for that one alone.
+    /// runs, and for that one alone. It asks the terminal of each agent of
+    /// the place once, and again after an act on that agent.
     pub(crate) fn settle_place(&self, id: &PlaceId) -> Tidied {
         let _settling = self.settling(id, true);
+        let read = self.store.read(id);
+        let _asked = read.map(|read| self.asked.settles(&read.state));
         let mut tidied = Tidied::default();
         // A statechart place's statechart ticks again after each tick
         // whose transitions were written, until one fires nothing.

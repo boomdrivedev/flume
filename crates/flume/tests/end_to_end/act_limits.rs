@@ -10,6 +10,7 @@
 //! an-act-is-done-only-after-its-event-is-committed).
 
 use flume::commands::Build;
+use flume::kept_status::{Changes, Named};
 use flume::profiles::{drive_store, host_store, OpenDrive, PlaceQueues};
 use flume::resident::Opened;
 use flume_conformance::engine::settling::deliver_fix;
@@ -23,7 +24,6 @@ use flume_seams::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
 use weir_resident::kit::{self, Kit, Setup};
 use weir_resident::store::Folders;
 use weir_resident::tasks::Tasks;
@@ -80,8 +80,9 @@ pub(super) struct Queued {
     states: Arc<HeldStates>,
     pub(super) drive: Arc<OpenDrive>,
     host: Arc<OpenDrive>,
-    /// Moved by each event of a place that stands.
-    changed: watch::Sender<u64>,
+    /// Told of each event of a place that stands, and of what `states`
+    /// remembers of it.
+    pub(super) changes: Changes,
     tasks: Tasks,
 }
 
@@ -106,7 +107,8 @@ impl Queued {
             state: kit.state().join(name),
         };
         let tasks = kit.tasks().scope();
-        let states = Arc::new(HeldStates::default());
+        let changes = Changes::default();
+        let states = Arc::new(changes.memory());
         let drive = drive_store(&folders, LOCAL_DRIVE, None, &tasks, states.live_secrets());
         let drive = Arc::new(drive.await.expect("the drive's store"));
         let host = host_store(&folders, &tasks, states.live_secrets());
@@ -126,7 +128,7 @@ impl Queued {
             states,
             drive,
             host,
-            changed: watch::channel(0).0,
+            changes,
             tasks,
         };
         queued.open_queues().await;
@@ -136,14 +138,14 @@ impl Queued {
     /// Opens the queues, as flume host does each time that it opens the
     /// drive's store.
     pub(super) async fn open_queues(&self) {
-        let changed = self.changed.clone();
+        let changes = self.changes.clone();
         let (states, reads) = (self.states.clone(), self.reads.clone());
         let opened = self.queues.open(
             LOCAL_DRIVE,
             (&self.drive, &self.host),
             states,
             reads,
-            changed,
+            changes,
             &self.tasks,
         );
         opened.await.expect("the queues");
@@ -486,7 +488,7 @@ fn each_event_of_a_place_wakes_whoever_waits_for_it_to_change() {
         });
         let (before, place) = place.await;
         tokio::time::sleep(Duration::from_secs(5)).await;
-        let heard = *queued.changed.borrow();
+        let heard = *queued.changes.subscribe().borrow();
 
         let after = queued.core(move |of, engine| {
             of.terminal.kill(&World::identity("fix", "one", "code", 1));
@@ -496,15 +498,57 @@ fn each_event_of_a_place_wakes_whoever_waits_for_it_to_change() {
         let after = after.await;
         assert!(after.0 > before.0, "the exit is in the computer's store");
         let events = (after.0 - before.0 + after.1 - before.1) as u64;
-        let mut hears = queued.changed.subscribe();
+        let mut hears = queued.changes.subscribe();
         let all = hears.wait_for(|count| *count >= heard + events);
         let came = tokio::time::timeout(Duration::from_secs(60), all).await;
         let came = matches!(came, Ok(Ok(_)));
         assert!(
             came,
             "of {events} events, {} were heard",
-            *queued.changed.borrow() - heard
+            *queued.changes.subscribe().borrow() - heard
         );
+        queued.shut().await;
+    });
+}
+
+/// A turn of a place names it before its asker is answered, so an ask of
+/// status that follows reads it again, and a settle that moved only what
+/// flume host remembers of the place names it too
+/// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+#[test]
+fn a_turn_names_its_place_before_its_answer() {
+    kit::run(Setup::default(), |kit| async move {
+        let queued = Queued::open(kit).await;
+        let changes = queued.changes.clone();
+        let drive = queued.drive.clone();
+        let asked = queued.core(move |of, engine| {
+            let id = World::id("fix", "one");
+            launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+            let place = engine().places_of_drive(LOCAL_DRIVE).expect("the places")[0].clone();
+            let named = Named::Place(place.clone());
+            for priority in 1..=5 {
+                let mark = changes.mark();
+                assert_eq!(engine().priority(&id, priority).refusal(), None);
+                let named_now = changes.since(mark);
+                assert!(named_now.contains(&named), "{priority}: {named_now:?}");
+            }
+
+            // The merge queue takes the fix's work, and then cannot be read,
+            // which no event says.
+            of.queue.plan_submits(vec![Plan::Hold]);
+            engine().settle(Some(&id));
+            deliver_fix(of, &id);
+            engine().settle(Some(&id));
+            engine().settle(Some(&id));
+            of.queue.unreadable("the merge queue is down");
+            let events = || drive.events_of(&place).expect("the events").len();
+            let (before, mark) = (events(), changes.mark());
+            engine().settle(Some(&id));
+            assert_eq!(events(), before, "an event says it");
+            let named_now = changes.since(mark);
+            assert!(named_now.contains(&named), "{named_now:?}");
+        });
+        asked.await;
         queued.shut().await;
     });
 }

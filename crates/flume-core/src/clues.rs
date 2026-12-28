@@ -79,26 +79,25 @@ impl Engine {
         })
     }
 
-    /// The one reading of each terminal that a status takes, once its
-    /// `places`, those of `held` in their order, are read: where each
-    /// place's clues show, given to `places`, and what the host's part
-    /// gives of the terminals and of the bases of `every`
+    /// The one reading of each terminal that a read of a status takes, once
+    /// its `places`, each held state with its status, are read: where each
+    /// place's clues show, given to its status, and, where `host` gives every
+    /// place and each agent's state by its place, what the host's part gives
+    /// of the terminals and of the bases of those places
     /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
     pub(crate) fn read_terminals(
         &self,
-        held: &[&HeldState],
-        places: &mut [PlaceStatus],
-        every: &[SharedState],
-        agents: &BTreeMap<PlaceId, AgentState>,
-    ) -> TerminalsRead {
+        places: Vec<(&HeldState, &mut PlaceStatus)>,
+        host: Option<(&[SharedState], &BTreeMap<PlaceId, AgentState>)>,
+    ) -> Option<TerminalsRead> {
         let mut asks = TerminalAsks::default();
-        let placed: Vec<Option<ShownIn>> = held
+        let placed: Vec<Option<ShownIn>> = places
             .iter()
-            .zip(places.iter())
             .map(|(held, status)| self.ask_shown(held, status, &mut asks))
             .collect();
-        let based: Vec<(CountedBase, Vec<ShownIn>)> = self
-            .counted_bases(every, agents)
+        let based: Vec<(CountedBase, Vec<ShownIn>)> = host
+            .map(|(every, agents)| self.counted_bases(every, agents))
+            .unwrap_or_default()
             .into_iter()
             .map(|base| {
                 let shown = base
@@ -112,25 +111,29 @@ impl Engine {
                 (base, shown)
             })
             .collect();
-        let own = asks.kept(&self.terminal);
-        let bound = self.host_terminals();
-        let keeping: Vec<usize> = bound
-            .iter()
-            .map(|bound| asks.kept(&bound.terminal))
-            .collect();
+        let kept = host.map(|_| {
+            let own = asks.kept(&self.terminal);
+            let bound = self.host_terminals();
+            let keeping: Vec<usize> = bound
+                .iter()
+                .map(|bound| asks.kept(&bound.terminal))
+                .collect();
+            (own, bound, keeping)
+        });
         let read = asks.read();
-        for (status, at) in places.iter_mut().zip(placed) {
+        for ((_, status), at) in places.into_iter().zip(placed) {
             give_shown(status, at, &read);
         }
+        let (own, bound, keeping) = kept?;
         let kept = keeping.iter().map(|at| read[*at].kept.clone()).collect();
-        TerminalsRead {
+        Some(TerminalsRead {
             kept: read[own].kept.clone(),
             terminals: self.terminals_status(bound, kept),
             bases: based
                 .into_iter()
                 .flat_map(|(base, at)| base_clues(base, &at, &read))
                 .collect(),
-        }
+        })
     }
 
     /// Where the terminal shows the clues of `status`, that of the one
@@ -157,7 +160,10 @@ impl Engine {
     }
 
     /// The count of the live places of `every` of `place`'s repository on
-    /// its base, by what they do.
+    /// its base, by what they do: `place`'s own agent as this settle reads
+    /// it, and each other place's by the last state that a terminal gave
+    /// flume host of it, its terminal asked nothing. One with no known
+    /// state counts as running, as one whose terminal does not answer does.
     pub(crate) fn base_count(&self, every: &[SharedState], place: &PlaceRecord) -> BaseCount {
         let mut base = BaseCount::default();
         for other in every {
@@ -165,7 +171,12 @@ impl Engine {
                 && other.place.repository == place.repository
                 && other.place.base == place.base
             {
-                let state = self.counted_state(other, &BTreeMap::new());
+                let state = if other.place.id == place.id {
+                    self.counted_state(other, &BTreeMap::new())
+                } else {
+                    let start = other.live_start().filter(|_| other.waiting.is_none());
+                    start.map(|(_, start)| self.watches.last_known(start))
+                };
                 count(&mut base, other, state);
             }
         }

@@ -23,7 +23,7 @@
 
 use crate::base::base_place;
 use crate::deliveries::{
-    is_owed, last_notice, next_notice, noticed_at, read_by, time, token, unread,
+    is_owed, last_notice, next_notice, noticed_at, read_by, time, token, unread, AgentRead,
 };
 use crate::ends::{confirm_command, cut, NOTICE_BRIEF};
 use crate::joined::SharedState;
@@ -241,12 +241,14 @@ impl Engine {
     /// Each message at `address`, in the order recorded, the confirmed
     /// among them, as status gives it, where `held` is the place whose
     /// agent has the address and `standing` what a terminal found of a
-    /// standing agent there
+    /// standing agent there. `agent` is what was read of that place's agent,
+    /// which is read now where it is none
     /// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
     pub(crate) fn messages_at(
         &self,
         address: &str,
         held: Option<&HeldState>,
+        agent: Option<AgentRead>,
         standing: Option<&StandingFound>,
         owing: &Owing,
     ) -> Vec<PendingMessage> {
@@ -292,7 +294,7 @@ impl Engine {
                     read,
                     waits: (state == MessageState::Waiting).then(|| {
                         *waits.get_or_insert_with(|| {
-                            self.message_waits(address, held, standing, owing)
+                            self.message_waits(address, held, agent, standing, owing)
                         })
                     }),
                 }
@@ -302,11 +304,13 @@ impl Engine {
 
     /// What a message at `address` that no notice covered waits on now, as
     /// a settle reads the same: `held` the place whose agent has the
-    /// address, `standing` what a terminal found of a standing agent there.
+    /// address, `agent` what was read of its agent, and `standing` what a
+    /// terminal found of a standing agent there.
     fn message_waits(
         &self,
         address: &str,
         held: Option<&HeldState>,
+        agent: Option<AgentRead>,
         standing: Option<&StandingFound>,
         owing: &Owing,
     ) -> MessageWaits {
@@ -356,7 +360,7 @@ impl Engine {
         if channel && last.is_none() {
             return MessageWaits::NextSettle;
         }
-        let read = self.agent_read(&held.place.id, start);
+        let read = agent.unwrap_or_else(|| self.agent_read(&held.place.id, start));
         let turned = channel && last.is_some_and(|last| last.turn_ended.is_some());
         by_agent(read.waits || turned, read.asks)
     }

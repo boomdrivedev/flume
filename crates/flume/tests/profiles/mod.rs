@@ -14,6 +14,7 @@ mod held_status;
 mod hooks;
 mod hooks_claude;
 mod inbox_millpond;
+mod kept_status;
 mod kinds_weir;
 mod merge_queue_sluice_documents;
 pub mod pane_stand_in;

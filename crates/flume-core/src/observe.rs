@@ -65,10 +65,16 @@ pub struct HostStarted {
 /// so a place made again under a name gone never reads an earlier start's
 /// watch, what takes the ends they hear, and how many settles began: flume host's one
 /// memory, which it gives every engine it builds, or an engine's own.
+///
+/// It keeps too the last state that a terminal gave of each start's agent,
+/// status's readings among them, until the start's exit. That is a clue of
+/// what the agent does, and no step decides by it
+/// (one-observation-says-whether-a-starts-agent-lives).
 #[derive(Default)]
 pub struct Watches {
     held: Mutex<BTreeMap<(Identity, String), Kept>>,
     ends: Arc<Mutex<Option<Ends>>>,
+    last: Mutex<BTreeMap<(Identity, String), AgentState>>,
     settles: AtomicU64,
 }
 
@@ -103,8 +109,27 @@ impl Watches {
         lock(&self.held).keys().any(|(held, _)| held == identity)
     }
 
-    /// Drops each watch of `identity`, ending whatever it holds.
+    /// Keeps `state` as the last known one of the agent of `start`, unless
+    /// the start is exited.
+    pub(crate) fn note(&self, start: &StartHeld, state: AgentState) {
+        if !start.exited() {
+            let key = (start.identity.clone(), start.secret.0.clone());
+            lock(&self.last).insert(key, state);
+        }
+    }
+
+    /// The last known state of the agent of `start`, unknown where no
+    /// terminal gave one since flume host started.
+    pub(crate) fn last_known(&self, start: &StartHeld) -> AgentState {
+        let key = (start.identity.clone(), start.secret.0.clone());
+        let last = lock(&self.last).get(&key).copied();
+        last.unwrap_or(AgentState::Unknown)
+    }
+
+    /// Drops each watch of `identity`, ending whatever it holds, and its
+    /// agent's last known state.
     pub(crate) fn forget(&self, identity: &Identity) {
+        lock(&self.last).retain(|(held, _), _| held != identity);
         let dropped: Vec<Kept> = {
             let mut held = lock(&self.held);
             let keys: Vec<(Identity, String)> = held
@@ -169,6 +194,102 @@ pub(crate) struct Seeing<'a> {
 impl Drop for Seeing<'_> {
     fn drop(&mut self) {
         *lock(&self.engine.seen) = self.before.take();
+    }
+}
+
+/// What the terminal answered of the agents of each place that this engine
+/// settles now, by the start's identity and secret, so one settle asks it
+/// once of its own place's agent. An act on an agent forgets its answer,
+/// and nothing is kept outside a settle.
+#[derive(Default)]
+pub(crate) struct Asked(Mutex<AskedOf>);
+
+#[derive(Default)]
+struct AskedOf {
+    /// Each settle that runs, by the place it settles.
+    settles: Vec<PlaceNamed>,
+    answers: BTreeMap<(Identity, String), AgentState>,
+}
+
+/// A place as its agents' identities name it: its short name and its
+/// repository's id, none while the place has no start.
+#[derive(Clone, PartialEq, Eq)]
+struct PlaceNamed {
+    short: String,
+    repository: Option<String>,
+}
+
+impl PlaceNamed {
+    fn holds(&self, agent: &Identity) -> bool {
+        self.short == agent.place
+            && self
+                .repository
+                .as_ref()
+                .is_none_or(|repository| *repository == agent.repository)
+    }
+}
+
+impl Asked {
+    /// What the terminal answered of the agent of `start` in this settle.
+    pub(crate) fn answer(&self, start: &StartHeld) -> Option<AgentState> {
+        let key = (start.identity.clone(), start.secret.0.clone());
+        lock(&self.0).answers.get(&key).copied()
+    }
+
+    /// Keeps `state` while a settle of the start's own place runs.
+    pub(crate) fn keep(&self, start: &StartHeld, state: AgentState) {
+        let mut asked = lock(&self.0);
+        if asked
+            .settles
+            .iter()
+            .any(|place| place.holds(&start.identity))
+        {
+            let key = (start.identity.clone(), start.secret.0.clone());
+            asked.answers.insert(key, state);
+        }
+    }
+
+    /// Forgets the answer of the agent of `start`, and gives it.
+    pub(crate) fn forget(&self, start: &StartHeld) -> Option<AgentState> {
+        let key = (start.identity.clone(), start.secret.0.clone());
+        lock(&self.0).answers.remove(&key)
+    }
+
+    /// Forgets every answer, as flume waited since.
+    pub(crate) fn forget_all(&self) {
+        lock(&self.0).answers.clear();
+    }
+
+    /// Keeps the answers of the agents of `held`'s place until the guard it
+    /// gives drops, none of them from before.
+    pub(crate) fn settles(&self, held: &HeldState) -> AskedWhile<'_> {
+        let mut starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
+        let place = PlaceNamed {
+            short: held.place.short(),
+            repository: starts.next().map(|start| start.identity.repository.clone()),
+        };
+        let mut asked = lock(&self.0);
+        asked.answers.retain(|(agent, _), _| !place.holds(agent));
+        asked.settles.push(place.clone());
+        AskedWhile { asked: self, place }
+    }
+}
+
+/// One settle's keeping of its terminal's answers.
+pub(crate) struct AskedWhile<'a> {
+    asked: &'a Asked,
+    place: PlaceNamed,
+}
+
+impl Drop for AskedWhile<'_> {
+    fn drop(&mut self) {
+        let mut asked = lock(&self.asked.0);
+        if let Some(at) = asked.settles.iter().position(|place| *place == self.place) {
+            asked.settles.remove(at);
+        }
+        asked
+            .answers
+            .retain(|(agent, _), _| !self.place.holds(agent));
     }
 }
 
@@ -655,6 +776,33 @@ mod tests {
         assert!(
             world.agent.log.of("live").is_empty() && world.terminal.log.of("process").is_empty(),
             "no process read and no agent asked whether it lives"
+        );
+    }
+
+    /// stage-runs' "An agent's exit SHALL end what is known of it".
+    #[test]
+    fn an_exit_forgets_the_last_known_state() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        world
+            .terminal
+            .set_state(&start.identity, AgentState::Working);
+        engine.observe(&id, &start, Look::Whole);
+        assert_eq!(engine.watches.last_known(&start), AgentState::Working);
+        let mut again = start.clone();
+        again.secret = Secret("another start's".into());
+        assert_eq!(
+            engine.watches.last_known(&again),
+            AgentState::Unknown,
+            "a start of the same identity made again"
+        );
+        world.terminal.kill(&start.identity);
+        engine.settle(Some(&id));
+        assert_eq!(
+            engine.watches.last_known(&start),
+            AgentState::Unknown,
+            "once its exit is written"
         );
     }
 
