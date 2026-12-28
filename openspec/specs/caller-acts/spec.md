@@ -103,7 +103,14 @@ when forced, and start nothing more (52). It SHALL take what the merge
 queue holds of the place out of it, as settling's "A drop takes the
 place's work out of the merge queue" says. A done SHALL do the same for
 a place whose kind does not land, and SHALL be refused, naming the
-place, for one whose kind lands (114).
+place, for one whose kind lands (114). The settle that a drop runs first,
+where no caller keeps watch, SHALL submit nothing of the place it drops
+(`a-drop-or-a-done-makes-the-work-over`).
+
+#### Scenario: A drop with nobody watching lands nothing
+
+- **WHEN** no caller keeps watch, a fix's quiet agent has committed, and a caller drops the fix (`offered_places::a_next_try_goes_on_from_the_branch_of_an_offer_in_the_store`)
+- **THEN** the merge queue is asked to submit nothing, the branch is kept at that commit, and a later try of the work goes on from it
 
 #### Scenario: Done on a fix
 

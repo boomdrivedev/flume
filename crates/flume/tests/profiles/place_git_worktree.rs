@@ -2065,7 +2065,6 @@ fn a_second_offer_stands_on_the_commit_of_the_first_try() {
         let head = git(at, &["rev-parse", "HEAD"]);
         assert_ne!(head, main, "the first try's commit");
         if !slept {
-            engine().look(60).expect("flume host's watch");
             let dropped = engine().drop_place(&id, true);
             assert_eq!(dropped.refusal(), None, "{dropped:?}");
             assert!(!at.exists(), "the first try's worktree stands");

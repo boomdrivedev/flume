@@ -85,10 +85,9 @@ impl Offered {
     }
 
     /// Drops the fix `store-drives` with one commit on its branch, which
-    /// flume keeps, while flume host keeps its watch: that commit.
+    /// flume keeps: that commit.
     fn kept(&self) -> Revision {
         let head = self.real.world.commit(BRANCH, &["mend.rs"]);
-        self.real.engine().look(60).expect("the watch");
         let dropped = self.real.engine().drop_place(&fix(), true);
         assert_eq!(dropped.refusal(), None, "{dropped:?}");
         head
@@ -135,8 +134,6 @@ fn a_next_try_goes_on_from_the_branch_of_an_offer_in_the_store() {
             assert_eq!(place.launch.branch, BRANCH);
             let lease = place.lease.expect("its lease");
             assert_eq!((lease.launch.as_str(), lease.number), ("launch-a", 1));
-            // Its agent is quiet once it committed, so a settle delivers.
-            offers.real.engine().settle(Some(&fix()));
 
             let head = match dropped {
                 true => offers.kept(),

@@ -1086,7 +1086,10 @@ impl Engine {
     ) -> Answer {
         let mut tidy = Tidied::default();
         let before = self.store.read(place).map(|read| read.state);
-        tidy.add(self.settle_ending(place));
+        crate::lock(&self.ending).insert(place.clone());
+        let settled = self.settle_ending(place);
+        crate::lock(&self.ending).remove(place);
+        tidy.add(settled);
         let Some(read) = self.store.read(place) else {
             // It landed and was tidied as this act settled it.
             let tidied = self.tidied_of(place).into_iter();
