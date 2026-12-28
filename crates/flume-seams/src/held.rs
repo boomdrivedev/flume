@@ -2807,6 +2807,15 @@ pub struct StageEnd {
     pub ran: Option<Ran>,
 }
 
+impl StageEnd {
+    /// Whether flume ended the stage short itself, its agent having asked
+    /// nothing: for its quiet agent, or for finding no round of its own
+    /// (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
+    pub fn is_flumes_own(&self) -> bool {
+        self.idle_since.is_some() || self.no_round_on.is_some()
+    }
+}
+
 /// What a command stage's run ran to: its command's exit, none when its
 /// run recorded none, and the absolute path of the file in the place's
 /// own folder that keeps its output whole
