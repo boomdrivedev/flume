@@ -20,7 +20,7 @@ push or a rebase (22, 28, 71, 140, 157, C.2).
 #### Scenario: Each version's prompts are its own
 
 - **WHEN** flume's own declarations are read
-- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, chore@3's and fix@3's are chore@2's and fix@2's with two paragraphs and the standing lines added, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, change@13's three are change@12's, and change@14's three are change@13's with its commits' words and one paragraph added, the standing lines too, its propose with the paragraph on reading what the brief names and the one on what the change must hold, its apply with the paragraph on what its tasks say and no pointer to Boom's proposing-claims skill, and its verify with the brief and the paragraphs on the rules, the artifacts and a demand that no task carried (156, 157)
+- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, chore@3's and fix@3's are chore@2's and fix@2's with two paragraphs and the standing lines added, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, change@13's three are change@12's, and change@14's three are change@13's with its commits' words and one paragraph added, the standing lines too, its propose with the paragraph on reading what the brief names and the one on what the change must hold, its apply with the paragraph on what its tasks say and no pointer to Boom's proposing-claims skill, and its verify with the line on the brief and the paragraphs on the rules, the artifacts and a demand that no task carried (156, 157)
 
 #### Scenario: No prompt asks to submit
 
@@ -113,14 +113,14 @@ The newest version of each of flume's own kinds SHALL give the launch's
 brief, whole, by the `context` of each stage that plans, or builds with
 no plan before it: change@14's propose, and fix@3's and chore@3's code
 (`each-stage-gets-the-brief-whole-as-its-caller-wrote-it`). Each
-prompt SHALL say what its agent starts with, and directly after it
-have the agent read what the brief names before it
+prompt SHALL say what its agent starts with, and after it, before all
+else that it asks, have the agent read what the brief names before it
 writes, naming no tool.
 
 #### Scenario: The brief and the sentence in each such stage
 
 - **WHEN** the prompts of the newest version of each of flume's own kinds are read
-- **THEN** change@14's propose and both code stages say once what the agent starts with, hold no `{{brief}}`, and hold directly after it, as a paragraph of its own, "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.", and no other stage holds that sentence
+- **THEN** change@14's propose and both code stages say once what the agent starts with, hold no `{{brief}}`, and hold as the next paragraph, in propose after the one that says "A subagent that you start holds no rule.", "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.", and no other stage holds that sentence
 
 #### Scenario: apply rendered with a brief
 
