@@ -5,7 +5,8 @@
 //! flume host claims each live place at its start, and a refused claim
 //! again after each settle, never one taken or not offered. A tidy
 //! releases the claim before it removes the place, and a refused release
-//! removes the place all the same. An engine with a submitter, a command's
+//! removes the place all the same, where a failed release of what its runs
+//! left up and its ports, a step of its teardown, keeps it. An engine with a submitter, a command's
 //! of flume host, asks it for each act and makes none itself.
 
 use super::base_places::train_on;
@@ -56,6 +57,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "submitters: a refused release removes the place all the same",
             cites: &["66", "62"],
             run: a_refused_release_removes_the_place,
+        },
+        Scenario {
+            name: "submitters: a failed release of runs and ports keeps the place",
+            cites: &["66"],
+            run: a_failed_release_of_runs_keeps_the_place,
         },
         Scenario {
             name: "submitters: an engine with a submitter asks it for each act",
@@ -313,6 +319,50 @@ fn a_refused_release_removes_the_place(_: &()) -> Outcome {
         }],
         "the releases refused"
     );
+    Ok(())
+}
+
+/// A failed release of runs and ports keeps the place: the teardown's
+/// release of what the place's runs left up and of its ports fails, though
+/// the claim of its worktree is released, and the fix dropped and tidied
+/// stands, kept with that step and its words. Once the release passes, the
+/// next tidy removes the place
+/// (flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it).
+fn a_failed_release_of_runs_keeps_the_place(_: &()) -> Outcome {
+    const STEP: &str = "sluice release";
+    const HELD: &str = "a run's process would not end, and port 4100 is still held";
+    let world = World::new();
+    let location = World::id("fix", "one").0;
+    world.place.fail_teardown(&location, STEP, HELD);
+    let (id, tidy) = dropped(&world, "one")?;
+    let why = Kept::Teardown {
+        step: STEP.into(),
+        words: HELD.into(),
+    };
+    ensure_eq!(tidy.removed, vec![], "the places removed");
+    ensure_eq!(
+        tidy.kept,
+        vec![flume_core::KeptPlace {
+            place: id.clone(),
+            why: why.clone(),
+        }],
+        "the places kept"
+    );
+    ensure!(world.place.stands(&location), "the worktree is gone");
+    let held = world.held(&id).ok_or("the place's held state is gone")?;
+    ensure!(
+        matches!(&held.phase, Phase::Over { kept: Some(kept), .. } if *kept == why),
+        "the held state names not the step: {:?}",
+        held.phase
+    );
+    world.place.mend_teardown(&location);
+    match world.engine.tidy(Some(&id)) {
+        flume_core::Answer::Tidied { tidy } => {
+            ensure_eq!(tidy.removed, vec![id], "the places removed once released")
+        }
+        other => return Err(format!("the tidy answered {other:?}")),
+    }
+    ensure!(!world.place.stands(&location), "the worktree still stands");
     Ok(())
 }
 
