@@ -2109,12 +2109,15 @@ fn waits(t: &mut Table) {
             since: now(),
         })
     });
+    // The last stage of a kind that lands nothing is manual, and its caller
+    // has not finished it; an auto one's place is over by itself there.
     let delivers = t.turn("/awaited_move", word("drop"), BEGUN, |h| {
         ended(h, StageState::Delivered, StageEnd::default());
     });
     delivers.launched = Some(Box::new(|h| {
         one_stage(h);
         h.place.kind.lands = false;
+        h.place.kind.stages[0].policy = Policy::Manual;
     }));
     t.turn("/reason", Empty, BEGUN, |h| {
         let name = stage(h).name.clone();
