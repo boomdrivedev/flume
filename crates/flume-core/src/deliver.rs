@@ -251,7 +251,7 @@ impl Engine {
                     }
                     self.host.sleep(POLL.min(RECEIVED_WITHIN - waited));
                     // The agent may have moved while flume waited.
-                    self.asked.forget_all();
+                    self.reads_anew();
                     continue;
                 }
                 if prompt.carried || prompt.sendings.len() >= 2 {

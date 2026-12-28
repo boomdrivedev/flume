@@ -349,6 +349,20 @@ impl Watch for Unreached {
 }
 
 impl Engine {
+    /// Forgets what this pass read of the agent of `start`, whose answer it
+    /// gives, and of git's history, before an act on that agent.
+    pub(crate) fn acts_on(&self, start: &StartHeld) -> Option<AgentState> {
+        self.history.anew();
+        self.asked.forget(start)
+    }
+
+    /// Forgets what this pass read of every agent and of git's history, as
+    /// flume waited since.
+    pub(crate) fn reads_anew(&self) {
+        self.history.anew();
+        self.asked.forget_all();
+    }
+
     /// The observation of `start`'s agent in the place `id`, read as deep
     /// as `look` says.
     pub fn observe(&self, id: &PlaceId, start: &StartHeld, look: Look) -> Observation {
@@ -377,7 +391,11 @@ impl Engine {
     /// once.
     pub(crate) fn life(&self, id: &PlaceId, start: &StartHeld) -> Observation {
         let Some(seen) = lock(&self.seen).clone() else {
-            return self.life_now(id, start);
+            let life = self.life_now(id, start);
+            if life.exited() && !start.exited() {
+                self.history.exit_heard(start);
+            }
+            return life;
         };
         let key = (start.identity.clone(), start.secret.0.clone());
         if let Some(life) = lock(&seen.0).get(&key) {

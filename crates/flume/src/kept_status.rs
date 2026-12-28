@@ -10,6 +10,11 @@
 //! the places' parts. Where it shows that an agent of another place started
 //! or ended, that place is read too.
 //!
+//! An ask of one place reads every fact of that place alone. Of each other
+//! place that a change named, it reads the held state and the agents, which
+//! the host's part shows, and the rest stays due: the next ask that shows that
+//! place reads it.
+//!
 //! flume host reads every part at its start, and again with the first pass of
 //! its watch that begins a minute or more after the last such read began. So
 //! a change that nobody told of shows within the minute
@@ -389,8 +394,14 @@ impl Kept {
 
     /// What a read of the parts that `moved` names reads, with each of
     /// `repositories` that has no part: every part where none was read yet.
-    /// The host's part is read with each.
-    fn asks(&self, moved: &BTreeSet<Named>, repositories: &BTreeSet<String>) -> PartsAsked {
+    /// The host's part is read with each. For an ask of the one place `only`,
+    /// each other place is read for the host's part alone.
+    fn asks(
+        &self,
+        moved: &BTreeSet<Named>,
+        repositories: &BTreeSet<String>,
+        only: Option<PlaceId>,
+    ) -> PartsAsked {
         if self.holds.is_none() || moved.contains(&Named::Everything) {
             return PartsAsked {
                 host: true,
@@ -414,8 +425,11 @@ impl Kept {
             };
             Some((repository.clone(), asked))
         });
+        // What an ask of another place left of a place is read with it.
+        asked.extend(self.parts.due(only.as_ref()).cloned());
         PartsAsked {
             places: PlacesAsked::These(asked),
+            only,
             repositories: repositories.collect(),
             host: true,
         }
@@ -485,6 +499,7 @@ fn every(repositories: &BTreeSet<String>) -> PartsAsked {
     let repositories = repositories.iter().cloned();
     PartsAsked {
         places: PlacesAsked::Every,
+        only: None,
         repositories: repositories
             .map(|repository| (repository, RepositoryAsked::Whole))
             .collect(),
@@ -567,7 +582,8 @@ impl Keeper {
             return answer;
         }
         if !self.serves(asked, arrived) {
-            if let Err(words) = self.read(reads).await {
+            let only = asked.place.as_deref().map(PlaceId::new);
+            if let Err(words) = self.read(reads, only).await {
                 return Answer::refused(words);
             }
         }
@@ -579,13 +595,15 @@ impl Keeper {
     }
 
     /// Whether the parts serve an ask of `asked` that came at the number
-    /// `arrived`: each repository that it names has one, and they hold each
-    /// change before it.
+    /// `arrived`: each repository that it names has one, no place that it shows
+    /// is due to be read, and they hold each change before it.
     fn serves(&self, asked: &Asked, arrived: u64) -> bool {
         let kept = held(&self.kept);
         let repositories = &kept.parts.repositories;
         let mut named = asked.repositories.iter();
+        let only = asked.place.as_deref().map(PlaceId::new);
         named.all(|repository| repositories.contains_key(repository))
+            && kept.parts.due(only.as_ref()).next().is_none()
             && kept
                 .holds
                 .is_some_and(|holds| holds >= arrived || self.changes.since(holds).is_empty())
@@ -615,8 +633,9 @@ impl Keeper {
     }
 
     /// One read of the parts that the changes named since the last one, under
-    /// the turn that its caller holds.
-    async fn read<R: Reads>(&self, reads: &R) -> Result<(), String> {
+    /// the turn that its caller holds: for an ask of the one place `only`, or
+    /// for one of every place.
+    async fn read<R: Reads>(&self, reads: &R, only: Option<PlaceId>) -> Result<(), String> {
         let named = held(&self.named).keys().cloned().collect();
         let began = self.changes.begin();
         let (parts, asked) = {
@@ -625,7 +644,7 @@ impl Keeper {
                 kept.whole = Some(Instant::now());
             }
             let moved = self.changes.since(kept.holds.unwrap_or_default());
-            (kept.parts.clone(), kept.asks(&moved, &named))
+            (kept.parts.clone(), kept.asks(&moved, &named, only))
         };
         let parts = reads.read_parts(parts, asked.clone()).await?;
         held(&self.kept).take(parts, &asked, began);
@@ -667,7 +686,7 @@ impl Keeper {
         if held(&self.kept).holds.is_none() {
             self.stamped(reads).await;
             // An ask reads again and says why where this could not.
-            let _ = self.read(reads).await;
+            let _ = self.read(reads, None).await;
         }
     }
 
@@ -696,7 +715,7 @@ impl Keeper {
             let _turn = self.turn.lock().await;
             let named = held(&self.named).keys().cloned().collect();
             held(&self.kept).take_every(parts, began, &named);
-            let _ = self.read(reads).await;
+            let _ = self.read(reads, None).await;
         }
         self.rounds
             .send_modify(|rounds| *rounds = rounds.wrapping_add(1));
@@ -950,6 +969,76 @@ pub(crate) mod tests {
             let asked: Vec<&PlacesAsked> = asked.iter().map(|asked| &asked.places).collect();
             assert_eq!(asked.len(), 2, "one read holds both: {asked:?}");
             assert_ne!(asked[1], &PlacesAsked::Every);
+        });
+    }
+
+    /// The scenario "One place asked for while others changed".
+    #[test]
+    fn a_status_of_one_place_reads_the_others_for_their_agents_alone() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = Host::over(World::new(), kit.tasks());
+            let [one, two, three] =
+                ["one", "two", "three"].map(|name| launched_in(&host.world, REPOSITORY, name));
+            host.status(&[]).await;
+            let world = &host.world;
+            let read = |log: &flume_fakes::Log, name: &str| {
+                let calls = log.calls();
+                calls.iter().filter(|call| call.contains(name)).count()
+            };
+            let history = |name: &str| read(&world.history.log, name);
+            let head = |name: &str| history(&format!("head {REPOSITORY} fix/{name}"));
+            let clear = || {
+                world.history.log.clear();
+                world.place.log.clear();
+            };
+            let ask = Asked {
+                place: Some(one.0.clone()),
+                ..Asked::default()
+            };
+
+            // Every place changed, and the agent of the second exited.
+            let agent = World::identity("fix", "two", "code", 1);
+            world.terminal.send_exit(&agent, Exit::Ended);
+            let every = [&one, &two, &three].map(|place| Named::Place(place.0.clone()));
+            host.changes.tell(every);
+            clear();
+            let answer = host.keeper.status(&*host.reads, &ask).await;
+            let Answer::Status {
+                places, host: of, ..
+            } = answer
+            else {
+                panic!("no status");
+            };
+            assert_eq!(places.len(), 1);
+            assert_eq!(places[0].place, one);
+            assert_eq!(head("one"), 1, "the place's own head");
+            for other in ["two", "three"] {
+                assert_eq!(history(&format!("fix/{other}")), 0, "{other}'s history");
+                let tree = format!("fix--{other}");
+                assert_eq!(read(&world.place.log, &tree), 0, "{other}'s tree");
+            }
+            // The host's part is the one that a status of every place gives.
+            let whole = host.keeper.status(&*host.reads, &Asked::default()).await;
+            let Answer::Status {
+                places,
+                host: of_every,
+                ..
+            } = whole
+            else {
+                panic!("no status");
+            };
+            assert_eq!(of, of_every, "the host's part");
+            assert_eq!(places.len(), 3);
+            for other in ["two", "three"] {
+                assert_eq!(head(other), 1, "{other}");
+            }
+            assert_eq!(head("one"), 1, "it was read already");
+
+            // Nothing is due now, so neither ask reads.
+            clear();
+            host.keeper.status(&*host.reads, &ask).await;
+            host.status(&[]).await;
+            assert_eq!(world.history.log.calls(), Vec::<String>::new());
         });
     }
 
