@@ -408,6 +408,7 @@ mod tests {
             standing: None,
             without_goals: false,
             without_intent: false,
+            repository_rules: false,
         }];
         kind
     }

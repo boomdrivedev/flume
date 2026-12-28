@@ -1138,6 +1138,52 @@ start.
 A `plugin` that is no plugin's name refuses each start, naming
 `rules.plugin`.
 
+### `[rules]`
+
+Names the command that prints every rule of the repository. Each stage
+whose kind asks for them, by
+[`repository_rules`](/guides/kinds/#a-stages-fields), starts with that
+text whole in its agent's standing prompt.
+
+```toml
+[rules]
+command = ["boom", "rules"]
+```
+
+| Key | Values | Meaning |
+|---|---|---|
+| `command` | a list of words, none empty | The command that prints every rule of the repository. |
+
+flume reads the table at the repository's default branch, as it reads
+`[profiles]`, at each start of a stage that asks. So a command mended
+there holds for the next start.
+
+flume runs the words through no shell, in the place's folder. For a
+standing role's place, that is the folder of its first checkout. The
+command gets the host user's login environment and the stage's
+[`drive_variables`](#drive_variables), each set to the place's drive.
+It gets no variable of an account. It has 30 seconds, and flume then
+ends it. What it prints on its standard output is the text, and flume
+cuts and fills nothing in it.
+
+A command that exits other than 0, does not end in time or prints
+nothing gives no rules. The stage then
+[waits](/guides/callers-and-waits/#a-stage-that-waits-on-its-repositorys-rules).
+A repository that names no command has no rules to give, and its stages
+start at once.
+
+`["boom", "rules"]` prints the rules that Boom keeps for the
+repository. It needs boom 0.48.0 or later on the host. A command that
+needs the repository's own shell names that shell first:
+
+```toml
+[rules]
+command = ["devenv", "shell", "--", "boom", "rules"]
+```
+
+A key that flume does not know in this table, or a value of another
+form, gives no rules either, and the reason names the key.
+
 ### `[kinds]`
 
 The repository's own kinds, in the kind format below. A kind named

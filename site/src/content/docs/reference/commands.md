@@ -579,6 +579,14 @@ are read from the store at each ask; where they cannot be read, it gives
 the words and says why. A place that serves no named intent is refused.
 It changes nothing.
 
+Ahead of it stands the standing prompt that its agent would start with,
+where it has one: [every rule of the
+repository](/reference/configuration/#rules) for a stage that asks for
+them, then its settings' `instructions`. flume reads the rules as a
+start does. Where they cannot be read, the command is refused with why.
+A program that takes no standing prompt has it at the head of the
+prompt itself.
+
 ## `flume message`
 
 ```sh

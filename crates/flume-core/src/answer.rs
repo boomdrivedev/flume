@@ -1931,6 +1931,12 @@ pub enum RoomWanted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unread: Option<String>,
     },
+    /// The rules of its repository, which its stage asks for and flume could
+    /// not read, with why. The host reads them again by itself
+    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+    Rules {
+        why: String,
+    },
     /// Its turn: its room and its account are free, and `ahead` stages of
     /// other places stand before it in the order stages start and can
     /// start now; at none, the next settle starts it
@@ -1970,6 +1976,13 @@ impl RoomWanted {
                     )
                 ),
             },
+            RoomWanted::Rules { why } => {
+                // A command's words may stand on several lines, and a reason
+                // is one.
+                let why: Vec<&str> = why.split_whitespace().collect();
+                let why = why.join(" ");
+                format!("the rules of its repository, which flume could not read: {why}")
+            }
             RoomWanted::Paused {
                 stream,
                 drive,

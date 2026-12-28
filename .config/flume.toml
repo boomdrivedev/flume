@@ -3,8 +3,7 @@ place = "git-worktree"
 change = "openspec"
 merge_queue = "sluice"
 
-# Boom holds this repository's rules, so each stage that asks for rules starts
-# with Boom's plugin, whose hooks give them, and no other stage does
-# (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+# The command that prints every rule of this repository, which each stage that
+# asks for them starts with.
 [rules]
-plugin = "boom"
+command = ["boom", "rules"]

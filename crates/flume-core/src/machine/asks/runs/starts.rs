@@ -7,6 +7,7 @@ use crate::live::LiveRead;
 use crate::machine::decide::{Decides, Step};
 use crate::machine::words::{clean, Known};
 use crate::question_moves::{take_move, MemberMove};
+use crate::rules::RuleUnread;
 use crate::start::{end_wait, holding, Start, Starts};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -130,6 +131,8 @@ pub(crate) struct PromptRead {
     /// the part that nothing fills
     /// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
     pub filled: Result<(String, Option<String>), PromptPart>,
+    /// The standing prompt, for a program that has a way to take it.
+    pub standing: Option<String>,
     /// Whether the host's room, as read under its lock, has a stage due to
     /// start wait.
     pub waits: bool,
@@ -195,6 +198,12 @@ pub(crate) struct StageClaimed {
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     pub made_from: usize,
     pub boom: Option<BoomEntry>,
+    /// Whether the start is given its repository's rules: its stage asks for
+    /// them, and its session does not hold them from its own start.
+    pub wants_rules: bool,
+    /// Whether those rules were read for this start, or why not; none where
+    /// no read was made yet.
+    pub rules: Option<Result<(), RuleUnread>>,
     pub prompt: Option<PromptRead>,
     pub opening: Option<AgentOpening>,
 }
@@ -205,6 +214,9 @@ pub(crate) enum Claimed {
     /// Nothing is written: the claim wants the prompt read for the state as
     /// it stands now.
     ReadPrompt,
+    /// Nothing is written: nothing else refuses the start or has it wait,
+    /// and the claim wants its repository's rules read.
+    ReadRules,
     /// Nothing is written: the claim wants what the start opens with read.
     ReadOpening,
     /// The start is not made, for this.
@@ -323,9 +335,13 @@ impl Decides for StageClaimed {
             }
         };
         let (identity, head) = (&prompt.identity, &prompt.head);
+        // No agent starts short of the rules that its stage asks for: the
+        // stage waits, as one with no usable account does
+        // (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+        let short = self.no_account || matches!(self.rules, Some(Err(_)));
         match self.order {
-            None if self.no_account => return waits(),
-            Some(order) if self.no_account || prompt.waits => {
+            None if short => return waits(),
+            Some(order) if short || prompt.waits => {
                 let stage = &mut held.stages[index];
                 self.wait(stage, order);
                 if self.resumes.is_none() {
@@ -340,6 +356,9 @@ impl Decides for StageClaimed {
                 return waits();
             }
             _ => {}
+        }
+        if self.wants_rules && self.rules.is_none() {
+            return Step::Keep(Claimed::ReadRules);
         }
         let Some(opening) = &self.opening else {
             return Step::Keep(Claimed::ReadOpening);

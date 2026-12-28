@@ -84,6 +84,7 @@ pub fn flumes_own() -> Vec<Kind> {
         standing: None,
         without_goals: false,
         without_intent: false,
+        repository_rules: false,
     };
     let mut code = stage(
         "code",
@@ -195,6 +196,7 @@ pub fn flumes_own() -> Vec<Kind> {
     own.push(through_its_tool);
     let chart_stage = |deliverable: Deliverable, prompt: &str| ChartStage {
         work_rules: false,
+        repository_rules: false,
         repository_rules: false,
         command: None,
         standing: None,
@@ -362,6 +364,11 @@ pub fn flumes_own() -> Vec<Kind> {
                     "{prompt}\n\nMake one commit for each task, with its code, its test and its tick."
                 )
             });
+        }
+        for asks in ["main.propose", "main.verify"] {
+            if let Some(stage) = chart.stages.get_mut(asks) {
+                stage.repository_rules = true;
+            }
         }
     }
     own.push(committing);

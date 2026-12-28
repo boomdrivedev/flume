@@ -390,6 +390,18 @@ fn titles_are_kept_and_submitted() {
     pass_all("titles", &engine::titles::scenarios(), || ());
 }
 
+/// Every rule of a repository in the standing prompt of each stage that asks
+/// for them, run alone as the drive store's scenarios are
+/// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+#[test]
+fn a_repositorys_rules_stand_in_the_standing_prompt() {
+    pass_all(
+        "repository rules",
+        &engine::repository_rules::scenarios(),
+        || (),
+    );
+}
+
 /// How each message and end that waits at an address reaches its agent,
 /// run alone as a stage that proposes is
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).

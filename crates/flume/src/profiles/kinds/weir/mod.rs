@@ -622,7 +622,7 @@ impl Kinds for Weir {
     /// (flumes-reads-start-no-git-process).
     fn read_rules(&self, repository: &str) -> RulesRead {
         match rules_held(repository) {
-            Ok(plugin) => RulesRead::Read { plugin },
+            Ok(command) => RulesRead::Read { command },
             Err(reason) => RulesRead::CouldNotRead { reason },
         }
     }
@@ -1025,34 +1025,53 @@ fn binding_on(reader: &git::Reader, branch: String) -> Result<BindingHeld, Strin
     })
 }
 
-/// The plugin that `.config/flume.toml`'s `[rules]` names, read at the
-/// default branch as [`declared_on`] reads the declaration.
-fn rules_held(repository: &str) -> Result<Option<String>, String> {
+/// `.config/flume.toml`'s command for all the repository's rules read at the
+/// default branch, as [`declared_on`] reads the declaration.
+fn rules_held(repository: &str) -> Result<Option<Vec<String>>, String> {
     let (reader, branch) = at_default(repository)?;
     let (revision, _, text) = declared_on(&reader, &branch)?;
     let Some(text) = text else {
         return Ok(None);
     };
-    rules_plugin(&text).map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))
+    rules_command(&text).map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))
 }
 
-/// The `plugin` of a declaration's `[rules]` table. The table is flume's
-/// own, beside the kinds, as `[profiles]` is.
-fn rules_plugin(text: &str) -> Result<Option<String>, String> {
+/// The words of `command` in a declaration's `[rules]` table, none where
+/// there is no table or no key. The table is flume's own, beside the kinds,
+/// as `[profiles]` is. It takes `command`, for all the rules, and `one`, the
+/// command that prints one rule, whose value nothing here reads; any other
+/// key is refused
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+fn rules_command(text: &str) -> Result<Option<Vec<String>>, String> {
     let root = root_of(text)?;
     let Some(table) = root.get("rules") else {
         return Ok(None);
     };
     let Some(table) = table.as_table() else {
-        return Err("rules: must be a table that gives rules.plugin".into());
+        return Err("rules: must be a table that gives rules.command".into());
     };
-    match table.get("plugin") {
-        None => Ok(None),
-        Some(Value::String(name)) => crate::names::plugin(name)
-            .map(|()| Some(name.clone()))
-            .map_err(|reason| format!("rules.plugin: {reason}")),
-        Some(_) => Err("rules.plugin: must be a plugin's name, a string".into()),
+    if let Some(key) = table.keys().find(|key| *key != "command" && *key != "one") {
+        return Err(format!(
+            "rules.{key}: is no key of the table [rules], which takes command and one"
+        ));
     }
+    let Some(command) = table.get("command") else {
+        return Ok(None);
+    };
+    let words: Option<Vec<String>> = command.as_array().and_then(|words| {
+        words
+            .iter()
+            .map(|word| word.as_str().filter(|word| !word.is_empty()))
+            .map(|word| word.map(str::to_string))
+            .collect()
+    });
+    words
+        .filter(|words| !words.is_empty())
+        .map(Some)
+        .ok_or_else(|| {
+            "rules.command: must be a list of the command's words, one at least and none empty"
+                .into()
+        })
 }
 
 /// A declaration's tables.
@@ -1567,6 +1586,7 @@ fn map_chart_stage(
     ChartStage {
         command,
         work_rules: in_entries || in_params,
+        repository_rules: params.repository_rules,
         repository_rules: params.repository_rules,
         agents,
         join,

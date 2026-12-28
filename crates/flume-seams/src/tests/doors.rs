@@ -51,6 +51,7 @@ fn a_kind_that_no_event_could_hold_is_refused_where_it_is_read() {
         standing: None,
         without_goals: false,
         without_intent: false,
+        repository_rules: false,
     };
     for (length, fits) in [(300, true), (301, false), (400, false)] {
         let of = Kind {

@@ -329,6 +329,25 @@ Once the last stage delivers, the submission is made. It waits on
 nothing but its merge queue, the policy that queue lands by, or a
 question to its caller.
 
+## A stage that waits on its repository's rules
+
+A stage whose kind sets
+[`repository_rules`](/guides/kinds/#a-stages-fields) starts only with
+every rule of its repository. While the [command that prints
+them](/reference/configuration/#rules) fails, the stage waits for room
+with no agent. It holds no room and no account, and other stages start
+past it. `flume status` gives the reason:
+
+```text
+waits: the rules of its repository, which flume could not read: no store for the drive
+```
+
+The stage goes on by itself, and nobody has to retry it. flume runs the
+command again a minute after it failed, once there is room for the
+stage, and starts the stage once the rules are read. Mend what the
+reason names: the command on the repository's default branch, or what it
+needs on the host.
+
 ## Stopping short
 
 An agent that cannot deliver says why, from inside the place:

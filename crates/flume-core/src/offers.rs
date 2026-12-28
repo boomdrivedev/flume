@@ -855,8 +855,10 @@ impl Engine {
                 "the stream {stream} is paused for the drive {drive}'s places on this host, by the live control {control}"
             ),
             // The queue's room alone is read here, which names neither a
-            // stage's conversation, its drive's live controls nor its turn.
+            // stage's conversation, its repository's rules, its drive's live
+            // controls nor its turn.
             other @ (RoomWanted::Conversation { .. }
+            | RoomWanted::Rules { .. }
             | RoomWanted::ControlsUnread { .. }
             | RoomWanted::Turn { .. }) => other.words(),
         };

@@ -620,6 +620,7 @@ fn session(
             standing: stage.standing.clone(),
             without_goals: stage.without_goals,
             without_intent: stage.without_intent,
+            repository_rules: stage.repository_rules,
         },
         command: vec![],
     };
@@ -682,6 +683,7 @@ fn command_session(
             standing: None,
             without_goals: false,
             without_intent: false,
+            repository_rules: false,
         },
         command,
     };

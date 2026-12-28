@@ -51,6 +51,7 @@ pub fn command_stage(
     ChartStage {
         work_rules: false,
         repository_rules: false,
+        repository_rules: false,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],

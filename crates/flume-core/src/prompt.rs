@@ -372,6 +372,35 @@ mod tests {
     }
 
     #[test]
+    fn the_layers_stand_in_their_order() {
+        // The standing-prompt spec's "Four layers" and "Fewer layers": each
+        // layer byte for byte as written, one separator between two, and
+        // one that nobody gives left out with its separator
+        // (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+        let layers = [
+            "# Goals\n\nEach page is quick.\n",
+            "Checkout is quick",
+            "Work on {{brief}} alone.",
+            "Be brief.",
+        ];
+        assert_eq!(
+            standing_prompt(layers.map(Some)).as_deref(),
+            Some(
+                "# Goals\n\nEach page is quick.\n\n\n---\n\nCheckout is quick\n\n---\n\nWork on {{brief}} alone.\n\n---\n\nBe brief."
+            )
+        );
+        assert_eq!(
+            standing_prompt([None, Some(layers[1]), None, Some(layers[3])]).as_deref(),
+            Some("Checkout is quick\n\n---\n\nBe brief.")
+        );
+        assert_eq!(
+            standing_prompt([None, None, Some(layers[2]), None]).as_deref(),
+            Some(layers[2])
+        );
+        assert_eq!(standing_prompt([None, None, None, None]), None);
+    }
+
+    #[test]
     fn a_sessions_parts() {
         // A session's number and its rule's file fill a prompt that names
         // both; a simple kind's stage, which has no session, refuses it as
@@ -399,6 +428,7 @@ mod tests {
                 standing: None,
                 without_goals: false,
                 without_intent: false,
+                repository_rules: false,
             },
         };
         let template = "Session {{session}} tests {{file}}.";

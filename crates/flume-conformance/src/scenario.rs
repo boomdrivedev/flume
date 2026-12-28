@@ -171,6 +171,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             standing: None,
             without_goals: false,
             without_intent: false,
+            repository_rules: false,
         }],
         fix: None,
         fix_limit: None,

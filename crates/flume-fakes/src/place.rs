@@ -1,7 +1,7 @@
 use crate::{lock, FakeGit, Gate, Log};
 use flume_seams::{
-    BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
-    ReadyStep, Removed, Revision, TakenUp,
+    Answered, BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef,
+    Readiness, ReadyStep, Removed, Revision, TakenUp,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -44,6 +44,8 @@ pub struct FakePlace {
     remove_gate: Mutex<Option<Gate>>,
     /// The gate each make of a worktree waits at.
     make_gate: Mutex<Option<Gate>>,
+    /// The gate each answer of a command waits at.
+    answer_gate: Mutex<Option<Gate>>,
     pub log: Log,
 }
 
@@ -67,6 +69,10 @@ struct PlaceState {
     in_the_way: BTreeMap<String, String>,
     /// Each repository whose checkout is refused, with why.
     refused_checkouts: BTreeMap<String, String>,
+    /// What a command answers, by its last word.
+    answers: BTreeMap<String, Answered>,
+    /// The variables that each command was given, in the order run.
+    answer_envs: Vec<BTreeMap<String, String>>,
 }
 
 /// The fake's word for a checkout's branch, which is none: git's own.
@@ -80,6 +86,7 @@ impl FakePlace {
             ready_gate: Mutex::default(),
             remove_gate: Mutex::default(),
             make_gate: Mutex::default(),
+            answer_gate: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -99,6 +106,36 @@ impl FakePlace {
         let gate = Gate::default();
         *lock(&self.make_gate) = Some(gate.clone());
         gate
+    }
+
+    /// Each command of a repository from now on waits at a gate until the
+    /// test opens it, once it is logged; it answers the gate.
+    pub fn hold_answers(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.answer_gate) = Some(gate.clone());
+        gate
+    }
+
+    /// A command whose last word is `word` prints `text`.
+    pub fn set_answer(&self, word: &str, text: &str) {
+        let text = text.into();
+        lock(&self.state)
+            .answers
+            .insert(word.into(), Answered::Printed { text });
+    }
+
+    /// A command whose last word is `word` gives no text, for `why`.
+    pub fn fail_answer(&self, word: &str, why: &str) {
+        let why = why.into();
+        lock(&self.state)
+            .answers
+            .insert(word.into(), Answered::Not { why });
+    }
+
+    /// The variables that each command of a repository was given, in the
+    /// order run.
+    pub fn answer_envs(&self) -> Vec<BTreeMap<String, String>> {
+        lock(&self.state).answer_envs.clone()
     }
 
     /// Each removal of a place from now on waits at a gate until the test
@@ -345,6 +382,31 @@ impl Place for FakePlace {
             }
         }
         Readiness { steps }
+    }
+
+    /// The command logged by the place's location and its words, answered as
+    /// scripted for its last word, and failing where nothing is.
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.log
+            .push(format!("answer {} {}", place.location, words.join(" ")));
+        lock(&self.state).answer_envs.push(env.clone());
+        let gate = lock(&self.answer_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
+        let last = words.last().cloned().unwrap_or_default();
+        lock(&self.state)
+            .answers
+            .get(&last)
+            .cloned()
+            .unwrap_or_else(|| Answered::Not {
+                why: format!("nothing is scripted for {last}"),
+            })
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {

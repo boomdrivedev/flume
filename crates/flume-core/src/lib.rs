@@ -65,6 +65,7 @@ mod repository;
 mod requests;
 mod room;
 mod round;
+mod rules;
 mod settings;
 mod settle;
 mod spent;
@@ -115,6 +116,7 @@ pub use refresh::Refresh;
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
 pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
+pub use rules::RulesUnread;
 pub use settle::WatchBegun;
 pub use start_record::{
     read_record, record_path, variable_digest, AGENT_VARIABLE, CONFLICT_REVISION_VARIABLE,
@@ -246,6 +248,10 @@ pub struct Engine {
     /// one memory, which it gives every engine it builds, or the engine's
     /// own.
     lapses: Arc<LeaseLapses>,
+    /// Each stage that waits since its repository's rules could not be read:
+    /// flume host's one memory, which it gives every engine it builds, or
+    /// the engine's own.
+    unread_rules: Arc<RulesUnread>,
     /// The watch armed on each start's agent's exit, and the wake each
     /// calls: flume host's one memory, which it gives every engine it
     /// builds, or the engine's own
@@ -411,6 +417,7 @@ impl Engine {
             submitter: None,
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
+            unread_rules: Arc::default(),
             watches: Arc::default(),
             turns: None,
             seen: Mutex::default(),
@@ -512,6 +519,16 @@ impl Engine {
     /// `lapses`, flume host's one memory, shared by every engine it builds.
     pub fn with_lease_lapses(self, lapses: Arc<LeaseLapses>) -> Engine {
         Engine { lapses, ..self }
+    }
+
+    /// The engine keeping each stage that waits on its repository's rules in
+    /// `unread_rules`, flume host's one memory, shared by every engine it
+    /// builds.
+    pub fn with_unread_rules(self, unread_rules: Arc<RulesUnread>) -> Engine {
+        Engine {
+            unread_rules,
+            ..self
+        }
     }
 
     /// The engine keeping each start's watch in `watches`, flume host's

@@ -1151,14 +1151,15 @@ pub enum BindingRead {
     CouldNotRead { reason: String },
 }
 
-/// What a repository's `[rules]` gives: the plugin that gives its rules, or
-/// none where it names none; or why it could not be read.
+/// The command by which a repository prints all its rules, `command` of its
+/// `[rules]`, as its words, or none where it names none; or why it could not
+/// be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RulesRead {
     Read {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        plugin: Option<String>,
+        command: Option<Vec<String>>,
     },
     CouldNotRead {
         reason: String,
@@ -1249,11 +1250,13 @@ pub trait Kinds: Send + Sync {
         }
     }
 
-    /// What the repository's `[rules]` gives, read where and as
+    /// The repository's command for all its rules, read where and as
     /// [`Kinds::read_binding`] reads its binding, with no call to a remote.
-    /// A profile that reads no such table gives no plugin.
+    /// A profile that reads none refuses.
     fn read_rules(&self, _repository: &str) -> RulesRead {
-        RulesRead::Read { plugin: None }
+        RulesRead::CouldNotRead {
+            reason: "its kinds profile reads no command for a repository's rules".into(),
+        }
     }
 
     /// A held statechart kind's text and the text of the templates flume
