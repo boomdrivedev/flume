@@ -2797,6 +2797,34 @@ fn last_words_before_the_carried_agent_wrote_any() {
 }
 
 #[test]
+fn last_words_after_a_failed_turn() {
+    // A turn failed, and its reason is the agent's last words while that
+    // turn is its latest. Once the agent took another prompt and went on,
+    // its last message is; the reason stands where it wrote none.
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    let words = || harness.seam.last_words(&folder, &who);
+    harness.hit_usage_limit(&who);
+    let reason = "You've hit your session limit";
+    harness
+        .record(&who)
+        .set_last_words(reason)
+        .expect("the reason");
+    assert_eq!(words().as_deref(), Some(reason));
+    harness
+        .record(&who)
+        .clear_failure()
+        .expect("the next prompt");
+    assert_eq!(words().as_deref(), Some(reason));
+    harness.say_last(&who, "the parser is done");
+    assert_eq!(words().as_deref(), Some("the parser is done"));
+    harness.hit_usage_limit(&who);
+    assert_eq!(words().as_deref(), Some(reason));
+}
+
+#[test]
 fn a_question_and_a_slash_command_of_the_stopped_agent() {
     // The stopped agent's question was answered and its `/compact`
     // received before the carried start's length: the carried agent's

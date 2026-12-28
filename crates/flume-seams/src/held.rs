@@ -170,8 +170,8 @@ pub enum PlaceAct {
 }
 
 /// What a turn says of a place by an event alone: what a caller asked, an act
-/// that begins or ended, the answer of a member's move or a live control, or
-/// the status of a request to merge.
+/// that begins or ended, an agent's last words at a good end, the answer of a
+/// member's move or a live control, or the status of a request to merge.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallerAsk {
     /// The act begins.
@@ -198,6 +198,9 @@ pub enum CallerAsk {
         by: Option<String>,
         forced: bool,
     },
+    /// The run of the stage at its index ended well, and these are its
+    /// agent's last words, which the run's end alone says.
+    LastWords { stage: usize, words: String },
     /// The merge queue holds no record any more of the place's earlier
     /// submission of this number.
     NoRecord(u32),

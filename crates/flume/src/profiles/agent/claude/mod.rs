@@ -812,21 +812,27 @@ impl Agent for Claude {
         }
     }
 
-    /// The reason the StopFailure hook recorded, else the last message of
-    /// the start's own part of the transcript.
+    /// The reason the StopFailure hook recorded, where the agent's latest
+    /// turn failed; else the last message of the start's own part of the
+    /// transcript, and the reason of an earlier failed turn where that part
+    /// holds none.
     fn last_words(&self, folder: &str, agent: &Identity) -> Option<String> {
         let record = Record::at(folder, agent);
         if !record.readable() {
             return None;
         }
-        if let Some(words) = record.last_words() {
-            return Some(words);
+        let reason = record.last_words();
+        if reason.is_some() && record.failure().is_some() {
+            return reason;
         }
-        let started = record.started()?;
-        match transcript::Transcript::read_from(Path::new(&started.transcript_path), started.from) {
-            transcript::Read::Read(transcript) => transcript.last_message(),
-            _ => None,
-        }
+        let said = record.started().and_then(|started| {
+            let path = Path::new(&started.transcript_path);
+            match transcript::Transcript::read_from(path, started.from) {
+                transcript::Read::Read(transcript) => transcript.last_message(),
+                _ => None,
+            }
+        });
+        said.or(reason)
     }
 
     /// A usage limit, where the StopFailure hook recorded `rate_limit` with

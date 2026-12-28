@@ -2351,7 +2351,12 @@ impl PlaceState {
             let mode = mode_began(&missing.actual_mode.0, stage.start.as_ref());
             Box::new(settings_differ(&difference, mode))
         });
-        let words = text_of(files, &of.closing_message);
+        // A good end closes with its agent's last words, which are the
+        // event's alone and no words of the end.
+        let words = match state {
+            StageState::Delivered | StageState::Finished | StageState::Repeating => None,
+            _ => text_of(files, &of.closing_message),
+        };
         let exit = of.exit_code.0.and_then(|code| i32::try_from(code).ok());
         // The store holds an exit that its kind took as a failed run's end,
         // whose words say where it went.
