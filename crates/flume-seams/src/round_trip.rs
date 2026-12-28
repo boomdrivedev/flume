@@ -4200,6 +4200,7 @@ fn session_held() -> Held {
             ),
             missing(What::Tool, "search", Layer::Kind, Why::NotPassed),
             missing(What::Server, "flume", Layer::Repository, Why::Dropped),
+            missing(What::Import, "@style.md", Layer::Account, Why::NotTakenIn),
         ],
         session_hook: Some("sh '/home/a/hook' session".into()),
         memories: Some(MemoriesWay::Switched),

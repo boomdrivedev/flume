@@ -32,12 +32,7 @@ pub const CONSENTS: [(&str, &str); 2] = [
 
 /// The variables that flume sets for a listed start or that would load the
 /// person's own plugins, which the account's file does not give it.
-const OWN: [&str; 4] = [
-    carry::CONFIG_DIR,
-    plugins::DIRS,
-    super::person::VARIABLE,
-    settings::NO_AUTO_MEMORY,
-];
+const OWN: [&str; 3] = [carry::CONFIG_DIR, plugins::DIRS, settings::NO_AUTO_MEMORY];
 
 /// The account's settings file as it stands at a start.
 #[derive(Clone, Debug, Default)]

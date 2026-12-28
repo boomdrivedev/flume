@@ -69,7 +69,7 @@
 //! the `servers` of each file `--mcp-config` names, and the `skills` it
 //! would list, each skill and command of the place's `.claude` by its name
 //! but those that `skillOverrides` turns off, and each of a plugin's folder
-//! as `<plugin>:<name>`. `--tools`, `--mcp-config` and `--add-dir` read on
+//! as `<plugin>:<name>`. `--tools` and `--mcp-config` read on
 //! until the next option, as that release reads them, so a prompt after one
 //! is lost to it. A file of servers that does not read ends it with status 1
 //! before any hook.
@@ -244,7 +244,7 @@ fn main() {
         match word.as_str() {
             "--plugin-dir" => plugins.extend(words.next().map(PathBuf::from)),
             "--setting-sources" => sources = words.next().cloned(),
-            option @ ("--tools" | "--mcp-config" | "--add-dir") => {
+            option @ ("--tools" | "--mcp-config") => {
                 let mut given = vec![];
                 while let Some(word) = words.next_if(|word| !word.starts_with("--")) {
                     given.push(word.clone());
