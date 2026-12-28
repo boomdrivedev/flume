@@ -172,6 +172,11 @@ not. The finish SHALL be recorded as one, never as an answer (109, 24,
 - **WHEN** the terminal does not end the agent at the finish of its question
 - **THEN** the finish says that the stage is finished and the agent did not end, code reads delivered, nothing is submitted, and the settle that ends the agent submits the fix (31, 40, 109)
 
+#### Scenario: The store refuses the finish
+
+- **WHEN** a caller finishes a conversation that waits on its question, and the store refuses the commit
+- **THEN** the finish is refused in the store's words, the agent is not ended, and the place stands as it stood, since when its agent is quiet among it (109)
+
 ### Requirement: A finish of a question is a manual stage's word
 
 A finish of a manual stage that waits on its question SHALL be the word that the stage waits for, so its place SHALL go on as after an auto stage: the next stage starts, or the place of a kind that lands nothing is over as `done` (`a-stages-end-takes-the-policy-auto-or-manual`).

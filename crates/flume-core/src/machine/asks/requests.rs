@@ -758,10 +758,17 @@ impl Decides for StageFinished {
         if let Some(taking) = being_taken(&held.ends[at], &place, now) {
             return Step::Keep(Err(format!("{taking}, so nothing was finished")));
         }
+        // Since when its agent is quiet is this computer's own reading, whose
+        // store takes its events before the drive's takes the finish. It
+        // stays, so a finish that the drive's store refuses changes nothing.
+        let quiet = start_under(held, &self.ended.identity).and_then(|start| start.first_quiet);
         if !self.ended.decide(held, now).told() {
             return Step::Keep(Err(format!(
                 "the place {place} moved on before its stage was finished"
             )));
+        }
+        if let Some(start) = start_under(held, &self.ended.identity) {
+            start.first_quiet = quiet;
         }
         // A take that lapsed goes with the question.
         held.ends[at].claim = None;
