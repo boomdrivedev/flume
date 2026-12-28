@@ -1453,7 +1453,11 @@ fn a_repositorys_sources_of_context_are_read() {
     let name = repository.name();
     let kinds = Weir.read_kinds(&name, &before);
     assert!(matches!(kinds, KindsRead::Read { .. }), "{kinds:?}");
-    let binding = Weir.read_binding(&name);
+    let bound = || match Weir.read_binding(&name) {
+        BindingRead::Read { binding } => binding,
+        other => panic!("the binding read as {other:?}"),
+    };
+    let binding = bound();
     assert_eq!(Weir.read_context(&name), none, "no [context]");
 
     let named = |source: &str| declared(&format!("\n[context.boom]\n{source}\n"));
@@ -1473,7 +1477,7 @@ fn a_repositorys_sources_of_context_are_read() {
         "the default branch's"
     );
     assert_eq!(Weir.read_kinds(&name, &at), kinds, "the kinds beside it");
-    assert_eq!(Weir.read_binding(&name), binding, "the binding beside it");
+    assert_eq!(bound(), binding, "the binding beside it");
 
     for (declaration, field) in [
         (named("run = \"boom rules\""), "context.boom.run"),
