@@ -11,7 +11,8 @@
 //! flume host takes each message in, in order, at its start, when one who
 //! left a message says so, before a settle that a client asks for, before
 //! it answers a status, and once a settle reads the place's agent exited
-//! ([`take_in`]). It removes the file once what
+//! ([`take_in`]). What it takes in outside a settle wakes the place
+//! ([`take_in_every`]). It removes the file once what
 //! it says is written, or refused as an exit of a run that is over with its
 //! exit or as one of no start of the place's. What a hook says of a start that
 //! is over goes to that start's record, and a limit it tells of to its account.
@@ -57,6 +58,8 @@ pub enum Said {
 pub enum Took {
     /// Nothing more than the record itself.
     Word,
+    /// Nothing at all: the record held a later word of the same.
+    Older,
     /// The account's windows, whose reading the core takes from the record.
     Windows,
     /// A turn that failed, perhaps at the account's limit.
@@ -227,7 +230,7 @@ pub fn left_by(folder: &str, agent: &str) -> Vec<Value> {
 /// or waits by [`Taken::waits`].
 pub fn take_in(engine: &Engine, place: &PlaceId) -> Taken {
     take_in_from(&engine.place_folder(place), |id, message| {
-        take(engine, place, id, message)
+        take(engine, place, id, message).map(drop)
     })
 }
 
@@ -330,8 +333,9 @@ fn take_in_each(
 }
 
 /// Takes in `message`, whose id is `id`, through the core's own acts, with
-/// the secret of the start that it names.
-fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result<(), Untaken> {
+/// the secret of the start that it names. Whether a settle of the place has
+/// what it says to read, as it has not of the account's windows.
+fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result<bool, Untaken> {
     let agent = message.agent.as_str();
     let held = engine
         .held(place)
@@ -352,7 +356,7 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
             }
             engine
                 .exited(agent, &start.secret.0, *code)
-                .map(drop)
+                .map(|_| true)
                 .map_err(Untaken::Failed)
         }
         Said::Hook(said) => {
@@ -374,12 +378,16 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
             match (took, live) {
                 // A limit goes to the account now, of a live start too: no
                 // settle reads the agent of a stage that its caller stopped.
-                (Took::Failure, _) => engine.limit_told(place, agent).map_err(Untaken::Failed),
+                (Took::Failure, _) => engine
+                    .limit_told(place, agent)
+                    .map(|()| true)
+                    .map_err(Untaken::Failed),
                 (Took::Windows, Some((_, secret))) => engine
                     .take_reading(agent, secret)
-                    .map(drop)
+                    .map(|_| false)
                     .map_err(Untaken::Failed),
-                (Took::Windows, None) | (Took::Word, _) => Ok(()),
+                (Took::Windows, None) | (Took::Older, _) => Ok(false),
+                (Took::Word, _) => Ok(true),
             }
         }
     }
@@ -387,7 +395,9 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
 
 /// Takes in the messages of `place`, or of every place where it is none, and
 /// says by `say` each that was refused, and each that waits or does not
-/// read, once while flume host runs.
+/// read, once while flume host runs. A place that has a word to read is woken
+/// for it ([`Engine::word_taken`]), since the message is gone and no event of
+/// the place says what it said.
 pub fn take_in_every(engine: &Engine, place: Option<&PlaceId>, say: &Say) {
     static STANDS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let once = |words: String| {
@@ -410,7 +420,12 @@ pub fn take_in_every(engine: &Engine, place: Option<&PlaceId>, say: &Say) {
         },
     };
     for place in places {
-        let taken = take_in(engine, &place);
+        let taken = take_in_from(&engine.place_folder(&place), |id, message| {
+            if take(engine, &place, id, message)? {
+                engine.word_taken(&place);
+            }
+            Ok(())
+        });
         for words in &taken.refused {
             say(&refused(words));
         }

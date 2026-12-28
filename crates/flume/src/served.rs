@@ -1870,6 +1870,9 @@ impl Settles for CoreReads {
 /// The status that `asked` names, as one whole read of the core that `build`
 /// gives answers it, as JSON.
 pub fn read_core(build: &dyn Fn() -> Result<Engine, String>, asked: &Asked) -> String {
+    if let Some(refused) = kept_status::refused(asked) {
+        return refused.to_json();
+    }
     let answer = build().map(|core| {
         let place = asked.place.as_deref().map(PlaceId::new);
         if asked.line {

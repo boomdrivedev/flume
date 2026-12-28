@@ -408,6 +408,26 @@ at work and for work that is over and kept
 - **WHEN** the unit test `a_minute_with_no_event_settles_no_place_with_no_agent_at_work` holds two base places, a place whose entry is in the merge queue, one that waits on its caller and one whose agent works, their merge queue heard, and three minutes pass with no event
 - **THEN** each minute settles the place whose agent works and no other, and reads the events of no other
 
+### Requirement: A word that an agent left settles its place at once
+
+What a hook or a run's wrapper says writes no event of the place. As flume
+host takes in a message that a settle has something to read of, at its look, at
+an ask or at its start, it SHALL settle that place at once and no other,
+unless a settle of the place began after it. A report of the account's usage
+windows SHALL settle no place
+(flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it,
+a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
+
+#### Scenario: A word taken in
+
+- **WHEN** the unit test `a_word_taken_in_settles_its_place_at_once` has the word of one of two agents taken in, with no minute passed
+- **THEN** that agent's place settles once and the other's does not, a word that a settle began after settles nothing more, and one taken in while the place's settle runs settles it once more
+
+#### Scenario: Words left while flume host was silent
+
+- **WHEN** the test `a_start_goes_on_by_itself_after_flume_host_was_silent` leaves an agent's two words while flume host is stopped, and flume host runs again
+- **THEN** the stage reads begun within 30 seconds, with no act asked
+
 ### Requirement: A wait of known length ends at its own time
 
 The clock SHALL ring for a place that waits on its caller at the second that

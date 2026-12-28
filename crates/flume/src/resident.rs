@@ -1082,11 +1082,13 @@ impl Settles for Watch {
                 seats: core.seats_wake(),
                 messages,
             };
-            Ok::<_, String>((next, core.room_freed(), answered))
+            let mut woken = core.words_taken();
+            woken.extend(answered);
+            Ok::<_, String>((next, core.room_freed(), woken))
         });
-        let (next, freed, answered) = next.await??;
+        let (next, freed, woken) = next.await??;
         let stepped = flume_core::Stepped::default();
-        for id in &answered {
+        for id in &woken {
             self.wake(id, &stepped);
         }
         if freed {
@@ -7504,6 +7506,53 @@ mod tests {
             gate.0.open();
             assert!(until(|| watch.settlings.held().places.is_empty()).await);
             assert_eq!(settled(&lines, &a), before[0] + 2, "once more, and once");
+        });
+    }
+
+    /// The settling spec's scenario "A word taken in": it settles its agent's
+    /// place at once, with no minute passed, and no other. One that a settle
+    /// began after is that settle's, and one that is taken in while the settle
+    /// runs has the place settled once more.
+    #[test]
+    fn a_word_taken_in_settles_its_place_at_once() {
+        let world = two_kinds();
+        let a = launched_place(&world, "alpha", "a", "code");
+        let b = launched_place(&world, "beta", "b", "one");
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            let next = async || {
+                let next = watch.next(&BTreeSet::new()).await;
+                next.expect("what the places wait for");
+            };
+            pass(&watch).await;
+            next().await;
+            settles_end(&watch).await;
+            let counts = || [&a, &b].map(|id| settled(&lines, id));
+            let before = counts();
+            world.engine().word_taken(&a);
+            next().await;
+            settles_end(&watch).await;
+            assert_eq!(counts(), [before[0] + 1, before[1]], "its place alone");
+            next().await;
+            settles_end(&watch).await;
+            assert_eq!(counts(), [before[0] + 1, before[1]], "once");
+
+            world.engine().word_taken(&b);
+            world.settle(&b);
+            next().await;
+            settles_end(&watch).await;
+            assert_eq!(counts()[1], before[1], "the settle after it read it");
+
+            let gate = Opens(world.queue.hold_submits());
+            delivers(&world, "alpha", "a", "a.rs");
+            watch.ended(an_end(&a.0));
+            assert!(until(|| gate.0.waiting() == 1).await, "A's submit waits");
+            world.engine().word_taken(&a);
+            next().await;
+            gate.0.open();
+            settles_end(&watch).await;
+            assert_eq!(counts()[0], before[0] + 3, "once more after it");
         });
     }
 

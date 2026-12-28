@@ -587,6 +587,8 @@ fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
     repository.git(&["checkout", "--quiet", "-b", "work"]);
     repository.write("GOALS.md", "Goals that the work wrote.\n");
     repository.commit("other goals on a branch");
+    // With no remote, the default branch is the one checked out.
+    repository.git(&["checkout", "--quiet", "main"]);
     let goals = ContextSource {
         gives: ContextGives::File {
             path: "GOALS.md".into(),
@@ -600,7 +602,6 @@ fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
             sources: BTreeMap::from([("goals".into(), goals)])
         }
     );
-    repository.git(&["checkout", "--quiet", "main"]);
     for (file, says) in [
         ("3", "a string"),
         ("\"nowhere.md\"", ".config/nowhere.md is not in"),
@@ -616,6 +617,64 @@ fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
             other => panic!("file = {file} read as {other:?}"),
         }
     }
+}
+
+/// The stage-context spec's "A worktree on another branch" and "A clone on
+/// another branch": a repository's context and its binding are read at its
+/// default branch, by the repository's folder and by a worktree's of it alike,
+/// and at origin's where it has a remote
+/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
+#[test]
+fn a_repositorys_context_is_read_at_its_default_branch_from_each_worktree() {
+    let declaring = |place: &str, run: &str| {
+        format!(
+            "[profiles]\nplace = \"{place}\"\n\n[context.goals]\nfile = \"../GOALS.md\"\n\n[context.boom]\nrun = [\"{run}\"]\n"
+        )
+    };
+    let repository = Repository::new("context-worktree");
+    repository.write("GOALS.md", "The goals.\n");
+    repository.write(DECLARATION, &declaring("git-worktree", "boom"));
+    repository.commit("the context");
+    let name = repository.name();
+    let worktree = repository.scratch.path("worktree");
+    let worktree = worktree.to_string_lossy().into_owned();
+    repository.git(&["worktree", "add", "--quiet", "-b", "work", &worktree]);
+    let in_worktree = Path::new(&worktree);
+    std::fs::write(in_worktree.join("GOALS.md"), "Other goals.\n").expect("the goals");
+    std::fs::write(
+        in_worktree.join(DECLARATION),
+        declaring("another", "another"),
+    )
+    .expect("the declaration");
+    repository.git(&["-C", &worktree, "commit", "--quiet", "-am", "another"]);
+
+    let source = |gives| ContextSource {
+        gives,
+        plugin: None,
+    };
+    let goals = source(ContextGives::File {
+        path: "GOALS.md".into(),
+        text: "The goals.\n".into(),
+    });
+    let boom = source(ContextGives::Command {
+        run: vec!["boom".into()],
+    });
+    let read = ContextRead::Read {
+        sources: BTreeMap::from([("goals".into(), goals), ("boom".into(), boom)]),
+    };
+    for folder in [&name, &worktree] {
+        assert_eq!(Weir.read_context(folder), read, "{folder}");
+    }
+    let binding = Weir.read_binding(&name);
+    assert!(matches!(binding, BindingRead::Read { .. }), "{binding:?}");
+    assert_eq!(Weir.read_binding(&worktree), binding);
+
+    // With a remote it is origin's, whatever the clone itself has checked out.
+    let remote = repository.bare_remote();
+    let clone = Repository::clone_of(&remote, Scratch::new("context-clone"));
+    clone.git(&["checkout", "--quiet", "work"]);
+    assert_eq!(Weir.read_context(&clone.name()), read, "origin's");
+    assert_eq!(Weir.read_binding(&clone.name()), binding, "origin's");
 }
 
 /// The kinds-profile spec's "Both formats" and "A file that the revision
@@ -1394,7 +1453,11 @@ fn a_repositorys_sources_of_context_are_read() {
     let name = repository.name();
     let kinds = Weir.read_kinds(&name, &before);
     assert!(matches!(kinds, KindsRead::Read { .. }), "{kinds:?}");
-    let binding = Weir.read_binding(&name);
+    let bound = || match Weir.read_binding(&name) {
+        BindingRead::Read { binding } => binding,
+        other => panic!("the binding read as {other:?}"),
+    };
+    let binding = bound();
     assert_eq!(Weir.read_context(&name), none, "no [context]");
 
     let named = |source: &str| declared(&format!("\n[context.boom]\n{source}\n"));
@@ -1406,14 +1469,15 @@ fn a_repositorys_sources_of_context_are_read() {
     repository.git(&["checkout", "--quiet", "-b", "other"]);
     repository.write(DECLARATION, &named("run = [\"another\"]"));
     repository.commit("another command on a branch");
+    // With no remote, the default branch is the one checked out.
+    repository.git(&["checkout", "--quiet", "main"]);
     assert_eq!(
         Weir.read_context(&name),
         boom_rules(),
         "the default branch's"
     );
-    repository.git(&["checkout", "--quiet", "main"]);
     assert_eq!(Weir.read_kinds(&name, &at), kinds, "the kinds beside it");
-    assert_eq!(Weir.read_binding(&name), binding, "the binding beside it");
+    assert_eq!(bound(), binding, "the binding beside it");
 
     for (declaration, field) in [
         (named("run = \"boom rules\""), "context.boom.run"),

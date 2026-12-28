@@ -1483,16 +1483,32 @@ fn another_mode() {
     // begun with the started ack's transcript, and a settle of the place
     // reads the start begun without its settings
     // (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
+    // The account's settings hold the person's consent to the mode, without
+    // which a start in it is refused
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     let host = Host::new("another-mode");
+    let account = with_an_account(&host, &[]);
+    std::fs::write(
+        account.join("settings.json"),
+        json!({ "skipDangerousModePermissionPrompt": true }).to_string(),
+    )
+    .expect("the account's settings");
     let agent = host.launch_with("fix", &["mode=full"]);
+    let mut env = agent.env();
+    env.push((
+        "CLAUDE_CONFIG_DIR".into(),
+        account.to_string_lossy().into_owned(),
+    ));
     assert_eq!(
         recorded_mode(&host, &agent).as_deref(),
         Some("bypassPermissions")
     );
-    let ran = host.hook(&agent, "session-start", json!({ "source": "startup" }));
+    let start = json!({ "source": "startup" });
+    let ran = host.hook_in(&agent, "session-start", start, &env);
     assert_eq!(decision(&ran), None);
     assert_eq!(host.agent_status(&agent.place)["started"], "yes");
-    let ran = first_prompt(&host, &agent, Some("default"));
+    let first = json!({ "prompt": agent.prompt, "permission_mode": "default" });
+    let ran = host.hook_in(&agent, "user-prompt-submit", first, &env);
     let blocked = decision(&ran).expect("the prompt blocked");
     assert_eq!(blocked["decision"], "block", "{blocked}");
     assert!(

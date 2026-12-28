@@ -11,7 +11,8 @@
 use super::agent_claude::{identity, survey_in, survey_under};
 use crate::common::*;
 use flume::profiles::agent::claude::{
-    listed, plugins, settings, wrapper, Claude, NAME, PLUGIN, STANDING_PROMPT_FLAG,
+    listed, plugins, settings, wrapper, Claude, NAME, PLUGIN, SHARED_START_FLAG,
+    STANDING_PROMPT_FLAG,
 };
 use flume::profiles::terminal::herdr::{Herdr, Server};
 use flume_core::{Answer, PlaceStatus, LAYERS_APART};
@@ -386,7 +387,12 @@ fn a_listed_start_loads_what_is_named() {
     contents.servers = Servers::Account;
     let start = host.start(&contents);
     let own = host.seam.plugin_dir().to_string_lossy().into_owned();
-    assert_eq!(start.command.args.len(), 4, "{:?}", start.command.args);
+    // flume's plugin, its settings file and the option of every start alone:
+    // no option of a list.
+    let args = &start.command.args;
+    assert_eq!(args.len(), 5, "{args:?}");
+    assert_eq!(args[2], settings::FLAG, "{args:?}");
+    assert_eq!(args[4], SHARED_START_FLAG, "{args:?}");
     assert_eq!(start.given(plugins::FLAG), [own]);
     assert_eq!(
         start.settings(),

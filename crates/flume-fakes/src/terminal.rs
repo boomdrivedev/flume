@@ -223,47 +223,50 @@ struct LeftOpen {
     session: Option<String>,
 }
 
-/// What each watch not yet done hears now, kept for good, and the wake of
-/// each that heard its exit or lost its sender, which the caller calls
-/// with no lock held.
+/// What each watch not yet done hears now, as [`hear_at`] reads one: the
+/// wakes to call.
 fn hear(state: &mut TerminalState, now: Seconds) -> Vec<Wake> {
-    let mut wakes = vec![];
-    for at in 0..state.armed.len() {
-        if state.armed[at].heard.is_some() {
-            continue;
-        }
-        let key = state.armed[at].key.clone();
-        let run = state.armed[at].run;
-        let heard = if state.lost.contains(&key) {
-            Some(Heard::Lost {
-                why: FAKE_LOST.into(),
-            })
-        } else if let Some(left) = state.unanswered.get(&key) {
-            Some(Heard::Lost {
-                why: left.why.clone(),
-            })
-        } else {
-            let alive = run.is_some_and(|run| {
-                state.agents.get(&key).is_some_and(|running| {
-                    running.run == run
-                        && (running.no_program || running.read(now) != AgentState::Stopped)
-                })
-            });
-            if alive || state.held_exits.contains(&key) {
-                None
-            } else {
-                let exit = run
-                    .and_then(|run| state.exits.get(&(key.clone(), run)).cloned())
-                    .unwrap_or(Exit::Ended);
-                Some(Heard::Exited { exit })
-            }
-        };
-        if let Some(heard) = heard {
-            state.armed[at].heard = Some(heard);
-            wakes.push(state.armed[at].wake.clone());
-        }
+    (0..state.armed.len())
+        .filter_map(|at| hear_at(state, at, now))
+        .collect()
+}
+
+/// What the watch numbered `at` hears now, kept for good, and its wake where
+/// it heard its exit or lost its sender just now, which the caller calls with
+/// no lock held. It reads that watch and its agent alone.
+fn hear_at(state: &mut TerminalState, at: usize, now: Seconds) -> Option<Wake> {
+    let armed = &state.armed[at];
+    if armed.heard.is_some() {
+        return None;
     }
-    wakes
+    let key = &armed.key;
+    let heard = if state.lost.contains(key) {
+        Heard::Lost {
+            why: FAKE_LOST.into(),
+        }
+    } else if let Some(left) = state.unanswered.get(key) {
+        Heard::Lost {
+            why: left.why.clone(),
+        }
+    } else {
+        let alive = armed.run.is_some_and(|run| {
+            state.agents.get(key).is_some_and(|running| {
+                running.run == run
+                    && (running.no_program || running.read(now) != AgentState::Stopped)
+            })
+        });
+        if alive || state.held_exits.contains(key) {
+            return None;
+        }
+        let exit = armed
+            .run
+            .and_then(|run| state.exits.get(&(key.clone(), run)).cloned())
+            .unwrap_or(Exit::Ended);
+        Heard::Exited { exit }
+    };
+    let armed = &mut state.armed[at];
+    armed.heard = Some(heard);
+    Some(armed.wake.clone())
 }
 
 /// One watch of the fake's, by its number.
@@ -277,13 +280,13 @@ struct FakeWatch {
 impl Watch for FakeWatch {
     /// What it heard for good; else no sender yet while its run lives
     /// with none scripted, held back while its exit is, and nothing while
-    /// its run lives. Each read is logged `heard <identity>`, so a test
-    /// counts the reads of one act.
+    /// its run lives. It reads no other watch. Each read is logged `heard
+    /// <identity>`, so a test counts the reads of one act.
     fn heard(&self) -> Heard {
         let now = self.host.now();
-        let (heard, wakes) = {
+        let (heard, wake) = {
             let mut state = lock(&self.state);
-            let wakes = hear(&mut state, now);
+            let wake = hear_at(&mut state, self.at, now);
             let armed = &state.armed[self.at];
             self.log.push(format!("heard {}", armed.key));
             let heard = match &armed.heard {
@@ -291,9 +294,9 @@ impl Watch for FakeWatch {
                 None if state.no_sender.contains(&armed.key) => Heard::NotYet,
                 None => Heard::Nothing,
             };
-            (heard, wakes)
+            (heard, wake)
         };
-        for wake in wakes {
+        if let Some(wake) = wake {
             wake();
         }
         heard

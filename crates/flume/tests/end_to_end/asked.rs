@@ -26,6 +26,13 @@ fn serving(kit: &Kit, build: Build) -> PathBuf {
 
 /// flume host as [`serving`] serves it, over the stores that `opened` holds.
 fn serving_over(kit: &Kit, build: Build, opened: Arc<Opened>) -> PathBuf {
+    serving_beside(kit, build.clone(), build, opened)
+}
+
+/// flume host as [`serving_over`] serves it, whose commands run on cores of
+/// `commands`, and whose status, which it keeps with no caller, on cores of
+/// `build`.
+fn serving_beside(kit: &Kit, build: Build, commands: Build, opened: Arc<Opened>) -> PathBuf {
     let socket = kit.state().join("host.sock");
     let listener = served::bind(&socket).expect("the socket");
     let (holder, _) = Repositories::over(opened.host_records());
@@ -34,8 +41,7 @@ fn serving_over(kit: &Kit, build: Build, opened: Arc<Opened>) -> PathBuf {
     let changes = opened.changes().clone();
     let calls = flume::git::ChildCall::of(Arc::new(kit::Scripted::default()));
     let reads = Arc::new(
-        CoreReads::with_store(build.clone(), tasks.clone(), store_asks, opened)
-            .commanding(build, calls),
+        CoreReads::with_store(build, tasks.clone(), store_asks, opened).commanding(commands, calls),
     );
     let serving = tasks.clone();
     tasks.spawn(move |_| async move {
@@ -285,15 +291,19 @@ fn words_that_do_not_parse_ask_nothing() {
 }
 
 /// The variables that a command reads reach flume host's core as the
-/// caller's own, and no other variable is sent.
+/// caller's own, and no other variable is sent. The status that flume host
+/// keeps is no caller's, so its cores are apart
+/// (flume-host-answers-status-from-the-status-it-keeps).
 #[test]
 fn a_commands_variables_are_its_callers() {
     kit::run(Setup::default(), |kit| async move {
         let (world, place) = a_fix();
         let read = Arc::new(Mutex::new(vec![]));
         let reads = read.clone();
-        let socket = serving(
+        let kept = world.clone();
+        let socket = serving_beside(
             &kit,
+            Arc::new(move || Ok(kept.engine())),
             Arc::new(move || {
                 reads.lock().unwrap().push((
                     asked::var("FLUME_RECIPIENT"),
@@ -302,6 +312,7 @@ fn a_commands_variables_are_its_callers() {
                 ));
                 Ok(world.engine())
             }),
+            Arc::new(Opened::default()),
         );
         let env = [
             ("FLUME_RECIPIENT", "ops"),

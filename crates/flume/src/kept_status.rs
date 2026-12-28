@@ -529,6 +529,13 @@ fn names(moved: &BTreeSet<Named>, id: &str, part: &PlacePart) -> bool {
     named(id) || part.place().is_some_and(by_path) || by_its_queue()
 }
 
+/// The refusal of `asked`, where it asks what no status gives.
+pub(crate) fn refused(asked: &Asked) -> Option<Answer> {
+    (asked.line && !asked.repositories.is_empty()).then(|| {
+        Answer::refused("a status of lines names no repository: ask the repositories without line")
+    })
+}
+
 impl Keeper {
     /// The keeper of a status whose changes `changes` tells of, with nothing
     /// read yet.
@@ -564,10 +571,8 @@ impl Keeper {
     /// the parts that the changes named by then, and the asks that wait with
     /// it take that read's parts.
     pub async fn status<R: Reads>(&self, reads: &R, asked: &Asked) -> Answer {
-        if asked.line && !asked.repositories.is_empty() {
-            return Answer::refused(
-                "a status of lines names no repository: ask the repositories without line",
-            );
+        if let Some(refused) = refused(asked) {
+            return refused;
         }
         for repository in &asked.repositories {
             let mut named = held(&self.named);
