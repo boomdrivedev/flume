@@ -1116,7 +1116,7 @@ Where the drive's store refuses a commit ask's events, or is not open, flume hos
 
 ### Requirement: launch takes a title
 
-`flume launch` SHALL take `--title <title>`, and the `launch` tool over MCP the field `title`, each passed to the core as given. `flume launch --help` SHALL say that the title is the line that the work lands under, that it is the place's name in words where none is given, and that a title with a type of its own keeps it (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+`flume launch` SHALL take `--title <title>`, and the `launch` tool over MCP the field `title`, each passed to the core as given. The help of each SHALL say that the title is the line that the work lands under, that a title with a type of its own keeps it, and that where none is given a place lands under its name in words, and a base place under the merge queue's own line (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
 
 #### Scenario: A title on the command line
 
@@ -1127,6 +1127,11 @@ Where the drive's store refuses a commit ask's events, or is not open, flume hos
 
 - **WHEN** the unit test `the_launch_tools_input_takes_a_title` reads the `launch` tool's input of `flume mcp` and calls the tool with `title`
 - **THEN** the input takes `title`, a string, and the tool turns it into `--title`
+
+#### Scenario: What the help says of a base place
+
+- **WHEN** the unit test `a_titles_help_says_what_a_base_place_lands_under` reads the help of `--title` and the description of the `launch` tool's `title`
+- **THEN** each names `chore(bolt)` as the type of a base place's title that has none, and says that a base place with no title lands under the merge queue's own line
 
 ### Requirement: merge asks for a base place's merge and takes the ask back
 

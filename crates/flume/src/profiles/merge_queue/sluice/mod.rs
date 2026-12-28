@@ -2628,7 +2628,12 @@ mod tests {
             branch: "train/a".into(),
             revision: Revision::new("aaa111"),
         };
+        let base_place = SubmissionOf {
+            subject: Some("chore(bolt): people sign in with a passkey".into()),
+            ..a_submission()
+        };
         seam.submit(&place, &titled, &from_its_worktree(), 0);
+        seam.submit(&place, &base_place, &by_name, 0);
         seam.submit(&place, &a_submission(), &by_name, 0);
         seam.take(&place, &Revision::new("bbb222"), 0);
         let asked: Vec<Option<Value>> = host
@@ -2637,7 +2642,8 @@ mod tests {
             .map(|ask| ask.get("subject").cloned())
             .collect();
         let subject = serde_json::json!(["feat: a place keeps its launch"]);
-        assert_eq!(asked, [Some(subject), None, None]);
+        let of_a_bolt = serde_json::json!(["chore(bolt): people sign in with a passkey"]);
+        assert_eq!(asked, [Some(subject), Some(of_a_bolt), None, None]);
     }
 
     /// merge-queue-profile's "The entry that the answer names".

@@ -102,7 +102,7 @@ command has gone.
 ## The line a place lands under
 
 A release's notes are made from the first line of each landing. flume
-submits each place under a line of its own, `<type>: <title>`, which
+submits a place under a line of its own, `<type>: <title>`, which
 sluice writes as the first line of the landing's commit:
 
 - **The title** is the one the launch gave with
@@ -116,6 +116,15 @@ sluice writes as the first line of the landing's commit:
 A title that starts with a type of its own, in lowercase letters, is the
 whole line, whatever the kind and the base.
 
+A [base place](#branches-that-land-on-branches), such as a bolt, lands
+under its launch's title too, as `chore(bolt): <title>`, whatever type
+its kind lands as and whatever its base is. The work on its branch landed
+under lines of its own, so the notes name each piece once. A title with a
+type of its own is the whole line here too, so one titled
+`feat: People sign in with a passkey` adds a feature to the notes. A base
+place launched with no title gives sluice no line, and lands under
+sluice's own, which names its branch.
+
 | Place | Lands on | Line |
 |---|---|---|
 | a kind with `lands_as = "feat"`, titled `Export the ledger as CSV` | `main` | `feat: Export the ledger as CSV` |
@@ -123,10 +132,11 @@ whole line, whatever the kind and the base.
 | a kind with `lands_as = "fix"`, titled `The export keeps its header` | `main` | `fix: The export keeps its header` |
 | that fix, of a bolt | `bolt/spring` | `chore: The export keeps its header` |
 | a kind that gives no type, titled `docs: Say how to export` | `main` | `docs: Say how to export` |
-| the bolt itself, a [base place](#branches-that-land-on-branches) | `main` | sluice's own: `chore(land): #12 bolt/spring` |
+| the bolt itself, titled `People sign in with a passkey` | `main` | `chore(bolt): People sign in with a passkey` |
+| the bolt itself, with no title | `main` | sluice's own: `chore(land): #12 bolt/spring` |
 
-flume gives sluice no line for a base place, nor for a take of its base,
-and takes none from a commit, a brief or an agent's words. Where flume
+flume gives sluice no line for a take of a base place's base, and takes
+none from a commit, a brief or an agent's words. Where flume
 can't read the default branch, a fix keeps its type and is submitted all
 the same. A sluice older than 23 December 2026 writes the line after
 its own, as `chore(land): #12 feat: Export the ledger as CSV`.
@@ -407,8 +417,12 @@ repository's sluice policy names a table for it beside the base's:
 ### Launching one, and the places on its branch
 
 ```sh
-flume launch --kind train --name spring --base main
+flume launch --kind train --name spring --base main \
+  --title "People sign in with a passkey"
 ```
+
+The title says the goal of the work on the branch, and is [the line the
+branch lands under](#the-line-a-place-lands-under).
 
 flume writes the place's state, then has sluice make the branch,
 `sluice branch create train/spring --from main --json`, run in the

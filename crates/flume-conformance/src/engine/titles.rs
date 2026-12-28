@@ -1,7 +1,8 @@
 //! The title that a launch gives its place's work: kept with the place as
 //! given, and a launch whose title is no line refused with nothing made; and
-//! the subject that each place but a base place is submitted under, the
-//! type that its kind lands as and its title
+//! the subject that each place is submitted under, the type that its kind
+//! lands as and its title, or for a base place `chore(bolt)` and its title;
+//! none for a base place with no title, nor for a take
 //! (flume-lands-a-place-under-its-title-and-its-kinds-type).
 
 use super::base_places::{mend, retry_submission, take, takes, train_naming};
@@ -28,9 +29,19 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: under_its_type_and_its_title,
         },
         Scenario {
-            name: "titles: a base place gives no subject",
+            name: "titles: a base place is submitted under its launch's title",
+            cites: &["111", "203"],
+            run: under_its_launchs_title,
+        },
+        Scenario {
+            name: "titles: a base place with no title gives no subject",
+            cites: &["111"],
+            run: a_base_place_with_no_title,
+        },
+        Scenario {
+            name: "titles: a take of a base place gives no subject",
             cites: &["111", "212"],
-            run: a_base_place_gives_no_subject,
+            run: a_take_gives_no_subject,
         },
         Scenario {
             name: "titles: a place launched before titles lands under its name",
@@ -193,34 +204,91 @@ fn under_its_type_and_its_title(_: &()) -> Outcome {
     Ok(())
 }
 
-/// place-submitter's "A base place and its takes".
-fn a_base_place_gives_no_subject(_: &()) -> Outcome {
-    let world = World::new();
+/// The repository declares `train`, whose places are base places and which
+/// lands as `feat`, and `mend`, the kind of its fixes.
+fn declare_trains(world: &World) {
     let train = Kind {
         lands_as: Some("feat".into()),
         ..train_naming("mend", None)
     };
     world.kinds.set_kinds(REPOSITORY, vec![train, mend()]);
-    launched(
-        &world
-            .engine
-            .launch(&on("main", "train", "spring", Some(TITLE))),
-    )?;
-    let id = World::id("train", "spring");
+}
+
+/// The base place `train--spring` launched on `main` under `title`, work on
+/// its branch.
+fn spring_titled(world: &World, title: Option<&str>) -> Result<PlaceId, String> {
+    launched(&world.engine.launch(&on("main", "train", "spring", title)))?;
+    world.commit("train/spring", &["spring.rs"]);
+    Ok(World::id("train", "spring"))
+}
+
+/// The subject of each submission that the merge queue was asked for.
+fn subjects(world: &World) -> Vec<Option<String>> {
+    let asked = world.queue.asked_as();
+    asked.into_iter().map(|of| of.subject).collect()
+}
+
+/// place-submitter's "A title that names no type" and "A title with a type
+/// of its own".
+fn under_its_launchs_title(_: &()) -> Outcome {
+    const GOAL: &str = "People sign in with a passkey";
+    let typed = format!("feat: {GOAL}");
+    let of_a_bolt = format!("chore(bolt): {GOAL}");
+    for (title, subject) in [(GOAL, &of_a_bolt), (typed.as_str(), &typed)] {
+        let world = World::new();
+        declare_trains(&world);
+        let id = spring_titled(&world, Some(title))?;
+        retry_submission(&world, &id)?;
+        ensure_eq!(
+            subjects(&world),
+            vec![Some(subject.clone())],
+            format!("the subjects of a retry of {title:?}")
+        );
+    }
+
+    let world = World::new();
+    declare_trains(&world);
+    world.commit("bolt/old", &["old.rs"]);
+    launched(&world.engine.launch(&Launch {
+        id: Some("lch-1".into()),
+        ..on("bolt/old", "train", "autumn", Some(GOAL))
+    }))?;
+    let head = world.commit("train/autumn", &["autumn.rs"]);
+    let request = merge_requested_event("lch-1", 1, &head.to_string(), "2026-12-27T10:00:00Z");
+    world.drive.commit(&[request])?;
+    let done = world.engine().answer_merges(LOCAL_DRIVE)?;
+    ensure!(
+        done.refused.is_empty(),
+        "the request refused: {:?}",
+        done.refused
+    );
+    ensure_eq!(
+        subjects(&world),
+        vec![Some(of_a_bolt)],
+        "the subjects of a request to merge onto a bolt"
+    );
+    Ok(())
+}
+
+/// place-submitter's "No title".
+fn a_base_place_with_no_title(_: &()) -> Outcome {
+    let world = World::new();
+    declare_trains(&world);
+    let id = spring_titled(&world, None)?;
+    retry_submission(&world, &id)?;
+    ensure_eq!(subjects(&world), vec![None], "the base place's subjects");
+    Ok(())
+}
+
+/// place-submitter's "A base place and its takes".
+fn a_take_gives_no_subject(_: &()) -> Outcome {
+    let world = World::new();
+    declare_trains(&world);
+    let id = spring_titled(&world, Some(TITLE))?;
     world.commit("main", &["CHANGELOG.md"]);
     take(&world, &id);
     ensure_eq!(takes(&world).len(), 1, "the takes");
     ensure_eq!(world.queue.asked_as(), vec![], "a take asked as a place's");
-    world.settle(&id);
-    world.commit("train/spring", &["spring.rs"]);
-    retry_submission(&world, &id)?;
-    let subjects: Vec<_> = world
-        .queue
-        .asked_as()
-        .into_iter()
-        .map(|of| of.subject)
-        .collect();
-    ensure_eq!(subjects, vec![None], "the base place's subjects");
     Ok(())
 }
 
