@@ -1338,6 +1338,7 @@ fn the_command_carries_the_standing_prompt_whole<H: AgentHarness>(harness: &H) -
             standing,
             None,
             &BTreeMap::new(),
+            &Held::default(),
             None,
             &BTreeMap::new(),
             &harness.place(),

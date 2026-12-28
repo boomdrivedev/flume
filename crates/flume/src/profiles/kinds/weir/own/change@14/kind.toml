@@ -20,9 +20,11 @@
 # against the rules, opens each artifact that the brief names and names each
 # difference (an-agents-start-links-each-file-that-its-rules-came-from). A
 # demand that no task carried goes back through apply, which hands it on, to
-# propose. Propose and verify ask for the text of each rule that the launch
-# names, by `work_rules`, and apply does not
-# (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+# propose. Each stage lists its `context`: propose and verify the goals, every
+# rule of the repository, the intent, the brief and the rules that the brief
+# names, in that order, and apply none. No prompt places any of it
+# (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name,
+# a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
 # Each prompt
 # holds four standing lines, on ending a process, taking the base in, asking no
 # git remote and writing text that names a command that lands work
@@ -104,7 +106,20 @@ params = { skills = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], max_send_backs = 3, deliverables = [
   "change",
-], prompt = "prompts/propose.md", work_rules = true }
+], prompt = "prompts/propose.md", context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+  { from = "boom", of = "work", kinds = [
+    "invariant",
+    "decision",
+  ] },
+] }
 transitions = [
   { when = { final = "passed" }, to = "apply" },
   { when = { final = "sent-back" }, to = "propose", bump = "proposed-again" },
@@ -116,8 +131,8 @@ transitions = [
 # (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify,
 # a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once). A finding
 # at apply is work for propose. It builds from the change that propose wrote, so
-# it starts with neither the goals nor the intent
-# (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+# it lists no
+# context (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
 [kinds.change.regions.main.states.apply]
 machine = "stage"
 params = { skills = [
@@ -134,7 +149,8 @@ params = { skills = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 400000 } } } },
 ], max_send_backs = 3, deliverables = [
   "tasks",
-], prompt = "prompts/apply.md", goals = false, intent = false }
+], prompt = "prompts/apply.md", context = [
+] }
 transitions = [
   { when = { final = "passed" }, to = "verify" },
   { when = { final = "sent-back" }, to = "propose" },
@@ -158,7 +174,20 @@ params = { skills = [
   { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], max_send_backs = 3, deliverables = [
   "archived",
-], prompt = "prompts/verify.md", work_rules = true }
+], prompt = "prompts/verify.md", context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+  { from = "boom", of = "work", kinds = [
+    "invariant",
+    "decision",
+  ] },
+] }
 transitions = [
   { when = { final = "passed" }, to = "landing" },
   { when = { final = "sent-back" }, to = "apply" },

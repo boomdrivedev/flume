@@ -245,6 +245,14 @@ in
               "Whose setup each agent of the host starts with: `listed`, what its stage and its repository name, or `account`, its person's own whole; flume's `listed` where unset.";
         };
         plugins = unset (types.attrsOf (types.strMatching "/.*")) "Where each plugin stands on the host, `[plugins]`: the absolute path of its folder by the plugin's name, which a kind or a repository names.";
+        context =
+          unset
+            (tables {
+              run = unset (types.nonEmptyListOf types.str) "The command that prints the text, its program by its name or its whole path; it reads the entry that a stage lists and the names of the work's rules as JSON on its standard input. A source gives one of `run` and `file`.";
+              file = unset types.str "The file that holds the text: an absolute path, one under `~`, or one relative to the configuration's folder.";
+              plugin = unset types.str "The plugin that comes with the source, which goes to a stage that asks the source and to no other.";
+            })
+            "Each source of context that the host names, `[context.<name>]`, which a stage's `context` asks by its name; a repository's of the same name stands over it.";
         telemetry =
           unset
             (table {

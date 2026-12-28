@@ -1,7 +1,7 @@
-//! What an agent starts with ahead of its prompt: the goals, its intent's
-//! words, its stage's standing instructions and its settings' instructions,
-//! in that order and as written, the same for each agent of one repository,
-//! intent and stage
+//! The texts of a launch in what an agent starts with ahead of its prompt,
+//! where its stage lists them: the goals and its intent's words, with its
+//! stage's standing instructions and its settings' instructions, as written
+//! and the same for each agent of one repository, intent and stage
 //! (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order,
 //! a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work).
 //! The goals are the launch's, else the repository's
@@ -11,11 +11,10 @@
 //! (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 //! The statement's clause list holds no clause of these claims' own, so each
 //! scenario cites its kin's: 4 for a refusal, 28 for a prompt, 56 for
-//! status, 213 for a resume.
+//! status.
 
 use super::agent_settings::opened;
 use super::base_places::{forecast_conflict, mend, mend_fix, train_naming};
-use super::hibernation::{hibernated_talk, talk_resumed};
 use super::launch_offers::launched_from;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -61,11 +60,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "standing prompt: standing instructions that ask for a part refuse the launch",
             cites: &["4"],
             run: standing_instructions_that_ask_for_a_part_refuse_the_launch,
-        },
-        Scenario {
-            name: "standing prompt: a resume gives it again",
-            cites: &["213"],
-            run: a_resume_gives_it_again,
         },
         Scenario {
             name: "standing prompt: a program with no way to take it gets it first in its prompt",
@@ -127,6 +121,34 @@ fn started_with(
     standing(world, &World::identity("fix", name, "code", 1))
 }
 
+/// The goals and the intent, as a stage lists them.
+fn goals_and_intent() -> Option<Vec<ContextEntry>> {
+    Some(vec![
+        ContextEntry::Name("goals".into()),
+        ContextEntry::Name("intent".into()),
+    ])
+}
+
+/// A world whose repository's `fix` has one stage, which lists the goals and
+/// the intent.
+fn listing() -> World {
+    let world = World::new();
+    lists(&world);
+    world
+}
+
+fn lists(world: &World) {
+    let mut code = stage(
+        "code",
+        Some(Deliverable::Commits),
+        "Mend {{name}}.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
+    );
+    code.context = goals_and_intent();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("fix", true, vec![code])]);
+}
+
 /// `layers` joined as a standing prompt joins them.
 fn joined(layers: &[&str]) -> Option<String> {
     Some(layers.join(LAYERS_APART))
@@ -138,10 +160,12 @@ fn pair(standing: &str) -> Kind {
     let mut first = stage(
         "first",
         Some(Deliverable::Commits),
-        "{{brief}}{{#words}}\n\n{{words}}{{/words}}",
+        "begin{{#words}}\n\n{{words}}{{/words}}",
     );
     first.standing = Some(standing.into());
-    let second = stage("second", Some(Deliverable::Commits), "go on");
+    first.context = goals_and_intent();
+    let mut second = stage("second", Some(Deliverable::Commits), "go on");
+    second.context = goals_and_intent();
     kind("pair", false, vec![first, second])
 }
 
@@ -205,7 +229,7 @@ fn two_places_of_one_intent_start_alike(_: &()) -> Outcome {
 fn the_goals_are_the_launchs_else_the_repositorys(_: &()) -> Outcome {
     let world = World::new();
     world.kinds.set_kinds(REPOSITORY, vec![pair("Be careful.")]);
-    world.kinds.set_goals(REPOSITORY, GOALS);
+    world.kinds.set_file_source(REPOSITORY, "goals", GOALS);
     let begin = |name: &str, goals: Option<&str>| {
         let mut asked = launch("pair", name, Some("do it"));
         asked.goals = goals.map(str::to_string);
@@ -226,7 +250,9 @@ fn the_goals_are_the_launchs_else_the_repositorys(_: &()) -> Outcome {
         "the goals where the launch's are white space"
     );
     // The place keeps the goals as its launch read them.
-    world.kinds.set_goals(REPOSITORY, "Other goals.");
+    world
+        .kinds
+        .set_file_source(REPOSITORY, "goals", "Other goals.");
     let id = World::id("pair", "two");
     world.commit("pair/two", &["a.rs"]);
     for _ in 0..3 {
@@ -241,7 +267,7 @@ fn the_goals_are_the_launchs_else_the_repositorys(_: &()) -> Outcome {
 }
 
 fn an_intents_words_are_the_launchs_else_the_stores(_: &()) -> Outcome {
-    let world = World::new();
+    let world = listing();
     world.bind_claims();
     world
         .claim_store
@@ -300,7 +326,7 @@ fn an_intents_words_are_the_launchs_else_the_stores(_: &()) -> Outcome {
             "flume's log says nothing of {name}: {logged:?}"
         );
     }
-    let unbound = World::new();
+    let unbound = listing();
     ensure_eq!(
         started_with(&unbound, "unbound", names("ship"))?,
         None,
@@ -312,6 +338,7 @@ fn an_intents_words_are_the_launchs_else_the_stores(_: &()) -> Outcome {
 fn an_offered_launch_reads_its_intents_words_when_taken(_: &()) -> Outcome {
     let world = World::new();
     world.keep_clone();
+    lists(&world);
     world.bind_claims();
     world
         .claim_store
@@ -382,7 +409,7 @@ fn refused_naming(world: &World, asked: &Launch, named: &[&str]) -> Outcome {
 }
 
 fn a_launch_whose_words_cannot_stand_is_refused(_: &()) -> Outcome {
-    let world = World::new();
+    let world = listing();
     let nameless = Launch {
         intent_brief: Some(WORDS.into()),
         ..launch("fix", "one", Some("mend it"))
@@ -465,24 +492,8 @@ fn standing_instructions_that_ask_for_a_part_refuse_the_launch(_: &()) -> Outcom
     Ok(())
 }
 
-fn a_resume_gives_it_again(_: &()) -> Outcome {
-    let world = World::new();
-    world.kinds.set_goals(REPOSITORY, GOALS);
-    let (id, _) = hibernated_talk(&world, "one")?;
-    let first = standing(&world, &World::identity("research", "one", "talk", 1))?;
-    ensure_eq!(first, joined(&[GOALS]), "the first start's");
-    let resumed = world.engine().resume(&id);
-    ensure!(resumed.refusal().is_none(), "the resume: {resumed:?}");
-    ensure_eq!(
-        standing(&world, &talk_resumed("one", 1, 1))?,
-        first,
-        "the resume's"
-    );
-    Ok(())
-}
-
 fn a_program_with_no_way_gets_it_first_in_its_prompt(_: &()) -> Outcome {
-    let world = World::new();
+    let world = listing();
     let other = Arc::new(FakeAgent::new(world.terminal.clone()));
     other.pass_no_instructions();
     world.resolver.bind_agent("other", other);
@@ -500,7 +511,7 @@ fn a_program_with_no_way_gets_it_first_in_its_prompt(_: &()) -> Outcome {
         .strip_prefix(&head)
         .ok_or_else(|| format!("the prompt begins otherwise: {prompt}"))?;
     ensure!(
-        rest.contains("mend it") && !rest.contains(GOALS),
+        rest.contains("Mend one.") && !rest.contains(GOALS),
         "the stage's prompt after it: {rest}"
     );
     match world.engine().prompt(&id, "code") {
@@ -514,7 +525,7 @@ fn a_program_with_no_way_gets_it_first_in_its_prompt(_: &()) -> Outcome {
 }
 
 fn an_agent_asks_for_its_intent_again(_: &()) -> Outcome {
-    let world = World::new();
+    let world = listing();
     world.bind_claims();
     // The store gives the claims accepted under an intent alone: the
     // claim store's scenarios hold one proposed under it left out.
@@ -564,7 +575,7 @@ fn an_agent_asks_for_its_intent_again(_: &()) -> Outcome {
         ),
         other => return Err(format!("with the store read: {other:?}")),
     }
-    let unbound = World::new();
+    let unbound = listing();
     started_with(&unbound, "one", |asked| {
         asked.intent = Some("ship".into());
         asked.intent_brief = Some(WORDS.into());
@@ -588,7 +599,7 @@ fn an_agent_asks_for_its_intent_again(_: &()) -> Outcome {
 }
 
 fn the_prompt_names_flume_intent(_: &()) -> Outcome {
-    let world = World::new();
+    let world = listing();
     started_with(&world, "one", |asked| {
         asked.intent = Some("ship".into());
         asked.intent_brief = Some(WORDS.into());
@@ -657,9 +668,15 @@ fn a_stage_may_leave_out_the_goals_and_the_intent(_: &()) -> Outcome {
         .into_iter()
         .zip(&stages)
         .map(|(path, (_, without_goals, without_intent, _))| {
+            let left_out = [(*without_goals, "goals"), (*without_intent, "intent")];
             let mut stage = chart_stage(listed(1), Deliverable::Commits, "Work.");
-            stage.without_goals = *without_goals;
-            stage.without_intent = *without_intent;
+            stage.context = Some(
+                left_out
+                    .into_iter()
+                    .filter(|(without, _)| !without)
+                    .map(|(_, name)| ContextEntry::Name(name.into()))
+                    .collect(),
+            );
             (path, stage)
         })
         .collect();
@@ -701,7 +718,7 @@ fn a_stage_may_leave_out_the_goals_and_the_intent(_: &()) -> Outcome {
 }
 
 fn flume_prompt_gives_both(_: &()) -> Outcome {
-    let world = World::new();
+    let world = listing();
     let asked = |name: &str| match world.engine().prompt(&World::id("fix", name), "code") {
         Answer::Prompt { text, standing, .. } => Ok((text, standing)),
         other => Err(format!("the prompt answered {other:?}")),
@@ -717,8 +734,8 @@ fn flume_prompt_gives_both(_: &()) -> Outcome {
 }
 
 fn status_names_each_source(_: &()) -> Outcome {
-    let world = World::new();
-    world.kinds.set_goals(REPOSITORY, GOALS);
+    let world = listing();
+    world.kinds.set_file_source(REPOSITORY, "goals", GOALS);
     started_with(&world, "one", |asked| {
         asked.intent = Some("ship".into());
         asked.intent_brief = Some(WORDS.into());
@@ -736,7 +753,7 @@ fn status_names_each_source(_: &()) -> Outcome {
         (of(TextFrom::Repository, GOALS), of(TextFrom::Launch, WORDS)),
         "the sources"
     );
-    let bare = World::new();
+    let bare = listing();
     started_with(&bare, "two", |asked| asked.intent = Some("ship".into()))?;
     let status = bare.status(&World::id("fix", "two"))?;
     ensure_eq!(
@@ -750,20 +767,25 @@ fn status_names_each_source(_: &()) -> Outcome {
 fn a_fix_carries_its_base_places_goals_and_intent(_: &()) -> Outcome {
     // The base place's own goals and words, and the version of words that
     // the store gave.
+    let mut mending = mend();
+    mending.stages[0].prompt = "Mend it.".into();
+    mending.stages[0].context = goals_and_intent();
     let fixed = |given: &dyn Fn(&World, &mut Launch)| -> Result<World, String> {
         let world = World::new();
         world.terminal.add_session("ops", AgentState::Waiting);
-        world
-            .kinds
-            .set_kinds(REPOSITORY, vec![train_naming("mend", None), mend()]);
+        world.kinds.set_kinds(
+            REPOSITORY,
+            vec![train_naming("mend", None), mending.clone()],
+        );
         let mut asked = launch("train", "spring", None);
         asked.recipients = vec!["ops".into()];
         given(&world, &mut asked);
         launched(&world.engine().launch(&asked))?;
-        let head = world.commit("train/spring", &["b.rs"]);
+        world.commit("train/spring", &["b.rs"]);
+        // What the default branch names once the base place stands.
         world
             .kinds
-            .set_goals_at(REPOSITORY, &head, "The branch's goals.");
+            .set_file_source(REPOSITORY, "goals", "The newest goals.");
         forecast_conflict(&world, &[])?;
         world.engine().settle(None);
         world.settle(&mend_fix(1));
@@ -781,7 +803,7 @@ fn a_fix_carries_its_base_places_goals_and_intent(_: &()) -> Outcome {
         "the fix of a base place with goals and words of its launch's"
     );
     let of_repository = fixed(&|world, asked| {
-        world.kinds.set_goals(REPOSITORY, GOALS);
+        world.kinds.set_file_source(REPOSITORY, "goals", GOALS);
         world.bind_claims();
         world
             .claim_store
@@ -790,7 +812,7 @@ fn a_fix_carries_its_base_places_goals_and_intent(_: &()) -> Outcome {
     })?;
     ensure_eq!(
         standing(&of_repository, &code)?,
-        joined(&["The branch's goals.", STORED]),
+        joined(&["The newest goals.", STORED]),
         "the fix of a base place whose goals are the repository's"
     );
     let kept = |id: &PlaceId| {

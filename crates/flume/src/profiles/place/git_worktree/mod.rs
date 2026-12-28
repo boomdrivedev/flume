@@ -347,6 +347,7 @@ impl GitWorktree {
         &self,
         location: &str,
         words: &[String],
+        input: &str,
         env: &BTreeMap<String, String>,
     ) -> Result<String, String> {
         let (program, arguments) = words.split_first().ok_or("the command names no program")?;
@@ -368,7 +369,7 @@ impl GitWorktree {
                     .map(|(name, value)| (name, value)),
             )
             .envs(env);
-        let ran = crate::host::process::run_bounded_whole(command, self.answer_bound)
+        let ran = crate::host::process::run_bounded_whole(command, input, self.answer_bound)
             .map_err(|error| format!("{program} could not run: {error}"))?;
         let why = match (ran.ended, ran.output) {
             (Bounded::Exited { success: true, .. }, Some(Ok(text))) => return Ok(text),
@@ -963,9 +964,10 @@ impl Place for GitWorktree {
         &self,
         place: &PlaceRef,
         words: &[String],
+        input: &str,
         env: &BTreeMap<String, String>,
     ) -> Answered {
-        match self.printed(&place.location, words, env) {
+        match self.printed(&place.location, words, input, env) {
             Ok(text) => Answered::Printed { text },
             Err(why) => Answered::Not { why },
         }

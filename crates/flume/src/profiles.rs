@@ -570,9 +570,11 @@ impl Place for BoundPlace {
         &self,
         place: &PlaceRef,
         words: &[String],
+        input: &str,
         env: &BTreeMap<String, String>,
     ) -> Answered {
-        self.bound(PlaceData::default()).answer(place, words, env)
+        self.bound(PlaceData::default())
+            .answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {

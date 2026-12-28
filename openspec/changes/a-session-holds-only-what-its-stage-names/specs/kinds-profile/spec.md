@@ -55,7 +55,7 @@ bare fix or chore SHALL run version 3.
 #### Scenario: The one paragraph more
 
 - **WHEN** the code prompts of fix@3 and chore@3 are read
-- **THEN** each is fix@2's with the sentence on reading what the brief names after `{{brief}}`, the line on searching the rules and the standing lines after that sentence, the words of a retry moved to the end, and this paragraph added before the line holding `{{needs}}`, and no other prompt of flume's own holds it: "Leave to the merge queue what the merge queue checks. Format what you changed. Where your change has tests, run the tests of what you touched alone, the smallest first. Run nothing that the merge queue runs on your submission anyway, no lint, no types, no archive and no whole gate: the repository's `.config/sluice.toml` names those checks under `required`. What the merge queue does not run, such as a repository's tests, run once for what you touched. A change of text alone runs its formatter and nothing else. Then commit and end: where the merge queue finds something, its words come back to you here. This paragraph stands over what the repository's own files for agents say of a whole gate."
+- **THEN** each is fix@2's with its `{{brief}}` replaced by the sentence "You start with the texts that this work was given, in this order: the goals, the intent, the brief of this work, and each rule that the brief names. A text that nobody gave is not there.", the sentence on reading what the brief names after it, the line on searching the rules and the standing lines after that sentence, the words of a retry moved to the end, and this paragraph added before the line holding `{{needs}}`, and no other prompt of flume's own holds it: "Leave to the merge queue what the merge queue checks. Format what you changed. Where your change has tests, run the tests of what you touched alone, the smallest first. Run nothing that the merge queue runs on your submission anyway, no lint, no types, no archive and no whole gate: the repository's `.config/sluice.toml` names those checks under `required`. What the merge queue does not run, such as a repository's tests, run once for what you touched. A change of text alone runs its formatter and nothing else. Then commit and end: where the merge queue finds something, its words come back to you here. This paragraph stands over what the repository's own files for agents say of a whole gate."
 
 #### Scenario: A bare fix and a bare chore run version 3
 
@@ -75,7 +75,7 @@ change@14.
 #### Scenario: change@14 read
 
 - **WHEN** flume's own change@14 is read
-- **THEN** it is change@13's statechart at version 14, each stage's one agent in `full` with change@13's window, and each prompt is change@13's once these are taken back: its standing lines, its words on commits and its paragraph on handing on; propose's sentence on reading what the brief names, its lines on naming rules and on a changed requirement, its paragraph on what the change must hold and its sentence on the tests its tasks name; apply's paragraph on its tasks, its words on a demand that no task carried and the pointer to Boom's proposing-claims skill that it lacks; and verify's brief with its lead, and its paragraphs on the rules, the artifacts and a demand that no task carried
+- **THEN** it is change@13's statechart at version 14, each stage's one agent in `full` with change@13's window, and each prompt is change@13's once these are taken back: its standing lines, its paragraphs on what its agent starts with, in propose where change@13's has `{{brief}}`, its words on commits and its paragraph on handing on; propose's sentence on reading what the brief names, its lines on naming rules and on a changed requirement, its paragraph on what the change must hold and its sentence on the tests its tasks name; apply's paragraph on its tasks, its words on a demand that no task carried and the pointer to Boom's proposing-claims skill that it lacks; and verify's line on the brief, and its paragraphs on the rules, the artifacts and a demand that no task carried
 
 #### Scenario: propose makes one commit
 
@@ -110,16 +110,17 @@ change@14.
 ### Requirement: Each stage that plans or builds gets the brief and reads what it names
 
 The newest version of each of flume's own kinds SHALL give the launch's
-brief, whole, in the prompt of each stage that plans, or builds with no
-plan before it: change@14's propose, and fix@3's and chore@3's code
-(`each-stage-gets-the-brief-whole-as-its-caller-wrote-it`). Directly
-after it each SHALL have the agent read what the brief names before it
+brief, whole, by the `context` of each stage that plans, or builds with
+no plan before it: change@14's propose, and fix@3's and chore@3's code
+(`each-stage-gets-the-brief-whole-as-its-caller-wrote-it`). Each
+prompt SHALL say what its agent starts with, and directly after it
+have the agent read what the brief names before it
 writes, naming no tool.
 
 #### Scenario: The brief and the sentence in each such stage
 
 - **WHEN** the prompts of the newest version of each of flume's own kinds are read
-- **THEN** change@14's propose and both code stages hold `{{brief}}` once and directly after it, as a paragraph of its own, "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.", and no other stage holds that sentence
+- **THEN** change@14's propose and both code stages say once what the agent starts with, hold no `{{brief}}`, and hold directly after it, as a paragraph of its own, "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.", and no other stage holds that sentence
 
 #### Scenario: apply rendered with a brief
 
@@ -189,7 +190,7 @@ change@14's apply prompt SHALL give the change's path and SHALL NOT give the bri
 #### Scenario: The first prompt of an apply
 
 - **WHEN** a change@14 place launched with the brief "plan it", with goals, an intent and rules to keep, starts its apply
-- **THEN** its prompt holds "Read the change at" and the change's path, and "The tasks say all that you do. Where a task leaves something open, stop short having found work, and name what is missing: the propose stage mends the change. Never search for a rule or guess." on a line of its own, and neither the brief, the goals, the intent's words, a rule nor `boom`
+- **THEN** its prompt holds "Read the change at" and the change's path, and "The tasks say all that you do. Where a task leaves something open, stop short having found work, and name what is missing: the propose stage mends the change. Never search for a rule or guess." on a line of its own, and neither the brief, the goals, the intent's words, a rule nor `boom`, and its agent starts with no standing prompt
 
 #### Scenario: A task left open
 
@@ -203,7 +204,7 @@ change@14's verify prompt SHALL have its agent hold the change against the rules
 #### Scenario: The words of both prompts
 
 - **WHEN** change@14's verify prompt is rendered, and its apply prompt with words of verify's
-- **THEN** verify holds "Then hold the change against the rules below and the artifacts that they came from, and name each demand that no task carried." ahead of the brief, where the rules of the work stand, and "A demand that no task carried is found work too: archive nothing, and give it first in your words, as a demand that no task carried. The apply stage hands it on as it stands, and the propose stage mends the change.", and apply holds "Where the words name a demand that no task carried, build nothing and commit nothing: stop short having found work with those words as they stand, and the propose stage mends the change." after the words, each on a line of its own
+- **THEN** verify holds "Then hold the change against the rules that you start with and the artifacts that they came from, and name each demand that no task carried." and "A demand that no task carried is found work too: archive nothing, and give it first in your words, as a demand that no task carried. The apply stage hands it on as it stands, and the propose stage mends the change.", and apply holds "Where the words name a demand that no task carried, build nothing and commit nothing: stop short having found work with those words as they stand, and the propose stage mends the change." after the words, each on a line of its own
 
 #### Scenario: From verify to propose
 
@@ -212,12 +213,12 @@ change@14's verify prompt SHALL have its agent hold the change against the rules
 
 ### Requirement: change@14's verify opens each artifact that the brief names
 
-change@14's verify prompt SHALL give the launch's brief, whole, after what it says to check, and have its agent open each artifact that the brief names, hold the work against it and name each difference in the report (`an-agents-start-links-each-file-that-its-rules-came-from`). No other prompt SHALL say it.
+change@14's verify prompt SHALL say what the brief that its agent starts with is for, and have its agent open each artifact that the brief names, hold the work against it and name each difference in the report (`an-agents-start-links-each-file-that-its-rules-came-from`). No other prompt SHALL say it.
 
 #### Scenario: The artifacts that the brief names
 
 - **WHEN** each prompt of flume's own kinds is read
-- **THEN** change@14's verify alone holds, each on a line of its own, "The change was written from this brief. It says what the work is for, and asks you to build none of it:", directly before `{{brief}}`, and "Open each artifact that the brief names as showing what the work builds, whatever its kind, with the command that the brief gives for it, and hold what was built against what the artifact shows. Name each difference in the report, with the rule that asks for it: a rule goes before an artifact, and a difference that no rule asks for is found work. Name in the report each artifact that did not open."
+- **THEN** change@14's verify alone holds, each on a line of its own, "The change was written from the brief that you start with. It says what the work is for, and asks you to build none of it." and "Open each artifact that the brief names as showing what the work builds, whatever its kind, with the command that the brief gives for it, and hold what was built against what the artifact shows. Name each difference in the report, with the rule that asks for it: a rule goes before an artifact, and a difference that no rule asks for is found work. Name in the report each artifact that did not open."
 
 ### Requirement: A retry's words come last in fix@3 and chore@3
 

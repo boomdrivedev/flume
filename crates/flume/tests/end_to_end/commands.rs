@@ -413,9 +413,10 @@ impl Place for Inside {
         &self,
         place: &PlaceRef,
         words: &[String],
+        input: &str,
         env: &BTreeMap<String, String>,
     ) -> Answered {
-        self.0.answer(place, words, env)
+        self.0.answer(place, words, input, env)
     }
     fn read(&self, place: &PlaceRef) -> PlaceRead {
         self.0.read(place)

@@ -75,6 +75,10 @@ pub struct StartFile {
     /// nothing of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub holds: Option<Held>,
+    /// The standing prompt that its conversation began with, none where a
+    /// flume kept none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub standing: Option<StandingHeld>,
     pub from: BTreeMap<String, Given>,
     pub pool_from: Option<PoolFrom>,
     pub group: Option<GroupHeld>,

@@ -19,7 +19,7 @@ A session that flume launches starts with every skill, sub-agent, tool and serve
 - Status says what a session was started with, and what was named and not found.
 - flume's newest fix, chore and change name the skills and tools of each stage, and each stage that writes gets four short standing lines. The proposal's prompt gets one more on a changed requirement, and one to name each rule that the work must keep by its name and version. The code of a fix and of a chore searches the rules itself where its brief names none, and says so. The change's verify gets the brief, opens each artifact that it names and names each difference (`an-agents-start-links-each-file-that-its-rules-came-from@0534139c812d`). fix@3 and chore@3 put a retry's words last, as change@14 does.
 - A change's proposal holds the context, and its tasks carry it (`a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan@dd34ca9079d1`, proposed). Propose writes all that binds the work into the change. Apply starts with the change alone: no brief, no rule and no plugin that gives the rules. Where a task leaves something open, it stops short and propose mends the change. Verify holds the change against its rules, and a demand that no task carried goes back to propose.
-- A repository names the plugin that gives its rules, by `[rules] plugin`. A stage that asks for rules gets it, and no other.
+- A source of context names the plugin that comes with it, by `plugin` of its `[context.<name>]`. A stage whose context asks the source gets the plugin, and no other.
 
 ## Capabilities
 

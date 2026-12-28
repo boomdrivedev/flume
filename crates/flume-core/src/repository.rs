@@ -403,13 +403,8 @@ mod tests {
             makes: vec![],
             repeats: false,
             hibernates: false,
-            work_rules: false,
-            repository_rules: false,
             standing: None,
-            without_goals: false,
-            without_intent: false,
-            repository_rules: false,
-            work_rules: false,
+            context: None,
         }];
         kind
     }

@@ -185,6 +185,7 @@ fn codex_is_given_memories_on_or_off() {
                 "/state/fix--one",
                 &settings,
                 None,
+                None,
                 &BTreeMap::new(),
                 &Held::default(),
                 None,

@@ -4,7 +4,7 @@
 
 ### Requirement: launch takes the rules of the work
 
-`flume launch` SHALL take `--rule <name>@<version>`, once for each rule, and the `launch` tool over MCP the field `rule`, a list of them, each passed to the core as given and in the order given. `flume launch --help` SHALL say that the agent gets the full text of each at its start, and that the stage waits while one cannot be read.
+`flume launch` SHALL take `--rule <name>@<version>`, once for each rule, and the `launch` tool over MCP the field `rule`, a list of them, each passed to the core as given and in the order given. `flume launch --help` SHALL say that Flume hands the names to the command of each source that a stage's `context` asks, and that the stage waits while a command fails.
 
 #### Scenario: Rules on the command line
 

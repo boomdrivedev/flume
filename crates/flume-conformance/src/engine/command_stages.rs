@@ -49,10 +49,6 @@ pub fn command_stage(
     limit: Option<u32>,
 ) -> ChartStage {
     ChartStage {
-        work_rules: false,
-        repository_rules: false,
-        repository_rules: false,
-        work_rules: false,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
@@ -64,8 +60,7 @@ pub fn command_stage(
             arguments: arguments.iter().map(|word| word.to_string()).collect(),
         }),
         standing: None,
-        without_goals: false,
-        without_intent: false,
+        context: None,
     }
 }
 

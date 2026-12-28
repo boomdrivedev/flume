@@ -25,6 +25,7 @@ mod chart;
 mod clones;
 mod clues;
 pub mod command;
+mod context;
 mod deliver;
 pub mod deliveries;
 pub mod doors;
@@ -65,7 +66,6 @@ mod repository;
 mod requests;
 mod room;
 mod round;
-mod rules;
 mod settings;
 mod settle;
 mod spent;
@@ -94,6 +94,7 @@ pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use answer_takes::take_words;
 pub use base_settles::BaseSettles;
+pub use context::ContextsUnread;
 pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
@@ -116,7 +117,6 @@ pub use refresh::Refresh;
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
 pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
-pub use rules::RulesUnread;
 pub use settle::WatchBegun;
 pub use start_record::{
     read_record, record_path, variable_digest, AGENT_VARIABLE, CONFLICT_REVISION_VARIABLE,
@@ -248,10 +248,10 @@ pub struct Engine {
     /// one memory, which it gives every engine it builds, or the engine's
     /// own.
     lapses: Arc<LeaseLapses>,
-    /// Each stage that waits since its repository's rules could not be read:
+    /// Each stage that waits since a source of its context could not be asked:
     /// flume host's one memory, which it gives every engine it builds, or
     /// the engine's own.
-    unread_rules: Arc<RulesUnread>,
+    unread_contexts: Arc<ContextsUnread>,
     /// The watch armed on each start's agent's exit, and the wake each
     /// calls: flume host's one memory, which it gives every engine it
     /// builds, or the engine's own
@@ -417,7 +417,7 @@ impl Engine {
             submitter: None,
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
-            unread_rules: Arc::default(),
+            unread_contexts: Arc::default(),
             watches: Arc::default(),
             turns: None,
             seen: Mutex::default(),
@@ -521,12 +521,12 @@ impl Engine {
         Engine { lapses, ..self }
     }
 
-    /// The engine keeping each stage that waits on its repository's rules in
-    /// `unread_rules`, flume host's one memory, shared by every engine it
+    /// The engine keeping each stage that waits on a source of its context in
+    /// `unread_contexts`, flume host's one memory, shared by every engine it
     /// builds.
-    pub fn with_unread_rules(self, unread_rules: Arc<RulesUnread>) -> Engine {
+    pub fn with_unread_contexts(self, unread_contexts: Arc<ContextsUnread>) -> Engine {
         Engine {
-            unread_rules,
+            unread_contexts,
             ..self
         }
     }

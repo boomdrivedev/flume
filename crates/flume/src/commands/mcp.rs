@@ -103,8 +103,8 @@ fn tools() -> Value {
                     "agent": texts("Each agent setting, as `[<stage>.]<field>=<value>`."),
                     "stream": text("The stream the place runs in."),
                     "intent": text("The intent the place serves."),
-                    "intent_brief": text("The words of that intent, and its signals where you have them, as text: each agent of the place starts with them. Where none are given, what the claims store that the repository binds holds for the intent's name."),
-                    "goals": text("The goals that each agent of the place starts with, as text; the repository's where none are given."),
+                    "intent_brief": text("The words of that intent, and its signals where you have them, as text: each agent whose stage lists `intent` in its context starts with them. Where none are given, what the claims store that the repository binds holds for the intent's name."),
+                    "goals": text("The goals, as text, which each agent starts with whose stage lists `goals` in its context; the repository's where none are given."),
                     "drive": text("The drive whose store holds the place, by its id; the host's own, `local`, where no attachment of the host names it."),
                     "take_up": text("The head of the branch that the launch takes up: the full id of the head of the branch that the launch's kind and name give, whoever made it, which a refusal of a launch over a branch that stands names."),
                     "id": text("An id of the caller's own for this launch: 1 to 64 letters, digits, `_` and `-`. The launch starts once for its id: asked again with it, flume starts nothing and answers with the place that the id has and how it ended. A new try takes a new id.")

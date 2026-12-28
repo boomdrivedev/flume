@@ -60,12 +60,12 @@
 //! made, the branch and its record left as they stood
 //! (one-live-place-for-each-repository-kind-and-name).
 
+use crate::context::{refused_rules, GOALS};
 use crate::machine::asks::requests::SetupBegins;
 use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::machine::decide::Decides;
 use crate::own::Table;
 use crate::reading::reads_change;
-use crate::rules::refused_rules;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
 use crate::standing::{Standing, StandingHere};
 use crate::subject::refused_title;
@@ -172,28 +172,26 @@ impl Engine {
             Some(LAUNCH_SOURCE) => Search::Launch,
             Some(source) => Search::Host(self.host_source(source, &named)?),
         };
-        let (declared, mut given, every_kind, goals) =
-            match kinds.read_kinds(&launch.repository, revision) {
-                KindsRead::Read {
-                    kinds,
-                    settings,
-                    agents,
-                    goals,
-                } => (kinds, settings, *agents, goals),
-                KindsRead::CouldNotRead { reason } => {
-                    return Err(format!(
-                        "the kinds {} declares at {revision} could not be read: {reason}",
-                        launch.repository
-                    ))
-                }
-            };
+        let (declared, mut given, every_kind) = match kinds.read_kinds(&launch.repository, revision)
+        {
+            KindsRead::Read {
+                kinds,
+                settings,
+                agents,
+            } => (kinds, settings, *agents),
+            KindsRead::CouldNotRead { reason } => {
+                return Err(format!(
+                    "the kinds {} declares at {revision} could not be read: {reason}",
+                    launch.repository
+                ))
+            }
+        };
         let settings = given.remove(&named.name).unwrap_or_default();
         let resolved = |(kind, declared, from)| Resolved {
             kind,
             declared,
             settings: settings.clone(),
             every_kind: every_kind.clone(),
-            goals: goals.clone(),
             from,
         };
         let repository = || {
@@ -1010,13 +1008,6 @@ impl Engine {
         } = self
             .bind(repository, &binding)
             .map_err(|reason| Lack::Repository.of(format!("{repository}'s binding: {reason}")))?;
-        // The command alone is read, and never run, so no launch waits on it
-        // (a-launch-answers-without-waiting-on-an-agent).
-        if let Some(rule) = launch.rules.first() {
-            self.rule_command(repository).map_err(|why| {
-                Lack::Repository.of(format!("the launch names the rule {rule}, and {why}"))
-            })?;
-        }
         self.on_a_places_branch(repository, &launch.base)
             .map_err(|words| Lack::Repository.of(words))?;
         // A standing role's base was read for its first checkout at its
@@ -1039,16 +1030,36 @@ impl Engine {
             declared,
             settings: repository_settings,
             every_kind: repository_agents,
-            goals: repository_goals,
             from,
         } = self
             .resolve_kind(launch, &base_revision)
             .map_err(kind_lacks)?;
-        // The goals are the launch's, else the repository's as its base's
-        // revision holds them
+        // The sources that a stage lists are read, and no command of theirs
+        // is run, so no launch waits on one
+        // (a-launch-answers-without-waiting-on-an-agent).
+        let sources = match lists_context(&kind) {
+            true => self.sources_of(repository).map_err(|reason| {
+                Lack::Repository.of(format!(
+                    "the sources of context of {repository} could not be read: {reason}"
+                ))
+            })?,
+            false => BTreeMap::new(),
+        };
+        // The goals are the launch's, else those of the file that the
+        // repository's default branch names, read once, here
         // (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
-        let goals = given_text(&launch.goals, TextFrom::Launch)
-            .or_else(|| given_text(&repository_goals, TextFrom::Repository));
+        let goals = given_text(&launch.goals, TextFrom::Launch).or_else(|| {
+            // A host's file of the name is asked at each start, as each other
+            // source is: the goals kept with the place are its repository's.
+            let text = match sources.get(GOALS) {
+                Some((Layer::Repository, source)) => match &source.gives {
+                    ContextGives::File { text, .. } => Some(text.clone()),
+                    ContextGives::Command { .. } => None,
+                },
+                _ => None,
+            };
+            given_text(&text, TextFrom::Repository)
+        });
         // A fix keeps its base place's words of the intent as that place
         // does, their source and version with them.
         let intent_brief = fix_of
@@ -1064,6 +1075,7 @@ impl Engine {
         limits::PlaceName::asked("the launch's name", &kind.name, &launch.name)
             .map_err(kind_lacks)?;
         Self::runs(&kind, &from.identity).map_err(kind_lacks)?;
+        context_runs(&kind, &from.identity.to_string(), &sources).map_err(kind_lacks)?;
         // Here and not where a file of kinds is read: an unfit one stops its
         // own launches alone.
         doors::kind(&kind).map_err(kind_lacks)?;
@@ -2448,9 +2460,45 @@ pub(crate) struct Resolved {
     declared: Declared,
     settings: KindSettings,
     every_kind: Settings,
-    /// The goals that the repository names at the revision.
-    goals: Option<String>,
     from: KindFrom,
+}
+
+/// Each stage of `kind`, a statechart's among them, by its name, with its
+/// context and its prompt.
+pub(crate) fn contexts(kind: &Kind) -> impl Iterator<Item = (&str, Option<&[ContextEntry]>, &str)> {
+    let simple = kind.stages.iter().map(|stage| {
+        let prompt = stage.prompt.as_str();
+        (stage.name.as_str(), stage.context.as_deref(), prompt)
+    });
+    let charted = kind
+        .statechart
+        .iter()
+        .flat_map(|statechart| &statechart.stages)
+        .map(|(path, stage)| {
+            let prompt = stage.prompt.as_deref().unwrap_or_default();
+            (path.as_str(), stage.context.as_deref(), prompt)
+        });
+    simple.chain(charted)
+}
+
+/// Whether a stage of `kind` lists an entry of context.
+fn lists_context(kind: &Kind) -> bool {
+    contexts(kind).any(|(_, list, _)| list.is_some_and(|list| !list.is_empty()))
+}
+
+/// Refuses `kind`, the kind `identity`, where the context of one of its
+/// stages starts no agent.
+fn context_runs(
+    kind: &Kind,
+    identity: &str,
+    sources: &crate::context::Named,
+) -> Result<(), String> {
+    match contexts(kind)
+        .find_map(|(name, list, prompt)| crate::context::refused(name, list, prompt, sources))
+    {
+        Some(why) => Err(format!("the kind {identity} cannot run: {why}")),
+        None => Ok(()),
+    }
 }
 
 /// Where a kind named with its source, or with none, is searched

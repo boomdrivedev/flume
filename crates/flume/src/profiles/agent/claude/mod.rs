@@ -68,6 +68,13 @@ pub const KIND: &str = "claude";
 /// does not list it (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own).
 pub const STANDING_PROMPT_FLAG: &str = "--append-system-prompt-file";
 
+/// The option that has Claude Code put what differs between two places, the
+/// folder and the state of git among it, after its standing prompt, in the
+/// first message, so agents whose lists begin alike read that beginning from
+/// one prompt cache
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+pub const SHARED_START_FLAG: &str = "--exclude-dynamic-system-prompt-sections";
+
 /// The revision of flume's binary, which the plugin it writes names as its
 /// version, so an agent that loaded a plugin of another revision is
 /// reported.
@@ -174,6 +181,10 @@ pub fn command_fragments() -> Vec<(&'static str, String)> {
         (
             "the option that names the session's model",
             "\"--model <model>\",\"Model for the current session.".into(),
+        ),
+        (
+            "the option that puts what differs between two places after the standing prompt",
+            "(\"--exclude-dynamic-system-prompt-sections\",\"Move per-machine sections (cwd, env info, memory paths, git status) from the system prompt into the first user message.".into(),
         ),
         (
             "the standing prompt's file read as --append-system-prompt's text, and its words where none is",
@@ -484,7 +495,8 @@ impl Agent for Claude {
 
     /// `claude [<the options of its list>] --plugin-dir <plugin> --settings <file> [--resume
     /// <session>] [--model <m>] [--effort <word>] [--permission-mode
-    /// <mode>] [--append-system-prompt-file <file>]` in the place. The
+    /// <mode>] --exclude-dynamic-system-prompt-sections
+    /// [--append-system-prompt-file <file>]` in the place. The
     /// agent's resolved own settings are written as one JSON object to the
     /// file it lists beside the start's record and named by `--settings`,
     /// with flume's own keys, and never a file a layer named ([`settings`];
@@ -591,6 +603,7 @@ impl Agent for Claude {
         if let Some(mode) = mode {
             args.extend([mode::FLAG.to_string(), mode.to_string()]);
         }
+        args.push(SHARED_START_FLAG.to_string());
         if let Some(standing) = standing {
             // A file that cannot be written is named all the same, as the
             // plugin is: Claude Code's words that it is missing are the

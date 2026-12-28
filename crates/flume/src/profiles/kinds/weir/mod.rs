@@ -27,9 +27,11 @@
 //! Every agents table's `programs`, each program's own settings, is read by
 //! flume's one reader of them, a file it names read as a prompt is
 //! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
-//! A repository's `[prompt]` is flume's own table, and its `goals` the path
-//! of the file whose text its places' agents start with
-//! (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+//! A repository's `[context]` is flume's own table, each table in it a source
+//! of context by its name: `run`, a command's words, or `file`, a path beside
+//! the declaration, and `plugin`, the plugin that the source comes with. It is
+//! read at the default branch alone
+//! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 //! A prompt is a path relative to its declaration's file, read beside it:
 //! at the same revision for a repository's, on disk for a launch's, and
 //! from the binary for flume's own, whose versions are each a declaration
@@ -44,10 +46,9 @@
 //! again as a declaration of it alone, and each state's stage parameters by
 //! the state's path, a state's `prompt` in its `params` read beside the
 //! declaration as a simple stage's prompt is, and its `standing`, the file
-//! of its agents' standing instructions, the same way. `goals` and `intent`
-//! beside them, each `true` or `false`, say whether its agents start with the
-//! goals and with the intent's words, and a state that names neither takes
-//! both
+//! of its agents' standing instructions, the same way. `context`
+//! beside them lists what its agents start with, in order, and an entry of a
+//! simple stage's own `agents` gives it for that stage
 //! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 //! `command` is the last key of `params` that weir does not name and the
 //! profile reads: a command stage's program and its arguments as a list of words, its
@@ -120,9 +121,9 @@ use crate::own::{self, Reader};
 use flume_seams::doors;
 use flume_seams::{
     Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, CommandProgram,
-    Deliverable, HeldFrom, Join, Kind, KindIdentity, KindNamed, KindSettings, KindStatechart,
-    Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged, Revision, RulesRead, Settings,
-    SourceRead, Stage, StageCommand,
+    ContextEntry, ContextRead, ContextSource, Deliverable, HeldFrom, Join, Kind, KindIdentity,
+    KindNamed, KindSettings, KindStatechart, Kinds, KindsRead, LockEntry, LockRead, PackageRead,
+    Packaged, Revision, Settings, SourceRead, Stage, StageCommand, CONTEXT_FROM,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -203,8 +204,8 @@ const KIND_TOML: &str = "kind.toml";
 /// writes and search the rules where the brief names none, and gives a
 /// retry's words last, and a landing of fix@3 is a `fix`. Each stage of these
 /// three names the skills and the tools that its session starts with, and
-/// each but change@14's apply asks for the text of each rule that the launch
-/// names (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+/// each lists the context that its agent starts with, change@14's apply none
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 /// Each of their prompts holds four standing lines
 /// (an-agent-ends-only-the-processes-it-started,
 /// an-agent-in-a-place-calls-no-git-remote-where-sluice-runs). change@14's
@@ -531,7 +532,6 @@ impl Kinds for Weir {
                     kinds: vec![],
                     settings: BTreeMap::new(),
                     agents: Box::default(),
-                    goals: None,
                 }
             }
             Err(reason) => return KindsRead::CouldNotRead { reason },
@@ -617,13 +617,13 @@ impl Kinds for Weir {
         }
     }
 
-    /// `.config/flume.toml`'s `[rules]` at the default branch as the host's
-    /// copy holds it, with no call to a remote
+    /// `.config/flume.toml`'s `[context]` and each file that it names, at the
+    /// default branch as the host's copy holds it, with no call to a remote
     /// (flumes-reads-start-no-git-process).
-    fn read_rules(&self, repository: &str) -> RulesRead {
-        match rules_held(repository) {
-            Ok(command) => RulesRead::Read { command },
-            Err(reason) => RulesRead::CouldNotRead { reason },
+    fn read_context(&self, repository: &str) -> ContextRead {
+        match sources_held(repository) {
+            Ok(sources) => ContextRead::Read { sources },
+            Err(reason) => ContextRead::CouldNotRead { reason },
         }
     }
 
@@ -1025,53 +1025,35 @@ fn binding_on(reader: &git::Reader, branch: String) -> Result<BindingHeld, Strin
     })
 }
 
-/// `.config/flume.toml`'s command for all the repository's rules read at the
-/// default branch, as [`declared_on`] reads the declaration.
-fn rules_held(repository: &str) -> Result<Option<Vec<String>>, String> {
+/// The sources that `.config/flume.toml` names at the default branch, as
+/// [`declared_on`] reads the declaration, each file's text read at the same
+/// revision.
+fn sources_held(repository: &str) -> Result<BTreeMap<String, ContextSource>, String> {
     let (reader, branch) = at_default(repository)?;
     let (revision, _, text) = declared_on(&reader, &branch)?;
     let Some(text) = text else {
-        return Ok(None);
+        return Ok(BTreeMap::new());
     };
-    rules_command(&text).map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))
+    let beside = |path: &str| {
+        let in_tree = tree_path(&declarations_folder(), path)
+            .ok_or_else(|| format!("{path} lies outside the repository"))?;
+        let text = reader
+            .file(&revision.0, &in_tree)?
+            .ok_or_else(|| format!("{in_tree} is not in the revision"))?;
+        Ok((in_tree, text))
+    };
+    root_of(&text)
+        .and_then(|root| crate::context::sources_of(root.get("context"), &beside))
+        .map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))
 }
 
-/// The words of `command` in a declaration's `[rules]` table, none where
-/// there is no table or no key. The table is flume's own, beside the kinds,
-/// as `[profiles]` is. It takes `command`, for all the rules, and `one`, the
-/// command that prints one rule, whose value nothing here reads; any other
-/// key is refused
-/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
-fn rules_command(text: &str) -> Result<Option<Vec<String>>, String> {
-    let root = root_of(text)?;
-    let Some(table) = root.get("rules") else {
-        return Ok(None);
-    };
-    let Some(table) = table.as_table() else {
-        return Err("rules: must be a table that gives rules.command".into());
-    };
-    if let Some(key) = table.keys().find(|key| *key != "command" && *key != "one") {
-        return Err(format!(
-            "rules.{key}: is no key of the table [rules], which takes command and one"
-        ));
-    }
-    let Some(command) = table.get("command") else {
-        return Ok(None);
-    };
-    let words: Option<Vec<String>> = command.as_array().and_then(|words| {
-        words
-            .iter()
-            .map(|word| word.as_str().filter(|word| !word.is_empty()))
-            .map(|word| word.map(str::to_string))
-            .collect()
-    });
-    words
-        .filter(|words| !words.is_empty())
-        .map(Some)
-        .ok_or_else(|| {
-            "rules.command: must be a list of the command's words, one at least and none empty"
-                .into()
-        })
+/// The folder of the declaration in a repository's tree, which each path
+/// that it names is relative to.
+fn declarations_folder() -> String {
+    Path::new(DECLARATION)
+        .parent()
+        .map(|parent| parent.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// A declaration's tables.
@@ -1131,10 +1113,7 @@ fn read_in_tree(
     file: &dyn Fn(&str) -> Result<Option<String>, String>,
     at: &str,
 ) -> KindsRead {
-    let directory = Path::new(DECLARATION)
-        .parent()
-        .map(|parent| parent.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let directory = declarations_folder();
     read(text, Whose::Repository, &|path| {
         let in_tree = tree_path(&directory, path)
             .ok_or_else(|| format!("{path} lies outside the repository"))?;
@@ -1185,40 +1164,17 @@ fn read(text: &str, whose: Whose, beside: Reader) -> KindsRead {
         Whose::Repository => every_kind(&declaration.sections, beside, &mut problems),
         Whose::Launch => Settings::default(),
     };
-    let goals = match whose {
-        Whose::Repository => goals(&declaration.sections, beside, &mut problems),
-        Whose::Launch => None,
-    };
     if problems.is_empty() {
         KindsRead::Read {
             kinds,
             settings,
             agents: Box::new(agents),
-            goals,
         }
     } else {
         KindsRead::CouldNotRead {
             reason: problems.join("; "),
         }
     }
-}
-
-/// The text of the file that `goals` of a repository's `[prompt]`, among the
-/// declaration's `sections`, names, read as a stage's prompt is; none where
-/// it names none. A value that is no path of a file that `beside` can read
-/// is a problem that names `prompt.goals`
-/// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
-fn goals(sections: &Table, beside: Reader, problems: &mut Vec<String>) -> Option<String> {
-    let table = sections.get("prompt")?;
-    let read = match table.as_table() {
-        None => Err("must be a key of a table, [prompt]".to_string()),
-        Some(table) => match table.get("goals")? {
-            Value::String(path) => beside(path).map(|(_, text)| text),
-            _ => Err("must be the path of the goals' file, a string".into()),
-        },
-    };
-    read.map_err(|reason| problems.push(format!("prompt.goals: {reason}")))
-        .ok()
 }
 
 /// A repository's `[agents]`, its settings for every kind it runs, among
@@ -1561,33 +1517,11 @@ fn map_chart_stage(
                 problems,
             )
         });
-    let entries = match &params.agents {
-        Some(weir_kinds::ParamAgents::Entries(entries)) => &entries[..],
-        _ => &[],
-    };
-    let in_entries = asks_in_entries(entries, &format!("{at}.params.agents"), problems);
-    let in_params = state
+    let context = state
         .and_then(|state| state.params.as_ref())
-        .is_some_and(|params| asks_for_rules(params, &format!("{at}.params"), problems));
-    // `false` leaves the layer out, and a stage that says nothing takes it
-    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
-    let mut leaves_out = |key: &str| match state
-        .and_then(|state| state.params.as_ref())
-        .and_then(|params| params.get(key))
-    {
-        None | Some(Value::Boolean(true)) => false,
-        Some(Value::Boolean(false)) => true,
-        Some(_) => {
-            problems.push(format!("{at}.params.{key}: must be `true` or `false`"));
-            false
-        }
-    };
-    let (without_goals, without_intent) = (leaves_out("goals"), leaves_out("intent"));
+        .and_then(|params| context_in(params, &format!("{at}.params"), problems));
     ChartStage {
         command,
-        work_rules: in_entries || in_params,
-        repository_rules: params.repository_rules,
-        repository_rules: params.repository_rules,
         agents,
         join,
         deliverables: params
@@ -1600,8 +1534,7 @@ fn map_chart_stage(
         on_fail: params.on_fail.clone(),
         send_back_limit,
         standing,
-        without_goals,
-        without_intent,
+        context,
     }
 }
 
@@ -1724,57 +1657,108 @@ fn map_stage(
         // leaves it out as not hibernating, and never reads its sections
         // for it (flume-defines-no-field-of-the-kind-format).
         hibernates: stage.hibernate.unwrap_or(false),
-        work_rules: asks_in_entries(&stage.agents, &format!("{at}.agents"), problems),
-        repository_rules: stage.repository_rules,
+        context: context_in_entries(&stage.agents, &format!("{at}.agents"), problems),
         standing,
-        without_goals: false,
-        without_intent: false,
     }
 }
 
-/// Whether `table` at `at` asks for the rules of the work, by its
-/// `work_rules`: a state's `params` or an entry of a stage's own `agents`,
-/// each of which weir gives as written, since it is its reader's. So flume
-/// names no field of the format (flume-defines-no-field-of-the-kind-format).
-/// A value that is no boolean is a problem naming the field.
-fn asks_for_rules(table: &Table, at: &str, problems: &mut Vec<String>) -> bool {
-    match table.get(WORK_RULES) {
-        None => false,
-        Some(Value::Boolean(asks)) => *asks,
-        Some(_) => {
-            problems.push(format!(
-                "{at}.{WORK_RULES}: must be true or false, whether the stage gets the text of each rule of its work"
-            ));
-            false
+/// The `context` of `table` at `at`, a state's `params` or an entry of a
+/// stage's own `agents`, each of which weir gives as written, since it is its
+/// reader's. So flume names no field of the format
+/// (flume-defines-no-field-of-the-kind-format). None where the table gives
+/// none. An entry that is neither a name nor an ask of a source is a problem
+/// naming it.
+fn context_in(table: &Table, at: &str, problems: &mut Vec<String>) -> Option<Vec<ContextEntry>> {
+    let at = format!("{at}.{CONTEXT}");
+    let Some(list) = table.get(CONTEXT)?.as_array() else {
+        problems.push(format!(
+            "{at}: must be a list of what the stage's agent starts with, each a name or a table that asks a source"
+        ));
+        return None;
+    };
+    let entries = list.iter().enumerate().filter_map(|(n, entry)| {
+        context_entry(entry)
+            .map_err(|reason| problems.push(format!("{at}[{n}]: {reason}")))
+            .ok()
+    });
+    Some(entries.collect())
+}
+
+fn context_entry(entry: &Value) -> Result<ContextEntry, String> {
+    match entry {
+        Value::String(name) if !name.trim().is_empty() => Ok(ContextEntry::Name(name.clone())),
+        Value::Table(words) => {
+            let from = words.get(CONTEXT_FROM).and_then(Value::as_str);
+            if from.is_none_or(|from| from.trim().is_empty()) {
+                return Err(format!(
+                    "must name the source that it asks, as `{CONTEXT_FROM}`"
+                ));
+            }
+            words
+                .iter()
+                .map(|(word, value)| Ok((word.clone(), as_json(value)?)))
+                .collect::<Result<_, String>>()
+                .map(ContextEntry::Asks)
         }
+        _ => Err("must be a name, or a table that asks a source".into()),
     }
 }
 
-/// Whether an entry of a stage's own `agents` at `at` asks for the rules of
-/// the work.
-fn asks_in_entries(entries: &[Table], at: &str, problems: &mut Vec<String>) -> bool {
-    let asks: Vec<bool> = entries
+/// `value` as the JSON that a source reads of it.
+fn as_json(value: &Value) -> Result<serde_json::Value, String> {
+    Ok(match value {
+        Value::String(text) => text.clone().into(),
+        Value::Integer(number) => (*number).into(),
+        Value::Float(number) if number.is_finite() => (*number).into(),
+        Value::Float(number) => return Err(format!("{number} is no number of JSON")),
+        Value::Boolean(yes) => (*yes).into(),
+        Value::Datetime(at) => {
+            return Err(format!(
+                "{at} is a time, which JSON has none of: write it as a string"
+            ))
+        }
+        Value::Array(values) => values.iter().map(as_json).collect::<Result<_, _>>()?,
+        Value::Table(words) => serde_json::Value::Object(
+            words
+                .iter()
+                .map(|(word, value)| Ok((word.clone(), as_json(value)?)))
+                .collect::<Result<_, String>>()?,
+        ),
+    })
+}
+
+/// The context that a stage's own `agents` at `at` give, one list at most:
+/// a stage has one, whichever of its agents runs.
+fn context_in_entries(
+    entries: &[Table],
+    at: &str,
+    problems: &mut Vec<String>,
+) -> Option<Vec<ContextEntry>> {
+    let mut lists: Vec<_> = entries
         .iter()
         .enumerate()
-        .map(|(n, entry)| asks_for_rules(entry, &format!("{at}[{n}]"), problems))
+        .filter_map(|(n, entry)| context_in(entry, &format!("{at}[{n}]"), problems))
         .collect();
-    asks.contains(&true)
+    if lists.len() > 1 {
+        problems.push(format!("{at}: gives {CONTEXT} in more than one entry"));
+    }
+    lists.pop()
 }
 
 /// The settings `table` at `at`, an agents table that is no stage's own,
-/// which says how agents run and not what a stage gets: a `work_rules` in it
-/// is a problem naming the field.
+/// which says how agents run and not what a stage gets: a `context` in it is
+/// a problem naming the field.
 fn map_settings(table: &Table, at: &str, beside: Reader, problems: &mut Vec<String>) -> Settings {
-    if table.contains_key(WORK_RULES) {
+    if table.contains_key(CONTEXT) {
         problems.push(format!(
-            "{at}.{WORK_RULES}: a stage asks for the rules of its work itself, in its params or in an entry of its own agents, and no other table gives it"
+            "{at}.{CONTEXT}: a stage lists its context itself, in its params or in an entry of its own agents, and no other table gives it"
         ));
     }
     map_agent(table, at, beside, problems)
 }
 
-/// The key by which a stage asks for the rules of its work.
-const WORK_RULES: &str = "work_rules";
+/// The key by which a stage lists what its agent starts with.
+const CONTEXT: &str = "context";
 
 fn map_deliverable(deliverable: &weir_kinds::Deliverable) -> Deliverable {
     match deliverable {
@@ -1960,7 +1944,6 @@ mod tests {
                     kinds: vec![],
                     settings: BTreeMap::new(),
                     agents: Box::default(),
-                    goals: None,
                 };
             };
             read_in_tree(text, &|at| Ok(tree.get(at).cloned()), "the-revision")
@@ -2477,13 +2460,11 @@ model = "sonnet"
             kinds,
             settings,
             agents,
-            goals,
         } = repository.read()
         else {
             panic!("the declaration did not read");
         };
         assert!(kinds.is_empty());
-        assert_eq!(goals, None);
         assert_eq!(
             agents.model.as_ref().and_then(flume_seams::PerProgram::one),
             Some("opus")
@@ -3065,7 +3046,6 @@ agents = [{ instructions = "keep it short" }]
                 kinds: vec![],
                 settings: Default::default(),
                 agents: Box::default(),
-                goals: None,
             }
         );
     }

@@ -146,11 +146,11 @@
 
 use crate::profiles::kinds::weir::source_fault;
 use flume_seams::{
-    read_span, Account, ConfigLayer, ConfigValue, HostConfiguration, HostSource, HostSourceRead,
-    KindSessions, KindSettings, LabelFrom, LabelHeld, LocalLayer, NamedBy, PinnedKey, Pool,
-    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, SelectorMatch, Servers, SetVersions,
-    Settings, Share, StageSession, Strategy, Stream, StreamDisplay, StreamFrom, StreamHeld,
-    TelemetryTable, View, ViewHeld, DEFAULT_STREAM, ENDS_EXPIRE, SET,
+    read_span, Account, ConfigLayer, ConfigValue, ContextSource, HostConfiguration, HostSource,
+    HostSourceRead, KindSessions, KindSettings, LabelFrom, LabelHeld, LocalLayer, NamedBy,
+    PinnedKey, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, SelectorMatch,
+    Servers, SetVersions, Settings, Share, StageSession, Strategy, Stream, StreamDisplay,
+    StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM, ENDS_EXPIRE, SET,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -168,7 +168,7 @@ const PRINTED: &str = "printed";
 /// every stage's and one stage's, a repository's for every kind, a
 /// stream's and every agent's, each of its settings and in its `programs`
 /// each program's `file` and each of its own settings a key of its own,
-/// and each plugin's folder
+/// each plugin's folder, and each source of context
 /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 /// Each is one unit, its value taken whole. A change that gives the local
 /// layer another key adds it here. The local layer's `[[selectors]]` are
@@ -213,6 +213,7 @@ pub const LOCAL_KEYS: &[&[&str]] = &[
     &["repos", "*", "agents", "programs", "*", "file"],
     &["repos", "*", "agents", "programs", "*", "settings", "*"],
     &["plugins", "*"],
+    &["context", "*"],
     &["agents", "*"],
     &["agents", "programs", "*", "file"],
     &["agents", "programs", "*", "settings", "*"],
@@ -310,6 +311,11 @@ pub struct HostConfig {
     /// Where each plugin stands, its `[plugins]`, by the plugin's name
     /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     pub plugins: BTreeMap<String, String>,
+    /// The sources of context that the host names, its `[context]`, by the
+    /// source's name, each file's text read with the configuration; a
+    /// repository's of the same name stands over it
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    pub context: BTreeMap<String, ContextSource>,
     /// The streams declared, by name, `default` among them always
     /// (each-place-runs-in-one-stream-that-the-host-declares).
     pub streams: BTreeMap<String, Stream>,
@@ -397,6 +403,7 @@ impl Default for HostConfig {
             every_agent: Settings::default(),
             servers: Servers::default(),
             plugins: BTreeMap::new(),
+            context: BTreeMap::new(),
             streams: BTreeMap::from([(DEFAULT_STREAM.to_string(), Stream::default())]),
             selectors: BTreeMap::new(),
             pool: None,
@@ -719,6 +726,8 @@ impl HostConfig {
         if let Some(plugins) = table.get("plugins") {
             config.plugins = plugins_of(plugins)?;
         }
+        config.context =
+            crate::context::sources_of(table.get("context"), &|path| host_file(directory, path))?;
         if let Some(host) = table.get("host") {
             let host = host.as_table().ok_or("[host] is not a table".to_string())?;
             config.agents = bound_of(host, "agents", "host")?;

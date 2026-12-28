@@ -175,6 +175,7 @@ impl Host {
         let command = self.seam.command(
             &self.scratch.path("state/fix--one").to_string_lossy(),
             settings,
+            None,
             mode,
             &own,
             &held,

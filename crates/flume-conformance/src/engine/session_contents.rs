@@ -11,6 +11,7 @@ use flume_core::machine::materials;
 use flume_core::Retry;
 use flume_seams::*;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -93,11 +94,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "session contents: One stage asks and one does not: the repository's rules name the plugin claims and its agents claims and other, code alone asks for rules, and code is given both and verify other alone",
             cites: &["32"],
             run: one_stage_asks_and_one_does_not,
-        },
-        Scenario {
-            name: "session contents: The table cannot be read: the start is refused in the words that name rules.plugin, and no terminal opens",
-            cites: &["32"],
-            run: the_table_of_rules_cannot_be_read,
         },
     ]
 }
@@ -225,13 +221,14 @@ fn nothing_named(_: &()) -> Outcome {
 
 fn two_more_tools(_: &()) -> Outcome {
     let world = World::new();
+    let more = [("search", Layer::Kind), ("fetch", Layer::Kind)];
     let tools = Settings {
-        tools: listed_names(&["search", "fetch"]),
+        tools: listed_names(&more.map(|(tool, _)| tool)),
         ..Settings::default()
     };
     declares(&world, tools, Settings::default());
     let mut expected = every_stage();
-    expected.extend([("search", Layer::Kind), ("fetch", Layer::Kind)]);
+    expected.extend(more);
     let held = given(&world)?;
     ensure_eq!(from(&held.tools), expected, "the tools of code");
     Ok(())
@@ -371,7 +368,7 @@ fn a_plugin_named_by_the_repository(_: &()) -> Outcome {
 }
 
 /// The plugins of the code agent of a `pair` whose repository names the
-/// plugin `claims` for its rules and for every agent, beside `other`, its
+/// plugin `claims` for its source `store` and for every agent, beside `other`, its
 /// code stage as `asks` changes it.
 fn plugins_where(asks: impl Fn(&mut Stage)) -> Result<Vec<String>, String> {
     let world = World::new();
@@ -387,12 +384,14 @@ fn plugins_where(asks: impl Fn(&mut Stage)) -> Result<Vec<String>, String> {
             ..Settings::default()
         },
     );
-    world.kinds.set_rules(
+    let run = vec!["rules".into(), "print-all".into()];
+    world.kinds.set_source(
         REPOSITORY,
-        RulesRead::Read {
-            plugin: Some("claims".into()),
-        },
+        "store",
+        ContextGives::Command { run },
+        Some("claims"),
     );
+    world.place.set_answer("print-all", "Every rule.");
     world.host.set_plugin("claims", Some("/opt/claims"));
     world.host.set_plugin("other", Some("/opt/other"));
     let held = given(&world)?;
@@ -405,37 +404,24 @@ fn plugins_where(asks: impl Fn(&mut Stage)) -> Result<Vec<String>, String> {
 
 fn one_stage_asks_and_one_does_not(_: &()) -> Outcome {
     let both = vec!["claims".to_string(), "other".to_string()];
-    ensure_eq!(
-        plugins_where(|stage| stage.work_rules = true)?,
-        both,
-        "the plugins of a stage that asks for the rules of its work"
-    );
-    ensure_eq!(
-        plugins_where(|stage| stage.repository_rules = true)?,
-        both,
-        "the plugins of a stage that asks for its repository's rules"
-    );
+    let asks = BTreeMap::from([(CONTEXT_FROM.to_string(), "store".into())]);
+    for entry in [ContextEntry::Asks(asks), ContextEntry::Name("store".into())] {
+        ensure_eq!(
+            plugins_where(|stage| stage.context = Some(vec![entry.clone()]))?,
+            both,
+            format!("the plugins of a stage that lists {entry}")
+        );
+    }
     ensure_eq!(
         plugins_where(|_| ())?,
         vec!["other".to_string()],
-        "the plugins of a stage that asks for none"
+        "the plugins of a stage with no list"
     );
-    Ok(())
-}
-
-fn the_table_of_rules_cannot_be_read(_: &()) -> Outcome {
-    let world = World::new();
-    declares(&world, Settings::default(), Settings::default());
-    world.kinds.set_rules(
-        REPOSITORY,
-        RulesRead::CouldNotRead {
-            reason: "rules.plugin: must be a plugin's name".into(),
-        },
+    ensure_eq!(
+        plugins_where(|stage| stage.context = Some(vec![]))?,
+        vec!["other".to_string()],
+        "the plugins of a stage with an empty list"
     );
-    let (id, code) = paired(&world)?;
-    let refusal = refusal(&world, &id)?;
-    ensure!(refusal.contains("rules.plugin"), "the refusal: {refusal}");
-    ensure!(world.terminal.opened(&code).is_none(), "a terminal opened");
     Ok(())
 }
 

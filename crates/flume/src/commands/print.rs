@@ -16,7 +16,13 @@ use flume_core::{
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded,
-    Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld, Layer, LiveProcess, LocalLayer, Made, Memories, MemoriesWay, MergeRequestFacts, Named, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds, SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld, SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
+    LabelHeld, Layer, LiveProcess, LocalLayer, Made, Memories, MemoriesWay, MergeRequestFacts,
+    Named, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom, PriorityFrom,
+    PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds, SelectorMatch, Servers,
+    SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld, SubmissionRead,
+    TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE, OWN_SOURCE,
+    REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -645,6 +651,10 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if !place.rules.is_empty() {
         lines.push(format!("  rules: {}", place.rules.join(", ")));
     }
+    // Each entry of a stage's context that nobody gives, none in silence
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    let left_out = place.context_left_out.iter();
+    lines.extend(left_out.map(|entry| format!("  starts without {entry}")));
     lines.extend(copies_lines(place.copies.as_ref(), "  "));
     lines.extend(last_read_line(place.last_read.as_ref(), "  "));
     // The origin its stages that propose name each claim with
@@ -6763,6 +6773,7 @@ mod tests {
             intent_brief: None,
             params: None,
             rules: vec![],
+            context_left_out: vec![],
             lands: true,
             phase: Phase::Live,
             readiness: Readiness::default(),
@@ -8803,6 +8814,7 @@ mod tests {
     #[test]
     fn a_places_rules_line() {
         let place = PlaceStatus {
+            context_left_out: vec!["code: goals, since nobody gives it".into()],
             rules: vec!["b-rule@2".into(), "a-rule@1".into()],
             ..a_place()
         };
@@ -8811,8 +8823,16 @@ mod tests {
             lines.contains(&"  rules: b-rule@2, a-rule@1".to_string()),
             "{lines:?}"
         );
+        assert!(
+            lines.contains(&"  starts without code: goals, since nobody gives it".to_string()),
+            "{lines:?}"
+        );
         let bare = place_lines(&a_place());
         assert!(!bare.iter().any(|line| line.contains("rules:")), "{bare:?}");
+        assert!(
+            !bare.iter().any(|line| line.contains("without")),
+            "{bare:?}"
+        );
     }
 
     /// place-status's "A stage's reason in the person's form": a code stage
@@ -8979,8 +8999,8 @@ mod tests {
                 }],
                 unread: None,
             },
-            RoomWanted::Rule {
-                rule: "a-rule@1".into(),
+            RoomWanted::Context {
+                source: "boom".into(),
                 why: "it exited 2:\nno claim has the name a-rule".into(),
             },
             RoomWanted::Paused {
@@ -9013,7 +9033,7 @@ mod tests {
             lines,
             [
                 "its conversation, which process 4242 still runs",
-                "the rule a-rule@1, which flume could not read: it exited 2: no claim has the name a-rule",
+                "the text of its context that boom gives, which flume could not read: it exited 2: no claim has the name a-rule",
                 "a pause, the live control ctl-1 paused the stream work for the drive local's places",
                 "room, the stream work at its bound of 5",
                 "room, the stream work's room left, held reserved for operation",
@@ -9026,11 +9046,11 @@ mod tests {
         );
     }
 
-    /// host-queue's "The person's form": why the rules could not be read
+    /// host-queue's "The person's form": why a source could not be asked
     /// stands on the entry's one line, though the command's words stood on
     /// two.
     #[test]
-    fn unread_rules_in_the_persons_form() {
+    fn an_unasked_source_in_the_persons_form() {
         let line = queued_line(&Queued {
             place: flume_seams::PlaceId::new("/r/places/plan--one"),
             stage: "propose".into(),
@@ -9038,33 +9058,31 @@ mod tests {
             label: None,
             priority: 0,
             since: Some(5),
-            wants: RoomWanted::Rules {
+            wants: RoomWanted::Context {
+                source: "boom".into(),
                 why: "it exited 2:\n  no store for the drive\n".into(),
             },
         });
         assert!(
             line.ends_with(
-                "waits: the rules of its repository, which flume could not read: it exited 2: no store for the drive"
+                "waits: the text of its context that boom gives, which flume could not read: it exited 2: no store for the drive"
             ),
             "{line}"
         );
         assert_eq!(line.lines().count(), 1, "{line}");
     }
 
-    /// place-status's "The person's form": what a start was given of its
-    /// repository's rules stands on a line of its own, whole.
+    /// place-status's "The person's form": what a start was given for an
+    /// entry of its context stands on a line of its own, whole.
     #[test]
-    fn a_starts_repository_rules_line() {
+    fn a_starts_context_line() {
         let value = format!(
-            "devenv shell -- boom rules, 113446 characters, sha256:{}",
+            "boom {{\"of\":\"repository\"}}: boom rules, 113446 characters, sha256:{}",
             "0a".repeat(32)
         );
-        let agent = with_own(
-            &[("repository_rules", Layer::Repository, &value, None)],
-            None,
-        );
+        let agent = with_own(&[("context.2", Layer::Repository, &value, None)], None);
         let lines = agent_lines(&agent, "work", "change");
-        let line = format!("    repository_rules = {value} (from repository)");
+        let line = format!("    context.2 = {value} (from repository)");
         assert!(lines.contains(&line), "{lines:?}");
     }
 

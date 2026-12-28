@@ -28,8 +28,8 @@ use flume::host::config::HostConfig;
 use flume::host::process::Listed;
 use flume::profiles::agent::claude::record::{self, Asking, Failure, Record, Started};
 use flume::profiles::agent::claude::{
-    as_received, as_sent, digest, written, Claude, NAME, PLUGIN, REVISION, STANDING_PROMPT_FLAG,
-    TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT,
+    as_received, as_sent, digest, written, Claude, NAME, PLUGIN, REVISION, SHARED_START_FLAG,
+    STANDING_PROMPT_FLAG, TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT,
 };
 use flume::profiles::agent::claude::{carry, effort, live, settings, transcript, windows};
 use flume::profiles::terminal::common::{asked, Asked};
@@ -866,6 +866,7 @@ fn the_standing_prompt_goes_whole_by_the_starts_file() {
                 .into_owned(),
             "--model".into(),
             "opus".into(),
+            SHARED_START_FLAG.into(),
             STANDING_PROMPT_FLAG.into(),
             file.to_string_lossy().into_owned(),
         ]

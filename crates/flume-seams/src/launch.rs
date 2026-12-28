@@ -81,8 +81,7 @@ pub struct Launch {
     pub title: Option<String>,
     /// The goals that the place's agents start with, a text from the
     /// caller, given as written. It is none when the caller gives none, and
-    /// the goals are then those that the repository names at the base's
-    /// revision
+    /// the goals are then those of the file that the repository names
     /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goals: Option<String>,

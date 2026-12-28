@@ -9,6 +9,7 @@
 
 use crate::accounts::{Choice, Programs};
 use crate::base::base_place;
+use crate::context::{ContextUnread, ContextWanted, StartContext};
 use crate::ends::tidied_in;
 use crate::hibernate::{hibernated_waiting, hibernating};
 use crate::joined::SharedState;
@@ -21,7 +22,6 @@ use crate::machine::asks::requests::{
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
-use crate::rules::{RuleUnread, RulesWanted, StartRules};
 use crate::start::{headed, Start, Starts};
 use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
@@ -125,9 +125,8 @@ impl Engine {
     /// whose layers name no program, on a pool, is filled with the profile
     /// of the program of the account a start would choose over one reading
     /// of the queue, else of the first account in the pool's order whose
-    /// program can run it. The rules of its repository, where the stage asks
-    /// for them, are read as a start reads them, and nothing is kept of the
-    /// read.
+    /// program can run it. The sources that its context asks are asked as a
+    /// start asks them, and nothing is kept of what they give.
     pub fn prompt(&self, place: &PlaceId, stage: &str) -> Answer {
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
@@ -143,26 +142,29 @@ impl Engine {
             self.agent_on_pool(&held.place, declared, resolved)
                 .or_else(|| self.agent_for(resolved, stage).ok())
         });
-        let rules = match (&resolved, declared.repository_rules) {
-            (Ok(resolved), true) => {
-                let read = RulesWanted::of(&held.place, stage, resolved)
-                    .map_err(|why| RuleUnread { why })
-                    .and_then(|wanted| self.read_rules(&wanted));
-                match read {
-                    Ok(StartRules { every, .. }) => every,
-                    Err(RuleUnread { why }) => {
-                        return Answer::refused(format!(
-                            "the stage {stage} starts with the rules of its repository, which flume could not read: {why}"
-                        ))
-                    }
-                }
+        let context = resolved
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|resolved| {
+                let sources = self.sources_of(&held.place.repository);
+                ContextWanted::of(&held.place, declared, resolved, sources)
+            })
+            .map(|wanted| self.read_context(&wanted));
+        let context = match context {
+            Ok(Ok(context)) => context,
+            Ok(Err(ContextUnread { source, why })) => {
+                return Answer::refused(format!(
+                    "the stage {stage} starts with what {source} gives, which flume could not read: {why}"
+                ))
             }
-            _ => None,
+            // Its settings refuse its start, and its prompt is given all
+            // the same.
+            Err(_) => StartContext::default(),
         };
         let settings = resolved
             .map(|resolved| resolved.settings)
             .unwrap_or_default();
-        let standing = self.standing_prompt_of(declared, rules.as_deref(), &settings);
+        let standing = context.standing(declared, &settings);
         let head = self
             .history
             .head(&held.place.repository, &held.place.branch)
@@ -170,23 +172,6 @@ impl Engine {
         let group = self.group_at(&held, index, &head);
         let listed = self.may_name(&held);
         let kinds = self.kinds_named(&held);
-        // Read as a fresh start reads them, and nothing kept of it.
-        let rules = match held.place.rules.first().filter(|_| declared.work_rules) {
-            None => None,
-            Some(_) => {
-                let wanted =
-                    resolved.and_then(|resolved| RulesWanted::of(&held.place, stage, &resolved));
-                match wanted.map(|wanted| self.read_rules(&wanted)) {
-                    Ok(Ok(text)) => Some(text),
-                    Ok(Err(RuleUnread { rule, why })) => {
-                        return Answer::refused(format!(
-                            "the stage {stage}'s prompt holds the rule {rule}, which flume could not read: {why}"
-                        ))
-                    }
-                    Err(why) => return Answer::refused(why),
-                }
-            }
-        };
         match self.fill(
             &held,
             index,
@@ -201,7 +186,6 @@ impl Engine {
             &listed,
             &kinds,
             None,
-            rules.is_some(),
         ) {
             Ok(text) => {
                 let takes =

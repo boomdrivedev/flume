@@ -398,6 +398,7 @@ pub const HOMES: &[Fact] = &[
     row(338, "EndOf.BranchHeld", "since", Home::Drive, "WaitBegan.waiting_since_at", "6"),
     row(344, "StartHeld", "stop_asked", Home::Drive, "StopRequested.run_id", ""),
     row(348, "StartHeld", "holds", Home::Material, "StageStarted.start_file", ""),
+    row(349, "StartHeld", "standing", Home::Material, "StageStarted.start_file", ""),
 ];
 
 #[cfg(test)]

@@ -418,7 +418,7 @@ fn a_change_runs_with_what_its_stages_name() {
     }
     host.repository.write(
         ".config/flume.toml",
-        &format!("{BINDING}\n[rules]\nplugin = \"boom\"\n"),
+        &format!("{BINDING}\n[context.boom]\nrun = [\"true\"]\nplugin = \"boom\"\n"),
     );
     host.repository
         .commit("the repository's skills and its rules' plugin");

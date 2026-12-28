@@ -240,6 +240,7 @@ fn place_status() -> PlaceStatus {
         }),
         params: Some("/d/places/1/fix--one/params".into()),
         rules: vec!["b-rule@2".into(), "a-rule@1".into()],
+        context_left_out: vec!["code: goals, since nobody gives it".into()],
         lands: true,
         phase: Phase::Over {
             over: Over::Landed {
@@ -2271,6 +2272,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].name",
             "status.places[].params",
             "status.places[].rules",
+            "status.places[].context_left_out",
             "status.places[].phase",
             "status.places[].phase.over",
             "status.places[].phase.over.kept",

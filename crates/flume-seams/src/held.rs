@@ -1912,7 +1912,7 @@ pub struct GivenText {
 pub enum TextFrom {
     /// The launch gave it.
     Launch,
-    /// The repository named its file, read at the base's revision.
+    /// The file that the repository's default branch names held it.
     Repository,
     /// The repository's claims store held it: an intent's words alone,
     /// since the store keeps no signals of an intent.
@@ -2829,12 +2829,26 @@ impl Made {
     }
 }
 
+/// What a start's standing prompt held: its text byte for byte, or none
+/// where no part of it was there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandingHeld {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
 /// One start of a stage and its agent, or of a command stage's run.
 /// Whether its agent lives is never a flag of its own: it is the one
 /// observation of the agent, which [`StartHeld::observed`] caches
 /// (one-observation-says-whether-a-starts-agent-lives).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartHeld {
+    /// The standing prompt that its conversation began with, which each
+    /// start that goes on with the conversation keeps; none for a command's
+    /// run and for a start of a flume that kept none
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<StandingHeld>,
     /// Whether it is a command stage's run, which is no agent: it took no
     /// room and no account, and its terminal runs its command; false for
     /// an agent's start.

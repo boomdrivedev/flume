@@ -168,6 +168,14 @@
 
   plugins.review = "/opt/agent-plugins/review";
 
+  context.claims = {
+    run = [
+      "claims"
+      "print"
+    ];
+    plugin = "review";
+  };
+
   telemetry = {
     send = true;
     collector = "http://localhost:4318";

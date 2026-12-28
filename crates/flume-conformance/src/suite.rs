@@ -202,9 +202,10 @@ impl Place for LaxPlace {
         &self,
         place: &PlaceRef,
         words: &[String],
+        input: &str,
         env: &BTreeMap<String, String>,
     ) -> Answered {
-        self.0.place.answer(place, words, env)
+        self.0.place.answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {

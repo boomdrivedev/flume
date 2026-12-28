@@ -12,6 +12,7 @@
 
 use crate::accounts::{Choice, Programs};
 use crate::batch::Carries;
+use crate::context::{asks_a_command, ContextUnread, ContextWanted, StartContext};
 use crate::joined::LeftOpen;
 use crate::machine::asks::runs::{
     AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered, OpeningEnded,
@@ -23,7 +24,6 @@ use crate::prompt::{
     after_roles, asks, group_text, may_name, notes_path, render, session_part, way_to_stop_short,
 };
 use crate::room::Admit;
-use crate::rules::{RuleUnread, RulesWanted, StartRules};
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
 use crate::start_record::{record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE};
 use crate::{repository_id, Engine};
@@ -46,9 +46,9 @@ pub(crate) enum Claim {
 /// Why a claim wrote no start as live.
 pub(crate) enum Unclaimed {
     Not(Start),
-    /// Nothing is written: the start wants its repository's rules read
+    /// Nothing is written: the start wants its stage's context read
     /// first, by a caller that has left the lock of the host's room.
-    Rules(Box<RulesWanted>),
+    Context(Box<ContextWanted>),
 }
 
 impl From<Start> for Unclaimed {
@@ -469,57 +469,6 @@ impl Engine {
         }
     }
 
-    /// The standing prompt of an agent of `stage` in `place` that starts
-    /// with `settings`: the place's goals, its intent's words, the stage's
-    /// standing instructions and the settings' instructions, each as
-    /// written. It reads only what the place keeps, so each start of the
-    /// stage, and each other place of the same repository, intent and
-    /// stage, gets the same bytes. The goals and the intent's words are left
-    /// out where the stage says so, which its kind alone decides
-    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
-    /// The order is fixed
-    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order,
-    /// a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work).
-    pub(crate) fn standing_prompt_of(
-        &self,
-        place: &PlaceRecord,
-        stage: &Stage,
-        settings: &Settings,
-    ) -> Option<String> {
-        crate::prompt::standing_prompt([
-            place
-                .goals
-                .as_ref()
-                .filter(|_| !stage.without_goals)
-                .map(|goals| goals.text.as_str()),
-            place
-                .intent_brief
-                .as_ref()
-                .filter(|_| !stage.without_intent)
-                .map(|words| words.text.as_str()),
-            stage.standing.as_deref(),
-            settings.instructions.as_deref(),
-        ])
-    }
-
-    /// The standing prompt of an agent of `stage` that starts with
-    /// `settings`: its repository's `rules`, where the stage asks for them,
-    /// and the settings' instructions, each as written, so each place's
-    /// agent of the stage gets the same bytes. The order is fixed
-    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order,
-    /// a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work).
-    pub(crate) fn standing_prompt_of(
-        &self,
-        stage: &Stage,
-        rules: Option<&str>,
-        settings: &Settings,
-    ) -> Option<String> {
-        crate::prompt::standing_prompt([
-            rules.filter(|_| stage.repository_rules),
-            settings.instructions.as_deref(),
-        ])
-    }
-
     /// The stage's prompt filled for `identity`'s start, or the first
     /// part it asks for with nothing to fill it
     /// (a-prompt-is-filled-whole-and-never-sent-with-a-blank). The way to
@@ -536,8 +485,7 @@ impl Engine {
     /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
     /// The start's `batch`, what waits at the address of the place's agent,
     /// comes just before the way to stop short, wherever its template puts
-    /// that way. An agent that got its repository's rules, `rules`, is told
-    /// there that a subagent holds none of them.
+    /// that way.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
         &self,
@@ -550,7 +498,6 @@ impl Engine {
         listed: &[AnsweringRole],
         kinds: &BTreeMap<String, String>,
         batch: Option<&str>,
-        rules: bool,
     ) -> Result<String, PromptPart> {
         let place = &held.place;
         let stage = held.declared(index);
@@ -578,16 +525,11 @@ impl Engine {
         // An agent that starts with the words of its intent is told how to read the
         // intent again
         // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
-        let again = place
-            .intent_brief
-            .as_ref()
-            .filter(|_| !stage.without_intent)
-            .map(|_| crate::prompt::INTENT_AGAIN);
+        let again =
+            crate::context::holds_the_intent(place, stage).then_some(crate::prompt::INTENT_AGAIN);
         let stop_short = agent.map(|agent| {
             let way = way_to_stop_short(agent, identity);
             [batch, proposing.as_deref(), again, Some(&way)]
-            let subagents = rules.then_some(crate::prompt::RULES_AND_SUBAGENTS);
-            [batch, proposing.as_deref(), subagents, Some(&way)]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
@@ -622,7 +564,7 @@ impl Engine {
                 PromptPart::Checks => checks.clone(),
             }
         };
-        let mut text = render(&stage.prompt, fill, rules)?;
+        let mut text = render(&stage.prompt, fill)?;
         if !asks(&stage.prompt, PromptPart::Needs) {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
@@ -682,30 +624,30 @@ impl Engine {
     /// two settles at once never start past the bound
     /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
     /// The agent is opened once the lock is released. Otherwise the stage
-    /// waits for room with its words. The rules of its repository, where the
-    /// stage asks for them, are read once the lock is released too, and the
-    /// room is then judged anew, so a slow command holds up no other start.
+    /// waits for room with its words. The sources that its context asks are
+    /// asked once the lock is released too, and the room is then judged anew,
+    /// so a slow command holds up no other start.
     pub(crate) fn start_stage(&self, id: &PlaceId, index: usize, words: Option<String>) -> Start {
         let of = (id.clone(), index);
         // What an earlier start of the stage waited on is not this one's.
-        self.unread_rules.keep(&of, None);
-        let mut rules = None;
+        self.unread_contexts.keep(&of, None);
+        let mut context = None;
         // Held up to the claim that has the stage wait, so no settle beside
-        // this one reads the rules, or lets go of why it waits, before.
+        // this one reads the context, or lets go of why it waits, before.
         let mut _reads = None;
         let claim = loop {
             let claimed = {
                 let _room = self.host.room();
                 let queue = self.queue();
                 let admit = Admit::Queue(&queue);
-                self.claim(id, index, words.clone(), admit, rules.as_ref())
+                self.claim(id, index, words.clone(), admit, context.as_ref())
             };
             match claimed {
                 Ok(claim) => break claim,
                 Err(Unclaimed::Not(start)) => return start,
-                Err(Unclaimed::Rules(wanted)) => {
-                    _reads = self.unread_rules.begin(&of);
-                    rules = Some(self.rules_of(&of, &wanted));
+                Err(Unclaimed::Context(wanted)) => {
+                    _reads = self.unread_contexts.begin(&of);
+                    context = Some(self.context_of(&of, &wanted));
                 }
             }
         };
@@ -743,17 +685,19 @@ impl Engine {
     /// words, then the way to stop short. When it does not carry, it is the
     /// next start, with the stage's prompt and flume's words before the
     /// resume's (a-resume-goes-on-with-the-hibernating-stages-own-session).
-    /// A start that is given its repository's rules is claimed with `rules`,
-    /// their text or why they could not be read. Claimed with none, it writes
-    /// nothing and gives what it wants read, once nothing else refuses it or
-    /// has it wait. With rules unread, its stage waits for room.
+    /// A start whose context asks a command is claimed with `context`, as it
+    /// was read or the source that could not be asked. Claimed with none, it
+    /// writes nothing and gives what it wants read, once nothing else refuses
+    /// it or has it wait. With a source not asked, its stage waits for room.
+    /// A start that goes on with a conversation keeps the standing prompt
+    /// that the conversation began with.
     pub(crate) fn claim(
         &self,
         id: &PlaceId,
         index: usize,
         words: Option<String>,
         admit: Admit<'_>,
-        rules: Option<&Result<StartRules, RuleUnread>>,
+        context: Option<&Result<StartContext, ContextUnread>>,
     ) -> Result<Claim, Unclaimed> {
         let Some(read) = self.store.read(id) else {
             return Err(Start::NoPlace.into());
@@ -946,9 +890,25 @@ impl Engine {
         // session holds of what its layers name, before anything opens: a
         // start that would lack a guard is refused until a retry
         // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+        let sources = self.sources_of(&place.repository);
+        let named = sources.as_ref().ok();
         let mut holds = Held::default();
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
-            holds = self.held_of(place, &resolution, terminal.0.as_ref(), stage, &env)?;
+            // One that goes on with a conversation keeps what it began with.
+            let fresh = named.filter(|_| after.is_none());
+            if let Some(why) = fresh.and_then(|named| {
+                crate::context::refused(stage_name, stage.context.as_deref(), &stage.prompt, named)
+            }) {
+                return Err(why);
+            }
+            holds = self.held_of(
+                place,
+                &resolution,
+                terminal.0.as_ref(),
+                stage,
+                named.unwrap_or(&BTreeMap::new()),
+                &env,
+            )?;
             Ok((resolution, terminal, opens_in))
         });
         // The program of the start whose conversation the start would
@@ -1083,16 +1043,42 @@ impl Engine {
             _ => None,
         };
         let label_name = label.as_ref().map(|label| label.name.as_str());
-        // The start is given its repository's rules where its stage asks for
-        // them. One that goes on with a conversation is given them again
-        // only by a standing prompt, since the conversation's own first
-        // prompt holds them otherwise.
-        let wants_rules = stage.repository_rules
-            && resolution.as_ref().is_ok_and(|(resolution, _, _)| {
-                resume.is_none() || resolution.agent.parts().builds(Part::Instructions)
-            });
-        let read_rules = rules.and_then(|rules| rules.as_ref().ok());
-        let every = read_rules.and_then(|rules| rules.every.as_deref());
+        // A start that goes on with a conversation keeps the standing prompt
+        // that the conversation began with, and what status says of it, and
+        // asks no source. One kept before a start recorded its own is read as
+        // a fresh start's is.
+        let kept = resume
+            .as_ref()
+            .and(after.as_ref())
+            .and_then(|after| {
+                let at = read.state.index_of(&after.start)?;
+                read.state.stages[at].start.as_ref()
+            })
+            .filter(|start| {
+                after
+                    .as_ref()
+                    .is_some_and(|after| after.start == start.identity)
+            })
+            .and_then(|start| start.standing.as_ref().map(|standing| (start, standing)));
+        let commanded = asks_a_command(place, stage, &sources);
+        let wants_context = kept.is_none() && commanded;
+        // With no command to ask, the context is read here; else it is the
+        // one that the caller read. The sources read again for this claim
+        // that cannot be read have the stage wait, as one not asked does.
+        let context = match (&sources, &resolution) {
+            _ if kept.is_some() => None,
+            (Err(why), _) if commanded && context.is_some() => Some(Err(ContextUnread {
+                source: crate::context::SOURCES.into(),
+                why: why.clone(),
+            })),
+            (_, Ok((resolution, _, _))) if !commanded => {
+                ContextWanted::of(place, stage, &resolution.resolved, sources.clone())
+                    .ok()
+                    .map(|wanted| self.read_context(&wanted))
+            }
+            _ => context.cloned(),
+        };
+        let given = context.as_ref().and_then(|context| context.as_ref().ok());
         // The prompt of the start that the stage would make from `held`,
         // and whether the queue has it wait.
         let read_prompt = |held: &HeldState, resolution: &Resolution| {
@@ -1109,21 +1095,17 @@ impl Engine {
                 None => self.next_identity(held, index),
             };
             let agent = resolution.agent.as_ref();
-            // Each start is given the standing prompt, a resume's too, from
-            // what the place keeps. A program with no way to take one gets
-            // it at the head of its session's first prompt, and a resume
-            // does not repeat it, since the conversation holds it.
-            let standing = self.standing_prompt_of(
-                &held.place,
-                held.declared(index),
-                &resolution.resolved.settings,
-            );
             // Each start is given the standing prompt, a resume's too. A
             // program with no way to take one gets it at the head of its
             // session's first prompt, and a start that goes on with that
             // session does not repeat it.
-            let standing =
-                self.standing_prompt_of(held.declared(index), every, &resolution.resolved.settings);
+            let standing = match (&kept, given) {
+                (Some((_, standing)), _) => standing.text.clone(),
+                (None, Some(context)) => {
+                    context.standing(held.declared(index), &resolution.resolved.settings)
+                }
+                (None, None) => None,
+            };
             // A start that carries its conversation is sent flume's words,
             // a lost conversation's retry's words after them, and the way
             // to stop short, nothing of the stage's prompt filled; a lost
@@ -1182,7 +1164,6 @@ impl Engine {
                         &listed,
                         &kinds,
                         batch,
-                        every.is_some(),
                     )
                     .map(|text| (headed(standing.as_deref(), agent, text), fresh.clone())),
             };
@@ -1202,7 +1183,7 @@ impl Engine {
                 identity,
                 head,
                 group: group.flatten(),
-                standing: standing.filter(|_| agent.parts().builds(Part::Instructions)),
+                standing,
                 filled,
                 waits,
             }
@@ -1235,12 +1216,14 @@ impl Engine {
                     );
                 }
             }
-            if stage.repository_rules {
-                let given = match read_rules {
-                    Some(rules) => rules.given.clone(),
-                    None => crate::rules::given("those that its conversation began with"),
-                };
-                from.insert(crate::rules::SETTING.into(), given);
+            match (&kept, given) {
+                (Some((start, _)), _) => {
+                    let held = |setting: &String| setting.starts_with(crate::context::SETTING);
+                    let given = start.from.iter().filter(|(setting, _)| held(setting));
+                    from.extend(given.map(|(setting, given)| (setting.clone(), given.clone())));
+                }
+                (None, Some(context)) => from.extend(context.given.clone()),
+                (None, None) => {}
             }
             let secret = self.host.secret();
             let hold = self.host.hold(&secret);
@@ -1310,8 +1293,10 @@ impl Engine {
             resumed_by,
             made_from,
             boom,
-            wants_rules,
-            rules: rules.map(|rules| rules.as_ref().map(|_| ()).map_err(Clone::clone)),
+            wants_context,
+            context: context
+                .as_ref()
+                .map(|context| context.as_ref().map(|_| ()).map_err(Clone::clone)),
             prompt: None,
             opening: None,
         };
@@ -1335,10 +1320,10 @@ impl Engine {
             let Ok((resolution, (terminal, named), opens_in)) = &resolution else {
                 break;
             };
-            if told == Claimed::ReadRules {
+            if told == Claimed::ReadContext {
                 claimed = Err(
-                    match RulesWanted::of(place, stage_name, &resolution.resolved) {
-                        Ok(wanted) => Unclaimed::Rules(Box::new(wanted)),
+                    match ContextWanted::of(place, stage, &resolution.resolved, sources.clone()) {
+                        Ok(wanted) => Unclaimed::Context(Box::new(wanted)),
                         Err(why) => Start::Unrecorded(why).into(),
                     },
                 );
@@ -1373,7 +1358,9 @@ impl Engine {
                 secret: opening.secret,
                 hold: opening.hold.words,
                 text,
-                standing: prompt.standing,
+                standing: prompt
+                    .standing
+                    .filter(|_| resolution.agent.parts().builds(Part::Instructions)),
                 place: prompt.of.place.place_ref(),
                 settings: resolution.command_settings(),
                 env: env.clone(),
@@ -2223,7 +2210,6 @@ mod tests {
                 &[],
                 &BTreeMap::new(),
                 None,
-                false,
             )
         };
         held.place.binding = Binding {

@@ -790,13 +790,8 @@ pub(crate) mod tests {
             makes: vec![],
             repeats: false,
             hibernates: false,
-            work_rules: false,
-            repository_rules: false,
             standing: None,
-            without_goals: false,
-            without_intent: false,
-            repository_rules: false,
-            work_rules: false,
+            context: None,
         }
     }
 
@@ -848,6 +843,7 @@ pub(crate) mod tests {
             }),
             start_record: StartRecord::default(),
             holds: None,
+            standing: None,
             record: None,
             prompt: Prompt {
                 text: format!("the brief: {PHRASE}"),

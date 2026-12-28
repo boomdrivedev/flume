@@ -108,13 +108,8 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
-        work_rules: false,
-        repository_rules: false,
         standing: None,
-        without_goals: false,
-        without_intent: false,
-        repository_rules: false,
-        work_rules: false,
+        context: None,
     }
 }
 
@@ -157,32 +152,23 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.build".into(),
                     ChartStage {
-                        work_rules: false,
-                        repository_rules: false,
                         command: None,
                         standing: None,
-                        without_goals: false,
-                        without_intent: false,
-                        work_rules: true,
+                        context: None,
                         agents: ChartAgents::Entries(vec![settings(), Settings::default()]),
                         join: Join::Count(2),
                         deliverables: vec![Deliverable::Commits],
                         prompt: Some("Build {{brief}}".into()),
                         on_fail: Some("build".into()),
                         send_back_limit: Some(2),
-                        repository_rules: true,
                     },
                 ),
                 (
                     "stages.test".into(),
                     ChartStage {
-                        work_rules: false,
-                        repository_rules: false,
                         command: None,
                         standing: None,
-                        without_goals: false,
-                        without_intent: false,
-                        work_rules: false,
+                        context: None,
                         agents: ChartAgents::Rule {
                             rule: "every-file".into(),
                             pattern: Some("personas/*.md".into()),
@@ -195,7 +181,6 @@ fn statechart_kind() -> Kind {
                         prompt: Some("Test {{file}}".into()),
                         on_fail: None,
                         send_back_limit: None,
-                        repository_rules: false,
                     },
                 ),
             ]),
@@ -493,6 +478,7 @@ pub(crate) fn held() -> HeldState {
                 }),
                 start_record: start_record(),
                 holds: None,
+                standing: None,
                 record: Some("record-1".into()),
                 prompt: prompt(),
                 begun_at: Some(75),
@@ -1090,9 +1076,6 @@ fn a_held_state_with_a_command_stage() {
     // of each of the three kinds among its words.
     let mut kind = statechart_kind();
     let command = |program: CommandProgram| ChartStage {
-        work_rules: false,
-        repository_rules: false,
-        work_rules: false,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
@@ -1104,9 +1087,7 @@ fn a_held_state_with_a_command_stage() {
             arguments: vec!["--level".into(), "{{params}}".into()],
         }),
         standing: None,
-        without_goals: false,
-        without_intent: false,
-        repository_rules: false,
+        context: None,
     };
     if let Some(chart) = kind.statechart.as_mut() {
         chart.stages.insert(
@@ -2541,7 +2522,6 @@ fn a_held_state_with_a_repositorys_settings_for_every_kind() {
         kinds: vec![kind()],
         settings: BTreeMap::from([("change".into(), kind_settings())]),
         agents: Box::new(every_kind()),
-        goals: None,
     };
     round_trips(read.clone());
     let state = held();
@@ -4234,6 +4214,14 @@ fn a_start_with_what_it_holds_round_trips() {
     let written = serde_json::to_value(&bare).unwrap();
     assert!(written.get("holds").is_none(), "{written}");
     round_trips(bare.clone());
+    // A start that had no standing prompt stays apart from one of a flume
+    // that kept none.
+    for text in [None, Some("Each page is quick.\n".to_string())] {
+        round_trips(StartHeld {
+            standing: Some(StandingHeld { text }),
+            ..bare.clone()
+        });
+    }
     let start = StartHeld {
         holds: Some(session_held()),
         ..bare
@@ -5291,7 +5279,6 @@ fn a_kind_with_its_stages() {
         kinds: vec![kind()],
         settings: BTreeMap::from([("change".into(), kind_settings())]),
         agents: Box::new(every_kind()),
-        goals: None,
     });
     round_trips(HostSettings {
         repository: kind_settings(),
@@ -5347,21 +5334,35 @@ fn a_kind_with_its_stages() {
     assert_eq!(serde_json::to_value(Declared::Host).unwrap(), "host");
 }
 
-/// A stage that asks for its repository's rules reads back so, and one that
-/// does not writes no key for it, so a kind held before reads as it did.
+/// A stage's context reads back as written, in its order; an empty list
+/// stays apart from none, and a stage with none writes no key for it, so a
+/// kind held before reads as it did.
 #[test]
-fn a_stage_that_asks_for_its_repositorys_rules() {
-    let asks = Stage {
-        repository_rules: true,
+fn a_stage_that_lists_its_context() {
+    let asks = ContextEntry::Asks(BTreeMap::from([
+        (CONTEXT_FROM.to_string(), "boom".into()),
+        ("of".to_string(), "work".into()),
+    ]));
+    let lists = Stage {
+        context: Some(vec![ContextEntry::Name("goals".into()), asks.clone()]),
         ..stage()
     };
-    round_trips(asks.clone());
+    round_trips(lists.clone());
     assert_eq!(
-        serde_json::to_value(&asks).unwrap()["repository_rules"],
-        true
+        serde_json::to_value(&lists).unwrap()["context"],
+        serde_json::json!(["goals", { "from": "boom", "of": "work" }])
     );
+    assert_eq!(
+        (asks.of(), asks.to_string()),
+        ("boom", r#"boom {"of":"work"}"#.into())
+    );
+    let empty = Stage {
+        context: Some(vec![]),
+        ..stage()
+    };
+    round_trips(empty);
     let silent = serde_json::to_value(stage()).unwrap();
-    assert_eq!(silent.get("repository_rules"), None);
+    assert_eq!(silent.get("context"), None);
 }
 
 /// A kind whose conversation hibernates, settings giving its hibernate
@@ -5378,11 +5379,8 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
         send_back_limit: None,
         repeats: false,
         hibernates: true,
-        work_rules: false,
-        repository_rules: false,
         standing: None,
-        without_goals: false,
-        without_intent: false,
+        context: None,
         ..stage()
     };
     let research = Kind {
@@ -5426,20 +5424,6 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
     let bare: Stage = serde_json::from_value(bare).unwrap();
     assert!(!bare.hibernates);
     assert_eq!(bare, stage());
-}
-
-/// A stage that asks for the rules of its work reads back so, and one that
-/// does not writes no key for it, so a kind held before reads as it did.
-#[test]
-fn a_stage_that_asks_for_the_works_rules() {
-    let asks = Stage {
-        work_rules: true,
-        ..stage()
-    };
-    round_trips(asks.clone());
-    assert_eq!(serde_json::to_value(&asks).unwrap()["work_rules"], true);
-    let silent = serde_json::to_value(stage()).unwrap();
-    assert_eq!(silent.get("work_rules"), None);
 }
 
 #[test]
@@ -5696,21 +5680,25 @@ fn a_binding() {
     round_trips(Answered::Not {
         why: "it exited 2".into(),
     });
-    round_trips(RulesRead::Read { one: None });
-    round_trips(RulesRead::Read {
-        one: Some(vec!["rules".into(), "print".into()]),
-    });
-    round_trips(RulesRead::CouldNotRead {
-        reason: "no such repository".into(),
-    });
     round_trips(BindingRead::CouldNotRead {
         reason: "fetch failed".into(),
     });
-    round_trips(RulesRead::Read { command: None });
-    round_trips(RulesRead::Read {
-        command: Some(vec!["rules".into(), "print-all".into()]),
+    let source = |gives, plugin| ContextSource { gives, plugin };
+    let run = vec!["rules".into(), "print-all".into()];
+    let goals = ContextGives::File {
+        path: "GOALS.md".into(),
+        text: "Each page is quick.\n".into(),
+    };
+    round_trips(ContextRead::Read {
+        sources: BTreeMap::from([
+            (
+                "boom".to_string(),
+                source(ContextGives::Command { run }, Some("boom".into())),
+            ),
+            ("goals".to_string(), source(goals, None)),
+        ]),
     });
-    round_trips(RulesRead::CouldNotRead {
+    round_trips(ContextRead::CouldNotRead {
         reason: "no such repository".into(),
     });
 }

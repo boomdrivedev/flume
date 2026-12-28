@@ -390,23 +390,19 @@ fn titles_are_kept_and_submitted() {
     pass_all("titles", &engine::titles::scenarios(), || ());
 }
 
-/// Every rule of a repository in the standing prompt of each stage that asks
-/// for them, run alone as the drive store's scenarios are
-/// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+/// What each agent starts with, the ordered list of its stage, run alone as
+/// the drive store's scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 #[test]
-fn a_repositorys_rules_stand_in_the_standing_prompt() {
-    pass_all(
-        "repository rules",
-        &engine::repository_rules::scenarios(),
-        || (),
-    );
+fn each_stage_starts_with_its_context() {
+    pass_all("stage context", &engine::stage_context::scenarios(), || ());
 }
 
-/// The rules that a launch names for its work, run alone as the drive
+/// What a launch may name as the rules of its work, run alone as the drive
 /// store's scenarios are
 /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
 #[test]
-fn each_rule_of_a_piece_stands_whole() {
+fn a_place_keeps_the_rules_of_its_work() {
     pass_all("piece rules", &engine::piece_rules::scenarios(), || ());
 }
 

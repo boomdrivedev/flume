@@ -159,9 +159,10 @@ impl Place for Bound {
         &self,
         place: &PlaceRef,
         words: &[String],
+        input: &str,
         env: &BTreeMap<String, String>,
     ) -> Answered {
-        self.profile().answer(place, words, env)
+        self.profile().answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {
@@ -614,9 +615,10 @@ fn a_command_of_the_repository_answers_in_its_place() {
     let profile = profile(PlaceData::default(), scratch);
     let place = made(&profile, &repository, "one");
     let core = BTreeMap::from([("RULES_DRIVE".to_string(), "acme".to_string())]);
+    const INPUT: &str = r#"{"entry":"boom","rules":[]}"#;
     let answer = |profile: &GitWorktree, words: &[&str]| {
         let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
-        profile.answer(&place, &words, &core)
+        profile.answer(&place, &words, INPUT, &core)
     };
 
     // Cargo gives each test this variable, and the login here lacks it.
@@ -638,6 +640,19 @@ fn a_command_of_the_repository_answers_in_its_place() {
         answer(&profile, &[&prints, word]),
         Answered::Printed {
             text: format!("{}\n{word}\nacme\n[]\n{long}", folder.display()),
+        }
+    );
+
+    // It reads what it is given to the end, and one that reads none of a
+    // long input has not failed.
+    let reads = stand_in(&scratch.root, "reads", "cat");
+    let read = Answered::Printed { text: INPUT.into() };
+    assert_eq!(answer(&profile, &[&reads]), read);
+    let deaf = stand_in(&scratch.root, "deaf", "echo done");
+    assert_eq!(
+        profile.answer(&place, &[deaf], &long, &core),
+        Answered::Printed {
+            text: "done\n".into()
         }
     );
 
@@ -1809,9 +1824,10 @@ impl Place for Asked {
         &self,
         place: &PlaceRef,
         words: &[String],
+        input: &str,
         env: &BTreeMap<String, String>,
     ) -> Answered {
-        self.ask("answer").answer(place, words, env)
+        self.ask("answer").answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {

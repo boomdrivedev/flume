@@ -417,7 +417,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/change@14",
-        "sha256:e20c0dae94ddb5c40b5c1bbd9b23a371a90aa23dfc230365c0d5e24e2b7c1527",
+        "sha256:71061150efcdf1c50b210ce3cd65def44d59ff26a6494d64689f168bdf802a09",
     ),
     (
         "flume/chore@1",
@@ -429,7 +429,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/chore@3",
-        "sha256:f61c62b0c0ff7b9c5b84d613cb04700611b6c8bb2214dedeb64abbbf6c2553fe",
+        "sha256:750fa25f1ac10ea393b2f32d2e6391dc391366167060c69d7d40880664d6d309",
     ),
     (
         "flume/fix@1",
@@ -441,7 +441,7 @@ const OWN_HASHES: [(&str, &str); 20] = [
     ),
     (
         "flume/fix@3",
-        "sha256:3cd060cb1b5e0de19b1b8d710df03d2ffc460e9e8ef69198c9ffffb65187a4e2",
+        "sha256:2d314f0482ea4d93a1d5ffb1cff715862a67c02222cfd2ecba29cb7aff5c9db1",
     ),
 ];
 
@@ -747,6 +747,16 @@ fn the_modules_files_read_whole() {
     // every-key.nix's settings, under the names the file gives each key.
     let config = &read["every-key.toml"];
     assert_eq!(config.servers, Servers::Account, "whose setup agents hold");
+    assert_eq!(
+        config.context["claims"],
+        ContextSource {
+            gives: ContextGives::Command {
+                run: vec!["claims".into(), "print".into()]
+            },
+            plugin: Some("review".into()),
+        },
+        "the host's source of context"
+    );
     assert_eq!(
         config.plugins["review"], "/opt/agent-plugins/review",
         "where a plugin stands"
@@ -1074,7 +1084,7 @@ fn home() -> String {
 }
 
 /// This repository's own declaration names Boom's plugin as the one that
-/// gives its rules, and names no plugin for every stage
+/// comes with the source of its rules, and names no plugin for every stage
 /// (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
 #[test]
 fn this_repository_names_booms_plugin() {
@@ -1083,10 +1093,16 @@ fn this_repository_names_booms_plugin() {
     let repository = Repository::new("this-repositorys-plugin");
     repository.write(".config/flume.toml", &text);
     let revision = Revision::new(repository.commit("its declaration"));
+    let boom = ContextSource {
+        gives: ContextGives::Command {
+            run: vec!["boom".into(), "rules".into()],
+        },
+        plugin: Some("boom".into()),
+    };
     assert_eq!(
-        Weir.read_rules(&repository.name()),
-        RulesRead::Read {
-            plugin: Some("boom".into())
+        Weir.read_context(&repository.name()),
+        ContextRead::Read {
+            sources: BTreeMap::from([("boom".into(), boom)])
         }
     );
     let agents = match Weir.read_kinds(&repository.name(), &revision) {

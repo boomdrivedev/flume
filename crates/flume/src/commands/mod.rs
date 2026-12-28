@@ -693,9 +693,9 @@ struct LaunchArgs {
     brief: Option<String>,
     #[arg(long, value_name = "FILE")]
     brief_file: Option<PathBuf>,
-    /// The goals that each agent of the place starts with, before all else;
-    /// those of the repository, the file that `[prompt] goals` of its
-    /// `.config/flume.toml` names, where none are given.
+    /// The goals, which each agent starts with whose stage lists `goals` in
+    /// its `context`; the text of the file that `[context.goals]` of the
+    /// repository's `.config/flume.toml` names, where none are given.
     #[arg(
         long,
         value_name = "TEXT",
@@ -717,13 +717,13 @@ struct LaunchArgs {
     #[arg(long, value_name = "FILE")]
     kinds: Option<PathBuf>,
     /// A rule that the work must keep, `<name>@<version>`, once for each, in
-    /// the order that the agent gets them. The agent of each stage that
-    /// asks for them gets the full text of each at its start, after the brief, as the repository's
-    /// own command, `one` under `[rules]` of its `.config/flume.toml`,
-    /// prints it in the place. While one of them cannot be read, no agent
-    /// of such a stage starts: the stage waits, `flume status` says for which rule and why,
-    /// and flume reads it again by itself. flume takes no rule from the
-    /// brief's words.
+    /// the order that a source gets them. flume hands their names to the
+    /// command of each source that a stage's `context` asks,
+    /// `[context.<name>]` of the repository's `.config/flume.toml` or of the
+    /// host's settings, and puts what it prints in what the agent starts
+    /// with. While a command fails, no agent of such a stage starts: the
+    /// stage waits, `flume status` gives the command's words, and flume asks
+    /// again each minute. flume takes no rule from the brief's words.
     #[arg(long, value_name = "NAME@VERSION")]
     rule: Vec<String>,
     /// A recipient of the place's ends: a terminal's session by its name,
@@ -772,7 +772,7 @@ struct LaunchArgs {
     #[arg(long)]
     intent: Option<String>,
     /// The words of that intent, and its signals where you have them, which
-    /// each agent of the place starts with; what the claims store that the
+    /// each agent starts with whose stage lists `intent` in its `context`; what the claims store that the
     /// repository binds holds for the intent's name where none are given.
     #[arg(
         long,

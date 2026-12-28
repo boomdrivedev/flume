@@ -624,6 +624,12 @@ pub struct PlaceStatus {
     /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<String>,
+    /// Each entry of context that a stage lists and that its next start
+    /// would go on without, by its stage and its entry, with why. None is
+    /// left out in silence
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_left_out: Vec<String>,
     pub lands: bool,
     pub phase: Phase,
     /// Each readiness step's outcome and words.
@@ -1936,10 +1942,11 @@ pub enum RoomWanted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unread: Option<String>,
     },
-    /// The rules of its repository, which its stage asks for and flume could
-    /// not read, with why. The host reads them again by itself
+    /// The source of its stage's context that flume could not ask, with why.
+    /// The host asks it again by itself
     /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
-    Rules {
+    Context {
+        source: String,
         why: String,
     },
     /// Its turn: its room and its account are free, and `ahead` stages of
@@ -1981,12 +1988,12 @@ impl RoomWanted {
                     )
                 ),
             },
-            RoomWanted::Rules { why } => {
+            RoomWanted::Context { source, why } => {
                 // A command's words may stand on several lines, and a reason
                 // is one.
                 let why: Vec<&str> = why.split_whitespace().collect();
                 let why = why.join(" ");
-                format!("the rules of its repository, which flume could not read: {why}")
+                format!("the text of its context that {source} gives, which flume could not read: {why}")
             }
             RoomWanted::Paused {
                 stream,

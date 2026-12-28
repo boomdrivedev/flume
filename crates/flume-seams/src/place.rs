@@ -200,14 +200,16 @@ pub trait Place: Send + Sync {
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness;
 
     /// What a command of the repository, `words`, prints in the place, byte
-    /// for byte. It runs through no shell, under the login environment with
-    /// `env` and nothing of the caller's, and ends with its process group
+    /// for byte. It reads `input` on its standard input. It runs through no
+    /// shell, under the login environment with `env` and nothing of the
+    /// caller's, and ends with its process group
     /// at the profile's bound. No text is given of one that failed, that
     /// did not end in time, or whose output is not whole.
     fn answer(
         &self,
         place: &PlaceRef,
         words: &[String],
+        input: &str,
         env: &BTreeMap<String, String>,
     ) -> Answered;
 

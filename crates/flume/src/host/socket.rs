@@ -309,7 +309,7 @@ pub fn lacks(wants: &RoomWanted) -> v4::WaitingStageLacks {
         RoomWanted::Host { .. }
         | RoomWanted::Turn { .. }
         | RoomWanted::Conversation { .. }
-        | RoomWanted::Rules { .. } => v4::WaitingStageLacks::Host,
+        | RoomWanted::Context { .. } => v4::WaitingStageLacks::Host,
         RoomWanted::Stream { .. } => v4::WaitingStageLacks::Stream,
         RoomWanted::KeptFree { .. } => v4::WaitingStageLacks::Label,
         RoomWanted::Pool { .. } => v4::WaitingStageLacks::Pool,

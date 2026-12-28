@@ -2,12 +2,12 @@
 //! opens came to, their prompts, and the stages that start afresh or resume.
 
 use super::on_start;
+use crate::context::ContextUnread;
 use crate::joined::known;
 use crate::live::LiveRead;
 use crate::machine::decide::{Decides, Step};
 use crate::machine::words::{clean, Known};
 use crate::question_moves::{take_move, MemberMove};
-use crate::rules::RuleUnread;
 use crate::start::{end_wait, holding, Start, Starts};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -123,16 +123,12 @@ pub(crate) struct PromptRead {
     pub head: Revision,
     /// The task group that a repetition is given.
     pub group: Option<GroupHeld>,
-    /// The start's standing prompt, which its agent's command takes; none
-    /// where no layer is there, or where its program has no way to take one
-    /// and the first prompt of its session began with it.
+    /// The start's standing prompt; none where no part of it is there.
     pub standing: Option<String>,
     /// The prompt's text and the words that the start keeps as its own, or
     /// the part that nothing fills
     /// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
     pub filled: Result<(String, Option<String>), PromptPart>,
-    /// The standing prompt, for a program that has a way to take it.
-    pub standing: Option<String>,
     /// Whether the host's room, as read under its lock, has a stage due to
     /// start wait.
     pub waits: bool,
@@ -198,12 +194,12 @@ pub(crate) struct StageClaimed {
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     pub made_from: usize,
     pub boom: Option<BoomEntry>,
-    /// Whether the start is given its repository's rules: its stage asks for
-    /// them, and its session does not hold them from its own start.
-    pub wants_rules: bool,
-    /// Whether those rules were read for this start, or why not; none where
+    /// Whether a command gives part of the start's context, and its session
+    /// does not hold it from its own start.
+    pub wants_context: bool,
+    /// Whether that context was read for this start, or why not; none where
     /// no read was made yet.
-    pub rules: Option<Result<(), RuleUnread>>,
+    pub context: Option<Result<(), ContextUnread>>,
     pub prompt: Option<PromptRead>,
     pub opening: Option<AgentOpening>,
 }
@@ -215,8 +211,8 @@ pub(crate) enum Claimed {
     /// it stands now.
     ReadPrompt,
     /// Nothing is written: nothing else refuses the start or has it wait,
-    /// and the claim wants its repository's rules read.
-    ReadRules,
+    /// and the claim wants its stage's context read.
+    ReadContext,
     /// Nothing is written: the claim wants what the start opens with read.
     ReadOpening,
     /// The start is not made, for this.
@@ -335,10 +331,10 @@ impl Decides for StageClaimed {
             }
         };
         let (identity, head) = (&prompt.identity, &prompt.head);
-        // No agent starts short of the rules that its stage asks for: the
+        // No agent starts short of what a source of its context gives: the
         // stage waits, as one with no usable account does
         // (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
-        let short = self.no_account || matches!(self.rules, Some(Err(_)));
+        let short = self.no_account || matches!(self.context, Some(Err(_)));
         match self.order {
             None if short => return waits(),
             Some(order) if short || prompt.waits => {
@@ -357,8 +353,8 @@ impl Decides for StageClaimed {
             }
             _ => {}
         }
-        if self.wants_rules && self.rules.is_none() {
-            return Step::Keep(Claimed::ReadRules);
+        if self.wants_context && self.context.is_none() {
+            return Step::Keep(Claimed::ReadContext);
         }
         let Some(opening) = &self.opening else {
             return Step::Keep(Claimed::ReadOpening);
@@ -444,6 +440,9 @@ impl Decides for StageClaimed {
             account: opening.account.clone(),
             start_record: opening.start_record.clone(),
             holds: opening.holds.clone(),
+            standing: Some(StandingHeld {
+                text: prompt.standing.clone(),
+            }),
             record: None,
             prompt: Prompt {
                 text,
@@ -624,6 +623,7 @@ impl Decides for RunClaimed {
             account: None,
             start_record: opening.start_record.clone(),
             holds: None,
+            standing: None,
             record: None,
             prompt: Prompt::default(),
             begun_at: None,

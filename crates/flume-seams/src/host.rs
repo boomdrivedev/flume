@@ -1158,6 +1158,12 @@ pub trait Host: Send + Sync {
     /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     fn settings(&self, repository: &RepositoryName, kind: &str, stream: &str) -> HostSettings;
 
+    /// The sources of context that the host's configuration names, its
+    /// `[context]`, by their names, as it stands now, each file with its
+    /// text
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn context_sources(&self) -> BTreeMap<String, crate::ContextSource>;
+
     /// What the host's sources declare of roles, read from their roles
     /// files as they stand now, and never kept.
     fn roles(&self) -> HostRoles;

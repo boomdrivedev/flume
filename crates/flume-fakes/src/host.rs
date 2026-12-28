@@ -1,8 +1,8 @@
 use crate::{lock, Log};
 use flume_seams::{
-    AttachedDrive, ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings,
-    HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom, LabelHeld,
-    NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry,
+    AttachedDrive, ConfigLayer, ConfigValue, ContextSource, HoldEnded, Host, HostConfiguration,
+    HostSettings, HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom,
+    LabelHeld, NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry,
     RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch, SetVersions,
     Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld,
     TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
@@ -183,6 +183,7 @@ struct HostState {
     /// The settings for every agent on the host.
     every_agent: Settings,
     servers: flume_seams::Servers,
+    context: BTreeMap<String, ContextSource>,
     plugins: BTreeMap<String, String>,
     login: BTreeMap<String, String>,
     /// What the sources declare of roles: each address's entry, each
@@ -339,6 +340,7 @@ impl Default for FakeHost {
                 streams_agents: BTreeMap::new(),
                 every_agent: Settings::default(),
                 servers: flume_seams::Servers::default(),
+                context: BTreeMap::new(),
                 plugins: BTreeMap::new(),
                 login: BTreeMap::from([("HOME".to_string(), "/home/user".to_string())]),
                 roles: HostRoles::default(),
@@ -584,6 +586,11 @@ impl FakeHost {
     /// `[agents]`.
     pub fn set_every_agent(&self, settings: Settings) {
         lock(&self.state).every_agent = settings;
+    }
+
+    /// The source of context `name` that the host's configuration names.
+    pub fn set_context_source(&self, name: &str, source: ContextSource) {
+        lock(&self.state).context.insert(name.into(), source);
     }
 
     /// Whose setup the host's agents start with, its `[agents] servers`.
@@ -1102,6 +1109,11 @@ impl Host for FakeHost {
     fn pool(&self, name: &str) -> Option<Pool> {
         self.log.push(format!("pool {name}"));
         lock(&self.state).pools.get(name).cloned()
+    }
+
+    fn context_sources(&self) -> BTreeMap<String, ContextSource> {
+        self.log.push("context_sources");
+        lock(&self.state).context.clone()
     }
 
     fn settings(&self, repository: &RepositoryName, kind: &str, stream: &str) -> HostSettings {

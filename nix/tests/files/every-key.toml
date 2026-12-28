@@ -12,6 +12,10 @@ theme = "dark"
 [agents.streams.work]
 effort = "high"
 
+[context.claims]
+plugin = "review"
+run = ["claims", "print"]
+
 [host]
 agents = 8
 clones = "~/.local/share/boomdrive/repositories"

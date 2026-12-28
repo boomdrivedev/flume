@@ -8,7 +8,7 @@ What an agent starts with ahead of its prompt: the goals, the words of its inten
 
 ### Requirement: The layers stand in one order
 
-An agent's standing prompt SHALL hold, in this order, the goals, its intent's words, its stage's standing instructions and its settings' instructions, each byte for byte as written, with one fixed separator between two layers and nothing else. A layer that nobody gives, or that the stage leaves out, SHALL be left out with its separator. An agent with no layer SHALL get no standing prompt (`an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order`).
+An agent's standing prompt SHALL hold the texts of its stage's `context` in the list's order, with its stage's standing instructions and its settings' instructions, each as written, one fixed separator between two and nothing else. A text that nobody gives, or that the stage does not list, SHALL be left out with its separator. An agent with no text SHALL get no standing prompt (`an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order`).
 
 #### Scenario: Four layers
 
@@ -31,7 +31,7 @@ The standing prompts of two agents of one repository, intent, stage and settings
 
 ### Requirement: The goals are the launch's, else the repository's
 
-A place's goals SHALL be those its launch gives, else the text of the goals' file of its repository at the base's revision, else none. The place SHALL keep them as read at its launch, and no later stage SHALL read either again (`the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds`).
+A place's goals SHALL be those its launch gives, else the text of the file that `[context.goals]` of its repository names, at the head of the default branch, else none. The place SHALL keep them as read at its launch, and no later stage SHALL read either again (`the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds`).
 
 #### Scenario: The launch's goals over the repository's
 
@@ -86,7 +86,7 @@ Each start of an agent, a retry's and a resumed session's among them, SHALL give
 
 #### Scenario: A resumed session
 
-- **WHEN** the engine scenario "standing prompt: a resume gives it again" resumes a hibernated stage in its own session
+- **WHEN** the engine scenario "stage context: a resumed session keeps its texts" resumes a hibernated stage in its own session
 - **THEN** the command of the resume carries the same standing prompt as the first start's
 
 #### Scenario: A program with no standing prompt
@@ -108,19 +108,14 @@ Flume SHALL give, for a place that serves a named intent, the intent's name, the
 - **WHEN** the same scenario asks in a repository that binds no claims store, and for a place that serves no named intent
 - **THEN** the first gives the words and says that no claims store is bound, and the second is refused
 
-### Requirement: A stage may leave out the goals and the intent
+### Requirement: A stage that lists neither goals nor intent starts with neither
 
-Where an agent's stage leaves out the goals, its standing prompt SHALL hold none, and where the stage leaves out the intent, none of its words. A stage that says neither SHALL take both. Flume SHALL tell neither from the name of a kind, a stage or a tool (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`). The place SHALL keep both texts for its other stages.
+An agent SHALL start with the goals and with its intent's words only where its stage's `context` lists each (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`). The place SHALL keep both texts for its other stages.
 
 #### Scenario: Stages that take both, one and none
 
-- **WHEN** the engine scenario "standing prompt: a stage may leave out the goals and the intent" carries a place with goals and an intent's words through four stages, which leave out nothing, the goals, the intent and both
+- **WHEN** the engine scenario "standing prompt: a stage may leave out the goals and the intent" carries a place with goals and an intent's words through four stages, which list both, the intent, the goals and neither
 - **THEN** the first's agent starts with both, the second's with the intent's words alone, the third's with the goals alone, and the fourth's with no standing prompt
-
-#### Scenario: flume's own kinds
-
-- **WHEN** the test `flumes_own_stages_start_with_the_goals_and_the_intent_but_for_apply` launches a change, a fix and a chore of flume's own, each with goals and an intent's words
-- **THEN** the agents of propose, verify, the fix and the chore each start with both, and apply's with neither
 
 ### Requirement: The prompt says how to read the intent again
 
@@ -131,7 +126,7 @@ The prompt of an agent that starts with its intent's words SHALL say, just befor
 - **WHEN** the engine scenario "standing prompt: the prompt names flume intent" reads the prompts of a place with its intent's words and of one with none
 - **THEN** the first holds that paragraph once, directly before the way to stop short, and the second does not hold `flume intent`
 
-#### Scenario: A stage that leaves out the intent
+#### Scenario: A stage that does not list the intent
 
 - **WHEN** the engine scenario "standing prompt: a stage may leave out the goals and the intent" reads the prompts of its four stages
-- **THEN** those of the stages that take the intent hold that paragraph, and the others do not
+- **THEN** those of the stages that list the intent hold that paragraph, and the others do not

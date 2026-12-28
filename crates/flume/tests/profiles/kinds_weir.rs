@@ -564,48 +564,56 @@ fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
     assert!(world.store.places().is_empty(), "held state was left");
 }
 
-/// The kinds-profile spec's "Goals read with the kinds" and "Goals that
-/// cannot be read"
+/// The kinds-profile spec's "A file of the default branch": a source's file is
+/// read beside the declaration at the default branch's head, whatever another
+/// branch holds, and one that cannot be read names its key
 /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
 #[test]
-fn a_repositorys_goals_are_read_at_the_revision() {
+fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
     const GOALS: &str = "# Goals\n\nEach page is quick for {{brief}}.\n";
-    let declaring =
-        |goals: &str| format!("[prompt]\ngoals = {goals}\n\n{}", reviewing("bump", 1, ""));
+    let declaring = |file: &str| {
+        let kinds = reviewing("bump", 1, "");
+        format!("[context.goals]\nfile = {file}\n\n{kinds}")
+    };
     let repository = Repository::new("goals");
     repository.write(".config/prompts/code.md", "{{brief}}");
     repository.write("GOALS.md", GOALS);
     repository.write(DECLARATION, &declaring("\"../GOALS.md\""));
     let head = repository.commit("the goals");
-    repository.write("GOALS.md", "Other goals.\n");
-    repository.commit("the goals changed");
-    let read = |revision: &str| Weir.read_kinds(&repository.name(), &Revision::new(revision));
-    match read(&head) {
-        KindsRead::Read { kinds, goals, .. } => {
-            assert_eq!(kinds.len(), 1, "the kinds beside the goals");
-            assert_eq!(goals.as_deref(), Some(GOALS));
+    match Weir.read_kinds(&repository.name(), &Revision::new(&head)) {
+        KindsRead::Read { kinds, .. } => assert_eq!(kinds.len(), 1, "the kinds beside it"),
+        other => panic!("the kinds read as {other:?}"),
+    }
+    repository.git(&["checkout", "--quiet", "-b", "work"]);
+    repository.write("GOALS.md", "Goals that the work wrote.\n");
+    repository.commit("other goals on a branch");
+    let goals = ContextSource {
+        gives: ContextGives::File {
+            path: "GOALS.md".into(),
+            text: GOALS.into(),
+        },
+        plugin: None,
+    };
+    assert_eq!(
+        Weir.read_context(&repository.name()),
+        ContextRead::Read {
+            sources: BTreeMap::from([("goals".into(), goals)])
         }
-        other => panic!("the goals read as {other:?}"),
-    }
-    // A launch's declaration gives none, whatever it holds.
-    let file = repository.dir.join(DECLARATION);
-    match Weir.read_declaration(&file.to_string_lossy()) {
-        KindsRead::Read { goals, .. } => assert_eq!(goals, None),
-        other => panic!("the launch's declaration read as {other:?}"),
-    }
-    for (goals, says) in [
+    );
+    repository.git(&["checkout", "--quiet", "main"]);
+    for (file, says) in [
         ("3", "a string"),
         ("\"nowhere.md\"", ".config/nowhere.md is not in"),
         ("\"../../GOALS.md\"", "lies outside the repository"),
     ] {
-        repository.write(DECLARATION, &declaring(goals));
-        let head = repository.commit(&format!("goals = {goals}"));
-        match read(&head) {
-            KindsRead::CouldNotRead { reason } => assert!(
-                reason.contains("prompt.goals: ") && reason.contains(says),
-                "goals = {goals}: {reason}"
+        repository.write(DECLARATION, &declaring(file));
+        repository.commit(&format!("file = {file}"));
+        match Weir.read_context(&repository.name()) {
+            ContextRead::CouldNotRead { reason } => assert!(
+                reason.contains("context.goals.file: ") && reason.contains(says),
+                "file = {file}: {reason}"
             ),
-            other => panic!("goals = {goals} read as {other:?}"),
+            other => panic!("file = {file} read as {other:?}"),
         }
     }
 }
@@ -667,57 +675,6 @@ fn a_stages_standing_instructions_are_read() {
                 "{field} is not named in {reason}"
             ),
             other => panic!("a standing file that is absent read as {other:?}"),
-        }
-    }
-}
-
-/// kinds-profile's "The two keys read" and "A value that is no true or
-/// false" (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
-#[test]
-fn a_stage_says_which_layers_it_leaves_out() {
-    let state = |keys: &str, to: &str| {
-        format!(
-            "machine = \"stage\"\nparams = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"p.md\"{keys} }}\ntransitions = [{{ when = {{ final = \"passed\" }}, to = \"{to}\" }}]\n"
-        )
-    };
-    let chart = |keys: &str| {
-        format!(
-            "[kinds.persona]\nversion = 1\ntitle = \"Persona\"\nbranch = \"persona\"\nlands = false\n\n[kinds.persona.regions.main]\ninitial = \"build\"\n\n[kinds.persona.regions.main.states.build]\n{}\n[kinds.persona.regions.main.states.both]\n{}\n[kinds.persona.regions.main.states.unsaid]\n{}\n[kinds.persona.regions.main.states.done]\nfinal = true\n",
-            state(keys, "both"),
-            state(", goals = true, intent = true", "unsaid"),
-            state("", "done"),
-        )
-    };
-    let repository = Repository::new("layers-left-out");
-    repository.write(".config/p.md", "{{brief}}");
-    let read = |keys: &str| {
-        repository.write(DECLARATION, &chart(keys));
-        let head = repository.commit("the layers");
-        Weir.read_kinds(&repository.name(), &Revision::new(head))
-    };
-    let KindsRead::Read { kinds, .. } = read(", goals = false, intent = false") else {
-        panic!("the declaration did not read");
-    };
-    let stages = &kinds[0].statechart.as_ref().expect("a chart").stages;
-    for (path, leaves_out) in [
-        ("main.build", true),
-        ("main.both", false),
-        ("main.unsaid", false),
-    ] {
-        let stage = &stages[path];
-        assert_eq!(
-            (stage.without_goals, stage.without_intent),
-            (leaves_out, leaves_out),
-            "{path}"
-        );
-    }
-    for key in ["goals", "intent"] {
-        match read(&format!(", {key} = \"no\"")) {
-            KindsRead::CouldNotRead { reason } => assert!(
-                reason.contains(&format!("states.build.params.{key}: ")),
-                "{key} is not named in {reason}"
-            ),
-            other => panic!("{key} as a text read as {other:?}"),
         }
     }
 }
@@ -816,106 +773,158 @@ fn flumes_own_kinds_end_each_stage_by_itself() {
     }
 }
 
-/// The kinds-profile spec's "Both formats": a stage asks for its
-/// repository's rules by `repository_rules`, a simple kind's stage and a
-/// statechart's alike, a session asks as its stage does, and a value that is
-/// no boolean fails the declaration, naming the field.
+/// The kinds-profile spec's "Both formats" of a stage's `context`: a
+/// statechart's state gives it in its params, a simple kind's stage in an
+/// entry of its own agents, in the order written, an empty list stays one, and
+/// a stage that gives none has none.
 #[test]
-fn a_stage_asks_for_its_repositorys_rules() {
-    let simple = |asks: &str| {
-        let stage = |name: &str, more: &str| {
+fn a_stage_lists_its_context() {
+    let simple = |entry: &str| {
+        let stage = |name: &str, entry: &str| {
             format!(
-                "[[kinds.bump.stages]]\nname = \"{name}\"\nprompt = \"p.md\"\ndeliverables = [\"commits\"]\nagents = [{{}}]\n{more}\n"
+                "[[kinds.bump.stages]]\nname = \"{name}\"\nprompt = \"p.md\"\ndeliverables = [\"commits\"]\nagents = [{{ {entry} }}]\n\n"
             )
         };
-        stage("code", &format!("repository_rules = {asks}\n")) + &stage("check", "")
+        stage("code", entry) + &stage("check", "") + &stage("end", "context = []")
     };
-    let chart = |asks: &str| {
+    let chart = |more: &str| {
         let state = |name: &str, to: &str, more: &str| {
             format!(
                 "[kinds.plan.regions.main.states.{name}]\nmachine = \"stage\"\nparams = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"p.md\"{more} }}\ntransitions = [{{ when = {{ final = \"passed\" }}, to = \"{to}\" }}]\n\n"
             )
         };
         format!(
-            "[kinds.plan]\ntitle = \"Plan\"\nlands = false\n\n[kinds.plan.regions.main]\ninitial = \"first\"\n\n{}{}[kinds.plan.regions.main.states.done]\nfinal = true\n",
-            state("first", "second", &format!(", repository_rules = {asks}")),
-            state("second", "done", "")
+            "[kinds.plan]\ntitle = \"Plan\"\nlands = false\n\n[kinds.plan.regions.main]\ninitial = \"first\"\n\n{}{}{}[kinds.plan.regions.main.states.done]\nfinal = true\n",
+            state("first", "second", more),
+            state("second", "third", ""),
+            state("third", "done", ", context = []"),
         )
     };
     let read = |declaration: &str| {
-        let repository = Repository::new("asks");
+        let repository = Repository::new("context");
         repository.write(DECLARATION, declaration);
-        repository.write(".config/p.md", "{{brief}}\n\n{{needs}}\n");
+        repository.write(".config/p.md", "Work.\n\n{{needs}}\n");
         let at = Revision::new(repository.commit("kinds"));
         Weir.read_kinds(&repository.name(), &at)
     };
-    let kinds = match read(&(simple("true") + &chart("true"))) {
+    const LIST: &str = "context = [\"goals\", { from = \"boom\", of = \"work\", kinds = [\"invariant\"], most = 3, whole = true }]";
+    let listed = vec![
+        ContextEntry::Name("goals".into()),
+        ContextEntry::Asks(BTreeMap::from([
+            ("from".to_string(), "boom".into()),
+            ("of".to_string(), "work".into()),
+            ("kinds".to_string(), serde_json::json!(["invariant"])),
+            ("most".to_string(), 3.into()),
+            ("whole".to_string(), true.into()),
+        ])),
+    ];
+    let kinds = match read(&(simple(LIST) + &chart(&format!(", {LIST}")))) {
         KindsRead::Read { kinds, .. } => kinds,
         refused => panic!("the declaration did not read: {refused:?}"),
     };
-    assert_eq!(
-        stages_that_ask(&kinds),
-        ["bump@1's code", "plan@1's main.first"]
-    );
-    let world = World::new();
-    world.kinds.set_kinds(REPOSITORY, kinds);
-    launched(&world.engine.launch(&launch("plan", "one", Some("x")))).expect("the launch taken");
-    let held = world.held(&World::id("plan", "one")).expect("the place");
-    assert!(held.declared(0).repository_rules, "the first's session");
-    world.settle(&held.place.id);
-    world.commit("plan/one", &["plan.md"]);
-    world.settle(&held.place.id);
-    world.settle(&held.place.id);
-    let held = world.held(&held.place.id).expect("the place");
-    assert_eq!(held.stages.len(), 2, "the second's session begun");
-    assert!(!held.declared(1).repository_rules, "the second's session");
-    for (declaration, field) in [
-        (simple("\"yes\""), "kinds.bump.stages[0].repository_rules"),
+    let of = |name: &str| {
+        let kind = kinds.iter().find(|kind| kind.name == name);
+        contexts(kind.expect("the kind"))
+            .into_iter()
+            .map(|(_, context)| context)
+            .collect::<Vec<_>>()
+    };
+    let due = vec![Some(listed), None, Some(vec![])];
+    assert_eq!(of("bump"), due, "a simple kind's stages");
+    assert_eq!(of("plan"), due, "a statechart's states");
+    let at_agent = "kinds.bump.stages[0].agents[0].context";
+    let at_params = "kinds.plan.regions.main.states.first.params.context";
+    for (list, fault) in [
+        ("context = \"goals\"", ": must be a list"),
+        ("context = [3]", "[0]: must be a name, or a table"),
         (
-            chart("\"yes\""),
-            "kinds.plan.regions.main.states.first.params.repository_rules",
+            "context = [\"goals\", \"\"]",
+            "[1]: must be a name, or a table",
+        ),
+        ("context = [{ of = \"work\" }]", "[0]: must name the source"),
+        ("context = [{ from = 3 }]", "[0]: must name the source"),
+        (
+            "context = [{ from = \"boom\", since = 2026-12-27 }]",
+            "[0]: 2026-12-27 is a time",
         ),
     ] {
-        match read(&declaration) {
-            KindsRead::CouldNotRead { reason } => {
-                assert!(reason.contains(field), "{field}: {reason}")
+        for (declaration, at) in [
+            (simple(list), at_agent),
+            (chart(&format!(", {list}")), at_params),
+        ] {
+            match read(&declaration) {
+                KindsRead::CouldNotRead { reason } => {
+                    assert!(reason.contains(&format!("{at}{fault}")), "{list}: {reason}")
+                }
+                read => panic!("{list} read: {read:?}"),
             }
-            read => panic!("{field} read: {read:?}"),
         }
+    }
+    // An agents table that is no stage's own says how agents run, and not
+    // what a stage starts with.
+    let everywhere = format!("[kinds.bump.agents]\n{LIST}\n\n{}", simple(""));
+    match read(&everywhere) {
+        KindsRead::CouldNotRead { reason } => assert!(
+            reason.contains("kinds.bump.agents.context: a stage lists its context itself"),
+            "{reason}"
+        ),
+        read => panic!("a list for every stage read: {read:?}"),
     }
 }
 
-/// Each stage of `kinds` that asks for its repository's rules, as
-/// `<kind>@<version>'s <stage>`, a statechart's by its path.
-fn stages_that_ask(kinds: &[Kind]) -> Vec<String> {
-    let mut asks = vec![];
-    for kind in kinds {
-        let charted = kind
-            .statechart
-            .iter()
-            .flat_map(|chart| &chart.stages)
-            .map(|(path, stage)| (path, stage.repository_rules));
-        let simple = kind
-            .stages
-            .iter()
-            .map(|stage| (&stage.name, stage.repository_rules));
-        for (name, _) in simple.chain(charted).filter(|(_, asks)| *asks) {
-            asks.push(format!("{}@{}'s {name}", kind.name, kind.version));
-        }
-    }
-    asks
+/// Each stage of `kind`, a statechart's by its path, with its context.
+fn contexts(kind: &Kind) -> Vec<(String, Option<Vec<ContextEntry>>)> {
+    let charted = kind
+        .statechart
+        .iter()
+        .flat_map(|chart| &chart.stages)
+        .map(|(path, stage)| (path.clone(), stage.context.clone()));
+    let simple = kind
+        .stages
+        .iter()
+        .map(|stage| (stage.name.clone(), stage.context.clone()));
+    simple.chain(charted).collect()
 }
 
-/// The stages of flume's own kinds that plan or judge ask, and no other
-/// does.
+/// The kinds-profile spec's "The lists of flume's own kinds": the newest of
+/// each lists what the family's decision gives the stage, in its one order,
+/// and no earlier version lists any
+/// (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
 #[test]
-fn flumes_own_stages_that_ask_for_their_repositorys_rules() {
-    let mut asks = stages_that_ask(&own_kinds());
-    asks.sort();
-    assert_eq!(
-        asks,
-        ["change@14's main.propose", "change@14's main.verify"]
-    );
+fn flumes_own_stages_list_their_context() {
+    let name = |of: &str| ContextEntry::Name(of.into());
+    let asks = |of: &str, kinds: &[&str]| {
+        ContextEntry::Asks(BTreeMap::from([
+            ("from".to_string(), "boom".into()),
+            ("of".to_string(), of.into()),
+            ("kinds".to_string(), serde_json::json!(kinds)),
+        ]))
+    };
+    let repository = asks("repository", &["invariant", "decision", "assumption"]);
+    let work = asks("work", &["invariant", "decision"]);
+    let whole = vec![
+        name("goals"),
+        repository,
+        name("intent"),
+        name("brief"),
+        work.clone(),
+    ];
+    let builds = vec![name("goals"), name("intent"), name("brief"), work];
+    let due = |named: &str| match named {
+        "change@14's main.propose" | "change@14's main.verify" => Some(whole.clone()),
+        "change@14's main.apply" => Some(vec![]),
+        "chore@3's code" | "fix@3's code" => Some(builds.clone()),
+        _ => None,
+    };
+    let mut lists = 0;
+    for kind in own_kinds() {
+        for (stage, context) in contexts(&kind) {
+            let named = format!("{}@{}'s {stage}", kind.name, kind.version);
+            lists += usize::from(context.is_some());
+            assert_eq!(context, due(&named), "{named}");
+        }
+    }
+    assert_eq!(lists, 5, "the stages that list a context");
 }
 
 #[test]
@@ -1362,64 +1371,64 @@ fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() 
     }
 }
 
-/// The kinds-profile spec's "A command named" and "None, and one of another
-/// form": the command is the default branch's, a repository's kinds and
-/// binding read as they do without it, `one` alone names none, and a value
-/// or a key of another form could not be read, naming it.
+/// The kinds-profile spec's "A source named" and "A source of another form":
+/// the sources are the default branch's, a repository's kinds and binding read
+/// as they do without them, and a value or a key of another form could not be
+/// read, naming it.
 #[test]
-fn a_repositorys_command_for_all_its_rules_is_read() {
-    let none = RulesRead::Read { command: None };
-    let bare = Repository::new("rules-undeclared");
+fn a_repositorys_sources_of_context_are_read() {
+    let none = ContextRead::Read {
+        sources: BTreeMap::new(),
+    };
+    let bare = Repository::new("context-undeclared");
     bare.write("README.md", "no declaration\n");
     bare.commit("no declaration");
-    assert_eq!(Weir.read_rules(&bare.name()), none, "no file");
+    assert_eq!(Weir.read_context(&bare.name()), none, "no file");
 
-    let declared = |rules: &str| {
-        format!("[profiles]\nplace = \"git-worktree\"\n\n[agents]\nmodel = \"one\"\n{rules}")
+    let declared = |sources: &str| {
+        format!("[profiles]\nplace = \"git-worktree\"\n\n[agents]\nmodel = \"one\"\n{sources}")
     };
-    let repository = Repository::new("rules");
+    let repository = Repository::new("sources");
     repository.write(DECLARATION, &declared(""));
     let before = Revision::new(repository.commit("no table"));
     let name = repository.name();
     let kinds = Weir.read_kinds(&name, &before);
     assert!(matches!(kinds, KindsRead::Read { .. }), "{kinds:?}");
     let binding = Weir.read_binding(&name);
-    assert_eq!(Weir.read_rules(&name), none, "no [rules]");
+    assert_eq!(Weir.read_context(&name), none, "no [context]");
 
-    let named = |rules: &str| declared(&format!("\n[rules]\n{rules}\n"));
-    repository.write(DECLARATION, &named("command = [\"boom\", \"rules\"]"));
-    let at = Revision::new(repository.commit("a command"));
+    let named = |source: &str| declared(&format!("\n[context.boom]\n{source}\n"));
+    repository.write(
+        DECLARATION,
+        &named("run = [\"boom\", \"rules\"]\nplugin = \"boom\""),
+    );
+    let at = Revision::new(repository.commit("a source"));
     repository.git(&["checkout", "--quiet", "-b", "other"]);
-    repository.write(DECLARATION, &named("command = [\"another\"]"));
+    repository.write(DECLARATION, &named("run = [\"another\"]"));
     repository.commit("another command on a branch");
-    repository.git(&["checkout", "--quiet", "main"]);
     assert_eq!(
-        Weir.read_rules(&name),
-        RulesRead::Read {
-            command: Some(vec!["boom".into(), "rules".into()])
-        },
+        Weir.read_context(&name),
+        boom_rules(),
         "the default branch's"
     );
+    repository.git(&["checkout", "--quiet", "main"]);
     assert_eq!(Weir.read_kinds(&name, &at), kinds, "the kinds beside it");
     assert_eq!(Weir.read_binding(&name), binding, "the binding beside it");
 
-    repository.write(DECLARATION, &named("one = [\"boom\", \"show\"]"));
-    repository.commit("one alone");
-    assert_eq!(Weir.read_rules(&name), none, "one alone");
     for (declaration, field) in [
-        (named("command = \"boom rules\""), "rules.command"),
-        (named("command = []"), "rules.command"),
-        (named("command = [\"boom\", \"\"]"), "rules.command"),
+        (named("run = \"boom rules\""), "context.boom.run"),
+        (named("run = [\"./rules.sh\"]"), "context.boom.run"),
+        (named("command = [\"boom\"]"), "context.boom.command"),
+        (named("plugin = \"boom\""), "context.boom"),
         (
-            format!("rules = \"boom rules\"\n\n{}", declared("")),
-            "rules",
+            format!("context = \"boom rules\"\n\n{}", declared("")),
+            "context",
         ),
-        (named("comand = [\"boom\", \"rules\"]"), "rules.comand"),
     ] {
         repository.write(DECLARATION, &declaration);
         repository.commit("another form");
-        match Weir.read_rules(&name) {
-            RulesRead::CouldNotRead { reason } => assert!(
+        match Weir.read_context(&name) {
+            ContextRead::CouldNotRead { reason } => assert!(
                 reason.contains(DECLARATION) && reason.contains(&format!(": {field}: ")),
                 "{field}: {reason}"
             ),
@@ -1428,23 +1437,31 @@ fn a_repositorys_command_for_all_its_rules_is_read() {
     }
 }
 
+/// The one source `boom`, a command of Boom's, with Boom's plugin.
+fn boom_rules() -> ContextRead {
+    let boom = ContextSource {
+        gives: ContextGives::Command {
+            run: vec!["boom".into(), "rules".into()],
+        },
+        plugin: Some("boom".into()),
+    };
+    ContextRead::Read {
+        sources: BTreeMap::from([("boom".into(), boom)]),
+    }
+}
+
 #[test]
-fn this_repository_names_its_command_for_all_its_rules() {
+fn this_repository_names_the_source_of_its_rules() {
     let own = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(DECLARATION);
-    let repository = Repository::new("own-rules");
+    let repository = Repository::new("own-sources");
     repository.write(
         DECLARATION,
         &std::fs::read_to_string(own).expect("this repository's declaration"),
     );
     repository.commit("this repository's declaration");
-    assert_eq!(
-        Weir.read_rules(&repository.name()),
-        RulesRead::Read {
-            command: Some(vec!["boom".into(), "rules".into()])
-        }
-    );
+    assert_eq!(Weir.read_context(&repository.name()), boom_rules());
 }
 
 /// The kinds-profile spec's "A repository that binds boom", "A repository
@@ -1785,6 +1802,21 @@ const HANDS_ON: &str = "A stage hands on what it wrote, never what its agent rem
 /// no tool: what to read comes with the brief.
 const READ_THE_BRIEF: &str = "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.";
 
+/// What fix@3's and chore@3's code says of the texts that its agent starts
+/// with, as a paragraph of its own, byte for byte. No prompt of the newest
+/// kinds places one of them
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+const BUILDS_WITH: &str = "You start with the texts that this work was given, in this order: the goals, the intent, the brief of this work, and each rule that the brief names. A text that nobody gave is not there.";
+
+/// What change@14's propose and verify say of the texts that their agents
+/// start with, as a paragraph of its own, byte for byte.
+const JUDGES_WITH: &str = "You start with the texts that this work was given, in this order: the goals, the rules of the repository, the intent, the brief of this work, and each rule that the brief names. A text that nobody gave is not there.";
+
+/// What change@14's propose and verify say directly after [`JUDGES_WITH`], byte
+/// for byte, since a harness gives a subagent no standing prompt
+/// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+const SUBAGENTS_HOLD_NO_RULE: &str = "A subagent that you start holds no rule. Hold its work against the rules yourself, or name to it each rule that it must apply.";
+
 /// The four lines that each prompt of flume's own newest kinds holds, each on
 /// a line of its own, byte for byte: directly after [`READ_THE_BRIEF`] and the
 /// line on searching the rules, and in change@14's apply and verify after the
@@ -1814,9 +1846,9 @@ const NAME_THE_RULES: &str = "Name in the proposal and the design each rule that
 /// rules where its brief names none. It names no tool.
 const SEARCH_THE_RULES: &str = "Where the brief names no rule, search the repository's rules for the subject of your work before you write, and say that you did and what you found.";
 
-/// What change@14's verify says before the launch's brief, as a paragraph of
+/// What change@14's verify says of the launch's brief, as a paragraph of
 /// its own, byte for byte.
-const THE_BRIEF_OF_THE_WORK: &str = "The change was written from this brief. It says what the work is for, and asks you to build none of it:";
+const THE_BRIEF_OF_THE_WORK: &str = "The change was written from the brief that you start with. It says what the work is for, and asks you to build none of it.";
 
 /// What change@14's verify says of the artifacts that the brief names, as a
 /// paragraph of its own, byte for byte
@@ -1834,7 +1866,7 @@ const THE_CHANGE_HOLDS_ALL: &str = "The agent that builds sees this change and n
 
 /// What change@14's verify holds the change against, as a paragraph of its
 /// own, byte for byte.
-const HOLD_AGAINST_THE_RULES: &str = "Then hold the change against the rules below and the artifacts that they came from, and name each demand that no task carried.";
+const HOLD_AGAINST_THE_RULES: &str = "Then hold the change against the rules that you start with and the artifacts that they came from, and name each demand that no task carried.";
 
 /// What change@14's verify does with a demand that no task carried, as a
 /// paragraph of its own, byte for byte.
@@ -2354,6 +2386,20 @@ fn each_versions_prompts_are_its_own() {
             .replacen(NAME_THE_TESTS, "", 1)
             .replacen(&format!("{READ_THE_BRIEF}\n\n"), "", 1)
             .replacen(&standing(), "", 1);
+        // What the agent starts with stands in change@13's propose as its
+        // brief, and in its verify not at all.
+        let starts = format!("{JUDGES_WITH}\n\n{SUBAGENTS_HOLD_NO_RULE}\n\n");
+        assert_eq!(
+            prompt.matches(&starts).count(),
+            usize::from(path != "main.apply"),
+            "change@14's propose and verify say what they start with: {path}: {prompt}"
+        );
+        assert!(!prompt.contains("{{brief}}"), "{path}: {prompt}");
+        let before = match path {
+            "main.propose" => "{{brief}}\n\n",
+            _ => "",
+        };
+        put_back = put_back.replacen(&starts, before, 1);
         if path == "main.propose" {
             let lines = format!("{NAME_THE_RULES}\n{CHANGED_REQUIREMENT}\n\n");
             put_back = put_back.replacen(&lines, "", 1);
@@ -2369,9 +2415,8 @@ fn each_versions_prompts_are_its_own() {
             put_back = with_the_pointer(&put_back, &thirteen.stages[path]);
         }
         if path == "main.verify" {
-            let brief = format!("{THE_BRIEF_OF_THE_WORK}\n\n{{{{brief}}}}\n\n");
-            put_back = put_back.replacen(&brief, "", 1);
             for added in [
+                THE_BRIEF_OF_THE_WORK,
                 HOLD_AGAINST_THE_RULES,
                 OPEN_THE_ARTIFACTS,
                 A_DEMAND_NO_TASK_CARRIED,
@@ -2388,18 +2433,10 @@ fn each_versions_prompts_are_its_own() {
             put_back = put_back.replacen(words, earlier, 1);
         }
         assert_eq!(
-            (stage.without_goals, stage.without_intent),
-            (path == "main.apply", path == "main.apply"),
-            "change@14's apply alone leaves out the goals and the intent: {path}"
-        );
-        assert_eq!(
             ChartStage {
                 prompt: Some(put_back),
                 agents: unnamed(&stage.agents),
-                work_rules: false,
-                without_goals: false,
-                without_intent: false,
-                repository_rules: false,
+                context: None,
                 ..stage.clone()
             },
             thirteen.stages[path],
@@ -2451,7 +2488,7 @@ fn each_versions_prompts_are_its_own() {
         .replace(
             "{{brief}}\n\n",
             &format!(
-                "{{{{brief}}}}\n\n{READ_THE_BRIEF}\n\n{SEARCH_THE_RULES}\n\n{}",
+                "{BUILDS_WITH}\n\n{READ_THE_BRIEF}\n\n{SEARCH_THE_RULES}\n\n{}",
                 standing()
             ),
         );
@@ -3917,7 +3954,7 @@ fn change_6_rendered() -> (World, PlaceId, [String; 3]) {
 }
 
 /// standing-prompt's "flume's own kinds": with goals and an intent's words
-/// set, propose, verify, a fix and a chore start with both, and apply, which
+/// set, propose, verify, a fix and a chore start with both and the brief, and apply, which
 /// builds from the change that propose wrote, with neither
 /// (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
 #[test]
@@ -3945,8 +3982,8 @@ fn flumes_own_stages_start_with_the_goals_and_the_intent_but_for_apply() {
         let (command, _) = world.terminal.opened(&identity).expect(stage);
         let at = command.args.iter().position(|arg| arg == "--instructions");
         let standing = at.map(|at| command.args[at + 1].as_str());
-        let both = "Each page is quick.\n\n---\n\nCheckout takes under a minute.";
-        assert_eq!(standing, takes.then_some(both), "{kind}'s {stage}");
+        let all = "Each page is quick.\n\n---\n\nCheckout takes under a minute.\n\n---\n\ndo it";
+        assert_eq!(standing, takes.then_some(all), "{kind}'s {stage}");
         let prompt = world.prompt(&World::id(kind, name), &identity);
         assert_eq!(
             prompt.expect("a prompt").contains("flume intent"),
@@ -4779,10 +4816,10 @@ fn change_12s_propose_and_apply_are_change_11s() {
 
 #[test]
 fn each_stage_that_plans_or_builds_holds_the_brief_and_reads_it_first() {
-    // The newest version of each of flume's own kinds gives the launch's
-    // brief to each stage that plans, or builds with no plan before it, once,
-    // and directly after it the paragraph that has the agent read what the
-    // brief names before it writes. A stage that builds from a change gets
+    // The newest version of each of flume's own kinds says to each stage that
+    // plans, or builds with no plan before it, that it starts with the brief,
+    // which its context gives, and directly after it has the agent read what
+    // the brief names before it writes. A stage that builds from a change gets
     // neither, and one that archives not the paragraph.
     let mut newest: BTreeMap<String, Kind> = BTreeMap::new();
     for kind in own_kinds() {
@@ -4819,10 +4856,14 @@ fn each_stage_that_plans_or_builds_holds_the_brief_and_reads_it_first() {
                 continue;
             }
             let named = format!("{name}@{}'s {stage}", kind.version);
-            assert_eq!(prompt.matches("{{brief}}").count(), 1, "{named}: {prompt}");
+            assert!(!prompt.contains("{{brief}}"), "{named}: {prompt}");
+            let starts = match name.as_str() {
+                "change" => format!("{JUDGES_WITH}\n\n{SUBAGENTS_HOLD_NO_RULE}"),
+                _ => BUILDS_WITH.to_string(),
+            };
             assert_eq!(
                 prompt
-                    .matches(&format!("\n\n{{{{brief}}}}\n\n{READ_THE_BRIEF}\n\n"))
+                    .matches(&format!("\n\n{starts}\n\n{READ_THE_BRIEF}\n\n"))
                     .count(),
                 1,
                 "{named} reads what the brief names first: {prompt}"
@@ -4844,36 +4885,22 @@ fn the_newest_kinds_name_their_skills_and_tools() {
     for kind in own_kinds() {
         let named = format!("{}@{}", kind.name, kind.version);
         let newest = ["change@14", "chore@3", "fix@3"].contains(&named.as_str());
-        let stages: Vec<(String, Vec<Settings>, [bool; 2])> = match &kind.statechart {
+        let stages: Vec<(String, Vec<Settings>)> = match &kind.statechart {
             Some(chart) => chart
                 .stages
                 .iter()
                 .map(|(path, stage)| match &stage.agents {
-                    ChartAgents::Entries(agents) => (
-                        path.clone(),
-                        agents.clone(),
-                        [stage.work_rules, stage.repository_rules],
-                    ),
+                    ChartAgents::Entries(agents) => (path.clone(), agents.clone()),
                     other => panic!("{named}'s {path}: {other:?}"),
                 })
                 .collect(),
             None => kind
                 .stages
                 .iter()
-                .map(|stage| {
-                    let asks = [stage.work_rules, stage.repository_rules];
-                    (stage.name.clone(), stage.agents.clone(), asks)
-                })
+                .map(|stage| (stage.name.clone(), stage.agents.clone()))
                 .collect(),
         };
-        for (stage, agents, asks) in stages {
-            // Apply alone of the newest starts with no rule.
-            let asks_for_any = asks.contains(&true);
-            assert_eq!(
-                asks_for_any,
-                newest && stage != "main.apply",
-                "{named}'s {stage} and the rules"
-            );
+        for (stage, agents) in stages {
             for agent in agents {
                 let expected = if newest {
                     naming(agent.clone(), skills_of(&stage))
@@ -4979,10 +5006,8 @@ fn the_newest_prompts_name_and_search_the_rules() {
 #[test]
 fn change_14s_verify_opens_each_artifact_that_the_brief_names() {
     let (newest, earlier) = newest_and_earlier();
-    let given = format!("\n\n{THE_BRIEF_OF_THE_WORK}\n\nplan it\n\n");
     for (named, prompt) in newest.iter().chain(&earlier) {
         let held = usize::from(named == "change@14's verify");
-        assert_eq!(prompt.matches(&given).count(), held, "{named}: {prompt}");
         for line in [THE_BRIEF_OF_THE_WORK, OPEN_THE_ARTIFACTS] {
             assert_eq!(lines_that_are(prompt, line), held, "{named}: {prompt}");
         }
@@ -5057,10 +5082,18 @@ fn an_apply_starts_with_the_change_alone() {
     let id = World::id("change", "plan");
     settled_to(&world, &id, "main.propose#1/1");
     let propose = chart_opened(&world, "plan", "main.propose#1/1");
-    assert!(propose.contains(&brief), "{propose}");
+    let standing = |stage: &str| {
+        let identity = World::identity("change", "plan", stage, 1);
+        let (command, _) = world.terminal.opened(&identity).expect("an agent");
+        let at = command.args.iter().position(|arg| arg == "--instructions");
+        at.map(|at| command.args[at + 1].clone())
+    };
+    assert_eq!(standing("main.propose#1/1"), Some(brief.clone()));
+    assert!(!propose.contains(&brief), "{propose}");
     write_change(&world, "plan");
     settled_to(&world, &id, "main.apply#1/1");
     let apply = chart_opened(&world, "plan", "main.apply#1/1");
+    assert_eq!(standing("main.apply#1/1"), None, "what apply starts with");
     assert!(apply.contains("Read the change at plans/plan,"), "{apply}");
     assert_eq!(lines_that_are(&apply, THE_TASKS_SAY_ALL), 1, "{apply}");
     for word in ["plan it", "What it is for", RULE, "Rules to keep"] {
@@ -5118,8 +5151,6 @@ fn a_demand_that_no_task_carried_reaches_propose() {
         assert_eq!(lines_that_are(&verify, line), 1, "{line}: {verify}");
         verify.find(line).expect("the line")
     };
-    // The rules of the work come after the brief, so below the sentence that
-    // speaks of them.
     assert!(
         at(HOLD_AGAINST_THE_RULES) < at(THE_BRIEF_OF_THE_WORK),
         "{verify}"
@@ -6624,100 +6655,6 @@ fn a_stage_names_what_its_session_holds() {
         for word in [field].iter().chain(&words) {
             assert!(reason.contains(word), "{name} names not {word}: {reason}");
         }
-    }
-}
-
-/// The kinds-profile spec's reading of the two words by which a stage asks
-/// for rules: a state's params and a simple stage's own agents give
-/// `work_rules`, either stage gives `repository_rules`, and a value that is no
-/// boolean fails the read, naming its field.
-#[test]
-fn a_stage_asks_for_rules() {
-    let read = |name: &str, declaration: &str| {
-        let repository = Repository::new(name);
-        repository.write(DECLARATION, declaration);
-        repository.write(".config/prompts/build.md", "Build. {{brief}}");
-        let revision = Revision::new(repository.commit("stages that ask for rules"));
-        Weir.read_kinds(&repository.name(), &revision)
-    };
-    let simple = |stage: &str, agent: &str| {
-        format!(
-            "[kinds.bump]\n\n[[kinds.bump.stages]]\nname = \"code\"\nprompt = \"prompts/build.md\"\ndeliverables = [\"commits\"]\n{stage}agents = [{{ {agent} }}]\n"
-        )
-    };
-    for (name, stage, agent, asks) in [
-        ("asks-for-none", "", "", [false, false]),
-        ("asks-for-its-works", "", "work_rules = true", [true, false]),
-        (
-            "asks-for-its-repositorys",
-            "repository_rules = true\n",
-            "work_rules = false",
-            [false, true],
-        ),
-    ] {
-        let KindsRead::Read { kinds, .. } = read(name, &simple(stage, agent)) else {
-            panic!("{name} did not read");
-        };
-        let code = &kinds[0].stages[0];
-        assert_eq!([code.work_rules, code.repository_rules], asks, "{name}");
-        assert_eq!(code.asks_for_rules(), asks.contains(&true), "{name}");
-    }
-    let KindsRead::CouldNotRead { reason } =
-        read("asks-by-a-word", &simple("", "work_rules = \"yes\""))
-    else {
-        panic!("a word read");
-    };
-    assert!(
-        reason.contains("kinds.bump.stages[0].agents[0].work_rules"),
-        "{reason}"
-    );
-    let chart = own("change", 14).statechart.expect("a statechart");
-    let asks = |path: &str| chart.stages[path].work_rules;
-    assert_eq!(
-        ["main.propose", "main.apply", "main.verify"].map(asks),
-        [true, false, true],
-        "a state's params"
-    );
-}
-
-/// The session-contents spec's `[rules]` `plugin`, read at the default
-/// branch: the name, none where the table or the key is not there, and why a
-/// value of another type cannot be read, naming the field.
-#[test]
-fn the_declaration_names_the_plugin_of_its_rules() {
-    let read = |name: &str, declaration: &str| {
-        let repository = Repository::new(name);
-        repository.write(DECLARATION, declaration);
-        repository.commit("its declaration");
-        Weir.read_rules(&repository.name())
-    };
-    for (name, declaration, plugin) in [
-        (
-            "rules-named",
-            "[rules]\nplugin = \"claims\"\n",
-            Some("claims"),
-        ),
-        ("rules-with-no-plugin", "[rules]\n", None),
-        ("no-rules", "[profiles]\nplace = \"git-worktree\"\n", None),
-    ] {
-        assert_eq!(
-            read(name, declaration),
-            RulesRead::Read {
-                plugin: plugin.map(str::to_string)
-            },
-            "{name}"
-        );
-    }
-    for (name, declaration) in [
-        ("rules-by-a-number", "[rules]\nplugin = 3\n"),
-        ("rules-by-a-path", "[rules]\nplugin = \"../claims\"\n"),
-        ("rules-as-a-word", "rules = \"claims\"\n"),
-    ] {
-        let RulesRead::CouldNotRead { reason } = read(name, declaration) else {
-            panic!("{name} read");
-        };
-        assert!(reason.contains("rules.plugin"), "{name}: {reason}");
-        assert!(reason.contains(DECLARATION), "{name}: {reason}");
     }
 }
 

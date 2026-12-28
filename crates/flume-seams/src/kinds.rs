@@ -122,30 +122,18 @@ pub struct ChartStage {
     /// the state names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<StageCommand>,
-    /// Whether its sessions get the full text of each rule that the place's
-    /// launch names, as [`Stage::work_rules`] says it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub work_rules: bool,
-    /// Whether its sessions start with every rule of their repository, as
-    /// [`Stage::repository_rules`] says it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub repository_rules: bool,
     /// The text of the standing instructions of its sessions' agents, read
     /// beside the declaration as its prompt is, and never filled. None when
     /// it names none
     /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<String>,
-    /// Whether it leaves out the goals of its place, so its agent's standing
-    /// prompt holds none; false where it says nothing
+    /// What its agent starts with, in the order of its standing prompt; none
+    /// where the stage lists no context, which gives it as little as an
+    /// empty list does
     /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub without_goals: bool,
-    /// Whether it leaves out the intent's words of its place, so its agent's standing
-    /// prompt holds none; false where it says nothing
-    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub without_intent: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<Vec<ContextEntry>>,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
@@ -298,43 +286,18 @@ pub struct Stage {
     /// declares nothing.
     #[serde(default)]
     pub hibernates: bool,
-    /// Whether its agent gets the full text of each rule that its place's
-    /// launch names. False when the stage says nothing, and then nothing is
-    /// read for it
-    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub work_rules: bool,
-    /// Whether its agent starts with every rule of its repository, as its
-    /// kind says. False when the kind says nothing, and then nothing is read
-    /// for it
-    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub repository_rules: bool,
     /// The text of its agent's standing instructions, read beside the
     /// declaration as its prompt is, and never filled. None when it names
     /// none
     /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<String>,
-    /// Whether it leaves out the goals of its place, so its agent's standing
-    /// prompt holds none; false where it says nothing
+    /// What its agent starts with, in the order of its standing prompt; none
+    /// where the stage lists no context, which gives it as little as an
+    /// empty list does
     /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub without_goals: bool,
-    /// Whether it leaves out the intent's words of its place, so its agent's standing
-    /// prompt holds none; false where it says nothing
-    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub without_intent: bool,
-}
-
-impl Stage {
-    /// Whether its agent asks for rules, and so for the plugin that gives
-    /// its repository's
-    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
-    pub fn asks_for_rules(&self) -> bool {
-        self.work_rules || self.repository_rules
-    }
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<Vec<ContextEntry>>,
 }
 
 /// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).
@@ -1117,12 +1080,6 @@ pub enum KindsRead {
         /// Boxed, so a read stays small beside a refusal.
         #[serde(default)]
         agents: Box<Settings>,
-        /// The text of the file that a repository names for its goals, as
-        /// written at the revision read. None when it names none, and for a
-        /// launch's declaration and a package
-        /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        goals: Option<String>,
     },
     CouldNotRead {
         reason: String,
@@ -1151,15 +1108,79 @@ pub enum BindingRead {
     CouldNotRead { reason: String },
 }
 
-/// The command by which a repository prints all its rules, `command` of its
-/// `[rules]`, as its words, or none where it names none; or why it could not
-/// be read.
+/// One entry of a stage's `context`
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ContextEntry {
+    /// One text by its name.
+    Name(String),
+    /// What a source is asked: `from` names the source, and the other words
+    /// are the source's own, which flume hands it and never reads.
+    Asks(BTreeMap<String, serde_json::Value>),
+}
+
+/// The word of an entry that names its source, the one word that flume
+/// reads.
+pub const CONTEXT_FROM: &str = "from";
+
+impl ContextEntry {
+    /// The name of its text, or of the source that it asks.
+    pub fn of(&self) -> &str {
+        match self {
+            ContextEntry::Name(name) => name,
+            ContextEntry::Asks(words) => words
+                .get(CONTEXT_FROM)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// A name as it stands; an ask as its source's name and its other words.
+impl std::fmt::Display for ContextEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.of())?;
+        if let ContextEntry::Asks(words) = self {
+            let others: BTreeMap<_, _> = words
+                .iter()
+                .filter(|(word, _)| *word != CONTEXT_FROM)
+                .collect();
+            if let (false, Ok(others)) = (others.is_empty(), serde_json::to_string(&others)) {
+                write!(f, " {others}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A source of context, `[context.<name>]` of a repository.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextSource {
+    pub gives: ContextGives,
+    /// The plugin that it comes with, which a stage that asks it starts
+    /// with, and a stage that does not ask it starts without.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+}
+
+/// What gives the text of a source.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RulesRead {
+pub enum ContextGives {
+    /// A command by its words, which prints it.
+    Command { run: Vec<String> },
+    /// A file, with its text at the revision that the source was read at.
+    File { path: String, text: String },
+}
+
+/// The sources that a repository names, by their names; or why they could
+/// not be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextRead {
     Read {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        command: Option<Vec<String>>,
+        sources: BTreeMap<String, ContextSource>,
     },
     CouldNotRead {
         reason: String,
@@ -1250,12 +1271,13 @@ pub trait Kinds: Send + Sync {
         }
     }
 
-    /// The repository's command for all its rules, read where and as
-    /// [`Kinds::read_binding`] reads its binding, with no call to a remote.
-    /// A profile that reads none refuses.
-    fn read_rules(&self, _repository: &str) -> RulesRead {
-        RulesRead::CouldNotRead {
-            reason: "its kinds profile reads no command for a repository's rules".into(),
+    /// The sources of context that the repository names, each file with its
+    /// text, read where and as [`Kinds::read_binding`] reads its binding,
+    /// with no call to a remote, so no work in a place changes what the
+    /// next agent starts with. A profile that reads none refuses.
+    fn read_context(&self, _repository: &str) -> ContextRead {
+        ContextRead::CouldNotRead {
+            reason: "its kinds profile reads no source of context".into(),
         }
     }
 

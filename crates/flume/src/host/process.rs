@@ -39,7 +39,7 @@ pub enum Bounded {
 /// and answers no exit
 /// (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
 pub fn run_bounded(command: Command, bound: Duration) -> Result<Bounded, String> {
-    run_under(command, bound, false).map(|ran| ran.bounded)
+    run_under(command, None, bound, false).map(|ran| ran.bounded)
 }
 
 /// `command` run as [`run_bounded`] runs it, its output read too: the
@@ -48,7 +48,7 @@ pub fn run_bounded_read(
     command: Command,
     bound: Duration,
 ) -> Result<(Bounded, Option<String>), String> {
-    run_under(command, bound, true)
+    run_under(command, None, bound, true)
         .map(|ran| (ran.bounded, ran.output.map(|output| output.words())))
 }
 
@@ -63,10 +63,12 @@ pub struct Whole {
     pub errors: String,
 }
 
-/// `command` run as [`run_bounded_read`] runs it, its output given only
-/// where it was read to its end and is UTF-8 text.
-pub fn run_bounded_whole(command: Command, bound: Duration) -> Result<Whole, String> {
-    let ran = run_under(command, bound, true)?;
+/// `command` run as [`run_bounded_read`] runs it with `input` on its
+/// standard input, its output given only where it was read to its end and is
+/// UTF-8 text. A command that reads less of its input than all has not
+/// failed.
+pub fn run_bounded_whole(command: Command, input: &str, bound: Duration) -> Result<Whole, String> {
+    let ran = run_under(command, Some(input), bound, true)?;
     let errors = match (&ran.bounded, ran.late) {
         (Bounded::Exited { errors, .. }, _) => errors.clone(),
         (Bounded::Unanswered, Some(late)) => late.by(Instant::now() + LATE).words(),
@@ -166,14 +168,29 @@ struct Ran {
 }
 
 /// `command` run to its end within `bound`, its output read where `read`
-/// says so and closed otherwise.
-fn run_under(mut command: Command, bound: Duration, read: bool) -> Result<Ran, String> {
+/// says so and closed otherwise, and its standard input `input` or closed.
+fn run_under(
+    mut command: Command,
+    input: Option<&str>,
+    bound: Duration,
+    read: bool,
+) -> Result<Ran, String> {
     command
-        .stdin(Stdio::null())
+        .stdin(match input {
+            Some(_) => Stdio::piped(),
+            None => Stdio::null(),
+        })
         .stdout(if read { Stdio::piped() } else { Stdio::null() })
         .stderr(Stdio::piped());
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|error| format!("{error}"))?;
+    // Written on a thread of its own, since a child that reads nothing
+    // leaves a long input standing in the pipe until it ends.
+    if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input.map(str::to_string)) {
+        std::thread::spawn(move || {
+            let _ = std::io::Write::write_all(&mut pipe, input.as_bytes());
+        });
+    }
     let output = read_on_thread(child.stdout.take());
     let errors = read_on_thread(child.stderr.take());
     let deadline = Instant::now() + bound;

@@ -1,8 +1,8 @@
 use crate::{lock, Log};
 use flume_seams::{
-    Binding, BindingHeld, BindingRead, Charts, HeldFrom, Kind, KindIdentity, KindNamed,
-    KindSettings, KindStatechart, Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged,
-    Revision, RulesRead, Settings, SourceRead,
+    Binding, BindingHeld, BindingRead, Charts, ContextGives, ContextRead, ContextSource, HeldFrom,
+    Kind, KindIdentity, KindNamed, KindSettings, KindStatechart, Kinds, KindsRead, LockEntry,
+    LockRead, PackageRead, Packaged, Revision, Settings, SourceRead,
 };
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -42,18 +42,15 @@ struct KindsState {
     /// `[agents]`, by repository and the revision they are set apart at
     /// or none for every other.
     every_kind: BTreeMap<(String, Option<Revision>), Settings>,
-    /// The text of the goals' file that a repository names, by repository
-    /// and the revision it is set apart at or none for every other.
-    goals: BTreeMap<(String, Option<Revision>), String>,
     own: Vec<Packaged>,
     bindings: BTreeMap<String, BindingRead>,
     /// Each repository's binding as it holds its default branch, where a
     /// test sets one apart from its binding
     /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
     held_bindings: BTreeMap<String, BindingHeld>,
-    /// What each repository gives as its command for all its rules; none
-    /// where a test set nothing.
-    rules: BTreeMap<String, RulesRead>,
+    /// The sources of context that each repository names; none where a test
+    /// set nothing.
+    contexts: BTreeMap<String, ContextRead>,
     /// The texts read-named refuses, with why.
     unnamed: BTreeMap<String, String>,
     /// Each source's directory, by its path.
@@ -78,12 +75,10 @@ impl KindsState {
                 kinds,
                 settings,
                 agents,
-                goals,
             } => KindsRead::Read {
                 kinds: kinds.into_iter().map(|kind| self.label(kind)).collect(),
                 settings,
                 agents,
-                goals,
             },
             refused => refused,
         }
@@ -178,20 +173,6 @@ impl FakeKinds {
             .insert((repository.into(), Some(revision.clone())), settings);
     }
 
-    /// The goals that `repository` names, at every revision not set apart.
-    pub fn set_goals(&self, repository: &str, goals: &str) {
-        lock(&self.state)
-            .goals
-            .insert((repository.into(), None), goals.into());
-    }
-
-    /// The goals that `repository` names at `revision`.
-    pub fn set_goals_at(&self, repository: &str, revision: &Revision, goals: &str) {
-        lock(&self.state)
-            .goals
-            .insert((repository.into(), Some(revision.clone())), goals.into());
-    }
-
     /// The label every kind named `kind` declares, wherever it is read,
     /// or the one each was set with where none is given.
     pub fn set_label(&self, kind: &str, label: Option<&str>) {
@@ -222,11 +203,6 @@ impl FakeKinds {
             .insert(repository.into(), BindingRead::Read { binding });
     }
 
-    /// What `repository`'s `[rules]` gives, as `read` says it.
-    pub fn set_rules(&self, repository: &str, read: RulesRead) {
-        lock(&self.state).rules.insert(repository.into(), read);
-    }
-
     /// `repository`'s binding as it holds its default branch: read at
     /// `revision` of `branch`, with or without a declaration; or, with
     /// none set, its binding as set, read at `main`'s `held` revision
@@ -247,20 +223,58 @@ impl FakeKinds {
         );
     }
 
-    /// `repository`'s command for all its rules, as its words.
-    pub fn set_rules_command(&self, repository: &str, words: &[&str]) {
-        let command = Some(words.iter().map(|word| word.to_string()).collect());
-        lock(&self.state)
-            .rules
-            .insert(repository.into(), RulesRead::Read { command });
+    /// The source of context `name` of `repository`: `gives`, with the
+    /// plugin that it comes with.
+    pub fn set_source(
+        &self,
+        repository: &str,
+        name: &str,
+        gives: ContextGives,
+        plugin: Option<&str>,
+    ) {
+        let source = ContextSource {
+            gives,
+            plugin: plugin.map(str::to_string),
+        };
+        let mut state = lock(&self.state);
+        let read = state
+            .contexts
+            .entry(repository.into())
+            .or_insert(ContextRead::Read {
+                sources: BTreeMap::new(),
+            });
+        match read {
+            ContextRead::Read { sources } => {
+                sources.insert(name.into(), source);
+            }
+            ContextRead::CouldNotRead { .. } => {
+                let sources = BTreeMap::from([(name.to_string(), source)]);
+                *read = ContextRead::Read { sources };
+            }
+        }
     }
 
-    /// `repository`'s command for its rules cannot be read, for `reason`.
-    pub fn unreadable_rules(&self, repository: &str, reason: &str) {
+    /// The source `name` of `repository` is a command of `words`.
+    pub fn set_command_source(&self, repository: &str, name: &str, words: &[&str]) {
+        let run = words.iter().map(|word| word.to_string()).collect();
+        self.set_source(repository, name, ContextGives::Command { run }, None);
+    }
+
+    /// The source `name` of `repository` is a file that holds `text`.
+    pub fn set_file_source(&self, repository: &str, name: &str, text: &str) {
+        let gives = ContextGives::File {
+            path: format!("{name}.md"),
+            text: text.into(),
+        };
+        self.set_source(repository, name, gives, None);
+    }
+
+    /// `repository`'s sources of context cannot be read, for `reason`.
+    pub fn unreadable_context(&self, repository: &str, reason: &str) {
         let reason = reason.into();
         lock(&self.state)
-            .rules
-            .insert(repository.into(), RulesRead::CouldNotRead { reason });
+            .contexts
+            .insert(repository.into(), ContextRead::CouldNotRead { reason });
     }
 
     /// read-named refuses `text`, for `reason`; every other text is read
@@ -388,17 +402,11 @@ impl Kinds for FakeKinds {
             .get(&(repository.to_string(), Some(revision.clone())))
             .or_else(|| state.every_kind.get(&(repository.to_string(), None)))
             .cloned();
-        let goals = state
-            .goals
-            .get(&(repository.to_string(), Some(revision.clone())))
-            .or_else(|| state.goals.get(&(repository.to_string(), None)))
-            .cloned();
         state.labelled(match read {
             KindsRead::Read { kinds, agents, .. } => KindsRead::Read {
                 kinds,
                 settings: given,
                 agents: every_kind.map_or(agents, Box::new),
-                goals,
             },
             refused => refused,
         })
@@ -437,15 +445,6 @@ impl Kinds for FakeKinds {
             .unwrap_or(BindingRead::Read {
                 binding: Binding::default(),
             })
-    }
-
-    fn read_rules(&self, repository: &str) -> RulesRead {
-        self.log.push(format!("read_rules {repository}"));
-        lock(&self.state)
-            .rules
-            .get(repository)
-            .cloned()
-            .unwrap_or(RulesRead::Read { plugin: None })
     }
 
     /// The binding [`FakeKinds::set_binding`] left, whatever the branch,
@@ -489,13 +488,15 @@ impl Kinds for FakeKinds {
         }
     }
 
-    fn read_rules(&self, repository: &str) -> RulesRead {
-        self.log.push(format!("read_rules {repository}"));
+    fn read_context(&self, repository: &str) -> ContextRead {
+        self.log.push(format!("read_context {repository}"));
         lock(&self.state)
-            .rules
+            .contexts
             .get(repository)
             .cloned()
-            .unwrap_or(RulesRead::Read { command: None })
+            .unwrap_or(ContextRead::Read {
+                sources: BTreeMap::new(),
+            })
     }
 
     /// The held text and the template's, each read through weir-kinds to
@@ -687,7 +688,6 @@ fn read(kinds: Vec<Kind>) -> KindsRead {
         kinds,
         settings: BTreeMap::new(),
         agents: Box::default(),
-        goals: None,
     }
 }
 
