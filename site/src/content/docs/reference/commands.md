@@ -782,6 +782,8 @@ Each ends an agent only once it is quiet, unless `--force` is given.
 A place runs the agents of one stage entry at a time, since a retry and
 an answer to a decision end each agent of the place first, so `stop`
 names no entry.
+`stop` waits on no other place: it answers once the agent has ended, or
+says why it did not end and what to do.
 Under the printed command flume cannot end an agent, and the act is
 refused until the agent's session ends where it runs.
 

@@ -170,6 +170,17 @@ enum Through<'a> {
     Session(Reached),
 }
 
+/// Whom a settle of one place tells of what waits for them.
+pub(crate) struct Recipients {
+    /// The address of the place's own agent.
+    pub own: Option<String>,
+    /// Each other recipient that a notice carries an end of the place to.
+    pub others: Vec<String>,
+    /// Whether an end of the place stands pending for anyone but its own
+    /// agent, whom a notice, a resume or a wake can reach.
+    pub reaches: bool,
+}
+
 impl Engine {
     /// The claims that stand at flume host, or none, its failure logged,
     /// where they cannot be reached.
@@ -311,29 +322,43 @@ impl Engine {
     /// once each.
     pub(crate) fn hand_batches(&self, place: Option<&PlaceId>) {
         let recipients: Vec<String> = match place {
-            Some(id) => {
-                self.record_owed_deliveries(id);
-                let Some(held) = self.store.read(id).map(|read| read.state) else {
-                    return;
-                };
-                let owing = self.owing();
-                let mut recipients: Vec<String> = vec![];
-                for end in held.ends.iter().filter(|end| end.noticed()) {
-                    for recipient in end.pending(&held.place, &owing) {
-                        if !recipients.contains(&recipient) {
-                            recipients.push(recipient);
-                        }
-                    }
-                }
-                if let Some(address) = Self::address_of(&held) {
-                    if !recipients.contains(&address) {
-                        recipients.push(address);
-                    }
-                }
-                recipients
-            }
+            Some(id) => match self.told_by_settle(id) {
+                Some(of) => of.others.into_iter().chain(of.own).collect(),
+                None => return,
+            },
             None => owed_recipients(&self.owing()),
         };
+        self.hand_batches_to(recipients);
+    }
+
+    /// Whom a settle of the place `id` tells of what waits for them, each
+    /// delivery of its ends recorded first; none where no such place stands.
+    pub(crate) fn told_by_settle(&self, id: &PlaceId) -> Option<Recipients> {
+        self.record_owed_deliveries(id);
+        let held = self.store.read(id)?.state;
+        let own = Self::address_of(&held);
+        let owing = self.owing();
+        let (mut others, mut reaches) = (vec![], false);
+        for end in &held.ends {
+            for recipient in end.pending(&held.place, &owing) {
+                if own.as_ref() == Some(&recipient) {
+                    continue;
+                }
+                reaches = true;
+                if end.noticed() && !others.contains(&recipient) {
+                    others.push(recipient);
+                }
+            }
+        }
+        Some(Recipients {
+            own,
+            others,
+            reaches,
+        })
+    }
+
+    /// Tells each of `recipients` of what waits for it, in order.
+    pub(crate) fn hand_batches_to(&self, recipients: Vec<String>) {
         self.record_answered();
         self.settle_start_claims();
         let mut told = Told::default();

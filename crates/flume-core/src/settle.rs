@@ -62,6 +62,16 @@ pub(crate) struct Settling<'a> {
     lock: Option<RoomGuard>,
 }
 
+/// Whom a settle of a place tells of what waits for them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tells {
+    /// Each recipient of the place's ends, each role that they wake, and the
+    /// place's own agent.
+    Everyone,
+    /// The place's own agent alone, as a caller's stop does.
+    ItsOwnAgent,
+}
+
 impl Drop for Settling<'_> {
     fn drop(&mut self) {
         if let Some(lock) = self.lock.take() {
@@ -216,8 +226,8 @@ impl Engine {
     /// The room that it frees wakes the seats' own queue, which starts what
     /// waits, so it looks over no other place for that.
     pub fn settle_beside(&self, id: &PlaceId) -> Option<Tidied> {
-        let _settling = self.settling(id, false)?;
-        Some(self.settle_steps(id))
+        let settling = self.settling(id, false)?;
+        Some(self.settle_held(id, Some(settling), Tells::Everyone))
     }
 
     /// Ends the watch's settle `begun` once each place it read pending is
@@ -493,10 +503,34 @@ impl Engine {
             return Tidied::default();
         }
         self.settle_begins();
-        self.settle_place(place)
+        // What waits for room is another place's, which the watch starts.
+        self.settle_steps(place)
     }
 
-    /// What a caller's stop, drop or done of `place` settles first: the
+    /// What a caller's stop of `place` settles first: `place` alone, never
+    /// another, whoever keeps watch, and only where an agent of it lives
+    /// that no watch settles, or a start of it whose open went unanswered is
+    /// not exited. It starts nothing that waits for room, and tells and wakes
+    /// nobody but the place's own agent, so a stop waits on nothing that
+    /// another place does (places-are-independent,
+    /// a-stop-ends-the-agent-and-nothing-else). What it leaves is the next
+    /// settle's.
+    pub(crate) fn settle_stopping(&self, place: &PlaceId) {
+        let attended = self.attended();
+        let settles = self.store.read(place).is_some_and(|read| {
+            read.state.phase == Phase::Live
+                && read
+                    .state
+                    .live_starts()
+                    .any(|(_, start)| attended || start.unanswered.is_some())
+        });
+        if settles {
+            self.settle_begins();
+            self.settle_held(place, self.settling(place, true), Tells::ItsOwnAgent);
+        }
+    }
+
+    /// What a caller's drop or done of `place` settles first: the
     /// places where something is pending where no caller keeps watch, as
     /// [`Engine::settle_attended`] settles them; where one does, `place`
     /// alone, and only where a start of it whose open went unanswered is
@@ -546,9 +580,10 @@ impl Engine {
     /// conflict named and its forecast read once its steps are taken,
     /// then starts what waits for room on the host, and gives what its
     /// tidy did. It holds the host's lock over the place's settle while it
-    /// runs, so it waits for a settle of the place another task or command
-    /// runs, and for that one alone. It asks the terminal of each agent of
-    /// the place once, and again after an act on that agent.
+    /// runs, but while it reaches another place's agent, so it waits for a
+    /// settle of the place another task or command runs, and for that one
+    /// alone. It asks the terminal of each agent of the place once, and
+    /// again after an act on that agent.
     pub(crate) fn settle_place(&self, id: &PlaceId) -> Tidied {
         let tidied = self.settle_steps(id);
         self.start_waiting();
@@ -557,7 +592,18 @@ impl Engine {
 
     /// The steps of [`Engine::settle_place`] on the place itself.
     fn settle_steps(&self, id: &PlaceId) -> Tidied {
-        let _settling = self.settling(id, true);
+        self.settle_held(id, self.settling(id, true), Tells::Everyone)
+    }
+
+    /// The steps of a settle of `id` under `settling`, this engine's hold on
+    /// it, which is let go of while the settle reaches anyone but the
+    /// place's own agent ([`Engine::tell_all`]).
+    fn settle_held<'a>(
+        &'a self,
+        id: &PlaceId,
+        settling: Option<Settling<'a>>,
+        tells: Tells,
+    ) -> Tidied {
         self.store.wakes().settles(id, self.host.now());
         let read = self.store.read(id);
         let _asked = read.map(|read| self.asked.settles(&read.state));
@@ -565,7 +611,7 @@ impl Engine {
         // A statechart place's statechart ticks again after each tick
         // whose transitions were written, until one fires nothing.
         let mut ticked = false;
-        self.hand_batches(Some(id));
+        let settling = self.tell_all(id, settling, tells, false);
         self.end_left_opens(id);
         self.end_closes_owed(id);
         // The record follows what each live start's watch heard, each exit
@@ -602,10 +648,57 @@ impl Engine {
         self.contested(id);
         self.forecast_base(id);
         self.stall(id);
-        self.hand_batches(Some(id));
-        self.wake_roles(id);
+        let _settling = self.tell_all(id, settling, tells, true);
         self.show(id);
         tidied
+    }
+
+    /// Tells whom `tells` names of what waits for them, and where `wakes`
+    /// wakes each role's address that an end of the place is pending for.
+    /// Either can open another place's agent or launch another place, which
+    /// takes minutes where that place's worktree or terminal is slow. So the
+    /// hold `settling` on this place's settle is let go of first, wherever
+    /// anyone but the place's own agent is reached, and taken again after:
+    /// a stop of this place waits for none of it (places-are-independent).
+    /// Each hand-over is claimed and each launch makes one place, so two
+    /// settles that reach the same recipient at once reach it once.
+    fn tell_all<'a>(
+        &'a self,
+        id: &PlaceId,
+        settling: Option<Settling<'a>>,
+        tells: Tells,
+        wakes: bool,
+    ) -> Option<Settling<'a>> {
+        let Some(of) = self.told_by_settle(id) else {
+            return settling;
+        };
+        let own = of.own.into_iter().collect();
+        if tells == Tells::ItsOwnAgent {
+            self.hand_batches_to(own);
+            return settling;
+        }
+        if !of.reaches {
+            self.hand_batches_to(own);
+            if wakes {
+                self.wake_roles(id);
+            }
+            return settling;
+        }
+        let version = || self.store.read(id).map(|read| read.version);
+        let before = version();
+        drop(settling);
+        self.hand_batches_to(of.others);
+        if wakes {
+            self.wake_roles(id);
+        }
+        let settling = self.settling(id, true);
+        // An act on the place meanwhile, a stop among them, can have ended
+        // the agent that this settle read.
+        if version() != before {
+            self.asked.forget_all();
+        }
+        self.hand_batches_to(own);
+        settling
     }
 
     /// Reads the move that a live place waits on its caller for, and
