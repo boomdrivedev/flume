@@ -328,7 +328,7 @@ Flume SHALL hold one table, to read by, that names for each fact of a place's st
 
 ### Requirement: A place of an older Flume keeps each of its waits
 
-A place that is written whole from an older Flume's record SHALL keep each wait of the record by the event that says when such a wait began, at the time that the record gives. Work has no hold (`each-wait-names-whom-or-what-it-waits-on`): what the record holds back SHALL wait on the place's caller, with the hold's own words. A record that holds back what the place has not come to, or a fact that no event gives by itself, SHALL be refused by a sentence that says what to do first, with nothing written.
+A place that is written whole from an older Flume's record SHALL keep each wait of the record by the event that says when such a wait began, at the time that the record gives. Work has no hold (`each-wait-names-whom-or-what-it-waits-on`): what the record holds back SHALL wait on the place's caller, with the hold's own words.
 
 #### Scenario: A submission that waited for its caller
 
@@ -339,6 +339,10 @@ A place that is written whole from an older Flume's record SHALL keep each wait 
 
 - **WHEN** the test `a_stage_that_an_older_flume_held_back_waits_for_its_caller_with_the_holds_words` writes a place from a record with a stage on hold
 - **THEN** the stage waits on the place's caller, with the hold's words and since the hold was put
+
+### Requirement: A record that cannot be written whole is refused with what to do
+
+A record of an older Flume that holds back what the place has not come to, or that has a fact that no event gives by itself, SHALL be refused by a sentence that says what to do first, with nothing written.
 
 #### Scenario: A hold on a later stage
 
