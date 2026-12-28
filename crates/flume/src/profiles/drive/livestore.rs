@@ -7,11 +7,10 @@
 //! as it opens any tool's store for a drive. The store syncs with the cloud
 //! where the `host.toml` that opened it names the drive, and has no backend
 //! otherwise. flume's materializers make the store's tables from the
-//! events. The table `place_events` keeps each event of a place whole, and
-//! a place is read as the fold of its events there, by [`Places::of`]
-//! (each-place-is-a-state-machine-built-from-its-events). The table
-//! `own_events` of the computer's own store keeps each event of no place
-//! whole (a-hosts-own-bookkeeping-stays-apart-from-every-drive). weir-resident
+//! events, which the waits of flume host follow. The table `place_events`
+//! keeps each event of a place whole. The table `own_events` of the
+//! computer's own store keeps each event of no place whole
+//! (a-hosts-own-bookkeeping-stays-apart-from-every-drive). weir-resident
 //! keeps the store's folder, its one leader's lock, its client id and its
 //! end
 //! (a-tool-opens-its-store-for-a-drive-through-weir-resident).
@@ -20,31 +19,34 @@
 //! the ask with no call to the network, part by part
 //! (a-stores-sync-health-is-read-from-livestore-and-a-watch-on-its-backend).
 //!
-//! A delivery's events, version 4's, go into the store's event log and
-//! into no table. The profile reads them from the store's leader's log, by
-//! their names and the open store's own client id, each with its number in
-//! the store's settled order: the events the cloud confirmed, up to the
-//! upstream head, where the store has a backend, and every event of the
-//! log where it has none, which nothing rebases
+//! The profile reads its events from the store's leader's log and keeps them
+//! while the store is open ([`super::kept`]). Each event is read and checked
+//! once, as it takes its place in the store's order for good: at the border,
+//! the head that the cloud confirmed, where the store has a backend, and at
+//! once where it has none, which nothing rebases. The events after the border
+//! are read with the kept ones, and read anew once the log moved. A place is
+//! read as the fold of its events there, by [`Places::of`]
+//! (each-place-is-a-state-machine-built-from-its-events,
+//! a-settle-reads-only-the-places-where-something-is-pending). An event's
+//! number is its number in the log, never a table's row, which a rebase
+//! numbers again.
+//!
+//! A delivery's events, version 4's, go into the log and into no table. The
+//! profile gives those of the open store's own client, those after the border
+//! among them, each with its number
 //! (a-reader-keeps-its-own-position,
 //! a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
 //!
-//! A place's launches and ends are read from the same log, by their names
-//! and of every writer, each with its number in the store's settled order,
-//! up to the upstream head where the store has a backend and the whole log
-//! where it has none (a-reader-keeps-its-own-position).
-//!
-//! A launch's offers, takes and declines are read from the same log, by
-//! their names and of every writer, planning's and each host's: up to the
-//! upstream head where the store has a backend, so only those the cloud
-//! confirmed, in their order there, and the whole log where it has none.
-//! A host's decline, version 5's, goes into the log and into no table
-//! (one-host-at-a-time-holds-a-launchs-numbered-lease,
+//! A place's launches and ends, and a launch's offers, takes and declines,
+//! are given of every writer, up to the border alone, so none that waits for
+//! the cloud to confirm it is among them. A host's decline, version 5's, goes
+//! into the log and into no table
+//! (a-reader-keeps-its-own-position,
+//! one-host-at-a-time-holds-a-launchs-numbered-lease,
 //! a-launch-is-offered-only-to-hosts-that-can-take-it).
 //!
 //! The seam's calls are synchronous. Each call runs on a thread of the
-//! runtime's blocking pool, as the core runs. A read runs on the LiveStore
-//! store that the open store holds. A commit waits on weir-resident's
+//! runtime's blocking pool, as the core runs. A commit waits on weir-resident's
 //! commit through the runtime's handle
 //! (a-residents-core-stays-synchronous-behind-a-tokio-edge).
 //!
@@ -58,32 +60,33 @@
 //! It commits what the guards take. So two commits at once never take one
 //! fact twice (every-act-of-flume-is-safe-to-repeat).
 //!
-//! A live control's asks are read from the store's log in its settled
-//! order, as its deliveries are, of every writer; their answers from the
-//! whole log, the host's own unconfirmed answers among them
+//! A live control's asks are given up to the border, of every writer; their
+//! answers from the whole log, the host's own unconfirmed answers among them
 //! (flume-host-does-each-live-control-and-each-host-answers-it). So are the
 //! requests to merge a base place's branch and their cancels, and their
 //! statuses from the whole log.
 
+use super::kept::{place_asked, rule_of, Entry, Heads, Kept, ReadCounts, Rule, DELIVERY_EVENTS};
 use flume_core::machine::words::LiveSecrets;
 use flume_events::name_of;
 use flume_seams::{
     CloudSync, CommittedDeliveries, ControlFacts, Controls, DriveStore, Event, HostRecords,
-    MergeRequestFacts, MergeRequests, MoveAnswerFacts, MoveFacts, NumberedEvent, OfferFacts,
-    Offers, PlaceFacts, Places, StoreSync, SyncFailure, LAUNCH_AND_END_EVENTS,
+    MergeRequestFacts, MergeRequests, MoveFacts, NumberedEvent, OfferFacts, Offers, PlaceFacts,
+    Places, StoreSync, SyncFailure, LAUNCH_AND_END_EVENTS,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput};
 use livestore_schema::{
     Column, MaterializeError, Schema, SchemaBuilder, SqlStatement, SqlValue, Table,
 };
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 use weir_resident::check::{Fault, Fields, OwnCheck};
 use weir_resident::health::SyncHealth;
+#[cfg(test)]
 use weir_resident::queues::Tables;
 use weir_resident::store::OpenStore;
 use weir_resident::wait::Watch;
@@ -97,12 +100,15 @@ pub struct LiveStoreDrive {
     runtime: Handle,
     committing: Mutex<()>,
     spoken: &'static [u32],
-    /// Whether a test brought events into the store as its sync would,
-    /// standing in for the cloud: the store's settled reads, its offers and
-    /// its live controls' asks, then read its whole log as confirmed
+    /// The events of the log that every read shares, while the store is
+    /// open.
+    kept: Mutex<Kept>,
+    /// The number up to which a test brought events into the store as its
+    /// sync would, standing in for the cloud: from then on the whole log
+    /// counts as confirmed, and a read waits until the log holds them
     /// ([`LiveStoreDrive::brought`]).
     #[cfg(test)]
-    brought: std::sync::atomic::AtomicBool,
+    brought: Mutex<Option<i64>>,
 }
 
 impl LiveStoreDrive {
@@ -115,8 +121,9 @@ impl LiveStoreDrive {
             runtime,
             committing: Mutex::new(()),
             spoken,
+            kept: Mutex::default(),
             #[cfg(test)]
-            brought: std::sync::atomic::AtomicBool::new(false),
+            brought: Mutex::default(),
         }
     }
 
@@ -300,91 +307,127 @@ impl LiveStoreDrive {
     /// test stands in by it for the store's object, so a member's move
     /// reaches the host's store as it does from the page.
     ///
-    /// The test stands in for the cloud too: the store's offers and its
-    /// live controls' asks read its whole log from then, as the cloud
-    /// confirmed what it holds.
+    /// The test stands in for the cloud too: from then on the store's whole
+    /// log is read as the cloud confirmed it.
     #[cfg(test)]
     pub(crate) fn brought(&self, events: &[Event]) -> Result<(), String> {
-        self.brought
-            .store(true, std::sync::atomic::Ordering::SeqCst);
         let inputs = events
             .iter()
             .map(|event| {
-                event.fits()?;
-                event.input().map_err(|refused| refused.to_string())
+                event.fits_by(self.open.checkers())?;
+                let input = event.input_by(self.open.checkers());
+                input.map_err(|refused| refused.to_string())
             })
             .collect::<Result<Vec<_>, String>>()?;
+        self.brought_as(inputs)
+    }
+
+    /// [`LiveStoreDrive::brought`] of `inputs`, which nothing checks.
+    #[cfg(test)]
+    fn brought_as(&self, inputs: Vec<livestore_schema::EventInput>) -> Result<(), String> {
+        let log = self.open.log().ok_or("the store is shut")?;
+        let mut brought = self.brought.lock().expect("what a test brought");
+        let head = log.sync_state().borrow().local_head.global;
+        *brought = Some(head + i64::try_from(inputs.len()).expect("few events"));
         weir_resident::kit::brought(&self.open, inputs)
     }
 
-    /// The events named `names` of the store's leader's log, of every
-    /// writer, in the store's order, read whole: up to the upstream head
-    /// that the cloud confirmed where `settled` and the store has a
-    /// backend, so none that waits for the cloud to confirm it, and the
-    /// whole log otherwise, the copy's own unconfirmed events among it.
-    /// Where the store is shut, or its log cannot be read, the call gives
-    /// why.
-    fn logged(&self, names: &[&str], settled: bool) -> Result<Vec<Event>, String> {
-        Ok(self
-            .logged_after(names, 0, settled)?
-            .into_iter()
-            .map(|numbered| numbered.event)
-            .collect())
+    /// The head of the store's log and its border, read together.
+    fn heads(&self, log: &weir_resident::log::Log) -> Heads {
+        let states = log.sync_state();
+        let state = states.borrow();
+        let border = match self.open.backend() {
+            weir_resident::sync::Backend::None => None,
+            weir_resident::sync::Backend::Cloud { .. }
+            | weir_resident::sync::Backend::Given { .. } => Some(state.upstream_head),
+        };
+        Heads {
+            head: state.local_head,
+            border,
+        }
     }
 
-    /// The events named `names` of the log, as [`LiveStoreDrive::logged`]
-    /// reads them, after the number `after`, each with its number in the
-    /// store's order (a-reader-keeps-its-own-position).
-    fn logged_after(
-        &self,
-        names: &[&str],
-        after: u64,
-        settled: bool,
-    ) -> Result<Vec<NumberedEvent>, String> {
-        #[cfg(test)]
-        let settled = settled && !self.brought.load(std::sync::atomic::Ordering::SeqCst);
+    /// The heads as a test that stands in for the cloud has them: once the
+    /// log holds what the test brought, which its leader writes a moment
+    /// after the store's tables show it.
+    #[cfg(test)]
+    fn heads_brought(&self, log: &weir_resident::log::Log, upto: i64) -> Heads {
+        let mut states = log.sync_state();
+        if states.borrow().local_head.global < upto {
+            let _ = self
+                .runtime
+                .block_on(states.wait_for(|state| state.local_head.global >= upto));
+        }
+        Heads {
+            border: None,
+            ..self.heads(log)
+        }
+    }
+
+    /// What `read` makes of the store's events as the log holds them now.
+    /// Where the store is shut, or its log cannot be read, the call gives
+    /// why.
+    fn read<T>(&self, read: impl FnOnce(&mut Kept) -> Result<T, String>) -> Result<T, String> {
         let id = self.open.id();
         let log = self
             .open
             .log()
             .ok_or_else(|| format!("flume's store {id} is shut"))?;
-        let until = match self.open.backend() {
-            weir_resident::sync::Backend::Cloud { .. } if settled => {
-                Some(log.sync_state().borrow().upstream_head)
+        let mut kept = self
+            .kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let heads = || {
+            #[cfg(test)]
+            if let Some(upto) = *self.brought.lock().expect("what a test brought") {
+                return self.heads_brought(&log, upto);
             }
-            _ => None,
+            self.heads(&log)
         };
-        let since = i64::try_from(after)
-            .map_err(|_| format!("the number {after} is past flume's store {id}'s order"))?;
-        let query = livestore_sqlite::EventQuery {
-            since: Some(livestore_core::SeqNum::new(since, 0, 0)),
-            until,
-            filter: Some(names.iter().map(|name| (*name).to_string()).collect()),
-            client_ids: None,
-            session_ids: None,
-            batch_size: Some(usize::MAX),
-            include_client_only: false,
+        // The log is read whole past the number: LiveStore's query left to
+        // its own batch gives the first 100 events alone.
+        let rows = |after| {
+            let query = livestore_sqlite::EventQuery {
+                since: Some(livestore_core::SeqNum::new(after, 0, 0)),
+                until: None,
+                filter: None,
+                client_ids: None,
+                session_ids: None,
+                batch_size: Some(usize::MAX),
+                include_client_only: false,
+            };
+            log.events(&query)
+                .map_err(|error| format!("flume's store {id}'s log could not be read: {error}"))
         };
-        let events = log
-            .events(&query)
-            .map_err(|error| format!("flume's store {id}'s log could not be read: {error}"))?;
-        events
-            .into_iter()
-            .map(|event| {
-                let number = u64::try_from(event.seq_num.global).map_err(|_| {
-                    format!(
-                        "flume's store {id} gives the event {} no number",
-                        event.name
-                    )
-                })?;
-                let event = Event::read(&event.name, event.args.clone())
-                    .map_err(|refused| format!("flume's store {id} holds {refused}"))?;
-                Ok(NumberedEvent { number, event })
-            })
-            .collect()
+        kept.refresh(id, self.open.checkers(), heads, rows)?;
+        read(&mut kept)
+    }
+
+    /// What the profile read of its log since the store opened, and what it
+    /// gave out.
+    pub fn counts(&self) -> ReadCounts {
+        self.kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .counts()
+    }
+
+    /// The profile over the same open store, with nothing kept: a read of it
+    /// is a read from nothing.
+    #[cfg(test)]
+    fn keeping_nothing(&self) -> LiveStoreDrive {
+        LiveStoreDrive {
+            open: self.open.clone(),
+            runtime: self.runtime.clone(),
+            committing: Mutex::new(()),
+            spoken: self.spoken,
+            kept: Mutex::default(),
+            brought: Mutex::default(),
+        }
     }
 
     /// The store's tables, or words that say the store is shut.
+    #[cfg(test)]
     fn tables(&self) -> Result<Tables, String> {
         self.open
             .tables()
@@ -613,56 +656,34 @@ impl MergeRequestsWait {
 
 impl HostRecords for LiveStoreDrive {
     fn registered(&self) -> Result<Vec<String>, String> {
-        rows(
-            &self.tables()?,
-            REGISTERED,
-            &[text(PLACED), text(PLACED), text(UNPLACED)],
-        )?
-        .iter()
-        .map(|row| needed(row, "place"))
-        .collect()
+        self.read(|kept| Ok(kept.registered()))
     }
 
     fn registered_at(&self, path: &str) -> Result<Option<String>, String> {
-        rows(
-            &self.tables()?,
-            REGISTERED_AT,
-            &[text(path), text(PLACED), text(PLACED), text(UNPLACED)],
-        )?
-        .first()
-        .map(|row| needed(row, "place"))
-        .transpose()
+        self.read(|kept| Ok(kept.registered_at(path)))
     }
 
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String> {
-        place_events(&self.tables()?, place)?
-            .into_iter()
-            .map(|(name, args)| {
-                flume_events::host::Event::read(&name, args)
-                    .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))
-            })
-            .collect()
+        self.read(|kept| {
+            let of = kept.of_place(place).map(Entry::host);
+            let of = of.filter_map(Result::transpose);
+            let events = of.map(|event| event.cloned()).collect::<Result<_, _>>()?;
+            Ok(kept.give(events))
+        })
+    }
+
+    fn record_count(&self, place: &str) -> Result<u64, String> {
+        self.read(|kept| Ok(kept.count(place).0 as u64))
     }
 
     fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String> {
-        let after = i64::try_from(after).unwrap_or(i64::MAX);
-        rows(
-            &self.tables()?,
-            r#"select "n", "name", "args" from "own_events" where "n" > ? order by "n""#,
-            &[number(after)],
-        )?
-        .iter()
-        .map(|row| {
-            let n = row
-                .get("n")
-                .and_then(Value::as_u64)
-                .ok_or_else(|| format!("flume's store holds a row with no n: {row:?}"))?;
-            let (name, args) = event_in(row)?;
-            let event = flume_events::host::Event::read(&name, args)
-                .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))?;
-            Ok((n, event))
+        self.read(|kept| {
+            let mut events = vec![];
+            for entry in kept.own(after) {
+                events.extend(entry.host()?.map(|event| (entry.number, event.clone())));
+            }
+            Ok(kept.give(events))
         })
-        .collect()
     }
 
     fn record(&self, events: &[flume_events::host::Event]) -> Result<(), String> {
@@ -671,7 +692,10 @@ impl HostRecords for LiveStoreDrive {
         }
         let inputs = events
             .iter()
-            .map(|event| event.input().map_err(|refused| refused.to_string()))
+            .map(|event| {
+                let input = event.input_by(self.open.checkers());
+                input.map_err(|refused| refused.to_string())
+            })
             .collect::<Result<Vec<_>, String>>()?;
         self.runtime
             .block_on(self.open.commit(inputs))
@@ -686,11 +710,11 @@ impl DriveStore for LiveStoreDrive {
     }
 
     fn places(&self) -> Result<Vec<PlaceFacts>, String> {
-        places(&self.tables()?, None)
+        self.read(|kept| kept.places(None))
     }
 
     fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
-        places(&self.tables()?, Some(ids))
+        self.read(|kept| kept.places(Some(ids)))
     }
 
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
@@ -698,31 +722,20 @@ impl DriveStore for LiveStoreDrive {
     }
 
     /// The place's events of version 10, with flume's answers of its moves
-    /// and of its live controls, among its rows of `place_events`, in one
-    /// query.
+    /// and of its live controls.
     fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
-        let mut events = vec![];
-        for (name, args) in place_events(&self.tables()?, place)? {
-            let event = Event::read(&name, args)
-                .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))?;
-            if event.version() == DECIDED
-                || matches!(
-                    event,
-                    Event::MoveAnswered(_) | Event::LiveControlAnswered(_)
-                )
-            {
-                events.push(event);
-            }
-        }
-        Ok(events)
+        self.read(|kept| {
+            let events = kept.deciding(place)?.into_iter().cloned().collect();
+            Ok(kept.give(events))
+        })
     }
 
-    /// Each move with no answer, in one query of the moves.
+    fn event_count(&self, place: &str) -> Result<u64, String> {
+        self.read(|kept| Ok(kept.count(place).1 as u64))
+    }
+
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
-        rows(&self.tables()?, UNANSWERED, &[])?
-            .iter()
-            .map(move_of)
-            .collect()
+        self.read(Kept::unanswered)
     }
 
     /// Each live control, folded from the store's log of every writer: the
@@ -733,9 +746,11 @@ impl DriveStore for LiveStoreDrive {
     /// no control again before the cloud confirms its answer. Where the
     /// store is shut, or its log cannot be read, the call gives why.
     fn controls(&self) -> Result<Vec<ControlFacts>, String> {
-        let asks = self.logged(&[ASKED], true)?;
-        let answers = self.logged(&[ANSWERED], false)?;
-        Ok(Controls::of(&asks, &answers).controls())
+        self.read(|kept| {
+            let asks = kept.drives(&[ASKED], true)?;
+            let answers = kept.drives(&[ANSWERED], false)?;
+            Ok(Controls::of(asks, answers).controls())
+        })
     }
 
     /// Each request to merge, folded from the store's log of every writer in
@@ -746,11 +761,18 @@ impl DriveStore for LiveStoreDrive {
     /// for the cloud to confirm them among them. Where the store is shut, or
     /// its log cannot be read, the call gives why.
     fn merge_requests(&self) -> Result<Vec<MergeRequestFacts>, String> {
-        let mut events = self.logged_after(&MERGE_ASKS, 0, true)?;
-        events.extend(self.logged_after(&[MERGE_STATUS], 0, false)?);
-        events.sort_by_key(|numbered| numbered.number);
-        let events = events.iter().map(|numbered| &numbered.event);
-        Ok(MergeRequests::of(events).requests())
+        self.read(|kept| {
+            let settled = kept.named(&MERGE_ASKS, 0, true);
+            let mut events: Vec<&Entry> = settled
+                .chain(kept.named(&[MERGE_STATUS], 0, false))
+                .collect();
+            events.sort_by_key(|entry| entry.number);
+            let events = events.into_iter().map(Entry::drive);
+            let events: Vec<&Event> = events
+                .filter_map(Result::transpose)
+                .collect::<Result<_, _>>()?;
+            Ok(MergeRequests::of(events).requests())
+        })
     }
 
     /// Holds each event to its version's file through `Event::fits`. Then,
@@ -781,13 +803,12 @@ impl DriveStore for LiveStoreDrive {
     /// store's folder.
     fn commit(&self, events: &[Event]) -> Result<u64, String> {
         for event in events {
-            event.fits()?;
+            event.fits_by(self.open.checkers())?;
         }
         let _one = self
             .committing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let tables = self.tables()?;
         let mut named: BTreeSet<String> = events
             .iter()
             .filter_map(Event::place)
@@ -795,19 +816,23 @@ impl DriveStore for LiveStoreDrive {
             .collect();
         // Find the place in the whole store that each id of the batch names.
         // So the guard sees a run, a question or a move of another place.
-        for event in events {
-            let id: &str = match event {
-                Event::StageStarted(started) => &started.run_id,
-                Event::V8StageStarted(started) => &started.run_id,
-                Event::StageEnded(ended) => &ended.run_id,
-                Event::V2StageEnded(ended) => &ended.run_id,
-                Event::QuestionAsked(asked) => &asked.id,
-                Event::MoveMade(made) => &made.id,
-                _ => continue,
-            };
-            named.extend(places_of_id(&tables, id)?);
-        }
-        let held = places(&tables, Some(&named))?;
+        let ids = events.iter().filter_map(|event| {
+            Some(match event {
+                Event::StageStarted(started) => &*started.run_id,
+                Event::V8StageStarted(started) => &*started.run_id,
+                Event::StageEnded(ended) => &*ended.run_id,
+                Event::V2StageEnded(ended) => &*ended.run_id,
+                Event::QuestionAsked(asked) => &*asked.id,
+                Event::MoveMade(made) => &*made.id,
+                _ => return None,
+            })
+        });
+        let held = self.read(|kept| {
+            for id in ids {
+                named.extend(kept.makers(id).cloned());
+            }
+            kept.places(Some(&named))
+        })?;
         let mut taken = Places::admit(events, &held)?;
         // An answer of a live control is held against the controls of the
         // store's whole log, the host's own unconfirmed events among them,
@@ -816,9 +841,11 @@ impl DriveStore for LiveStoreDrive {
             .iter()
             .any(|event| matches!(event, Event::LiveControlAnswered(_)))
         {
-            let asks = self.logged(&[ASKED], false)?;
-            let answers = self.logged(&[ANSWERED], false)?;
-            taken = Controls::admit(&taken, &Controls::of(&asks, &answers).controls())?;
+            taken = self.read(|kept| {
+                let asks = kept.drives(&[ASKED], false)?;
+                let answers = kept.drives(&[ANSWERED], false)?;
+                Controls::admit(&taken, &Controls::of(asks, answers).controls())
+            })?;
         }
         // A status of a request to merge is held against the requests of the
         // whole log, so two commits at once never take one status twice.
@@ -826,8 +853,10 @@ impl DriveStore for LiveStoreDrive {
             .iter()
             .any(|event| matches!(event, Event::MergeStatusChanged(_)))
         {
-            let log = self.logged(&[MERGE_ASKS[0], MERGE_ASKS[1], MERGE_STATUS], false)?;
-            taken = MergeRequests::admit(&taken, &MergeRequests::of(&log).requests())?;
+            taken = self.read(|kept| {
+                let log = kept.drives(&[MERGE_ASKS[0], MERGE_ASKS[1], MERGE_STATUS], false)?;
+                MergeRequests::admit(&taken, &MergeRequests::of(log).requests())
+            })?;
         }
         // A take or a decline is held against the offers of the store's
         // copy, its own unconfirmed events among them, so the host takes no
@@ -836,15 +865,20 @@ impl DriveStore for LiveStoreDrive {
             .iter()
             .any(|event| matches!(event, Event::LeaseTaken(_) | Event::LaunchDeclined(_)))
         {
-            let copy = self.logged(&OFFER_EVENTS, false)?;
-            taken = Offers::of(&copy).admit(&taken);
+            taken = self.read(|kept| {
+                let copy = kept.drives(&OFFER_EVENTS, false)?;
+                Ok(Offers::of(copy).admit(&taken))
+            })?;
         }
         if taken.is_empty() {
             return Ok(0);
         }
         let inputs = taken
             .iter()
-            .map(|event| event.input().map_err(|refused| refused.to_string()))
+            .map(|event| {
+                let input = event.input_by(self.open.checkers());
+                input.map_err(|refused| refused.to_string())
+            })
             .collect::<Result<Vec<_>, String>>()?;
         self.runtime
             .block_on(self.open.commit(inputs))
@@ -853,98 +887,65 @@ impl DriveStore for LiveStoreDrive {
     }
 
     /// The events of version 4 that the open store's own client committed
-    /// after `after`, read from its leader's log in order, each with its
-    /// number there. The order is settled up to the upstream head that the
-    /// cloud confirmed where the store has a backend, and whole where it has
-    /// none. Each is read through weir-delivery's JSON. Where
-    /// the store is shut, or its log cannot be read, the call gives why.
-    /// The log is read whole past `after`: LiveStore's query left to its
-    /// own batch gives the first 100 events alone, and a reader that reads
-    /// once, as a command's confirm does, would miss every delivery past
-    /// them (a-reader-keeps-its-own-position).
+    /// after `after`, in the log's order, each with its number there. The
+    /// order is settled up to the border where the store has a backend, and
+    /// whole where it has none. Each is read through weir-delivery's JSON.
+    /// Where the store is shut, or its log cannot be read, the call gives
+    /// why (a-reader-keeps-its-own-position).
     fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
         let id = self.open.id();
-        let log = self
-            .open
-            .log()
-            .ok_or_else(|| format!("flume's store {id} is shut"))?;
-        // Read before the log, so no event of an order that settles between
-        // the two reads is taken as settled.
-        let head = match self.open.backend() {
-            weir_resident::sync::Backend::None => None,
-            weir_resident::sync::Backend::Cloud { .. }
-            | weir_resident::sync::Backend::Given { .. } => {
-                Some(log.sync_state().borrow().upstream_head.global)
-            }
-        };
-        let since = i64::try_from(after)
-            .map_err(|_| format!("the number {after} is past flume's store {id}'s order"))?;
-        let query = livestore_sqlite::EventQuery {
-            since: Some(livestore_core::SeqNum::new(since, 0, 0)),
-            until: None,
-            filter: Some(
-                DELIVERY_EVENTS
-                    .iter()
-                    .map(|name| (*name).to_string())
-                    .collect(),
-            ),
-            client_ids: Some(vec![self.open.client_id().to_string()]),
-            session_ids: None,
-            batch_size: Some(usize::MAX),
-            include_client_only: false,
-        };
-        let events = log
-            .events(&query)
-            .map_err(|error| format!("flume's store {id}'s log could not be read: {error}"))?;
-        let events = events
-            .into_iter()
-            .map(|event| {
-                let number = u64::try_from(event.seq_num.global)
-                    .ok()
-                    .and_then(|number| weir_delivery::Number::new(number).ok())
-                    .ok_or_else(|| {
-                        format!(
-                            "flume's store {id} gives the event {} no number",
-                            event.name
-                        )
-                    })?;
-                let read = weir_delivery::json::read(&event.args.to_string())
-                    .map_err(|refused| format!("the event {} {refused}", event.name))?;
-                Ok(weir_delivery::Numbered {
+        self.read(|kept| {
+            let mut events = vec![];
+            for entry in kept.named(&DELIVERY_EVENTS, after, false) {
+                if entry.client != self.open.client_id() {
+                    continue;
+                }
+                let Some(event) = entry.delivery()? else {
+                    continue;
+                };
+                let number = weir_delivery::Number::new(entry.number)
+                    .map_err(|_| format!("flume's store {id} gives an event no number"))?;
+                events.push(weir_delivery::Numbered {
                     number,
-                    writer: event.client_id,
-                    event: read,
-                })
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        let last = events.last().map_or(after, |last| last.number.get());
-        let settled = head.map_or(last, |head| u64::try_from(head).unwrap_or_default());
-        Ok(CommittedDeliveries { events, settled })
+                    writer: entry.client.clone(),
+                    event: event.clone(),
+                });
+            }
+            let last = events.last().map_or(after, |last| last.number.get());
+            let settled = kept.border().map_or(last, |border| {
+                u64::try_from(border.global).unwrap_or_default()
+            });
+            let events = kept.give(events);
+            Ok(CommittedDeliveries { events, settled })
+        })
     }
 
-    /// Each launch and end of every writer, read from the store's log
-    /// after `after` in the store's settled order, each with its number
-    /// there: those the cloud confirmed, up to the upstream head, where the
-    /// store has a backend, and the whole log where it has none. None of
-    /// the host's own that waits for the cloud to confirm it is among them,
-    /// so a reader's position never passes an event that a rebase puts
-    /// before it. The log is read whole past `after`, as `deliveries` reads
-    /// it (a-reader-keeps-its-own-position). Where the store is shut, or
-    /// its log cannot be read, the call gives why.
+    /// Each launch and end of every writer after `after` in the store's
+    /// settled order, each with its number there: up to the border, so none
+    /// of the host's own that waits for the cloud to confirm it is among
+    /// them, and a reader's position never passes an event that a rebase puts
+    /// before it (a-reader-keeps-its-own-position). Where the store is shut,
+    /// or its log cannot be read, the call gives why.
     fn launches(&self, after: u64) -> Result<Vec<NumberedEvent>, String> {
-        self.logged_after(&LAUNCH_AND_END_EVENTS, after, true)
+        self.read(|kept| {
+            let mut events = vec![];
+            for entry in kept.named(&LAUNCH_AND_END_EVENTS, after, true) {
+                events.extend(entry.drive()?.map(|event| NumberedEvent {
+                    number: entry.number,
+                    event: event.clone(),
+                }));
+            }
+            Ok(kept.give(events))
+        })
     }
 
-    /// Each launch's offers, takes and declines, folded from the store's
-    /// log of every writer in the store's settled order: those the cloud
-    /// confirmed, up to the upstream head, where the store has a backend,
-    /// and the whole log where it has none. None of the host's own that
-    /// waits for the cloud to confirm it is among them
+    /// Each launch's offers, takes and declines, folded of every writer in
+    /// the store's settled order: up to the border, so none of the host's own
+    /// that waits for the cloud to confirm it is among them
     /// (one-host-at-a-time-holds-a-launchs-numbered-lease). Where the
     /// store is shut, or its log cannot be read, the call gives why.
     fn offers(&self) -> Result<Vec<OfferFacts>, String> {
-        let events = self.logged(&OFFER_EVENTS, true)?;
-        Ok(Offers::of(&events).offers())
+        self.read(|kept| Ok(Offers::of(kept.drives(&OFFER_EVENTS, true)?).offers()))
     }
 
     /// The versions the store was opened speaking: those the cloud speaks
@@ -1157,49 +1158,50 @@ fn args_of<E: serde::Serialize>(event: &E) -> Result<String, MaterializeError> {
     serde_json::to_string(event).map_err(|error| MaterializeError::Other(error.to_string()))
 }
 
-/// The row that keeps `event` whole among those of `place`.
-fn kept<E: livestore_schema::Event + serde::Serialize>(place: &str, event: &E) -> Made {
-    Ok(vec![statement(
-        r#"insert into "place_events" ("place", "name", "args") values (?, ?, ?)"#,
-        vec![text(place), text(E::NAME), text(&args_of(event)?)],
-    )])
-}
-
-/// The row that keeps `event` whole among those of no place.
-fn own<E: livestore_schema::Event + serde::Serialize>(event: &E) -> Made {
-    Ok(vec![statement(
-        r#"insert into "own_events" ("name", "args") values (?, ?)"#,
-        vec![text(E::NAME), text(&args_of(event)?)],
-    )])
-}
-
-/// The row that keeps `event` whole among those of `place`, with `id`, the
-/// id of the run, the question or the move that the event makes, or the path
-/// that it registers.
-fn kept_making<E: livestore_schema::Event + serde::Serialize>(
-    place: &str,
-    id: &str,
-    event: &E,
-) -> Made {
-    Ok(vec![statement(
-        r#"insert into "place_events" ("place", "name", "args", "makes") values (?, ?, ?, ?)"#,
-        vec![text(place), text(E::NAME), text(&args_of(event)?), text(id)],
-    )])
-}
-
-/// The row that keeps `event`, an end of the run `run_id`, whole among those
-/// of the place whose event starts the run. The event names no place, and an
-/// end of a run that no event starts makes no row.
-fn kept_of_run<E: livestore_schema::Event + serde::Serialize>(run_id: &str, event: &E) -> Made {
-    Ok(vec![statement(
-        r#"insert into "place_events" ("place", "name", "args")
-           select distinct "place", ?, ? from "place_events" where "makes" = ?"#,
-        vec![text(E::NAME), text(&args_of(event)?), text(run_id)],
-    )])
+/// The row that keeps `event` whole, where [`rule_of`] says that it belongs:
+/// among those of its place, with the id of the run, the question or the
+/// move that it makes or the path that it registers, among those of no place,
+/// or in no table. An end of a run that no event starts, and an answer of a
+/// control that names no place, make no row.
+fn kept<E: livestore_schema::Event + serde::Serialize>(event: &E) -> Made {
+    let args =
+        serde_json::to_value(event).map_err(|error| MaterializeError::Other(error.to_string()))?;
+    let whole = args_of(event)?;
+    let field = |name: &str| args[name].as_str().unwrap_or_default();
+    let of_place = |place: &str, made: Option<&str>| {
+        statement(
+            r#"insert into "place_events" ("place", "name", "args", "makes")
+               values (?, ?, ?, ?)"#,
+            vec![text(place), text(E::NAME), text(&whole), maybe(made)],
+        )
+    };
+    Ok(match rule_of(E::NAME) {
+        Rule::Place { place, makes } => vec![of_place(field(place), makes.map(field))],
+        Rule::Run => vec![statement(
+            r#"insert into "place_events" ("place", "name", "args")
+               select distinct "place", ?, ? from "place_events" where "makes" = ?"#,
+            vec![text(E::NAME), text(&whole), text(field("run_id"))],
+        )],
+        Rule::Asked => place_asked(&args)
+            .map(|place| of_place(place, None))
+            .into_iter()
+            .collect(),
+        Rule::Answered => vec![statement(
+            r#"insert into "place_events" ("place", "name", "args")
+               select "place", ?, ? from "controls"
+                where "id" = ? and "place" is not null"#,
+            vec![text(E::NAME), text(&whole), text(field("id"))],
+        )],
+        Rule::Own => vec![statement(
+            r#"insert into "own_events" ("name", "args") values (?, ?)"#,
+            vec![text(E::NAME), text(&whole)],
+        )],
+        Rule::Log => vec![],
+    })
 }
 
 /// flume's store as each store opens: every version of the pinned schema,
-/// the generated check of an event against its version, and the field of
+/// the generated builder of the checker of an event's version, and the field of
 /// each event that names its maker, all as flume-events gives them.
 /// weir-resident's commit holds each event to it before LiveStore takes
 /// any, so an event that the cloud would refuse is refused on the host
@@ -1207,7 +1209,7 @@ fn kept_of_run<E: livestore_schema::Event + serde::Serialize>(run_id: &str, even
 /// a-refused-push-waits-on-its-copy-and-is-shown).
 pub const SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
     names: flume_events::NAMES,
-    check: flume_events::check,
+    checker: flume_events::checker,
     makers: flume_events::MAKERS,
 };
 
@@ -1248,7 +1250,7 @@ pub const HOST: Holds = Holds {
 /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub const HOST_SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
     names: &HOST_EVENTS,
-    check: host_check,
+    checker: host_checker,
     makers: &[],
 };
 
@@ -1268,12 +1270,13 @@ const HOST_EVENTS: [&str; flume_events::host::NAMES.len() + DELIVERY_EVENTS.len(
     names
 };
 
-/// Holds an event of the computer's own store to the file of its schema.
-fn host_check(name: &str, args: &Value) -> Result<(), flume_events::Refused> {
+/// Builds the checker of an event of the computer's own store by the file of
+/// its schema.
+fn host_checker(name: &str) -> Result<flume_events::Checker, flume_events::Refused> {
     if DELIVERY_EVENTS.contains(&name) {
-        return flume_events::check(name, args);
+        return flume_events::checker(name);
     }
-    flume_events::host::check(name, args)
+    flume_events::host::checker(name)
 }
 
 // ---- what the fields of an event hold ----
@@ -1561,30 +1564,6 @@ impl LiveStarts {
     }
 }
 
-/// The name of a place's registration on this computer, and of its end.
-const PLACED: &str = name_of::<flume_events::host::v1::PlaceRegistered>();
-const UNPLACED: &str = name_of::<flume_events::host::v1::PlaceUnregistered>();
-
-/// The places whose last registration no unregistration follows.
-const REGISTERED: &str = r#"select "place" from "place_events" as "last"
-     where "name" = ?
-       and not exists (select 1 from "place_events" as "later"
-                        where "later"."place" = "last"."place" and "later"."n" > "last"."n"
-                          and "later"."name" in (?, ?))
-     order by "place""#;
-
-/// The place whose last registration, which no unregistration follows, is at
-/// a path.
-const REGISTERED_AT: &str = r#"select "place" from "place_events" as "last"
-     where "makes" = ? and "name" = ?
-       and not exists (select 1 from "place_events" as "later"
-                        where "later"."place" = "last"."place" and "later"."n" > "last"."n"
-                          and "later"."name" in (?, ?))
-     limit 1"#;
-
-/// The version that places are decided in.
-const DECIDED: u32 = 10;
-
 /// The names of a place's launches that the fold makes a place of.
 const LAUNCHES: [&str; 3] = [
     name_of::<flume_events::v1::PlaceLaunched>(),
@@ -1610,15 +1589,6 @@ const MERGE_ASKS: [&str; 2] = [
 /// The name of a status of a request to merge, which the profile reads from
 /// the store's whole log.
 const MERGE_STATUS: &str = name_of::<flume_events::v9::MergeStatusChanged>();
-
-/// The names of a delivery's four events, version 4's, which the profile
-/// reads from the store's log (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
-const DELIVERY_EVENTS: [&str; 4] = [
-    name_of::<flume_events::v4::Delivery>(),
-    name_of::<flume_events::v4::Handover>(),
-    name_of::<flume_events::v4::Confirmation>(),
-    name_of::<flume_events::v4::Known>(),
-];
 
 /// The rows of each launch's offer, its lease and expiry, of each take, its
 /// lease, place and host, and of each end of a place, that a wait on a store's offers follows.
@@ -1672,28 +1642,28 @@ pub fn schema() -> SchemaBuilder {
         // Each event of a place takes its row of `place_events`, and the
         // fold says what each changes. A run's start and a question's ask
         // also give the id that they make.
-        .materialize::<v1::PlaceLaunched, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v3::PlaceLaunched, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v1::PlaceEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v3::PlacePriorityChanged, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v3::RoomWaitBegan, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v3::RoomWaitEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v1::StageStarted, _>(|e, _| kept_making(&e.place, &e.run_id, &e))
-        .materialize::<v8::StageStarted, _>(|e, _| kept_making(&e.place, &e.run_id, &e))
+        .materialize::<v1::PlaceLaunched, _>(|e, _| kept(&e))
+        .materialize::<v3::PlaceLaunched, _>(|e, _| kept(&e))
+        .materialize::<v1::PlaceEnded, _>(|e, _| kept(&e))
+        .materialize::<v3::PlacePriorityChanged, _>(|e, _| kept(&e))
+        .materialize::<v3::RoomWaitBegan, _>(|e, _| kept(&e))
+        .materialize::<v3::RoomWaitEnded, _>(|e, _| kept(&e))
+        .materialize::<v1::StageStarted, _>(|e, _| kept(&e))
+        .materialize::<v8::StageStarted, _>(|e, _| kept(&e))
         // An end of a run of versions 1 and 2 names its place only through
         // its run.
-        .materialize::<v1::StageEnded, _>(|e, _| kept_of_run(&e.run_id, &e))
-        .materialize::<v2::StageEnded, _>(|e, _| kept_of_run(&e.run_id, &e))
-        .materialize::<v1::QuestionAsked, _>(|e, _| kept_making(&e.place, &e.id, &e))
-        .materialize::<v1::QuestionAnswered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v1::QuestionHeld, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v1::QuestionHoldEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v1::QuestionWordsChanged, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v1::QuestionMovesChanged, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v1::StageEnded, _>(|e, _| kept(&e))
+        .materialize::<v2::StageEnded, _>(|e, _| kept(&e))
+        .materialize::<v1::QuestionAsked, _>(|e, _| kept(&e))
+        .materialize::<v1::QuestionAnswered, _>(|e, _| kept(&e))
+        .materialize::<v1::QuestionHeld, _>(|e, _| kept(&e))
+        .materialize::<v1::QuestionHoldEnded, _>(|e, _| kept(&e))
+        .materialize::<v1::QuestionWordsChanged, _>(|e, _| kept(&e))
+        .materialize::<v1::QuestionMovesChanged, _>(|e, _| kept(&e))
         // A move is kept among its place's events. A move of a place that is
         // launched also takes its row of `moves` once, by its id.
         .materialize::<v1::MoveMade, _>(|e, _| -> Made {
-            let mut made = kept_making(&e.place, &e.id, &e)?;
+            let mut made = kept(&e)?;
             made.push(statement(
                 r#"insert into "moves" ("id", "place", "question", "move", "words", "by",
                      "made_at")
@@ -1720,7 +1690,7 @@ pub fn schema() -> SchemaBuilder {
         // A move's first answer sets the answer in its row. An answer again
         // changes nothing.
         .materialize::<v1::MoveAnswered, _>(|e, _| -> Made {
-            let mut made = kept(&e.place, &e)?;
+            let mut made = kept(&e)?;
             made.push(statement(
                 r#"update "moves" set "answer_done" = ?, "answer_words" = ?, "answer_host" = ?,
                      "answer_at" = ?
@@ -1760,24 +1730,24 @@ pub fn schema() -> SchemaBuilder {
         })
         // A delivery's events are read from the store's log, and make no
         // row of any table.
-        .materialize::<v4::Delivery, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v4::Handover, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v4::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v4::Known, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v4::Delivery, _>(|e, _| kept(&e))
+        .materialize::<v4::Handover, _>(|e, _| kept(&e))
+        .materialize::<v4::Confirmation, _>(|e, _| kept(&e))
+        .materialize::<v4::Known, _>(|e, _| kept(&e))
         // A host's decline is read from the store's log, and makes no row
         // of any table.
-        .materialize::<v5::LaunchDeclined, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v5::LaunchDeclined, _>(|e, _| kept(&e))
         // flume does nothing of an account's reading, an offer of version 7,
         // a delivery's events in version 9 or a member's signed claim of a
         // move, and knows each, so that the store takes it.
-        .materialize::<v6::ReadingTaken, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v7::LaunchOffered, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::Delivery, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::Handover, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::Known, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::MoveSigned, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::LaunchOffered, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v6::ReadingTaken, _>(|e, _| kept(&e))
+        .materialize::<v7::LaunchOffered, _>(|e, _| kept(&e))
+        .materialize::<v9::Delivery, _>(|e, _| kept(&e))
+        .materialize::<v9::Handover, _>(|e, _| kept(&e))
+        .materialize::<v9::Confirmation, _>(|e, _| kept(&e))
+        .materialize::<v9::Known, _>(|e, _| kept(&e))
+        .materialize::<v9::MoveSigned, _>(|e, _| kept(&e))
+        .materialize::<v9::LaunchOffered, _>(|e, _| kept(&e))
         // A request to merge opens its row at its first event and again
         // after `blocked`, unless it is canceled. A cancel opens it until its
         // status is `canceled` or `merged`, and any other status ends that.
@@ -1817,78 +1787,78 @@ pub fn schema() -> SchemaBuilder {
                 ],
             )])
         })
-        .materialize::<v9::PlaceLaunched, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::PlaceEnded, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v10::AccountChanged, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::ActEnded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::ActStarted, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::AgentDialogClosed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::AgentDialogOpened, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::BranchHeadMoved, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::AgentOpened, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::AgentStarted, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::AnswerReceived, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::BaseRevisionChanged, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::CheckoutAdded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::CheckoutMoveFailed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::CheckoutMoved, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::ConversationCarryFailed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::DecisionAnswered, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::FinishRequested, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::FixEnded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::FixLaunched, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::ForecastChanged, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::LandingRefused, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::MoveClaimed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::MoveApplied, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::WorktreeCreated, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::PlaceEnded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::PlaceLaunched, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::PlacePriorityChanged, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::WorktreeRemoved, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::PlaceProblemFound, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::PlaceStreamChanged, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::PlaceTidied, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::PromptReceived, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::PromptSent, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::QuestionAnswered, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::QuestionAsked, _>(|e, _| kept_making(&e.place_id, &e.question_id, &e))
-        .materialize::<v10::ReadinessStepFinished, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::RetryRequested, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::RoleWakeFailed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::RoleWakeFailureEnded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::RoomWaitBegan, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::RoomWaitEnded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::SessionAdded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::SessionClosed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::SessionIdled, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::SessionKeptOpen, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StageEnded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StageEntered, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StageHibernated, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StageLimitPassed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StageRecovered, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StageRefused, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StageResumed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StageStarted, _>(|e, _| kept_making(&e.place_id, &e.run_id, &e))
-        .materialize::<v10::StageStopped, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StageStuck, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StartSettingsDiffered, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::StopRequested, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::SubmissionBlocked, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::SubmissionEnded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::SubmissionQueued, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::SubmissionRequested, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::TakeEnded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::TakeQueued, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::TakeRequested, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::TransitionApplied, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::WaitBegan, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::WaitChanged, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::WaitEnded, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::WaitLimitPassed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::WaitStalled, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::WorkSentBack, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v9::PlaceLaunched, _>(|e, _| kept(&e))
+        .materialize::<v9::PlaceEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::AccountChanged, _>(|e, _| kept(&e))
+        .materialize::<v10::ActEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::ActStarted, _>(|e, _| kept(&e))
+        .materialize::<v10::AgentDialogClosed, _>(|e, _| kept(&e))
+        .materialize::<v10::AgentDialogOpened, _>(|e, _| kept(&e))
+        .materialize::<v10::BranchHeadMoved, _>(|e, _| kept(&e))
+        .materialize::<v10::AgentOpened, _>(|e, _| kept(&e))
+        .materialize::<v10::AgentStarted, _>(|e, _| kept(&e))
+        .materialize::<v10::AnswerReceived, _>(|e, _| kept(&e))
+        .materialize::<v10::BaseRevisionChanged, _>(|e, _| kept(&e))
+        .materialize::<v10::CheckoutAdded, _>(|e, _| kept(&e))
+        .materialize::<v10::CheckoutMoveFailed, _>(|e, _| kept(&e))
+        .materialize::<v10::CheckoutMoved, _>(|e, _| kept(&e))
+        .materialize::<v10::ConversationCarryFailed, _>(|e, _| kept(&e))
+        .materialize::<v10::DecisionAnswered, _>(|e, _| kept(&e))
+        .materialize::<v10::FinishRequested, _>(|e, _| kept(&e))
+        .materialize::<v10::FixEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::FixLaunched, _>(|e, _| kept(&e))
+        .materialize::<v10::ForecastChanged, _>(|e, _| kept(&e))
+        .materialize::<v10::LandingRefused, _>(|e, _| kept(&e))
+        .materialize::<v10::MoveClaimed, _>(|e, _| kept(&e))
+        .materialize::<v10::MoveApplied, _>(|e, _| kept(&e))
+        .materialize::<v10::WorktreeCreated, _>(|e, _| kept(&e))
+        .materialize::<v10::PlaceEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::PlaceLaunched, _>(|e, _| kept(&e))
+        .materialize::<v10::PlacePriorityChanged, _>(|e, _| kept(&e))
+        .materialize::<v10::WorktreeRemoved, _>(|e, _| kept(&e))
+        .materialize::<v10::PlaceProblemFound, _>(|e, _| kept(&e))
+        .materialize::<v10::PlaceStreamChanged, _>(|e, _| kept(&e))
+        .materialize::<v10::PlaceTidied, _>(|e, _| kept(&e))
+        .materialize::<v10::PromptReceived, _>(|e, _| kept(&e))
+        .materialize::<v10::PromptSent, _>(|e, _| kept(&e))
+        .materialize::<v10::QuestionAnswered, _>(|e, _| kept(&e))
+        .materialize::<v10::QuestionAsked, _>(|e, _| kept(&e))
+        .materialize::<v10::ReadinessStepFinished, _>(|e, _| kept(&e))
+        .materialize::<v10::RetryRequested, _>(|e, _| kept(&e))
+        .materialize::<v10::RoleWakeFailed, _>(|e, _| kept(&e))
+        .materialize::<v10::RoleWakeFailureEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::RoomWaitBegan, _>(|e, _| kept(&e))
+        .materialize::<v10::RoomWaitEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::SessionAdded, _>(|e, _| kept(&e))
+        .materialize::<v10::SessionClosed, _>(|e, _| kept(&e))
+        .materialize::<v10::SessionIdled, _>(|e, _| kept(&e))
+        .materialize::<v10::SessionKeptOpen, _>(|e, _| kept(&e))
+        .materialize::<v10::StageEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::StageEntered, _>(|e, _| kept(&e))
+        .materialize::<v10::StageHibernated, _>(|e, _| kept(&e))
+        .materialize::<v10::StageLimitPassed, _>(|e, _| kept(&e))
+        .materialize::<v10::StageRecovered, _>(|e, _| kept(&e))
+        .materialize::<v10::StageRefused, _>(|e, _| kept(&e))
+        .materialize::<v10::StageResumed, _>(|e, _| kept(&e))
+        .materialize::<v10::StageStarted, _>(|e, _| kept(&e))
+        .materialize::<v10::StageStopped, _>(|e, _| kept(&e))
+        .materialize::<v10::StageStuck, _>(|e, _| kept(&e))
+        .materialize::<v10::StartSettingsDiffered, _>(|e, _| kept(&e))
+        .materialize::<v10::StopRequested, _>(|e, _| kept(&e))
+        .materialize::<v10::SubmissionBlocked, _>(|e, _| kept(&e))
+        .materialize::<v10::SubmissionEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::SubmissionQueued, _>(|e, _| kept(&e))
+        .materialize::<v10::SubmissionRequested, _>(|e, _| kept(&e))
+        .materialize::<v10::TakeEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::TakeQueued, _>(|e, _| kept(&e))
+        .materialize::<v10::TakeRequested, _>(|e, _| kept(&e))
+        .materialize::<v10::TransitionApplied, _>(|e, _| kept(&e))
+        .materialize::<v10::WaitBegan, _>(|e, _| kept(&e))
+        .materialize::<v10::WaitChanged, _>(|e, _| kept(&e))
+        .materialize::<v10::WaitEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::WaitLimitPassed, _>(|e, _| kept(&e))
+        .materialize::<v10::WaitStalled, _>(|e, _| kept(&e))
+        .materialize::<v10::WorkSentBack, _>(|e, _| kept(&e))
         // A lease's first take in the store's order takes its row, and a
         // later take of the same lease changes nothing. A rebase applies
         // the log again in the order the cloud fixed, so the row names the
@@ -1928,12 +1898,7 @@ pub fn schema() -> SchemaBuilder {
                     (text(stream), text(place), SqlValue::Null)
                 }
             };
-            let mut made = match &e.control {
-                v1::ControlAct::Reprioritise { place, .. } | v1::ControlAct::Move { place, .. } => {
-                    kept(place, &e)?
-                }
-                _ => vec![],
-            };
+            let mut made = kept(&e)?;
             made.push(statement(
                 r#"insert into "controls" ("id", "act", "stream", "place", "priority", "asked_at")
                    values (?, ?, ?, ?, ?, ?)
@@ -1957,27 +1922,20 @@ pub fn schema() -> SchemaBuilder {
         // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
         .materialize::<v1::LiveControlAnswered, _>(|e, _| -> Made {
             let host = e.host.as_deref().unwrap_or_default();
-            let args = args_of(&e)?;
-            Ok(vec![
-                statement(
-                    r#"insert into "place_events" ("place", "name", "args")
-                       select "place", ?, ? from "controls"
-                        where "id" = ? and "place" is not null"#,
-                    vec![text(ANSWERED), text(&args), text(&e.id)],
-                ),
-                statement(
-                    r#"insert into "control_answers" ("control", "host", "done", "words", "at")
-                       values (?, ?, ?, ?, ?)
-                       on conflict do nothing"#,
-                    vec![
-                        text(&e.id),
-                        text(host),
-                        number(i64::from(e.done)),
-                        maybe(e.words.as_deref()),
-                        text(&e.at),
-                    ],
-                ),
-            ])
+            let mut made = kept(&e)?;
+            made.push(statement(
+                r#"insert into "control_answers" ("control", "host", "done", "words", "at")
+                   values (?, ?, ?, ?, ?)
+                   on conflict do nothing"#,
+                vec![
+                    text(&e.id),
+                    text(host),
+                    number(i64::from(e.done)),
+                    maybe(e.words.as_deref()),
+                    text(&e.at),
+                ],
+            ));
+            Ok(made)
         })
 }
 
@@ -1990,159 +1948,53 @@ pub fn host_schema() -> SchemaBuilder {
     Schema::builder()
         .table(place_events_table())
         .table(own_events_table())
-        .materialize::<v4::Delivery, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v4::Handover, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v4::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v4::Known, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::AccountRead, _>(|e, _| own(&e))
-        .materialize::<host::AccountSpent, _>(|e, _| own(&e))
-        .materialize::<host::AgentLeft, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::AgentRead, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::AgentRecordFound, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::AgentRegistered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::BranchKept, _>(|e, _| own(&e))
-        .materialize::<host::BranchReleased, _>(|e, _| own(&e))
-        .materialize::<host::CheckoutRegistered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::CluesShown, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::ConversationProcessesRead, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::NotesLaunchEnded, _>(|e, _| own(&e))
-        .materialize::<host::NotesLaunchOwed, _>(|e, _| own(&e))
-        .materialize::<host::NotesRead, _>(|e, _| own(&e))
-        .materialize::<host::OriginAdded, _>(|e, _| own(&e))
-        .materialize::<host::PlaceRegistered, _>(|e, _| kept_making(&e.place, &e.path, &e))
-        .materialize::<host::PlaceUnregistered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::ProcessTrackingEnded, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::ProcessTrackingStarted, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::RepositoriesChanged, _>(|e, _| own(&e))
-        .materialize::<host::ScreenRead, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::SessionNamed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::StageOrdered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::StreamDrained, _>(|e, _| own(&e))
-        .materialize::<host::StreamPaused, _>(|e, _| own(&e))
-        .materialize::<host::StreamResumed, _>(|e, _| own(&e))
-        .materialize::<host::TerminalRecordChanged, _>(|e, _| own(&e))
-        .materialize::<host::TerminalRecordRemoved, _>(|e, _| own(&e))
-        .materialize::<host::TerminalUsed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::WatchFinished, _>(|e, _| own(&e))
-        .materialize::<host::WatchStarted, _>(|e, _| own(&e))
-}
-
-// ---- the places and the moves, read from the tables ----
-
-fn rows(tables: &Tables, sql: &str, binds: &[SqlValue]) -> Result<Vec<Map<String, Value>>, String> {
-    tables
-        .rows(sql, binds)
-        .map_err(|error| format!("flume's store could not be read: {error}"))
-}
-
-fn field(row: &Map<String, Value>, name: &str) -> Option<String> {
-    row.get(name).and_then(Value::as_str).map(str::to_string)
-}
-
-fn needed(row: &Map<String, Value>, name: &str) -> Result<String, String> {
-    field(row, name).ok_or_else(|| format!("flume's store holds a row with no {name}: {row:?}"))
-}
-
-/// The event that a row of `place_events` or `own_events` keeps, its name
-/// with its arguments.
-fn event_in(row: &Map<String, Value>) -> Result<(String, Value), String> {
-    let args = serde_json::from_str(&needed(row, "args")?)
-        .map_err(|error| format!("flume's store holds an event that is no JSON: {error}"))?;
-    Ok((needed(row, "name")?, args))
-}
-
-/// Each event that the table `place_events` keeps of `place`, its name with
-/// its arguments, in the store's order.
-fn place_events(tables: &Tables, place: &str) -> Result<Vec<(String, Value)>, String> {
-    rows(
-        tables,
-        r#"select "name", "args" from "place_events" where "place" = ? order by "n""#,
-        &[text(place)],
-    )?
-    .iter()
-    .map(event_in)
-    .collect()
-}
-
-/// The id of each place whose event makes the run, the question or the move
-/// of the id `id`: one place, or none where the store holds no such event.
-fn places_of_id(tables: &Tables, id: &str) -> Result<Vec<String>, String> {
-    rows(
-        tables,
-        r#"select distinct "place" from "place_events" where "makes" = ?"#,
-        &[text(id)],
-    )?
-    .iter()
-    .map(|row| needed(row, "place"))
-    .collect()
-}
-
-/// A move as its row in `moves` holds it, with its answer once it has one.
-fn move_of(row: &Map<String, Value>) -> Result<MoveFacts, String> {
-    let done = row.get("answer_done").and_then(|done| {
-        done.as_bool()
-            .or_else(|| done.as_i64().map(|done| done != 0))
-    });
-    let answer = match (done, field(row, "answer_at")) {
-        (Some(done), Some(at)) => Some(MoveAnswerFacts {
-            done,
-            words: field(row, "answer_words"),
-            host: field(row, "answer_host"),
-            at,
-        }),
-        _ => None,
-    };
-    Ok(MoveFacts {
-        id: needed(row, "id")?,
-        place: needed(row, "place")?,
-        question: needed(row, "question")?,
-        r#move: needed(row, "move")?,
-        words: field(row, "words"),
-        by: needed(row, "by")?,
-        made_at: needed(row, "made_at")?,
-        answer,
-    })
-}
-
-/// Each place that the store holds, in order of its id, or only those of
-/// `ids`: the fold of the events that `place_events` keeps of them, in the
-/// store's order.
-///
-/// The read makes one query for all of its places, however many they are, so
-/// no commit comes between two of them. The ids are bound as one text, a JSON
-/// list, so the query's text is the same however many ids it is asked for.
-fn places(tables: &Tables, ids: Option<&BTreeSet<String>>) -> Result<Vec<PlaceFacts>, String> {
-    let kept = match ids {
-        Some(ids) => {
-            let ids: Vec<Value> = ids.iter().cloned().map(Value::from).collect();
-            rows(
-                tables,
-                r#"select "name", "args" from "place_events"
-                    where "place" in (select value from json_each(?)) order by "n""#,
-                &[text(&Value::from(ids).to_string())],
-            )?
-        }
-        None => rows(
-            tables,
-            r#"select "name", "args" from "place_events" order by "n""#,
-            &[],
-        )?,
-    };
-    let events = kept
-        .iter()
-        .map(|row| {
-            let (name, args) = event_in(row)?;
-            Event::read(&name, args).map_err(|refused| format!("flume's store holds {refused}"))
-        })
-        .collect::<Result<Vec<Event>, String>>()?;
-    Ok(Places::of(&events).places())
+        .materialize::<v4::Delivery, _>(|e, _| kept(&e))
+        .materialize::<v4::Handover, _>(|e, _| kept(&e))
+        .materialize::<v4::Confirmation, _>(|e, _| kept(&e))
+        .materialize::<v4::Known, _>(|e, _| kept(&e))
+        .materialize::<host::AccountRead, _>(|e, _| kept(&e))
+        .materialize::<host::AccountSpent, _>(|e, _| kept(&e))
+        .materialize::<host::AgentLeft, _>(|e, _| kept(&e))
+        .materialize::<host::AgentRead, _>(|e, _| kept(&e))
+        .materialize::<host::AgentRecordFound, _>(|e, _| kept(&e))
+        .materialize::<host::AgentRegistered, _>(|e, _| kept(&e))
+        .materialize::<host::BranchKept, _>(|e, _| kept(&e))
+        .materialize::<host::BranchReleased, _>(|e, _| kept(&e))
+        .materialize::<host::CheckoutRegistered, _>(|e, _| kept(&e))
+        .materialize::<host::CluesShown, _>(|e, _| kept(&e))
+        .materialize::<host::ConversationProcessesRead, _>(|e, _| kept(&e))
+        .materialize::<host::NotesLaunchEnded, _>(|e, _| kept(&e))
+        .materialize::<host::NotesLaunchOwed, _>(|e, _| kept(&e))
+        .materialize::<host::NotesRead, _>(|e, _| kept(&e))
+        .materialize::<host::OriginAdded, _>(|e, _| kept(&e))
+        .materialize::<host::PlaceRegistered, _>(|e, _| kept(&e))
+        .materialize::<host::PlaceUnregistered, _>(|e, _| kept(&e))
+        .materialize::<host::ProcessTrackingEnded, _>(|e, _| kept(&e))
+        .materialize::<host::ProcessTrackingStarted, _>(|e, _| kept(&e))
+        .materialize::<host::RepositoriesChanged, _>(|e, _| kept(&e))
+        .materialize::<host::ScreenRead, _>(|e, _| kept(&e))
+        .materialize::<host::SessionNamed, _>(|e, _| kept(&e))
+        .materialize::<host::StageOrdered, _>(|e, _| kept(&e))
+        .materialize::<host::StreamDrained, _>(|e, _| kept(&e))
+        .materialize::<host::StreamPaused, _>(|e, _| kept(&e))
+        .materialize::<host::StreamResumed, _>(|e, _| kept(&e))
+        .materialize::<host::TerminalRecordChanged, _>(|e, _| kept(&e))
+        .materialize::<host::TerminalRecordRemoved, _>(|e, _| kept(&e))
+        .materialize::<host::TerminalUsed, _>(|e, _| kept(&e))
+        .materialize::<host::WatchFinished, _>(|e, _| kept(&e))
+        .materialize::<host::WatchStarted, _>(|e, _| kept(&e))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flume_seams::{EndedFacts, LaunchFacts};
+    use flume_conformance::seams::drive::{launch_of, run, runs_of};
+    use flume_seams::LaunchFacts;
+    use std::path::Path;
+    use std::time::Duration;
     use weir_resident::health;
+    use weir_resident::kit::{self, Setup};
+    use weir_resident::tasks::Tasks;
 
     /// drive-store-profile's "The profile's selections held to the
     /// definition": a live control's ask and its answer, a request to merge,
@@ -2241,7 +2093,8 @@ mod tests {
         spoken.sort_unstable();
         assert_eq!(spoken, named);
         for name in named {
-            let refused = (HOST_SPOKEN.check)(name, &serde_json::json!({}));
+            let refused = (HOST_SPOKEN.checker)(name)
+                .and_then(|checker| checker.check(&serde_json::json!({})));
             assert!(
                 matches!(refused, Err(flume_events::Refused::Failed { .. })),
                 "{name}: {refused:?}"
@@ -2252,7 +2105,7 @@ mod tests {
         for name in flume_events::host::NAMES {
             assert!(!drives.contains(&event(name)), "{name} is in both schemas");
         }
-        let unknown = (HOST_SPOKEN.check)("v10.PlaceEnded", &serde_json::json!({}));
+        let unknown = (HOST_SPOKEN.checker)("v10.PlaceEnded").map(|_| ());
         assert!(
             matches!(unknown, Err(flume_events::Refused::Unknown { .. })),
             "{unknown:?}"
@@ -2542,6 +2395,21 @@ mod tests {
         );
     }
 
+    fn folders(state: &Path) -> weir_resident::store::Folders {
+        weir_resident::store::Folders {
+            data: state.join("data"),
+            state: state.to_path_buf(),
+        }
+    }
+
+    /// The store of `local` in the state folder `state`, on `tasks`.
+    async fn local(state: &Path, tasks: &Tasks) -> Arc<LiveStoreDrive> {
+        let local = flume_seams::LOCAL_DRIVE;
+        let folders = folders(state);
+        let drive = crate::profiles::drive_store(&folders, local, None, tasks, Arc::default());
+        Arc::new(drive.await.expect("the store opens"))
+    }
+
     /// The place numbered `n`, launched on a branch of its own.
     fn numbered(n: usize) -> PlaceFacts {
         PlaceFacts::launched(
@@ -2561,108 +2429,343 @@ mod tests {
         )
     }
 
-    /// The database of `drive`'s tables, which counts the queries it ran. A
-    /// query of the tables is given the store as it runs, and hands its
-    /// database out.
-    fn database_of(drive: &LiveStoreDrive) -> Arc<livestore::sqlite::SqliteDbWrapper> {
-        let given = Arc::new(Mutex::new(None));
-        let gives = given.clone();
-        let query = livestore::query_db_fn(move |get| {
-            *gives.lock().expect("the database") = Some(get.store().sqlite_db_wrapper().clone());
-            QueryInput::sql("select 1")
-        });
-        drive.tables().expect("the tables").read(&query);
-        let database = given.lock().expect("the database").take();
-        database.expect("the store's database")
+    /// Each example that the schemas `versions` give of their events, with
+    /// the event's name.
+    fn examples(versions: &[flume_events::Version<'static>]) -> Vec<(String, Value)> {
+        let mut examples = vec![];
+        for version in versions {
+            for (event, file) in version.files {
+                let schema: Value = serde_json::from_str(file).expect("a schema is JSON");
+                for example in schema["examples"].as_array().into_iter().flatten() {
+                    examples.push((format!("v{}.{event}", version.number), example.clone()));
+                }
+            }
+        }
+        examples
     }
 
-    /// drive-store-profile's "Five places among fifty that ended": the
-    /// profile reads the places of some ids alone, in as many queries for
-    /// five as for one, and a commit after the read is in the next.
+    fn examples_of(name: &str) -> Vec<Value> {
+        use flume_events::{v1, v3, v4};
+        let every = examples(&[v1::SCHEMA, v3::SCHEMA, v4::SCHEMA]);
+        let of = every.into_iter().filter(|(of, _)| of == name);
+        of.map(|(_, example)| example).collect()
+    }
+
+    fn event(name: &str, args: Value) -> Event {
+        Event::read(name, args).unwrap_or_else(|why| panic!("{name}: {why}"))
+    }
+
+    /// What each read of a drive's store gives now, as text.
+    fn every_read(drive: &LiveStoreDrive) -> String {
+        let places = drive.places().expect("the places");
+        let mut of_each = vec![];
+        for place in &places {
+            let events = drive.events_of(&place.id).expect("the place's events");
+            let count = drive.event_count(&place.id).expect("their count");
+            assert_eq!(count, events.len() as u64);
+            let one = drive.place(&place.id).expect("the place");
+            assert_eq!(one.as_ref(), Some(place));
+            of_each.push(events);
+        }
+        format!(
+            "{places:#?}\n{of_each:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}",
+            drive.unanswered().expect("the moves"),
+            drive.controls().expect("the controls"),
+            drive.merge_requests().expect("the requests to merge"),
+            drive.offers().expect("the offers"),
+            drive.launches(0).expect("the launches and the ends"),
+            drive.deliveries(0).expect("the deliveries"),
+        )
+    }
+
+    /// drive-store-profile's count of what a read costs: the rows of the log,
+    /// each once, the events checked, and each copy given out.
     #[test]
-    fn some_places_are_read_in_the_queries_of_one() {
-        use flume_conformance::seams::drive::{launch_of, run, runs_of};
-        use weir_resident::kit::{self, Setup};
+    fn the_profile_counts_its_reads() {
         kit::run(Setup::default(), |kit| async move {
-            let folders = weir_resident::store::Folders {
-                data: kit.state().join("data"),
-                state: kit.state().to_path_buf(),
-            };
-            let drive = crate::profiles::drive_store(
-                &folders,
-                flume_seams::LOCAL_DRIVE,
-                None,
-                kit.tasks(),
-                Arc::default(),
-            )
-            .await
-            .expect("the store opens");
+            let drive = local(kit.state(), kit.tasks()).await;
             kit.tasks()
                 .core(move |_| {
-                    let mut events = vec![];
-                    for n in 0..50 {
-                        let mut place = numbered(n);
-                        place.ended = Some(EndedFacts {
-                            outcome: "dropped".into(),
-                            commit: None,
-                            ended_at: "2026-11-30T09:55:00Z".into(),
-                            launch_id: None,
-                            reason: None,
-                            head: None,
-                        });
-                        events.push(launch_of(&place));
-                        events.push(place.ended_event().expect("its end"));
-                    }
-                    let mut standing: Vec<PlaceFacts> = (50..55).map(numbered).collect();
-                    standing[1] = run(
-                        numbered(51),
-                        "019ad3ff-0000-7000-8000-000000000051",
-                        &["ended-short", "delivered"],
-                    );
-                    standing[3] = run(
-                        numbered(53),
-                        "019ad3ff-0000-7000-8000-000000000053",
-                        &["delivered"],
-                    );
-                    for place in &standing {
-                        events.push(launch_of(place));
-                        events.extend(runs_of(place));
-                    }
-                    drive.commit(&events).expect("the commit");
-
-                    let database = database_of(&drive);
-                    let queries = || database.debug_info().query_frame_count;
-                    let read = |ids: &[PlaceFacts]| {
-                        let before = queries();
-                        let ids = ids.iter().map(|place| place.id.clone()).collect();
-                        let read = drive.places_of(&ids).expect("the places");
-                        (read, queries() - before)
-                    };
-                    let (one, of_one) = read(&standing[..1]);
-                    let (five, of_five) = read(&standing);
-                    assert_eq!(one, standing[..1]);
-                    assert_eq!(five, standing);
-                    assert_eq!(of_five, of_one);
-                    assert_eq!(of_one, 1, "one query of the places' events");
-
-                    let every = drive.places().expect("every place");
-                    assert_eq!(every.len(), 55);
-                    assert_eq!(every[50..], standing);
-
-                    standing[0].ended = Some(EndedFacts {
-                        outcome: "dropped".into(),
-                        commit: None,
-                        ended_at: "2026-11-30T10:00:00Z".into(),
-                        launch_id: None,
-                        reason: None,
-                        head: None,
-                    });
+                    let places = [numbered(1), numbered(2)];
                     drive
-                        .commit(&[standing[0].ended_event().expect("its end")])
-                        .expect("the end");
-                    assert_eq!(read(&standing).0, standing, "after a commit");
+                        .commit(&places.each_ref().map(launch_of))
+                        .expect("the commit");
+                    assert_eq!(drive.counts(), ReadCounts::default(), "before a read");
+                    assert_eq!(drive.launches(0).expect("the launches").len(), 2);
+                    let read = ReadCounts {
+                        rows: 2,
+                        read_before: 0,
+                        checked: 2,
+                        given: 2,
+                    };
+                    assert_eq!(drive.counts(), read);
+                    assert_eq!(drive.launches(1).expect("the later launch").len(), 1);
+                    assert_eq!(drive.places().expect("the places"), places);
+                    let again = ReadCounts { given: 3, ..read };
+                    assert_eq!(drive.counts(), again, "reads of the kept events");
                 })
                 .await;
+        });
+    }
+
+    /// drive-store-profile's "Reads of a store with no backend" and "The
+    /// store opened again": each event of the log is read and checked once
+    /// while the store is open, however many places are read and how often.
+    #[test]
+    fn a_store_is_read_once_while_it_is_open() {
+        kit::run(Setup::default(), |kit| async move {
+            let tasks = Tasks::new();
+            let drive = local(kit.state(), &tasks).await;
+            let reading = drive.clone();
+            let (count, last) = kit
+                .tasks()
+                .core(move |_| {
+                    let mut events = vec![];
+                    for n in 0..20 {
+                        let id = format!("019ad3ff-0000-7000-8000-{n:012}");
+                        let place = run(numbered(n), &id, &["ended-short", "delivered"]);
+                        events.push(launch_of(&place));
+                        events.extend(runs_of(&place));
+                    }
+                    for name in ["v1.LaunchOffered", "v1.LiveControlAsked", "v4.Delivery"] {
+                        events.extend(examples_of(name).into_iter().map(|of| event(name, of)));
+                    }
+                    let taken = reading.commit(&events).expect("the commit");
+                    assert_eq!(taken, events.len() as u64);
+
+                    let costs = |of: &LiveStoreDrive| {
+                        let counts = of.counts();
+                        (counts.rows, counts.checked, counts.read_before)
+                    };
+                    let fresh = || every_read(&reading.keeping_nothing());
+                    assert_eq!(every_read(&reading), fresh(), "the first pass");
+                    assert_eq!(costs(&reading), (taken, taken, 0), "each event once");
+                    assert_eq!(every_read(&reading), fresh(), "the second pass");
+                    assert_eq!(costs(&reading), (taken, taken, 0), "no row again");
+                    let mut changed = examples_of("v3.PlacePriorityChanged").remove(0);
+                    changed["place"] = numbered(7).id.into();
+                    let changed = event("v3.PlacePriorityChanged", changed);
+                    assert_eq!(reading.commit(&[changed]), Ok(1));
+                    let last = every_read(&reading);
+                    assert_eq!(last, fresh(), "the pass after a commit");
+                    assert_eq!(costs(&reading), (taken + 1, taken + 1, 0), "the new row");
+                    (taken + 1, last)
+                })
+                .await;
+            drive.shut().await.expect("the store shuts");
+            let refused = kit.tasks().core(move |_| drive.places()).await;
+            assert!(refused.expect_err("a shut store").contains("is shut"));
+
+            let again = local(kit.state(), kit.tasks()).await;
+            kit.tasks()
+                .core(move |_| {
+                    assert_eq!(every_read(&again), last, "the store opened again");
+                    let counts = again.counts();
+                    assert_eq!((counts.rows, counts.checked), (count, count));
+                })
+                .await;
+        });
+    }
+
+    /// The events that the profile gives of each place, and of no place, are
+    /// those that the tables hold, in their order.
+    fn same_as_the_tables(drive: &LiveStoreDrive) -> BTreeSet<String> {
+        let tables = drive.tables().expect("the tables");
+        let rows = |sql: &str| tables.rows(sql, &[]).expect("the rows");
+        let text = |row: &serde_json::Map<String, Value>, field: &str| {
+            row[field].as_str().expect("a text").to_string()
+        };
+        let held = |row: &serde_json::Map<String, Value>| {
+            let args: Value = serde_json::from_str(&text(row, "args")).expect("JSON");
+            (text(row, "name"), args)
+        };
+        let mut of_tables: std::collections::BTreeMap<String, Vec<_>> = Default::default();
+        for row in rows(r#"select "place", "name", "args" from "place_events" order by "n""#) {
+            of_tables
+                .entry(text(&row, "place"))
+                .or_default()
+                .push(held(&row));
+        }
+        assert!(!of_tables.is_empty(), "no place");
+        let read = |entry: &Entry| {
+            let drive = entry.drive().expect("an event").map(Event::args);
+            let host = entry.host().expect("an event").map(|event| event.args());
+            (
+                entry.name.to_string(),
+                drive.or(host).expect("its arguments"),
+            )
+        };
+        drive
+            .read(|kept| {
+                assert_eq!(kept.held(), of_tables.keys().cloned().collect::<Vec<_>>());
+                for (place, events) in &of_tables {
+                    let of_place: Vec<_> = kept.of_place(place).map(read).collect();
+                    assert_eq!(of_place, *events, "the events of {place}");
+                }
+                Ok(())
+            })
+            .expect("the reads");
+        let names = of_tables.into_values().flatten().map(|(name, _)| name);
+        names.collect()
+    }
+
+    /// drive-store-profile's "Each event of the definition".
+    #[test]
+    fn the_kept_events_are_those_of_the_tables() {
+        use flume_events::{host, v1, v10, v2, v3, v4, v5, v6, v7, v8, v9};
+        // What launches, starts or asks comes before what names it.
+        let ordered = |versions: &[flume_events::Version<'static>]| {
+            let mut every = examples(versions);
+            let first = ["Launched", "Registered", "Started", "Asked"];
+            every.sort_by_key(|(name, _)| {
+                let at = first.iter().position(|end| name.ends_with(end));
+                at.unwrap_or(first.len())
+            });
+            every
+        };
+        let mut drives = ordered(&[
+            v1::SCHEMA,
+            v2::SCHEMA,
+            v3::SCHEMA,
+            v4::SCHEMA,
+            v5::SCHEMA,
+            v6::SCHEMA,
+            v7::SCHEMA,
+            v8::SCHEMA,
+            v9::SCHEMA,
+            v10::SCHEMA,
+        ]);
+        let hosts = ordered(&[host::v1::SCHEMA]);
+        // An end of version 2 names the run that a start of version 1 begins.
+        let run = examples_of("v1.StageStarted")[0]["run_id"].clone();
+        for (name, example) in &mut drives {
+            if name == "v2.StageEnded" {
+                example["run_id"] = run.clone();
+            }
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let drive = local(kit.state(), kit.tasks()).await;
+            let folders = folders(kit.state());
+            let host = crate::profiles::host_store(&folders, kit.tasks(), Arc::default());
+            let host = host.await.expect("the computer's own store opens");
+            kit.tasks()
+                .core(move |_| {
+                    let events = drives.into_iter().map(|(name, of)| event(&name, of));
+                    drive
+                        .brought(&events.collect::<Vec<_>>())
+                        .expect("the events");
+                    let names = same_as_the_tables(&drive);
+                    for name in ["v1.StageEnded", "v2.StageEnded", "v1.LiveControlAnswered"] {
+                        assert!(names.contains(name), "no place holds a {name}");
+                    }
+
+                    let inputs = hosts.into_iter().map(|(name, of)| {
+                        let read = host::Event::read(&name, of).expect("an event");
+                        read.input().expect("its input")
+                    });
+                    host.brought_as(inputs.collect()).expect("the events");
+                    same_as_the_tables(&host);
+                    let tables = host.tables().expect("the tables");
+                    let own = tables
+                        .rows(r#"select "name" from "own_events" order by "n""#, &[])
+                        .expect("the rows");
+                    let own: Vec<_> = own.iter().map(|row| row["name"].as_str()).collect();
+                    let records = host.own_records(0).expect("the records");
+                    let read: Vec<_> = records.iter().map(|(_, of)| Some(of.name())).collect();
+                    assert_eq!(read, own);
+                    assert!(!own.is_empty(), "no event of no place");
+                })
+                .await;
+        });
+    }
+
+    /// drive-store-profile's "Another computer's event comes first": each
+    /// read equals a read from nothing while the cloud holds our event, once
+    /// another computer's stands before it, and once ours is confirmed. The
+    /// fake cloud answers over a real socket, so the test runs on the
+    /// system's clock.
+    #[test]
+    fn a_read_with_a_cloud_gives_what_a_read_from_nothing_gives() {
+        const WAITS: Duration = Duration::from_secs(60);
+        const DRIVE_ID: &str = "drv-a";
+        let scratch = tempfile::tempdir().expect("a folder");
+        let folders = folders(scratch.path());
+        std::fs::create_dir_all(&folders.data).expect("the data folder");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let cloud = kit::Cloud::serve().await;
+            let token = kit::cloud::TOKEN;
+            let stores = &["flume"];
+            let attached =
+                cloud.attached_drive(scratch.path(), kit::cloud::HOST, DRIVE_ID, stores, token);
+            cloud.hold_pushes_of(token);
+            let tasks = Tasks::new();
+            let drive = crate::profiles::drive_store(
+                &folders,
+                DRIVE_ID,
+                Some(attached),
+                &tasks,
+                Arc::default(),
+            );
+            let drive = Arc::new(drive.await.expect("the store opens"));
+
+            // The priorities that the events of the place give in their
+            // order, and the number up to which the profile keeps them.
+            let place = numbered(1);
+            let read = || {
+                let (reading, id) = (drive.clone(), place.id.clone());
+                tasks.core(move |_| {
+                    let priority = |entry: &Entry| match entry.drive() {
+                        Ok(Some(Event::PlacePriorityChanged(of))) => Some(of.priority),
+                        _ => None,
+                    };
+                    let read = |kept: &mut Kept| {
+                        let given = kept.of_place(&id).filter_map(priority);
+                        Ok((given.collect::<Vec<_>>(), kept.upto()))
+                    };
+                    reading.read(read).expect("the events")
+                })
+            };
+            let (reads_of, on) = (&drive, &tasks);
+            let until = |wanted: (Vec<i64>, i64)| async move {
+                let reads = async {
+                    while read().await != wanted {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                };
+                let came = tokio::time::timeout(WAITS, reads).await;
+                came.unwrap_or_else(|_| panic!("the store never came to {wanted:?}"));
+                // The cloud sends nothing more until the test has it do so.
+                let reading = reads_of.clone();
+                let reads = on
+                    .core(move |_| (every_read(&reading), every_read(&reading.keeping_nothing())));
+                let (kept, anew) = reads.await;
+                assert_eq!(kept, anew);
+            };
+            let changed = |priority: i64| {
+                let mut changed = examples_of("v3.PlacePriorityChanged").remove(0);
+                changed["place"] = place.id.clone().into();
+                changed["priority"] = priority.into();
+                event("v3.PlacePriorityChanged", changed)
+            };
+
+            let launch = launch_of(&place);
+            cloud.write(launch.name(), launch.args());
+            until((vec![], 1)).await;
+            let (committing, ours) = (drive.clone(), changed(9));
+            let taken = tasks.core(move |_| committing.commit(&[ours])).await;
+            assert_eq!(taken, Ok(1));
+            until((vec![9], 1)).await;
+            let theirs = changed(4);
+            cloud.write(theirs.name(), theirs.args());
+            until((vec![4, 9], 2)).await;
+            cloud.let_pushes_go(token);
+            until((vec![4, 9], 3)).await;
+            drive.shut().await.expect("the store shuts");
         });
     }
 }

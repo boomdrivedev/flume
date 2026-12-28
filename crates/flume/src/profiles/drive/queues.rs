@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
+use weir_resident::check::HeldCheckers;
 use weir_resident::queues::{
     Act, Acts, Checked, Confirm, Queues, Records, Running, Stores, Tables, Unanswered,
 };
@@ -39,6 +40,9 @@ use weir_resident::tasks::Tasks;
 struct PlaceRecords {
     drive: String,
     build: Build,
+    /// The checkers that the drive's open store holds, and the computer's
+    /// own, by which each event of theirs is read and written.
+    checkers: (HeldCheckers, HeldCheckers),
 }
 
 /// The id in `args` of what caused an event.
@@ -85,8 +89,8 @@ impl Records<Places> for PlaceRecords {
             self.engine()?.write_materials(place, &event.materials)?;
         }
         let input = match &event.event {
-            Stored::Drive(event) => event.input(),
-            Stored::Host(event) => event.input(),
+            Stored::Drive(event) => event.input_by(&self.checkers.0),
+            Stored::Host(event) => event.input_by(&self.checkers.1),
         };
         input.map_err(|refused| refused.to_string())
     }
@@ -94,11 +98,12 @@ impl Records<Places> for PlaceRecords {
     /// An event of a place that does not read stops this call, as weir takes
     /// it: that place's queue stands aside until it reads, and no other's.
     fn stored(&self, logged: &Logged) -> Option<(String, PlaceEvent)> {
-        let read = Event::read(&logged.name, logged.args.clone())
+        let read = Event::read_by(&logged.name, logged.args.clone(), &self.checkers.0)
             .ok()
             .map(Stored::Drive);
         let event = read.or_else(|| {
-            let event = host_store::Event::read(&logged.name, logged.args.clone());
+            let (name, args) = (&logged.name, logged.args.clone());
+            let event = host_store::Event::read_by(name, args, &self.checkers.1);
             event.ok().map(Stored::Host)
         });
         let Some(event) = event else {
@@ -248,6 +253,10 @@ impl PlaceQueues {
         let records = PlaceRecords {
             drive: drive.to_string(),
             build: build.clone(),
+            checkers: (
+                stores.store.checkers().clone(),
+                host.opened().checkers().clone(),
+            ),
         };
         let turns = Places {
             states: states.clone(),

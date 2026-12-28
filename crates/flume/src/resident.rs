@@ -1739,6 +1739,10 @@ impl DriveStore for Telling<dyn DriveStore> {
         self.store.events_of(place)
     }
 
+    fn event_count(&self, place: &str) -> Result<u64, String> {
+        self.store.event_count(place)
+    }
+
     fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
         self.store.unanswered()
     }
@@ -1792,6 +1796,10 @@ impl HostRecords for Telling<dyn HostRecords> {
 
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String> {
         self.store.records_of(place)
+    }
+
+    fn record_count(&self, place: &str) -> Result<u64, String> {
+        self.store.record_count(place)
     }
 
     fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String> {
@@ -1860,6 +1868,10 @@ impl DriveStore for Shut {
     }
 
     fn events_of(&self, _: &str) -> Result<Vec<flume_seams::Event>, String> {
+        self.refused()
+    }
+
+    fn event_count(&self, _: &str) -> Result<u64, String> {
         self.refused()
     }
 

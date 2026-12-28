@@ -565,6 +565,71 @@ fn named(event: &Event) -> Option<&str> {
     event.name().split('.').nth(1)
 }
 
+impl FakeDriveStore {
+    /// The events that the state of the place `place` is built from. Then
+    /// what a test runs after such a read runs, as after a count of them.
+    fn read_events(&self, place: &str) -> Result<Vec<Event>, String> {
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let mut controls = BTreeSet::new();
+        let events = state
+            .copy()
+            .filter(|event| match event {
+                Event::LiveControlAsked(asked) => {
+                    if let flume_seams::v1::ControlAct::Move { place: of, .. }
+                    | flume_seams::v1::ControlAct::Reprioritise { place: of, .. } =
+                        &asked.control
+                    {
+                        if **of == *place {
+                            controls.insert(asked.id.to_string());
+                        }
+                    }
+                    false
+                }
+                Event::LiveControlAnswered(answered) => controls.contains(&*answered.id.0),
+                Event::MoveAnswered(answered) => *answered.place == *place,
+                event => event.version() == 10 && event.place() == Some(place),
+            })
+            .cloned()
+            .collect();
+        drop(state);
+        let act = lock(&self.after_events).take();
+        if let Some(mut act) = act {
+            if !act() {
+                *lock(&self.after_events) = Some(act);
+            }
+        }
+        Ok(events)
+    }
+
+    /// The records of the place `place` of the computer's own. Then what a
+    /// test runs after such a read runs, as after a count of them.
+    fn read_records(&self, place: &str) -> Result<Vec<host::Event>, String> {
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        if let Some(reason) = state.unreadable_places.get(place) {
+            return Err(reason.clone());
+        }
+        let of_place = state
+            .records
+            .iter()
+            .filter(|event| event.place() == Some(place));
+        let records = of_place.cloned().collect();
+        drop(state);
+        let act = lock(&self.after_records).take();
+        if let Some(mut act) = act {
+            if !act() {
+                *lock(&self.after_records) = Some(act);
+            }
+        }
+        Ok(records)
+    }
+}
+
 impl DriveStore for FakeDriveStore {
     fn id(&self) -> &str {
         &self.id
@@ -604,39 +669,12 @@ impl DriveStore for FakeDriveStore {
 
     fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
         self.log.push(format!("events_of {place}"));
-        let state = lock(&self.state);
-        if let Some(reason) = &state.unreadable {
-            return Err(reason.clone());
-        }
-        let mut controls = BTreeSet::new();
-        let events = state
-            .copy()
-            .filter(|event| match event {
-                Event::LiveControlAsked(asked) => {
-                    if let flume_seams::v1::ControlAct::Move { place: of, .. }
-                    | flume_seams::v1::ControlAct::Reprioritise { place: of, .. } =
-                        &asked.control
-                    {
-                        if **of == *place {
-                            controls.insert(asked.id.to_string());
-                        }
-                    }
-                    false
-                }
-                Event::LiveControlAnswered(answered) => controls.contains(&*answered.id.0),
-                Event::MoveAnswered(answered) => *answered.place == *place,
-                event => event.version() == 10 && event.place() == Some(place),
-            })
-            .cloned()
-            .collect();
-        drop(state);
-        let act = lock(&self.after_events).take();
-        if let Some(mut act) = act {
-            if !act() {
-                *lock(&self.after_events) = Some(act);
-            }
-        }
-        Ok(events)
+        self.read_events(place)
+    }
+
+    fn event_count(&self, place: &str) -> Result<u64, String> {
+        self.log.push(format!("event_count {place}"));
+        Ok(self.read_events(place)?.len() as u64)
     }
 
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
@@ -865,26 +903,12 @@ impl HostRecords for FakeDriveStore {
 
     fn records_of(&self, place: &str) -> Result<Vec<host::Event>, String> {
         self.log.push(format!("records_of {place}"));
-        let state = lock(&self.state);
-        if let Some(reason) = &state.unreadable {
-            return Err(reason.clone());
-        }
-        if let Some(reason) = state.unreadable_places.get(place) {
-            return Err(reason.clone());
-        }
-        let of_place = state
-            .records
-            .iter()
-            .filter(|event| event.place() == Some(place));
-        let records = of_place.cloned().collect();
-        drop(state);
-        let act = lock(&self.after_records).take();
-        if let Some(mut act) = act {
-            if !act() {
-                *lock(&self.after_records) = Some(act);
-            }
-        }
-        Ok(records)
+        self.read_records(place)
+    }
+
+    fn record_count(&self, place: &str) -> Result<u64, String> {
+        self.log.push(format!("record_count {place}"));
+        Ok(self.read_records(place)?.len() as u64)
     }
 
     fn own_records(&self, after: u64) -> Result<Vec<(u64, host::Event)>, String> {
