@@ -7,6 +7,7 @@
 
 pub use flume_seams::limits::Known;
 use flume_seams::limits::{CheckName, KeptWords, Name};
+use flume_seams::QuestionSet;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use weir_words::Held;
@@ -68,6 +69,44 @@ pub fn holds_secret(words: &str, known: &Known) -> bool {
 /// one, less what weir keeps of them.
 pub fn secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
     named_secret(words, known).or_else(|| shaped_secret(words))
+}
+
+/// The JSON Pointer of the first text within `value`, itself at `at`, that is
+/// `unfit`.
+fn text_at(at: &str, value: &serde_json::Value, unfit: &dyn Fn(&str) -> bool) -> Option<String> {
+    use serde_json::Value::{Array, Object, String as Text};
+    match value {
+        Text(text) => unfit(text).then(|| at.to_string()),
+        Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(n, item)| text_at(&format!("{at}/{n}"), item, unfit)),
+        Object(fields) => fields
+            .iter()
+            .find_map(|(key, field)| text_at(&format!("{at}/{key}"), field, unfit)),
+        _ => None,
+    }
+}
+
+/// Why no event may hold `set`, a question of a place of which `known` is
+/// known: the first text of it with a path of the computer or a secret, by its
+/// place and never by its value; none where each may be held. A set is never
+/// cleaned, since it stands as it was asked.
+pub fn unsayable(set: &QuestionSet, known: &Known) -> Option<String> {
+    let folders = [&known.place, &known.repository, &known.home];
+    let own: Vec<&str> = folders
+        .into_iter()
+        .flatten()
+        .chain(&known.secrets)
+        .map(String::as_str)
+        .filter(|own| !own.is_empty())
+        .collect();
+    let unfit =
+        |text: &str| weir_words::find(text).is_some() || own.iter().any(|own| text.contains(own));
+    let at = text_at("", &serde_json::json!(set), &unfit)?;
+    Some(format!(
+        "the set of questions cannot be asked, and nothing was recorded: {at} holds a path of this computer or what looks like a secret; name a file from the repository's root, and a secret by where it is kept, and ask again"
+    ))
 }
 
 /// `words` with each secret that [`secret_in`] finds replaced, and all else
