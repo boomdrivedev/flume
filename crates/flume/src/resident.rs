@@ -5837,10 +5837,10 @@ mod tests {
                 })
                 .count()
         };
-        // The first run of the lead does the moves and the live controls,
-        // each on a core that panics, and the lead says each panic. A read
-        // ask builds no core for a place, and gets the store's panic as a
-        // refusal.
+        // The first run of the lead does the moves, the live controls and the
+        // requests to merge, each on a core that panics, and the lead says
+        // each panic. A read ask builds no core for a place, and gets the
+        // store's panic as a refusal.
         for _ in 0..2 {
             let (answer, answered) = oneshot::channel();
             asks.send(LeadAsk::Read(answer)).unwrap();
@@ -5849,7 +5849,7 @@ mod tests {
                 .expect("the lead answers the read ask")
                 .unwrap_err();
             assert_eq!(refused, "the core panicked: a store that panics");
-            assert_eq!(kept(&said), 2, "{:?}", said.lock().unwrap());
+            assert_eq!(kept(&said), 3, "{:?}", said.lock().unwrap());
         }
         tasks.token().cancel();
         leading

@@ -32,7 +32,7 @@ Commit each task as its code runs and its check passes, so that the playground c
 - [x] 4.1 `DriveLead` does the requests of each open store in `run_once` after the controls, takes the wait on them, says a wait that it could not take once, and says each refusal as it says a control's. The unit test `a_merge_request_the_store_holds_wakes_the_lead` follows `a_control_the_store_holds_wakes_the_lead`. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_merge_request_the_store_holds_wakes_the_lead`.
 - [x] 4.2 A `read` ask does no request. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_read_of_every_place_does_no_merge_request`.
 - [x] 4.3 The stores' document gives `merge_requests` for each open store, and the socket's client reads them from it. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_read_gives_the_stores_document`.
-- [ ] 4.4 The test of a lead whose core panics counts the panic of the requests to merge beside those of the moves and the controls. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_panic_in_the_lead_is_said_and_the_lead_goes_on`.
+- [x] 4.4 The test of a lead whose core panics counts the panic of the requests to merge beside those of the moves and the controls. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_panic_in_the_lead_is_said_and_the_lead_goes_on`.
 
 ## 5. The command and the pages
 
