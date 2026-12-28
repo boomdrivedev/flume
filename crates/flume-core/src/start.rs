@@ -1490,6 +1490,7 @@ impl Engine {
         let mut command = agent.command(
             &folder,
             &settings,
+            settings.instructions.as_deref(),
             mode.as_deref(),
             &own,
             resume.as_deref(),

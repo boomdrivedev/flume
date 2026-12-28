@@ -95,6 +95,7 @@ impl Agent for StandInAgent {
         &self,
         _folder: &str,
         settings: &Settings,
+        standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
         _resume: Option<&str>,
@@ -111,8 +112,8 @@ impl Agent for StandInAgent {
         if let Some(effort) = settings.effort.as_ref().and_then(PerProgram::one) {
             args.extend(["--effort".to_string(), effort.to_string()]);
         }
-        if let Some(instructions) = &settings.instructions {
-            args.extend(["--instructions".to_string(), instructions.clone()]);
+        if let Some(instructions) = standing {
+            args.extend(["--instructions".to_string(), instructions.to_string()]);
         }
         AgentCommand {
             program: settings.program.clone().unwrap_or_default(),

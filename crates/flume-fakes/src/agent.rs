@@ -740,6 +740,7 @@ impl Agent for FakeAgent {
         &self,
         folder: &str,
         settings: &Settings,
+        standing: Option<&str>,
         mode: Option<&str>,
         own: &BTreeMap<String, serde_json::Value>,
         resume: Option<&str>,
@@ -784,8 +785,8 @@ impl Agent for FakeAgent {
         if let Some(session) = resume {
             args.extend(["--resume".to_string(), session.to_string()]);
         }
-        if let Some(instructions) = &settings.instructions {
-            args.extend(["--instructions".to_string(), instructions.clone()]);
+        if let Some(instructions) = standing {
+            args.extend(["--instructions".to_string(), instructions.to_string()]);
         }
         let mut env = env.clone();
         env.insert("AGENT_IDENTITY".into(), identity.to_string());
