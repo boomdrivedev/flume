@@ -2208,6 +2208,8 @@ fn committed_and_asking(world: &World) -> Result<(PlaceId, Identity), String> {
 
 fn a_question_finished(_: &()) -> Outcome {
     let world = World::new();
+    // A submission that lands at once ends the place within the finish.
+    world.queue.plan_submits(vec![Plan::Hold]);
     let (id, code) = committed_and_asking(&world)?;
     let sent = world.terminal.sent_to(&code).len();
     ensure_eq!(world.queue.log.count("submit"), 0, "submits before it");
@@ -2234,11 +2236,27 @@ fn a_question_finished(_: &()) -> Outcome {
         "the finish is recorded as an answer: {:?}",
         held.ends
     );
+    // Once the fix landed and its place is gone, the drive's store still
+    // says how code and the place ended.
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.held(&id).is_none(),
+            world.ended(&held),
+            world
+                .delivery_key("fix--one", "stage/code/1/delivered")
+                .is_some(),
+        ),
+        (true, Some("landed".to_string()), true),
+        "whether the place is gone, its end and code's delivery in the store"
+    );
     Ok(())
 }
 
 fn a_question_finished_after_an_answer(_: &()) -> Outcome {
     let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
     let (id, code) = committed_and_asking(&world)?;
     taken(
         &world
