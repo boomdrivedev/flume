@@ -11,11 +11,12 @@ use super::command_stages::{
     command_stage, exits, launcher_says, update_launch, update_of, MOVE, PARAMS, UPDATE,
 };
 use super::end_delivery::{collected, end_keyed};
+use super::question_moves::question;
 use super::statecharts::{decide, one, one_stage, settles, stops_short, ON_PASSED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::Answer;
-use flume_fakes::Plan;
+use flume_core::{Answer, Retry};
+use flume_fakes::{FakeDriveStore, Plan};
 use flume_seams::*;
 
 /// Every scenario of a place whose kind lands nothing.
@@ -75,6 +76,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "lands nothing: a place of either format dropped once its stage delivered, before a settle read it, ends dropped and never done",
             cites: &["52", "114"],
             run: a_drop_at_its_end,
+        },
+        Scenario {
+            name: "lands nothing: the last words of a place's last stage are in its drive's store before the place is over: a drive out of reach at that moment gets them later, before the place's end, and a store that refused them has them before the place goes",
+            cites: &["114", "130"],
+            run: last_words_before_the_place_goes,
+        },
+        Scenario {
+            name: "lands nothing: a stage that asked and that its caller finished, wanting nothing more, is a good end: a place of either format whose kind lands nothing is over as done, its last stage auto or manual, and one that lands or has another stage goes on",
+            cites: &["109", "114"],
+            run: finished_on_its_question,
+        },
+        Scenario {
+            name: "lands nothing: a place of either format whose agent does not end at the finish of its question is over once a settle ended that agent",
+            cites: &["109", "114"],
+            run: a_finished_agent_that_lives,
+        },
+        Scenario {
+            name: "lands nothing: a place of either format whose stage flume ended for its quiet agent asks, its question taking retry and drop, and is over at no settle: a retry that delivers makes it done, and a drop dropped",
+            cites: &["44", "114", "130"],
+            run: ended_by_flume_itself,
+        },
+        Scenario {
+            name: "lands nothing: a place of either format dropped while its drive is out of reach goes, and the drive gets its last stage's last words later, and then the drop",
+            cites: &["52", "114"],
+            run: a_drop_while_last_words_wait,
         },
     ]
 }
@@ -348,6 +374,264 @@ fn a_drop_at_its_end(_: &()) -> Outcome {
         ensure!(
             end_keyed(&world, &id, "over/done").is_err(),
             "{id} ended done as its caller dropped it"
+        );
+    }
+    Ok(())
+}
+
+/// The last words of the agents of the scenarios below.
+const SAID: &str = "The notes hold three findings.";
+
+/// The good end of a stage and the end of its place among `events`, in order:
+/// the stage's as its closing message, and the place's as `over`.
+fn told(events: &[Event]) -> Vec<String> {
+    let mut told = vec![];
+    for event in events {
+        match event {
+            Event::V10StageEnded(of) => {
+                let closing = of.closing_message.as_ref();
+                told.push(closing.map_or(String::new(), |of| of.text.to_string()));
+            }
+            Event::V10PlaceEnded(_) => told.push("over".into()),
+            _ => {}
+        }
+    }
+    told
+}
+
+/// The events that the drive of `store` has.
+fn at_the_drive(store: &FakeDriveStore) -> Vec<Event> {
+    let numbered = store.numbered().into_iter();
+    numbered.map(|(_, event)| event).collect()
+}
+
+fn last_words_before_the_place_goes(_: &()) -> Outcome {
+    let whole = vec![SAID.to_string(), "over".into()];
+    for (kind, stage) in kinds(false, false) {
+        // The drive is out of reach: this computer's copy holds the events.
+        let world = World::new();
+        let id = begun(&world, &kind)?;
+        let who = World::identity(&kind.name, "a", stage, 1);
+        world.agent.set_last_words(&who, SAID);
+        world.drive.hold_settling();
+        delivers(&world, &id, &kind);
+        ensure!(world.held(&id).is_none(), "{id} stands");
+        ensure_eq!(
+            told(&at_the_drive(&world.drive)),
+            Vec::<String>::new(),
+            "what a drive out of reach was told"
+        );
+        ensure_eq!(told(&world.drive.unsettled()), whole, "what waits for it");
+        world.drive.settle();
+        ensure_eq!(
+            told(&at_the_drive(&world.drive)),
+            whole,
+            "what the drive was told once in reach"
+        );
+        over_by_itself(&world, &id)?;
+
+        // The store refuses the stage's end: the place is over only once it
+        // took it.
+        let world = World::new();
+        let id = begun(&world, &kind)?;
+        world.agent.set_last_words(&who, SAID);
+        world
+            .drive
+            .refuse_holding("v10.StageEnded", Some("refused by the test"));
+        delivers(&world, &id, &kind);
+        ensure_eq!(
+            world.held(&id).map(|held| held.phase),
+            Some(Phase::Live),
+            format!("{id}'s phase while the store refuses its stage's end")
+        );
+        world.drive.refuse_holding("v10.StageEnded", None);
+        settles(&world, &id, 3);
+        ensure_eq!(
+            told(&at_the_drive(&world.drive)),
+            whole,
+            "what the drive was told once its store took it"
+        );
+        over_by_itself(&world, &id)?;
+    }
+    Ok(())
+}
+
+/// The place `a` of `kind`, its stage `stage` having committed and then asked
+/// its caller a question, [`SAID`] the last words of its agent.
+fn committed_and_asking(world: &World, kind: &Kind, stage: &str) -> Result<PlaceId, String> {
+    let id = begun(world, kind)?;
+    world.commit(&format!("{}/a", kind.name), &["work.md"]);
+    let who = World::identity(&kind.name, "a", stage, 1);
+    world.agent.set_last_words(&who, SAID);
+    let of = (kind.name.as_str(), "a");
+    stops_short(world, of, stage, "Anything more?", StopKind::NeedsAnswer)?;
+    settles(world, &id, 3);
+    waits(world, &id, Waits::Answer)?;
+    Ok(id)
+}
+
+/// The caller of `id` wants nothing more of it.
+fn nothing_more(world: &World, id: &PlaceId) -> Outcome {
+    let answer = world.engine.finish(id, false);
+    ensure!(
+        matches!(answer, Answer::Acted { .. }),
+        "the finish of {id} answered {answer:?}"
+    );
+    settles(world, id, 3);
+    Ok(())
+}
+
+fn finished_on_its_question(_: &()) -> Outcome {
+    for manual in [false, true] {
+        for (kind, stage) in kinds(false, manual) {
+            let world = World::new();
+            let id = committed_and_asking(&world, &kind, stage)?;
+            nothing_more(&world, &id)?;
+            over_by_itself(&world, &id)?;
+            let told = told(&at_the_drive(&world.drive));
+            ensure!(
+                told.ends_with(&[SAID.to_string(), "over".into()]),
+                "what the drive was told of {id}: {told:?}"
+            );
+        }
+    }
+    for (kind, stage) in kinds(true, false) {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = committed_and_asking(&world, &kind, stage)?;
+        nothing_more(&world, &id)?;
+        ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+        ensure_eq!(
+            world.held(&id).map(|held| held.phase),
+            Some(Phase::Live),
+            format!("{id}'s phase while its submission is open")
+        );
+    }
+    // A manual stage before the last has its word by the finish too.
+    let build = Stage {
+        policy: Policy::Manual,
+        ..stage("build", Some(Deliverable::Commits), "{{brief}} {{needs}}")
+    };
+    let check = stage("check", Some(Deliverable::Commits), "{{brief}} {{needs}}");
+    let world = World::new();
+    let round = kind("round", false, vec![build, check]);
+    let id = committed_and_asking(&world, &round, "build")?;
+    nothing_more(&world, &id)?;
+    ensure_eq!(
+        (
+            world.held(&id).map(|held| held.phase),
+            world.stage_state(&id, "build"),
+            world
+                .stage_state(&id, "check")
+                .is_some_and(StageState::running),
+        ),
+        (Some(Phase::Live), Some(StageState::Finished), true),
+        "the place, build, and whether check runs"
+    );
+    Ok(())
+}
+
+fn a_finished_agent_that_lives(_: &()) -> Outcome {
+    for manual in [false, true] {
+        for (kind, stage) in kinds(false, manual) {
+            let world = World::new();
+            let id = committed_and_asking(&world, &kind, stage)?;
+            let who = World::identity(&kind.name, "a", stage, 1);
+            world.terminal.refuse_close(&who);
+            let reason = refused(&world.engine.finish(&id, false))?;
+            ensure!(
+                reason.contains("is finished") && reason.contains("did not end"),
+                "the refusal says not what stands: {reason}"
+            );
+            settles(&world, &id, 3);
+            ensure_eq!(
+                world.held(&id).map(|held| held.phase),
+                Some(Phase::Live),
+                format!("{id}'s phase while its agent lives")
+            );
+            world.terminal.allow_close(&who);
+            settles(&world, &id, 3);
+            over_by_itself(&world, &id)?;
+        }
+    }
+    Ok(())
+}
+
+/// The place `a` of `kind`, its stage `stage` ended short by flume for its
+/// agent, quiet past its limit with nothing delivered and nothing said.
+fn idled(world: &World, kind: &Kind, stage: &str) -> Result<PlaceId, String> {
+    world.agent.no_send_back();
+    let id = begun(world, kind)?;
+    world.settle(&id);
+    world.host.advance(31 * 60);
+    settles(world, &id, 3);
+    waits(world, &id, Waits::Answer)?;
+    ensure!(
+        end_keyed(world, &id, "over/done").is_err(),
+        "{id} is over once flume ended its stage"
+    );
+    ensure_eq!(
+        question(world, &id, &format!("stage/{stage}/1/ended-short"))?.moves,
+        vec!["retry".to_string(), "drop".into()],
+        "the moves of the question of flume's own end"
+    );
+    Ok(id)
+}
+
+fn ended_by_flume_itself(_: &()) -> Outcome {
+    for (kind, stage) in kinds(false, false) {
+        let world = World::new();
+        let id = idled(&world, &kind, stage)?;
+        let answer = world
+            .engine
+            .retry(&id, Retry::Stage(stage.into()), None, false);
+        ensure!(
+            answer.refusal().is_none(),
+            "the retry was refused: {answer:?}"
+        );
+        settles(&world, &id, 3);
+        delivers(&world, &id, &kind);
+        over_by_itself(&world, &id)?;
+
+        let world = World::new();
+        let id = idled(&world, &kind, stage)?;
+        let answer = world.engine.drop_place(&id, false);
+        ensure!(
+            matches!(answer, Answer::Acted { .. }),
+            "the drop of {id} answered {answer:?}"
+        );
+        end_keyed(&world, &id, "over/dropped")?;
+        ensure!(world.held(&id).is_none(), "{id} stands once dropped");
+    }
+    Ok(())
+}
+
+fn a_drop_while_last_words_wait(_: &()) -> Outcome {
+    for (kind, stage) in kinds(false, true) {
+        let world = World::new();
+        let id = begun(&world, &kind)?;
+        let who = World::identity(&kind.name, "a", stage, 1);
+        world.agent.set_last_words(&who, SAID);
+        world.drive.hold_settling();
+        delivers(&world, &id, &kind);
+        waits(&world, &id, Waits::Delivered)?;
+        let answer = world.engine.drop_place(&id, false);
+        ensure!(
+            matches!(answer, Answer::Acted { .. }),
+            "the drop of {id} answered {answer:?}"
+        );
+        end_keyed(&world, &id, "over/dropped")?;
+        ensure!(world.held(&id).is_none(), "{id} stands once dropped");
+        ensure_eq!(
+            told(&at_the_drive(&world.drive)),
+            Vec::<String>::new(),
+            "what a drive out of reach was told"
+        );
+        world.drive.settle();
+        ensure_eq!(
+            told(&at_the_drive(&world.drive)),
+            vec![SAID.to_string(), "over".into()],
+            "what the drive was told once in reach"
         );
     }
     Ok(())

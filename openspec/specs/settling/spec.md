@@ -84,9 +84,37 @@ Once the last stage of a kind that lands nothing delivered, or was finished by i
 - **WHEN** a place of such a kind, its last stage auto, stands delivered and waits for its caller's done as an earlier version of flume left it, and a caller's watch settles the host
 - **THEN** that settle makes its work over as `done`
 
+### Requirement: A stage's last words are in the store before its place is over
+
+The good end of a place's last stage, with its agent's last words, SHALL be committed to the store of the place's drive before the place's end, and the place SHALL not be over while the store refuses that commit. A drive that is out of reach SHALL get both later, in that order, though the place is gone (`an-act-is-done-only-after-its-event-is-committed`).
+
+#### Scenario: A drive out of reach
+
+- **WHEN** the last stage of a kind that lands nothing delivers while the store's commits do not reach the drive, and they reach it once the place is gone
+- **THEN** the drive then has the stage's last words, and after them the place's end
+
+#### Scenario: A store that refuses the stage's end
+
+- **WHEN** the store refuses the stage's end, and takes it at a later settle
+- **THEN** the place is live until then, and the store holds the last words before the place's end
+
+#### Scenario: A drop while the words wait
+
+- **WHEN** such a place, its last stage delivered while the drive is out of reach, is dropped, and the store's commits then reach the drive
+- **THEN** the drive has the stage's last words, and after them the drop
+
+### Requirement: A stage that flume ended is no end of its place
+
+A place whose kind lands nothing SHALL stand where flume ended its last stage short itself, its question taking `retry` and `drop` (`a-stuck-stage-ends-short-in-flumes-words-with-one-notice`).
+
+#### Scenario: A quiet agent
+
+- **WHEN** flume ends the last stage of a kind that lands nothing for its quiet agent, and its caller retries it, and in another place drops it
+- **THEN** each place stands until that act; the first is over as `done` once its stage delivers, and the second as `dropped`
+
 ### Requirement: A manual last stage waits for its caller's done
 
-Where the last stage of a kind that lands nothing is manual and delivers something, its place SHALL wait on its caller's done at its kind's end (`a-stages-end-takes-the-policy-auto-or-manual`).
+Where the last stage of a kind that lands nothing is manual and delivers something, its place SHALL wait on its caller's done at its kind's end, unless its caller finished that stage (`a-stages-end-takes-the-policy-auto-or-manual`).
 
 #### Scenario: A manual last stage
 
