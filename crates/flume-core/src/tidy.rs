@@ -60,6 +60,7 @@ use crate::machine::asks::runs::StartEnds;
 use crate::machine::going::Going;
 use crate::machine::words::{without_secrets, Known};
 use crate::start::Starts;
+use crate::take::being_asked;
 use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
 use flume_seams::*;
 
@@ -145,7 +146,17 @@ impl Engine {
         if dropped {
             if let Some(words) = self.withdrawal_owed(&held) {
                 let step = WITHDRAWAL.into();
-                return self.keep(id, Kept::Teardown { step, words }, tidied);
+                let why = Kept::Teardown { step, words };
+                // While the act that asks the merge queue runs, no removal
+                // begins, so none is recorded as one that failed: the act's
+                // end comes first.
+                let ours = &held.submission;
+                if being_asked(&held.take) || (ours.submitting && !ours.cut_off) {
+                    let place = id.clone();
+                    tidied.kept.push(KeptPlace { place, why });
+                    return false;
+                }
+                return self.keep(id, why, tidied);
             }
         }
         // A base place's fix writes how it ended onto its base place before

@@ -1270,7 +1270,7 @@ Before a drop writes the place's end, flume SHALL ask the merge queue to withdra
 
 ### Requirement: A withdrawal that a drop could not finish is owed
 
-What the merge queue did not take out SHALL not refuse the drop. The place SHALL be kept, status saying that the withdrawal is still owed and why, and each settle SHALL ask it again, after a restart too, until the merge queue holds nothing of the place. A request that no intake took in SHALL be owed until the merge queue takes it in or holds it no more.
+What the merge queue did not take out SHALL not refuse the drop. The place SHALL be kept, status saying that the withdrawal is still owed and why, and each settle SHALL ask it again, after a restart too, until the merge queue holds nothing of the place. While flume's own submit or take of the place still runs, the drop's answer SHALL say so, and no removal SHALL begin or be recorded before that act's end. A request that no intake took in SHALL be owed until the merge queue takes it in or holds it no more.
 
 #### Scenario: A drop while the merge queue cannot be reached
 
