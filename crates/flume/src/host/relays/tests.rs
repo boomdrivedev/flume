@@ -7,8 +7,12 @@
 use super::seal::{Opening, Sealing};
 use super::*;
 use ed25519_dalek::{Signer as _, SigningKey, VerifyingKey};
-use flume_conformance::engine::world::{launch, launched, World};
-use flume_seams::{Identity, Launch};
+use flume_conformance::engine::world::{
+    launch, launched, patch_that_hibernates, World, REPOSITORY,
+};
+use flume_core::KEEP_OPEN;
+use flume_fakes::FakeAgent;
+use flume_seams::{Carry, EndHeld, EndOf, Identity, Launch, PromptBy, StageState, StopKind};
 use serde_json::{json, Value};
 use weir_attach::{write_attachment, Attachment, HostKey, KeyError, KeyName, KeyStore, Origin};
 
@@ -52,8 +56,9 @@ impl SignsOffers for TestHost {
         offer: &'a Offer,
     ) -> BoxFuture<'a, Result<Signed, String>> {
         let host = self.0.verifying_key().to_bytes();
-        let signature = self.0.sign(&offer.context(&host)).to_bytes();
-        Box::pin(async move { Ok(Signed { host, signature }) })
+        let context = offer.context(&host);
+        let signature = self.0.sign(&context).to_bytes();
+        Box::pin(async move { Ok(Signed { context, signature }) })
     }
 }
 
@@ -389,6 +394,94 @@ async fn a_sleeping_agent_is_woken_where_the_ask_says_so() {
     assert_eq!(name, "v10.RelayOffered", "{offered}");
     let mut open = page.open(&offered);
     assert!(open.line(&mut desk).await["screen"].is_string());
+}
+
+/// An agent that sleeps on its open question is woken the same way, in its
+/// own session: the question stays open under its key, and what the member
+/// types answers it once the agent records it.
+#[tokio::test]
+async fn an_agent_asleep_on_its_question_is_woken_with_it_open() {
+    let computer = Computer::new();
+    let world = &computer.world;
+    let (id, asleep) = (
+        World::id("patch", "one"),
+        World::identity("patch", "one", "code", 1),
+    );
+    world.agent.set_session(&asleep, "s-1");
+    world.agent.carry_to(
+        FakeAgent::LOGIN,
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![patch_that_hibernates()]);
+    launched(&world.engine.launch(&Launch {
+        drive: Some(DRIVE.into()),
+        ..launch("patch", "one", Some("mend it"))
+    }))
+    .expect("launched");
+    world.settle(&id);
+    let code = || world.held(&id).expect("held").stages[0].clone();
+    let secret = || code().start.expect("a start").secret.0;
+    let asked = world.engine().needs(
+        &asleep.to_string(),
+        &secret(),
+        "Which file?",
+        StopKind::NeedsAnswer,
+    );
+    assert_eq!(asked.refusal(), None);
+    world.settle(&id);
+    world.host.advance(KEEP_OPEN);
+    world.settle(&id);
+    let question = |world: &World| {
+        let held = world.held(&id).expect("held");
+        let of_code = |end: &&EndHeld| matches!(end.of, EndOf::Stage { .. });
+        let ends: Vec<_> = held.ends.iter().filter(of_code).collect();
+        let [end] = ends.as_slice() else {
+            panic!("the stage's ends: {ends:?}")
+        };
+        (end.of.end_key().to_string(), end.answer.clone())
+    };
+    let (key, answer) = question(world);
+    assert_eq!(answer, None);
+    let mut page = Page::new(&relay(1), &computer.store_id(&id));
+    assert_eq!(refusal(&computer, page.asked.clone()).await, "asleep");
+
+    page.asked.wake = true;
+    let mut desk = computer.desk();
+    desk.asked(page.asked.clone());
+    let (name, offered) = frame(&mut desk).await;
+    assert_eq!(name, "v10.RelayOffered", "{offered}");
+    let mut open = page.open(&offered);
+    assert!(open.line(&mut desk).await["screen"].is_string());
+    world.settle(&id);
+    assert_eq!(question(world), (key.clone(), None), "the question woken");
+    assert_eq!(code().state, StageState::EndedShort);
+
+    let woken = Identity {
+        resume: 1,
+        ..asleep
+    };
+    open.say(&mut desk, json!({ "text": "notes.md" }));
+    let shown = open.line(&mut desk).await;
+    assert!(
+        shown["screen"].as_str().unwrap().contains("notes.md"),
+        "{shown}"
+    );
+    world.host.advance(60);
+    let prompt = world
+        .agent
+        .holds_prompt(&woken, PromptBy::Keyboard, "notes.md", world.host.now());
+    let engine = world.engine();
+    let told = engine.prompt_typed(&woken.to_string(), &secret(), &prompt);
+    assert!(told.is_some(), "the agent is told the ways to take it");
+    let recorded = engine.answered(&woken.to_string(), &secret(), &key, &[prompt], None);
+    assert_eq!(recorded.refusal(), None);
+    let (_, answer) = question(world);
+    assert_eq!(answer.expect("the answer").words, "notes.md");
+    assert_eq!(code().starts, 1, "it went on in the same start");
 }
 
 /// A computer carries eight relays at once, over every connection, and a

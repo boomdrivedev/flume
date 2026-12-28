@@ -684,12 +684,17 @@ Before any word of the place, `flume host` SHALL check that the touch was made n
 
 ### Requirement: A sleeping agent wakes only where the ask says so
 
-`flume host` SHALL refuse an ask of a sleeping agent as `asleep`, and where the ask says to wake it, SHALL resume its session with none of the member's words and then relay it. It SHALL refuse as `wake` where the agent does not live after that, and where the agent sleeps waiting on an answer, whose question stays open.
+`flume host` SHALL refuse an ask of a sleeping agent as `asleep`, and where the ask says to wake it, SHALL resume its session with none of the member's words and then relay it. A question that the agent waits on SHALL stay open under its key. It SHALL refuse as `wake` where the agent does not live after that (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
 
 #### Scenario: A sleeping agent
 
 - **WHEN** an ask comes for a talk that hibernates, and then the same with `wake`
 - **THEN** the first is refused for `asleep`, and the second wakes the agent and is offered
+
+#### Scenario: An agent asleep on its question
+
+- **WHEN** an ask with `wake` comes for a code stage that hibernated waiting on its answer, and the member types to it and its agent records those words as the answer
+- **THEN** it is offered, the question stands open under its key until then, and the answer is taken in the same start
 
 ### Requirement: A computer carries eight relays at once
 

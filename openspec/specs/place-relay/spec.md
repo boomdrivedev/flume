@@ -72,13 +72,13 @@ answers again, and the agent's state read at once (96, 136, 221, 222).
 The core SHALL answer, for a drive and a place's id in flume's store,
 writing nothing and asking no terminal, that it holds no such place of that
 drive; or the place, and that its agent lives, that its agent sleeps and a
-resume brings its session back, that its agent sleeps waiting on an answer,
+resume brings its session back, also one that sleeps waiting on an answer,
 or that it holds no agent any more.
 
 #### Scenario: How a place stands
 
-- **WHEN** the core is asked of a live fix, of the fix's id under another drive, of an id it does not hold, of the fix once dropped, of a talk that hibernates, and of a code stage that hibernated waiting on its answer
-- **THEN** it answers live, no place, no place, ended, asleep, and asleep on its question
+- **WHEN** the core is asked of a live fix, of the fix's id under another drive, of an id it does not hold, of the fix once dropped, of a talk that hibernates, of a code stage that hibernated waiting on its answer, and of that stage once resumed
+- **THEN** it answers live, no place, no place, ended, asleep, asleep, and live, the stage's question still open
 
 ### Requirement: A relay types the person's input as typed
 

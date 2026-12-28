@@ -21,6 +21,7 @@ use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
 /// The first words of an offer's signed context.
+#[cfg(test)]
 const CONTEXT: &str = "boomdrive.v1 terminal relay";
 
 /// What HKDF expands the key of the computer's lines with.
@@ -62,6 +63,10 @@ pub struct Offer {
     pub ends_at: String,
 }
 
+/// The signed bytes as a browser forms them, for a test that stands in for
+/// one. The computer's own come of what signs the offer
+/// ([`super::SignsOffers`]).
+#[cfg(test)]
 impl Offer {
     /// The bytes that the computer whose Ed25519 public key is `host` signs
     /// for this offer: each part after a NUL, in the form's order.

@@ -1399,6 +1399,8 @@ the account's ledger, and answers with a key made for that relay, signed by
 the computer's own. Each screen and each key is then sealed between the
 page and the computer, so the cloud passes on what it cannot read, and
 flume host keeps nothing of it. A computer carries 8 such relays at once.
+The page can ask that a sleeping agent wakes first, which gives the agent
+none of the member's words and leaves its question open.
 A relay ends when its page leaves or its connection drops, when the
 agent's terminal goes, when the 8 hours pass, when the member's key no
 longer stands, or when flume host stops. Where the cloud names version 10,

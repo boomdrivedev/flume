@@ -89,13 +89,10 @@ pub enum RelayStands {
     NoPlace,
     /// Its agent lives.
     Live(PlaceId),
-    /// Its agent sleeps, and [`Engine::resume`] brings its session back.
+    /// Its agent sleeps, and [`Engine::resume`] brings its session back. A
+    /// question that it waits on stays open through that
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
     Asleep(PlaceId),
-    /// Its agent sleeps and waits on an answer. Only the answer resumes it:
-    /// a resume with no answer would clear the question, so nothing wakes
-    /// it for a look alone
-    /// (a-resume-goes-on-with-the-hibernating-stages-own-session).
-    AsleepOnQuestion(PlaceId),
     /// No agent of it lives or sleeps.
     Ended(PlaceId),
 }
@@ -156,19 +153,16 @@ impl Engine {
             return RelayStands::Live(place);
         }
         let stage = held.current.and_then(|index| held.stages.get(index));
-        match stage {
-            Some(stage) if stage.state == StageState::Hibernating => RelayStands::Asleep(place),
-            Some(stage)
-                if stage.state == StageState::EndedShort
-                    && stage
-                        .end
-                        .as_ref()
-                        .and_then(|end| end.closed)
-                        .is_some_and(|closed| closed.by == ClosedBy::Hibernated) =>
-            {
-                RelayStands::AsleepOnQuestion(place)
-            }
-            _ => RelayStands::Ended(place),
+        let asleep = stage.is_some_and(|stage| {
+            let closed = stage.end.as_ref().and_then(|end| end.closed);
+            stage.state == StageState::Hibernating
+                || (stage.state == StageState::EndedShort
+                    && closed.is_some_and(|closed| closed.by == ClosedBy::Hibernated))
+        });
+        if asleep {
+            RelayStands::Asleep(place)
+        } else {
+            RelayStands::Ended(place)
         }
     }
 

@@ -79,7 +79,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: nothing_written,
         },
         Scenario {
-            name: "place relay: how a place stands for a relay (221), by its drive and its id in the store: no such place for another drive or an unknown id, live with its agent live, asleep once its talk hibernates, asleep on its question once its code hibernated waiting on its answer, and ended once it is dropped",
+            name: "place relay: how a place stands for a relay (221), by its drive and its id in the store: no such place for another drive or an unknown id, live with its agent live, asleep once its talk hibernates and once its code hibernated waiting on its answer, live again once that code is resumed, its question still open, and ended once it is dropped",
             cites: &["221", "213"],
             run: how_a_place_stands,
         },
@@ -211,8 +211,21 @@ fn how_a_place_stands(_: &()) -> Outcome {
     let (id, _) = super::hibernation::patch_hibernated(&world, "one")?;
     ensure_eq!(
         stands(&world, &id)?,
-        RelayStands::AsleepOnQuestion(id),
+        RelayStands::Asleep(id.clone()),
         "a code stage that waits on its answer"
+    );
+    let answer = world.engine().resume(&id);
+    ensure!(answer.refusal().is_none(), "the resume: {answer:?}");
+    ensure_eq!(
+        stands(&world, &id)?,
+        RelayStands::Live(id.clone()),
+        "the code stage once it is resumed"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        (stands(&world, &id)?, world.stage_state(&id, "code")),
+        (RelayStands::Live(id), Some(StageState::EndedShort)),
+        "the woken code stage, which waits on its answer still"
     );
     Ok(())
 }

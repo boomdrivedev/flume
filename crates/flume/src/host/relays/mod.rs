@@ -101,11 +101,12 @@ impl Asked {
     }
 }
 
-/// An offer signed by the host's Ed25519 key: its public half, and its
-/// signature over [`Offer::context`] of that half.
+/// An offer signed by the host's Ed25519 key: the bytes that it signed, in
+/// the form's order, whose digest salts the relay's keys, and its signature
+/// over them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Signed {
-    pub host: [u8; 32],
+    pub context: Vec<u8>,
     pub signature: [u8; 64],
 }
 
@@ -127,11 +128,12 @@ pub trait SignsOffers: Send + Sync {
 
 /// No signer. weir-attach at flume's pin gives no function that signs a
 /// relay's offer with the host's key, and flume reads no key around it. So
-/// until flume takes a weir that does, whose call stands here, this computer
-/// tells the cloud `relays: false`, and the cloud asks it none. weir's call
-/// forms the signed bytes itself, from the offer's fields, so it signs no
-/// bytes that a caller gives; [`Offer::context`] then goes, and the salt of
-/// [`RelayKey::agree`], which is the digest of those bytes, comes of weir's.
+/// until flume takes a weir that does, this computer tells the cloud
+/// `relays: false`, and the cloud asks it none. weir's call takes the place
+/// of the body of `sign` here, and nothing else of the relay changes: it is
+/// given the account's `host.toml`, its store of keys and the offer's
+/// fields, and forms the signed bytes itself, so it signs no bytes that a
+/// caller gives. `signs` is true from then on.
 pub struct Unsigned;
 
 impl SignsOffers for Unsigned {
@@ -490,19 +492,16 @@ impl Asking {
     }
 
     /// The place whose agent lives, woken first where it sleeps and the ask
-    /// says so, with none of the member's words
-    /// (a-resume-goes-on-with-the-hibernating-stages-own-session).
+    /// says so, with none of the member's words. A question that it waits on
+    /// stays open
+    /// (a-resume-goes-on-with-the-hibernating-stages-own-session,
+    /// words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
     async fn live(&self) -> Result<PlaceId, Refused> {
         let asleep = match self.place().await? {
             RelayStands::Live(place) => return Ok(place),
             RelayStands::NoPlace => return Err(Refused::Place),
             RelayStands::Ended(_) => return Err(Refused::Ended),
-            RelayStands::Asleep(_) | RelayStands::AsleepOnQuestion(_) if !self.asked.wake => {
-                return Err(Refused::Asleep)
-            }
-            // To wake it would clear its question, which is to stay open.
-            // The refusal goes once a question stays open through a wake.
-            RelayStands::AsleepOnQuestion(_) => return Err(Refused::Wake),
+            RelayStands::Asleep(_) if !self.asked.wake => return Err(Refused::Asleep),
             RelayStands::Asleep(place) => place,
         };
         let cores = self.relays.cores.clone();
@@ -577,7 +576,7 @@ impl Asking {
             .await
             .map_err(unmade)?;
         let ways = key
-            .agree(&offer.key, &offer.context(&signed.host))
+            .agree(&offer.key, &signed.context)
             .ok_or(Refused::Touch)?;
         Ok(Ready {
             place,
