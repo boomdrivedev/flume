@@ -92,7 +92,12 @@ flume host SHALL decide a `v7.LaunchOffered` as it decides a `v1.LaunchOffered`,
 #### Scenario: An offer of version 7 with null parameters
 
 - **WHEN** the engine scenario `an_offer_of_version_7_with_null_parameters` brings one of a kind that asks for no parameters, and one of a kind whose command asks for them
-- **THEN** the first launches its place with no parameters, and the host declines the second naming `kind`
+- **THEN** the first launches its place with no parameters, and the host declines the second naming `kind`, its words saying first that the kind is here and the launch brought no parameters
+
+#### Scenario: An offer that came before flume host started
+
+- **WHEN** the engine scenario `an_offer_from_before_the_start_is_taken_once` brings a `v7.LaunchOffered` ten minutes before flume host starts, its lease still live, and flume host starts three times and decides the store's offers at each
+- **THEN** the store holds one take of it and one launch
 
 #### Scenario: Two forms of one launch's offers
 

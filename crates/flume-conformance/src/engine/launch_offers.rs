@@ -190,9 +190,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_offers_parameters_reach_its_command,
         },
         Scenario {
-            name: "launch offers: an_offer_of_version_7_with_null_parameters: one of a kind that asks for none launches its place with no parameters, and one of a kind whose command asks for them is declined for its kind",
+            name: "launch offers: an_offer_of_version_7_with_null_parameters: one of a kind that asks for none launches its place with no parameters, and one of a kind whose command asks for them is declined for its kind, its words saying first that the kind is here and the launch brought no parameters",
             cites: &["102", "223"],
             run: an_offer_of_version_7_with_null_parameters,
+        },
+        Scenario {
+            name: "launch offers: an_offer_from_before_the_start_is_taken_once: an offer of version 7 written ten minutes before flume host starts, its lease live, is taken and launched once, over three starts",
+            cites: &["2", "102"],
+            run: an_offer_from_before_the_start_is_taken_once,
         },
     ]
 }
@@ -1333,7 +1338,33 @@ fn an_offer_of_version_7_with_null_parameters(_: &()) -> Outcome {
         vec![("launch-a".to_string(), 1, flume_core::Lack::Kind)],
         "the declines"
     );
+    let words = world.declines().remove(0).4;
+    ensure!(
+        words.starts_with("the kind ")
+            && words.contains(" is here, and the launch brought no parameters"),
+        "the decline's words: {words}"
+    );
     ensure_eq!(world.takes(), vec![], "the takes");
+    Ok(())
+}
+
+/// launch-offers' "An offer that came before flume host started".
+fn an_offer_from_before_the_start_is_taken_once(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    world.kinds.set_kinds(REPOSITORY, vec![finding()]);
+    world.bring_offer(&offer(&world, "launch-a", |offer| {
+        offer.kind = "update".into();
+        offer.parameters = Some("{}".into());
+    }));
+    world.host.advance(10 * 60);
+    for _ in 0..3 {
+        world.restart();
+        world.decide_offers()?;
+    }
+    ensure_eq!(world.takes().len(), 1, "the takes");
+    ensure_eq!(launches(&world).len(), 1, "the launches");
+    ensure_eq!(world.declines(), vec![], "the declines");
     Ok(())
 }
 

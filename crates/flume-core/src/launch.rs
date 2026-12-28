@@ -1181,7 +1181,8 @@ impl Engine {
             });
             if let Some(path) = asks {
                 return Err(kind_lacks(format!(
-                    "the command stage {path} asks for the launch's parameters, {PARAMS_PART}, and the launch gives none (223)"
+                    "the kind {} is here, and the launch brought no parameters: its command stage {path} asks for them, {PARAMS_PART} (223)",
+                    from.identity
                 )));
             }
         }
