@@ -53,7 +53,7 @@ The plugin SHALL pass the pinned Claude Code's strict validation.
 
 ### Requirement: /launch, and launch, status, message and wake over MCP
 
-The plugin SHALL give every session `/launch <brief>`, which launches
+The plugin SHALL give a person's session `/launch <brief>`, which launches
 through `flume launch --json` and reports the place, and SHALL serve
 over MCP by `flume mcp` the tools `status`, answering what `flume status
 --json` answers and settling nothing, and `message`, `launch` and
@@ -567,3 +567,21 @@ Where the environment names no `FLUME_RECORD`, a hook SHALL write nothing, ask f
 
 - **WHEN** the test `an_agent_with_no_record_file_leaves_nothing` runs the SessionStart and UserPromptSubmit hooks with no `FLUME_RECORD`
 - **THEN** neither writes anything, neither builds a core, and neither holds up the agent
+
+### Requirement: A launched agent gets the plugin's hooks and its named skills
+
+An agent that flume starts with a list of what it holds SHALL be given the plugin's hooks and hooks module whole, and no command, skill or server of the plugin that the list does not name. flume's own server SHALL reach it by the start's list of servers.
+
+#### Scenario: The plugin of a launched agent
+
+- **WHEN** a code agent is started whose stage names no skill of flume's
+- **THEN** each event of the plugin's hooks and its hooks module are there, and `/launch` and `setting-up-flume` are not listed
+
+### Requirement: The setup guide asks whether agents remember
+
+The skill `setting-up-flume` SHALL have the agent ask the person "Should your agents remember things from one piece of work to the next? Off is the default.", with what each answer does. It SHALL have the agent write `memories = "program"` where the answer is yes, and no line of it otherwise.
+
+#### Scenario: The skill holds the question
+
+- **WHEN** the skill's text is read
+- **THEN** it holds the question in those words, what yes and no each do, the line `memories = "program"` for a yes, the tables that the line may stand in, and that a no writes nothing
