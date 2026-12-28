@@ -71,6 +71,20 @@ A session SHALL be given the plugin of each merge queue and claims profile that 
 - **WHEN** the repository's `[agents]` gives `plugins = ["claims"]`, and no skill of `claims` is named
 - **THEN** each of its agents is given the plugin `claims` with no skill
 
+### Requirement: The plugin that gives the rules goes to a stage that asks for rules
+
+A repository's `.config/flume.toml` MAY name, by `plugin` of its table `[rules]`, the plugin that gives its rules, read at its default branch at each start. A stage whose kind gives it `work_rules = true` or `repository_rules = true` SHALL be given that plugin, and any other stage SHALL NOT, whoever else names it. flume SHALL NOT tell which from the name of a kind, a stage or a tool (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`).
+
+#### Scenario: One stage asks and one does not
+
+- **WHEN** the repository's `[rules]` gives `plugin = "claims"`, its `[agents]` gives `plugins = ["claims", "other"]`, and of a kind's two stages `code` alone gives `work_rules = true`
+- **THEN** the agent of `code` is given `claims` and `other`, and the agent of `verify` is given `other` and no `claims`
+
+#### Scenario: The table cannot be read
+
+- **WHEN** `[rules]` gives `plugin = 3`
+- **THEN** each start is refused in words naming `rules.plugin`, and no terminal opens
+
 ### Requirement: A plugin is found where the host says
 
 A plugin's folder SHALL be the one that the host's `[plugins]` gives under its name, else the one of that name in the account's own list of plugin folders. A start whose plugin is in neither, or whose folder holds no such plugin, SHALL be refused before anything opens, naming the plugin and `[plugins]`.
