@@ -257,7 +257,8 @@ impl Engine {
     /// it, which the act that handed them records within
     /// [`POLL`] seconds of reading them received, so the place is read
     /// again each second, for up to [`ANSWER_RECORDED_WITHIN`], until its
-    /// stage runs again or the take is let go; none where
+    /// stage runs again or the take is let go. An answer whose posted line
+    /// turned up only after it was refused is then recorded too; none where
     /// the start is no longer the place's live current one.
     fn once_answered(
         &self,
@@ -273,6 +274,9 @@ impl Engine {
         {
             self.host.sleep(1);
             (held, index) = self.current_start(identity)?;
+        }
+        if self.take_late(&held.place.id) {
+            return self.current_start(identity);
         }
         Some((held, index))
     }
@@ -357,7 +361,10 @@ impl Engine {
     }
 
     fn stop_words(&self, identity: &str) -> Option<String> {
-        let (held, index) = self.current_start(identity)?;
+        let (mut held, mut index) = self.current_start(identity)?;
+        if self.take_late(&held.place.id) {
+            (held, index) = self.current_start(identity)?;
+        }
         // One that waits on its answer owes nothing, and is sent back only
         // for what it made while its question is open.
         if open_question(&held, index).is_some() {

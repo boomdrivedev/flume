@@ -370,6 +370,12 @@ impl FakeAgent {
         self.with(agent, |record| record.posts_untaken = true);
     }
 
+    /// Each line posted to its session turns up there now, also one that it
+    /// did not take when it was posted.
+    pub fn takes_its_posts(&self, agent: &Identity) {
+        self.with(agent, |record| record.posts_untaken = false);
+    }
+
     /// Each line posted to the agent, in order.
     pub fn posted(&self, agent: &Identity) -> Vec<String> {
         let posted = self.record(agent).posted;

@@ -44,7 +44,7 @@ family!(Requests:
     TakeLetGo,
     SessionAnswered,
     PromptTyped,
-    TypedAnswered,
+    AnswerFound,
     SessionLetGo,
     SessionEnded,
     LeftInPane,
@@ -1073,22 +1073,23 @@ impl Decides for PromptTyped {
     }
 }
 
-/// The agent `kept` recorded `answer`, taken from words that a person typed
-/// to it, as the answer to its open question `key`: one write takes it, only
-/// while the question is unanswered and no other answer's take holds, and the
-/// stage goes on under the same start, counted from `ask`, the first prompt
-/// that the answer names
+/// The session of the agent `kept` holds `answer` to its open question `key`:
+/// one that the agent recorded from words that a person typed to it, or one
+/// whose posted line turned up there after the answer was refused. One write
+/// takes it, only while the question is unanswered and no other answer's take
+/// holds, and the stage goes on under the same start, counted from `ask`, the
+/// first prompt that the answer names, or what stood when it was posted
 /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them,
 /// a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
 #[derive(Clone, Debug)]
-pub(crate) struct TypedAnswered {
+pub(crate) struct AnswerFound {
     pub kept: crate::open_sessions::Kept,
     pub key: EndKey,
     pub answer: AnswerHeld,
     pub ask: flume_seams::Ask,
 }
 
-impl Decides for TypedAnswered {
+impl Decides for AnswerFound {
     /// Why it was refused, where it was.
     type Told = Result<(), String>;
 

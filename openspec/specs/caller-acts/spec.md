@@ -422,6 +422,38 @@ Where the channel took the question and the answer and the agent's own record do
 - **WHEN** the conformance scenario of `a_channel_that_holds_the_answer` answers an agent whose session does not take the line
 - **THEN** the answer is refused, nothing is typed, and the question still takes an answer
 
+### Requirement: A posted answer that its session reads late is the answer while the question is open
+
+Where the line of an answer that was refused turns up in the agent's own record while its question is open and no other answer is being taken, the core SHALL record it as the answer, with who gave it and when it was sent, the stage's last ask what stood then (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`, `a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
+
+#### Scenario: A line read late
+
+- **WHEN** the conformance scenario of `a_line_read_late` has the session take the line after the answer was refused, the agent commit, and another caller answer
+- **THEN** the first answer is recorded with its giver and the time it was posted, the second is refused and sent nowhere, and code delivers at that commit
+
+#### Scenario: A question after a line read late
+
+- **WHEN** the conformance scenario of `a_question_after_a_line_read_late` has the session take the line and the agent stop short again
+- **THEN** the first question holds the answer, and the second stands under a key of its own
+
+### Requirement: A posted answer is noted before it is posted, and looked for
+
+The core SHALL note each answer that it posts to a session's channel in the place's own folder before it posts it. It SHALL look for the lines of the refused ones before the steps of a settle, before another answer is taken, and at the agent's own stop-short and stop check (`a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it`).
+
+#### Scenario: A restart between
+
+- **WHEN** the conformance scenario of `a_line_read_after_a_restart` starts flume host again between the refusal and the line's turning up
+- **THEN** the answer is recorded with its giver and the time it was posted
+
+### Requirement: A posted answer read once its question is closed changes nothing
+
+Where the line of a refused answer turns up in the session after its question took another answer, or after a new question took its place, the core SHALL record nothing of it (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+
+#### Scenario: Another answer came first
+
+- **WHEN** the conformance scenario of `a_line_read_after_another_answer` records a typed answer after the refusal, and the line turns up then
+- **THEN** the typed answer stands, and the place's ends and its start's count of answers stay as they were
+
 ### Requirement: Words typed to an agent answer its question once it records them
 
 `flume answered` SHALL record what a person typed in the terminal of a stage's live agent as the answer to its open question, only with the identity and the secret of the agent's start, and in one write. The answer SHALL be the words of the prompts named, whole, which the core reads from the agent's own session, for a question asked in words, and the parts given for one asked as a set (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).

@@ -18,11 +18,18 @@
 //! key and with none of its words
 //! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
 //! No act that takes a signature is an answer here.
+//!
+//! An answer from elsewhere that flume posted to the session's inbox, and
+//! refused since the session did not read it in time, still lies there. It is
+//! noted beside, before it is posted, with who gave it and when it was sent.
+//! Where its line turns up in the session while the question is open, that is
+//! the answer, and flume records it then. Once the question is closed, a line
+//! that turns up changes nothing.
 
 use crate::acts::asked;
 use crate::agent_acts::keep_open;
 use crate::answer_takes::take_words;
-use crate::machine::asks::requests::{being_taken, PromptTyped, TypedAnswered};
+use crate::machine::asks::requests::{being_taken, AnswerFound, PromptTyped};
 use crate::open_sessions::{open_question, Kept};
 use crate::start::Starts;
 use crate::{Answer, Engine};
@@ -54,6 +61,25 @@ struct Notes {
     /// The key of each prompt that flume typed into the session.
     #[serde(default)]
     sent: Vec<String>,
+    /// Each answer to it that flume posted to the session's inbox, as its
+    /// take held it, in the order in which they were posted.
+    #[serde(default)]
+    posted: Vec<AnswerClaim>,
+}
+
+impl Notes {
+    /// These notes where they are of the question `question`, and else new
+    /// ones of it, which keep what flume typed into the session.
+    fn of(self, question: &str) -> Notes {
+        if self.question == question {
+            return self;
+        }
+        Notes {
+            question: question.to_string(),
+            sent: self.sent,
+            ..Notes::default()
+        }
+    }
 }
 
 /// A prompt that a person typed, by its key, and what stood then.
@@ -207,6 +233,107 @@ impl Engine {
         }
     }
 
+    /// Notes the answer that this command takes and is about to post to the
+    /// inbox of the session of `start`, so that its line is known where it
+    /// turns up there only after the answer was refused. Nothing for words
+    /// that answer no question.
+    pub(crate) fn note_posted(&self, id: &PlaceId, start: &StartHeld) {
+        let Some(held) = self.store.read(id).map(|read| read.state) else {
+            return;
+        };
+        let index = held.index_of(&start.identity);
+        let open = index.and_then(|index| open_question(&held, index));
+        let command = self.host.command();
+        let Some((end, take)) = open.and_then(|end| {
+            let take = end.claim.as_ref()?;
+            let ours = take.handed && take.process.as_deref() == Some(command.as_str());
+            ours.then_some((end, take))
+        }) else {
+            return;
+        };
+        let question = end.of.end_key().to_string();
+        let mut notes = self.notes_of(id, &start.identity).of(&question);
+        notes.posted.push(take.clone());
+        self.keep_notes(id, &start.identity, &notes);
+    }
+
+    /// Records, as the answer to each question of the place that is open and
+    /// that no other answer is being taken for, the first answer posted to
+    /// its session whose line turned up there after it was refused: with who
+    /// gave it and when it was sent, counted from what stood then. True when
+    /// it recorded one
+    /// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+    pub(crate) fn take_late(&self, id: &PlaceId) -> bool {
+        let Some(held) = self.store.read(id).map(|read| read.state) else {
+            return false;
+        };
+        let mut wrote = false;
+        for index in 0..held.stages.len() {
+            let Some(found) = self.late_answer(&held, index) else {
+                continue;
+            };
+            let key = found.key.clone();
+            match self.ask_or_why(id, found) {
+                Ok(Some(Ok(()))) => wrote = true,
+                // Another write moved the question on, or its agent ended.
+                Ok(_) => {}
+                Err(why) => self.log(&format!(
+                    "the answer to the question {key}, which its agent read late, was not recorded: {why}"
+                )),
+            }
+        }
+        wrote
+    }
+
+    /// The answer that the session of the stage at `index` read late, where
+    /// its question is open and it read one.
+    fn late_answer(&self, held: &HeldState, index: usize) -> Option<AnswerFound> {
+        let end = open_question(held, index)?;
+        let kept = Kept::at(held, Some(index))?;
+        let key = end.of.end_key();
+        still_open(held, index, &key, self.host.now()).ok()?;
+        let start = held.stages[index].start.as_ref()?;
+        let id = &held.place.id;
+        let notes = self.notes_of(id, &start.identity);
+        if notes.question != key.to_string() || notes.posted.is_empty() {
+            return None;
+        }
+        let agent = self.agent(&start.program)?;
+        let folder = self.store.folder(id);
+        let question = match &end.of {
+            EndOf::Stage { end, .. } => end.words.as_deref().unwrap_or_default(),
+            _ => return None,
+        };
+        let (take, sent_at) = notes.posted.iter().find_map(|take| {
+            let sent = take.sent?;
+            let line = asked(question, take.words.as_deref()?);
+            let took = agent.took(&folder, &start.identity, &line, sent);
+            matches!(took, Received::Received { .. }).then_some((take, sent))
+        })?;
+        let now = self.host.now();
+        Some(AnswerFound {
+            kept,
+            key,
+            answer: AnswerHeld {
+                words: take.words.clone()?,
+                answers: take.answers.clone(),
+                act: take.act.unwrap_or(Act::Message),
+                at: now,
+                session: Some(Handed {
+                    sent_at,
+                    received_at: now,
+                }),
+                by: take.by.clone(),
+                key: take.key.clone(),
+                typed: None,
+            },
+            ask: take
+                .ask
+                .clone()
+                .unwrap_or_else(|| self.ask_now(held, index)),
+        })
+    }
+
     /// The key of each prompt that flume sent the agent of the stage at
     /// `index`: its start's, each answer that it was handed or that is being
     /// handed, and each that `notes` hold.
@@ -265,14 +392,7 @@ impl Engine {
         }
         let id = &held.place.id;
         let question = end.of.end_key().to_string();
-        let mut notes = self.notes_of(id, &start.identity);
-        if notes.question != question {
-            notes = Notes {
-                question: question.clone(),
-                sent: notes.sent,
-                ..Notes::default()
-            };
-        }
+        let mut notes = self.notes_of(id, &start.identity).of(&question);
         if self
             .sent_keys(&held, index, &notes)
             .iter()
@@ -372,7 +492,7 @@ impl Engine {
         question: &str,
         prompts: &[String],
         answers: Option<&str>,
-    ) -> Result<TypedAnswered, String> {
+    ) -> Result<AnswerFound, String> {
         let asked = held
             .ends
             .iter()
@@ -480,7 +600,7 @@ impl Engine {
                     .collect(),
             }),
         };
-        Ok(TypedAnswered {
+        Ok(AnswerFound {
             kept,
             key,
             answer,

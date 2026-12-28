@@ -1757,7 +1757,8 @@ impl Engine {
     /// its program's own record. None where the channel was not reached,
     /// flume's log saying why, so the words are typed; the message's words
     /// where the agent is not live, or did not take what the channel took,
-    /// which is never typed besides
+    /// which is never typed besides, and is the answer still where it turns up
+    /// while the question is open ([`Engine::take_late`])
     /// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
     fn hand_posted(
         &self,
@@ -1784,6 +1785,7 @@ impl Engine {
                 "a sending to the agent {identity} was not recorded, so nothing was sent: {why}"
             )
         })?;
+        self.note_posted(place, start);
         if let Posted::NotReached { why } = agent.post(&folder, identity, words) {
             self.log(&format!(
                 "the channel of the agent {identity} was not reached, so its terminal types the answer: {why}"

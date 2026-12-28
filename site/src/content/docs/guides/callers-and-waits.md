@@ -575,6 +575,13 @@ question. The first answer that flume takes counts, wherever it came
 from. Status says that it was typed in the agent's terminal, and on
 which computer; it names nobody, since flume cannot tell who sat there.
 
+An answer from elsewhere goes to the inbox of the agent's session, where
+its program gives one. flume refuses it where the session does not read
+it within a minute, but it still lies there. If the session reads it
+later while the question is open, flume records it as the answer then,
+with who gave it and when it was sent. Once the question is closed, it
+changes nothing.
+
 Nothing that takes your signature is done from the terminal: to accept,
 send back or drop work, approve a plan or start work, use its button.
 

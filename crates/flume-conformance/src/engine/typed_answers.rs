@@ -11,6 +11,7 @@ use super::settling::fix_begun;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, Answering, KEEP_OPEN};
+use flume_fakes::Plan;
 use flume_seams::*;
 use serde_json::json;
 
@@ -50,6 +51,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "typed answers: an answer that the channel took and the session did not is not typed besides, and the question still takes one",
             cites: &["42", "53"],
             run: a_channel_that_holds_the_answer,
+        },
+        Scenario {
+            name: "typed answers: a refused answer whose line turns up in the session while its question is open is the answer, given by who gave it and sent when it was posted, a commit since then counts, and a second answer is refused with it",
+            cites: &["42", "25", "53", "198"],
+            run: a_line_read_late,
+        },
+        Scenario {
+            name: "typed answers: an agent that read a refused answer late and asks again has its first question answered, and asks a second",
+            cites: &["41", "42", "53"],
+            run: a_question_after_a_line_read_late,
+        },
+        Scenario {
+            name: "typed answers: a refused answer whose line turns up after another answer was taken changes nothing",
+            cites: &["42", "53"],
+            run: a_line_read_after_another_answer,
+        },
+        Scenario {
+            name: "typed answers: a refused answer whose line turns up after flume host started again is the answer still",
+            cites: &["42", "53", "75"],
+            run: a_line_read_after_a_restart,
+        },
+        Scenario {
+            name: "typed answers: the event that an agent started says whether its session has an inbox, as its program's profile gives it, and a restart reads it back",
+            cites: &["42", "53"],
+            run: whether_a_session_has_an_inbox,
         },
         Scenario {
             name: "typed answers: an agent that sleeps on its question is woken with it open under the same key, and its typed answer is taken",
@@ -474,6 +500,163 @@ fn a_channel_that_holds_the_answer(_: &()) -> Outcome {
         "what was typed in its terminal"
     );
     open(&world, &id, &key(0))
+}
+
+/// A code agent whose question is open, to whose session `ops` answered
+/// `notes.md` a minute after: its inbox took the line, the session did not,
+/// and the answer was refused. The place and when the line was posted.
+fn an_answer_left_in_the_inbox(world: &World) -> Result<(PlaceId, Seconds), String> {
+    world.agent.give_channel();
+    let (id, _) = asking(world, "one")?;
+    let who = code("one", 1);
+    world.agent.takes_no_post(&who);
+    world.host.advance(60);
+    let sent_at = world.host.now();
+    let why = refused(&answers(world, &id, "ops", "notes.md"))?;
+    ensure!(why.contains("did not receive"), "the refusal: {why}");
+    world.settle(&id);
+    open(world, &id, &key(0))?;
+    Ok((id, sent_at))
+}
+
+/// `by` answers the first question of the place with `words`, from elsewhere.
+fn answers(world: &World, id: &PlaceId, by: &str, words: &str) -> Answer {
+    let answering = Answering {
+        key: Some(key(0)),
+        by: Some(by.into()),
+        made: None,
+        answers: None,
+    };
+    world.engine().message_answering(id, words, &answering)
+}
+
+/// The first question of the place holds the answer that `ops` gave and
+/// flume posted at `sent_at`, and its agent goes on in the same start.
+fn holds_the_late_answer(world: &World, id: &PlaceId, sent_at: Seconds) -> Outcome {
+    let answer = answer_to(world, id, &key(0))?.ok_or("no answer")?;
+    ensure_eq!(
+        (answer.words.as_str(), answer.by.as_deref()),
+        ("notes.md", Some("ops")),
+        "the answer and who gave it"
+    );
+    ensure_eq!(
+        answer.session.map(|session| session.sent_at),
+        Some(sent_at),
+        "when it was sent"
+    );
+    let stage = world.held(id).ok_or("no held state")?.stages[0].clone();
+    ensure_eq!(
+        (stage.starts, stage.start.map(|start| start.answered)),
+        (1, Some(1)),
+        "code's starts and the answers that its start took"
+    );
+    Ok(())
+}
+
+fn a_line_read_late(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let (id, sent_at) = an_answer_left_in_the_inbox(&world)?;
+    let who = code("one", 1);
+    let typed = world.terminal.sent_to(&who);
+    world.agent.takes_its_posts(&who);
+    // It works by the answer before a settle looks.
+    world.commit("fix/one", &["log.rs"]);
+    let why = refused(&answers(&world, &id, "ada", "log.md"))?;
+    ensure!(!why.contains("did not receive"), "the refusal: {why}");
+    holds_the_late_answer(&world, &id, sent_at)?;
+    let mut posted = world.agent.posted(&who);
+    posted.retain(|line| line.contains("The answer:"));
+    ensure_eq!(posted.len(), 1, "the answers posted to it");
+    ensure_eq!(
+        world.terminal.sent_to(&who),
+        typed,
+        "what was typed in its terminal"
+    );
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Delivered),
+        "code, whose commit came after the line was posted"
+    );
+    Ok(())
+}
+
+fn a_question_after_a_line_read_late(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, sent_at) = an_answer_left_in_the_inbox(&world)?;
+    let who = code("one", 1);
+    world.agent.takes_its_posts(&who);
+    stops_short(
+        &world,
+        &id,
+        0,
+        &who,
+        "And which folder?",
+        StopKind::NeedsAnswer,
+    )?;
+    holds_the_late_answer(&world, &id, sent_at)?;
+    open(&world, &id, &key(1))
+}
+
+fn a_line_read_after_another_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = an_answer_left_in_the_inbox(&world)?;
+    let who = code("one", 1);
+    let (prompt, _) = types(&world, &id, &who, "log.md")?;
+    taken(&records(&world, &id, &who, &key(0), &[&prompt], None)?)?;
+    let before = world.held(&id).ok_or("no held state")?;
+    world.agent.takes_its_posts(&who);
+    world.settle(&id);
+    let after = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(after.ends, before.ends, "the place's ends");
+    let answered = |held: &HeldState| held.stages[0].start.as_ref().map(|start| start.answered);
+    ensure_eq!(answered(&after), Some(1), "the answers that it took");
+    let answer = answer_to(&world, &id, &key(0))?.ok_or("no answer")?;
+    ensure_eq!(answer.words.as_str(), "log.md", "the answer that counts");
+    Ok(())
+}
+
+fn a_line_read_after_a_restart(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, sent_at) = an_answer_left_in_the_inbox(&world)?;
+    world.restart();
+    world.settle(&id);
+    open(&world, &id, &key(0))?;
+    world.agent.takes_its_posts(&code("one", 1));
+    world.settle(&id);
+    holds_the_late_answer(&world, &id, sent_at)?;
+    world.restart();
+    holds_the_late_answer(&world, &id, sent_at)
+}
+
+fn whether_a_session_has_an_inbox(_: &()) -> Outcome {
+    for inbox in [true, false] {
+        let world = World::new();
+        if inbox {
+            world.agent.give_channel();
+        }
+        let id = fix_begun(&world, "one")?;
+        let said: Vec<_> = world
+            .drive
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::AgentStarted(of) => Some(of.inbox),
+                _ => None,
+            })
+            .collect();
+        ensure_eq!(said, [Some(inbox)], "what the start's event says");
+        world.restart();
+        let held = world.held(&id).ok_or("no held state")?;
+        ensure_eq!(
+            held.stages[0].start.as_ref().and_then(|start| start.inbox),
+            Some(inbox),
+            "what the start holds after a restart"
+        );
+    }
+    Ok(())
 }
 
 fn a_sleeping_agent(_: &()) -> Outcome {
