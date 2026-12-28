@@ -249,15 +249,30 @@ impl Engine {
         place: &PlaceId,
         ask: A,
     ) -> Result<Option<A::Told>, String> {
-        let told = self.told(place, Asks::Of(ask.into()))?;
+        self.ask_caused(place, &self.new_id(32), ask)
+    }
+
+    /// [`Engine::ask_or_why`], whose events name `cause` as what caused them.
+    pub(crate) fn ask_caused<A: Decides>(
+        &self,
+        place: &PlaceId,
+        cause: &str,
+        ask: A,
+    ) -> Result<Option<A::Told>, String> {
+        let told = self.told_of(place, cause, Asks::Of(ask.into()))?;
         Ok(told.map(|told| *told.downcast().expect("an ask tells what it says it tells")))
     }
 
     /// What `ask` of the place tells its asker, in one turn of the place.
     pub(crate) fn told(&self, place: &PlaceId, ask: Asks) -> Result<Option<Told>, String> {
+        self.told_of(place, &self.new_id(32), ask)
+    }
+
+    /// [`Engine::told`], whose events name `cause` as what caused them.
+    fn told_of(&self, place: &PlaceId, cause: &str, ask: Asks) -> Result<Option<Told>, String> {
         match &self.turns {
-            Some(turns) => self.queued(&**turns, place, ask),
-            None => self.turn(place, |standing, cause| standing.asked(cause, &ask)),
+            Some(turns) => self.queued(&**turns, place, cause, ask),
+            None => self.turn(place, |standing| standing.asked(cause, &ask)),
         }
     }
 
@@ -269,8 +284,9 @@ impl Engine {
         place: &PlaceId,
         mut change: impl FnMut(&mut HeldState) -> Step<T>,
     ) -> Option<T> {
-        let turned = self.turn(place, |standing, cause| {
-            standing.decided(cause, |held, _| change(held))
+        let cause = self.new_id(32);
+        let turned = self.turn(place, |standing| {
+            standing.decided(&cause, |held, _| change(held))
         });
         turned.unwrap_or_else(|why| {
             self.log(&why);
@@ -283,13 +299,14 @@ impl Engine {
         &self,
         turns: &dyn Turns,
         place: &PlaceId,
+        cause: &str,
         ask: Asks,
     ) -> Result<Option<Told>, String> {
         let Some((id, drive)) = self.store.registered_at(place)? else {
             return Ok(None);
         };
         let asked = Asked::new(ask);
-        turns.turn(&drive, &id, &self.new_id(32), asked.clone())?;
+        turns.turn(&drive, &id, cause, asked.clone())?;
         let Some(answered) = asked.answered() else {
             return Ok(None);
         };
@@ -352,14 +369,13 @@ impl Engine {
     fn turn<T>(
         &self,
         place: &PlaceId,
-        mut decide: impl FnMut(&Standing, &str) -> Result<Decided<T>, String>,
+        mut decide: impl FnMut(&Standing) -> Result<Decided<T>, String>,
     ) -> Result<Option<T>, String> {
-        let cause = self.new_id(32);
         for _ in 0..TRIES {
             let Some(standing) = self.stands_now(place)? else {
                 return Ok(None);
             };
-            let decided = decide(&standing, &cause)?;
+            let decided = decide(&standing)?;
             let Some(change) = decided.change else {
                 return Ok(Some(decided.told));
             };

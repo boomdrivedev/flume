@@ -71,8 +71,8 @@
 //! Then it opens that store again with theirs. So the sync of a drive
 //! stops once no `host.toml` names the drive, and starts once one does,
 //! with no restart (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
-//! flume host does the members' moves, the live controls and the offers that
-//! each store holds. It does so at once, after each settle, at each commit
+//! flume host does the members' moves, the live controls, the requests to
+//! merge and the offers that each store holds. It does so at once, after each settle, at each commit
 //! that a store takes, at each event in flume's state folder and at each
 //! wake of its waits on them. It makes one run at a time
 //! (flume-host-does-a-members-move-once-while-its-question-takes-it,
@@ -799,9 +799,9 @@ pub async fn claim_at_start(build: Build, tasks: &Tasks, say: Say) {
 pub enum LeadAsk {
     /// A `read` ask. The lead opens each store that is not open, then
     /// answers the stores' document as JSON, as [`stores_document`] builds it:
-    /// `{"stores": [{"store", "drive", "places", "controls", "sync"}, ...],
-    /// "closed": [{"store", "drive", "why"}, ...], "host": {"store",
-    /// "sync"}}`, each open store's `sync` read at the ask. Otherwise it
+    /// `{"stores": [{"store", "drive", "places", "controls",
+    /// "merge_requests", "sync"}, ...], "closed": [{"store", "drive", "why"},
+    /// ...], "host": {"store", "sync"}}`, each open store's `sync` read at the ask. Otherwise it
     /// answers the words that say why it gives none.
     Read(oneshot::Sender<Result<String, String>>),
     /// An ask that names a drive. The lead opens the store of the drive
@@ -842,19 +842,27 @@ pub trait Keeps: Send + Sync + 'static {
     /// and a control of a place its store does not hold, said once while
     /// it stands (flume-host-does-each-live-control-and-each-host-answers-it).
     fn controls(&self) -> impl Future<Output = Result<(), Vec<String>>> + Send;
+    /// Runs once over the requests to merge that each open store holds, after
+    /// the live controls. It does each open request and says how each queued
+    /// one ended, and takes the wait on the open ones where it does not hold
+    /// one. Otherwise it answers the words of each refusal: what the run
+    /// could not read, do or write, and a wait that it could not take, said
+    /// once while its words stand.
+    fn merges(&self) -> impl Future<Output = Result<(), Vec<String>>> + Send;
     /// The stores' document, as the answer to a `read` ask gives it and
     /// [`stores_document`] builds it. It holds each open store with its
     /// places and its sync, read now, and each store that is not open with
     /// why.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
     /// Returns at the first of these:
-    /// - A commit in an open store changed its moves with no answer, or
-    ///   the live controls this host has not answered, since the last run.
+    /// - A commit in an open store changed its moves with no answer, the
+    ///   live controls this host has not answered, or its open requests to
+    ///   merge, since the last run.
     /// - A commit changed the offers or the takes of an open store whose
     ///   drive a `host.toml` names, or the cloud confirmed an offer, a take
     ///   or a decline of it, since the last run.
     /// - The minute passed.
-    /// - The wait on those moves, controls or offers ended. The next run
+    /// - The wait on those moves, controls, requests or offers ended. The next run
     ///   then takes the wait again.
     ///
     /// - A store that closed by itself is due to open again.
@@ -870,13 +878,15 @@ pub trait Keeps: Send + Sync + 'static {
 /// The lead runs at once. Then it runs at each move of `changed`. That
 /// value moves after each settle, at each commit that a store takes and at
 /// each event in flume's state folder. It also runs at each wake of the wait on
-/// the moves with no answer in a store, and of the wait on the live controls
-/// the host has not answered. A move or a control that the sync of the
-/// store brings wakes its wait. Each run does the members' moves and the
-/// live controls.
+/// the moves with no answer in a store, of the wait on the live controls
+/// the host has not answered, and of the wait on the open requests to merge.
+/// A move, a control or a request that the sync of the store brings wakes
+/// its wait. Each run does the members' moves, the live controls and the
+/// requests to merge.
 /// A `read` ask of the stores' document comes from `flume store`. The lead
 /// answers it once it tried to open each store that is not open, and does
-/// no member's move and no live control for it. The answer comes only after
+/// no member's move, no live control and no request to merge for it. The
+/// answer comes only after
 /// the run that a change heard before the ask calls for. The ask waits on
 /// no change heard after it. So changes that keep coming hold it back by one run at most.
 /// A `read` of one place or of every place runs none.
@@ -940,9 +950,10 @@ pub async fn lead<K: Keeps>(
 }
 
 /// One run of [`lead`]. It opens the stores ([`open_once`]), does the
-/// members' moves with no answer, and then the live controls the host has
-/// not answered. It says each failure in one line. An answer that a store
-/// refused is one such failure, and the next run answers it again.
+/// members' moves with no answer, then the live controls the host has not
+/// answered, and then the requests to merge. It says each failure in one
+/// line. An answer that a store refused is one such failure, and the next
+/// run answers it again.
 async fn run_once<K: Keeps>(keeps: &K, unopened: &mut BTreeSet<String>, say: &Say) {
     open_once(keeps, unopened, say).await;
     let mut refusals = vec![];
@@ -950,6 +961,9 @@ async fn run_once<K: Keeps>(keeps: &K, unopened: &mut BTreeSet<String>, say: &Sa
         refusals.extend(refused);
     }
     if let Err(refused) = keeps.controls().await {
+        refusals.extend(refused);
+    }
+    if let Err(refused) = keeps.merges().await {
         refusals.extend(refused);
     }
     for why in refusals {
@@ -1344,6 +1358,10 @@ impl DriveStore for Moving {
         self.drive.controls()
     }
 
+    fn merge_requests(&self) -> Result<Vec<flume_seams::MergeRequestFacts>, String> {
+        self.drive.merge_requests()
+    }
+
     fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
         self.drive.deliveries(after)
     }
@@ -1437,6 +1455,10 @@ impl DriveStore for Shut {
         self.refused()
     }
 
+    fn merge_requests(&self) -> Result<Vec<flume_seams::MergeRequestFacts>, String> {
+        self.refused()
+    }
+
     fn deliveries(&self, _: u64) -> Result<CommittedDeliveries, String> {
         self.refused()
     }
@@ -1459,14 +1481,16 @@ impl DriveStore for Shut {
 }
 
 /// The stores' document that flume host answers a `read` ask with, as JSON:
-/// `{"stores": [{"store", "drive", "places", "controls", "sync"}, ...],
-/// "closed": [{"store", "drive", "why"}, ...], "host": {"store", "sync"}}`.
+/// `{"stores": [{"store", "drive", "places", "controls", "merge_requests",
+/// "sync"}, ...], "closed": [{"store", "drive", "why"}, ...], "host":
+/// {"store", "sync"}}`.
 /// `stores` holds each store of `open`, by its drive, with its places, its
-/// live controls with their answers and its sync, each read now. `closed`
+/// live controls with their answers, its requests to merge with their
+/// statuses and its sync, each read now. `closed`
 /// holds each drive of `closed` whose store is not open, with why. `host`
 /// holds flume's store of the host, `host`, apart from both, with its id
 /// and its sync read now, and is null where it is not open, as never while
-/// flume host serves. A store whose places, controls or sync cannot be
+/// flume host serves. A store whose places, controls, requests or sync cannot be
 /// read refuses the document, in its words
 /// (flume-store-gives-each-open-stores-sync-read-at-the-ask,
 /// a-hosts-own-bookkeeping-stays-apart-from-every-drive). Its reads are the
@@ -1483,6 +1507,7 @@ pub fn stores_document(
             "drive": drive,
             "places": store.places()?,
             "controls": store.controls()?,
+            "merge_requests": store.merge_requests()?,
             "sync": store.sync()?,
         }));
     }
@@ -1561,6 +1586,11 @@ pub struct DriveLead {
     controls: tokio::sync::Mutex<BTreeMap<String, crate::profiles::ControlsWait>>,
     controls_unwatched: tokio::sync::Mutex<BTreeMap<String, String>>,
     control_strays: tokio::sync::Mutex<BTreeSet<String>>,
+    /// The wait on the open requests to merge in each open store, by its
+    /// drive, as the profile gives it, and why the last try to take each wait
+    /// failed.
+    merges: tokio::sync::Mutex<BTreeMap<String, crate::profiles::MergeRequestsWait>>,
+    merges_unwatched: tokio::sync::Mutex<BTreeMap<String, String>>,
     /// Each store that closed by itself, by its drive, with when it opens
     /// again.
     reopens: std::sync::Mutex<BTreeMap<String, Reopens>>,
@@ -1604,6 +1634,8 @@ impl DriveLead {
             controls: tokio::sync::Mutex::new(BTreeMap::new()),
             controls_unwatched: tokio::sync::Mutex::new(BTreeMap::new()),
             control_strays: tokio::sync::Mutex::new(BTreeSet::new()),
+            merges: tokio::sync::Mutex::new(BTreeMap::new()),
+            merges_unwatched: tokio::sync::Mutex::new(BTreeMap::new()),
             reopens: std::sync::Mutex::default(),
         }
     }
@@ -1735,6 +1767,26 @@ impl DriveLead {
             })?
             .store
             .follow_controls(host.as_deref())
+    }
+
+    /// A wait on the open requests to merge in the store of `drive` that the
+    /// lead opened, as the profile gives it. Otherwise why there is none.
+    pub async fn follow_merge_requests(
+        &self,
+        drive: &str,
+    ) -> Result<crate::profiles::MergeRequestsWait, String> {
+        self.drives
+            .lock()
+            .await
+            .get(drive)
+            .ok_or_else(|| {
+                format!(
+                    "flume host has not opened flume's store {}",
+                    flume_core::drive::store_id_of(drive)
+                )
+            })?
+            .store
+            .follow_merge_requests()
     }
 
     /// A wait on the offers, takes and declines of the store of `drive`
@@ -1911,6 +1963,7 @@ impl DriveLead {
     async fn unfollow(&self, drive: &str) {
         self.moves.lock().await.remove(drive);
         self.controls.lock().await.remove(drive);
+        self.merges.lock().await.remove(drive);
         self.offers.lock().await.remove(drive);
     }
 
@@ -2215,6 +2268,55 @@ impl Keeps for DriveLead {
         }
     }
 
+    async fn merges(&self) -> Result<(), Vec<String>> {
+        let mut refused = vec![];
+        // With no store open, the run does no request, as it does no
+        // control.
+        for (drive, _) in self.opened.open_stores() {
+            // Take the wait on the open requests of the store again where it
+            // is not held, and say its failure once. Meanwhile each other run
+            // does the requests.
+            let mut held = self.merges.lock().await;
+            if !held.contains_key(&drive) {
+                let mut unwatched = self.merges_unwatched.lock().await;
+                match self.follow_merge_requests(&drive).await {
+                    Ok(wait) => {
+                        held.insert(drive.clone(), wait);
+                        unwatched.remove(&drive);
+                    }
+                    Err(why) => {
+                        if unwatched.get(&drive) != Some(&why) {
+                            refused.push(format!(
+                                "the wait on the requests to merge of flume's store {} did not open: {why}; flume host does them at each of its other runs",
+                                flume_core::drive::store_id_of(&drive)
+                            ));
+                        }
+                        unwatched.insert(drive.clone(), why);
+                    }
+                }
+            }
+            // Mark the requests seen before the run reads them. Then a
+            // request committed during the run wakes the next run.
+            if let Some(wait) = held.get_mut(&drive) {
+                wait.seen();
+            }
+            drop(held);
+            let build = self.build.clone();
+            let done = core(&self.tasks, move || build()?.answer_merges(&drive))
+                .await
+                .and_then(|done| done);
+            match done {
+                Ok(done) => refused.extend(done.refused),
+                Err(why) => refused.push(why),
+            }
+        }
+        if refused.is_empty() {
+            Ok(())
+        } else {
+            Err(refused)
+        }
+    }
+
     async fn document(&self) -> Result<String, String> {
         let open = self.opened.open_stores();
         let closed = self.opened.closed();
@@ -2225,18 +2327,26 @@ impl Keeps for DriveLead {
     async fn moved(&self, stop: &CancellationToken) {
         let mut moves = self.moves.lock().await;
         let mut controls = self.controls.lock().await;
+        let mut merges = self.merges.lock().await;
         let mut offers = self.offers.lock().await;
         let mut host = self.host_waits.lock().await;
-        if moves.is_empty() && controls.is_empty() && offers.is_empty() && host.is_none() {
-            drop((moves, controls, offers, host));
+        if moves.is_empty()
+            && controls.is_empty()
+            && merges.is_empty()
+            && offers.is_empty()
+            && host.is_none()
+        {
+            drop((moves, controls, merges, offers, host));
             self.reopens_next().await;
             return;
         }
-        // Which wait woke, the moves', the controls' or the offers' of a
-        // store, and its drive, or the one on the store of the host.
+        // Which wait woke, the moves', the controls', the requests' or the
+        // offers' of a store, and its drive, or the one on the store of the
+        // host.
         enum Followed {
             Moves,
             Controls,
+            Merges,
             Offers,
             Host,
         }
@@ -2252,6 +2362,12 @@ impl Keeps for DriveLead {
             let drive = drive.clone();
             waits.push(Box::pin(async move {
                 (Followed::Controls, drive, wait.changed(stop).await)
+            }));
+        }
+        for (drive, wait) in merges.iter_mut() {
+            let drive = drive.clone();
+            waits.push(Box::pin(async move {
+                (Followed::Merges, drive, wait.changed(stop).await)
             }));
         }
         for (drive, wait) in offers.iter_mut() {
@@ -2279,6 +2395,9 @@ impl Keeps for DriveLead {
                 Followed::Controls => {
                     controls.remove(&drive);
                 }
+                Followed::Merges => {
+                    merges.remove(&drive);
+                }
                 Followed::Offers => {
                     offers.remove(&drive);
                 }
@@ -2299,6 +2418,7 @@ impl Keeps for DriveLead {
         self.opened.shut("flume host has stopped");
         self.moves.lock().await.clear();
         self.controls.lock().await.clear();
+        self.merges.lock().await.clear();
         self.offers.lock().await.clear();
         self.drives.lock().await.clear();
         self.host_waits.lock().await.take();
@@ -2939,6 +3059,7 @@ mod tests {
     struct Kept {
         runs: Mutex<usize>,
         controls_done: Mutex<usize>,
+        merges_done: Mutex<usize>,
         opens: Mutex<bool>,
         refuses: Mutex<bool>,
         stirs: Mutex<Option<watch::Sender<u64>>>,
@@ -2990,6 +3111,13 @@ mod tests {
                 return Ok(());
             }
             *self.controls_done.lock().unwrap() += 1;
+            Ok(())
+        }
+
+        async fn merges(&self) -> Result<(), Vec<String>> {
+            if *self.opens.lock().unwrap() {
+                *self.merges_done.lock().unwrap() += 1;
+            }
             Ok(())
         }
 
@@ -3063,6 +3191,8 @@ mod tests {
         // member's move and no live control.
         let controls = *kept.controls_done.lock().unwrap();
         assert_eq!(controls, 3, "each run of the lead does the controls");
+        let merges = *kept.merges_done.lock().unwrap();
+        assert_eq!(merges, 3, "each run of the lead does the requests to merge");
         let (answer, answered) = oneshot::channel();
         asks.send(LeadAsk::Read(answer)).unwrap();
         let document = answered.await.unwrap().unwrap();
@@ -3072,6 +3202,11 @@ mod tests {
             *kept.controls_done.lock().unwrap(),
             controls,
             "the live controls a read did"
+        );
+        assert_eq!(
+            *kept.merges_done.lock().unwrap(),
+            merges,
+            "the requests to merge a read did"
         );
         // Each refused answer is one line of its own, and the next run tries
         // it again.
@@ -3437,6 +3572,10 @@ mod tests {
         }
 
         fn controls(&self) -> Result<Vec<flume_seams::ControlFacts>, String> {
+            panic!("a store that panics")
+        }
+
+        fn merge_requests(&self) -> Result<Vec<flume_seams::MergeRequestFacts>, String> {
             panic!("a store that panics")
         }
 
@@ -5218,6 +5357,10 @@ mod tests {
             self.drive.controls()
         }
 
+        fn merge_requests(&self) -> Result<Vec<flume_seams::MergeRequestFacts>, String> {
+            self.drive.merge_requests()
+        }
+
         fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
             self.drive.deliveries(after)
         }
@@ -5472,6 +5615,97 @@ mod tests {
         });
     }
 
+    /// merge-requests' "A request that the store brings": a request to merge
+    /// a launch that the store does not hold, committed to the open store as
+    /// its sync would bring it, with no settle asked, wakes the lead through
+    /// the wait on the open requests before the wait's minute, and the store
+    /// holds its status `rejected`.
+    #[test]
+    fn a_merge_request_the_store_holds_wakes_the_lead() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let (world, _, _) = a_lost_fix();
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                world_cores(&world),
+                folders_of(&kit),
+                kit.tasks().clone(),
+                opened.clone(),
+            );
+            assert_eq!(
+                opens_with(&keeps, &opened, &world).await,
+                Vec::<String>::new(),
+                "the store opens"
+            );
+            let drive = opened.store(flume_core::drive::LOCAL_DRIVE);
+            let say: Say = Arc::new(|_| {});
+            run_once(&keeps, &mut BTreeSet::new(), &say).await;
+            // The lead waits. No change moves, and no read is asked.
+            let mut open = keeps
+                .follow_merge_requests(flume_core::drive::LOCAL_DRIVE)
+                .await
+                .expect("a wait on the requests");
+            let (_changed, changes) = watch::channel(0u64);
+            let (asks, asked) = mpsc::unbounded_channel();
+            let stop = kit.tasks().token().child_token();
+            let keeps = Arc::new(keeps);
+            let leading = {
+                let keeps = keeps.clone();
+                let stop = stop.clone();
+                tokio::spawn(async move { lead(&*keeps, changes, asked, stop, say).await })
+            };
+            // The first run of the lead ends before the request is asked, and
+            // a read does no request, so only the wait on them can do it.
+            let read = || async {
+                let (reply, read_back) = oneshot::channel();
+                asks.send(LeadAsk::Read(reply))
+                    .expect("the lead takes a read");
+                read_back
+                    .await
+                    .expect("the lead answers the read")
+                    .expect("the store's document")
+            };
+            read().await;
+            open.seen();
+            let request = flume_seams::merge_requested_event(
+                "lch-none",
+                1,
+                "056c3fe5cfcbc85096f914c1e68d74ea88856225",
+                "2026-12-27T10:00:00Z",
+            );
+            let committing = drive.clone();
+            let before = tokio::time::Instant::now();
+            kit.tasks()
+                .core(move |_| committing.commit(&[request]))
+                .await
+                .expect("the store takes the request");
+            let mut stood = false;
+            open.until(&stop, |requests| {
+                stood |= !requests.is_empty();
+                (stood && requests.is_empty()).then_some(())
+            })
+            .await
+            .expect("the lead did the request");
+            assert!(
+                tokio::time::Instant::now() - before < Duration::from_secs(60),
+                "the lead woke at the wait's minute"
+            );
+            // The lead answers a read only between its runs, so the log holds
+            // the status that its run committed.
+            read().await;
+            let requests = kit
+                .tasks()
+                .core(move |_| drive.merge_requests())
+                .await
+                .expect("the store's requests");
+            let status = requests[0].status().expect("its status");
+            assert_eq!(status.status, flume_seams::MergeStatusWord::Rejected);
+            assert_eq!(status.place, None);
+            stop.cancel();
+            leading.await.expect("the lead ends at its stop");
+        });
+    }
+
     /// live-controls' "A refused answer": the lead does a reprioritise
     /// while its store refuses each `LiveControlAnswered`, and says the
     /// refusal in a line; once the store takes it, the next run commits the
@@ -5603,10 +5837,10 @@ mod tests {
                 })
                 .count()
         };
-        // The first run of the lead does the moves and the live controls,
-        // each on a core that panics, and the lead says each panic. A read
-        // ask builds no core for a place, and gets the store's panic as a
-        // refusal.
+        // The first run of the lead does the moves, the live controls and the
+        // requests to merge, each on a core that panics, and the lead says
+        // each panic. A read ask builds no core for a place, and gets the
+        // store's panic as a refusal.
         for _ in 0..2 {
             let (answer, answered) = oneshot::channel();
             asks.send(LeadAsk::Read(answer)).unwrap();
@@ -5615,7 +5849,7 @@ mod tests {
                 .expect("the lead answers the read ask")
                 .unwrap_err();
             assert_eq!(refused, "the core panicked: a store that panics");
-            assert_eq!(kept(&said), 2, "{:?}", said.lock().unwrap());
+            assert_eq!(kept(&said), 3, "{:?}", said.lock().unwrap());
         }
         tasks.token().cancel();
         leading

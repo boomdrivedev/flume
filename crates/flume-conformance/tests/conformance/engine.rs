@@ -90,6 +90,34 @@ fn flume_host_does_each_live_control() {
     pass_all("live controls", &engine::live_controls::scenarios(), || ());
 }
 
+/// A place that is a branch the merge queue lands on, run by name beside
+/// the engine's others
+/// (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more).
+mod base_places {
+    use super::*;
+
+    #[test]
+    fn a_base_place_passes_its_scenarios() {
+        pass_all("base places", &engine::base_places::scenarios(), || ());
+    }
+}
+
+/// flume host doing each request to merge a base place's branch that its
+/// stores hold, run alone as the live controls are
+/// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
+mod merge_requests {
+    use super::*;
+
+    #[test]
+    fn flume_host_does_each_request_to_merge() {
+        pass_all(
+            "merge requests",
+            &engine::merge_requests::scenarios(),
+            || (),
+        );
+    }
+}
+
 /// Each agent's processes end with the agent, run alone as the drive
 /// store's scenarios are
 /// (every-process-of-a-stages-agent-ends-with-the-agent).
@@ -411,6 +439,7 @@ fn a_moving_clock_leaves_each_change_said_by_its_events() {
     every.extend(engine::submitters::scenarios());
     every.extend(engine::proposing_stages::scenarios());
     every.extend(engine::live_controls::scenarios());
+    every.extend(engine::merge_requests::scenarios());
     every.extend(engine::agent_processes::scenarios());
     every.extend(engine::sent_notes::scenarios());
     // The clock and the lines that hosts log are a thread's own.

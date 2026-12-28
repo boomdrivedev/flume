@@ -17,11 +17,11 @@ use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded,
     Forecast, Given, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld,
-    Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase, PlaceRead,
-    PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds,
-    SelectorMatch, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld,
-    SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, LAUNCH_SOURCE, OWN_SOURCE,
-    REPO_SOURCE,
+    Layer, LiveProcess, LocalLayer, Made, MergeRequestFacts, NamedBy, NamedSession, Observation,
+    Phase, PlaceRead, PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading,
+    RecipientsFrom, Seconds, SelectorMatch, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
+    StreamFrom, StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits,
+    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -277,6 +277,7 @@ pub fn person(answer: &Answer) -> String {
                  {recipient}'s position"
             ));
         }
+        Answer::Merge { drive, request } => lines.push(merge_line(drive, request)),
         Answer::Launches {
             drive,
             after,
@@ -2934,6 +2935,20 @@ fn caller_wait_line(stream: &str, waiting: &CallerWait) -> String {
         waiting.priority,
         wait_words(&waiting.waits)
     )
+}
+
+/// A request to merge a base place's branch as a person reads it: its launch
+/// and number, its newest status and the reason, or that none is said yet.
+fn merge_line(drive: &str, request: &MergeRequestFacts) -> String {
+    let (launch, number) = (&request.launch, request.request_number);
+    let says = match request.status() {
+        Some(newest) => match &newest.reason {
+            Some(reason) => format!("{}: {reason}", newest.status.word()),
+            None => newest.status.word().to_string(),
+        },
+        None => format!("no status yet; the store of {drive} holds it, and flume host does it"),
+    };
+    format!("{launch} {number} {says}")
 }
 
 /// A stream's marks for one drive's places: paused, draining, or both,

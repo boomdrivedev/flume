@@ -8,9 +8,9 @@
 
 use crate::{
     is_address, Binding, Contester, ControlAnswerFacts, Declared, Forecast, Given, Holds, Identity,
-    Kind, KindFrom, KindIdentity, KindSettings, LabelHeld, MoveAnswerFacts, PassedOver, PlaceId,
-    PlaceRef, ProfileHeld, Prompt, Readiness, RepositoryName, Revision, Seconds, Secret,
-    SessionHeld, Settings, Stage, StopKind, StreamHeld, Unsettled, Verdict,
+    Kind, KindFrom, KindIdentity, KindSettings, LabelHeld, MergeStatusFacts, MoveAnswerFacts,
+    PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt, Readiness, RepositoryName, Revision,
+    Seconds, Secret, SessionHeld, Settings, Stage, StopKind, StreamHeld, Unsettled, Verdict,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -163,7 +163,8 @@ pub enum PlaceAct {
 }
 
 /// What a turn says of a place by an event alone: what a caller asked, an act
-/// that begins or ended, or the answer of a member's move or a live control.
+/// that begins or ended, the answer of a member's move or a live control, or
+/// the status of a request to merge.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallerAsk {
     /// The act begins.
@@ -211,6 +212,13 @@ pub enum CallerAsk {
     ControlAnswered {
         id: String,
         answer: ControlAnswerFacts,
+    },
+    /// The request `request_number` of `launch` to merge the base place's
+    /// branch has this status.
+    MergeStatus {
+        launch: String,
+        request_number: i64,
+        status: MergeStatusFacts,
     },
 }
 

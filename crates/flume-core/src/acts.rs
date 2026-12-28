@@ -54,6 +54,36 @@ pub enum Retry {
     Submission,
 }
 
+/// What became of a submission that its caller asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Submitted {
+    /// The merge queue has it, or holds it landed.
+    Made,
+    /// The merge queue refused it, in its words.
+    Refused(String),
+    /// Nothing was submitted, or the submit was not recorded, with why. The
+    /// same ask later may do it.
+    NotMade(String),
+    /// Whether it was made is not known, with why.
+    NotKnown(String),
+}
+
+/// The refusal of words for the submission of `place`, which runs no agent
+/// to read them (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+fn no_reader(place: &PlaceId) -> String {
+    format!(
+        "the submission of the place {place} runs no agent, so nothing of it reads words: retry the stage that they are for, or the submission with none"
+    )
+}
+
+/// The refusal of an ask whose submission of `place` may have been made,
+/// for `why`.
+fn not_known_yet(place: &PlaceId, why: &str) -> String {
+    format!(
+        "whether the submission of the place {place} was made is not known yet, read `flume status {place}`: {why}"
+    )
+}
+
 /// What an answer names beside its words: the key of the stop-short it
 /// answers, taken only while the place waits on that stop-short, and who
 /// gives it, as the answering command's recipient names it; each none
@@ -572,25 +602,17 @@ impl Engine {
                     "the base place {place} has no stage; a retry names its submission"
                 ));
             }
-            let on_branch = self.on_branch(&held.place);
-            if !on_branch.is_empty() {
-                return Answer::refused(format!(
-                    "the base place {place} is submitted once no place on its branch {} is live, and {} {} (203){}",
-                    held.place.branch,
-                    and_list(on_branch.iter().map(ToString::to_string).collect()),
-                    if on_branch.len() == 1 { "is" } else { "are" },
-                    self.unread_words(&held.place)
-                ));
-            }
-            // Its submission waits on its take, so it never lands on its
-            // base with a take still queued on its branch.
-            if held.take.open() {
-                return Answer::refused(format!(
-                    "the base place {place} is submitted once its take {} of {} is decided, and it is open (212)",
-                    held.take.takes + u32::from(held.take.asking),
-                    held.place.base
-                ));
-            }
+            return match self.submit_base(
+                &held,
+                &self.new_id(32),
+                words.as_deref(),
+                force,
+                answering,
+            ) {
+                Submitted::Made => self.acted(Act::Retry, place),
+                Submitted::Refused(why) | Submitted::NotMade(why) => Answer::refused(why),
+                Submitted::NotKnown(why) => Answer::refused(not_known_yet(place, &why)),
+            };
         }
         // The member's move the retry runs is claimed, while its question
         // takes it, before the retry changes anything else, and taken by its
@@ -624,9 +646,7 @@ impl Engine {
         // A submission runs no agent to read words
         // (a-retry-runs-the-stage-it-names-afresh-with-its-words).
         if index.is_none() && words.is_some() {
-            return Answer::refused(format!(
-                "the submission of the place {place} runs no agent, so nothing of it reads words: retry the stage that they are for, or the submission with none"
-            ));
+            return Answer::refused(no_reader(place));
         }
         // A session of a stage's entry that is over is never retried, before
         // anything of it is ended or answered: an agent of it would work
@@ -818,11 +838,10 @@ impl Engine {
             Err(why) => return refused(why),
         };
         let Some(index) = index else {
-            let made = self.submit(place, true);
-            self.settle_place(place);
-            return match self.submit_answered(place, held.submission.submits, made) {
-                Answer::Refused { refusal } => refused(refusal.reason),
-                answer => answer,
+            return match self.submit_asked(place, held.submission.submits) {
+                Submitted::Made => self.acted(Act::Retry, place),
+                Submitted::Refused(why) | Submitted::NotMade(why) => refused(why),
+                Submitted::NotKnown(why) => refused(not_known_yet(place, &why)),
             };
         };
         // The place is set up again before a stage of it runs
@@ -1601,15 +1620,85 @@ impl Engine {
         Ok(self.ask_or_why(place, HibernatedStopped)?.unwrap_or(false))
     }
 
-    /// The answer to a retry of the submission, from what became of it:
-    /// `made`, how its submit was answered, and the place as the settle
-    /// after it left it, `submits` its count before. Done where the merge
-    /// queue took it, gave its entry back or holds it landed; refused with
-    /// the words where the merge queue refused it or it was not made; and
-    /// where no answer came and the place does not show it, refused as not
-    /// known yet
+    /// Submits the base place `held`, as the last read of the store gives it,
+    /// at its caller's ask, a retry or a request to merge: refused while a
+    /// place on its branch is being made or is live, or while its take is
+    /// open, and otherwise submitted and settled. The ask is recorded as a
+    /// retry of the submission, so the cloud's request and the command's
+    /// retry are one act, and names `cause` as what caused it
+    /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
+    pub(crate) fn submit_base(
+        &self,
+        held: &HeldState,
+        cause: &str,
+        words: Option<&str>,
+        forced: bool,
+        answering: &Answering,
+    ) -> Submitted {
+        let place = &held.place.id;
+        let on_branch = self.on_branch(&held.place);
+        if !on_branch.is_empty() {
+            return Submitted::NotMade(format!(
+                "the base place {place} is submitted once no place on its branch {} is live, and {} {} (203){}",
+                held.place.branch,
+                and_list(on_branch.iter().map(ToString::to_string).collect()),
+                if on_branch.len() == 1 { "is" } else { "are" },
+                self.unread_words(&held.place)
+            ));
+        }
+        // Its submission waits on its take, so it never lands on its base
+        // with a take still queued on its branch.
+        if held.take.open() {
+            return Submitted::NotMade(format!(
+                "the base place {place} is submitted once its take {} of {} is decided, and it is open (212)",
+                held.take.takes + u32::from(held.take.asking),
+                held.place.base
+            ));
+        }
+        // As a retry of a stage claims it: a refusal before the retry's
+        // write lets the claim go
+        // (flume-host-does-a-members-move-once-while-its-question-takes-it).
+        if let Err(why) = self.claim_move(place, answering.made.as_ref()) {
+            return Submitted::NotMade(why);
+        }
+        if words.is_some() {
+            return Submitted::NotMade(no_reader(place));
+        }
+        if let Some(key) = &answering.key {
+            let stage = Some("the submission");
+            if let Err(why) = keyed(held, Some(0), place, key, stage, false) {
+                return Submitted::NotMade(why);
+            }
+        }
+        let taken = self.ask_caused(
+            place,
+            cause,
+            RetryTaken {
+                made: answering.made.clone(),
+                stage: None,
+                words: None,
+                by: answering.by.clone(),
+                forced,
+                answer: None,
+                wait: None,
+            },
+        );
+        if let Err(why) = taken {
+            return Submitted::NotMade(why);
+        }
+        self.submit_asked(place, held.submission.submits)
+    }
+
+    /// Submits the place at its caller's ask and settles it, `submits` its
+    /// count before, and says what became of the submission, from how its
+    /// submit was answered and the place as that settle left it: submitted
+    /// where the merge queue took it, gave its entry back or holds it
+    /// landed; refused with the merge queue's words; not made, with why; and
+    /// where no answer came and the place does not show it, not known
     /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
-    fn submit_answered(&self, place: &PlaceId, submits: u32, made: Result<(), NotMade>) -> Answer {
+    fn submit_asked(&self, place: &PlaceId, submits: u32) -> Submitted {
+        let made = self.submit(place, true);
+        self.settle_place(place);
         let after = self.store.read(place).map(|read| read.state);
         let refused = after.as_ref().and_then(|held| crate::submit::refusal(held));
         // A place gone or over by now had its work landed.
@@ -1617,13 +1706,11 @@ impl Engine {
             .as_ref()
             .is_none_or(|held| held.phase != Phase::Live || held.submission.submits > submits);
         match (made, refused) {
-            (Ok(()), Some(words)) => Answer::refused(words),
-            (Ok(()), None) => self.acted(Act::Retry, place),
-            (Err(_), None) if shown => self.acted(Act::Retry, place),
-            (Err(NotMade::Refused(words)), _) => Answer::refused(words),
-            (Err(NotMade::Unanswered(words)), _) => Answer::refused(format!(
-                "whether the submission of the place {place} was made is not known yet, read `flume status {place}`: {words}"
-            )),
+            (Ok(()), Some(words)) => Submitted::Refused(words),
+            (Ok(()), None) => Submitted::Made,
+            (Err(_), None) if shown => Submitted::Made,
+            (Err(NotMade::Refused(words)), _) => Submitted::NotMade(words),
+            (Err(NotMade::Unanswered(words)), _) => Submitted::NotKnown(words),
         }
     }
 

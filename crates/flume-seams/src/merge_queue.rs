@@ -143,6 +143,19 @@ pub struct BranchHold {
     pub since: Seconds,
 }
 
+/// withdraw: the entry taken out of its queue, now or before; asked, where
+/// the merge queue takes it out later; decided, where the entry left the
+/// queue by landing or failing first; or refused, in the merge queue's
+/// words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Withdrawal {
+    Withdrawn,
+    Asked,
+    Decided,
+    Refused { reason: String },
+}
+
 /// read-request: whether the merge queue still holds a request that a
 /// submit opened and that it has not taken in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -630,6 +643,20 @@ pub trait MergeQueue: Send + Sync {
         }
     }
 
+    /// The entry `id` of `base`'s queue taken out of it, whoever made it,
+    /// answered with no wait: withdrawn, also where it was before; asked,
+    /// where the merge queue takes it out later; decided, where it landed
+    /// or failed first; or refused, with the words
+    /// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait). A
+    /// profile that cannot withdraw refuses, saying so.
+    fn withdraw(&self, _repository: &str, base: &str, id: &str) -> Withdrawal {
+        Withdrawal::Refused {
+            reason: format!(
+                "its merge queue profile cannot withdraw an entry, so #{id} of {base} stays in its queue"
+            ),
+        }
+    }
+
     /// The request `request` that a submit of the place opened, as the
     /// merge queue reads it while it has not yet taken it in: held, not
     /// held, or that it could not be read. It submits nothing. A profile
@@ -885,6 +912,17 @@ mod tests {
                 assert!(reason.contains("#1206 of main into train/x"), "{reason}");
             }
             other => panic!("the seam's default read the take {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_merge_queue_that_keeps_the_seams_default_withdraws_nothing() {
+        match Required.withdraw("r1", "main", "1205") {
+            Withdrawal::Refused { reason } => {
+                assert!(reason.contains("#1205 of main"), "{reason}");
+                assert!(reason.contains("cannot withdraw"), "{reason}");
+            }
+            other => panic!("the seam's default answered {other:?}"),
         }
     }
 

@@ -3710,6 +3710,100 @@ fn a_live_control_reprioritises_a_place_through_flume_host() {
 }
 
 #[test]
+fn a_merge_is_asked_for_and_taken_back_through_flume_host() {
+    // command-line's "merge asks for a base place's merge and takes the ask
+    // back", end to end over flume host, which serves `local` alone
+    // (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live,
+    // every-act-of-flume-is-safe-to-repeat).
+    const HEAD: &str = "056c3fe5cfcbc85096f914c1e68d74ea88856225";
+    let host = Host::new("merge");
+    let repository = repository("merge", None);
+    let dir = &repository.dir;
+    let merge = |words: &[&str]| {
+        let mut asked = vec!["merge", "lch-none"];
+        asked.extend_from_slice(words);
+        host.flume(dir, &asked, &[])
+    };
+    for _ in 0..2 {
+        let canceled = merge(&["--number", "1", "--cancel", "--json"]);
+        assert_eq!(canceled.code, 0, "{}", canceled.text);
+        let answer = canceled.json()["merge"].clone();
+        assert_eq!(answer["drive"], json!("local"), "{answer}");
+        let request = &answer["request"];
+        assert_eq!(
+            (
+                &request["launch"],
+                &request["request_number"],
+                &request["canceled"]
+            ),
+            (&json!("lch-none"), &json!(1), &json!(true)),
+            "{answer}"
+        );
+        assert_eq!(
+            request["statuses"].as_array().map(Vec::len),
+            Some(1),
+            "{answer}"
+        );
+        let status = &request["statuses"][0];
+        assert_eq!(status["status"], json!("canceled"), "{answer}");
+        assert_eq!(
+            status["reason"],
+            json!("Flume took no request 1 of the launch lch-none."),
+            "{answer}"
+        );
+    }
+    let asked = merge(&["--number", "2", "--head", HEAD, "--json"]);
+    assert_eq!(asked.code, 0, "{}", asked.text);
+    let request = asked.json()["merge"]["request"].clone();
+    assert_eq!(request["head"], json!(HEAD), "{request}");
+    assert_eq!(
+        request["statuses"].as_array().map(Vec::len),
+        Some(1),
+        "{request}"
+    );
+    let status = &request["statuses"][0];
+    assert_eq!(status["status"], json!("rejected"), "{request}");
+    let reason = status["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("lch-none"), "{request}");
+    // For a person, one line: the launch, the number, the newest status and
+    // its reason.
+    let person = merge(&["--number", "2", "--head", HEAD]);
+    assert_eq!(person.code, 0, "{}", person.text);
+    assert_eq!(
+        person.text.trim(),
+        format!("lch-none 2 rejected: {reason}"),
+        "the person's form"
+    );
+    // Words that do not parse are refused naming the option.
+    for (words, named) in [
+        (vec!["--number", "3"], "--head"),
+        (
+            vec!["--number", "3", "--head", HEAD, "--cancel"],
+            "--cancel",
+        ),
+        (vec!["--number", "0", "--cancel"], "--number"),
+        (vec!["--number", "3", "--head", "056c3fe5"], "--head"),
+    ] {
+        // The stand-in prints the usage where the binary's is standard error.
+        let asked: Vec<&str> = ["merge", "lch-none"]
+            .into_iter()
+            .chain(words.clone())
+            .collect();
+        let refused = host.stand_in(dir, &asked, &[]);
+        assert_ne!(refused.code, 0, "{words:?}: {}", refused.text);
+        assert!(refused.text.contains(named), "{words:?}: {}", refused.text);
+    }
+    let stored = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+    let numbers: Vec<_> = stored["merge_requests"]
+        .as_array()
+        .expect("the store's requests")
+        .iter()
+        .map(|request| request["request_number"].clone())
+        .collect();
+    assert_eq!(numbers, vec![json!(1), json!(2)], "{stored}");
+}
+
+#[test]
 fn a_live_control_moves_a_place_through_flume_host() {
     // End to end, a live control's move that flume's store holds gives the
     // place it names the stream asked through flume host alone, with no

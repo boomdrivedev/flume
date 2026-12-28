@@ -52,7 +52,8 @@
 //! reads the places that its batch names, and the place of each run,
 //! question and move whose id its events give. It holds the batch against those places by the
 //! guard of a repeated commit, its answers of live controls against the
-//! controls of the store's whole log, and its takes and declines against
+//! controls of the store's whole log, its statuses of requests to merge
+//! against the requests of that log, and its takes and declines against
 //! the offers of the store's copy, its own unconfirmed events among them.
 //! It commits what the guards take. So two commits at once never take one
 //! fact twice (every-act-of-flume-is-safe-to-repeat).
@@ -60,14 +61,16 @@
 //! A live control's asks are read from the store's log in its settled
 //! order, as its deliveries are, of every writer; their answers from the
 //! whole log, the host's own unconfirmed answers among them
-//! (flume-host-does-each-live-control-and-each-host-answers-it).
+//! (flume-host-does-each-live-control-and-each-host-answers-it). So are the
+//! requests to merge a base place's branch and their cancels, and their
+//! statuses from the whole log.
 
 use flume_core::machine::words::LiveSecrets;
 use flume_events::name_of;
 use flume_seams::{
     CloudSync, CommittedDeliveries, ControlFacts, Controls, DriveStore, Event, HostRecords,
-    MoveAnswerFacts, MoveFacts, NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync,
-    SyncFailure, LAUNCH_AND_END_EVENTS,
+    MergeRequestFacts, MergeRequests, MoveAnswerFacts, MoveFacts, NumberedEvent, OfferFacts,
+    Offers, PlaceFacts, Places, StoreSync, SyncFailure, LAUNCH_AND_END_EVENTS,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput};
@@ -239,6 +242,26 @@ impl LiveStoreDrive {
         self.open
             .watch(controls)
             .map(|watch| ControlsWait { watch })
+            .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
+    }
+
+    /// A wait on the requests to merge that wait for a host to do them, open
+    /// by the store's tables. A commit that changes those requests wakes the
+    /// wait, whether flume made the commit or the store's sync brought it.
+    /// Where no commit wakes the wait, the minute does. Where the store is
+    /// shut, the call gives words that say so
+    /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+    pub fn follow_merge_requests(&self) -> Result<MergeRequestsWait, String> {
+        let decode: Decoder<Vec<String>> = Arc::new(|rows| {
+            Ok(rows
+                .iter()
+                .filter_map(|row| row.get("row").and_then(Value::as_str).map(str::to_string))
+                .collect())
+        });
+        let open = query_db(QueryInput::new(OPEN_MERGE_REQUESTS, vec![], decode));
+        self.open
+            .watch(open)
+            .map(|watch| MergeRequestsWait { watch })
             .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
     }
 
@@ -548,6 +571,46 @@ impl ControlsWait {
     }
 }
 
+/// weir-resident's wait on the open requests to merge of flume's store. The
+/// wait follows each one's launch and number, `<launch> <number>`, as
+/// [`OPEN_MERGE_REQUESTS`] gives them.
+pub struct MergeRequestsWait {
+    watch: Watch<DbQueryDef<Vec<String>>>,
+}
+
+impl MergeRequestsWait {
+    /// Marks the open requests, as they stand now, as seen, and gives them.
+    /// So a commit during the read that follows still wakes the next
+    /// [`MergeRequestsWait::changed`].
+    pub fn seen(&mut self) -> Vec<String> {
+        self.watch.seen()
+    }
+
+    /// Returns at the first commit that changed the open requests since they
+    /// were last seen, or at the minute. At `stop`, or where the store shut,
+    /// the call gives words that say why the wait ended.
+    pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
+        self.watch
+            .changed(stop)
+            .await
+            .map_err(|ended| ended.to_string())
+    }
+
+    /// Runs `fact` on the open requests, at the start and at each wake.
+    /// Returns the first answer that `fact` gives. At `stop`, or where the
+    /// store shut, the call gives words that say why the wait ended.
+    pub async fn until<A>(
+        &mut self,
+        stop: &CancellationToken,
+        fact: impl FnMut(&Vec<String>) -> Option<A>,
+    ) -> Result<A, String> {
+        self.watch
+            .until(stop, fact)
+            .await
+            .map_err(|ended| ended.to_string())
+    }
+}
+
 impl HostRecords for LiveStoreDrive {
     fn registered(&self) -> Result<Vec<String>, String> {
         rows(
@@ -675,6 +738,21 @@ impl DriveStore for LiveStoreDrive {
         Ok(Controls::of(&asks, &answers).controls())
     }
 
+    /// Each request to merge, folded from the store's log of every writer in
+    /// its order: the requests and their cancels that the cloud confirmed, up
+    /// to the upstream head, where the store has a backend, and the whole log
+    /// where it has none, so a host never does one that the cloud may still
+    /// refuse; and the statuses of the whole log, the host's own that wait
+    /// for the cloud to confirm them among them. Where the store is shut, or
+    /// its log cannot be read, the call gives why.
+    fn merge_requests(&self) -> Result<Vec<MergeRequestFacts>, String> {
+        let mut events = self.logged_after(&MERGE_ASKS, 0, true)?;
+        events.extend(self.logged_after(&[MERGE_STATUS], 0, false)?);
+        events.sort_by_key(|numbered| numbered.number);
+        let events = events.iter().map(|numbered| &numbered.event);
+        Ok(MergeRequests::of(events).requests())
+    }
+
     /// Holds each event to its version's file through `Event::fits`. Then,
     /// under the profile's lock, holds the batch by the guard of a repeated
     /// commit against these places:
@@ -691,10 +769,12 @@ impl DriveStore for LiveStoreDrive {
     /// value of the event's.
     /// Each answer of a live control is held, under the same lock, against
     /// the controls of the store's whole log by [`Controls::admit`], which
-    /// drops a host's answer again and refuses an answer of no control.
+    /// drops a host's answer again and refuses an answer of no control. Each
+    /// status of a request to merge is held so against the requests of that
+    /// log by [`MergeRequests::admit`].
     /// It also refuses the whole commit where the guard refuses a launch,
-    /// an end, a run, an end of a run, a question, a move's answer or a
-    /// control's answer
+    /// an end, a run, an end of a run, a question, a move's answer, a
+    /// control's answer or a request's status
     /// (each-stores-schema-is-closed-json-schema-one-folder-per-version,
     /// every-act-of-flume-is-safe-to-repeat). The call answers how many
     /// events the store took, once the store's leader holds them in the
@@ -739,6 +819,15 @@ impl DriveStore for LiveStoreDrive {
             let asks = self.logged(&[ASKED], false)?;
             let answers = self.logged(&[ANSWERED], false)?;
             taken = Controls::admit(&taken, &Controls::of(&asks, &answers).controls())?;
+        }
+        // A status of a request to merge is held against the requests of the
+        // whole log, so two commits at once never take one status twice.
+        if taken
+            .iter()
+            .any(|event| matches!(event, Event::MergeStatusChanged(_)))
+        {
+            let log = self.logged(&[MERGE_ASKS[0], MERGE_ASKS[1], MERGE_STATUS], false)?;
+            taken = MergeRequests::admit(&taken, &MergeRequests::of(&log).requests())?;
         }
         // A take or a decline is held against the offers of the store's
         // copy, its own unconfirmed events among them, so the host takes no
@@ -929,6 +1018,12 @@ pub const UNANSWERED_CONTROLS: &str = r#"select "id" from "controls"
                             or "control_answers"."host" = ?))
    order by "id""#;
 
+/// The query of the open requests to merge, each as `<launch> <number>`, in
+/// order. The wait on the requests follows it.
+pub const OPEN_MERGE_REQUESTS: &str = r#"select "launch" || ' ' || "request_number" as "row"
+       from "merge_requests" where "open" = 1
+      order by "launch", "request_number""#;
+
 fn offers_table() -> Table {
     Table::new("offers")
         .column(Column::text("launch").primary_key())
@@ -986,6 +1081,20 @@ fn control_answers_table() -> Table {
         .column(Column::text("words").nullable())
         .column(Column::text("at"))
         .unique_index("answers_of_a_control", &["control", "host"])
+}
+
+/// Each request to merge, by its launch and number: whether its caller took
+/// it back, whether it waits for a host to do it, and its newest status, null
+/// where it has none, as [`MergeRequests::apply`] folds them. The wait on the
+/// open requests alone reads it, the facts being read from the store's log.
+fn merge_requests_table() -> Table {
+    Table::new("merge_requests")
+        .column(Column::text("launch"))
+        .column(Column::integer("request_number"))
+        .column(Column::boolean("canceled"))
+        .column(Column::boolean("open"))
+        .column(Column::text("status").nullable())
+        .unique_index("merge_requests_of_a_launch", &["launch", "request_number"])
 }
 
 fn text(value: &str) -> SqlValue {
@@ -1491,6 +1600,17 @@ const ASKED: &str = name_of::<flume_events::v1::LiveControlAsked>();
 /// store's whole log.
 const ANSWERED: &str = name_of::<flume_events::v1::LiveControlAnswered>();
 
+/// The names of a request to merge and of its cancel, which the profile
+/// reads from the store's log in its settled order.
+const MERGE_ASKS: [&str; 2] = [
+    name_of::<flume_events::v9::MergeRequested>(),
+    name_of::<flume_events::v9::MergeCancelRequested>(),
+];
+
+/// The name of a status of a request to merge, which the profile reads from
+/// the store's whole log.
+const MERGE_STATUS: &str = name_of::<flume_events::v9::MergeStatusChanged>();
+
 /// The names of a delivery's four events, version 4's, which the profile
 /// reads from the store's log (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 const DELIVERY_EVENTS: [&str; 4] = [
@@ -1547,6 +1667,7 @@ pub fn schema() -> SchemaBuilder {
         .table(leases_table())
         .table(controls_table())
         .table(control_answers_table())
+        .table(merge_requests_table())
         .table(place_events_table())
         // Each event of a place takes its row of `place_events`, and the
         // fold says what each changes. A run's start and a question's ask
@@ -1657,9 +1778,45 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v9::Known, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v9::MoveSigned, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v9::LaunchOffered, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::MergeRequested, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::MergeCancelRequested, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<v9::MergeStatusChanged, _>(|_, _| -> Made { Ok(vec![]) })
+        // A request to merge opens its row at its first event and again
+        // after `blocked`, unless it is canceled. A cancel opens it until its
+        // status is `canceled` or `merged`, and any other status ends that.
+        .materialize::<v9::MergeRequested, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"insert into "merge_requests" ("launch", "request_number", "canceled", "open")
+                   values (?, ?, 0, 1)
+                   on conflict ("launch", "request_number") do update set "open" = 1
+                    where "canceled" = 0 and "status" = 'blocked'"#,
+                vec![text(&e.launch), number(e.request_number.0)],
+            )])
+        })
+        .materialize::<v9::MergeCancelRequested, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"insert into "merge_requests" ("launch", "request_number", "canceled", "open")
+                   values (?, ?, 1, 1)
+                   on conflict ("launch", "request_number") do update
+                      set "canceled" = 1,
+                          "open" = coalesce("status", '') not in ('canceled', 'merged')"#,
+                vec![text(&e.launch), number(e.request_number.0)],
+            )])
+        })
+        .materialize::<v9::MergeStatusChanged, _>(|e, _| -> Made {
+            let last = matches!(
+                e.status,
+                v9::MergeStatus::Canceled | v9::MergeStatus::Merged
+            );
+            Ok(vec![statement(
+                r#"update "merge_requests"
+                      set "status" = ?, "open" = "open" and "canceled" and not ?
+                    where "launch" = ? and "request_number" = ?"#,
+                vec![
+                    word(&e.status),
+                    number(i64::from(last)),
+                    text(&e.launch),
+                    number(e.request_number.0),
+                ],
+            )])
+        })
         .materialize::<v9::PlaceLaunched, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v9::PlaceEnded, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v10::AccountChanged, _>(|e, _| kept(&e.place_id, &e))
@@ -1988,7 +2145,8 @@ mod tests {
     use weir_resident::health;
 
     /// drive-store-profile's "The profile's selections held to the
-    /// definition": a live control's ask and its answer, a delivery's four
+    /// definition": a live control's ask and its answer, a request to merge,
+    /// its cancel and its status, a delivery's four
     /// events, a launch's offer, a take and a decline, and a place's
     /// launches, and the check of each as read, with version 7's offer and
     /// version 9's delivery events and launch passed over, answers nothing
@@ -1997,6 +2155,8 @@ mod tests {
     fn the_profiles_selections_are_held_to_the_definition() {
         assert_eq!(ASKED, "v1.LiveControlAsked");
         assert_eq!(ANSWERED, "v1.LiveControlAnswered");
+        assert_eq!(MERGE_ASKS, ["v9.MergeRequested", "v9.MergeCancelRequested"]);
+        assert_eq!(MERGE_STATUS, "v9.MergeStatusChanged");
         assert_eq!(
             DELIVERY_EVENTS,
             ["v4.Delivery", "v4.Handover", "v4.Confirmation", "v4.Known"]
@@ -2025,9 +2185,11 @@ mod tests {
         );
         // The fold makes no place of a launch of version 9.
         let launches = [name_of::<flume_events::v9::PlaceLaunched>()];
-        let selections: [(&[&str], &[&str]); 5] = [
+        let selections: [(&[&str], &[&str]); 7] = [
             (&[ASKED], &[]),
             (&[ANSWERED], &[]),
+            (&MERGE_ASKS, &[]),
+            (&[MERGE_STATUS], &[]),
             (&DELIVERY_EVENTS, &deliveries),
             (&OFFER_EVENTS, &offers),
             (&LAUNCHES, &launches),
