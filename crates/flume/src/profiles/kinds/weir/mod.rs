@@ -976,12 +976,15 @@ fn binding_held(repository: &str) -> Result<BindingHeld, String> {
     binding_on(&reader, branch)
 }
 
-/// A reader of `repository` and its default branch.
+/// A reader of `repository` and its default branch. It reads in the common
+/// git directory, as [`crate::host::history::GitHistory`] does, so a worktree
+/// of the repository names the same branch as the repository, whatever branch
+/// the worktree is on.
 fn at_default(repository: &str) -> Result<(git::Reader, String), String> {
-    let reader = git::Reader::at(repository);
-    let branch = reader
-        .default_branch()
-        .map_err(|reason| format!("{repository} names no default branch: {reason}"))?;
+    let none = |reason| format!("{repository} names no default branch: {reason}");
+    let common = git::Reader::at(repository).common_dir().map_err(none)?;
+    let reader = git::Reader::at(&common);
+    let branch = reader.default_branch().map_err(none)?;
     Ok((reader, branch))
 }
 

@@ -619,6 +619,54 @@ fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
     }
 }
 
+/// The stage-context spec's "A worktree on another branch": a repository's
+/// context and its binding are read at its default branch, by the repository's
+/// folder and by a worktree's of it alike
+/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
+#[test]
+fn a_repositorys_context_is_read_at_its_default_branch_from_each_worktree() {
+    let declaring = |place: &str, run: &str| {
+        format!(
+            "[profiles]\nplace = \"{place}\"\n\n[context.goals]\nfile = \"../GOALS.md\"\n\n[context.boom]\nrun = [\"{run}\"]\n"
+        )
+    };
+    let repository = Repository::new("context-worktree");
+    repository.write("GOALS.md", "The goals.\n");
+    repository.write(DECLARATION, &declaring("git-worktree", "boom"));
+    repository.commit("the context");
+    let name = repository.name();
+    let worktree = repository.scratch.path("worktree");
+    let worktree = worktree.to_string_lossy().into_owned();
+    repository.git(&["worktree", "add", "--quiet", "-b", "work", &worktree]);
+    let in_worktree = Path::new(&worktree);
+    std::fs::write(in_worktree.join("GOALS.md"), "Other goals.\n").expect("the goals");
+    std::fs::write(
+        in_worktree.join(DECLARATION),
+        declaring("another", "another"),
+    )
+    .expect("the declaration");
+    repository.git(&["-C", &worktree, "commit", "--quiet", "-am", "another"]);
+
+    let source = |gives| ContextSource {
+        gives,
+        plugin: None,
+    };
+    let goals = source(ContextGives::File {
+        path: "GOALS.md".into(),
+        text: "The goals.\n".into(),
+    });
+    let boom = source(ContextGives::Command {
+        run: vec!["boom".into()],
+    });
+    let read = ContextRead::Read {
+        sources: BTreeMap::from([("goals".into(), goals), ("boom".into(), boom)]),
+    };
+    for folder in [&name, &worktree] {
+        assert_eq!(Weir.read_context(folder), read, "{folder}");
+    }
+    assert_eq!(Weir.read_binding(&worktree), Weir.read_binding(&name));
+}
+
 /// The kinds-profile spec's "Both formats" and "A file that the revision
 /// lacks", of a stage's standing instructions.
 #[test]
