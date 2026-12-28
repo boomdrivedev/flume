@@ -163,6 +163,9 @@ pub enum PlaceAct {
     Setup,
     /// The place's worktree is removed.
     Remove,
+    /// The merge queue is asked to withdraw what it holds of the place, which
+    /// its caller drops.
+    Withdraw,
 }
 
 /// What a turn says of a place by an event alone: what a caller asked, an act

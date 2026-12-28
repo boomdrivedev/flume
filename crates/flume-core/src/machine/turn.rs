@@ -861,6 +861,7 @@ impl<'a> Turn<'a> {
         match act {
             PlaceAct::Setup => self.act_of("run_setup", None, v10::ActKind::RunSetup, limit),
             PlaceAct::Remove => self.act_of("remove_place", None, v10::ActKind::RemovePlace, limit),
+            PlaceAct::Withdraw => self.act_of("withdraw", None, v10::ActKind::Withdraw, limit),
         }
     }
 
@@ -1984,6 +1985,7 @@ impl<'a> Turn<'a> {
                 let named = match act {
                     PlaceAct::Setup => "run_setup",
                     PlaceAct::Remove => "remove_place",
+                    PlaceAct::Withdraw => "withdraw",
                 };
                 while let Some(open) = self.state.open_act(named, None) {
                     let (open, words) = (open.id.clone(), "nobody was left to say how it ended");

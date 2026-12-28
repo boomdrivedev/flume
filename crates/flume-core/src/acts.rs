@@ -24,7 +24,7 @@ use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
 use crate::start::{headed, Start, Starts};
 use crate::status::{merge_queue_by, waiting_on};
-use crate::{Act, Answer, Engine, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
+use crate::{Act, Answer, Engine, PlaceLanded, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
 use std::time::{Duration, Instant};
 
@@ -1087,6 +1087,12 @@ impl Engine {
         let mut tidy = Tidied::default();
         tidy.add(self.settle_ending(place));
         let Some(read) = self.store.read(place) else {
+            // It landed and was tidied as this act settled it.
+            let tidied = self.tidied_of(place).into_iter();
+            let newest = tidied.filter_map(|id| self.store.read(&id)).last();
+            let landed = newest.and_then(|read| landed_as(&read.state, place));
+            tidy.landed
+                .extend(landed.filter(|_| tidy.removed.contains(place)));
             return Answer::Acted {
                 act,
                 place: place.clone(),
@@ -1109,8 +1115,21 @@ impl Engine {
             if let Err(why) = self.claim_move(place, made) {
                 return Answer::refused(why);
             }
+            // What the merge queue holds of a dropped place is taken back
+            // before its end is written, so one that landed first is over as
+            // landed (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+            let landed = match over {
+                Over::Dropped => match self.withdraw_for_drop(&read.state) {
+                    Ok(landed) => landed,
+                    Err(why) => return Answer::refused(why),
+                },
+                Over::Landed { .. } | Over::Done => None,
+            };
+            let (over, words) = match landed {
+                Some(commit) => (Over::Landed { commit }, None),
+                None => (over, Some(words.to_string())),
+            };
             // The place's end and the caller's move are one write.
-            let words = Some(words.to_string());
             let ended = self.over_or_why(place, over, words, OverWith::MoveTaken(made.cloned()));
             if let Err(why) = ended {
                 return Answer::refused(why);
@@ -1132,6 +1151,9 @@ impl Engine {
                 }
             }
         }
+        let ended = self.store.read(place).map(|read| read.state);
+        tidy.landed
+            .extend(ended.and_then(|held| landed_as(&held, place)));
         tidy.add(self.settle_place(place));
         Answer::Acted {
             act,
@@ -2215,6 +2237,28 @@ fn left_beside(stage: &StageHeld) -> bool {
         })
 }
 
+/// The place `place` as landed, where the work of `held` is over so.
+fn landed_as(held: &HeldState, place: &PlaceId) -> Option<PlaceLanded> {
+    match &held.phase {
+        Phase::Over {
+            over: Over::Landed { commit },
+            ..
+        }
+        | Phase::Gone {
+            over: Over::Landed { commit },
+            ..
+        }
+        | Phase::Tidied {
+            over: Over::Landed { commit },
+            ..
+        } => Some(PlaceLanded {
+            place: place.clone(),
+            commit: commit.clone(),
+        }),
+        _ => None,
+    }
+}
+
 /// What a tidy did for one place.
 fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
     Tidied {
@@ -2234,6 +2278,11 @@ fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
             .terminal
             .into_iter()
             .filter(|tidied| &tidied.place == place)
+            .collect(),
+        landed: tidy
+            .landed
+            .into_iter()
+            .filter(|landed| &landed.place == place)
             .collect(),
         worktree_claims_kept: tidy
             .worktree_claims_kept

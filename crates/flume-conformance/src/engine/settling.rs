@@ -217,9 +217,29 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_landing_while_an_agent_runs,
         },
         Scenario {
-            name: "submit: a drop while the merge queue holds the submission leaves it open in the log, as the merge queue does",
-            cites: &["124", "111"],
+            name: "submit: a drop while the merge queue holds the submission withdraws it, under test or its landing held too, and tells its recipients of the drop alone",
+            cites: &["124", "111", "52"],
             run: a_drop_with_a_submission_queued,
+        },
+        Scenario {
+            name: "submit: a drop of a place whose submission landed in that moment says that it landed, and the place is over as landed",
+            cites: &["113", "52"],
+            run: a_drop_that_a_landing_came_before,
+        },
+        Scenario {
+            name: "submit: a drop while the merge queue cannot be reached is kept, status says that the withdrawal is owed, and a later settle asks it again, after a restart too",
+            cites: &["52", "124"],
+            run: a_drop_whose_withdrawal_is_owed,
+        },
+        Scenario {
+            name: "submit: a drop whose withdrawal the merge queue takes up later keeps the place until the entry is out, and a landing first is told",
+            cites: &["52", "124"],
+            run: a_drop_whose_entry_leaves_later,
+        },
+        Scenario {
+            name: "submit: a drop withdraws nothing where the store refuses the event that begins it",
+            cites: &["52"],
+            run: a_drop_that_the_store_refuses,
         },
         Scenario {
             name: "submit: one settle of two places open on one base steps that base once",
@@ -1347,26 +1367,187 @@ fn a_landing_while_a_submit_is_asked(_: &()) -> Outcome {
     Ok(())
 }
 
-/// settling's "A drop while the submission is queued".
-fn a_drop_with_a_submission_queued(_: &()) -> Outcome {
-    let world = World::new();
+/// A fix for ops, delivered and submitted, whose entry the merge queue
+/// holds, under a caller's watch, so a drop settles nothing first: its id,
+/// its id in the store and its entry's.
+fn a_fix_in_the_queue(world: &World) -> Result<(PlaceId, String, String), String> {
     world.queue.plan_submits(vec![Plan::Hold]);
-    let id = super::end_delivery::fix_for_ops(&world, "one")?;
-    deliver_fix(&world, &id);
+    let id = super::end_delivery::fix_for_ops(world, "one")?;
+    deliver_fix(world, &id);
     world.settle(&id);
+    world.keep_watch();
     let held = world.held(&id).ok_or("the place is gone")?;
     let stored = held.trace.as_ref().ok_or("no trace")?.trace.clone();
-    let dropped = world.engine().drop_place(&id, true);
-    ensure!(dropped.refusal().is_none(), "the drop answered {dropped:?}");
+    let entry = held.submission.id.clone().ok_or("no entry")?;
+    Ok((id, stored, entry))
+}
+
+/// The state of the newest entry of the fix's branch.
+fn newest_state(world: &World) -> Result<SubmissionState, String> {
+    let entry = world.queue.submissions(REPOSITORY, "fix/one").pop();
+    Ok(entry.ok_or("the merge queue holds no entry")?.state)
+}
+
+/// What a drop's answer tells of the place's removal.
+fn dropped(world: &World, id: &PlaceId) -> Result<flume_core::Tidied, String> {
+    match world.engine().drop_place(id, true) {
+        flume_core::Answer::Acted {
+            tidy: Some(tidy), ..
+        } => Ok(tidy),
+        other => Err(format!("the drop answered {other:?}")),
+    }
+}
+
+/// Why the dropped place stands, as status reads it.
+fn owed(world: &World, id: &PlaceId) -> Result<String, String> {
+    let status = world.status(id)?;
+    let phase = serde_json::to_string(&status.phase).map_err(|why| why.to_string())?;
+    ensure!(
+        phase.contains("dropped") && phase.contains("still owed"),
+        "status does not say what is owed: {phase}"
+    );
+    Ok(phase)
+}
+
+/// settling's "A drop while the submission is queued".
+fn a_drop_with_a_submission_queued(_: &()) -> Outcome {
+    for held in [false, true] {
+        let world = World::new();
+        let (id, stored, entry) = a_fix_in_the_queue(&world)?;
+        if held {
+            let refused = Plan::Held {
+                words: "GH013: rule violations".into(),
+                recorded: true,
+            };
+            world.queue.decide_entry(REPOSITORY, &entry, refused);
+            world.settle(&id);
+        }
+        let tidy = dropped(&world, &id)?;
+        ensure_eq!(
+            newest_state(&world)?,
+            SubmissionState::Withdrawn,
+            "the entry"
+        );
+        ensure_eq!(tidy.removed, vec![id.clone()], "the places removed");
+        ensure!(tidy.landed.is_empty(), "said as landed: {tidy:?}");
+        ensure_eq!(
+            ends_logged(&world, &stored),
+            vec![
+                ("PlaceEnded".to_string(), "dropped".into()),
+                ("SubmissionEnded".to_string(), "withdrawn".into()),
+            ],
+            "the ends in the log"
+        );
+        let events = world.drive.events();
+        let at = |name: &str, field: &str, word: &str| {
+            events
+                .iter()
+                .position(|event| event.name() == name && event.args()[field] == word)
+        };
+        let begun = at("v10.ActStarted", "kind", "withdraw").ok_or("no withdrawal began")?;
+        let over = at("v10.PlaceEnded", "outcome", "dropped").ok_or("no end")?;
+        ensure!(begun < over, "the withdrawal began after the place's end");
+    }
+    Ok(())
+}
+
+/// settling's "A landing in the moment of the drop".
+fn a_drop_that_a_landing_came_before(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, stored, entry) = a_fix_in_the_queue(&world)?;
+    world.queue.decide_entry(REPOSITORY, &entry, Plan::Land);
+    let tidy = dropped(&world, &id)?;
+    ensure_eq!(
+        tidy.landed
+            .iter()
+            .map(|landed| landed.place.clone())
+            .collect::<Vec<_>>(),
+        vec![id.clone()],
+        "the places said as landed"
+    );
+    ensure_eq!(
+        ends_logged(&world, &stored),
+        vec![
+            ("SubmissionEnded".to_string(), "landed".into()),
+            ("PlaceEnded".to_string(), "landed".into()),
+        ],
+        "the ends in the log"
+    );
+    Ok(())
+}
+
+/// settling's "A drop while the merge queue cannot be reached".
+fn a_drop_whose_withdrawal_is_owed(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, stored, _) = a_fix_in_the_queue(&world)?;
+    world.queue.unreadable("no merge queue answers");
+    let tidy = dropped(&world, &id)?;
+    ensure!(tidy.removed.is_empty(), "the place was removed: {tidy:?}");
     ensure_eq!(
         ends_logged(&world, &stored),
         vec![("PlaceEnded".to_string(), "dropped".into())],
-        "the ends in the log"
+        "the ends in the log while it is owed"
     );
-    let entry = world.queue.submissions(REPOSITORY, "fix/one").pop();
+    let words = owed(&world, &id)?;
     ensure!(
-        entry.is_some_and(|entry| entry.state.open()),
-        "the merge queue ended the submission"
+        words.contains("no merge queue answers"),
+        "the merge queue's words are not said: {words}"
+    );
+    world.settle(&id);
+    owed(&world, &id)?;
+
+    world.restart();
+    world.queue.readable();
+    ensure!(newest_state(&world)?.open(), "the entry left its queue");
+    world.settle(&id);
+    ensure_eq!(
+        newest_state(&world)?,
+        SubmissionState::Withdrawn,
+        "the entry"
+    );
+    ensure!(world.held(&id).is_none(), "the place stands");
+    Ok(())
+}
+
+/// settling's "A withdrawal that the merge queue takes up later".
+fn a_drop_whose_entry_leaves_later(_: &()) -> Outcome {
+    let ends = [(Plan::Withdraw, "withdrawn"), (Plan::Land, "landed")];
+    for (plan, outcome) in ends {
+        let world = World::new();
+        let (id, stored, entry) = a_fix_in_the_queue(&world)?;
+        world.queue.withdraw_later(true);
+        let tidy = dropped(&world, &id)?;
+        ensure!(tidy.removed.is_empty(), "the place was removed: {tidy:?}");
+        owed(&world, &id)?;
+        world.queue.decide_entry(REPOSITORY, &entry, plan);
+        world.settle(&id);
+        ensure!(world.held(&id).is_none(), "the place stands");
+        ensure_eq!(
+            ends_logged(&world, &stored),
+            vec![
+                ("PlaceEnded".to_string(), "dropped".into()),
+                ("SubmissionEnded".to_string(), outcome.into()),
+            ],
+            "the ends in the log"
+        );
+    }
+    Ok(())
+}
+
+/// settling's "A store that refuses the withdrawal's event".
+fn a_drop_that_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _, _) = a_fix_in_the_queue(&world)?;
+    world
+        .drive
+        .refuse_holding("v10.ActStarted", Some("the disk is full"));
+    let reason = refused(&world.engine().drop_place(&id, true))?;
+    ensure!(reason.contains("the disk is full"), "the refusal: {reason}");
+    ensure!(newest_state(&world)?.open(), "the entry left its queue");
+    ensure_eq!(
+        world.held(&id).map(|held| held.phase),
+        Some(Phase::Live),
+        "the place"
     );
     Ok(())
 }

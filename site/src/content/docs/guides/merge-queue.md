@@ -678,6 +678,19 @@ branch, holding a submission or work `main` lacks, the answer to the
 act that removed the place names it once with sluice's words. While
 it stands, a launch that would make the branch again is refused.
 
+## A dropped place leaves the queue
+
+`flume drop <place>` has sluice withdraw the place's submission before
+it puts the place away, whether it waits, is under test or has its
+landing held. A base place's take is withdrawn the same way. Where the
+submission landed in that moment, the drop says that the work is in,
+and the place is over because it landed.
+
+Where sluice cannot be reached, or takes the submission out only later,
+the drop still stands. flume keeps the place, `flume status` says that
+the withdrawal is still owed and why, and each settle asks it again.
+Once sluice holds nothing of the place, flume tidies it.
+
 ## What sluice never does to a place
 
 sluice removes nothing of a place: its worktree and its branch are

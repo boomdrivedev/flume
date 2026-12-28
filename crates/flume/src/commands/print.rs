@@ -3335,6 +3335,12 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
 
 fn tidy_lines(tidy: &Tidied) -> Vec<String> {
     let mut lines = vec![];
+    for landed in &tidy.landed {
+        lines.push(format!(
+            "{} landed as {} before the drop: its work is in, and the place is over because it landed",
+            landed.place, landed.commit
+        ));
+    }
     for place in &tidy.removed {
         lines.push(format!("removed {place}"));
     }
@@ -7969,6 +7975,10 @@ mod tests {
             ],
             not_over: vec![],
             terminal: vec![],
+            landed: vec![flume_core::PlaceLanded {
+                place: PlaceId::new("/d/places/1/train--spring"),
+                commit: flume_seams::Revision::new("c5"),
+            }],
             worktree_claims_kept: vec![flume_core::WorktreeClaimKept {
                 place: PlaceId::new("/d/places/1/fix--two"),
                 words: "no process serves /tmp/flume.sock".into(),
@@ -7977,6 +7987,7 @@ mod tests {
         assert_eq!(
             tidy_lines(&tidy),
             [
+                "/d/places/1/train--spring landed as c5 before the drop: its work is in, and the place is over because it landed",
                 "removed /d/places/1/train--spring",
                 "kept the branch train/spring of /d/places/1/train--spring, the merge queue keeping it: work main lacks",
                 "kept the branch fix/one of /d/places/1/fix--one, 1 commits not landed",
@@ -8013,6 +8024,7 @@ mod tests {
             not_over: vec![],
             terminal: vec![],
             worktree_claims_kept: vec![],
+            landed: vec![],
         };
         assert_eq!(
             tidy_lines(&tidy),

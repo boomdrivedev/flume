@@ -132,6 +132,22 @@ impl Engine {
                 return false;
             }
         };
+        // What the merge queue still holds of a dropped place is withdrawn
+        // before anything else, and the place kept while that is owed
+        // (a-drop-or-a-done-makes-the-work-over).
+        let dropped = matches!(
+            held.phase,
+            Phase::Over {
+                over: Over::Dropped,
+                ..
+            }
+        );
+        if dropped {
+            if let Some(words) = self.withdrawal_owed(&held) {
+                let step = WITHDRAWAL.into();
+                return self.keep(id, Kept::Teardown { step, words }, tidied);
+            }
+        }
         // A base place's fix writes how it ended onto its base place before
         // anything of it is removed, so its end is never lost.
         if !self.fix_ended(&held, &over) {
@@ -160,10 +176,21 @@ impl Engine {
                 }
             }
             if let (true, Some(queue)) = (place.kind.lands, &bound.merge_queue) {
-                if let SubmissionRead::CouldNotRead { reason } =
-                    self.read_over(&held, queue.as_ref())
-                {
-                    return self.keep(id, Kept::Unreadable { reason }, tidied);
+                match self.read_over(&held, queue.as_ref()) {
+                    SubmissionRead::CouldNotRead { reason } => {
+                        return self.keep(id, Kept::Unreadable { reason }, tidied);
+                    }
+                    read if dropped => {
+                        let owed = self
+                            .store
+                            .read(id)
+                            .and_then(|now| self.withdraw_newest(&now.state, queue.as_ref(), read));
+                        if let Some(words) = owed {
+                            let step = WITHDRAWAL.into();
+                            return self.keep(id, Kept::Teardown { step, words }, tidied);
+                        }
+                    }
+                    _ => {}
                 }
             }
             if let Some((_, start)) = held.live_start() {
@@ -660,6 +687,10 @@ const PROCESSES_LEFT: &str = "the end of its agents' processes";
 /// The step of a landed place's removal that what the merge queue holds of
 /// it still keeps it at.
 const STILL_QUEUED: &str = "the merge queue's end of it";
+
+/// The step of a dropped place's removal that what the merge queue has not
+/// withdrawn of it keeps it at.
+const WITHDRAWAL: &str = "the withdrawal from the merge queue";
 
 /// The step of a place's removal that git's refusal to delete its branch
 /// keeps it at.
