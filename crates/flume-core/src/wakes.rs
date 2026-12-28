@@ -16,6 +16,9 @@
 //! hears its store (news-from-outside-wakes-a-tool-and-decides-nothing,
 //! each-wait-names-whom-or-what-it-waits-on).
 //!
+//! What an agent says writes no event of its place, so a place whose agent's
+//! word was taken in is woken for it ([`Engine::word_taken`]).
+//!
 //! The seats of the host have a queue of their own beside the places'. It
 //! wakes as a start gives its room back and as a stage comes to wait for room,
 //! and starts what waits ([`Engine::start_waiting`]). So do its messages, which
@@ -134,6 +137,9 @@ struct Memory {
     hears: BTreeSet<String>,
     /// Each store of claims that flume host hears, with how it last stood.
     claims: BTreeMap<ClaimsAt, String>,
+    /// The places whose agent's word was taken in, and which no settle read
+    /// since.
+    words: BTreeSet<PlaceId>,
     /// The host's clock and its waking clock at the last look.
     looked: Option<(Seconds, Seconds)>,
     /// Whether a start gave its room back, or a stage came to wait for room,
@@ -491,6 +497,7 @@ impl Wakes {
     /// A settle of `place` begins at `now`, and reads whatever woke it.
     pub(crate) fn settles(&self, place: &PlaceId, now: Seconds) {
         let mut memory = self.lock();
+        memory.words.remove(place);
         let mut of_place = memory.places.values_mut();
         if let Some(entry) = of_place.find(|entry| entry.held.place.id == *place) {
             entry.settled = Some(now);
@@ -668,6 +675,19 @@ impl Engine {
             }
         }
         moved
+    }
+
+    /// What an agent of `place` said was taken in, so the place is to be
+    /// settled now: its word writes no event that would say so
+    /// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    pub fn word_taken(&self, place: &PlaceId) {
+        self.store.wakes().lock().words.insert(place.clone());
+    }
+
+    /// The places whose agent's word was taken in since this was last asked,
+    /// each to be settled now. One that a settle began on meanwhile was read.
+    pub fn words_taken(&self) -> BTreeSet<PlaceId> {
+        std::mem::take(&mut self.store.wakes().lock().words)
     }
 
     /// The memory with the time of each place that changed worked out, and the

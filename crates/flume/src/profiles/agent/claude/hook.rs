@@ -412,7 +412,7 @@ pub fn take(folder: &str, agent: &str, id: &str, said: &Value) -> Result<Took, U
         Word::Windows { windows } => {
             return record
                 .keep_windows(windows)
-                .map(|kept| if kept { Took::Windows } else { Took::Word })
+                .map(|kept| if kept { Took::Windows } else { Took::Older })
                 .map_err(|error| Untaken::Failed(format!("{}: {error}", record.dir().display())));
         }
     };
