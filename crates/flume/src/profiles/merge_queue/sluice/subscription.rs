@@ -25,7 +25,10 @@
 //! reading differs from the folder's last is a change heard in each
 //! repository followed there, and the
 //! first document of a folder, sent as it is added, is told as its first
-//! reading, since a settle has just read it. An `error` line, or a line flume cannot read,
+//! reading, since a settle has just read it. Each overview is handed whole to
+//! the profile's memory of the folder ([`super::ask::hear`]), which answers a
+//! settle from it, and drops it once the folder is followed no more or the
+//! subscription ends. An `error` line, or a line flume cannot read,
 //! ends the subscription with its words.
 
 use crate::git::Reader;
@@ -186,11 +189,14 @@ impl Held {
             .collect();
         for folder in gone {
             self.send(&serde_json::json!({ "remove": folder })).await?;
+            super::ask::unfollow(&folder);
             self.folders.remove(&folder);
             self.read.remove(&folder);
         }
         for (folder, repositories) in wanted {
             if !self.folders.contains_key(&folder) {
+                super::ask::follow(&folder);
+                self.folders.insert(folder.clone(), BTreeSet::new());
                 self.send(&serde_json::json!({ "add": folder })).await?;
             }
             self.folders.insert(folder, repositories);
@@ -217,6 +223,8 @@ impl Held {
         let Some(repositories) = self.folders.get(folder) else {
             return Ok(());
         };
+        // Kept before the change is told, so the settle it starts hears it.
+        super::ask::hear(folder, &document["overview"]);
         let now = reading(&document["overview"]);
         let before = self.read.insert(folder.to_string(), now.clone());
         for repository in repositories {
@@ -227,6 +235,15 @@ impl Held {
             }
         }
         Ok(())
+    }
+}
+
+impl Drop for Held {
+    /// Nothing is heard once the subscription ended, however it did.
+    fn drop(&mut self) {
+        for folder in self.folders.keys() {
+            super::ask::unfollow(folder);
+        }
     }
 }
 
@@ -322,13 +339,13 @@ impl Subscribes for Subscription {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
     use tokio::net::UnixListener;
 
     /// A folder of the test's own, short enough for a socket's path.
-    fn scratch(test: &str) -> PathBuf {
+    pub(crate) fn scratch(test: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("fss-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("the test's scratch");
@@ -395,7 +412,7 @@ mod tests {
     /// A stand-in sluice host on `socket`: it answers one connection's
     /// hello, records every line after it and sends each line `send`
     /// hands it; its lines received.
-    async fn stand_in(
+    pub(crate) async fn stand_in(
         socket: &Path,
     ) -> (
         tokio::sync::mpsc::UnboundedSender<Value>,

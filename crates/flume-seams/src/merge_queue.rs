@@ -628,6 +628,16 @@ pub trait MergeQueue: Send + Sync {
             })
     }
 
+    /// What the profile's subscription heard of `branch`, submitted to
+    /// `base`: its newest submission as [`MergeQueue::read_submission`]
+    /// gives it, or none where nothing it heard names the branch, for which
+    /// the merge queue is asked nothing. No answer where nothing is heard of
+    /// the repository, as for a profile with no subscription
+    /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+    fn heard(&self, _repository: &str, _base: &str, _branch: &str) -> Option<ReadAcross> {
+        None
+    }
+
     /// The entry `id` of `branch`'s queue, one a conflict named, with its
     /// state, whoever made it: none where the merge queue holds no such
     /// entry, or that it could not be read. It reads that entry alone,
