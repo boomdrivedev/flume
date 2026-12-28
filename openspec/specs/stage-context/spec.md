@@ -160,12 +160,12 @@ Each fresh start SHALL ask its sources anew. A start that goes on with a session
 
 ### Requirement: A program with no standing prompt gets the texts first
 
-An agent whose program has no way to take a standing prompt SHALL get it at the head of the first prompt of its conversation, followed by the same separator. A start that goes on with that conversation SHALL NOT repeat it.
+An agent whose program has no way to take a standing prompt SHALL get it at the head of the first prompt of its conversation, followed by the same separator. A start that goes on with that conversation SHALL NOT repeat it. Status SHALL give for that start the entries that the conversation began with.
 
 #### Scenario: Such a program
 
 - **WHEN** the engine scenario "stage context: a program with no standing prompt" starts a stage on a program that takes none, and the next start carries its conversation while the command fails
-- **THEN** the first prompt begins with the text and the separator, and the second start opens with no such text and no command run
+- **THEN** the first prompt begins with the text and the separator, the second start opens with no such text and no command run, and status gives for it the entry that it gave for the first
 
 ### Requirement: Claude Code gets the texts by the start's own file
 

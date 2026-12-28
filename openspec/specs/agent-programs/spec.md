@@ -30,7 +30,7 @@ The resolver SHALL bind `claude` to Claude Code's profile, and every other entry
 
 ### Requirement: An entry's ways only from the release the tree pins
 
-An entry SHALL give a way to pass a model, an effort or a mode only where that way is checked against the program's release the tree pins. An entry that gives none SHALL refuse each value given, in words naming its program. Claude Code's ways are its own profile's. Every other entry SHALL hold its name and kind alone, since the tree pins no other program's release (`flume-runs-every-program-its-terminal-can-start-under-a-profile`, `tools-at-their-pinned-versions`).
+An entry SHALL give a way to pass a model, an effort, a mode or `memories` only where that way is checked against the program's release the tree pins, and SHALL refuse each model, effort or mode that it gives no way for, in words naming its program. Claude Code's ways are its own profile's. `codex` SHALL give a way for `memories` alone, and every other entry its name and kind alone (`flume-runs-every-program-its-terminal-can-start-under-a-profile`, `tools-at-their-pinned-versions`).
 
 #### Scenario: An entry of name and kind
 
@@ -87,3 +87,22 @@ A launch SHALL ask the stream's terminal whether it starts each stage's program'
 
 - **WHEN** a change is launched, and the fake terminal refuses the kind `agent` before its verify starts
 - **THEN** verify is refused in the terminal's words, no agent starts, and a retry after the refusal is lifted starts it
+
+### Requirement: Codex's memories follow memories
+
+Each start of Codex SHALL be given its `memories` feature and both of its keys, `memories.use_memories` and `memories.generate_memories`, on or off together as `memories` says, on its command line, over what the account's configuration says.
+
+#### Scenario: Off
+
+- **WHEN** an agent runs `codex`, and `memories` is `"off"`
+- **THEN** its command turns the feature off and gives both keys as false
+
+#### Scenario: On
+
+- **WHEN** an agent runs `codex`, and `memories` is `"program"`
+- **THEN** its command turns the feature on and gives both keys as true
+
+#### Scenario: The pinned release takes them
+
+- **WHEN** the `check-tools` test runs the Codex that devenv.nix pins over a scratch home whose configuration says the opposite
+- **THEN** the release reads the feature as the command gives it, and refuses each key given a value of another kind, so both are its keys

@@ -1245,3 +1245,59 @@ Status SHALL give the rules that a place's launch named, each as `<name>@<versio
 
 - **WHEN** the unit test `a_places_rules_line` forms a place with the rules `b-rule@2` and `a-rule@1`, and one with none
 - **THEN** the first's lines give `rules: b-rule@2, a-rule@1`, and the second's give no such line
+
+### Requirement: Status says where a place's goals and its intent's words came from
+
+Status SHALL give, for a place's goals and for its intent's words, where each came from, the launch, the repository or the claims store, and the SHA-256 of its text, and neither where the place has none. For words that the claims store gave it SHALL give the version of the intent that they are.
+
+#### Scenario: The sources
+
+- **WHEN** the engine scenario "standing prompt: status names each source" reads the status of a place with the repository's goals and the launch's words, and of one with neither whose launch named an intent
+- **THEN** the first gives `repository` and `launch`, each with its text's digest, and the second gives neither
+
+### Requirement: Status tells a person where the goals and the intent's words came from
+
+The person's form of status SHALL name the sources of a place's goals and of its intent's words. It SHALL say of the store's words that they are without the intent's signals, which the store does not hold. It SHALL say so where a place serves a named intent and holds no words of it.
+
+#### Scenario: The person's form
+
+- **WHEN** the unit test `a_places_goals_and_intent_lines` forms the lines of both places
+- **THEN** the first's name both sources, and the second's say that there are no words of its intent
+
+#### Scenario: Words from the claims store
+
+- **WHEN** the same test forms the lines of a place whose intent's words the claims store gave
+- **THEN** they name the store and the words' version, and say that the words are without the intent's signals
+
+### Requirement: Status gives what a session was started with
+
+Status SHALL give with an agent what its session was started with, as its start recorded it: the skills, tools, sub-agents, plugins and servers, each with the layer that named it, each name that was not found, and each server dropped for another of its name; or `account` where it holds its person's setup. The JSON form SHALL hold it as `session_contents`, and the person's form SHALL say it in a few lines.
+
+#### Scenario: A name not found
+
+- **WHEN** status is asked of a place whose code agent was started with the skill `one`, while the skill `two` was named by the repository and not found
+- **THEN** `session_contents` gives `one` from `kind` and `two` as not found, and the person's form names both
+
+#### Scenario: A server dropped
+
+- **WHEN** the repository gives a server of the name of flume's own
+- **THEN** `session_contents` gives flume's server and names the repository's as dropped
+
+#### Scenario: A start of an older flume
+
+- **WHEN** status is asked of an agent whose start recorded nothing of this
+- **THEN** its JSON holds no `session_contents`
+
+### Requirement: Status gives an agent's memories
+
+Status SHALL give with an agent its `memories` and the layer that gave it, in both forms. Where its program saves no such notes, or flume knows no way to turn them on and off for it, status SHALL say which.
+
+#### Scenario: Off by default
+
+- **WHEN** status is asked of a place whose code agent was started where no layer gives `memories`
+- **THEN** it gives `memories` `"off"` from `default`
+
+#### Scenario: A program that flume knows no way for
+
+- **WHEN** `memories` is `"off"`, and the agent's profile knows no way to turn its program's notes off
+- **THEN** status says that the session may use its program's notes, since flume cannot turn them off
