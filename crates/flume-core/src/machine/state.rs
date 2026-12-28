@@ -2351,18 +2351,31 @@ impl PlaceState {
             let mode = mode_began(&missing.actual_mode.0, stage.start.as_ref());
             Box::new(settings_differ(&difference, mode))
         });
+        let words = text_of(files, &of.closing_message);
+        let exit = of.exit_code.0.and_then(|code| i32::try_from(code).ok());
+        // The store holds an exit that its kind took as a failed run's end,
+        // whose words say where it went.
+        let went_to = exit
+            .filter(|_| state == StageState::Failed)
+            .zip(words.as_deref())
+            .and_then(|(exit, words)| crate::command::went_to(&stage.name, exit, words));
+        let state = match went_to {
+            Some(_) => StageState::Exited,
+            None => state,
+        };
         let ran = (of.exit_code.is_some() || of.output_file.is_some()).then(|| Ran {
-            exit: of.exit_code.0.and_then(|code| i32::try_from(code).ok()),
+            exit,
             output: of
                 .output_file
                 .as_deref()
                 .and_then(|file| files.file(file))
                 .unwrap_or_default(),
+            went_to,
         });
         stage.end = Some(StageEnd {
             head: revision_of(&of.branch_head.0),
             report: of.report_file.as_deref().and_then(|file| files.file(file)),
-            words: text_of(files, &of.closing_message),
+            words,
             needs: of.stop_short_reason.as_deref().and_then(word),
             addressee: of.addressee.0.clone(),
             last_words: of

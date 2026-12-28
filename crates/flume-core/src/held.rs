@@ -554,7 +554,8 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
             | StageState::Finished
             | StageState::Lost
             | StageState::NeverBegun
-            | StageState::Failed => true,
+            | StageState::Failed
+            | StageState::Exited => true,
             StageState::Stuck => stage.end.is_some(),
             _ => false,
         };

@@ -213,7 +213,7 @@ pub const HOMES: &[Fact] = &[
     row(146, "StageEnd", "report", Home::Material, "StageEnded.report_file", "2"),
     row(147, "StageEnd", "last_words", Home::Material, "StageEnded.last_words_file", "2"),
     row(148, "StageEnd", "made", Home::Material, "StageEnded.recorded_items_file", "2"),
-    row(149, "StageEnd", "ran", Home::Material, "StageEnded.output_file; the exit code in .exit_code", "2"),
+    row(149, "StageEnd", "ran", Home::Material, "StageEnded.output_file; the exit code in .exit_code, and where its kind took it in .closing_message", "2"),
     row(150, "StageEnd", "screen", Home::Material, "ScreenRead.screen_file", "5"),
     row(151, "StageEnd", "unsettled", Home::Drive, "StageEnded.settings_difference", "2"),
     row(152, "StageEnd", "left_in_pane", Home::Host, "AgentLeft.end", "5"),
