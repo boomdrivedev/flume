@@ -79,7 +79,7 @@ The host whose own store registered a place SHALL answer each move of it, also a
 
 ### Requirement: flume host learns each move through its store's wait
 
-flume host's lead SHALL do the moves with no answer of each store, one at a time in order of its id, at its start, at each wake of weir-resident's wait on those moves in any of its stores, and at each change it hears. A move that a store brings SHALL wake the wait with no settle and no event in flume's state folder. Where a store's wait cannot be taken, the lead SHALL say so once, take it again at each run, and do the moves meanwhile.
+flume host's lead SHALL do the moves with no answer of each store, one at a time in order of its id, at its start, once a minute, and at each wake of weir-resident's wait on those moves in any of its stores, which runs over that store's moves alone. A move that a store brings SHALL wake the wait with no settle and no event in flume's state folder. Where a store's wait cannot be taken, the lead SHALL say so once, take it again at each run, and do the moves meanwhile.
 
 #### Scenario: A move the store brings
 

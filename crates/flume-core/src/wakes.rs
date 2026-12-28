@@ -12,9 +12,11 @@
 //!
 //! The seats of the host have a queue of their own beside the places'. It
 //! wakes as a start gives its room back and as a stage comes to wait for room,
-//! and starts what waits ([`Engine::start_waiting`]).
+//! and starts what waits ([`Engine::start_waiting`]). So do its messages, which
+//! wake as a delivery moves and as a place ends ([`Engine::settle_messages`]).
 
 use crate::base::base_place;
+use crate::deliveries::Read;
 use crate::held::stalls_at;
 use crate::joined::SharedState;
 use crate::pending::{moved_by_its_merge_queue, pending, BaseRead, Pending};
@@ -22,7 +24,7 @@ use crate::submit::REQUEST_AGAIN;
 use crate::Engine;
 use flume_seams::{HeldState, Owing, Phase, PlaceId, PlaceRecord, Seconds, StageState};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How long after a settle of a place began the place is settled again, while
 /// something is pending on it that no event tells of.
@@ -111,6 +113,13 @@ struct Memory {
     /// Whether a start gave its room back, or a stage came to wait for room,
     /// since the seats last woke.
     seats: bool,
+    /// Whether a start gave its room back since the host was last asked.
+    freed: bool,
+    /// Whether what the host does for its messages is due: a place ended, or
+    /// the minute passed.
+    messages: bool,
+    /// The deliveries as they were last read.
+    read: Option<Arc<Read>>,
 }
 
 struct Entry {
@@ -284,7 +293,9 @@ impl Wakes {
             .unwrap_or_default();
         let freed = !held_room.is_subset(&holding(held));
         memory.seats |= freed || !waiting(held).is_subset(&waited);
+        memory.freed |= freed;
         let stood = was.as_deref().is_some_and(stands);
+        memory.messages |= stood && !stands(held);
         let entry = memory.places.entry(id.to_string());
         let entry = entry
             .and_modify(|entry| {
@@ -301,8 +312,11 @@ impl Wakes {
     pub(crate) fn forget(&self, id: &str) {
         let mut memory = self.lock();
         if let Some(entry) = memory.places.remove(id) {
-            memory.seats |= !holding(&entry.held).is_empty();
+            let freed = !holding(&entry.held).is_empty();
+            memory.seats |= freed;
+            memory.freed |= freed;
             if stands(&entry.held) {
+                memory.messages = true;
                 memory.wake_base(&entry.held.place);
             }
         }
@@ -441,12 +455,24 @@ impl Engine {
         self.store.wakes().hears(BTreeSet::clear);
     }
 
+    /// The memory with the time of each place that changed worked out, and the
+    /// second that it was worked out at. Where none changed it reads nothing.
+    fn reckoned(&self) -> (MutexGuard<'_, Memory>, Seconds) {
+        let (wakes, now) = (self.store.wakes(), self.host.now());
+        let unknown = |entry: &Entry| entry.time == Time::Unknown;
+        let changed = wakes.lock().places.values().any(unknown);
+        let owing = changed.then(|| self.owing());
+        let mut memory = wakes.lock();
+        if let Some(owing) = owing {
+            memory.times(&owing, now);
+        }
+        (memory, now)
+    }
+
     /// How long until the clock rings for the first place, none where no
     /// place waits for a time.
     pub fn rings_in(&self) -> Option<Seconds> {
-        let (owing, now) = (self.owing(), self.host.now());
-        let mut memory = self.store.wakes().lock();
-        memory.times(&owing, now);
+        let (memory, now) = self.reckoned();
         let first = memory.places.values().filter_map(Entry::at).min();
         first.map(|at| at.saturating_sub(now))
     }
@@ -455,9 +481,7 @@ impl Engine {
     /// earliest first. It rings for none of them again within a minute, unless
     /// a settle of the place begins.
     pub fn ring(&self) -> Vec<PlaceId> {
-        let (owing, now) = (self.owing(), self.host.now());
-        let mut memory = self.store.wakes().lock();
-        memory.times(&owing, now);
+        let (mut memory, now) = self.reckoned();
         let mut rung: Vec<(Seconds, PlaceId)> = vec![];
         for entry in memory.places.values_mut() {
             if let Some(at) = entry.at().filter(|at| *at <= now) {
@@ -477,16 +501,67 @@ impl Engine {
         std::mem::take(&mut memory.seats) && memory.waits()
     }
 
-    /// Wakes the seats, since what holds a stage back may have moved with no
-    /// event: an account's reset, a bound of the host's, or a process that ran
-    /// the conversation its start would carry.
-    pub(crate) fn wake_seats(&self) {
-        self.store.wakes().lock().seats = true;
+    /// Whether a start gave its room back since this was last asked, which a
+    /// launch that the host left on offer waits for.
+    pub fn room_freed(&self) -> bool {
+        std::mem::take(&mut self.store.wakes().lock().freed)
     }
 
-    /// Works out every place's time again, as the host's deliveries stand: an
-    /// end that a recipient confirmed moves a tidied place with no event of
-    /// its own.
+    /// Whether the messages wake: a delivery was recorded, handed over or
+    /// confirmed, a place ended or a minute passed since this was last asked.
+    /// Each delivery that moved can move a place that waits on what it owes, so
+    /// the places' times are worked out again then.
+    pub fn messages_wake(&self) -> bool {
+        let read = self.read_deliveries();
+        let mut memory = self.store.wakes().lock();
+        let moved = !memory.read.as_ref().is_some_and(|held| held.same(&read));
+        if moved {
+            memory.read = Some(read);
+            for entry in memory.places.values_mut() {
+                entry.time = Time::Unknown;
+            }
+        }
+        std::mem::take(&mut memory.messages) || moved
+    }
+
+    /// Wakes the queues of the seats and of the messages, each minute, for what
+    /// moves with no event: an account's reset, a bound of the host's, a
+    /// process that ran the conversation a start would carry, and a notice
+    /// that is due again.
+    pub(crate) fn wake_the_hosts_queues(&self) {
+        let mut memory = self.store.wakes().lock();
+        memory.seats = true;
+        memory.messages = true;
+    }
+
+    /// The places that this computer registers, from memory where every one
+    /// was read into it. Or why its own store cannot be read.
+    pub fn known_places(&self) -> Result<Vec<PlaceId>, String> {
+        if self.knows_each() {
+            let held = self.known().into_iter();
+            return Ok(held.map(|held| held.place.id.clone()).collect());
+        }
+        self.place_ids()
+    }
+
+    /// The drives that the held places name, as [`Engine::known_places`] reads
+    /// the places.
+    pub fn known_drives(&self) -> BTreeSet<String> {
+        if self.knows_each() {
+            let held = self.known().into_iter();
+            return held.map(|held| held.place.drive.clone()).collect();
+        }
+        self.held_drives()
+    }
+
+    /// Whether memory holds each place that this computer registers.
+    fn knows_each(&self) -> bool {
+        let unread = self.store.wakes().unread();
+        unread.is_some_and(|unread| unread.is_empty())
+    }
+
+    /// Works out every place's time again, as the host's deliveries stand now:
+    /// one that expired moves a tidied place with no event.
     pub(crate) fn times_again(&self) {
         for entry in self.store.wakes().lock().places.values_mut() {
             entry.time = Time::Unknown;

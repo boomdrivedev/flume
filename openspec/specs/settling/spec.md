@@ -428,6 +428,41 @@ flume-host-decides-each-places-events-in-turn).
 - **WHEN** the unit test `a_seat_that_comes_free_starts_one_stage` has two stages wait for the one seat of a host, and the agent that holds it ends
 - **THEN** the end's place settles, one of the two stages starts, the other still waits, and neither of their places settles
 
+### Requirement: What belongs to the host wakes for its own event
+
+flume host SHALL do each of these for its own event and never because a place
+settled for another cause
+(flume-host-decides-each-places-events-in-turn):
+
+- the round of its messages, which tells each recipient of what waits for it,
+  wakes each role with a delivery it has not read, and tells the sender of
+  each message left at a place that ended: in a queue of its own, as a
+  delivery is recorded, handed over or confirmed, as a place ends, and once a
+  minute
+- the members' moves, the live controls, the offers and the requests to merge
+  of a store: as the store's wait on them wakes, over that one thing of that
+  one store; the offers also as a start gives its room back, and the requests
+  as a place's settle ends while one of them is not over; and each once a
+  minute, as the stores are opened again
+- the person's sends of notes, the claims of worktrees that were refused and
+  the reading of the host for its telemetry: at the look over the host, once a
+  minute
+
+#### Scenario: A message
+
+- **WHEN** the unit test `a_delivery_that_moves_wakes_the_messages_once` records a delivery in the store of a drive, with nothing else moved
+- **THEN** the round of the messages wakes once, and no place settles
+
+#### Scenario: One wait of the lead
+
+- **WHEN** the unit test `a_wake_of_the_lead_runs_over_what_woke_it_alone` wakes the lead of the stores for the live controls of one store
+- **THEN** the lead does the controls, and neither the members' moves nor the requests to merge
+
+#### Scenario: The lead's own minute
+
+- **WHEN** the unit test `the_lead_runs_at_its_start_and_each_minute_whatever_settles` runs the lead beside flume host's looks
+- **THEN** the lead runs over every store at its start and a minute after that run ended, and no look makes it run
+
 ### Requirement: A base place's own state asks a settle
 
 A live base place SHALL be pending while a take of it is open or was cut

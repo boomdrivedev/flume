@@ -7,7 +7,7 @@ flume host doing each live control that a member asks in flume's store once, in 
 
 ### Requirement: flume host learns each live control through its store's wait
 
-flume host's lead SHALL do, one at a time in the store's settled order, each live control of each store it serves that the host has not answered: at its start, at each wake of weir-resident's wait on the controls of any of its stores, and at each change it hears. A control that a store brings SHALL wake the wait with no settle. Where a store's wait cannot be taken, the lead SHALL say so once, take it again at each run, and do the controls meanwhile.
+flume host's lead SHALL do, one at a time in the store's settled order, each live control of each store it serves that the host has not answered: at its start, once a minute, and at each wake of weir-resident's wait on the controls of any of its stores, which runs over that store's controls alone. A control that a store brings SHALL wake the wait with no settle. Where a store's wait cannot be taken, the lead SHALL say so once, take it again at each run, and do the controls meanwhile.
 
 #### Scenario: A control the store brings
 

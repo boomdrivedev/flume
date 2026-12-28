@@ -33,9 +33,9 @@ Where the merge queue refuses a place's claim, or cannot be reached, the launch 
 - **WHEN** the resident's test `a_refused_worktree_claim_is_said_once` has flume host's settles meet a merge queue that refuses one place's claim with the same words three times, then with other words
 - **THEN** flume host's error stream holds two lines, each naming the place and that refusal's words
 
-### Requirement: flume host claims each live place at its start, and a refused claim again at each settle
+### Requirement: flume host claims each live place at its start, and a refused claim again each minute
 
-When flume host starts, it SHALL claim the worktree of each live place with a worktree, so a place made before this release is claimed. After each settle it runs, it SHALL claim again each place whose claim was refused since it started. A claim taken, or not offered, SHALL not be asked again while flume host runs.
+When flume host starts, it SHALL claim the worktree of each live place with a worktree, so a place made before this release is claimed. At each look over the host, once a minute, it SHALL claim again each place whose claim was refused since it started. A claim taken, or not offered, SHALL not be asked again while flume host runs.
 
 #### Scenario: Each live place claimed at flume host's start
 

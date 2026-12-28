@@ -189,7 +189,7 @@ impl Read {
 
     /// Whether `other` is this reading: the same stores' events and the
     /// same stores unread, whatever the words of why.
-    fn same(&self, other: &Read) -> bool {
+    pub(crate) fn same(&self, other: &Read) -> bool {
         self.unread.keys().eq(other.unread.keys())
             && self.drives_unread.is_some() == other.drives_unread.is_some()
             && self.stores.len() == other.stores.len()

@@ -155,13 +155,21 @@ impl Engine {
         self.watch_begins(bound, || {
             self.know_every();
             self.times_again();
-            self.wake_seats();
-            let owing = self.owing();
-            let mut unread = self.known();
-            unread.retain(|held| waits_on_a_wake(held, &owing));
-            let ids = unread.iter().map(|held| held.place.id.clone());
-            (vec![], ids.collect())
+            self.wake_the_hosts_queues();
+            (vec![], vec![])
         })
+    }
+
+    /// What flume host does for its messages, in their own queue, once each
+    /// time that they wake ([`Engine::messages_wake`]): the host's own steps as
+    /// [`Engine::settle_pending`] takes them, and the wake step of each place
+    /// whose end stands pending for a role's address that has not read it.
+    pub fn settle_messages(&self) {
+        let owing = self.owing();
+        let mut unread = self.known();
+        unread.retain(|held| waits_on_a_wake(held, &owing));
+        let ids: Vec<PlaceId> = unread.iter().map(|held| held.place.id.clone()).collect();
+        self.settle_host_steps(&ids);
     }
 
     /// Writes that a watch's settle whose bound is `bound` began, and then
@@ -223,11 +231,11 @@ impl Engine {
         self.end_watch(&begun.watched);
     }
 
-    /// Ends the look `begun` of flume host's: the host's own steps taken, as
-    /// [`Engine::end_watch_settle`] takes them but for the stages that wait
-    /// for room, which the seats' own queue starts.
+    /// Ends the look `begun` of flume host's: the person's sends of notes read
+    /// and the places they owe launched, the host's reading handed on, and
+    /// last the watch's end written. The seats and the messages have queues of
+    /// their own.
     pub fn end_look(&self, begun: &WatchBegun) {
-        self.settle_host_steps(&begun.unread);
         self.read_sends();
         self.read_host();
         self.end_watch(&begun.watched);
