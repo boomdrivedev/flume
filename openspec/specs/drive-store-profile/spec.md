@@ -245,8 +245,8 @@ The profile SHALL take the name of each event that it selects from the store's l
 
 #### Scenario: The profile's selections held to the definition
 
-- **WHEN** the unit test `the_profiles_selections_are_held_to_the_definition` reads the profile's selections and checks each as read, with version 9's four events of a delivery, `v7.LaunchOffered`, `v9.LaunchOffered` and `v9.PlaceLaunched` passed over
-- **THEN** they are `v1.LiveControlAsked`; `v1.LiveControlAnswered`; `v9.MergeRequested` and `v9.MergeCancelRequested`; `v9.MergeStatusChanged`; `v4.Delivery`, `v4.Handover`, `v4.Confirmation` and `v4.Known`; `v1.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`; and `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v10.PlaceLaunched`; and the check names nothing of any
+- **WHEN** the unit test `the_profiles_selections_are_held_to_the_definition` reads the profile's selections and checks each as read, with version 9's four events of a delivery, `v9.LaunchOffered` and `v9.PlaceLaunched` passed over
+- **THEN** they are `v1.LiveControlAsked`; `v1.LiveControlAnswered`; `v9.MergeRequested` and `v9.MergeCancelRequested`; `v9.MergeStatusChanged`; `v4.Delivery`, `v4.Handover`, `v4.Confirmation` and `v4.Known`; `v1.LaunchOffered`, `v7.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`; and `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v10.PlaceLaunched`; and the check names nothing of any
 
 ### Requirement: The profile's tests search the store's log by generated names
 
@@ -268,7 +268,7 @@ The profile SHALL open each drive's store, flume host's and a test's alike, spea
 
 ### Requirement: The store takes each event of the pinned set
 
-The profile SHALL register every event that flume-events names with its store, so a store meets no event of its own pinned set as unknown. An event that changes no place, offer or move SHALL be taken and SHALL change none: `v6.ReadingTaken`, `v7.LaunchOffered`, `v9.MoveSigned` and version 9's four events of a delivery among them.
+The profile SHALL register every event that flume-events names with its store, so a store meets no event of its own pinned set as unknown. An event that changes no place, offer or move SHALL be taken and SHALL change none: `v6.ReadingTaken`, `v9.LaunchOffered`, `v9.MoveSigned` and version 9's four events of a delivery among them.
 
 #### Scenario: Each event registered
 
@@ -277,8 +277,17 @@ The profile SHALL register every event that flume-events names with its store, s
 
 #### Scenario: Events that change no table
 
-- **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of the six of those events that a host writes to a store of `local`, and the test `a_signed_move_that_the_sync_brings` has weir's fake cloud write the examples of `v9.MoveSigned`, which the cloud alone writes, to a store of a drive that syncs with it
+- **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of `v6.ReadingTaken`, `v9.LaunchOffered` and version 9's four events of a delivery to a store of `local`, and the test `a_signed_move_that_the_sync_brings` has weir's fake cloud write the examples of `v9.MoveSigned`, which the cloud alone writes, to a store of a drive that syncs with it
 - **THEN** the store takes each, and gives the places, offers and moves it gave before them
+
+### Requirement: An offer of version 7 is an offer as one of version 1 is
+
+The profile SHALL give a `v7.LaunchOffered` as it gives a `v1.LaunchOffered`, in its launch's one row and one fold, and with its parameters byte for byte (`a-launch-carries-parameters-that-flume-never-reads`). It SHALL give one that was written before the store opened as it gives one after.
+
+#### Scenario: An offer of version 7
+
+- **WHEN** the test `an_offer_of_version_7_is_given_with_its_parameters` commits `v1.LaunchOffered` at lease 1 and `v7.LaunchOffered` of the same launch at lease 2 to a store of `local`, shuts it and opens it again
+- **THEN** the wait on the offers follows one row, of lease 2, and the store gives one launch, at lease 2, with the parameters the offer holds
 
 ### Requirement: The tables take a place of the older forms through its next acts
 

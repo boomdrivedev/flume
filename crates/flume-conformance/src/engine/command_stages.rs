@@ -1442,7 +1442,7 @@ fn the_runs_words(_: &()) -> Outcome {
 }
 
 /// The path of the place's own `params` in the fake store's folder.
-fn params_of(world: &World, place: &PlaceId) -> String {
+pub fn params_of(world: &World, place: &PlaceId) -> String {
     format!("{}/{}", world.store.folder(place), flume_core::PARAMS_FILE)
 }
 

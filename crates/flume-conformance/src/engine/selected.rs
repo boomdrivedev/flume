@@ -69,8 +69,8 @@ mod tests {
     /// The names that the scenarios pass over. A place that an engine
     /// launches is in events of version 10 alone. An offer that flume
     /// refuses before its launch is in `v3.PlaceLaunched` and
-    /// `v10.PlaceEnded`, which its own scenarios name. Planning's offers of
-    /// the scenarios are of version 1, and flume makes a delivery's events
+    /// `v10.PlaceEnded`, which its own scenarios name. The offers that the
+    /// scenarios select by name are of version 1, and flume makes a delivery's events
     /// of version 4.
     const PASSED_OVER: &[&str] = &[
         name_of::<v1::StageStarted>(),

@@ -1161,7 +1161,8 @@ pub const OFFERED_DRIVE: &str = "drv-offers";
 /// ([`World::keep_clone`]).
 pub const OFFERED: &str = "acme/atlas";
 
-/// One offer of planning's, as `v1.LaunchOffered` gives it: by default
+/// One offer of planning's, as `v1.LaunchOffered` gives it, or as
+/// `v7.LaunchOffered` does where it holds `parameters`: by default
 /// the kind `fix` named `store-drives` in `acme/atlas` on `main`, with a
 /// brief, in no stream named, at priority 0.
 #[derive(Clone, Debug)]
@@ -1178,6 +1179,8 @@ pub struct Offer {
     pub priority: i64,
     pub intent: Option<String>,
     pub hold_submission: bool,
+    /// Version 7's `parameters`, text or null. None in version 1.
+    pub parameters: Option<serde_json::Value>,
 }
 
 impl Offer {
@@ -1197,29 +1200,35 @@ impl Offer {
             priority: 0,
             intent: None,
             hold_submission: false,
+            parameters: None,
         }
     }
 
-    /// `v1.LaunchOffered` of the offer.
+    /// `v1.LaunchOffered` of the offer, or `v7.LaunchOffered`.
     pub fn event(&self) -> Event {
-        Event::read(
-            "v1.LaunchOffered",
-            serde_json::json!({
-                "launch": self.launch,
-                "lease": self.lease,
-                "expires_at": rfc3339_of(self.expires_at),
-                "repository": self.repository,
-                "kind": self.kind,
-                "name": self.name,
-                "brief": self.brief,
-                "base": self.base,
-                "stream": self.stream,
-                "priority": self.priority,
-                "intent": self.intent,
-                "hold_submission": self.hold_submission,
-            }),
-        )
-        .unwrap_or_else(|refused| panic!("an offer that fits its schema: {refused}"))
+        let mut args = serde_json::json!({
+            "launch": self.launch,
+            "lease": self.lease,
+            "expires_at": rfc3339_of(self.expires_at),
+            "repository": self.repository,
+            "kind": self.kind,
+            "name": self.name,
+            "brief": self.brief,
+            "base": self.base,
+            "stream": self.stream,
+            "priority": self.priority,
+            "intent": self.intent,
+            "hold_submission": self.hold_submission,
+        });
+        let name = match &self.parameters {
+            Some(parameters) => {
+                args["parameters"] = parameters.clone();
+                name_of::<v7::LaunchOffered>()
+            }
+            None => name_of::<v1::LaunchOffered>(),
+        };
+        Event::read(name, args)
+            .unwrap_or_else(|refused| panic!("an offer that fits its schema: {refused}"))
     }
 }
 

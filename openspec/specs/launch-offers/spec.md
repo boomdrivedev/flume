@@ -80,6 +80,25 @@ A place launched from a take SHALL have the take's place id and run in the host'
 - **WHEN** the engine scenario `a_place_runs_the_offers_launch_under_its_lease` launches a place from a settled take of an offer of `acme/atlas`, the kind `flume/fix@2`, the name `store-drives` and a brief, and the place's code stage starts
 - **THEN** status gives the place in the fake host's clone of `acme/atlas`, of that kind, name and brief, in the store's drive, and its `PlaceLaunched` and its `StageStarted` each name the launch and the lease's number
 
+### Requirement: An offer brings its launch's parameters
+
+flume host SHALL decide a `v7.LaunchOffered` as it decides a `v1.LaunchOffered`, and offers of one launch in the two forms SHALL be one launch, whose newest lease counts. The parameters of a `v7.LaunchOffered` SHALL be the launch's, byte for byte, and null SHALL be none. flume SHALL read none of them, and put none of them in a prompt, its log or a status (`a-launch-carries-parameters-that-flume-never-reads`). flume SHALL pass over `v9.LaunchOffered`, which can name a saved commit to go on from.
+
+#### Scenario: An offer's parameters
+
+- **WHEN** the engine scenario `an_offers_parameters_reach_its_command` launches a place from a settled take of a `v7.LaunchOffered` of a kind whose first stage runs `rollway planning find {{params}}`
+- **THEN** the command is given the path of a file that holds exactly the offer's parameters, and no event that flume commits, held state, status or line of its log holds them
+
+#### Scenario: An offer of version 7 with null parameters
+
+- **WHEN** the engine scenario `an_offer_of_version_7_with_null_parameters` brings one of a kind that asks for no parameters, and one of a kind whose command asks for them
+- **THEN** the first launches its place with no parameters, and the host declines the second naming `kind`
+
+#### Scenario: Two forms of one launch's offers
+
+- **WHEN** the unit test `offers_of_two_versions_are_one_launch` folds offers of one launch in versions 1 and 7, in either order
+- **THEN** they give one launch, at its newest lease, with that lease's parameters
+
 ### Requirement: A launch from a won take that flume refuses ends refused
 
 A launch from a host's first settled take that flume refuses SHALL end its place `refused` under the lease. Where flume refuses it before its `PlaceLaunched`, flume host SHALL commit the place's `PlaceLaunched`, with the offer's name, kind and repository, the base offered or the clone's default branch and no branch, and its `PlaceEnded` `refused` in one commit, so no lease stays held by no place.

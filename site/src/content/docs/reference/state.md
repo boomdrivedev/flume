@@ -283,7 +283,9 @@ The cloud's planning offers each launch of a drive in the drive's store
 by `LaunchOffered`: the `launch`, the `lease`'s number and its
 `expires_at`, the repository's `owner/name`, the kind, the place's name,
 its brief, base, stream, priority and intent, and whether its submission
-is held. It offers it again at the same number with a later expiry for
+is held. In version 7 it also holds the launch's `parameters`, text or
+null, which flume keeps byte for byte for the kind's command stages and
+never reads. It offers it again at the same number with a later expiry for
 each renewal of a taken lease, and at the next number once a lease
 lapses. flume host reads each launch's offers, takes and declines from
 its store's log, of every writer, planning's and each host's, in the

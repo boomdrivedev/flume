@@ -687,8 +687,10 @@ impl Engine {
     /// The launch that `offer` gives in the drive `of`: in the host's one
     /// clone of its repository, by its address, on its base or the
     /// clone's default branch, with its kind, name, brief, stream,
-    /// priority, intent and held submission, and no recipient
-    /// (flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
+    /// priority, intent, held submission and parameters, which flume hands
+    /// on unread, and no recipient
+    /// (a-launch-carries-parameters-that-flume-never-reads,
+    /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
     /// No clone there, or no base the clone gives, is the lack
     /// `repository`. A decision, `resolving` [`Resolving::Offered`], reads
     /// an offer naming no base at the branch [`Engine::decided_branch`]
@@ -745,6 +747,7 @@ impl Engine {
             priority_from: PriorityFrom::Offer,
             stream: offered.stream.clone(),
             intent: offered.intent.clone(),
+            params: offered.parameters.clone(),
             drive: Some(of.to_string()),
             id: Some(offer.launch.clone()),
             ..Launch::default()
