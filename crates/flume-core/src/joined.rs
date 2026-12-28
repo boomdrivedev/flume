@@ -216,6 +216,10 @@ pub struct HeldStates {
     secrets: Arc<LiveSecrets>,
     /// What a store refused and flume tries again by itself.
     again: Again,
+    /// The count of its base that each place's clues last showed, by the
+    /// place's id. No event says it, so what other places do writes nothing to
+    /// a place, and its clues are shown once more after a restart.
+    bases_shown: Mutex<BTreeMap<String, BaseCount>>,
     /// The computer's own documents.
     computer: Documents,
     /// When each place wakes, from what this memory keeps of it.
@@ -311,6 +315,8 @@ impl HeldStates {
         let mut unmade = self.unmade.lock().unwrap_or_else(PoisonError::into_inner);
         unmade.remove(id);
         drop(unmade);
+        let shown = self.bases_shown.lock();
+        shown.unwrap_or_else(PoisonError::into_inner).remove(id);
         let registered = self.registered.lock();
         let mut registered = registered.unwrap_or_else(PoisonError::into_inner);
         registered.remove(id);
@@ -647,6 +653,21 @@ impl Joined {
             standing: self.standing.clone(),
             clock: self.clock.clone(),
         }
+    }
+
+    /// The count of its base that the clues of the place `id` last showed;
+    /// none where this process showed none.
+    pub(crate) fn base_shown(&self, id: &str) -> Option<BaseCount> {
+        let shown = self.kept.bases_shown.lock();
+        let shown = shown.unwrap_or_else(PoisonError::into_inner);
+        shown.get(id).copied()
+    }
+
+    /// Remembers that the clues of the place `id` show `base`.
+    pub(crate) fn keep_base_shown(&self, id: String, base: BaseCount) {
+        let shown = self.kept.bases_shown.lock();
+        let mut shown = shown.unwrap_or_else(PoisonError::into_inner);
+        shown.insert(id, base);
     }
 
     /// [`HeldStates::began`].

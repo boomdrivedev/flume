@@ -149,6 +149,16 @@ pub trait DriveStore: Send + Sync {
         ))
     }
 
+    /// What [`DriveStore::offers`] gives of the launch `launch` alone, none
+    /// where no settled event offers it. A store that finds a launch's events
+    /// by its id reads no other's, so what one place's lease costs does not
+    /// grow with the launches beside it. A store that wraps another forwards
+    /// it.
+    fn offer_of(&self, launch: &str) -> Result<Option<OfferFacts>, String> {
+        let mut offers = self.offers()?.into_iter();
+        Ok(offers.find(|offer| offer.launch == launch))
+    }
+
     /// Commits `events` in order, all or none. The guards against a
     /// repeated commit ([`Places::admit`], for the answers of live controls
     /// [`Controls::admit`], and for the statuses of requests to merge

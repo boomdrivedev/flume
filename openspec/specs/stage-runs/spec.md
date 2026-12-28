@@ -257,6 +257,18 @@ nothing the core decides SHALL read a clue back (139; record 0018).
 - **WHEN** a change place's code stage keeps working while the change at its head goes from 2 tasks ticked of 5 to 3, a settle running at each
 - **THEN** show is called once more, with the line's short form ending `tasks 3/5 · working`, and not again at a settle that changes nothing (139)
 
+### Requirement: The count of a base that the clues show is in no event
+
+The core SHALL keep the count that a place's clues last showed in its
+process's memory and record it in no event, since it moves with other
+places. So the first settle of a place after the process starts again
+SHALL call `show` once more.
+
+#### Scenario: Places launched beside one
+
+- **WHEN** the test `a_place_is_given_as_much_among_3_places_as_among_30` settles one place at the launch of each other place on its base
+- **THEN** its records are as many among 30 places as among 3
+
 ### Requirement: The terminal tidies with the place
 
 The core SHALL call the terminal's `tidy` when a place goes, landed or

@@ -665,12 +665,9 @@ impl Engine {
         }
         let state = self.store.place_state(place)?;
         let lease = state.lease.as_ref()?;
-        let offers = self.drive_of(&held.place).offers().ok()?;
-        let expiry = offers
-            .iter()
-            .find(|offer| offer.launch == lease.launch)?
-            .expires_at(lease.number)?
-            .to_string();
+        let drive = self.drive_of(&held.place);
+        let offer = drive.offer_of(&lease.launch).ok()??;
+        let expiry = offer.expires_at(lease.number)?.to_string();
         if after(&expiry, self.host.now()) {
             return None;
         }
