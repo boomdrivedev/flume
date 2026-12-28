@@ -1145,6 +1145,7 @@ fn a_held_state_with_a_command_stage() {
         ran: Some(Ran {
             exit: Some(2),
             output: "/r/places/update--one/.flume/ran/a/output.log".into(),
+            went_to: None,
         }),
         ..StageEnd::default()
     });
@@ -1174,9 +1175,26 @@ fn a_held_state_with_a_command_stage() {
     let json = serde_json::to_value(Ran {
         exit: None,
         output: "/o".into(),
+        went_to: None,
     })
     .unwrap();
     assert!(json.get("exit").is_none(), "{json}");
+    assert!(json.get("went_to").is_none(), "{json}");
+    assert_eq!(StageState::Exited.word(), "exited");
+    assert!(StageState::Exited.ends_a_run());
+    assert_eq!(StageState::of_outcome("exited"), None, "no outcome");
+    let taken = Ran {
+        exit: Some(4),
+        output: "/o".into(),
+        went_to: Some("passed".into()),
+    };
+    assert_eq!(
+        taken.taken().as_deref(),
+        Some("exited with 4, went to passed")
+    );
+    let json = serde_json::to_value(&taken).unwrap();
+    assert_eq!(json["went_to"], "passed");
+    round_trips(taken);
 
     // A place with no command stage and no parameters writes no command,
     // no parameters and no run.
@@ -1387,10 +1405,12 @@ fn a_held_state() {
         Phase::Gone {
             over: Over::Dropped,
             at: None,
+            stopped: None,
         },
         Phase::Gone {
             over: Over::Done,
             at: Some(200),
+            stopped: Some("the branch fix/a stays: git's words".into()),
         },
         Phase::Tidied {
             over: Over::Landed {

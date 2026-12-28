@@ -550,6 +550,7 @@ fn goes(held: &mut HeldState) {
     held.phase = Phase::Gone {
         over: Over::Dropped,
         at: Some(now()),
+        stopped: None,
     };
 }
 
@@ -2852,6 +2853,7 @@ fn ends(t: &mut Table) {
                     ran: Some(Ran {
                         exit,
                         output: "it ran".into(),
+                        went_to: None,
                     }),
                     ..StageEnd::default()
                 },

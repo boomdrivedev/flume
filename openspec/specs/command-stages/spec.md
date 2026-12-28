@@ -143,6 +143,34 @@ A failed run SHALL be an end, `failed`, recorded once and delivered to the place
 - **WHEN** update@1's move exits 2 with nothing committed
 - **THEN** the move's session reads `failed`, status gives its exit 2 and its `output.log`'s path, its end is pending for the place's recipients, and its words say that `main.move#1/1` exited with 2 and where its output lies
 
+### Requirement: An exit that a kind takes is no failure
+
+A run whose exit a transition of its state reads and takes SHALL be `exited`, never `failed`, in status, its JSON, its end and the words its recipients get: `exited with <code>, went to <the state>`. Its `ran` SHALL give that state as `went_to`. A run that no such transition takes, as one taken by `failed`, SHALL be `failed`, with its words (`a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
+
+#### Scenario: An exit that its kind takes
+
+- **WHEN** update@1's `main.move` reads exit 4 to its final state `passed`, and its run exits 4
+- **THEN** status gives the run `exited`, its `went_to` `passed`, its end's words and its delivery say `exited with 4, went to passed`, and none of them says `failed`
+
+#### Scenario: An exit 0 that its kind takes
+
+- **WHEN** update@1's `main.move` reads exit 0 to `passed`, and its run exits 0 with nothing committed
+- **THEN** its end says `exited with 0, went to passed`
+
+#### Scenario: In the person's form
+
+- **WHEN** the unit test `an_exit_that_its_kind_took_reads_as_no_failure` renders a run that exited with 4 and went to `passed`
+- **THEN** its line gives `exited with 4, went to passed` and no line says `failed`
+
+### Requirement: The store holds an exit taken as a failed run's end
+
+flume's store SHALL hold the end of a run whose exit its kind took with the outcome `failed`, as any run that exits so, and the end's words there SHALL say where the exit went (`a-failed-command-run-ends-in-version-two-of-flumes-store`).
+
+#### Scenario: The outcome stored
+
+- **WHEN** update@1's `main.move` reads exit 4 to `passed`, and its run exits 4
+- **THEN** the store holds its `StageEnded` with the outcome `failed`, and status, read from the store, gives `exited with 4, went to passed`
+
 ### Requirement: The kind takes a failure on within its bound
 
 `stage.end` SHALL read `failed` for a command stage whose run failed only where its state has a transition reading that end and the stage's failures taken are fewer than its `max_send_backs`, flume's own where it names none. The stage the kind enters next that runs agents SHALL start its sessions with the failure's words.

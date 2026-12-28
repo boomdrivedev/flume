@@ -1010,7 +1010,8 @@ nothing of the run, as the printed command, fails nothing. A failure is
 an end, delivered to the place's recipients as any end is. Its words
 say how the command exited and where its output lies, and never what
 the output holds. Status gives the run's state, its exit and its
-output's path.
+output's path. An exit that the kind itself takes is
+[no failure](#nothing-left-to-do).
 
 The stage ends `passed` once its run delivered, and `failed` once it
 failed, where its state has a transition reading `{ final = "failed" }`
@@ -1064,11 +1065,15 @@ transitions = [
   one on `{ final = "failed" }`, in whatever order the state lists them.
   `failed` takes each exit that no transition names, so above an exit 4
   goes to `passed`, and any other failure to `fix`.
-- **One bound holds for both.** The run still reads `failed`, with its
-  exit. A failure taken by its exit counts toward `max_send_backs` once,
-  as one taken by `failed` does, and a stage of agents that starts next
-  has it in its `{{words}}`. Once the bound is reached, neither takes a
-  failure on to another try, and the place waits on you.
+- **An exit that the kind takes is no failure.** Status, its JSON and the
+  end's words say `exited with 4, went to passed`: the exit, and the state
+  that the transition on it goes to. An exit that no transition on
+  `stage.exit` takes reads `failed`, with its words.
+- **One bound holds for both.** A run taken on by its exit counts toward
+  `max_send_backs` once, as one taken by `failed` does, and a stage of
+  agents that starts next has its words in its `{{words}}`. Once the bound
+  is reached, neither takes a run on to another try, and the place waits on
+  you.
 - **An exit that ends the work has no bound.** A transition on
   `stage.exit` to a final state of one of the kind's own regions is taken
   however many failures came before, since it asks for no other try. So

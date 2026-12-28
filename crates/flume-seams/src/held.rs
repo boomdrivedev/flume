@@ -2232,10 +2232,14 @@ pub enum Phase {
         kept: Option<Kept>,
     },
     /// Removed, its branch and held state still to go, since `at`.
+    /// `stopped` says why the last try to remove them went no further, as
+    /// that its branch stays, in git's words.
     Gone {
         over: Over,
         #[serde(skip_serializing_if = "Option::is_none")]
         at: Option<Seconds>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stopped: Option<String>,
     },
     /// Its worktree and branch removed, its document kept apart from a
     /// live place's for the ends pending for `pending_for`, since `at`.
@@ -2328,12 +2332,19 @@ pub enum StageState {
     Hibernating,
     /// A command stage's run that failed: its command exited otherwise
     /// than 0, or exited 0 with nothing committed, began otherwise than
-    /// its start recorded, or stopped with no exit recorded.
+    /// its start recorded, or stopped with no exit recorded. An exit that
+    /// a transition of its state takes is [`StageState::Exited`] instead.
     Failed,
+    /// A command stage's run whose exit its kind took: a transition of its
+    /// state that reads the exit moved on by it, to the state that
+    /// [`Ran::went_to`] names. The kind gives the exit its meaning, so it is
+    /// no failure. flume's store holds its outcome as `failed`
+    /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+    Exited,
 }
 
 impl StageState {
-    const ALL: [StageState; 18] = [
+    const ALL: [StageState; 19] = [
         StageState::NotReached,
         StageState::WaitingOnCaller,
         StageState::WaitingOnReadiness,
@@ -2352,6 +2363,7 @@ impl StageState {
         StageState::Finished,
         StageState::Hibernating,
         StageState::Failed,
+        StageState::Exited,
     ];
 
     /// The state's word in an end's key, `ended-short` for
@@ -2376,6 +2388,7 @@ impl StageState {
             StageState::Finished => "finished",
             StageState::Hibernating => "hibernating",
             StageState::Failed => "failed",
+            StageState::Exited => "exited",
         }
     }
 
@@ -2387,7 +2400,7 @@ impl StageState {
 
     /// The state ends a run, as flume's store holds the run's end: its
     /// outcome, delivered, ended short, finished, lost, never begun or, for
-    /// a command stage's run, failed
+    /// a command stage's run, failed or exited
     /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
     pub fn ends_a_run(self) -> bool {
         matches!(
@@ -2398,13 +2411,16 @@ impl StageState {
                 | StageState::Lost
                 | StageState::NeverBegun
                 | StageState::Failed
+                | StageState::Exited
         )
     }
 
     /// The state of a run's end whose outcome is `outcome`, in status's
-    /// word; none for a word that is no outcome of a run.
+    /// word; none for a word that is no outcome of a run. `exited` is none:
+    /// the store holds it as `failed`.
     pub fn of_outcome(outcome: &str) -> Option<StageState> {
-        StageState::from_word(outcome).filter(|state| state.ends_a_run())
+        StageState::from_word(outcome)
+            .filter(|state| state.ends_a_run() && *state != StageState::Exited)
     }
 
     /// The stage ended: delivered, ended short or finished.
@@ -2796,6 +2812,20 @@ pub struct Ran {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit: Option<i32>,
     pub output: String,
+    /// The state that its kind took the exit to, by a transition that reads
+    /// it; none where no such transition took it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub went_to: Option<String>,
+}
+
+impl Ran {
+    /// The exit that its kind took and where it went, `exited with 4, went
+    /// to passed`, the one way that status, a notice and an end's words say
+    /// it; none for an exit that no kind took.
+    pub fn taken(&self) -> Option<String> {
+        let (exit, to) = (self.exit?, self.went_to.as_ref()?);
+        Some(format!("exited with {exit}, went to {to}"))
+    }
 }
 
 /// One line a stage's run wrote of what it made: a JSON object naming the

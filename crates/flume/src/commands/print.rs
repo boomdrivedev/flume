@@ -19,10 +19,10 @@ use flume_seams::{
     Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
     LabelHeld, Layer, LiveProcess, LocalLayer, Made, Memories, MemoriesWay, MergeRequestFacts,
     Named, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom, PriorityFrom,
-    PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds, SelectorMatch, Servers,
-    SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld, SubmissionRead,
-    TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE, OWN_SOURCE,
-    REPO_SOURCE,
+    PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom, Seconds, SelectorMatch,
+    Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld,
+    SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE,
+    OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -681,6 +681,12 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     } = &place.phase
     {
         lines.extend(session_runs_words(kept).map(|words| format!("  kept {words}")));
+    }
+    if let Phase::Gone {
+        stopped: Some(why), ..
+    } = &place.phase
+    {
+        lines.push(format!("  not yet tidied: {why}"));
     }
     lines.push(stream_line(
         &place.stream,
@@ -2376,10 +2382,15 @@ fn reading_line(reading: &ReadingStatus) -> String {
 /// line its end carries of what it made
 /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
 fn stage_lines(stage: &StageStatus) -> Vec<String> {
+    // An exit that its kind took reads as the exit and where it went, never
+    // as a failure
+    // (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+    let ran = stage.end.as_ref().and_then(|end| end.ran.as_ref());
     let mut line = format!(
         "  stage {}: {}, started {} times",
         stage.label(),
-        word(json!(stage.state)),
+        ran.and_then(Ran::taken)
+            .unwrap_or_else(|| word(json!(stage.state))),
         stage.starts
     );
     if let Some(group) = &stage.group {
@@ -7031,6 +7042,30 @@ mod tests {
         );
     }
 
+    /// command-stages' "In the person's form".
+    #[test]
+    fn an_exit_that_its_kind_took_reads_as_no_failure() {
+        let mut place = persona_place();
+        let stage = &mut place.stages[0];
+        stage.state = StageState::Exited;
+        stage.end = Some(StageEnd {
+            ran: Some(Ran {
+                exit: Some(4),
+                output: "/f/output.log".into(),
+                went_to: Some("passed".into()),
+            }),
+            ..StageEnd::default()
+        });
+        let lines = place_lines(&place);
+        assert!(
+            lines.contains(
+                &"  stage stages.test#1/1: exited with 4, went to passed, started 1 times".into()
+            ),
+            "{lines:#?}"
+        );
+        assert!(!lines.join("\n").contains("failed"), "{lines:#?}");
+    }
+
     #[test]
     fn a_statechart_places_decision() {
         // A decision standing with its kind, its answers and what it shows;
@@ -7972,6 +8007,16 @@ mod tests {
         };
         assert!(place_lines(&kept)
             .contains(&"  kept while its session runs: process 4242, started 9000".to_string()));
+        let stays = PlaceStatus {
+            phase: Phase::Gone {
+                over: flume_seams::Over::Dropped,
+                at: Some(9000),
+                stopped: Some("the branch fix/one stays: git's words".into()),
+            },
+            ..a_place()
+        };
+        assert!(place_lines(&stays)
+            .contains(&"  not yet tidied: the branch fix/one stays: git's words".to_string()));
     }
 
     #[test]

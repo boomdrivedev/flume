@@ -477,6 +477,7 @@ impl Decides for RunFailed {
                 ran: Some(Ran {
                     exit: None,
                     output: self.output.clone(),
+                    went_to: None,
                 }),
                 ..StageEnd::default()
             });

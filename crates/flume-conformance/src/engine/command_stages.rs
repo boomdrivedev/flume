@@ -484,6 +484,7 @@ fn a_move_that_exits_two(_: &()) -> Outcome {
         Some(Ran {
             exit: Some(2),
             output: output.clone(),
+            went_to: None,
         }),
         "what the run ran to"
     );

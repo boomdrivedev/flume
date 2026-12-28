@@ -1068,7 +1068,8 @@ pub(crate) fn group_status(
         StageState::NotReached
         | StageState::Delivered
         | StageState::Finished
-        | StageState::Failed => return None,
+        | StageState::Failed
+        | StageState::Exited => return None,
     };
     let group = &facts.groups[at];
     Some(GroupStatus {
@@ -1528,9 +1529,10 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
         StageState::Stopped => retry(Waits::Stopped, None),
         // A command stage's failed run whose stage still works, its failure
         // taken by no stage, waits on a retry or a drop from the end's
-        // time, with the failure's words
+        // time, with the failure's words. So does an exit that its kind takes,
+        // until the tick after its end takes it
         // (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
-        StageState::Failed => retry(
+        StageState::Failed | StageState::Exited => retry(
             Waits::Failed,
             stage.end.as_ref().and_then(|end| end.words.clone()),
         ),

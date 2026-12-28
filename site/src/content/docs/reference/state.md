@@ -887,7 +887,12 @@ Each place:
 A stage's `state` is one of `not_reached`, `waiting_on_readiness`,
 `waiting_on_caller`, `waiting_for_room`, `starting`, `started`, `begun`, `delivered`,
 `ended_short`, `finished`, `never_begun`, `lost`, `stuck`, `stopped`,
-`hibernating` and `refused`. An agent's `started`, `asking` and
+`hibernating`, `refused`, `failed` and `exited`. The last two are a
+command stage's: `failed` where its run failed, and `exited` where its
+kind took the run's exit
+([nothing left to do](/guides/kinds/#nothing-left-to-do)). The `ran` of
+such a stage's `end` gives the `exit`, the path of the `output` and, for
+an exit taken, `went_to`, the state it went to. An agent's `started`, `asking` and
 `own_work` are `yes`, `no` or `unknown`. Where the agent's profile does
 not build `asking` or `own_work`, flume reads it from the agent's
 terminal: `asking` while the terminal reads the agent waiting on a

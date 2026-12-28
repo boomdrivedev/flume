@@ -1193,7 +1193,7 @@ The host SHALL give `launcher`, flume's own executable by its absolute path, whi
 
 ### Requirement: The types of a command stage
 
-The seams SHALL pass a command stage's command and its program, a launch's and a place's parameters, a start marked a command's, a run's exit and output, the stage state `failed` and the wait for a failed command stage as types that round-trip through JSON, each field left out while empty (`a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
+The seams SHALL pass a command stage's command and its program, a launch's and a place's parameters, a start marked a command's, a run's exit, output and the state its kind took the exit to, the stage states `failed` and `exited`, and the wait for a failed command stage as types that round-trip through JSON, each field left out while empty (`a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
 
 #### Scenario: Round trips
 

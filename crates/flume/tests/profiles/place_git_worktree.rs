@@ -952,15 +952,19 @@ fn a_branch_of_ended_work_checked_out_elsewhere_is_kept() {
         &elsewhere.to_string_lossy(),
         &place.branch,
     ]);
-    assert!(matches!(
-        profile.remove_branch(
-            &place.repository,
-            &place.branch,
-            &place.base,
-            Some(&Revision::new(at.clone())),
-        ),
-        BranchRemoved::Kept { .. }
-    ));
+    let refused = profile.remove_branch(
+        &place.repository,
+        &place.branch,
+        &place.base,
+        Some(&Revision::new(at.clone())),
+    );
+    let BranchRemoved::Refused { reason } = refused else {
+        panic!("answered {refused:?}");
+    };
+    assert!(
+        reason.contains(&place.branch) && reason.contains("elsewhere"),
+        "not git's words: {reason}"
+    );
     assert_eq!(repository.git(&["rev-parse", &place.branch]), at);
 }
 

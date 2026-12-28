@@ -235,7 +235,7 @@ the branch left at its head (78, 83;
 
 ### Requirement: A branch at the commit its work ended at goes with no judgement
 
-Where the place profile's remove-branch is given a commit and the branch's head, read in flume's own process, is that commit, the profile SHALL remove the branch by `git branch -D` and run no `git cherry`. A branch that git refuses to delete, such as one that a worktree has checked out, SHALL be kept (`a-branch-goes-only-when-its-base-holds-each-change-of-it`, `flumes-reads-start-no-git-process`).
+Where the place profile's remove-branch is given a commit and the branch's head, read in flume's own process, is that commit, the profile SHALL remove the branch by `git branch -D` and run no `git cherry`. A branch that git refuses to delete, such as one that a worktree has checked out, SHALL be kept and answered as refused with git's words, and one that is gone by then SHALL be answered as gone (`a-branch-goes-only-when-its-base-holds-each-change-of-it`, `flumes-reads-start-no-git-process`).
 
 #### Scenario: The branch made again from the commit
 
@@ -245,4 +245,4 @@ Where the place profile's remove-branch is given a commit and the branch's head,
 #### Scenario: A branch checked out elsewhere
 
 - **WHEN** the test `a_branch_of_ended_work_checked_out_elsewhere_is_kept` removes a place, checks its branch out in another worktree, and asks remove-branch at the branch's head
-- **THEN** the branch is kept, and stands at its head
+- **THEN** the answer is refused with git's words, which name the branch and the other worktree, and the branch stands at its head

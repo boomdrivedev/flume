@@ -58,6 +58,8 @@ struct PlaceState {
     teardown: BTreeMap<String, (String, String)>,
     unreadable: BTreeMap<String, String>,
     refusal: Option<String>,
+    /// Why git deletes no branch, where a test says so.
+    branches_refused: Option<String>,
     unlocated: Option<String>,
     inside: bool,
     data: Option<String>,
@@ -198,6 +200,12 @@ impl FakePlace {
 
     pub fn mend_teardown(&self, location: &str) {
         lock(&self.state).teardown.remove(location);
+    }
+
+    /// Every delete of a branch refused with git's words `reason`, or none
+    /// refused any more.
+    pub fn refuse_branches(&self, reason: Option<&str>) {
+        lock(&self.state).branches_refused = reason.map(str::to_string);
     }
 
     pub fn unreadable(&self, location: &str, reason: &str) {
@@ -521,6 +529,9 @@ impl Place for FakePlace {
             if !commits.is_empty() {
                 return BranchRemoved::Kept { commits };
             }
+        }
+        if let Some(reason) = lock(&self.state).branches_refused.clone() {
+            return BranchRemoved::Refused { reason };
         }
         self.git.delete_branch(repository, branch);
         BranchRemoved::Removed

@@ -1388,6 +1388,7 @@ pub(crate) mod tests {
         gone.phase = Phase::Gone {
             over: Over::Dropped,
             at: Some(950),
+            stopped: None,
         };
         assert!(write(Some(&dropped), &mut gone, 950, &mut ids).is_empty());
 
@@ -1421,6 +1422,7 @@ pub(crate) mod tests {
                 commit: flume_fakes::commit(9),
             },
             at: Some(4100),
+            stopped: None,
         };
         let signals = write(Some(&landed), &mut tidied, 4100, &mut ids);
         assert_eq!(named(&signals), ["span place"]);

@@ -1999,6 +1999,7 @@ impl Engine {
                 crate::command::run_folder(&self.store.folder(id), identity),
                 crate::command::OUTPUT
             ),
+            went_to: None,
         });
         self.ask(
             id,
