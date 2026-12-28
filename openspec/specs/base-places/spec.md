@@ -5,10 +5,10 @@ A base place: a place whose kind lands and has no stages, with no
 worktree, a branch the merge queue opens and closes and the state flume
 holds of it. Other places name its branch as their base and land on it
 through the merge queue, and it lands on its own base once its caller
-says so: submitted by name from the repository on its caller's retry
-once no place on its branch is live, its outcome read from the merge
-queue's record of its branch; the same at every depth, and knowing no
-use of one by name (9, 10, 18, 202 to 206).
+says so: submitted by name from the repository on its caller's ask, a
+retry or a request to merge, once no place on its branch is live, its
+outcome read from the merge queue's record of its branch; the same at
+every depth, and knowing no use of one by name (9, 10, 18, 202 to 206).
 
 ## Requirements
 
@@ -89,13 +89,13 @@ over; a base that is no place's branch SHALL be launched on as before
 
 ### Requirement: A base place is submitted by name on its caller's retry once no place on its branch is live
 
-A base place SHALL never be submitted by a settle on its own. A retry
-naming its submission SHALL be refused, naming them, while a place
-whose base is its branch is live, or naming the take while a take of
-its base is open, and otherwise SHALL submit its branch through the
-merge queue seam by name, from the repository, at the revision the
-merge queue's base reads for it, holding no wait (47, 49, 111, 117,
-203, 212; core.6).
+A base place SHALL never be submitted by a settle on its own. Its caller's
+ask, a retry naming its submission or a request to merge it, SHALL submit
+its branch through the merge queue seam by name, from the repository, at
+the revision the merge queue's base reads for it, holding no wait. The ask
+SHALL be refused, naming them, while a place whose base is its branch is
+live, and a retry, naming the take, while a take of its base is open (47,
+49, 111, 117, 203, 212; core.6).
 
 #### Scenario: A retry while a change still works
 

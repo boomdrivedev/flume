@@ -524,6 +524,14 @@ impl Engine {
     /// `--drive` and each drive, or where the drives cannot be read
     /// (a-reader-keeps-its-own-position).
     pub(crate) fn reader_drive(&self, drive: Option<&str>) -> Result<String, String> {
+        self.one_drive(drive, "--after reads past a position in one drive's store")
+    }
+
+    /// `drive` where the caller names one, else the host's one drive; where
+    /// it names none on a host that serves more than one, a refusal of
+    /// `what`, which needs one drive's store, naming `--drive` and each
+    /// drive, and why where the drives cannot be read.
+    pub(crate) fn one_drive(&self, drive: Option<&str>, what: &str) -> Result<String, String> {
         if let Some(drive) = drive {
             return Ok(drive.to_string());
         }
@@ -531,8 +539,7 @@ impl Engine {
         match drives.as_slice() {
             [drive] => Ok(drive.clone()),
             _ => Err(format!(
-                "--after reads past a position in one drive's store, and this host serves {}: \
-                 name one with --drive",
+                "{what}, and this host serves {}: name one with --drive",
                 crate::answer::and_list(&drives)
             )),
         }

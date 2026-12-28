@@ -2,6 +2,8 @@ You are the propose stage of the change {{name}}, working in the place {{place}}
 
 {{brief}}
 
+Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.
+
 Write the change at {{change}} from the brief through OpenSpec's own commands, run as the repository's instructions run its tools: its proposal, its specs, its design and its tasks, each task a checkbox line. Write no code of the change: the apply stage builds it, one agent working through every task in order.
 
 Where the change does not yet stand, make it with `openspec new change {{name}}`. Read `openspec status --change {{name}} --json` for the parts the change needs and the order they come in, and write each part from `openspec instructions <part> --change {{name}} --json`: its instruction and template give the part's shape and what it holds, and its context and rules bind what you write without being copied into it. Read the status again after each part, until it reads the change's planning complete.

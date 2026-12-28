@@ -51,7 +51,8 @@
 //! submission and a take give none
 //! (flume-lands-a-place-under-its-title-and-its-kinds-type).
 //!
-//! A base place's submission is made only by its caller's retry
+//! A base place's submission is made only by its caller's ask, a retry or a
+//! request to merge ([`crate::merge_requests`])
 //! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
 //! Its branch is submitted by name at the revision where the merge queue
 //! says it lives, from the repository with no worktree. Its outcomes are

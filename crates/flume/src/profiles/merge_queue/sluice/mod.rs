@@ -186,6 +186,12 @@
 //! one take there by its id the same way, gone only where the records hold
 //! a later entry
 //! (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+//! withdraw takes a submission out of its branch's queue by its number, one
+//! `withdraw` ask on sluice host's socket as `sluice withdraw <id> --branch
+//! <base> --as operator --json` in the repository asks it: withdrawn, now or
+//! before, or asked, where sluice takes it out once its landing's step ends.
+//! sluice's refusal does not say whether the submission landed first, so the
+//! profile reads its record after one.
 //! A place's checks are `sluice exec <base>`, the place's base its one
 //! argument, which runs under sluice's bound the checks the base's policy
 //! requires for the projects the worktree's head affects: no `--worktree`,
@@ -208,7 +214,7 @@ use flume_seams::{
     CopiesRead, Forecast, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver, PlaceRef,
     ReadAcross, ReadyStep, RemoteCopy, RepositoryRead, RequestRead, Revision, Seconds, Stepped,
     Submission, SubmissionOf, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead,
-    Submitted, WorktreeClaimed, WorktreeReleased,
+    Submitted, Withdrawal, WorktreeClaimed, WorktreeReleased,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -1715,6 +1721,48 @@ impl MergeQueue for Sluice {
             .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")))
             .unwrap_or_default();
         newest_read(&from, record, &status)
+    }
+
+    /// The submission `id` of `base` taken out of its queue, asked of sluice
+    /// host as a change is, which starts no sluice command
+    /// (sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change).
+    /// Where sluice refuses, the submission is read by its number: one that
+    /// left the queue is decided, and any other answer is refused, in
+    /// sluice's words of the withdraw.
+    fn withdraw(&self, repository: &str, base: &str, id: &str) -> Withdrawal {
+        let Ok(number) = id.parse::<u64>() else {
+            return Withdrawal::Refused {
+                reason: format!("sluice withdraw: {id} is no submission's number"),
+            };
+        };
+        let ask = ask::withdraw(&folder_of(repository), base, number);
+        let output = match self.host_changed(&ask) {
+            Ok(output) => output,
+            Err(reason) => return Withdrawal::Refused { reason },
+        };
+        let refused = || Withdrawal::Refused {
+            reason: words(&["withdraw"], &output.stdout, &output.stderr),
+        };
+        if output.code == 0 {
+            let answer: Value = serde_json::from_str(output.stdout.trim()).unwrap_or_default();
+            return match text(&answer, "state").as_deref() {
+                _ if answer["asked"] == true => Withdrawal::Asked,
+                Some("withdrawn") => Withdrawal::Withdrawn,
+                _ => refused(),
+            };
+        }
+        match self.read_entry(repository, base, id) {
+            SubmissionRead::Found { submission } => match submission.state {
+                SubmissionState::Landed { .. }
+                | SubmissionState::Failed { .. }
+                | SubmissionState::Conflict { .. }
+                | SubmissionState::Withdrawn => Withdrawal::Decided,
+                SubmissionState::Waiting
+                | SubmissionState::UnderTest
+                | SubmissionState::Held { .. } => refused(),
+            },
+            _ => refused(),
+        }
     }
 
     /// Where the pull request of the place's worktree stands, asked of
@@ -3237,6 +3285,102 @@ mod tests {
             Vec::<String>::new(),
             "no sluice ran"
         );
+    }
+
+    /// An `output` of sluice host's: `stdout` exiting `code`.
+    fn exited(stdout: &Value, code: i32) -> Vec<Value> {
+        vec![serde_json::json!({
+            "output": { "stdout": stdout.to_string(), "code": code, "stderr": [] }
+        })]
+    }
+
+    #[test]
+    fn a_withdraw_is_asked_of_sluice_host_on_its_socket() {
+        // merge-queue-profile's "The ask and its answers".
+        let answers = std::sync::Mutex::new(vec![
+            serde_json::json!({ "id": 7, "state": "landing", "asked": true }),
+            serde_json::json!({ "id": 7, "state": "withdrawn", "already": true }),
+            serde_json::json!({ "id": 7, "state": "withdrawn" }),
+        ]);
+        let (seam, host, ran) = StandInHost::answering(
+            Some("0.129.0"),
+            std::sync::Arc::new(move |_: &Value| {
+                let next = answers.lock().expect("the answers").pop();
+                Some(exited(&next.expect("an answer"), 0))
+            }),
+        );
+        let repository = host.dir.join("repository");
+        std::fs::create_dir_all(&repository).expect("the repository's folder");
+        let folder = repository.to_string_lossy().into_owned();
+        for withdrawal in [
+            Withdrawal::Withdrawn,
+            Withdrawal::Withdrawn,
+            Withdrawal::Asked,
+        ] {
+            assert_eq!(seam.withdraw(&folder, "main", "7"), withdrawal);
+        }
+        let ask = serde_json::json!({
+            "ask": "withdraw",
+            "folder": folder_of(&folder),
+            "id": 7,
+            "branch": "main",
+            "by": "operator",
+            "json": true,
+        });
+        assert_eq!(host.asks(), vec![ask; 3]);
+        assert_eq!(ran_lines(&ran), Vec::<String>::new(), "no sluice ran");
+    }
+
+    #[test]
+    fn a_withdraw_sluice_refuses_is_read_from_its_record() {
+        // merge-queue-profile's "Refusals".
+        const REFUSAL: &str = "7 left the queue of main";
+        for (state, landed) in [("landed", true), ("waiting", false)] {
+            let (seam, host, ran) = StandInHost::answering(
+                Some("0.129.0"),
+                std::sync::Arc::new(move |ask: &Value| {
+                    if ask["ask"] == "withdraw" {
+                        let refusal = serde_json::json!({ "error": { "message": REFUSAL } });
+                        return Some(exited(&refusal, 2));
+                    }
+                    let mut read = main_holds_entry_7(ask);
+                    if ask["ask"] == "status" && !landed {
+                        read = exited(
+                            &serde_json::json!({ "submissions": [{
+                                "id": 7, "state": state,
+                                "branch": "main", "from": { "head": "train/x" },
+                            }]}),
+                            0,
+                        );
+                    }
+                    Some(read)
+                }),
+            );
+            let repository = host.dir.join("repository");
+            std::fs::create_dir_all(&repository).expect("the repository's folder");
+            let expected = if landed {
+                Withdrawal::Decided
+            } else {
+                Withdrawal::Refused {
+                    reason: format!("sluice withdraw: {REFUSAL}"),
+                }
+            };
+            assert_eq!(
+                seam.withdraw(&repository.to_string_lossy(), "main", "7"),
+                expected,
+                "an entry {state}"
+            );
+            assert_eq!(ran_lines(&ran), Vec::<String>::new(), "no sluice ran");
+        }
+        let (seam, place, _, dir) = with_no_host("no-host-withdraw");
+        let Withdrawal::Refused { reason } = seam.withdraw(&place.location, "main", "7") else {
+            panic!("a withdraw with no sluice host");
+        };
+        assert!(
+            reason.starts_with("sluice withdraw: sluice host answers on no socket at "),
+            "the withdraw's words: {reason}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// sluice host's status of `train/x` holding the merge queue's own take

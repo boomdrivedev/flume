@@ -1,4 +1,4 @@
-//! The merge queue seam's scenarios: submit, read, step and inbox
+//! The merge queue seam's scenarios: submit, withdraw, read, step and inbox
 //! (the-merge-queue-seam-submits-and-reads-and-holds-no-wait), where the
 //! base lives (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin),
 //! a base place's branch opened, closed and submitted by name, its base
@@ -275,6 +275,16 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             name: "merge queue: read-entry gives an entry by its id until it is decided",
             cites: &["203"],
             run: read_entry_until_decided::<H>,
+        },
+        Scenario {
+            name: "merge queue: withdraw takes an open entry out, and again changes nothing",
+            cites: &["203"],
+            run: withdraw_takes_an_open_entry_out::<H>,
+        },
+        Scenario {
+            name: "merge queue: withdraw of a landed entry says it was decided",
+            cites: &["203"],
+            run: withdraw_of_a_landed_entry::<H>,
         },
         Scenario {
             name: "merge queue: step drives the base's queue one round, or says it moves on its own",
@@ -596,6 +606,48 @@ fn read_entry_until_decided<H: MergeQueueHarness>(harness: &H) -> Outcome {
         SubmissionRead::None,
         "read-entry of an id no entry holds"
     );
+    Ok(())
+}
+
+/// withdraw of a submission that the queue holds, twice, and the entry read
+/// by its id after
+/// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
+fn withdraw_takes_an_open_entry_out<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, head) = harness.place();
+    harness.will_hold();
+    let submission = submitted(harness, &place, &head)?;
+    let seam = harness.seam();
+    for ask in ["the first withdraw", "the withdraw again"] {
+        ensure_eq!(
+            seam.withdraw(&place.repository, &place.base, &submission.id),
+            Withdrawal::Withdrawn,
+            ask
+        );
+    }
+    let entry = found(seam.read_entry(&place.repository, &place.base, &submission.id))?;
+    ensure_eq!(entry.id, submission.id, "the entry read");
+    ensure_eq!(entry.state, SubmissionState::Withdrawn, "the entry's state");
+    Ok(())
+}
+
+/// withdraw of a submission that landed, which stays landed.
+fn withdraw_of_a_landed_entry<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, head) = harness.place();
+    let submission = submitted(harness, &place, &head)?;
+    decided(harness, &place)?;
+    let seam = harness.seam();
+    ensure_eq!(
+        seam.withdraw(&place.repository, &place.base, &submission.id),
+        Withdrawal::Decided,
+        "the withdraw of a landed entry"
+    );
+    let entry = found(seam.read_entry(&place.repository, &place.base, &submission.id))?;
+    let landed = found(seam.read_submission(&place.repository, &place.branch))?;
+    ensure!(
+        matches!(entry.state, SubmissionState::Landed { .. }),
+        "the entry reads {entry:?} after it landed"
+    );
+    ensure_eq!(entry.state, landed.state, "the entry read by its id");
     Ok(())
 }
 

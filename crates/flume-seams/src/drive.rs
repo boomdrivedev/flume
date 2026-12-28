@@ -12,12 +12,13 @@ use crate::Seconds;
 
 pub use flume_events::host as host_store;
 pub use flume_events::{
-    launch_declined_event, lease_taken_event, name_of, unanswered_of, unclassed, v1, v10, v2, v3,
-    v4, v5, v7, v8, v9, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
-    DeclineFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
-    MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts,
-    RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts, TakeFacts, DECLINES, DELIVERIES, NAMES,
-    VERSIONS,
+    launch_declined_event, lease_taken_event, merge_cancel_requested_event, merge_requested_event,
+    name_of, unanswered_of, unclassed, v1, v10, v2, v3, v4, v5, v7, v8, v9, AnswerFacts,
+    ControlActFacts, ControlAnswerFacts, ControlFacts, Controls, DeclineFacts, EndedFacts, Event,
+    HoldFacts, LaunchFacts, LeaseFacts, MergeRequestFacts, MergeRequests, MergeStatusFacts,
+    MergeStatusWord, MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers,
+    PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts,
+    TakeFacts, DECLINES, DELIVERIES, MERGES, NAMES, VERSIONS,
 };
 
 /// The delivery events that a computer's own copy of a store committed.
@@ -81,6 +82,17 @@ pub trait DriveStore: Send + Sync {
     /// flume-host-does-each-live-control-and-each-host-answers-it).
     fn controls(&self) -> Result<Vec<ControlFacts>, String>;
 
+    /// Each request to merge that the store holds, by its launch and
+    /// number, in the order of its first event, as [`MergeRequests`] folds
+    /// them: the commit and the time of the request that stands, whether
+    /// it is canceled, whether it is open, and each status of it. A request
+    /// and a cancel count only once the store's order has settled them, so
+    /// a host never acts on one that the cloud may still refuse, and a
+    /// status counts at once. It answers why when the store cannot be read.
+    /// A store that wraps another forwards it
+    /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
+    fn merge_requests(&self) -> Result<Vec<MergeRequestFacts>, String>;
+
     /// The events of version 4, a delivery's, that the host's own copy of
     /// the store committed after the number `after`, in the order in which
     /// it committed them, each read through weir-delivery's JSON with its
@@ -129,8 +141,9 @@ pub trait DriveStore: Send + Sync {
     }
 
     /// Commits `events` in order, all or none. The guards against a
-    /// repeated commit ([`Places::admit`] and, for the answers of live
-    /// controls, [`Controls::admit`]) choose which events the store takes. It
+    /// repeated commit ([`Places::admit`], for the answers of live controls
+    /// [`Controls::admit`], and for the statuses of requests to merge
+    /// [`MergeRequests::admit`]) choose which events the store takes. It
     /// answers how many events the store took
     /// (every-act-of-flume-is-safe-to-repeat). When the store refuses, it
     /// answers why. The answer names the place whose launch, end or run the
@@ -359,6 +372,9 @@ mod tests {
             Ok(vec![])
         }
         fn controls(&self) -> Result<Vec<ControlFacts>, String> {
+            Ok(vec![])
+        }
+        fn merge_requests(&self) -> Result<Vec<MergeRequestFacts>, String> {
             Ok(vec![])
         }
         fn deliveries(&self, _after: u64) -> Result<CommittedDeliveries, String> {

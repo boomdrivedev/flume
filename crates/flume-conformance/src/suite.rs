@@ -119,6 +119,11 @@ pub fn every() -> Vec<Cited> {
             .map(Scenario::cited),
     );
     every.extend(
+        crate::engine::merge_requests::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
         crate::engine::launch_offers::scenarios()
             .iter()
             .map(Scenario::cited),

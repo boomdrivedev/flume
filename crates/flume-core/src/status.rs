@@ -728,7 +728,7 @@ impl Engine {
                 name: stage.name.clone(),
                 state: stage.state,
                 starts: stage.starts,
-                end: stage.end.clone(),
+                end: self.end_given(&place.id, stage),
                 refused_part: stage.refused_part.clone(),
                 refused_setting: stage.refused_setting.clone(),
                 conversation: declared.talk(),

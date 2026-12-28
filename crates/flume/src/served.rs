@@ -71,7 +71,7 @@
 //!
 //! - `{"ask":"read"}`: flume host brings each store into line. Then it
 //!   answers one line and closes the connection:
-//!   `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...], "controls": [...], "sync": <sync>}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...], "host": {"store": "flume_host", "sync": <sync>}}}`.
+//!   `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...], "controls": [...], "merge_requests": [...], "sync": <sync>}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...], "host": {"store": "flume_host", "sync": <sync>}}}`.
 //!   `stores` holds each open store of a drive, in order of its drive's
 //!   id, with its live controls in the store's settled order, each with
 //!   each host's answer, and its `sync` read at the ask: `{"backend": "none"}`, or `{"backend":
@@ -546,6 +546,45 @@ impl SocketDrive {
         ask_at(self.socket.as_ref().map_err(Clone::clone)?, Some(ask))
     }
 
+    /// What the open store of the drive gives as `part` in the stores'
+    /// document, from flume host's `read`: `named` names it in the words of a
+    /// refusal. Or why the store is not open.
+    fn of_document<T: serde::de::DeserializeOwned>(
+        &self,
+        part: &str,
+        named: &str,
+    ) -> Result<T, String> {
+        let answer = self.ask(&Ask::Read)?;
+        let document = answer
+            .get("document")
+            .ok_or_else(|| format!("flume host gave no document: {answer}"))?;
+        let of_drive = |stores: &str| {
+            document
+                .get(stores)
+                .and_then(Value::as_array)
+                .and_then(|stores| {
+                    stores
+                        .iter()
+                        .find(|store| store["drive"].as_str() == Some(self.drive.as_str()))
+                })
+        };
+        if let Some(store) = of_drive("stores") {
+            return serde_json::from_value(store[part].clone()).map_err(|error| {
+                format!(
+                    "flume host's {named} of {}, {}, are not flume's: {error}",
+                    self.id, store[part]
+                )
+            });
+        }
+        let why = of_drive("closed")
+            .and_then(|closed| closed["why"].as_str())
+            .unwrap_or("flume host serves no such drive");
+        Err(format!(
+            "flume's store {} of the drive {} is not open: {why}",
+            self.id, self.drive
+        ))
+    }
+
     /// The answer to `ask`, whose name on the wire is `name`; none where
     /// flume host is of an older version and does not know the ask. Any
     /// other refusal is given as it is.
@@ -775,35 +814,14 @@ impl DriveStore for SocketDrive {
     /// `read` of the stores' document: the open store of the drive's
     /// `controls`, or why the store is not open.
     fn controls(&self) -> Result<Vec<flume_seams::ControlFacts>, String> {
-        let answer = self.ask(&Ask::Read)?;
-        let document = answer
-            .get("document")
-            .ok_or_else(|| format!("flume host gave no document: {answer}"))?;
-        let of_drive = |part: &str| {
-            document
-                .get(part)
-                .and_then(Value::as_array)
-                .and_then(|stores| {
-                    stores
-                        .iter()
-                        .find(|store| store["drive"].as_str() == Some(self.drive.as_str()))
-                })
-        };
-        if let Some(store) = of_drive("stores") {
-            return serde_json::from_value(store["controls"].clone()).map_err(|error| {
-                format!(
-                    "flume host's live controls of {}, {}, are not flume's: {error}",
-                    self.id, store["controls"]
-                )
-            });
-        }
-        let why = of_drive("closed")
-            .and_then(|closed| closed["why"].as_str())
-            .unwrap_or("flume host serves no such drive");
-        Err(format!(
-            "flume's store {} of the drive {} is not open: {why}",
-            self.id, self.drive
-        ))
+        self.of_document("controls", "live controls")
+    }
+
+    /// The store's requests to merge with their statuses, as
+    /// `controls` reads the live controls: the open store of the drive's
+    /// `merge_requests`.
+    fn merge_requests(&self) -> Result<Vec<flume_seams::MergeRequestFacts>, String> {
+        self.of_document("merge_requests", "requests to merge")
     }
 
     /// The store's delivery events after `after`, from flume host's open
@@ -3527,8 +3545,9 @@ pub(crate) mod tests {
 
     /// command-line's "A read with a control": a `read` ask gives the
     /// document of the stores. flume host serves the store of `local`,
-    /// which holds one place and a `pause` of `work` answered done, and the
-    /// empty store of an attached drive.
+    /// which holds one place, a `pause` of `work` answered done and a request
+    /// to merge with its status, and the empty store of an attached drive.
+    /// The socket's client reads the controls and the requests from it.
     #[test]
     fn a_read_gives_the_stores_document() {
         kit::run(Setup::default(), |kit| async move {
@@ -3548,11 +3567,31 @@ pub(crate) mod tests {
                 at: "2026-12-11T09:00:05Z".into(),
             };
             let local = Arc::new(flume_fakes::FakeDriveStore::new("flume_local"));
+            let head = "056c3fe5cfcbc85096f914c1e68d74ea88856225";
+            let queued = flume_seams::MergeStatusFacts {
+                status: flume_seams::MergeStatusWord::Queued,
+                place: Some(ONE.into()),
+                active_places: vec![],
+                head: Some(head.into()),
+                reason: None,
+                at: "2026-12-27T10:01:00Z".into(),
+            };
             local.seed(&[
                 launch_of(&place),
                 pause.asked_event(),
                 pause.answered_event(&answer),
+                flume_seams::merge_requested_event("lch-1", 1, head, "2026-12-27T10:00:00Z"),
+                queued.event("lch-1", 1),
             ]);
+            let request = flume_seams::MergeRequestFacts {
+                launch: "lch-1".into(),
+                request_number: 1,
+                head: Some(head.into()),
+                at: "2026-12-27T10:00:00Z".into(),
+                canceled: false,
+                open: false,
+                statuses: vec![queued],
+            };
             pause.answers = vec![answer];
             let held = Arc::new(Held::default());
             held.hold("local", local);
@@ -3578,6 +3617,7 @@ pub(crate) mod tests {
                             "drive": "drv-a",
                             "places": [],
                             "controls": [],
+                            "merge_requests": [],
                             "sync": {"backend": "none"},
                         },
                         {
@@ -3585,6 +3625,7 @@ pub(crate) mod tests {
                             "drive": "local",
                             "places": [place],
                             "controls": [pause],
+                            "merge_requests": [request],
                             "sync": {"backend": "none"},
                         },
                     ],
@@ -3593,6 +3634,12 @@ pub(crate) mod tests {
                 }})
             );
             assert_eq!(line(&mut lines).await, None, "flume host closed it");
+            let drive = SocketDrive::new(Ok(served.socket.clone()), "local");
+            let read = kit
+                .tasks()
+                .core(move |_| (drive.controls(), drive.merge_requests()))
+                .await;
+            assert_eq!(read, (Ok(vec![pause]), Ok(vec![request])));
         });
     }
 
@@ -3660,6 +3707,7 @@ pub(crate) mod tests {
                     "drive": "local",
                     "places": [place],
                     "controls": [],
+                    "merge_requests": [],
                     "sync": {"backend": "none"},
                 }]),
                 "{document}"
@@ -3882,6 +3930,32 @@ pub(crate) mod tests {
                 Some(json!({ "places": [one, two] }))
             );
             assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
+        });
+    }
+
+    /// merge-requests' "A read ask": a read of every place of a store that
+    /// holds an open request to merge does no request, so the store holds no
+    /// status of it.
+    #[test]
+    fn a_read_of_every_place_does_no_merge_request() {
+        kit::run(Setup::default(), |kit| async move {
+            let one = a_place(ONE, "fix/one");
+            let (served, store) = over_a_store(&kit, std::slice::from_ref(&one));
+            store.seed(&[flume_seams::merge_requested_event(
+                "lch-none",
+                1,
+                "056c3fe5cfcbc85096f914c1e68d74ea88856225",
+                "2026-12-27T10:00:00Z",
+            )]);
+            assert_eq!(
+                answer(&served, &json!({"ask": "places", "drive": "local"})).await,
+                Some(json!({ "places": [one] }))
+            );
+            assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
+            let requests = store.merge_requests().expect("the store's requests");
+            assert_eq!(requests.len(), 1);
+            assert!(requests[0].open, "{requests:?}");
+            assert_eq!(requests[0].statuses, vec![], "its statuses");
         });
     }
 

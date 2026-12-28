@@ -19,7 +19,7 @@ pub mod relay;
 use crate::git::ChildCall;
 use asked::{Caller, CommandAsk};
 use clap::{Args, CommandFactory, Parser, Subcommand};
-use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
+use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, MergeAsk, Retry, WaitFor};
 use flume_seams::limits::Address;
 use flume_seams::{
     read_span, AgentState, EndKey, Identity, Launch, PlaceId, Reading, Revision, Secret, StopKind,
@@ -34,6 +34,20 @@ use weir_bounded::Halt;
 /// The priorities that flume's store holds: whole numbers up to 2^53 - 1,
 /// above and below zero.
 const PRIORITIES: std::ops::RangeInclusive<i64> = -9_007_199_254_740_991..=9_007_199_254_740_991;
+
+/// The numbers that a request to merge can have: from 1, as large as flume's
+/// store holds.
+const REQUESTS: std::ops::RangeInclusive<i64> = 1..=9_007_199_254_740_991;
+
+/// The commit that `text` names by its full id: 40 hexadecimal digits, or 64
+/// of a repository of SHA-256.
+fn full_commit(text: &str) -> Result<Revision, String> {
+    let full = matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit());
+    match full {
+        true => Ok(Revision::new(text.to_ascii_lowercase())),
+        false => Err("a commit's full id is 40 hexadecimal digits, or 64".into()),
+    }
+}
 
 /// The variable an agent flume started is named in
 /// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
@@ -402,6 +416,43 @@ enum Command {
         /// The drive whose store is read; it may be left out on a host that
         /// serves one drive, and is refused naming each drive where the host
         /// serves more.
+        #[arg(long, value_name = "DRIVE")]
+        drive: Option<String>,
+    },
+    /// Ask for the merge of a base place's branch, or take the ask back, by
+    /// the place's launch and a number of the caller's own. The same number
+    /// asked again is the same request, so asking twice merges once; a new
+    /// try takes the next number. flume submits the branch to its merge
+    /// queue only while it stands at `--head` and no place on it is still
+    /// working. It answers with the request and each status it has: queued,
+    /// merged, blocked, head-changed, rejected, failed or canceled. It exits
+    /// 0 once the drive's store holds the ask, whatever the status, and 1
+    /// where the store did not take it.
+    Merge {
+        /// The id of the base place's launch, as its caller gave it.
+        #[arg(value_name = "LAUNCH")]
+        launch: String,
+        /// The request's number, from 1, which the caller counts for the
+        /// launch.
+        #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(i64).range(REQUESTS))]
+        number: i64,
+        /// The commit that the caller judged, by its full id: the branch is
+        /// merged only while it stands there.
+        #[arg(
+            long,
+            value_name = "COMMIT",
+            required_unless_present = "cancel",
+            conflicts_with = "cancel",
+            value_parser = full_commit
+        )]
+        head: Option<Revision>,
+        /// Take the request back: its submission is withdrawn from the merge
+        /// queue where it has not landed.
+        #[arg(long)]
+        cancel: bool,
+        /// The drive whose store holds the request; it may be left out on a
+        /// host that serves one drive, and is refused naming each drive
+        /// where the host serves more.
         #[arg(long, value_name = "DRIVE")]
         drive: Option<String>,
     },
@@ -1028,7 +1079,8 @@ impl Command {
             | Command::List { .. }
             | Command::Clone { .. }
             | Command::Prompt { .. }
-            | Command::Launches { .. } => true,
+            | Command::Launches { .. }
+            | Command::Merge { .. } => true,
             Command::Status { .. }
             | Command::Store
             | Command::Open { .. }
@@ -1573,6 +1625,17 @@ fn act(
             core.inbox(&recipient, place.as_ref(), *confirm)
         }
         Command::Launches { after, drive } => build()?.launches(drive.as_deref(), *after),
+        Command::Merge {
+            launch,
+            number,
+            head,
+            cancel: _,
+            drive,
+        } => {
+            // The parser takes exactly one of `--head` and `--cancel`.
+            let ask = head.clone().map_or(MergeAsk::Cancel, MergeAsk::At);
+            build()?.merge(launch, *number, &ask, drive.as_deref())
+        }
         Command::Confirm { keys, recipient } => {
             let core = build()?;
             let recipient = recipient_of(&core, env, recipient)?;

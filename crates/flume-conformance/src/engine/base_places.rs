@@ -2,8 +2,9 @@
 //! merge queue opens and closes and the state flume holds, with no
 //! worktree, whose branch other places are cut from and land on, at any
 //! depth (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more).
-//! It is submitted by name on its caller's retry once none of them is
-//! live (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live),
+//! It is submitted by name on its caller's ask, a retry or a request to
+//! merge ([`super::merge_requests`]), once none of them is live
+//! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live),
 //! its outcome read from the merge queue's record of its branch, and
 //! tidied by the merge queue's close. The kind is the repository's own,
 //! `train`, and nothing of the core reads its name or a depth to tell it.
@@ -477,7 +478,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 
 /// The repository's kind that lands with no stages, so its places are
 /// base places, naming no kind for its fixes.
-fn train() -> Kind {
+pub(crate) fn train() -> Kind {
     kind("train", true, vec![])
 }
 
@@ -555,7 +556,7 @@ pub(crate) fn spring(world: &World) -> Result<PlaceId, String> {
 
 /// A change named `name` launched on `base` and run to its verify stage,
 /// begun: a place that works on the base.
-fn change_working(world: &World, name: &str, base: &str) -> Result<PlaceId, String> {
+pub(crate) fn change_working(world: &World, name: &str, base: &str) -> Result<PlaceId, String> {
     let id = World::id("change", name);
     launched(&world.engine.launch(&Launch {
         base: base.into(),
@@ -578,7 +579,7 @@ fn change_working(world: &World, name: &str, base: &str) -> Result<PlaceId, Stri
 
 /// A change working on `base` archived, so its next settle submits it,
 /// the merge queue's round lands it and its tidy removes it.
-fn change_lands(world: &World, name: &str) -> Result<(), String> {
+pub(crate) fn change_lands(world: &World, name: &str) -> Result<(), String> {
     let id = World::id("change", name);
     archive(world, name);
     world.settle(&id);
@@ -1830,7 +1831,7 @@ fn forecast_clear(world: &World) -> Result<(), String> {
 
 /// The fix `number` of `train--spring` run through: its agent commits on
 /// its branch and delivers, and it lands on `train/spring` and is tidied.
-fn mend_lands(world: &World, number: u32) -> Result<(), String> {
+pub(crate) fn mend_lands(world: &World, number: u32) -> Result<(), String> {
     let fix = mend_fix(number);
     let name = format!("spring-{number}");
     world.settle(&fix);

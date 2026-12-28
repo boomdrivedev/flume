@@ -4,7 +4,7 @@ use flume_seams::{
     CopiesRead, Forecast, Halted, Host, Inbox, LandsOn, LastRead, LaunchedBy, MergeQueue, Owed,
     PassedOver, PlaceRef, ReadAcross, RepositoryRead, RequestRead, Revision, Seconds, Stepped,
     Submission, SubmissionOf, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead,
-    Submitted, WorktreeClaimed, WorktreeReleased,
+    Submitted, Withdrawal, WorktreeClaimed, WorktreeReleased,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -314,6 +314,8 @@ struct QueueState {
     /// The words every read of an entry by its id fails with, none while
     /// each is answered.
     entries_unread: Option<String>,
+    /// Whether a withdraw of an open entry is asked and not done at once.
+    withdraws_later: bool,
     /// What the next takes come to, in order; each one not planned
     /// lands.
     takes: VecDeque<Plan>,
@@ -512,6 +514,14 @@ impl FakeMergeQueue {
     /// and every other call answers; none answers them again.
     pub fn refuse_entry_reads(&self, words: Option<&str>) {
         lock(&self.state).entries_unread = words.map(str::to_string);
+    }
+
+    /// Every withdraw of an open entry answers asked from now on, the entry
+    /// left in the queue until the test lets it go with
+    /// [`FakeMergeQueue::decide_entry`]; or, where not `later`, takes it out
+    /// at once again.
+    pub fn withdraw_later(&self, later: bool) {
+        lock(&self.state).withdraws_later = later;
     }
 
     /// Each worktree's claim it holds, by its place's location, with its
@@ -1755,6 +1765,50 @@ impl MergeQueue for FakeMergeQueue {
                 }
                 SubmissionRead::Found { submission }
             })
+    }
+
+    /// The entry `id` of `base`'s queue taken out where it is open or its
+    /// landing is held, logged as `withdraw #<id> of <base>`; asked and left
+    /// where a test has it so; decided where it left the queue first, and
+    /// refused where the queue holds no such entry or cannot be read.
+    fn withdraw(&self, repository: &str, base: &str, id: &str) -> Withdrawal {
+        self.log.push(format!("withdraw #{id} of {base}"));
+        let (entry, later) = {
+            let queue = lock(&self.state);
+            if let Some(reason) = &queue.unreadable {
+                return Withdrawal::Refused {
+                    reason: reason.clone(),
+                };
+            }
+            let entry = queue
+                .submissions
+                .iter()
+                .filter(|((at, _), _)| at == repository)
+                .flat_map(|(_, all)| all.iter())
+                .find(|submission| submission.target == base && submission.id == id)
+                .cloned();
+            (entry, queue.withdraws_later)
+        };
+        let Some(entry) = entry else {
+            return Withdrawal::Refused {
+                reason: format!("{base} has no entry #{id}"),
+            };
+        };
+        match entry.state {
+            SubmissionState::Withdrawn => Withdrawal::Withdrawn,
+            SubmissionState::Waiting
+            | SubmissionState::UnderTest
+            | SubmissionState::Held { .. } => {
+                if later {
+                    return Withdrawal::Asked;
+                }
+                self.set_state(repository, &entry, SubmissionState::Withdrawn);
+                Withdrawal::Withdrawn
+            }
+            SubmissionState::Landed { .. }
+            | SubmissionState::Failed { .. }
+            | SubmissionState::Conflict { .. } => Withdrawal::Decided,
+        }
     }
 
     /// The take `id` of `base` into `branch`, whoever made it, as

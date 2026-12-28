@@ -1160,6 +1160,13 @@ pub use drive::livestore::ShutWait;
 /// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
 pub use drive::livestore::ControlsWait;
 
+/// weir-resident's wait on the open requests to merge in flume's store, as
+/// the drive store's profile gives it from
+/// `LiveStoreDrive::follow_merge_requests`. So flume host's lead names no item
+/// of LiveStore (code-outside-a-profile-names-no-tool,
+/// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+pub use drive::livestore::MergeRequestsWait;
+
 /// weir-resident's wait on the offers, takes and declines of flume's
 /// store, as the drive store's profile gives it from
 /// `LiveStoreDrive::follow_offers`. So flume host's lead names no item of

@@ -25,7 +25,9 @@
 //! - Version 10: every fact of a place, each event naming its place, its
 //!   lease, its cause and its time.
 //!
-//! flume makes no event of versions 6, 7 and 9, and does nothing of one.
+//! flume makes no event of versions 6 and 7, and does nothing of one. Of
+//! version 9 it makes and does the three events of a merge that a caller
+//! asks for, and no other.
 //! [`host`] holds the events of the computer's own store, which never leave
 //! it. This crate also says what the events mean.
 
@@ -67,6 +69,11 @@ pub const DELIVERIES: u32 = 4;
 /// (a-host-declines-an-offer-once-for-each-lack-it-names,
 /// a-launch-is-offered-only-to-hosts-that-can-take-it).
 pub const DECLINES: u32 = 5;
+
+/// The version of flume's store that holds a request to merge a base
+/// place's branch, its cancel and its statuses. flume commits an event of
+/// it only to a store that speaks it.
+pub const MERGES: u32 = 9;
 
 /// Each event that names its maker, `v<N>.<Name>`, with the field that
 /// names it, as the cloud names them for flume's store
@@ -117,8 +124,14 @@ fn event_of(name: &str) -> Option<&str> {
 }
 
 mod event;
+mod merges;
 mod offers;
 mod places;
+
+pub use merges::{
+    merge_cancel_requested_event, merge_requested_event, MergeRequestFacts, MergeRequests,
+    MergeStatusFacts, MergeStatusWord,
+};
 
 pub use offers::{
     launch_declined_event, lease_taken_event, DeclineFacts, NumberFacts, OfferFacts, OfferedFacts,

@@ -40,7 +40,14 @@ setup = "proto"
 # site:release too, so a bolt's version carries the files a version of main
 # does.
 [branches."bolt/*"]
-required = ["#check-static", "#check-fast", "#check-openspec", "site:release"]
+required = [
+  "#check-static",
+  # A bolt's slow tests run elsewhere before it goes to main, and main still
+  # asks for them.
+  # "#check-fast",
+  "#check-openspec",
+  "site:release",
+]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
 parallel = 4

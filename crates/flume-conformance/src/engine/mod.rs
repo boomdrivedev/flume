@@ -44,6 +44,7 @@ pub mod launching;
 pub mod list;
 pub mod live_controls;
 pub mod made_things;
+pub mod merge_requests;
 pub mod message_delivery;
 pub mod messages;
 pub mod nothing_left;
