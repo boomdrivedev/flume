@@ -1162,7 +1162,8 @@ pub const OFFERED_DRIVE: &str = "drv-offers";
 pub const OFFERED: &str = "acme/atlas";
 
 /// One offer of planning's, as `v1.LaunchOffered` gives it, or as
-/// `v7.LaunchOffered` does where it holds `parameters`: by default
+/// `v7.LaunchOffered` does where it holds `parameters`, or as
+/// `v9.LaunchOffered` does where it holds `work`: by default
 /// the kind `fix` named `store-drives` in `acme/atlas` on `main`, with a
 /// brief, in no stream named, at priority 0.
 #[derive(Clone, Debug)]
@@ -1181,6 +1182,12 @@ pub struct Offer {
     pub hold_submission: bool,
     /// Version 7's `parameters`, text or null. None in version 1.
     pub parameters: Option<serde_json::Value>,
+    /// The id of version 9's `planned_work`, a bolt's for a base place and
+    /// else a unit's. None in versions 1 and 7.
+    pub work: Option<String>,
+    /// The commit of version 9's `saved`, saved under lease 1 of
+    /// `launch-saved`.
+    pub saved: Option<String>,
 }
 
 impl Offer {
@@ -1201,10 +1208,13 @@ impl Offer {
             intent: None,
             hold_submission: false,
             parameters: None,
+            work: None,
+            saved: None,
         }
     }
 
-    /// `v1.LaunchOffered` of the offer, or `v7.LaunchOffered`.
+    /// `v1.LaunchOffered` of the offer, `v7.LaunchOffered` or
+    /// `v9.LaunchOffered`.
     pub fn event(&self) -> Event {
         let mut args = serde_json::json!({
             "launch": self.launch,
@@ -1221,6 +1231,21 @@ impl Offer {
             "hold_submission": self.hold_submission,
         });
         let name = match &self.parameters {
+            parameters if self.work.is_some() || self.saved.is_some() => {
+                args["parameters"] = parameters.clone().unwrap_or_default();
+                let fields = args.as_object_mut().expect("an object");
+                fields.remove("hold_submission");
+                if let Some(id) = &self.work {
+                    let type_ = if self.kind == "train" { "bolt" } else { "unit" };
+                    args["planned_work"] = serde_json::json!({"type": type_, "id": id});
+                }
+                if let Some(head) = &self.saved {
+                    args["saved"] = serde_json::json!({
+                        "head": head, "launch": "launch-saved", "lease": 1, "stage": "code",
+                    });
+                }
+                name_of::<v9::LaunchOffered>()
+            }
             Some(parameters) => {
                 args["parameters"] = parameters.clone();
                 name_of::<v7::LaunchOffered>()

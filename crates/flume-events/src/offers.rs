@@ -1,22 +1,43 @@
 //! What flume's store gives of each launch that planning offers: the fold
-//! of `v1.LaunchOffered`, `v7.LaunchOffered`, `v1.LeaseTaken` and
-//! `v5.LaunchDeclined`, in the order the store gives them, into one [`OfferFacts`] for each launch
+//! of `v1.LaunchOffered`, `v7.LaunchOffered`, `v9.LaunchOffered`,
+//! `v1.LeaseTaken` and `v5.LaunchDeclined`, in the order the store gives them, into one [`OfferFacts`] for each launch
 //! (a-launch-is-offered-only-to-hosts-that-can-take-it,
 //! one-host-at-a-time-holds-a-launchs-numbered-lease,
 //! planning-renews-a-taken-lease-while-its-host-is-alive). The drive store
 //! gives the events in its settled order, so the first take of a lease that
 //! the fold gives is the first that every host of the drive reads.
 
-use crate::{v1, v5, v7, Event};
+use crate::{v1, v5, v7, v9, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-/// A launch as planning's newest offer gives it, `v1.LaunchOffered`'s or
-/// `v7.LaunchOffered`'s facts: the lease's number and expiry, the repository's `owner/name`, the
+/// The unit or the bolt of the drive's plan that a launch runs, as
+/// `v9.LaunchOffered` gives it: its type, `unit` or `bolt`, and its id in
+/// Rollway's store.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedWorkFacts {
+    #[serde(rename = "type")]
+    pub type_: String,
+    pub id: String,
+}
+
+/// The saved commit that an offer names to go on from, as
+/// `v9.LaunchOffered` gives it: the commit, and the launch and the lease's
+/// number that it was saved under.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedFacts {
+    pub head: String,
+    pub launch: String,
+    pub lease: i64,
+}
+
+/// A launch as planning's newest offer gives it, `v1.LaunchOffered`'s,
+/// `v7.LaunchOffered`'s or `v9.LaunchOffered`'s facts: the lease's number and expiry, the repository's `owner/name`, the
 /// kind's identity, the place's name, the brief, the base, the stream, the
 /// priority, the intent and whether its submission is held; and the
-/// parameters, byte for byte, which version 7 alone can give and flume
-/// never reads (a-launch-carries-parameters-that-flume-never-reads).
+/// parameters, byte for byte, which version 1 cannot give and flume never
+/// reads (a-launch-carries-parameters-that-flume-never-reads). Version 9
+/// alone gives the planned work and the saved commit, and has no hold.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfferedFacts {
     pub lease: i64,
@@ -31,6 +52,10 @@ pub struct OfferedFacts {
     pub intent: Option<String>,
     pub hold_submission: bool,
     pub parameters: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned_work: Option<PlannedWorkFacts>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<SavedFacts>,
 }
 
 impl From<&v1::LaunchOffered> for OfferedFacts {
@@ -48,6 +73,8 @@ impl From<&v1::LaunchOffered> for OfferedFacts {
             intent: offered.intent.clone(),
             hold_submission: offered.hold_submission,
             parameters: None,
+            planned_work: None,
+            saved: None,
         }
     }
 }
@@ -67,8 +94,45 @@ impl From<&v7::LaunchOffered> for OfferedFacts {
             intent: offered.intent.clone(),
             hold_submission: offered.hold_submission,
             parameters: offered.parameters.clone(),
+            planned_work: None,
+            saved: None,
         }
     }
+}
+
+impl From<&v9::LaunchOffered> for OfferedFacts {
+    fn from(offered: &v9::LaunchOffered) -> OfferedFacts {
+        OfferedFacts {
+            lease: offered.lease,
+            expires_at: offered.expires_at.0.clone(),
+            repository: offered.repository.clone(),
+            kind: offered.kind.clone(),
+            name: offered.name.clone(),
+            brief: offered.brief.clone(),
+            base: offered.base.clone(),
+            stream: offered.stream.clone(),
+            priority: offered.priority,
+            intent: offered.intent.clone(),
+            hold_submission: false,
+            parameters: offered.parameters.clone(),
+            planned_work: offered.planned_work.as_ref().map(|work| PlannedWorkFacts {
+                type_: word(&work.type_),
+                id: work.id.clone(),
+            }),
+            saved: offered.saved.as_ref().map(|saved| SavedFacts {
+                head: saved.head.0.clone(),
+                launch: saved.launch.0.clone(),
+                lease: saved.lease,
+            }),
+        }
+    }
+}
+
+/// The name alone of the kind `kind`, which can be a whole identity,
+/// `<source>/<name>@<version>`.
+fn kind_name(kind: &str) -> &str {
+    let named = kind.rsplit('/').next().unwrap_or(kind);
+    named.split('@').next().unwrap_or(named)
 }
 
 /// A host's take of a lease, as `v1.LeaseTaken` gives it: the place it
@@ -141,6 +205,21 @@ pub struct OfferFacts {
 }
 
 impl OfferFacts {
+    /// Whether this launch and `other` are tries of one planned work, in one
+    /// repository and under one kind and name, so that the later one goes on
+    /// from the branch that the earlier one left. An offer that names no
+    /// planned work is another try of none
+    /// (a-unit-that-came-back-is-tried-again-or-dropped).
+    pub fn tries_the_work_of(&self, other: &OfferFacts) -> bool {
+        let (ours, theirs) = (&self.offer, &other.offer);
+        self.launch != other.launch
+            && ours.planned_work.is_some()
+            && ours.planned_work == theirs.planned_work
+            && ours.repository == theirs.repository
+            && ours.name == theirs.name
+            && kind_name(&ours.kind) == kind_name(&theirs.kind)
+    }
+
     /// The lease numbered `number`, when an event names it.
     pub fn number(&self, number: i64) -> Option<&NumberFacts> {
         self.leases.iter().find(|held| held.number == number)
@@ -187,8 +266,8 @@ impl Offers {
 
     /// The fold of one event:
     ///
-    /// - `v1.LaunchOffered` or `v7.LaunchOffered`, one launch's offers in
-    ///   either form alike, makes its number's lease where none is held,
+    /// - `v1.LaunchOffered`, `v7.LaunchOffered` or `v9.LaunchOffered`, one
+    ///   launch's offers in each form alike, makes its number's lease where none is held,
     ///   sets the number's expiry to its own, and where its number is at
     ///   least the launch's newest, makes it the newest and its facts the
     ///   offer's.
@@ -200,6 +279,7 @@ impl Offers {
         match event {
             Event::LaunchOffered(offered) => self.offer(&offered.launch, offered.into()),
             Event::V7LaunchOffered(offered) => self.offer(&offered.launch, offered.into()),
+            Event::V9LaunchOffered(offered) => self.offer(&offered.launch, offered.into()),
             Event::LeaseTaken(taken) => {
                 let launch = self.launch_mut(&taken.launch);
                 number_mut(&mut launch.leases, taken.lease)
@@ -514,6 +594,52 @@ mod tests {
         );
         assert_eq!(newest(&[seventh(2, json!(text)), first(1)]), (2, given));
         assert_eq!(newest(&[seventh(1, json!(text)), first(2)]), (2, None));
+    }
+
+    /// launch-offers' "An offer of version 9": it folds as the other two
+    /// forms do, with its parameters, its planned work and its saved commit,
+    /// and with no hold; and two launches are tries of one work only where
+    /// both name it, in one repository and under one kind and name.
+    #[test]
+    fn an_offer_of_version_9_names_its_work_and_its_saved_commit() {
+        let ninth = |launch: &str, lease: i64, id: Option<&str>, kind: &str, name: &str| {
+            let mut args = offered(launch, lease, "2026-12-11T11:00:00Z", name).args();
+            let fields = args.as_object_mut().expect("an object");
+            fields.remove("hold_submission");
+            args["kind"] = kind.into();
+            args["parameters"] = json!("{}");
+            if let Some(id) = id {
+                args["planned_work"] = json!({"type": "unit", "id": id});
+            }
+            args["saved"] = json!({
+                "head": "5598233e9f0c2b3a5598233e9f0c2b3a5598233e",
+                "launch": "one",
+                "lease": 1,
+                "stage": "code",
+            });
+            Event::read("v9.LaunchOffered", args).expect("an offer of version 9")
+        };
+        let of = |event: Event| Offers::of(&[event]).offers().remove(0);
+        let first = offered("one", 1, "2026-12-11T10:00:00Z", "first");
+        let offers =
+            Offers::of(&[first, ninth("one", 2, Some("u-1"), "flume/fix@2", "first")]).offers();
+        assert_eq!(offers.len(), 1, "{offers:?}");
+        let offer = &offers[0].offer;
+        assert_eq!((offers[0].lease, offer.hold_submission), (2, false));
+        assert_eq!(offer.parameters.as_deref(), Some("{}"));
+        let work = offer.planned_work.as_ref().expect("its work");
+        assert_eq!((work.type_.as_str(), work.id.as_str()), ("unit", "u-1"));
+        let saved = offer.saved.as_ref().expect("its saved commit");
+        assert_eq!((saved.launch.as_str(), saved.lease), ("one", 1));
+
+        let again = |id, kind, name| of(ninth("two", 1, id, kind, name));
+        let tries = |other: OfferFacts| other.tries_the_work_of(&offers[0]);
+        assert!(tries(again(Some("u-1"), "flume/fix@3", "first")));
+        assert!(!tries(again(Some("u-2"), "flume/fix@2", "first")));
+        assert!(!tries(again(None, "flume/fix@2", "first")));
+        assert!(!tries(again(Some("u-1"), "flume/chore@2", "first")));
+        assert!(!tries(again(Some("u-1"), "flume/fix@2", "second")));
+        assert!(!offers[0].tries_the_work_of(&offers[0]), "a try of itself");
     }
 
     /// The guard against a repeated take or decline: a host's second take

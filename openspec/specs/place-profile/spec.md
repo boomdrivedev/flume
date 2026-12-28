@@ -233,6 +233,15 @@ the branch left at its head (78, 83;
 - **WHEN** the test `a_kept_branch_is_taken_up_at_its_head` makes a place over a scratch repository, commits a file in it, removes the place, has remove-branch keep its branch, and then asks take-up at the branch's head and, at another location, at the head's parent
 - **THEN** the first take-up gives a worktree on the branch at its head holding the file, with nothing uncommitted, and the second is refused naming the branch's head, the branch still at that head and nothing at the second location (78, 83)
 
+### Requirement: A kept branch moves aside by git's own rename
+
+The place profile SHALL move a branch aside by `git branch -m <branch> <to>`, never by `-M`, so git takes the head as it stands and refuses a name that is taken (`one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: A branch renamed over a scratch repository
+
+- **WHEN** the place seam's scenario `place: set-aside moves a branch to another name at its head, and refuses a name that is taken and a branch that stands not` runs over the git worktree profile
+- **THEN** the commit stands under the new name, and a name that is taken keeps its own head
+
 ### Requirement: A branch at the commit its work ended at goes with no judgement
 
 Where the place profile's remove-branch is given a commit and the branch's head, read in flume's own process, is that commit, the profile SHALL remove the branch by `git branch -D` and run no `git cherry`. A branch that git refuses to delete, such as one that a worktree has checked out, SHALL be kept and answered as refused with git's words, and one that is gone by then SHALL be answered as gone (`a-branch-goes-only-when-its-base-holds-each-change-of-it`, `flumes-reads-start-no-git-process`).

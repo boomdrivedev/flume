@@ -406,6 +406,9 @@ impl Place for Inside {
     fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
         self.0.take_up(repository, branch, head, location)
     }
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.0.set_aside(repository, branch, to)
+    }
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.0.ready(place, revision)
     }

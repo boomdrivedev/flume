@@ -151,6 +151,10 @@ impl Place for Bound {
         self.profile().take_up(repository, branch, head, location)
     }
 
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.profile().set_aside(repository, branch, to)
+    }
+
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.profile().ready(place, revision)
     }
@@ -1818,6 +1822,10 @@ impl Place for Asked {
     fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
         self.ask("take_up")
             .take_up(repository, branch, head, location)
+    }
+
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.ask("set_aside").set_aside(repository, branch, to)
     }
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {

@@ -934,6 +934,15 @@ impl Place for GitWorktree {
         }
     }
 
+    /// git's own rename, which takes the branch's head as it stands, so a
+    /// commit made on it meanwhile goes with it, and refuses a name that is
+    /// taken.
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.git(repository).rename_branch(branch, to)?;
+        branch_head(repository, to)
+            .ok_or_else(|| format!("the head of {to} could not be read once {branch} was moved"))
+    }
+
     /// The steps the resolver handed, built for `revision`, the revision
     /// the place's launch read
     /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).

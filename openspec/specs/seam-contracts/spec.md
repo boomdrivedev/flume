@@ -1682,6 +1682,15 @@ leave the branch where it stood and nothing of its own at the location
 - **WHEN** the place seam's scenario `place: take-up makes a worktree on a branch that stands at the head named, and refuses another head, a branch that stands not and an occupied location` runs against the fake and against the git worktree profile
 - **THEN** the worktree reads the branch at the head named, a take-up naming another head is refused naming the branch's head, one of a branch that stands not is refused, one over an occupied location is refused, and after each refusal the branch's head and the location are as they stood (78, 83)
 
+### Requirement: The place seam moves a kept branch aside
+
+The place seam's set-aside SHALL move a branch to another name with every commit it holds, and answer its head there. It SHALL refuse where a branch of the new name stands or the branch stands not, and leave each branch where it stood (`one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: Set-aside over each place profile
+
+- **WHEN** the place seam's scenario `place: set-aside moves a branch to another name at its head, and refuses a name that is taken and a branch that stands not` runs against the fake and against the git worktree profile
+- **THEN** the branch stands under its new name at the head it had and no more under its old one, and after each refusal both branches stand at the heads they had
+
 ### Requirement: The fetcher's refresh
 
 The fetcher seam SHALL give refresh: the one-line command that has the host's fetcher bring the host's copy of a repository up from its remotes, run in a place's worktree, where the host's fetcher is a resident other than flume; or none where flume fetches for itself. Each profile SHALL give it, with no default. Forming it SHALL ask nothing and run nothing (`flume-reads-whether-a-host-runs-sluice-from-one-fact`).

@@ -1617,9 +1617,10 @@ const ENDS: [&str; 2] = [
 /// The names of a launch's offer, a host's take and a host's decline,
 /// which the profile reads from the store's log
 /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
-pub(super) const OFFER_EVENTS: [&str; 4] = [
+pub(super) const OFFER_EVENTS: [&str; 5] = [
     name_of::<flume_events::v1::LaunchOffered>(),
     name_of::<flume_events::v7::LaunchOffered>(),
+    name_of::<flume_events::v9::LaunchOffered>(),
     name_of::<flume_events::v1::LeaseTaken>(),
     name_of::<flume_events::v5::LaunchDeclined>(),
 ];
@@ -1740,6 +1741,7 @@ pub fn schema() -> SchemaBuilder {
         // parameters stay in the log, since the row is there to wake a wait.
         .materialize::<v1::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
         .materialize::<v7::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
+        .materialize::<v9::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
         // A delivery's events are read from the store's log, and make no
         // row of any table.
         .materialize::<v4::Delivery, _>(|e, _| kept(&e))
@@ -1758,8 +1760,6 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v9::Confirmation, _>(|e, _| kept(&e))
         .materialize::<v9::Known, _>(|e, _| kept(&e))
         .materialize::<v9::MoveSigned, _>(|e, _| kept(&e))
-        // It names a saved commit to go on from, which no launch here can do.
-        .materialize::<v9::LaunchOffered, _>(|e, _| kept(&e))
         // A request to merge opens its row at its first event and again
         // after `blocked`, unless it is canceled. A cancel opens it until its
         // status is `canceled` or `merged`, and any other status ends that.
@@ -2012,7 +2012,7 @@ mod tests {
     /// definition": a live control's ask and its answer, a request to merge,
     /// its cancel and its status, a delivery's four
     /// events, a launch's offer, a take and a decline, and a place's
-    /// launches, and the check of each as read, with version 9's offer,
+    /// launches, and the check of each as read, with version 9's
     /// delivery events and launch passed over, answers nothing
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
@@ -2030,13 +2030,11 @@ mod tests {
             [
                 "v1.LaunchOffered",
                 "v7.LaunchOffered",
+                "v9.LaunchOffered",
                 "v1.LeaseTaken",
                 "v5.LaunchDeclined"
             ]
         );
-        // flume takes no offer of version 9, which can name a saved commit
-        // to go on from, and no launch of flume's does so.
-        let offers = [name_of::<flume_events::v9::LaunchOffered>()];
         // flume makes and reads a delivery's events in version 4 alone, so
         // no store of its own holds one of version 9.
         let deliveries = [
@@ -2057,7 +2055,7 @@ mod tests {
             (&MERGE_ASKS, &[]),
             (&[MERGE_STATUS], &[]),
             (&DELIVERY_EVENTS, &deliveries),
-            (&OFFER_EVENTS, &offers),
+            (&OFFER_EVENTS, &[]),
             (&LAUNCHES, &launches),
         ];
         for (read, passed_over) in selections {
