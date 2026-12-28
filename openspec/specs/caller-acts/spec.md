@@ -123,7 +123,7 @@ submit nothing of the place it drops
 
 #### Scenario: A drop with nobody watching lands nothing
 
-- **WHEN** no caller keeps watch, a fix's quiet agent has committed, and a caller drops the fix (`offered_places::a_next_try_goes_on_from_the_branch_of_an_offer_in_the_store`)
+- **WHEN** no caller keeps watch, a fix's quiet agent has committed, and a caller drops the fix (the engine scenario `a_second_try_goes_on_from_the_kept_branch`)
 - **THEN** the merge queue is asked to submit nothing, the branch is kept at that commit, and a later try of the work goes on from it
 
 ### Requirement: Finish
