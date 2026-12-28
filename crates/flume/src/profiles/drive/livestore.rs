@@ -948,6 +948,11 @@ impl DriveStore for LiveStoreDrive {
         self.read(|kept| Ok(Offers::of(kept.drives(&OFFER_EVENTS, true)?).offers()))
     }
 
+    /// The fold of the launch's own events alone, found by its id.
+    fn offer_of(&self, launch: &str) -> Result<Option<OfferFacts>, String> {
+        self.read(|kept| Ok(Offers::of(kept.offering(launch)?).offers().pop()))
+    }
+
     /// The versions the store was opened speaking: those the cloud speaks
     /// through `profiles::drive_store`, or those a test opened it with.
     fn speaks(&self, version: u32) -> bool {
@@ -1612,7 +1617,7 @@ const ENDS: [&str; 2] = [
 /// The names of a launch's offer, a host's take and a host's decline,
 /// which the profile reads from the store's log
 /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
-const OFFER_EVENTS: [&str; 4] = [
+pub(super) const OFFER_EVENTS: [&str; 4] = [
     name_of::<flume_events::v1::LaunchOffered>(),
     name_of::<flume_events::v7::LaunchOffered>(),
     name_of::<flume_events::v1::LeaseTaken>(),

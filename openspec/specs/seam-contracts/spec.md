@@ -1517,6 +1517,15 @@ The drive store seam SHALL give, for each launch that its settled events offer: 
 - **WHEN** the drive store scenario `offers_takes_and_declines_in_settled_order` commits planning's offer at lease 1, an offer at lease 1 with a later expiry, the takes of lease 1 by the hosts `b` and then `a`, an offer at lease 2 and the host `a`'s decline of lease 2, and reads the offers
 - **THEN** the launch's newest lease is 2 with its expiry, lease 1 holds the takes of `b` and `a` in that order, lease 2 holds `a`'s decline, and the offer's facts are lease 2's
 
+### Requirement: The drive store gives one launch's offer by its id
+
+The drive store seam SHALL give the offers, takes and declines of one launch by its id, as it gives them among every launch's, or none where no settled event offers it. The drive store's profile SHALL read no other launch's events for it, so what a place's lease costs does not grow with the launches beside it.
+
+#### Scenario: One launch by its id
+
+- **WHEN** the test `the_profile_reads_offers_takes_and_declines_in_settled_order` asks the profile for the launch by its id, and for an id that no event offers
+- **THEN** the first answer is what the offers give of the launch, and the second is none
+
 ### Requirement: The host gives its clone of a repository
 
 The host seam SHALL give the folder of the host's one clone of a repository by its `owner/name`, the folder that holds the clone's bare repository under the root of clones that the host's configuration names, or none where there is no clone there. It SHALL name no tool (`flume-hosts-clone-is-the-hosts-one-clone-of-a-repository`).

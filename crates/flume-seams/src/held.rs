@@ -38,8 +38,9 @@ pub struct HeldState {
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(default)]
     pub priority_from: PriorityHeld,
-    /// The clues last shown for the place, so a settle shows them again
-    /// only when they change. Never read to decide anything.
+    /// The clues last shown for the place, but for the count of the places on
+    /// its base, so a settle shows them again only when they change. Never
+    /// read to decide anything.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shown: Option<String>,
     /// Every end the place has had, in order, each recorded once by its

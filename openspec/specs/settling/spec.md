@@ -1509,6 +1509,15 @@ One settle of one place SHALL read from flume's stores only the events that it d
 - **WHEN** the same test settles a base place with 20 places on its branch and then with 200, each time after one new event of the base place
 - **THEN** each settle reads the new rows alone, and the store gives out the events of no place that did not move
 
+### Requirement: What other places do adds no event to a place
+
+What other places do SHALL add no event to a place, and each read that a settle makes of a place SHALL give the events of that place alone (`a-settle-reads-only-the-places-where-something-is-pending`).
+
+#### Scenario: One among 3 and one among 30
+
+- **WHEN** the test `a_place_is_given_as_much_among_3_places_as_among_30` holds, over real stores and the fakes, 3 live places on one base and then 30, settled at each launch, and reads one place's events, facts, records and path, and settles it after one new event of it
+- **THEN** each event and each record given is of that place, and each read and the settle are given as many with 30 places as with 3
+
 ### Requirement: A restart reads no old event again
 
 A restart of a stage SHALL read from flume's stores only the events that flume host did not read before, however often the stage started. The count of its earlier runs SHALL change none of this.

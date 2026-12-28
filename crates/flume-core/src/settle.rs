@@ -754,7 +754,10 @@ impl Engine {
     /// `flume status --line` reads them, and the count of the places of
     /// its repository on its base, in the place's terminal. A clue is
     /// display only: one that fails is logged and fails nothing, and
-    /// nothing reads one back.
+    /// nothing reads one back. The count is kept in memory and in no event:
+    /// it moves with other places, and an event of it would make each settle
+    /// of this place cost more for them
+    /// (a-settle-reads-only-the-places-where-something-is-pending).
     fn show(&self, id: &PlaceId) {
         let Some(read) = self.store.read(id) else {
             return;
@@ -772,10 +775,7 @@ impl Engine {
             base_place(&held.place.kind).then(|| on_branch_in(&every, &held.place).len());
         clues.line = self.line_with(&held, on_branch, None).short;
         let place = &held.place;
-        let key = format!(
-            "{} · {}; {}; {}",
-            clues.stage, clues.state, clues.line, clues.base
-        );
+        let key = format!("{} · {}; {}", clues.stage, clues.state, clues.line);
         // As the event that says so holds it, so what is compared is what was
         // stored.
         let host = Known {
@@ -783,7 +783,10 @@ impl Engine {
             ..Known::default()
         };
         let key = clean(&key, &crate::joined::known(&held, &host)).words;
-        if held.shown.as_ref() == Some(&key) {
+        let store_id = crate::drive::store_id(held.trace.as_ref());
+        let base_shown = store_id.as_ref().and_then(|id| self.store.base_shown(id));
+        let recorded = held.shown.as_ref() == Some(&key);
+        if recorded && base_shown == Some(clues.base) {
             return;
         }
         let shown = match self.place_terminal(&held) {
@@ -795,7 +798,12 @@ impl Engine {
                 self.log(&format!("the clues of {id} did not show: {reason}"));
             }
             Shown::Shown | Shown::ShowsNone => {
-                self.ask(id, CluesShown { key });
+                if let Some(id) = store_id {
+                    self.store.keep_base_shown(id, clues.base);
+                }
+                if !recorded {
+                    self.ask(id, CluesShown { key });
+                }
             }
         }
     }

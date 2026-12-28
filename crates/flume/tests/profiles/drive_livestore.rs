@@ -489,7 +489,11 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
                         .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
                 }
                 drive.commit(&[declined]).expect("the decline");
-                drive.offers().expect("the offers")
+                let offers = drive.offers().expect("the offers");
+                let of = |launch: &str| drive.offer_of(launch).expect("the launch's offer");
+                assert_eq!(of(LAUNCH).as_ref(), offers.first(), "the launch's alone");
+                assert_eq!(of(OTHER), None, "a launch that nothing offers");
+                offers
             })
             .await;
         assert_eq!(offers.len(), 1, "{offers:?}");

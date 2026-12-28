@@ -2020,6 +2020,10 @@ impl DriveStore for Telling<dyn DriveStore> {
         self.store.offers()
     }
 
+    fn offer_of(&self, launch: &str) -> Result<Option<flume_seams::OfferFacts>, String> {
+        self.store.offer_of(launch)
+    }
+
     fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
         let taken = self.store.commit(events)?;
         if taken > 0 {

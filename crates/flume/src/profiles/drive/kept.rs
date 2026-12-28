@@ -8,6 +8,7 @@
 //! materializers of the store's tables read it too, so a place's events here
 //! are those that the table `place_events` keeps of it, in its order.
 
+use super::livestore::OFFER_EVENTS;
 use flume_events::{host, name_of, Checkers, Event};
 use flume_seams::{MoveFacts, PlaceFacts, Places};
 use livestore_core::SeqNum;
@@ -197,6 +198,8 @@ struct Index {
     /// The place that the first ask of each live control names.
     controls: HashMap<String, Option<String>>,
     names: HashMap<&'static str, Vec<usize>>,
+    /// The offers, takes and declines of each launch, by its id.
+    launches: HashMap<String, Vec<usize>>,
     registrations: BTreeMap<String, Registration>,
 }
 
@@ -252,6 +255,11 @@ impl Index {
             of.every.push(at);
             if entry.decides() {
                 of.deciding.push(at);
+            }
+        }
+        if OFFER_EVENTS.contains(&entry.name) {
+            if let Some(launch) = field("launch") {
+                self.launches.entry(launch).or_default().push(at);
             }
         }
         self.names.entry(entry.name).or_default().push(at);
@@ -448,6 +456,18 @@ impl Kept {
     /// not read.
     pub(super) fn drives(&self, names: &[&str], settled: bool) -> Result<Vec<&Event>, String> {
         let events = self.named(names, 0, settled).map(Entry::drive);
+        events.filter_map(Result::transpose).collect()
+    }
+
+    /// The offers, takes and declines of the launch `launch`, in the store's
+    /// order, up to the border alone. Or why one of them does not read.
+    pub(super) fn offering(&self, launch: &str) -> Result<Vec<&Event>, String> {
+        let of = self
+            .kept
+            .launches
+            .get(launch)
+            .map_or(&[][..], Vec::as_slice);
+        let events = self.kept.at(of).map(Entry::drive);
         events.filter_map(Result::transpose).collect()
     }
 

@@ -9,7 +9,8 @@ use flume_conformance::engine::world::{kind, launch, launched, World, REPOSITORY
 use flume_core::{Engine, Retry};
 use flume_fakes::Plan;
 use flume_seams::{
-    AgentState, DriveStore, Event, Launch, PlaceId, StageState, SubmissionState, LOCAL_DRIVE,
+    AgentState, DriveStore, Event, HostRecords, Launch, PlaceId, StageState, SubmissionState,
+    LOCAL_DRIVE,
 };
 use serde_json::json;
 use weir_resident::kit::{self, Setup};
@@ -227,6 +228,61 @@ fn one_settle_costs_the_same_among_20_places_and_200() {
     assert!(base.1.drive.rows >= 1, "the event is read");
 
     assert_eq!(settles_among(200), few, "among 200 places and among 20");
+}
+
+/// What each read that a settle makes of one place gives out, by its name,
+/// with `among` places on one base, and what that place's settle gives out
+/// after one new event of it. Nobody keeps watch over the stores, so each
+/// launch settles every place first, as a watch does over time.
+fn given_of_one(real: &RealStores, among: usize) -> Vec<(&'static str, [u64; 2])> {
+    let world = &real.world;
+    let engine = real.engine();
+    engine.on_host_start();
+    world.queue.moves_on_its_own();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("train", true, vec![])]);
+    launched(&engine.launch(&launch("train", "spring", None))).expect("the base place");
+    let id = at_work(world, &engine, "one");
+    for n in 1..among {
+        at_work(world, &engine, &format!("n{n:03}"));
+    }
+    engine.settle(Some(&id));
+
+    let (drive, host) = (&real.drive, &real.host);
+    let of = host.registered_at(&id.0).expect("the registration");
+    let of = of.expect("the place's id");
+    let events = drive.events_of(&of).expect("its events");
+    assert!(events.iter().all(|event| event.place() == Some(&of)));
+    let records = host.records_of(&of).expect("its records");
+    assert!(records.iter().all(|record| record.place() == Some(&of)));
+
+    let given = |act: &dyn Fn()| {
+        let cost = cost(real, act);
+        [cost.drive.given, cost.host.given]
+    };
+    let mut every = vec![
+        ("its events", given(&|| drop(drive.events_of(&of)))),
+        ("its facts", given(&|| drop(drive.place(&of)))),
+        ("its records", given(&|| drop(host.records_of(&of)))),
+        ("its path", given(&|| drop(host.registered_at(&id.0)))),
+    ];
+    one_event(real, &engine, &id);
+    every.push(("its settle", given(&|| drop(engine.settle(Some(&id))))));
+    every
+}
+
+/// settling's "One among 3 and one among 30".
+#[test]
+fn a_place_is_given_as_much_among_3_places_as_among_30() {
+    let among = |among| {
+        kit::run(Setup::default(), move |kit| async move {
+            let real = RealStores::open(&kit).await;
+            let given = kit.tasks().core(move |_| given_of_one(&real, among));
+            given.await
+        })
+    };
+    assert_eq!(among(30), among(3), "among 30 places and among 3");
 }
 
 /// settling's "Nine restarts of one stage".
