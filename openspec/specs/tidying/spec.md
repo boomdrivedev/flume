@@ -31,6 +31,11 @@ failed step (65, 66).
 - **WHEN** one place's read names a file neither committed nor ignored, and another's remove fails at a teardown step
 - **THEN** both are kept, status names the file for the first and the step for the second (S10)
 
+#### Scenario: A failed release of runs and ports
+
+- **WHEN** the engine scenario `submitters: a failed release of runs and ports keeps the place` has the teardown's `sluice release` fail for a dropped fix, then pass
+- **THEN** the first tidy keeps the place, naming `sluice release` and its words, and the next one removes it (`flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it`)
+
 ### Requirement: A branch goes only where remove-branch lets it go
 
 When a place goes, its branch SHALL go through the place seam's remove-branch, which keeps one with a commit whose change its base lacks; a branch it keeps SHALL be named once, in the answer to the act that removed its place, and recorded in the store of the host with the place's repository, kind and name, the place and the branch's head. A branch that remove-branch removes or reads gone SHALL take its record with it (67; `one-live-place-for-each-repository-kind-and-name`).

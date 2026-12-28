@@ -273,7 +273,11 @@ impl Engine {
                     // flume host releases its claim of the worktree before
                     // the place is removed; a refused release keeps no
                     // place, and the answer gives its words
-                    // (a-worktree-names-its-one-submitter).
+                    // (a-worktree-names-its-one-submitter). What the
+                    // place's runs left up and its ports are released by
+                    // the teardown that the remove runs, and a failed
+                    // release of them keeps the place
+                    // (flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it).
                     if !self.removal_begins(id, tidied) {
                         return false;
                     }
