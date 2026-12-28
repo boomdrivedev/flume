@@ -285,21 +285,27 @@ fn words_that_do_not_parse_ask_nothing() {
 }
 
 /// The variables that a command reads reach flume host's core as the
-/// caller's own, and no other variable is sent.
+/// caller's own, and no other variable is sent. The cores that flume host
+/// builds for the status it keeps are no caller's, and read its own
+/// (flume-host-answers-status-from-the-status-it-keeps).
 #[test]
 fn a_commands_variables_are_its_callers() {
     kit::run(Setup::default(), |kit| async move {
         let (world, place) = a_fix();
+        let variables = || {
+            (
+                asked::var("FLUME_RECIPIENT"),
+                asked::var("FLUME_AGENT"),
+                asked::var("FLUME_NOT_SENT"),
+            )
+        };
+        let own = variables();
         let read = Arc::new(Mutex::new(vec![]));
         let reads = read.clone();
         let socket = serving(
             &kit,
             Arc::new(move || {
-                reads.lock().unwrap().push((
-                    asked::var("FLUME_RECIPIENT"),
-                    asked::var("FLUME_AGENT"),
-                    asked::var("FLUME_NOT_SENT"),
-                ));
+                reads.lock().unwrap().push(variables());
                 Ok(world.engine())
             }),
         );
@@ -310,9 +316,13 @@ fn a_commands_variables_are_its_callers() {
         let outcome = asking(&kit, &socket, &env, &["priority", &place, "7"]).await;
         assert_eq!(outcome.code, 0, "{}", outcome.text);
         let read = read.lock().unwrap();
-        assert!(!read.is_empty(), "no core was built");
+        let callers = (Some("ops".to_string()), None, None);
+        assert!(read.contains(&callers), "no core of the caller's: {read:?}");
         for variables in read.iter() {
-            assert_eq!(*variables, (Some("ops".to_string()), None, None));
+            assert!(
+                *variables == callers || *variables == own,
+                "{variables:?} is neither the caller's nor flume host's own"
+            );
         }
     });
 }
