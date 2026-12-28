@@ -1802,7 +1802,7 @@ fn watch_settles(world: &World) {
 
 /// The merge queue refuses a fix's submit, and its records hold no entry
 /// of the fix's branch. Each of the watch's settles reads the fix, its
-/// branch from the base's records and never its inbox, and the refusal
+/// branch from what was heard of the records and never its inbox, and the refusal
 /// stays its verdict
 /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
 fn a_refusal_the_records_hold_nothing_for(_: &()) -> Outcome {
@@ -1815,9 +1815,9 @@ fn a_refusal_the_records_hold_nothing_for(_: &()) -> Outcome {
             world
                 .queue
                 .log
-                .of("read_submission")
+                .of("heard")
                 .iter()
-                .any(|read| read.split(' ').any(|branch| branch == "fix/one")),
+                .any(|read| read == "heard fix/one"),
             "the watch's {settle} settle read nothing of the fix: {:?}",
             world.queue.log.calls()
         );

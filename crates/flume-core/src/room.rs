@@ -24,6 +24,7 @@
 use crate::accounts::{spent_until, AccountRoom, PoolRoom, Programs, Readings, Usable, THRESHOLD};
 use crate::answer::and_list;
 use crate::clues::TerminalsRead;
+use crate::deliveries::AgentRead;
 use crate::joined::EveryPlace;
 use crate::joined::SharedState;
 use crate::live::waits_on_session;
@@ -1496,18 +1497,20 @@ impl Engine {
     /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it,
     /// one-observation-says-whether-a-starts-agent-lives).
     /// `every` is the one reading of the places the whole status takes, and
-    /// `queue` and `queued` the one read of the queue from it, which status
-    /// gives each place's stages from, so a stage's reason and its entry's
-    /// are one (status-reads-each-fact-where-it-lives-and-changes-nothing).
+    /// `queue` the one read of the queue from it, which status gives each
+    /// place's stages from, so a stage's reason and its entry's are one
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing). `agents`
+    /// is what was read of each place's agent.
     pub(crate) fn host_status(
         &self,
         queue: &Queue,
-        queued: Vec<Queued>,
         every: &EveryPlace,
         terminals: TerminalsRead,
         whole: &BTreeMap<String, Observation>,
         owing: &Owing,
+        agents: &BTreeMap<PlaceId, AgentRead>,
     ) -> HostStatus {
+        let queued = queue.queued();
         let holding: Vec<HoldingStart> = queue
             .holding
             .iter()
@@ -1654,7 +1657,7 @@ impl Engine {
             streams,
             pools,
             terminal_kept: terminals.kept,
-            addresses: self.addresses(&every.held, &roles, owing),
+            addresses: self.addresses(&every.held, &roles, owing, agents),
             watch,
             watch_settled,
             watch_ended,

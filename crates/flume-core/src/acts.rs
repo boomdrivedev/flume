@@ -1538,6 +1538,7 @@ impl Engine {
                 ));
             }
             self.host.sleep(POLL);
+            self.asked.forget_all();
         }
         // A profile that does not build received has the words sent by the
         // send that watches the turn they began, read received on the
@@ -1606,6 +1607,7 @@ impl Engine {
                     break;
                 }
                 self.host.sleep(POLL.min(RECEIVED_WITHIN - waited));
+                self.asked.forget_all();
             }
         }
         Err(format!("the agent {identity} did not receive the words"))

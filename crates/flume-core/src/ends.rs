@@ -565,8 +565,14 @@ pub(crate) fn tidied_in<'a>(
     every
         .iter()
         .map(|held| &**held)
-        .filter(|held| matches!(held.phase, Phase::Tidied { .. }))
-        .filter(move |held| held.place.id == *id || held.place.location == id.0)
+        .filter(move |held| is_tidied_at(held, id))
+}
+
+/// Whether `held` is a tidied document of the place that `id` names: the one
+/// under that id, or one kept for the place at that location.
+pub(crate) fn is_tidied_at(held: &HeldState, id: &PlaceId) -> bool {
+    matches!(held.phase, Phase::Tidied { .. })
+        && (held.place.id == *id || held.place.location == id.0)
 }
 
 #[cfg(test)]

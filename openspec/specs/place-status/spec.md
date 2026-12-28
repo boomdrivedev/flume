@@ -70,12 +70,11 @@ Status SHALL give a stop-short's words and whether it needs an answer or found w
 
 Status SHALL read each fact of a deliverable, a change or a submission
 from its seam when asked, at one head per place, keeping none between
-asks but a base's records with their version until it moves and the
-merge queue's part as last read, and SHALL start, send and write
-nothing (57, 58; flume-reads-sluices-records-on-sluice-hosts-socket).
+asks but a base's records with their version until it moves, the merge
+queue's part as last read and the parts `flume host` keeps, and SHALL start, send and write
+nothing (flume-reads-sluices-records-on-sluice-hosts-socket).
 It SHALL read its places side by side, ask each repository's merge
-queue once for all its places, and read each live agent once (58, 99,
-139, C.6).
+queue once for all its places, and read each live agent once.
 
 #### Scenario: A change ticked between two asks
 
@@ -89,7 +88,7 @@ queue once for all its places, and read each live agent once (58, 99,
 
 ### Requirement: One status takes one reading of the places
 
-One status SHALL read every place of this host once for the whole answer, whatever the count of base places, and SHALL keep that reading for no other ask (status-reads-each-fact-where-it-lives-and-changes-nothing).
+One whole read of status SHALL read every place of this host once for the whole answer, whatever the count of base places, and SHALL keep that reading for no other ask but in the parts that `flume host` keeps (flume-host-answers-status-from-the-status-it-keeps, status-reads-each-fact-where-it-lives-and-changes-nothing).
 
 #### Scenario: Several base places in one status
 
@@ -98,10 +97,11 @@ One status SHALL read every place of this host once for the whole answer, whatev
 
 ### Requirement: One status takes one reading of each terminal
 
-One status SHALL read each terminal once for all that it gives of it:
+One read of status SHALL read each terminal once for all that it gives of it:
 what the terminal keeps, wherever the answer names it, and where it shows
 each place's clues and each base's count, whatever the count of places and
 of bases. It SHALL keep that reading for no other ask
+but in the parts that `flume host` keeps
 (status-reads-each-fact-where-it-lives-and-changes-nothing).
 
 #### Scenario: Many bases in one status

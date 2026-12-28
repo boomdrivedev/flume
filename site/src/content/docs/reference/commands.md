@@ -961,8 +961,27 @@ and `build`, as `flume --version` names them, its `protocol`, `5`, its
   time the answer changes, until the client closes the connection.
 
 Either ask may name a `place` by its location, and ask each place's
-`line`. Status is read again after each settle, after each change heard
-in the merge queue, and after each change of flume's state folder.
+`line`.
+
+flume host answers both from the status that it keeps in parts: one for
+each place, one for each repository that a client names, and one for the
+host. Each change has only the parts that it changed read again:
+
+| the change | what is read again |
+|---|---|
+| a place's settle, an act on it, a message or a file in its own folder, or an event of it that a store takes | that place |
+| a change heard in the merge queue of a repository | what the merge queue says of that repository, and each place there that its merge queue can move; the repository's binding and kinds only where its default branch moved |
+| a pass of flume host's watch, another file of flume's state folder, or an event of no place | the host alone |
+| a store that opens or shuts, or file events that were lost | everything |
+
+The host's part is read again with each of them. Where it shows that an
+agent of another place started or ended, that place is read again too,
+and the same document shows it. flume host reads a
+repository when a client first names it. It reads everything at its start
+and once a minute after, with a pass of its watch, so a change that nothing told it of shows within the minute. No
+ask waits for that read. An age, such as the one of a repository's copy,
+is worked out when flume host answers, and an age that grew is no change:
+it sends no `document` line.
 
 A client may instead ask of flume's stores, one for each drive flume
 host serves and its store of the host, which every process of flume's
