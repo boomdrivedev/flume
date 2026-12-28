@@ -219,6 +219,39 @@ impl Memory {
     }
 }
 
+/// What the look over all places finds on a place that nobody announced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Missed {
+    /// Its time came a minute or more ago, and the clock did not ring for it.
+    Ring,
+    /// Something is pending on it, and its time was not worked out again.
+    Change,
+}
+
+impl Memory {
+    /// What nobody announced of each place, by its time as it was last worked
+    /// out and as `owing` and `now` give it. A place whose time is to be
+    /// worked out again was announced.
+    fn missed(&self, owing: &Owing, now: Seconds) -> Vec<(PlaceId, Missed)> {
+        let entries = self.places.values();
+        let known = entries.filter(|entry| entry.time != Time::Unknown);
+        let missed = known.filter_map(|entry| {
+            let at = entry.at();
+            let missed = if at.is_some_and(|at| at + AGAIN <= now) {
+                Missed::Ring
+            } else {
+                let base = self.base_read(&entry.held);
+                let hears = self.hears.contains(&entry.held.place.repository);
+                let next = entry.next(owing, now, base.as_ref(), hears);
+                let due = next.is_some_and(|next| next <= now);
+                (due && at.is_none_or(|at| at > now)).then_some(Missed::Change)?
+            };
+            Some((entry.held.place.id.clone(), missed))
+        });
+        missed.collect()
+    }
+}
+
 impl Entry {
     fn new(held: SharedState) -> Entry {
         Entry {
@@ -270,7 +303,17 @@ impl Entry {
                 at
             }
         });
-        let next = [asked, request, stall].into_iter().flatten().min()?;
+        // A tidied place is let go of as what its ends owe expires.
+        let ends = matches!(held.phase, Phase::Tidied { .. }).then_some(&held.ends);
+        let expires = ends
+            .into_iter()
+            .flatten()
+            .filter_map(|end| end.delivery(&held.place, owing))
+            .map(|delivery| delivery.expires_at)
+            .filter(|at| *at > now)
+            .min();
+        let times = [asked, request, stall, expires];
+        let next = times.into_iter().flatten().min()?;
         Some(self.rung.map_or(next, |at| next.max(at + AGAIN)))
     }
 }
@@ -558,6 +601,41 @@ impl Engine {
     fn knows_each(&self) -> bool {
         let unread = self.store.wakes().unread();
         unread.is_some_and(|unread| unread.is_empty())
+    }
+
+    /// Says each thing that moved a place and that nobody announced, as a fault
+    /// of flume's own, naming the place and what was missed. It reads memory
+    /// alone, and nothing before every place was read into it. Each place's
+    /// time is worked out again after it, so what it found is settled at once
+    /// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+    pub(crate) fn say_missed(&self) {
+        let now = self.host.now();
+        let read = {
+            let memory = self.store.wakes().lock();
+            memory.unread.as_ref().and(memory.read.clone())
+        };
+        let mut missed: Vec<(PlaceId, String)> = vec![];
+        if let Some(read) = read {
+            let owing = self.owing_of(&read);
+            let found = self.store.wakes().lock().missed(&owing, now);
+            missed.extend(found.into_iter().map(|(place, what)| {
+                let words = match what {
+                    Missed::Ring => "its time came, and the clock did not ring for it",
+                    Missed::Change => "something is pending on it, and nothing said so",
+                };
+                (place, words.to_string())
+            }));
+        }
+        let exits = self.watches.never_told(now).into_iter();
+        missed.extend(exits.map(|(place, start)| {
+            let words = format!("the watch on {start} heard its agent's exit, and told nobody");
+            (place, words)
+        }));
+        for (place, words) in missed {
+            self.log(&format!(
+                "a fault of flume's own, found by the look over all places: nobody announced a move of {place}: {words}"
+            ));
+        }
     }
 
     /// Works out every place's time again, as the host's deliveries stand now:

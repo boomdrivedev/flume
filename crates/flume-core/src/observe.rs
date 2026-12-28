@@ -36,7 +36,7 @@ use crate::machine::asks::runs::ObservationsRecorded;
 use crate::{lock, Engine, QUIET_LIMIT};
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// How deep an observation reads: whether the agent lives alone, which
@@ -76,6 +76,17 @@ pub struct Watches {
     ends: Arc<Mutex<Option<Ends>>>,
     last: Mutex<BTreeMap<(Identity, String), AgentState>>,
     settles: AtomicU64,
+    /// Each exit that a settle read from a kept watch whose wake had told
+    /// nobody of it by then.
+    untold: Mutex<Vec<Untold>>,
+}
+
+/// An exit that a settle read before anybody was told of it.
+struct Untold {
+    place: PlaceId,
+    start: Identity,
+    at: Seconds,
+    told: Arc<AtomicBool>,
 }
 
 /// One watch kept, and the settle that first read its sender lost, none
@@ -83,14 +94,17 @@ pub struct Watches {
 struct Kept {
     watch: Box<dyn Watch>,
     lost_at: Option<u64>,
+    /// Whether its wake handed the end on.
+    told: Arc<AtomicBool>,
 }
 
 impl Watches {
     /// The wake that the watch on the start `start` of the place `place` is
     /// given: it hands that start's end to whatever the engine's `on_exit`
-    /// set when it is called, and to nothing before.
-    fn waker(&self, place: &PlaceId, start: &Identity) -> Wake {
-        let ends = self.ends.clone();
+    /// set when it is called, and to nothing before. `told` says so once it
+    /// did.
+    fn waker(&self, place: &PlaceId, start: &Identity, told: &Arc<AtomicBool>) -> Wake {
+        let (ends, told) = (self.ends.clone(), told.clone());
         let end = AgentEnd {
             place: place.clone(),
             start: start.clone(),
@@ -98,9 +112,38 @@ impl Watches {
         Arc::new(move || {
             let ends = lock(&ends).clone();
             if let Some(ends) = ends {
+                told.store(true, Ordering::SeqCst);
                 ends(end.clone());
             }
         })
+    }
+
+    /// Notes that a settle at `at` read the exit of `start`, of the place
+    /// `place`, from its watch, where `told` says that nobody was told of it.
+    /// Its wake can be under way, so what it says later counts.
+    fn reads_exit(&self, place: &PlaceId, start: &Identity, at: Seconds, told: &Arc<AtomicBool>) {
+        let mut untold = lock(&self.untold);
+        if !told.load(Ordering::SeqCst) && !untold.iter().any(|of| of.start == *start) {
+            untold.push(Untold {
+                place: place.clone(),
+                start: start.clone(),
+                at,
+                told: told.clone(),
+            });
+        }
+    }
+
+    /// Takes each exit that a settle before `now` read from a watch and that
+    /// nobody was told of since.
+    pub(crate) fn never_told(&self, now: Seconds) -> Vec<(PlaceId, Identity)> {
+        let mut untold = lock(&self.untold);
+        untold.retain(|of| !of.told.load(Ordering::SeqCst));
+        let (before, later) = std::mem::take(&mut *untold)
+            .into_iter()
+            .partition(|of| of.at < now);
+        *untold = later;
+        let before: Vec<Untold> = before;
+        before.into_iter().map(|of| (of.place, of.start)).collect()
     }
 
     /// Whether a watch is held for `identity`.
@@ -430,6 +473,12 @@ impl Engine {
                         kept.lost_at = Some(settle);
                         return heard;
                     }
+                    (Heard::Exited { .. }, _) => {
+                        let (now, told) = (self.host.now(), kept.told.clone());
+                        let start = &start.identity;
+                        self.watches.reads_exit(id, start, now, &told);
+                        return heard;
+                    }
                     _ => return heard,
                 }
             }
@@ -437,16 +486,23 @@ impl Engine {
         // Armed out of the lock, as arming is a bounded call on the
         // terminal; where another observation armed it meanwhile, its
         // watch is kept and this one dropped.
-        let watch = self
-            .agent_on(start)
-            .watch(self.watches.waker(id, &start.identity));
+        let told = Arc::new(AtomicBool::new(false));
+        let wake = self.watches.waker(id, &start.identity, &told);
+        let watch = self.agent_on(start).watch(wake);
         let heard = watch.heard();
         let mut held = lock(&self.watches.held);
         if let Some(kept) = held.get(&key) {
             return kept.watch.heard();
         }
         let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
-        held.insert(key, Kept { watch, lost_at });
+        held.insert(
+            key,
+            Kept {
+                watch,
+                lost_at,
+                told,
+            },
+        );
         heard
     }
 

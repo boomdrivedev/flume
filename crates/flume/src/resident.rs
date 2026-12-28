@@ -3425,7 +3425,7 @@ mod tests {
         }
 
         /// The places whose ends the resident took, in the order it did.
-        fn ended(&self) -> Vec<String> {
+        fn ends_taken(&self) -> Vec<String> {
             let ended = self.ended.lock().unwrap();
             ended.iter().map(|(_, end)| end.place.0.clone()).collect()
         }
@@ -3901,7 +3901,7 @@ mod tests {
         settles.exit("/two");
         settles.exit("/one");
         sleep(Duration::from_millis(100)).await;
-        assert_eq!(settles.ended(), ["/one", "/two", "/one"]);
+        assert_eq!(settles.ends_taken(), ["/one", "/two", "/one"]);
         assert_eq!(settles.count(), 1, "no end settles the host");
         sleep(GATHER).await;
         assert_eq!(settles.count(), 1, "nor does the change");
@@ -6458,7 +6458,7 @@ mod tests {
         queue.hear_in("/two", "bolt/a");
         sleep(GATHER * 2).await;
         let both = branches(&[("/repository", "main"), ("/two", "bolt/a")]);
-        assert_eq!(settles.told(), [both.clone()]);
+        assert_eq!(settles.told(), std::slice::from_ref(&both));
         queue.hear();
         sleep(GATHER * 2).await;
         let last = branches(&[("/repository", "main")]);
@@ -7860,6 +7860,7 @@ mod tests {
         let gone = works_on(&world, OTHER, "summer", "three");
         assert!(world.engine().drop_place(&gone, true).refusal().is_none());
         let still = [&spring, &summer, &in_queue, &asks];
+        world.host.advance(1);
         on_host(|tasks| async move {
             let (say, lines) = kept_lines();
             let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
@@ -7872,6 +7873,8 @@ mod tests {
             pass(&watch).await;
             let counts = || still.map(|id| settled(&lines, id));
             let (before, worked) = (counts(), settled(&lines, &works));
+            // No one took the end of the agent killed above.
+            world.host.logged.clear();
             for minute in 1..=3 {
                 world.drive.log.clear();
                 world.host.advance(60);
@@ -7884,7 +7887,69 @@ mod tests {
                     let history = format!("events_of {}", history.expect("its trace").trace);
                     assert!(!read.contains(&history), "{id} in minute {minute}");
                 }
+                assert_eq!(faults(&world), Vec::<String>::new(), "minute {minute}");
             }
+        });
+    }
+
+    /// The faults of flume's own that the looks over `world` said.
+    fn faults(world: &flume_conformance::engine::world::World) -> Vec<String> {
+        let logged = world.host.logged.calls().into_iter();
+        logged
+            .filter(|line| line.contains("a fault of flume's own"))
+            .collect()
+    }
+
+    /// The settling spec's scenario "An exit that nobody announced": the watch
+    /// on an agent hears its exit where nobody takes it. The clock settles the
+    /// place within the minute, and the look after it says the fault once.
+    #[test]
+    fn the_net_says_an_exit_that_nobody_announced() {
+        use flume_conformance::engine::world::World;
+        let world = two_kinds();
+        let a = launched_place(&world, "alpha", "a", "code");
+        on_host(|tasks| async move {
+            // No one takes the ends, as [`begin`] did not run.
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            pass(&watch).await;
+            assert_eq!(faults(&world), Vec::<String>::new(), "at the start");
+            let agent = World::identity("alpha", "a", "code", 1);
+            world.terminal.kill(&agent);
+            for _ in 0..3 {
+                world.host.advance(60);
+                pass(&watch).await;
+            }
+            let said = faults(&world);
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(
+                said[0].contains(&a.0) && said[0].contains(&agent.to_string()),
+                "{said:?}"
+            );
+        });
+    }
+
+    /// The settling spec's scenario "A ring that did not come".
+    #[test]
+    fn the_net_says_a_time_that_the_clock_did_not_ring_for() {
+        let world = two_kinds();
+        let a = launched_place(&world, "alpha", "a", "code");
+        on_host(|tasks| async move {
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            pass(&watch).await;
+            let next = watch.next(&BTreeSet::new()).await;
+            assert!(next.expect("its time").rings.is_some(), "an agent at work");
+            world.host.advance(60);
+            watch.settle().await.expect("the look");
+            assert_eq!(faults(&world), Vec::<String>::new(), "it is due now");
+            let next = watch.next(&BTreeSet::new()).await;
+            assert_eq!(next.expect("its time").rings, Some(Duration::ZERO));
+            world.host.advance(120);
+            watch.settle().await.expect("the look");
+            let said = faults(&world);
+            assert!(
+                said.len() == 1 && said[0].contains(&a.0) && said[0].contains("did not ring"),
+                "{said:?}"
+            );
         });
     }
 

@@ -24,7 +24,7 @@
 //! caller's word
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 
-use crate::base::base_place;
+use crate::base::{base_place, on_branch_in};
 use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::runs::{role_run_over, CluesShown, NextStage, RoleRunOver, StallRead};
 use crate::machine::words::{clean, Known};
@@ -144,6 +144,7 @@ impl Engine {
     /// `bound`: it writes the host's watch as [`Engine::settle_every`] does,
     /// reads every place once, and from then on only those that did not read,
     /// and works out from memory when each place wakes ([`Engine::ring`]).
+    /// It says first what moved a place and nobody announced, as a fault.
     /// So it names no place to settle: flume host settles each place that its
     /// clock rings for in the place's own task, [`Engine::settle_beside`], no
     /// more at once than the host's settings give, so a place whose settle
@@ -153,6 +154,7 @@ impl Engine {
     /// workers-within-their-tools-limit).
     pub fn look(&self, bound: Seconds) -> Result<WatchBegun, String> {
         self.watch_begins(bound, || {
+            self.say_missed();
             self.know_every();
             self.times_again();
             self.wake_the_hosts_queues();

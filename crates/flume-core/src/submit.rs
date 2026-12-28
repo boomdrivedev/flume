@@ -2171,16 +2171,15 @@ mod tests {
         let now = world.host.now();
         let held = |id: &PlaceId| world.store.held(id).expect("the place");
         assert_eq!(
-            pending(&held(&fix), &owing, now, None),
+            pending(&held(&fix), &owing, now, None, true),
             Some(Pending::Submission)
         );
         let quiet = BaseRead {
             on_branch: 1,
             unlaunched: false,
-            due: false,
         };
         assert_eq!(
-            pending(&held(&train), &owing, now, Some(&quiet)),
+            pending(&held(&train), &owing, now, Some(&quiet), true),
             Some(Pending::Base)
         );
     }
