@@ -127,6 +127,34 @@ fn stop_short(held: &HeldState) -> Result<&EndHeld, String> {
         .ok_or_else(|| "no stop-short stands".to_string())
 }
 
+/// The place `id` as it reads after a restart: its ends as they stood, but
+/// for the mark that a delivery is recorded. No event of the place says it,
+/// since the drive's store holds the delivery itself
+/// (each-event-of-a-place-holds-its-own-facts).
+fn restarted(world: &World, id: &PlaceId) -> Result<HeldState, String> {
+    let mut ends = world.held(id).ok_or("the place is gone")?.ends;
+    for end in &mut ends {
+        end.delivery_recorded = false;
+    }
+    world.restart();
+    let held = world.held(id).ok_or("the place is gone")?;
+    ensure_eq!(held.ends, ends, "the ends after a restart");
+    Ok(held)
+}
+
+/// How often the stores hold the delivery of the stop-short, and how often a
+/// notice named it.
+fn told(world: &World) -> (usize, usize) {
+    let key = asking_key().to_string();
+    let recorded = world.deliveries().into_iter().filter(|event| {
+        matches!(event, weir_delivery::Event::Delivery(delivery)
+            if delivery.key().as_str().ends_with(&key))
+    });
+    let notices = world.terminal.every_notice().into_iter();
+    let named = notices.filter(|(_, words)| words.contains(&key));
+    (recorded.count(), named.count())
+}
+
 fn a_set_is_asked(_: &()) -> Outcome {
     let world = World::new();
     let id = asking(&world)?;
@@ -143,10 +171,9 @@ fn a_set_is_asked(_: &()) -> Outcome {
         ["answer", "retry", "drop"].map(str::to_string).to_vec(),
         "the question's moves"
     );
-    let before = world.held(&id).ok_or("the place is gone")?;
-    world.restart();
-    let held = world.held(&id).ok_or("the place is gone")?;
-    ensure_eq!(held.ends, before.ends, "the ends after a restart");
+    let before = told(&world);
+    ensure_eq!(before.0, 1, "the stop-short's deliveries");
+    let held = restarted(&world, &id)?;
     let asks = stop_short(&held)?;
     let EndOf::Stage { end, .. } = &asks.of else {
         return Err("the stop-short is no stage's end".into());
@@ -156,6 +183,14 @@ fn a_set_is_asked(_: &()) -> Outcome {
         held.stages[0].end.as_ref().and_then(|end| end.set.as_ref()),
         Some(&set),
         "the stage's end's set"
+    );
+    // The delivery is recorded once and noticed no second time
+    // (a-delivery-is-recorded-once-per-key-and-never-changes).
+    world.settle(&id);
+    ensure_eq!(
+        told(&world),
+        before,
+        "the stop-short's deliveries and notices after the restart"
     );
     Ok(())
 }
@@ -233,12 +268,7 @@ fn picks_reach_the_agent(_: &()) -> Outcome {
         Some(&picks),
         "the stop-short's picks"
     );
-    world.restart();
-    ensure_eq!(
-        world.held(&id).map(|held| held.ends),
-        Some(before.ends),
-        "the ends after a restart"
-    );
+    restarted(&world, &id)?;
     Ok(())
 }
 
@@ -277,7 +307,7 @@ fn picks_that_do_not_fit(_: &()) -> Outcome {
     }
     // One text of only white space answers no set either.
     let key = asking_key().to_string();
-    let made = make_on(&world, &id, &key, "answer", Some(" \n"), 8)?;
+    let made = make_on(&world, &id, &key, "answer", Some(" \n"), n + 1)?;
     answer_moves(&world)?;
     answered_not_done(&world, &made, &["only white space"])?;
     ensure_eq!(world.held(&id), before, "the place after the refused picks");
@@ -287,7 +317,7 @@ fn picks_that_do_not_fit(_: &()) -> Outcome {
         &id,
         json!({ "who": { "words": "Nobody." } }),
         None,
-        9,
+        n + 2,
     )?;
     answer_moves(&world)?;
     let asked = question(&world, &id, &asking_key().to_string())?;
