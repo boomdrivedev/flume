@@ -7572,7 +7572,7 @@ mod tests {
             // more.
             assert!(wakes().await, "at the look");
             watch.messages();
-            sleep(Duration::from_millis(500)).await;
+            assert!(until(|| !watch.messages.held().0).await, "the round ends");
             wakes().await;
             assert!(!wakes().await, "nothing moved since");
             let before = settled(&lines, &a);

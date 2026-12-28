@@ -1068,6 +1068,28 @@ mod tests {
     }
 
     #[test]
+    fn a_callers_stop_adds_no_end_to_a_stage_that_its_agents_exit_ended() {
+        // A caller's stop read the stage starting, and closed its agent. The
+        // settle of that exit ended the stage before the stop wrote.
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        let of = &start.identity;
+        let stopped = crate::machine::asks::runs::StartEnds::PlaceOver;
+        assert_eq!(engine.end_start_or_why(&id, of, stopped, None), Ok(()));
+        let read = StageEnd {
+            screen: Some("the agent waits".into()),
+            ..StageEnd::default()
+        };
+        let by_caller = crate::machine::asks::runs::StartEnds::StoppedByCaller;
+        let ended = engine.end_start_or_why(&id, of, by_caller, Some(read));
+        assert_eq!(ended, Ok(()), "the stop is not refused");
+        let held = world.store.held(&id).expect("the place");
+        assert_eq!(held.stages[0].state, StageState::Stopped);
+        assert_eq!(held.stages[0].end, None);
+    }
+
+    #[test]
     fn a_rounds_wait_that_writes_an_exit_drops_its_watch() {
         // A stage that waits on the person's round once its agent exited
         // writes the exit with the round, and drops the start's watch as
