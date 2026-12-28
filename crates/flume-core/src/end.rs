@@ -633,10 +633,11 @@ impl Engine {
     }
 
     /// The last words of the agent under `identity` as its own record holds
-    /// them, for the event of its good end; none where it said none, or
+    /// them, for the event of its good end, its caller's finish of its
+    /// question among them; none where it said none, or
     /// where its profile reads them from its terminal, whose bytes no event
     /// holds.
-    fn words_recorded(&self, id: &PlaceId, identity: &Identity) -> Option<String> {
+    pub(crate) fn words_recorded(&self, id: &PlaceId, identity: &Identity) -> Option<String> {
         let held = self.store.read(id)?.state;
         let start = held.stages[held.index_of(identity)?].start.as_ref()?;
         let agent = self.agent(&start.program)?;

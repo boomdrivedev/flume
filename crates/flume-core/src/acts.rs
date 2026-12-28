@@ -1427,6 +1427,7 @@ impl Engine {
                     state,
                     head: facts.head,
                     report: facts.report,
+                    last_words: self.words_recorded(place, &start.identity),
                     lines: self.store.made(place),
                     round: None,
                 },
