@@ -2,13 +2,15 @@
 //! given, and a launch whose title is no line refused with nothing made; and
 //! the subject that each place is submitted under, the type that its kind
 //! lands as and its title, or for a base place `chore(bolt)` and its title;
-//! none for a base place with no title, nor for a take
+//! none for a base place with no title, nor for a take; and both in status,
+//! and the title in the list
 //! (flume-lands-a-place-under-its-title-and-its-kinds-type).
 
 use super::base_places::{mend, retry_submission, take, takes, train_naming};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::machine::{files, materials};
+use flume_core::Answer;
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -57,6 +59,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "titles: an unread default branch holds no submission",
             cites: &["111", "117"],
             run: an_unread_default_branch,
+        },
+        Scenario {
+            name: "titles: status gives each place's title and the subject it lands under, and the list its title",
+            cites: &["56", "61", "111", "200"],
+            run: status_and_the_list_give_them,
         },
     ]
 }
@@ -370,5 +377,93 @@ fn an_unread_default_branch(_: &()) -> Outcome {
         Some(format!("fix: {TITLE}")),
         "the subject"
     );
+    Ok(())
+}
+
+/// place-status's "What each place lands under" and the-list's "A titled
+/// place and one with no title".
+fn status_and_the_list_give_them(_: &()) -> Outcome {
+    let world = World::new();
+    let train = train_naming("repair", None);
+    let look = Kind {
+        lands: false,
+        ..landing_as("look", None)
+    };
+    let fix = landing_as("repair", Some("fix"));
+    world.kinds.set_kinds(REPOSITORY, vec![train, look, fix]);
+    world.commit("bolt/spring", &["spring.rs"]);
+    let titled = Some(TITLE);
+    let cases = [
+        (
+            "main",
+            "repair",
+            "one",
+            titled,
+            Some(format!("fix: {TITLE}")),
+        ),
+        (
+            "bolt/spring",
+            "repair",
+            "two",
+            titled,
+            Some(format!("chore: {TITLE}")),
+        ),
+        (
+            "main",
+            "repair",
+            "a-word-kept",
+            None,
+            Some("fix: a word kept".into()),
+        ),
+        (
+            "main",
+            "train",
+            "titled",
+            titled,
+            Some(format!("chore(bolt): {TITLE}")),
+        ),
+        ("main", "train", "untitled", None, None),
+        ("main", "look", "around", titled, None),
+    ];
+    for (base, kind, name, title, _) in &cases {
+        launched(&world.engine.launch(&on(base, kind, name, *title)))?;
+    }
+    world.history.log.clear();
+    let Answer::Status { places, .. } = world.engine().status(None) else {
+        return Err("status gave no status".into());
+    };
+    ensure_eq!(
+        world.history.log.count("default_branch"),
+        1,
+        "the reads of the default branch"
+    );
+    world.history.log.clear();
+    let Answer::List { places: listed, .. } = world.engine().list(false) else {
+        return Err("the list gave no list".into());
+    };
+    ensure_eq!(
+        world.history.log.calls(),
+        Vec::<String>::new(),
+        "the list's reads"
+    );
+    for (_, kind, name, title, subject) in &cases {
+        let id = World::id(kind, name);
+        let status = places
+            .iter()
+            .find(|place| place.place == id)
+            .ok_or_else(|| format!("no status of {id}"))?;
+        ensure_eq!(status.title.as_deref(), *title, format!("{id}'s title"));
+        ensure_eq!(&status.subject, subject, format!("{id}'s subject"));
+        let line = listed
+            .iter()
+            .find(|place| place.place == id)
+            .ok_or_else(|| format!("no line of {id}"))?;
+        ensure_eq!(
+            line.title.as_deref(),
+            *title,
+            format!("{id}'s listed title")
+        );
+        ensure!(!line.line.contains(TITLE), "a title in {:?}", line.line);
+    }
     Ok(())
 }
