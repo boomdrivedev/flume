@@ -165,8 +165,14 @@ impl Engine {
             watched,
             places,
             unread,
-            at_once: self.host.max_settles().max(1),
+            at_once: self.settles_at_once(),
         })
+    }
+
+    /// How many places the host's settings let flume host settle at one
+    /// time, at least one (workers-within-their-tools-limit).
+    pub fn settles_at_once(&self) -> usize {
+        self.host.max_settles().max(1)
     }
 
     /// Settles the place `id` in its own task, as flume host settles each

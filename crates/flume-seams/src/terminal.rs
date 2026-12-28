@@ -382,9 +382,24 @@ pub enum Heard {
 }
 
 /// What a watch calls once it hears its agent's exit or loses its
-/// sender: flume host's wake, which settles
+/// sender: a call made for the one start that it watches, which hands
+/// flume host that start's [`AgentEnd`]
 /// (an-agent-lives-until-its-machine-sends-its-exit).
 pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
+
+/// An agent's end as the watch on it hears it, or the loss of that
+/// watch's sender: the start whose agent it is and the place that the
+/// start is of, so that it goes to the queue of that place alone
+/// (flume-host-decides-each-places-events-in-turn).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentEnd {
+    pub place: crate::PlaceId,
+    pub start: crate::Identity,
+}
+
+/// What flume host gives the watches on its agents: it takes each end that
+/// one of them hears.
+pub type Ends = std::sync::Arc<dyn Fn(AgentEnd) + Send + Sync>;
 
 /// One watch on one agent's exit, armed by its terminal's profile: it
 /// hears the exit when it happens, by what the terminal's own machine

@@ -19,8 +19,9 @@
 //! by the start's identity, and armed again at the first observation of
 //! the settle after one that read its sender lost; none is armed for a
 //! start whose record holds its exit, which is final
-//! (an-agent-lives-until-its-machine-sends-its-exit). Each watch wakes the
-//! engine's wake, which flume host sets, and settles nothing
+//! (an-agent-lives-until-its-machine-sends-its-exit). Each watch hands the
+//! end that it hears, with its start and its place, to what flume host
+//! gave the engine for them, and settles nothing
 //! (no-terminal-settles-a-place).
 //!
 //! flume host's start observes every live start before it watches for
@@ -62,12 +63,12 @@ pub struct HostStarted {
 
 /// The watches the engine armed, each by its start's identity and secret,
 /// so a place made again under a name gone never reads an earlier start's
-/// watch, the wake each calls, and how many settles began: flume host's one
+/// watch, what takes the ends they hear, and how many settles began: flume host's one
 /// memory, which it gives every engine it builds, or an engine's own.
 #[derive(Default)]
 pub struct Watches {
     held: Mutex<BTreeMap<(Identity, String), Kept>>,
-    wake: Arc<Mutex<Option<Wake>>>,
+    ends: Arc<Mutex<Option<Ends>>>,
     settles: AtomicU64,
 }
 
@@ -79,14 +80,19 @@ struct Kept {
 }
 
 impl Watches {
-    /// The wake each watch is given: whatever wake the engine's `on_exit`
-    /// set when it is called, nothing before.
-    fn waker(&self) -> Wake {
-        let wake = self.wake.clone();
+    /// The wake that the watch on the start `start` of the place `place` is
+    /// given: it hands that start's end to whatever the engine's `on_exit`
+    /// set when it is called, and to nothing before.
+    fn waker(&self, place: &PlaceId, start: &Identity) -> Wake {
+        let ends = self.ends.clone();
+        let end = AgentEnd {
+            place: place.clone(),
+            start: start.clone(),
+        };
         Arc::new(move || {
-            let wake = lock(&wake).clone();
-            if let Some(wake) = wake {
-                wake();
+            let ends = lock(&ends).clone();
+            if let Some(ends) = ends {
+                ends(end.clone());
             }
         })
     }
@@ -251,7 +257,7 @@ impl Engine {
                 exit: Exit::Rebooted,
             };
         }
-        match self.heard(start) {
+        match self.heard(id, start) {
             Heard::Nothing => Observation::lives(),
             Heard::NotYet if self.host.now() >= start.started_at + self.limit_of(id, start) => {
                 Observation::Exited {
@@ -285,10 +291,10 @@ impl Engine {
             .unwrap_or(QUIET_LIMIT)
     }
 
-    /// What `start`'s watch heard, arming it first where none is held; a
+    /// What the watch on `start`, a start of the place `id`, heard, arming it first where none is held; a
     /// watch whose sender an earlier settle read lost is dropped and armed
     /// again, the one read that may hear the exit at once.
-    fn heard(&self, start: &StartHeld) -> Heard {
+    fn heard(&self, id: &PlaceId, start: &StartHeld) -> Heard {
         let settle = self.watches.settles.load(Ordering::SeqCst);
         let key = (start.identity.clone(), start.secret.0.clone());
         {
@@ -310,7 +316,9 @@ impl Engine {
         // Armed out of the lock, as arming is a bounded call on the
         // terminal; where another observation armed it meanwhile, its
         // watch is kept and this one dropped.
-        let watch = self.agent_on(start).watch(self.watches.waker());
+        let watch = self
+            .agent_on(start)
+            .watch(self.watches.waker(id, &start.identity));
         let heard = watch.heard();
         let mut held = lock(&self.watches.held);
         if let Some(kept) = held.get(&key) {
@@ -426,10 +434,11 @@ impl Engine {
         (self.stands(&held.place.id, start) != AgentState::Stopped).then_some((index, start))
     }
 
-    /// The wake every watch calls when it hears an exit or loses its
-    /// sender: flume host's, which settles; none until it is set.
-    pub fn on_exit(&self, wake: Wake) {
-        *lock(&self.watches.wake) = Some(wake);
+    /// Gives every watch `ends`, which takes the end of each agent that one
+    /// hears exit or whose sender it loses: flume host's, which settles the
+    /// end's place; none until it is set.
+    pub fn on_exit(&self, ends: Ends) {
+        *lock(&self.watches.ends) = Some(ends);
     }
 
     /// flume host's start, before it watches for anything else. It
@@ -565,7 +574,6 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::telemetry::tests::World;
-    use std::sync::atomic::AtomicUsize;
 
     /// The place `fix--<name>` launched and settled until its stage began,
     /// over one engine, with its id and its start as held.
@@ -801,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn observe_each_exit_wakes_the_engines_wake() {
+    fn observe_each_exit_names_its_start_and_its_place() {
         let world = World::new();
         let engine = world.engine();
         let (id, start) = begun(&world, &engine, "one");
@@ -809,16 +817,22 @@ mod tests {
             engine.observe(&id, &start, Look::Life),
             Observation::lives()
         );
-        let woken = Arc::new(AtomicUsize::new(0));
-        let counter = woken.clone();
-        engine.on_exit(Arc::new(move || {
-            counter.fetch_add(1, Ordering::SeqCst);
-        }));
+        let (other, second) = begun(&world, &engine, "two");
+        assert_eq!(
+            engine.observe(&other, &second, Look::Life),
+            Observation::lives()
+        );
+        let heard: Arc<Mutex<Vec<AgentEnd>>> = Arc::default();
+        let hears = heard.clone();
+        engine.on_exit(Arc::new(move |end| lock(&hears).push(end)));
         world.terminal.kill(&start.identity);
         assert_eq!(
-            woken.load(Ordering::SeqCst),
-            1,
-            "the wake set after its arm"
+            *lock(&heard),
+            [AgentEnd {
+                place: id.clone(),
+                start: start.identity.clone(),
+            }],
+            "the end of the one start, taken by what was set after its arm"
         );
         assert_eq!(
             engine.observe(&id, &start, Look::Life),

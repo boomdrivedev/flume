@@ -375,8 +375,8 @@ SHALL be read from the pass's one reading of the places
 
 `flume host`, flume's resident, SHALL settle the places where something
 is pending as a watch's settle does, at once, again at each change its
-merge queue's subscription hears and at each exit a start's watch
-hears, and again a minute after its last settle where it heard none;
+merge queue's subscription hears, and again a minute after its last
+settle where it heard none;
 changes heard together, and while a settle runs, SHALL make one settle
 after it (208, 225; record 0082; core.13).
 
@@ -715,24 +715,19 @@ When flume host starts, after a reboot too, it SHALL open its stores and bind it
 - **WHEN** the unit test `the_host_start_closes_each_exited_start_and_starts_what_waits` builds a core over a host of two agents holding a fix whose code start was starting when the host stopped, its fake terminal agent gone, a fix whose watch's sender is out of reach, and a third fix waiting for room behind them, and runs the host start alone, with no settle
 - **THEN** the first fix's code reads never begun with its room free, the waiting fix's code has started, the second fix's start is written unknown with one record in its place's trace, and nothing was stopped
 
-### Requirement: An exit heard wakes a settle
+### Requirement: An agent's end settles its place alone
 
-flume host SHALL settle within a second of a watch's wake, whatever it last heard of its merge queue; exits heard together, and while a settle runs, SHALL make one settle after it. Its minute settle SHALL read what each watch heard, and ask no agent and no process whether it lives (`an-agent-lives-until-its-machine-sends-its-exit`, `flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription`).
+Each end that a watch hears of an agent, and each loss of a watch's sender, SHALL name the start whose agent it is and that start's place. flume host SHALL take it to the queue of that place at once, whatever it last heard of its merge queue and whatever else it waits for, and SHALL settle that place and no other for it. Ends of one place that come before its settle runs SHALL be that settle's, and those that come while it runs SHALL make one settle after it. Its minute settle SHALL read what each watch heard, and ask no agent and no process whether it lives (`an-agent-lives-until-its-machine-sends-its-exit`, `flume-host-decides-each-places-events-in-turn`).
 
-#### Scenario: An exit heard
+#### Scenario: Each end goes to its own place
 
-- **WHEN** the unit test `an_exit_heard_settles_within_a_second` runs the resident over a paused clock and calls a watch's wake thirty seconds after its first settle, then calls three wakes at once
-- **THEN** it settles within a second of the first wake and once more for the three, and settles nothing else until a minute after its last settle
+- **WHEN** the unit test `each_end_heard_goes_to_its_own_place_at_once` runs the resident over a paused clock, and the ends of two places' agents come, some of them while a change of the merge queue gathers
+- **THEN** each end is taken to its own place at once, in the order heard, and none settles the host
 
-#### Scenario: An exit heard while a change gathers
+#### Scenario: One end settles one place
 
-- **WHEN** the unit test `an_exit_heard_while_a_change_gathers_settles_within_a_second` runs the resident over a paused clock, hears a change of its merge queue thirty seconds after its first settle, and calls a watch's wake a tenth of a second later
-- **THEN** it settles within a second of the wake, before the change's two seconds of gathering end, and settles nothing more for the change
-
-#### Scenario: An exit heard while a moved follow gathers
-
-- **WHEN** the unit test `an_exit_heard_while_a_moved_follow_gathers_settles_within_a_second` runs the resident over a paused clock, a place's settle beside the watch moves what it follows thirty seconds after its first settle, and a watch's wake is called a tenth of a second later
-- **THEN** it settles within a second of the wake, before the move's two seconds of gathering end, and settles nothing more for the move
+- **WHEN** the unit test `one_agents_end_settles_one_place` has three places at work and the agent of one ends, and two more ends of a place come while that place's settle waits at its submit
+- **THEN** the first end settles its place once and neither of the others, and the two that came during a settle settle their place once more after it
 
 ### Requirement: flume host's start waits on no merge queue
 
