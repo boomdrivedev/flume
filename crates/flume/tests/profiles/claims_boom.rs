@@ -51,9 +51,9 @@ case "$*" in
   "--drive "*" query --json") name=query ;;
   "--drive "*" wait --origin "*" --timeout 0s --json") name=wait ;;
   "--drive "*" sends --after "*" --json") name=sends ;;
-  "--drive "*" show --json -- "*) name=show ;;
   "--drive "*" intents --json") name=intents ;;
   "--drive "*" intent show --json -- "*) name=intent ;;
+  "--drive "*" show --json -- "*) name=show ;;
   *) name= ;;
 esac
 if [ -n "$name" ] && [ -f "$answers/$name.json" ]; then
