@@ -326,7 +326,7 @@ fn a_taken_wait_for_room_keeps_since_when_it_waits() {
 }
 
 #[test]
-fn a_taken_submission_waits_on_its_checks_and_on_the_branch_that_they_hold() {
+fn a_taken_submission_waits_on_its_checks_and_on_its_branch() {
     let mut old = held();
     old.submission.submits = 1;
     old.submission.id = Some("41".into());
@@ -405,15 +405,15 @@ fn a_taken_submission_that_waits_for_its_caller_keeps_its_words_and_since_when()
 }
 
 #[test]
-fn a_stage_that_an_older_flume_held_back_waits_for_its_caller_with_the_holds_words() {
+fn a_stage_that_waited_for_its_caller_under_an_older_flume_keeps_its_words() {
     let words = "until the design is ruled";
     let old = record(|record| {
-        record["stages"][0]["state"] = "on_hold".into();
-        record["holds"] = serde_json::json!([
+        record["stages"][0]["state"] = OLDER_WAITING.into();
+        record[OLDER_WAITS] = serde_json::json!([
             {"on": "stage", "stage": "code", "words": words, "since": LONG_AGO},
         ]);
         record["waiting"] = serde_json::json!({
-            "act": "retry", "stage": "code", "why": "on_hold", "since": LONG_AGO,
+            "act": "retry", "stage": "code", "why": OLDER_WAITING, "since": LONG_AGO,
             "words": words, "stalled": false,
         });
     });
@@ -433,11 +433,11 @@ fn a_stage_that_an_older_flume_held_back_waits_for_its_caller_with_the_holds_wor
 }
 
 #[test]
-fn a_submission_that_an_older_flume_held_back_waits_for_its_caller_with_the_holds_words() {
+fn a_submission_that_waited_for_its_caller_under_an_older_flume_keeps_its_words() {
     let words = "until the release is cut";
     let old = record(|record| {
         record["submission"]["due"] = true.into();
-        record["holds"] = serde_json::json!([
+        record[OLDER_WAITS] = serde_json::json!([
             {"on": "submission", "words": words, "since": LONG_AGO},
         ]);
     });
@@ -454,20 +454,20 @@ fn a_submission_that_an_older_flume_held_back_waits_for_its_caller_with_the_hold
 }
 
 #[test]
-fn a_hold_on_what_a_place_has_not_come_to_is_refused_with_what_to_do() {
-    let holds = [
+fn a_wait_at_what_a_place_has_not_come_to_is_refused_with_what_to_do() {
+    let waits = [
         (
             serde_json::json!({"on": "submission", "since": 1}),
             "last stage delivered",
         ),
         (
             serde_json::json!({"on": "stage", "stage": "code", "since": 1}),
-            "take the place once code waits on hold",
+            "take the place once code waits,",
         ),
     ];
-    for (hold, first) in holds {
-        let refused = record(|record| record["holds"] = serde_json::json!([hold]));
-        let refused = refused.expect_err("the place would run past its hold");
+    for (wait, first) in waits {
+        let refused = record(|record| record[OLDER_WAITS] = serde_json::json!([wait]));
+        let refused = refused.expect_err("the place would run past its wait");
         assert!(refused.contains(first), "{refused}");
     }
 }

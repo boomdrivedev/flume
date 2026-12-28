@@ -1114,8 +1114,8 @@ pub(crate) fn session_answers(held: &HeldState, index: usize) -> Vec<SessionAnsw
 
 /// Why the stage `name` waits, in the words that status, its line and its
 /// question give it: its kind has it wait for its caller.
-/// A stage that an older flume held back has the words that the place waits
-/// with instead (each-wait-names-whom-or-what-it-waits-on).
+/// A stage that waited so under an older flume has the words that the place
+/// waits with instead (each-wait-names-whom-or-what-it-waits-on).
 fn kind_waits(held: &HeldState, name: &str) -> String {
     let on = held.waiting.as_ref().map(|waiting| &waiting.on);
     on.filter(|on| on.why == Waits::KindWaits && on.stage.as_deref() == Some(name))

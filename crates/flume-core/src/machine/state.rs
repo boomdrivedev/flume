@@ -1559,7 +1559,7 @@ impl PlaceState {
         let (since, stalled, words) = (wait.since, wait.stalled, wait.words.clone());
         self.held.waiting = crate::status::waiting_on(&self.held, Some(0)).map(|mut on| {
             on.since = Some(since);
-            // No state of the stage holds what it waits for.
+            // No state of the stage says what it waits for.
             if on.why == Waits::KindWaits {
                 on.words = words.or(on.words);
             }

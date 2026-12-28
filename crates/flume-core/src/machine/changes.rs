@@ -143,7 +143,7 @@ fn first(next: &HeldState) -> &'static str {
     } else if next.stages.iter().any(|stage| stage.untaken.is_some()) {
         "take the place once an agent began with what its retry gave it"
     } else {
-        "have the flume that holds the place settle it or retry its stage, then take it"
+        "have the flume that the place is in settle it or retry its stage, then take it"
     }
 }
 
