@@ -64,7 +64,7 @@ over (49, 50).
 A stop SHALL end the place's agent and nothing else: the stage neither
 ends nor moves on, and waits for a retry or a drop. An agent that is not
 quiet SHALL be stopped only when forced, and an end the agent did not
-take SHALL be reported as a failure. Since a retry ends each agent of
+take SHALL be reported as a failure, naming what the caller does next. Since a retry ends each agent of
 the place before it runs its stage, the place's agents are of one stage
 entry, and a stop SHALL name no entry (31, 51).
 
@@ -81,6 +81,20 @@ A stop SHALL be recorded only between two settles of its place, so it waits for 
 
 - **WHEN** the engine scenario "account pools: a caller's stop made while a settle moves a started stage on from a spent account waits for that settle, and leaves no agent of the stage running" asks the stop as the settle ends the spent agent
 - **THEN** no agent of the stage runs once the stop answered
+
+### Requirement: A stop waits for no other place
+
+A stop SHALL wait on nothing that another place does. Before it acts it SHALL settle no place but its own, whoever keeps watch, and SHALL start nothing that waits for room (`places-are-independent`). Its answer SHALL come once the agent ended, the status in it waiting one second at most for the merge queue.
+
+#### Scenario: A stop while another place's settle hangs
+
+- **WHEN** the engine scenario "stop: with no watch kept, a stop ends its agent while another place's settle hangs at its submit, and opens no agent of a place that waits for room" asks the stop with the fake clock held
+- **THEN** the stop is taken and its agent ended while the submit still hangs, and only a later settle opens the agent that waits for room
+
+#### Scenario: A stop while its place's settle launches a role's run
+
+- **WHEN** the engine scenario "stop: a stop ends its agent while a settle of its own place launches a role's run that hangs, and that settle starts nothing again" asks the stop with the fake clock held
+- **THEN** the stop is taken and its agent ended while the launch still hangs, the run is launched once, and the stage is started no second time
 
 ### Requirement: Drop and done
 
