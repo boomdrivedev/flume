@@ -1,61 +1,57 @@
 # Verification
 
-**Outcome: the change is not ready. The gate's checks fail on two tests of `flume:test`, both of this change's making. It is not archived.**
+**Outcome: the work meets its specs by reading, and lint, format and OpenSpec pass. The tests were not run on this head.** They run on the Mac Studio, on the bolt's newest head, by the person's word of 27 December 2026.
 
-## The gate's checks
+## Checks
 
-`sluice exec bolt/flume-next` ran once, at `0b5c42064c`. It exited with 1: `failed: flume:test`. Every other task passed, and sluice recorded 14 results. An earlier call from the change's own folder ran no check, since sluice opens a repository only at its root.
+Read and checked at `979d430fa6`.
 
-`flume:test`'s library tests gave 870 passed and 2 failed. Cargo stopped there, so **the `end_to_end` tests did not run**. Tasks 2.2, 2.5, 4.1 and 4.2 rest on them, and this run proves none of those.
+| Check | Result |
+|---|---|
+| `sluice exec bolt/flume-next -- moon run flume:lint flume:format` | both passed; clippy also type-checks the tests |
+| `openspec instructions apply --change a-status-subscriber-costs-only-what-changed --json` | 25 of 25 tasks done, `all_done` |
+| `openspec validate a-status-subscriber-costs-only-what-changed --strict` | valid |
+| the whole gate, `sluice exec bolt/flume-next` | not run on this head |
 
-### 1. `served::tests::a_reach_is_said_nothing_of`
+The gate last ran at `0b5c42064c`. Every task but `flume:test` passed there, and only `crates/flume/src/served.rs` has changed in code since. `flume:test` gave 870 passed and 2 failed in the library, and stopped before its `end_to_end` tests.
 
-`crates/flume/src/served.rs:4533`: `assertion left == right failed: the next client`. The left is the whole status with `"running":1`, the right `{"status":{"n":1}}`.
+## The two failures of that run
 
-The test's setup now holds `running(1)`, but its last assertion still expects the document that the old setup held. By its text it fails at each run. The expected value is stale, and the behavior is right.
+Both are mended by reading, in `9ecb06b6e1`. Neither test was run again.
 
-### 2. `resident::tests::a_missed_word_mends_within_the_minute`
-
-`crates/flume/src/resident.rs:6911`: `a document`. The subscriber's connection was closed before the minute's round sent its document.
-
-The cause below is read from the code. It was not reproduced by a second run.
-
-- In `connection` (`served.rs`), a subscription waits for its client's close through `next()`, which ends after `WITHIN`, 60 seconds. The subscription then returns `Ok(())`, so flume host closes an idle subscription and says nothing.
-- Only a change or a round begins that wait again. The base has the same bound, but there the first word of a heard change was the end of the pass. The subscription gathered for 2 seconds after it, so its wait outlived the next pass, a minute on, by 2 seconds.
-- `Heard::change` now tells `changes` as the change is heard. The subscription's 2 seconds and the watch's own 2 seconds then run side by side. The pass's word can be taken in by the same read, and the 60 seconds end at the moment that the next pass begins. The order of the two decides whether the subscriber stays.
-
-This is no fault of the test alone. A pass tells its word only once its settle ended, so in flume host too a quiet subscriber can be closed before it. The spec says that a subscription goes on "until the client closes the connection". A subscription's wait for its client to close needs no bound; the bound is for a hello and an ask.
-
-## OpenSpec
-
-- `openspec instructions apply --change a-status-subscriber-costs-only-what-changed --json`: 23 of 23 tasks done, `all_done`.
-- `openspec validate a-status-subscriber-costs-only-what-changed --strict`: valid.
-- Each test that the tasks and the scenarios name exists.
+- `a_reach_is_said_nothing_of` expected a stale document. It now expects the status that the test's host holds.
+- `a_missed_word_mends_within_the_minute` lost its connection, since a subscription waited for its client's close under the 60 seconds of a hello. `connection` in `served.rs` now reads the client's lines with no bound once it has subscribed, and still ends on a stop, on the client's close and on a document that is not taken. `a_quiet_subscription_stays_until_its_client_closes_it` is the new test of it.
 
 ## Requirements
 
-"Passed" is of this run. "Not run" is a test of `end_to_end`.
+Each was held against the code and against the test that its scenario names. Each named test exists and asserts what its scenario says.
 
-| Requirement | Scenario | Proof | Result |
-|---|---|---|---|
-| Status reads where each fact lives and writes nothing | both | `core:test`, `conformance:test`, and a reading of `parts.rs` | holds; both suites passed |
-| One status takes one reading of the places | Several base places in one status | the same | holds; both suites passed |
-| One status takes one reading of each terminal | Many bases in one status | a reading of `read_terminals` | holds by reading; its test under the herdr profile was not matched to this run |
-| flume host serves status and a subscription to it | A subscription | `a_subscription_gets_each_change_once` | passed, but **falls short**: an idle subscription can be closed (failure 2) |
-| | Only an age grew | `an_age_that_grew_sends_no_document` | passed |
-| | An ask it does not know | `an_ask_it_cannot_read_is_an_error` | passed |
-| flume host reads status again at each change | One place of 200 changes | `one_changed_place_of_200_is_the_one_place_read` | not run |
-| | An exit in another place | `an_exit_in_another_place_shows_in_the_same_document` | passed |
-| Each change names the parts of the status that it changed | A change that names nothing | `a_change_names_its_parts` | passed |
-| flume host keeps its status in parts | A document put together | `the_document_from_the_parts_is_the_whole_reads` | not run |
-| | A place launched on a base place's branch | `a_base_place_gives_a_new_place_without_being_read` | passed |
-| A repository is read again only where its default branch moved | The default branch stands and then moves | `a_repository_is_read_again_only_at_another_commit` | passed |
-| The merge queue is asked again only about the repository that changed | A change heard in one of 30 repositories | `a_heard_change_asks_the_merge_queue_about_its_repository_alone` | passed |
-| flume host reads every part at its start and once a minute | A word that was missed | `a_missed_word_mends_within_the_minute` | **failed** |
-| | Rounds closer than a minute | `every_part_is_read_once_a_minute_whatever_the_rounds` | passed |
-| An answer holds each change before its ask and waits for no round | An ask while the round runs | `an_ask_after_a_change_waits_for_no_round` | passed |
-| | Asks after two changes | `asks_at_once_share_one_read_and_a_change_reads_it_again` | passed |
+| Requirement | Where it is met | Proof |
+|---|---|---|
+| Status reads where each fact lives and writes nothing | `Engine::read_parts`, `repository_reads` | conformance suite, passed at `0b5c42064c` |
+| One status takes one reading of the places | `Engine::status_of` | conformance suite, passed at `0b5c42064c` |
+| One status takes one reading of each terminal | `read_terminals` | by reading alone |
+| flume host serves status and a subscription to it | `served.rs`, `connection` | `a_subscription_gets_each_change_once`, `an_age_that_grew_sends_no_document` |
+| flume host reads status again at each change | `Kept::asks`, `moved_lives` | `one_changed_place_of_200_is_the_one_place_read` (never run by the gate), `an_exit_in_another_place_shows_in_the_same_document` |
+| A subscription stays open however long nothing changes | `served.rs`, `connection` | `a_quiet_subscription_stays_until_its_client_closes_it` (never run by the gate) |
+| Each change names the parts of the status that it changed | `Named`, `Telling`, `named_by` | `a_change_names_its_parts` |
+| flume host keeps its status in parts | `parts.rs`, `Keeper` | `the_document_from_the_parts_is_the_whole_reads` (never run by the gate), `a_base_place_gives_a_new_place_without_being_read` |
+| A repository is read again only where its default branch moved | `stands_at_its_commit` | `a_repository_is_read_again_only_at_another_commit` |
+| The merge queue is asked again only about the repository that changed | `repository_reads`, `Ask::of` | `a_heard_change_asks_the_merge_queue_about_its_repository_alone` |
+| flume host reads every part at its start and once a minute | `Keeper::rounds_until` | `every_part_is_read_once_a_minute_whatever_the_rounds`, `a_missed_word_mends_within_the_minute` (failed at `0b5c42064c`) |
+| An answer holds each change before its ask and waits for no round | `Keeper::status`, `Kept::take_every` | `an_ask_after_a_change_waits_for_no_round`, `asks_at_once_share_one_read_and_a_change_reads_it_again` |
 
-## Smaller point
+Where the table marks no other result, the test passed at `0b5c42064c`. The requirement on the merge queue now also names the repository of a place whose agent started or ended and one that a client names with no part kept, as the code has it.
 
-The requirement on the merge queue says that between rounds it is asked "only" about the repository of a changed place and one that a change was heard in. The code also asks about a repository that a client names for the first time, and about that of a place whose agent the host's part shows ended. The code is right, and the text of the requirement leaves both out.
+`flume-host-answers-status-from-the-status-it-keeps` is accepted in Boom at 1b792c7962da, the version that this change relies on.
+
+## Runs owed
+
+Look first at `the_document_from_the_parts_is_the_whole_reads`: it compares the kept status with a whole read after each kind of change, and no gate run has reached it. Then:
+
+- `one_changed_place_of_200_is_the_one_place_read`, `a_turn_names_its_place_before_its_answer` and `a_status_ask_takes_in_each_message_that_stands`, in `end_to_end`;
+- `a_missed_word_mends_within_the_minute`, `a_quiet_subscription_stays_until_its_client_closes_it` and `a_reach_is_said_nothing_of`, in the library.
+
+## For the landing
+
+sluice says that this branch would conflict with `bolt/flume-next` at `ac007e0`, in `crates/flume-core/src/lib.rs`.
