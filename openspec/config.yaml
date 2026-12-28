@@ -46,9 +46,9 @@ context: |
   .moon/workspace.yml (each-part-is-a-moon-project), and every tool a
   task runs is the version the tree pins (tools-at-their-pinned-versions).
   sluice gates every merge into a bolt and onto main on the tasks tagged
-  check-static, check-fast and check-openspec, the last the specs and the
-  open changes by plugin-openspec's program; the slow layers are run by
-  hand. treefmt
+  check-static and check-openspec, the last the specs and the open
+  changes by plugin-openspec's program, and a merge onto main on
+  check-fast and check-tools too; check-live is run by hand. treefmt
   fails on a tracked file no formatter claims and no exclude names
   (treefmt.nix).
 
