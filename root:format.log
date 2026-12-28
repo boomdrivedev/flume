@@ -1,0 +1,26 @@
+--- stdout ---
+diff --git a/crates/flume-host-socket/src/unpublished/v9.rs b/crates/flume-host-socket/src/unpublished/v9.rs
+index 3ac65eb..4726051 100644
+--- a/crates/flume-host-socket/src/unpublished/v9.rs
++++ b/crates/flume-host-socket/src/unpublished/v9.rs
+@@ -12,13 +12,7 @@ pub struct HeldKind {
+     pub label: ::std::option::Option<::std::string::String>,
+ }
+ ///The kinds that the host holds, whole: each entry of `[[kinds]]` in the host's own `flume.lock`. `flume host` sends it only where a `v4.Spoken` of its connection named 9: once at each such connection, and again at each change of that lock, each time under a new id. It holds no kind that only a repository declares, since each drive of the Account reads the one list. An empty list says that the host holds no kind. A host that sends no such message is not known to hold a kind or to lack one.
+-#[derive(
+-    ::livestore_schema::Event,
+-    ::serde::Deserialize,
+-    ::serde::Serialize,
+-    Clone,
+-    Debug
+-)]
++#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+ #[event(name = "v9.Kinds")]
+ pub struct Kinds {
+     ///Each kind that the host's lock holds.
+--- stderr ---
+ERRO file has changed path=crates/flume-host-socket/src/unpublished/v9.rs prev_size=5860 prev_mod_time="2026-12-27 20:40:37 -0500 EST" current_size=5838 current_mod_time="2026-12-27 20:40:41 -0500 EST"
+traversed 2923 files
+emitted 780 files for processing
+formatted 780 files (1 changed) in 2.711s
+Error: unexpected changes detected, --fail-on-change is enabled
