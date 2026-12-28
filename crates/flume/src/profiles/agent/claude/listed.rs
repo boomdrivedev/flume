@@ -7,14 +7,14 @@
 //! `--setting-sources project` drops the person's settings, with their
 //! skills, plugins, hooks and servers, and keeps the repository's;
 //! `--strict-mcp-config` loads the servers of the start's file alone; and
-//! `--tools` gives those tools alone. `--tools`, `--mcp-config` and
-//! `--add-dir` read on until the next option, so none stands last. Every
+//! `--tools` gives those tools alone. `--tools` and `--mcp-config` read on
+//! until the next option, so neither stands last. Every
 //! word of the release this rests on is in [`fragments`], which a test of
 //! the check-tools layer finds in the release the tree pins.
 
 use super::account::{Account, CONSENTS};
 use super::found::Found;
-use super::{person, plugins, settings, PLUGIN};
+use super::{plugins, settings, PLUGIN};
 use flume_seams::{Contents, Held, Layer, Missing, Named, PluginHeld, Servers, Tool, What, Why};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -274,15 +274,8 @@ pub struct Listed {
 
 /// The options, files and links of a start that `holds` its list, in the
 /// place at `location`, its own folder `dir`, flume's plugin at `own` for
-/// `binary`, under the account whose configuration home is `home`.
-pub fn given(
-    holds: &Held,
-    location: &Path,
-    dir: &Path,
-    own: &Path,
-    binary: &Path,
-    home: Option<&Path>,
-) -> Listed {
+/// `binary`.
+pub fn given(holds: &Held, location: &Path, dir: &Path, own: &Path, binary: &Path) -> Listed {
     let text = |path: &Path| path.to_string_lossy().into_owned();
     let mut listed = Listed::default();
 
@@ -315,14 +308,6 @@ pub fn given(
         TOOLS_FLAG.into(),
         names.join(","),
     ];
-    if let Some(file) = person::file(home) {
-        let folder = person::folder(dir);
-        listed
-            .links
-            .insert(text(&folder.join(person::FILE)), text(&file));
-        listed.args.extend([person::FLAG.into(), text(&folder)]);
-        listed.env.insert(person::VARIABLE.into(), "1".into());
-    }
     // The account's own plugins are the person's, which no option leaves
     // out.
     listed.env.insert(plugins::DIRS.into(), String::new());
@@ -418,7 +403,6 @@ pub fn fragments() -> Vec<(String, String)> {
         "\"--strict-mcp-config\"",
         "\"--mcp-config <configs...>\",\"Load MCP servers from JSON files or strings (space-separated)\"",
         "\"--tools <tools...>\",'Specify the list of available tools from the built-in set.",
-        "\"--add-dir <directories...>\",\"Additional directories to allow tool access to\"",
     ];
     let keys = [
         NO_BUNDLED,
@@ -429,7 +413,7 @@ pub fn fragments() -> Vec<(String, String)> {
     ]
     .into_iter()
     .chain(CONSENTS.iter().map(|(_, key)| *key));
-    let variables = [plugins::DIRS, person::VARIABLE, settings::NO_AUTO_MEMORY];
+    let variables = [plugins::DIRS, settings::NO_AUTO_MEMORY];
     let tools = Tool::ALL
         .into_iter()
         .flat_map(tools)

@@ -22,7 +22,7 @@ manifest naming the binary's revision as its version, and starts each
 agent with it:
 
 ```sh
-claude --setting-sources project --strict-mcp-config --mcp-config <servers> --tools <tools> [--add-dir <person>] --plugin-dir <plugin>... --settings <file> [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] --exclude-dynamic-system-prompt-sections [--append-system-prompt-file <file>] '<prompt>'
+claude --setting-sources project --strict-mcp-config --mcp-config <servers> --tools <tools> --plugin-dir <plugin>... --settings <file> [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] --exclude-dynamic-system-prompt-sections [--append-system-prompt-file <file>] '<prompt>'
 ```
 
 The options before `--settings` hold the session to its list ([a session
@@ -68,7 +68,8 @@ directory, in the first message and not ahead of the standing prompt. So
 two starts of one stage in two places share the start of their requests,
 and the second reads it from the prompt cache.
 `--append-system-prompt-file` names a file beside the start's record
-holding the agent's standing prompt as given, since herdr starts no
+holding the agent's standing prompt as given, after [the person's
+file](#the-persons-file), since herdr starts no
 program whose arguments hold a newline.
 
 The command runs in the place, with the agent's environment and these
@@ -153,8 +154,19 @@ hook by which herdr learns the agent's state: the refusal names
 ### The person's file
 
 The `CLAUDE.md` of the account's configuration home still reaches the
-agent, whole. `--add-dir` names a folder that holds one link to it, and
-never the home, which the agent could then read and write.
+agent, whole. flume puts its text first in the file that
+`--append-system-prompt-file` names, ahead of the standing prompt. It
+adds no folder to the session, since Claude Code would ask at the start
+whether you trust it. `flume prompt` leaves this text out.
+
+flume takes in no `@` import of that file. Status names each import that
+is there and was left out:
+
+```text
+    the import @style.md (from account): not taken in from the person's instruction file
+```
+
+A file that does not read refuses the start.
 
 ### What an account's settings still give
 

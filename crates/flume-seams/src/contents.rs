@@ -203,6 +203,8 @@ pub enum What {
     Subagent,
     Plugin,
     Server,
+    /// A file that the person's own instruction file imports.
+    Import,
 }
 
 impl What {
@@ -214,6 +216,7 @@ impl What {
             What::Subagent => "sub-agent",
             What::Plugin => "plugin",
             What::Server => "server",
+            What::Import => "import",
         }
     }
 }
@@ -229,6 +232,8 @@ pub enum Why {
     NotPassed,
     /// Another of its name stands before it.
     Dropped,
+    /// The start gives the file that imports it as it is written.
+    NotTakenIn,
 }
 
 /// A plugin of a start, with the folder that it was found at.

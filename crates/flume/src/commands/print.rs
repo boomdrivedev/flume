@@ -1807,6 +1807,7 @@ fn contents_lines(held: &Held, memories: Option<Memories>) -> Vec<String> {
             Why::NotFound { looked_in } => format!("not found in {}", looked_in.join(", ")),
             Why::NotPassed => "not passed, since flume gives its program no list".to_string(),
             Why::Dropped => "dropped for another of its name".to_string(),
+            Why::NotTakenIn => "not taken in from the person's instruction file".to_string(),
         };
         lines.push(format!(
             "    the {} {}: {why}",

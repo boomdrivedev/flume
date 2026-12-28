@@ -125,17 +125,27 @@ A listed start SHALL hold Boom's hooks at the session's start and before an edit
 
 ### Requirement: A person's instruction file comes whole
 
-A listed start SHALL load the instruction file of the account's configuration home and the repository's, each whole.
+A listed start SHALL load the instruction file of the account's configuration home and the repository's, each whole. The first SHALL stand word for word at the head of the standing prompt's file. No start SHALL add a folder to the session, since the program asks whether its person trusts one. An import of the person's file SHALL NOT be taken in, and the start's record SHALL name each that is there.
 
 #### Scenario: The person's file
 
 - **WHEN** the account's configuration home holds a `CLAUDE.md`
-- **THEN** the start gives the program a folder of its own by `--add-dir` that leads to that file and nothing else of the home, with the variable that has it read instructions from there
+- **THEN** the file that `--append-system-prompt-file` names holds that text once, ahead of the start's standing prompt with the layers' separator between them, and the command holds no `--add-dir`
 
 #### Scenario: No file of the person's
 
 - **WHEN** the home holds no `CLAUDE.md`
-- **THEN** the command holds no `--add-dir`, and the start goes on
+- **THEN** the standing prompt's file holds the start's standing prompt alone, and the start goes on
+
+#### Scenario: An import of the person's file
+
+- **WHEN** the person's `CLAUDE.md` names a file that is there as `@<path>`, outside code
+- **THEN** the start's record and status name that import as not taken in
+
+#### Scenario: A person's file that does not read
+
+- **WHEN** the person's `CLAUDE.md` is there and does not read as text
+- **THEN** the start is refused before anything opens, naming the file
 
 ### Requirement: Claude Code's auto memory follows memories
 

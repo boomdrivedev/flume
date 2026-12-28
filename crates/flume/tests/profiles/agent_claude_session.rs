@@ -10,9 +10,11 @@
 
 use super::agent_claude::{identity, survey_in, survey_under};
 use crate::common::*;
-use flume::profiles::agent::claude::{listed, plugins, settings, wrapper, Claude, NAME, PLUGIN};
+use flume::profiles::agent::claude::{
+    listed, plugins, settings, wrapper, Claude, NAME, PLUGIN, STANDING_PROMPT_FLAG,
+};
 use flume::profiles::terminal::herdr::{Herdr, Server};
-use flume_core::{Answer, PlaceStatus};
+use flume_core::{Answer, PlaceStatus, LAYERS_APART};
 use flume_fakes::FakeTerminalRecords;
 use flume_seams::*;
 use serde_json::{json, Value};
@@ -345,15 +347,13 @@ fn a_listed_start_loads_what_is_named() {
     assert_eq!(start.command.env["CLAUDE_CODE_PLUGIN_DIRS"], "");
 
     // A prompt after a list: the last option before it takes one value.
-    host.write("home/CLAUDE.md", "the person's");
-    let start = host.start(&contents);
     let last = start
         .command
         .args
         .iter()
         .rfind(|arg| arg.starts_with("--"))
         .expect("an option");
-    for list in ["--tools", "--mcp-config", "--add-dir"] {
+    for list in ["--tools", "--mcp-config"] {
         assert!(start.command.args.contains(&list.into()), "{list} given");
         assert_ne!(last, list, "right before the prompt");
     }
@@ -711,22 +711,74 @@ fn hook_of_the_terminal() {
 /// whole".
 #[test]
 fn the_persons_file_comes_whole() {
+    const PERSONS: &str = "# Mine\n\nWrite in Plain.\n";
     let host = Host::new();
-    host.write("home/other.md", "the home's own");
-    let start = host.start(&host.contents(&[]));
-    assert_eq!(start.given("--add-dir"), Vec::<String>::new());
+    let contents = host.contents(&[]);
+    // The words of the file that `standing` goes by, none where no file is
+    // named, and no folder is ever added to the session.
+    let given = |standing: Option<&str>| {
+        let command = host.seam.command(
+            &host.scratch.path("state/fix--one").to_string_lossy(),
+            &Settings::default(),
+            standing,
+            None,
+            &BTreeMap::new(),
+            &host.holds(&contents).expect("the start's list found"),
+            None,
+            &host.env,
+            &host.place(),
+            &identity("code"),
+            &Secret("s".into()),
+            "fix the parser",
+        );
+        assert!(!command.args.iter().any(|arg| arg == "--add-dir"));
+        assert!(!command
+            .env
+            .contains_key("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"));
+        let at = command
+            .args
+            .iter()
+            .position(|arg| arg == STANDING_PROMPT_FLAG)?;
+        Some(fs::read_to_string(&command.args[at + 1]).expect("the standing prompt's file"))
+    };
 
-    host.write("home/CLAUDE.md", "write in Plain");
-    let start = host.start(&host.contents(&[]));
-    start.lay();
-    let given = start.given("--add-dir");
-    let folder = Path::new(&given[0]);
-    assert!(folder.starts_with(host.scratch.path("state/fix--one")));
-    assert_eq!(names(folder), ["CLAUDE.md"]);
-    let text = fs::read_to_string(folder.join("CLAUDE.md")).expect("the person's file");
-    assert_eq!(text, "write in Plain");
-    let variable = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
-    assert_eq!(start.command.env[variable], "1");
+    host.write("home/other.md", "the home's own");
+    assert_eq!(given(None), None);
+    assert_eq!(given(Some("the goals")).as_deref(), Some("the goals"));
+
+    host.write("home/CLAUDE.md", PERSONS);
+    assert_eq!(given(None).as_deref(), Some(PERSONS));
+    let text = given(Some("the goals")).expect("a standing prompt");
+    assert_eq!(text, format!("{PERSONS}{LAYERS_APART}the goals"));
+    assert_eq!(text.matches(PERSONS).count(), 1);
+}
+
+/// The agent-profile spec's "An import of the person's file" and "A person's
+/// file that does not read".
+#[test]
+fn an_import_of_the_persons_file_is_named() {
+    let host = Host::new();
+    host.write("home/style.md", "short words");
+    host.write("home/code.md", "code");
+    host.write(
+        "home/CLAUDE.md",
+        "Keep @style.md and @style.md.\nAsk @someone or me@style.md, `@code.md`.\n```\n@code.md\n```\n",
+    );
+    let held = host.holds(&host.contents(&[])).expect("the start's list");
+    assert_eq!(
+        held.missing,
+        [Missing {
+            what: What::Import,
+            named: Named::new("@style.md", Layer::Account),
+            why: Why::NotTakenIn,
+        }]
+    );
+
+    fs::write(host.scratch.path("home/CLAUDE.md"), [0xff, 0xfe]).expect("the file");
+    refused_naming(
+        host.holds(&host.contents(&[])),
+        &["the person's instructions", "CLAUDE.md"],
+    );
 }
 
 /// The agent-profile spec's scenarios of "Claude Code's auto memory follows

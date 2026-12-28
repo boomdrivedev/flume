@@ -474,14 +474,22 @@ impl Agent for Claude {
             program => program,
         };
         wrapper::itself(program, &path_of(env))?;
-        listed::holds(
+        let login = login();
+        let home = carry::home(env, login.as_deref());
+        let instructions = person::text(home.as_deref())?;
+        let mut held = listed::holds(
             Path::new(&place.location),
             &self.plugin()?,
             &self.binary,
-            &account::Account::of(env, login().as_deref())?,
+            &account::Account::of(env, login.as_deref())?,
             env.get(plugins::DIRS),
             contents,
-        )
+        )?;
+        if let (Some(text), Some(home)) = (instructions, home) {
+            held.missing
+                .extend(person::left_out(&text, &home, login.as_deref()));
+        }
+        Ok(held)
     }
 
     /// By its key and by the variable that outranks it ([`settings::text`]).
@@ -510,7 +518,9 @@ impl Agent for Claude {
     /// ([`effort`]). The mode is passed where one is given and none where
     /// it is none. The standing prompt goes in the start's own file beside
     /// its record, in place of the settings' instructions, which it holds, since herdr 0.9.5 types no argument holding a newline
-    /// (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). It
+    /// (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). A
+    /// listed start has its person's own instruction file ahead of it in that
+    /// file ([`person`]). It
     /// runs the program the settings name by name or path, or the program
     /// it runs where it is a nix wrapper, with the variables the wrapper
     /// sets ([`wrapper`]), its account's environment and the four `FLUME_*`
@@ -542,6 +552,7 @@ impl Agent for Claude {
         let mut session = SessionFiles::default();
         let mut unwritten = None;
         let listed = holds.from == Servers::Listed;
+        let mut instructions = None;
         let mut args = if listed {
             let login = login();
             let location = Path::new(&place.location);
@@ -551,11 +562,13 @@ impl Agent for Claude {
                 Record::at(folder, identity).dir(),
                 &plugin,
                 &self.binary,
-                carry::home(&env, login.as_deref()).as_deref(),
             );
             session.files = given.files;
             session.links = given.links;
             // What does not read refused the start before it was claimed.
+            instructions = person::text(carry::home(&env, login.as_deref()).as_deref())
+                .ok()
+                .flatten();
             let account = account::Account::of(&env, login.as_deref()).unwrap_or_default();
             account.carried(&mut own, mode, memories);
             listed::settled(&mut own, holds, location);
@@ -604,12 +617,12 @@ impl Agent for Claude {
             args.extend([mode::FLAG.to_string(), mode.to_string()]);
         }
         args.push(SHARED_START_FLAG.to_string());
-        if let Some(standing) = standing {
+        if let Some(standing) = flume_core::standing_prompt([instructions.as_deref(), standing]) {
             // A file that cannot be written is named all the same, as the
             // plugin is: Claude Code's words that it is missing are the
             // screen of the start that never came up.
             let record = Record::at(folder, identity);
-            let _ = record.set_standing_prompt(standing);
+            let _ = record.set_standing_prompt(&standing);
             args.extend([
                 STANDING_PROMPT_FLAG.to_string(),
                 record.standing_prompt().to_string_lossy().into_owned(),

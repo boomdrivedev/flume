@@ -165,3 +165,8 @@ The Claude Code profile SHALL write the standing prompt as given to a file of th
 
 - **WHEN** the tests of the Claude Code profile give it a standing prompt of several lines beside settings that hold instructions
 - **THEN** the file named holds the standing prompt byte for byte, no argument holds a newline, and the option stands among the arguments
+
+#### Scenario: A person's own instruction file
+
+- **WHEN** the test `the_persons_file_comes_whole` starts a session held to its list under an account whose home has a `CLAUDE.md`, with a standing prompt
+- **THEN** the file named holds that file's text once, the separator, and then the standing prompt byte for byte
