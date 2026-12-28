@@ -2009,8 +2009,8 @@ fn ack_given(settings: &Path, names: &[String], command: &[String]) -> Outcome {
     let Some((program, args)) = command.split_first() else {
         return refused("flume ack given names no program".into(), LAUNCH_REFUSED);
     };
-    let given = match crate::profiles::agent::claude::account::Account::read(settings.into()) {
-        Ok(account) => account.variables(&std::env::vars().collect()),
+    let given = match crate::profiles::account_variables(settings) {
+        Ok(given) => given,
         Err(reason) => return refused(reason, LAUNCH_REFUSED),
     };
     let error = std::process::Command::new(program)
