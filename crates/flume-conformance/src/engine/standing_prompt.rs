@@ -263,6 +263,33 @@ fn the_goals_are_the_launchs_else_the_repositorys(_: &()) -> Outcome {
         joined(&[GOALS]),
         "the next stage's, with no standing instructions of its own"
     );
+    // Goals that the launch did not find are none for each later stage, and
+    // a file of white space alone gives none.
+    for (name, at_launch) in [("four", None), ("five", Some(" \n"))] {
+        let world = World::new();
+        world.kinds.set_kinds(REPOSITORY, vec![pair("Be careful.")]);
+        if let Some(text) = at_launch {
+            world.kinds.set_file_source(REPOSITORY, "goals", text);
+        }
+        launched(&world.engine().launch(&launch("pair", name, Some("do it"))))?;
+        let id = World::id("pair", name);
+        world.settle(&id);
+        ensure_eq!(
+            standing(&world, &World::identity("pair", name, "first", 1))?,
+            Some("Be careful.".to_string()),
+            format!("the first stage's of {name}")
+        );
+        world.kinds.set_file_source(REPOSITORY, "goals", GOALS);
+        world.commit(&format!("pair/{name}"), &["a.rs"]);
+        for _ in 0..3 {
+            world.settle(&id);
+        }
+        ensure_eq!(
+            standing(&world, &World::identity("pair", name, "second", 1))?,
+            None,
+            format!("the next stage's of {name}")
+        );
+    }
     Ok(())
 }
 
