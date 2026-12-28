@@ -1940,6 +1940,7 @@ program differed and the modes asked and begun, never a value.
     mode = edits (from host-kind)
     model = sonnet (from host-kind)
     program = claude (from default)
+    repository_rules = boom rules, 113446 characters, sha256:6b0f5c1e9d274a83b5e6f0c2d7a19e48c3b2f6a05d8e7194ab60c5d3f2e81b97 (from repository)
 ```
 
 A place gives its stream and its label, each with where it came from,
@@ -1952,7 +1953,10 @@ current agent gives its account, with `from` saying whether the pool's
 strategy or the conversation it carries chose it, and each variable `env.<NAME>` from `account` as `<set>`, its
 `model` with its layer, and for a table the entry it took and the name
 passed, and its `mode` with the value passed and whether it was read
-back. Its `effort` gives the word passed, and for a table the entry it
+back. For a stage that asks for [every rule of its
+repository](/reference/configuration/#rules), its `repository_rules`
+gives the command, how many characters the text has and its SHA-256, or
+that the default branch names no command. Its `effort` gives the word passed, and for a table the entry it
 took, which nothing reads back, and the account's
 variable that outranks it where its account's `env` names one ([give it
 in the layers](#give-it-in-the-layers-not-the-account)), and its
@@ -2027,7 +2031,8 @@ caller:`, the earliest first. Each gives `waits:` and the one reason
 that holds it, the first of these: its caller's retry, as its kind says;
 its place's readiness, which failed and waits on its
 caller's retry, with the step; its conversation, which a process still
-runs; a pause of the stream for its drive; room, under the stream's
+runs; the rules of its repository, which flume could not read, with
+why; a pause of the stream for its drive; room, under the stream's
 bound, past its other labels' reserved share or under the host's
 bound, with that bound; an account, none of its pool usable, with the
 soonest time one is free; else its turn, with how many stages ahead of

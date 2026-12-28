@@ -549,6 +549,14 @@ The exact prompt the stage would be sent at its next start, every part
 filled, with nothing started, sent, settled or written. A prompt that
 asks for a part with nothing to fill it is refused, naming the part.
 
+Ahead of it stands the standing prompt that its agent would start with,
+where it has one: [every rule of the
+repository](/reference/configuration/#rules) for a stage that asks for
+them, then its settings' `instructions`. flume reads the rules as a
+start does. Where they cannot be read, the command is refused with why.
+A program that takes no standing prompt has it at the head of the
+prompt itself.
+
 ## `flume message`
 
 ```sh

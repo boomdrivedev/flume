@@ -66,7 +66,7 @@ The answer: The root's README.
 
 ## What flume adds
 
-flume adds three things to a prompt, the first two only where the
+flume adds four things to a prompt, the first two only where the
 template does not place them itself:
 
 - **The way to stop short.** Every prompt carries it. Where the
@@ -85,6 +85,16 @@ template does not place them itself:
   whose readiness failed, carries what `{{unready}}` gives. Where the
   template has no `{{unready}}`, flume appends it.
 
+- **That a subagent holds no rule.** An agent that started with [every
+  rule of its repository](/reference/configuration/#rules) reads this
+  just before the way to stop short:
+
+  ```text
+  You started with every rule of this repository. A subagent that you
+  start gets none of them: judge against them yourself, or name to it
+  each rule that it must apply.
+  ```
+
 - **The roles it may ask.** Where a source of the host declares roles
   with words of what they answer, flume appends, after everything else,
   each role the agent may name with `flume needs --to`: the place's own
@@ -92,6 +102,10 @@ template does not place them itself:
   each with its source's words. It reads them from the sources at each
   start, so the list comes after every part a stage's repetitions share
   ([asking a role](/guides/callers-and-waits/#asking-a-role)).
+
+The rules themselves stand in the agent's standing prompt, ahead of its
+settings' `instructions` and apart from this prompt. A program that
+takes no standing prompt gets both at the head of its first prompt.
 
 flume adds nothing between a prompt's parts, and nothing that differs
 from start to start beyond what the parts fill and the roles a source

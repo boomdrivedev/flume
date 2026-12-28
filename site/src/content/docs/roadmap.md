@@ -72,7 +72,8 @@ behaves as the rest of this site says.
   from the launch, then the intent's brief. Then come the stage's
   standing instructions, from a new `standing` field of the stage, the
   same byte for byte for every agent of the stage, and its settings'
-  instructions. Its
+  instructions. The repository's rules stand there now, ahead of the
+  settings' instructions, for a stage that asks for them. Its
   first message holds the brief and the place's facts, and last the
   words of this run. Fresh agents then read the stable layers from the
   prompt cache, and status gives how much of each agent's input came

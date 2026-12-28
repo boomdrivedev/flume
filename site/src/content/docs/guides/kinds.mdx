@@ -32,7 +32,10 @@ to the merge queue. A failed or conflicting submission goes back to
 words in its prompt. The newest `change`, `change@14`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
-([the versions of `change`](#where-kinds-come-from)).
+([the versions of `change`](#where-kinds-come-from)). Its `propose` and
+`verify` start with [every rule of the
+repository](/reference/configuration/#rules), and no other stage of a
+built-in kind does.
 
 **Starts unready** says what happens when the place could not be made
 ready. A fix or a chore starts its first stage anyway, and the prompt
@@ -356,6 +359,7 @@ follows a base place from its launch to its tidy.
 | `wait` | the stage waits for its caller before it starts, until a retry names it | `false` |
 | `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/reference/commands/#flume-hibernate-and-resume)) | `false` |
 | `proposes` | the kinds of claims the stage proposes, as `["narrative", "decision"]`; where it would end, flume waits on the person's round on its place's origin ([a stage that proposes](#a-stage-that-proposes)) | none |
+| `repository_rules` | `true` for a stage that starts with every rule of the repository, whole, as the command of the repository's [`[rules]`](/reference/configuration/#rules) prints them. Give it to a stage that plans, designs or judges. A stage that builds from a plan needs only the rules that its plan names | `false` |
 | `quiet` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short, as `45m` | 30 minutes |
 | `on_fail` | the stage a failed submission sends the place back to, and found work from the last stage where it names a stage before the last, read from the last stage; that stage and every one after it run again. Found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | how many times the place may go back, read from the last stage | 3 |
@@ -679,6 +683,7 @@ regions' names and its own, joined by `.`, as `stages.test`. Its
 | `prompt` | the path of the sessions' prompt, relative to the declaration's own folder | refused |
 | `on_fail` | the stage it sends the place back to, which the kind's transition out of a `sent-back` end names | none |
 | `max_send_backs` | how many times the stage is sent back before it stops | 3 |
+| `repository_rules` | `true` for a stage whose sessions each start with every rule of the repository, as [a simple kind's stage](#a-stages-fields) does | `false` |
 
 A session is one agent's life, run by the rules a simple kind's stage
 runs by: it waits for room, takes an account, is prompted, ends on its
