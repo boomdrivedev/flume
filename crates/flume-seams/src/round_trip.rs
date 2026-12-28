@@ -2865,6 +2865,7 @@ fn the_hosts_configuration_and_its_layers() {
             key: "streams.work.priority".into(),
             pin: "streams.work".into(),
         }],
+        left_out: None,
     };
     round_trips(configuration.clone());
     let json = serde_json::to_value(&configuration).unwrap();

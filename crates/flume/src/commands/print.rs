@@ -17,12 +17,12 @@ use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded,
     Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
-    LabelHeld, Layer, LiveProcess, LocalLayer, Made, Memories, MemoriesWay, MergeRequestFacts,
-    Named, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom, PriorityFrom,
-    PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom, Seconds, SelectorMatch,
-    Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld,
-    SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, Why, LAUNCH_SOURCE,
-    OWN_SOURCE, REPO_SOURCE,
+    LabelHeld, Layer, LeftOut, LiveProcess, LocalFault, LocalLayer, Made, Memories, MemoriesWay,
+    MergeRequestFacts, Named, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom,
+    PriorityFrom, PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom, Seconds,
+    SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom,
+    StreamHeld, SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, Why,
+    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -58,6 +58,10 @@ pub fn person(answer: &Answer) -> String {
             host,
             repositories,
         } => {
+            // Before all else, so whoever wrote the file sees it at once.
+            if let Some(left_out) = &host.configuration.left_out {
+                lines.extend(left_out_lines(left_out));
+            }
             if places.is_empty() {
                 lines.push("no place stands on this host".to_string());
             }
@@ -3261,8 +3265,29 @@ fn holding_line(start: &HoldingStart) -> String {
     )
 }
 
+/// A local layer that is not taken: what flume runs by meanwhile and the
+/// file, then each fault with its line, its key and what would be right
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+pub fn left_out_lines(left_out: &LeftOut) -> Vec<String> {
+    let file = left_out.file.as_deref().unwrap_or("config.local.toml");
+    let mut lines = vec![format!(
+        "The host's local layer is not taken: flume runs by the managed layer alone until {file} is right"
+    )];
+    for LocalFault { line, key, words } in &left_out.faults {
+        let at = match (line, key) {
+            (Some(line), Some(key)) => format!("Line {line}, {key}: "),
+            (Some(line), None) => format!("Line {line}: "),
+            (None, Some(key)) => format!("{key}: "),
+            (None, None) => String::new(),
+        };
+        lines.push(format!("  {at}{words}"));
+    }
+    lines
+}
+
 /// The host's local layer: taken, with each value it set and each key
-/// passed over with its pin, or not taken, naming each key or its fault;
+/// passed over with its pin, or not taken, naming each key or its fault,
+/// where [`left_out_lines`] does not say it at the top;
 /// nothing where the host has no local file. A value is as status gives
 /// it, an account's variable `<set>`
 /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
@@ -3291,6 +3316,7 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
             }
             lines
         }
+        LocalLayer::NotTaken { .. } if configuration.left_out.is_some() => vec![],
         LocalLayer::NotTaken { keys, fault } => {
             let mut lines = vec![];
             if !keys.is_empty() {
@@ -9767,6 +9793,50 @@ mod tests {
         );
     }
 
+    /// A local layer that is not taken stands first in status, once, with
+    /// its file, line and key, and goes with the fault.
+    #[test]
+    fn a_local_layer_left_out_stands_at_the_top() {
+        let status = |left_out: Option<LeftOut>| {
+            person(&Answer::Status {
+                places: vec![],
+                host: HostStatus {
+                    configuration: HostConfiguration {
+                        local: match left_out {
+                            Some(_) => LocalLayer::NotTaken {
+                                keys: vec!["host.agents".into()],
+                                fault: None,
+                            },
+                            None => LocalLayer::Taken,
+                        },
+                        left_out,
+                        ..HostConfiguration::default()
+                    },
+                    ..HostStatus::default()
+                },
+                repositories: vec![],
+            })
+        };
+        let said = status(Some(LeftOut {
+            file: Some("/c/flume/config.local.toml".into()),
+            faults: vec![LocalFault {
+                line: Some(4),
+                key: Some("host.agents".into()),
+                words: "the local layer may not set it".into(),
+            }],
+        }));
+        assert!(
+            said.starts_with(
+                "The host's local layer is not taken: flume runs by the managed layer alone \
+                 until /c/flume/config.local.toml is right\n  \
+                 Line 4, host.agents: the local layer may not set it\n"
+            ),
+            "{said}"
+        );
+        assert_eq!(said.matches("not taken").count(), 1, "{said}");
+        assert!(!status(None).contains("not taken"));
+    }
+
     #[test]
     fn the_hosts_local_layer() {
         let value = |key: &str, value: &str, layer| ConfigValue {
@@ -9793,6 +9863,7 @@ mod tests {
                     key: "streams.work.bound".into(),
                     pin: "streams.work".into(),
                 }],
+                left_out: None,
             }),
             vec![
                 "  the host's local layer is taken, setting:".to_string(),
@@ -9807,6 +9878,7 @@ mod tests {
                 local: LocalLayer::Taken,
                 values: values[..1].to_vec(),
                 passed_over: vec![],
+                left_out: None,
             }),
             vec!["  the host's local layer is taken, setting nothing".to_string()]
         );
@@ -9818,6 +9890,7 @@ mod tests {
                 },
                 values: values.clone(),
                 passed_over: vec![],
+                left_out: None,
             }),
             vec!["  the host's local layer is not taken: it sets pools.work, streams.work.pool, which the local layer may not set".to_string()]
         );
@@ -9829,6 +9902,7 @@ mod tests {
                 },
                 values: values.clone(),
                 passed_over: vec![],
+                left_out: None,
             }),
             vec!["  the host's local layer is not taken: expected `=` at line 2".to_string()]
         );

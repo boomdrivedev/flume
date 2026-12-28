@@ -66,6 +66,9 @@ in
     # socket, held byte for byte to what it writes by flume-host-socket's
     # test (each-stores-events-have-one-schema-and-one-generator).
     "crates/flume-host-socket/src/generated/*"
+    # What a local settings file at fault is answered with, compared byte for
+    # byte by the table of cases in crates/flume/src/host/config.rs.
+    "crates/flume/src/host/left_out.txt"
     # The files the flake's module renders, compared byte for byte by
     # nix:test (nix/tests/file.nix) and read whole by flume:test.
     "nix/tests/files/**"
