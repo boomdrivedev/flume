@@ -41,3 +41,7 @@
 
 - [x] 5.1 The module texts of `served.rs`, `status.rs` and `repository.rs` say that flume host keeps parts, what names them and when all are read, and name `flume-host-answers-status-from-the-status-it-keeps`. Check: `sluice exec <base> -- moon run flume:lint core:lint`.
 - [x] 5.2 `site/src/content/docs/reference/commands.md` says under `flume host` which part each change has read again, that everything is read at the start and once a minute, and that a grown age sends no document. Check: `sluice exec <base> -- site-build`.
+
+## 6. The bolt's head
+
+- [x] 6.1 The branch holds `bolt/flume-next` at `ac007e0`: `flume-core` gives both `Remembered` and the host's kinds, `HeldKind` and `KindsHeld`, and flume host's open store, which tells of each commit, gives its requests to merge. Check: `sluice exec <base> -- cargo clippy --workspace --all-targets -- -D warnings`.
