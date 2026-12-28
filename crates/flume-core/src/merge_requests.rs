@@ -8,9 +8,13 @@
 //! The store's events are the only record of a request, and the place holds
 //! nothing of it. What a stop cut off is read again from the store and the
 //! merge queue: a request with no status whose submission the merge queue
-//! has is `queued`, and nothing more is submitted
+//! has is `queued`, and nothing more is submitted. The place's own record
+//! of the ask, `v10.RetryRequested`, names the request as its cause, so one
+//! whose submission was made and decided before its status is said as it
+//! ended, and is never submitted again
 //! (every-act-of-flume-is-safe-to-repeat,
-//! an-act-is-done-only-after-its-event-is-committed).
+//! an-act-is-done-only-after-its-event-is-committed,
+//! an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
 //!
 //! flume submits nothing again on its own. Where a fix moved the branch
 //! past the commit that the caller judged, the request ends `head-changed`,
@@ -24,8 +28,10 @@ use crate::launch_ids::{stands_by, unfit};
 use crate::machine::asks::requests::MergeStatusSaid;
 use crate::machine::words::of_host;
 use crate::status::waiting_on;
+use crate::submit::refusal;
 use crate::unread::short_of;
 use crate::{Answer, Engine};
+use flume_events::v10;
 use flume_seams::*;
 
 /// The reason of a request that was canceled after its place landed.
@@ -158,6 +164,44 @@ fn another_is_queued(request: &MergeRequestFacts, every: &[MergeRequestFacts]) -
             && (other.request_number > request.request_number
                 || !queued && other.request_number != request.request_number)
     })
+}
+
+/// What the cause of each ask for a submission by the request
+/// `request_number` of `launch` begins with. What follows it is the ask's
+/// own, since no two asks have one id.
+fn asked_by(launch: &str, request_number: i64) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("merge {request_number} {launch}").as_bytes());
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{}-", &hex[..32])
+}
+
+/// Whether `events`, a place's in the store's order, hold a submission that
+/// was asked for by a cause that begins with `asker`: one that the merge
+/// queue answered, its refusal among them, before anyone else asked.
+fn submitted_by(asker: &str, events: &[Event]) -> bool {
+    let (mut asked, mut submits) = (false, 0);
+    for event in events {
+        let submit = match event {
+            Event::RetryRequested(of) if matches!(of.target, v10::RetryTarget::Submission) => {
+                asked = of.cause.starts_with(asker);
+                continue;
+            }
+            Event::SubmissionQueued(of) => *of.submission_number,
+            // One that the merge queue refused as it was asked has its end
+            // alone.
+            Event::SubmissionEnded(of) => *of.submission_number,
+            _ => continue,
+        };
+        // The end of an earlier submission is no new one.
+        if submit > submits {
+            submits = submit;
+            if asked {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 impl Engine {
@@ -408,7 +452,11 @@ impl Engine {
     /// it as its caller's retry does, where the place is a base place that
     /// stands, no place on its branch is live, its take is not open and its
     /// branch stands at the request's commit. Where the merge queue has its
-    /// submission at that commit already, it submits nothing.
+    /// submission at that commit already, it submits nothing. Nor does it
+    /// where the place's events hold a submission that this request asked
+    /// for: a stop or a refused write kept its status from the store, and it
+    /// is said as that submission stands or ended
+    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
     fn merge_asked(
         &self,
         of: &str,
@@ -447,6 +495,14 @@ impl Engine {
         if held.submission.submitting || held.submission.cut_off {
             return Outcome::Left;
         }
+        let asker = asked_by(&request.launch, request.request_number);
+        match self.drives.store(of).events_of(&stored.id) {
+            Ok(events) if submitted_by(&asker, &events) => {
+                return self.submitted_before(request, asked, stored, &held);
+            }
+            Ok(_) => {}
+            Err(why) => return Outcome::Unread(why),
+        }
         let queued = queue_has(&held);
         if !queued {
             let on_branch = self.on_branch(&held.place);
@@ -467,7 +523,8 @@ impl Engine {
         if queued {
             return said(Said::new(MergeStatusWord::Queued).at(&head));
         }
-        match self.submit_base(&held, None, false, &Answering::default()) {
+        let cause = format!("{asker}{}", self.new_id(16));
+        match self.submit_base(&held, &cause, None, false, &Answering::default()) {
             Submitted::Made => match self.landed_since(of, stored) {
                 Ok(true) => Outcome::Said {
                     said: Said::new(MergeStatusWord::Merged),
@@ -482,6 +539,37 @@ impl Engine {
                     .because(words),
             ),
             Submitted::NotMade(why) | Submitted::NotKnown(why) => Outcome::Unread(why),
+        }
+    }
+
+    /// What `request` came to, whose submission at the commit `asked` was
+    /// made before its status was written: refused, or ended as a `queued`
+    /// one ends, and otherwise `queued`, since the merge queue, a fix or a
+    /// named entry still works for it.
+    fn submitted_before(
+        &self,
+        request: &MergeRequestFacts,
+        asked: &str,
+        stored: &PlaceFacts,
+        held: &HeldState,
+    ) -> Outcome {
+        let said = |status| Said {
+            head: Some(asked.to_string()),
+            ..Said::new(status)
+        };
+        let at = Some(held.place.id.clone());
+        if let Some(words) = refusal(held) {
+            return Outcome::Said {
+                said: said(MergeStatusWord::Rejected).because(words),
+                at,
+            };
+        }
+        match self.queued_ended(request, stored, held) {
+            Outcome::Left => Outcome::Said {
+                said: said(MergeStatusWord::Queued),
+                at,
+            },
+            ended => ended,
         }
     }
 
@@ -535,7 +623,7 @@ impl Engine {
             .is_some_and(|ended| over_of(&ended).landed))
     }
 
-    /// How `request`, `queued` and not taken back, ended. It is left while
+    /// How `request`, submitted and not taken back, ended. It is left while
     /// the merge queue has the submission, and while a take, a fix, a named
     /// entry or a place on the branch still works for it. Once the place
     /// waits on its caller, it ended: `head-changed` where the branch moved

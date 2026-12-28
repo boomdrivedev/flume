@@ -8,7 +8,7 @@ A base place's merge asked for in flume's store by the place's launch and a numb
 
 ### Requirement: A request to merge submits its base place once
 
-The host that holds the base place of a request's launch SHALL submit it, as its caller's retry of the submission does, where the branch stands at the request's `head`. It SHALL then say `queued`, with the place and that head. A request made again under its number is the same request, and SHALL submit nothing more, after a restart too (`a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live`, `every-act-of-flume-is-safe-to-repeat`).
+The host that holds the base place of a request's launch SHALL submit it, as its caller's retry of the submission does, where the branch stands at the request's `head`. It SHALL then say `queued`, with the place and that head. A request made again under its number is the same request, and SHALL submit nothing more, after a restart too. (`a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live`, `every-act-of-flume-is-safe-to-repeat`).
 
 #### Scenario: A request for a base place whose work has landed
 
@@ -24,6 +24,21 @@ The host that holds the base place of a request's launch SHALL submit it, as its
 
 - **WHEN** the engine scenario `a_request_cut_off_before_its_status` does a request while the fake drive store refuses each `v9.MergeStatusChanged`, and a core built afresh over the same stores does the requests again once the store takes them
 - **THEN** the fake merge queue logs one submit, and the store holds one status, `queued`
+
+### Requirement: A submission made before its status is said as it stands
+
+Where a request's submission was made and its status was not written, flume SHALL submit nothing, and SHALL say `queued` while the merge queue has the submission or a fix or a named entry works for it, else how it ended (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`).
+
+#### Scenario: The submission failed before the status
+
+- **WHEN** the engine scenario `a_request_decided_before_its_status` does request 1 while the fake drive store refuses each `v9.MergeStatusChanged`, the submission of a base place whose kind names no fix fails and is settled, and a core built afresh does the requests twice once the store takes them
+- **THEN** the fake merge queue logs one submit in all, and the store holds one status, `failed`, with the merge queue's words in its reason
+- **AND** request 2 at the same head is then submitted, and is `queued`
+
+#### Scenario: A fix works before the status
+
+- **WHEN** the engine scenario `a_request_mended_before_its_status` does the same where the submission conflicts and the kind's fix works, and lands the fix after the next run
+- **THEN** the store holds `queued` while the fix works and then `head-changed`, never `blocked`, and the fake merge queue logs one submit in all
 
 ### Requirement: A request waits for the places on the branch
 

@@ -34,6 +34,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_request_cut_off_before_its_status,
         },
         Scenario {
+            name: "merge requests: a request whose submission failed before the store took its status is failed by a core built afresh, with one submit in all, and the next number at the same head is submitted",
+            cites: &["203"],
+            run: a_request_decided_before_its_status,
+        },
+        Scenario {
+            name: "merge requests: a request whose submission conflicted before the store took its status is queued while the fix works, with one submit in all, and head-changed once the fix landed",
+            cites: &["203"],
+            run: a_request_mended_before_its_status,
+        },
+        Scenario {
             name: "merge requests: a request while a change works on the branch submits nothing and is blocked once, naming the change, and asked again once the change landed it is queued at the new head",
             cites: &["203"],
             run: a_request_while_a_place_works_is_blocked,
@@ -350,6 +360,74 @@ fn a_request_cut_off_before_its_status(_: &()) -> Outcome {
     run(&world)?;
     ensure_eq!(submits(&world), 1, "the submits");
     ensure_eq!(words(&world, 1)?, vec!["queued"], "the statuses");
+    Ok(())
+}
+
+/// The request 1 done while the store refuses its status, its submission
+/// then decided as `plan` says and settled, and a core built afresh.
+fn decided_with_no_status(world: &World, plan: Plan) -> Outcome {
+    world.queue.plan_submits(vec![plan]);
+    ask(world, LAUNCH, 1, &head(world)?)?;
+    world
+        .drive
+        .refuse_holding("v9.MergeStatusChanged", Some("the disk is full"));
+    let done = world.engine().answer_merges(LOCAL_DRIVE)?;
+    ensure!(done.said.is_empty(), "the first run: {done:?}");
+    world.engine().settle(None);
+    ensure_eq!(submits(world), 1, "the submits of the first run");
+    ensure!(words(world, 1)?.is_empty(), "a status was written");
+    world.drive.refuse_holding("v9.MergeStatusChanged", None);
+    world.restart();
+    Ok(())
+}
+
+fn a_request_decided_before_its_status(_: &()) -> Outcome {
+    let world = World::new();
+    spring(&world)?;
+    let failed = "the check test failed on main: 2 of 46";
+    decided_with_no_status(&world, Plan::Fail(failed.into()))?;
+    run(&world)?;
+    run(&world)?;
+    ensure_eq!(submits(&world), 1, "the submits");
+    ensure_eq!(words(&world, 1)?, vec!["failed"], "the statuses");
+    let (_, reason) = newest(&world, LAUNCH, 1)?;
+    ensure!(reason.contains(failed), "the reason: {reason}");
+    world.queue.plan_submits(vec![Plan::Hold]);
+    ask(&world, LAUNCH, 2, &head(&world)?)?;
+    run(&world)?;
+    ensure_eq!(submits(&world), 2, "the submits with the next number");
+    ensure_eq!(words(&world, 2)?, vec!["queued"], "the next's statuses");
+    Ok(())
+}
+
+fn a_request_mended_before_its_status(_: &()) -> Outcome {
+    let world = World::new();
+    spring_of(&world, train_naming("mend", None))?;
+    world.commit("main", &["README.md"]);
+    let conflict = "README.md conflicts with main";
+    decided_with_no_status(
+        &world,
+        Plan::Conflict(vec!["README.md".into()], conflict.into()),
+    )?;
+    ensure!(
+        world.held(&mend_fix(1)).is_some(),
+        "mend--spring-1 was not launched"
+    );
+    run(&world)?;
+    ensure_eq!(
+        words(&world, 1)?,
+        vec!["queued"],
+        "the statuses while the fix works"
+    );
+    mend_lands(&world, 1)?;
+    world.engine().settle(None);
+    run(&world)?;
+    ensure_eq!(
+        words(&world, 1)?,
+        vec!["queued", "head-changed"],
+        "the statuses once it landed"
+    );
+    ensure_eq!(submits(&world), 1, "the submits");
     Ok(())
 }
 

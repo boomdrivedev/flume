@@ -80,11 +80,17 @@ A new module `crates/flume-core/src/merge_requests.rs`. It reads `DriveStore::me
 
 1. The kind is no base place (`base_place`): `rejected`.
 2. The work is over: `merged` where it landed, else `rejected`.
-3. The place's submission is in the merge queue (`queue_has`), and the branch stands at `head`: `queued`, and nothing is submitted. This is what makes a stop between the submit and its status harmless.
-4. Places live on the branch (`on_branch`): `blocked`, with their ids in the store (`store.id_of`) and their names.
-5. A take is open: left.
-6. The branch's head, by `base_place_head`, is not read: refused with why, and left. It is another commit than `head`: `head-changed`.
-7. The retry's own submit. The part of `retry_answering` that a base place takes, from `settle_acting` to `submit_answered`, moves into one function, `submit_base`, whose answer tells apart *made*, *refused* (the merge queue's own refusal), *not made* (`NotMade::Refused`, a submit that could not be asked or recorded) and *not known* (`NotMade::Unanswered`). `retry_answering` words its answer from it, unchanged for its caller. Made: `queued`, or `merged` where it landed at once. Refused: `rejected` with the words. Not made or not known: left with the words, and tried again at the next run, since `rejected` says that the request can never be done.
+3. This request's own submission was made: nothing is submitted. It is `rejected` with the merge queue's words where that refused it, else what the steps for a `queued` request below say, and `queued` where they say nothing. This is what makes a stop, or a status that the store refused, harmless after the submit.
+4. The place's submission, asked for by another, is in the merge queue (`queue_has`), and the branch stands at `head`: `queued`, and nothing is submitted.
+5. Places live on the branch (`on_branch`): `blocked`, with their ids in the store (`store.id_of`) and their names.
+6. A take is open: left.
+7. The branch's head, by `base_place_head`, is not read: refused with why, and left. It is another commit than `head`: `head-changed`.
+8. The retry's own submit. The part of `retry_answering` that a base place takes, from `settle_acting` to `submit_answered`, moves into one function, `submit_base`, whose answer tells apart *made*, *refused* (the merge queue's own refusal), *not made* (`NotMade::Refused`, a submit that could not be asked or recorded) and *not known* (`NotMade::Unanswered`). `retry_answering` words its answer from it, unchanged for its caller. Made: `queued`, or `merged` where it landed at once. Refused: `rejected` with the words. Not made or not known: left with the words, and tried again at the next run, since `rejected` says that the request can never be done.
+
+**Whose submission it was.** Each submit of a base place first writes `v10.RetryRequested` with the target `submission`, whose `cause` is "the id of what caused the event: a request, …". For a request to merge, that id begins with 32 hexadecimal digits of the SHA-256 of its number and launch, and ends with 16 random ones, so each ask has an id of its own. The place's events (`DriveStore::events_of`) then tell, after a restart too, whether the merge queue answered a submission after this request's ask and before anyone else's: a new number in `SubmissionQueued`, or in the `SubmissionEnded` of one refused as it was asked. An ask that no submission followed is asked again. The next number at the same head has an id of its own, and is submitted (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated@a7a4a351f5bc`).
+
+- Not taken: the order of `MergeRequested` and `RetryRequested` alone. A hand's retry, or two open requests, would then count as one another's.
+- Not taken: `requested_by`. It holds the address of a person or a role.
 
 **A request whose newest status is `queued`, not canceled:**
 
@@ -104,7 +110,7 @@ The head is read through the host's fetcher here too, since a copy that lags a f
 
 **The write.** Where the place stands, its queue writes the status in a turn of its own (`flume-host-decides-each-places-events-in-turn`): `MergeStatusSaid` in `machine/asks/requests.rs` pushes `CallerAsk::MergeStatus(facts)`, which `turn.rs` writes as `ControlAnswered` is written, and which `changes.rs` and `state.rs` pass over. Else the store's `commit` takes it. Each reason is cleaned with `of_host`, and cut to 8,000 characters.
 
-- Not taken: Flume submits again after a fix lands. `a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live@c60a184034b2` and `a-base-place-whose-named-entries-left-the-queue-unlanded-waits-for-its-callers-retry@b24f3efd9685` want the caller's word, and the request names the one commit that its caller judged. `head-changed` hands the new commit back, and the drive merges again after a fix, as `a-bolts-kind-names-the-kind-that-mends-its-branch@b38dc3cb08d9` asks of it.
+- Not taken: Flume submits again after a fix lands. `a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live@c60a184034b2` and `a-base-place-whose-named-entries-left-the-queue-unlanded-waits-for-its-callers-retry@b24f3efd9685` want the caller's word, and the request names the one commit that its caller judged. `head-changed` hands the new commit back, and the drive merges again after a fix, as `a-bolts-kind-names-the-kind-that-mends-its-branch@d09d05a8f4a1` asks of it.
 - Not taken: no status at a landing that no cancel met. `queued` would then be the newest status for good.
 - Not taken: `failed` at the first conflict. The rule on the kind's fixes lets a failure be shown only past their bound (`a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time@9125ba3bc5c5`).
 

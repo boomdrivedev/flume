@@ -602,7 +602,13 @@ impl Engine {
                     "the base place {place} has no stage; a retry names its submission"
                 ));
             }
-            return match self.submit_base(&held, words.as_deref(), force, answering) {
+            return match self.submit_base(
+                &held,
+                &self.new_id(32),
+                words.as_deref(),
+                force,
+                answering,
+            ) {
                 Submitted::Made => self.acted(Act::Retry, place),
                 Submitted::Refused(why) | Submitted::NotMade(why) => Answer::refused(why),
                 Submitted::NotKnown(why) => Answer::refused(not_known_yet(place, &why)),
@@ -1619,11 +1625,12 @@ impl Engine {
     /// place on its branch is being made or is live, or while its take is
     /// open, and otherwise submitted and settled. The ask is recorded as a
     /// retry of the submission, so the cloud's request and the command's
-    /// retry are one act
+    /// retry are one act, and names `cause` as what caused it
     /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
     pub(crate) fn submit_base(
         &self,
         held: &HeldState,
+        cause: &str,
         words: Option<&str>,
         forced: bool,
         answering: &Answering,
@@ -1663,8 +1670,9 @@ impl Engine {
                 return Submitted::NotMade(why);
             }
         }
-        let taken = self.ask_or_why(
+        let taken = self.ask_caused(
             place,
+            cause,
             RetryTaken {
                 made: answering.made.clone(),
                 stage: None,

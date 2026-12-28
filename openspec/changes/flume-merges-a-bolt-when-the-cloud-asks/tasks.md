@@ -18,6 +18,7 @@ Commit each task as its code runs and its check passes, so that the playground c
 - [x] 2.3 `answer_merges` says how a queued request ended, with the scenarios `a_queued_request_lands`, `a_fix_moves_the_branch_of_a_queued_request` and `a_request_past_its_fixes_bound`. Check: `sluice exec <base> -- moon run conformance:test-files -- --test conformance merge_requests`.
 - [x] 2.4 `answer_merges` takes a request back, with the seven scenarios of `merge-requests`' four requirements on a cancel. Check: `sluice exec <base> -- moon run conformance:test-files -- --test conformance merge_requests`.
 - [x] 2.5 The module comments of `base.rs`, `submit.rs` and `engine/base_places.rs`, and the Purpose of `openspec/specs/base-places/spec.md`, say that a base place is submitted on its caller's ask, a retry or a request to merge. Check: `sluice exec <base> -- check-openspec`.
+- [x] 2.6 A request whose submission was made and decided before its status was written submits nothing more, and is said as it ended: each ask's `v10.RetryRequested` names its request as its cause, as decision 2 has it. The scenarios `a_request_decided_before_its_status` and `a_request_mended_before_its_status` hold it. Check: `sluice exec <base> -- moon run conformance:test-files -- --test conformance merge_requests`.
 
 ## 3. The profiles
 
@@ -31,6 +32,7 @@ Commit each task as its code runs and its check passes, so that the playground c
 - [x] 4.1 `DriveLead` does the requests of each open store in `run_once` after the controls, takes the wait on them, says a wait that it could not take once, and says each refusal as it says a control's. The unit test `a_merge_request_the_store_holds_wakes_the_lead` follows `a_control_the_store_holds_wakes_the_lead`. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_merge_request_the_store_holds_wakes_the_lead`.
 - [x] 4.2 A `read` ask does no request. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_read_of_every_place_does_no_merge_request`.
 - [x] 4.3 The stores' document gives `merge_requests` for each open store, and the socket's client reads them from it. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_read_gives_the_stores_document`.
+- [ ] 4.4 The test of a lead whose core panics counts the panic of the requests to merge beside those of the moves and the controls. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_panic_in_the_lead_is_said_and_the_lead_goes_on`.
 
 ## 5. The command and the pages
 
@@ -43,3 +45,4 @@ Commit each task as its code runs and its check passes, so that the playground c
 - [x] 6.1 The two crates that hold the most of it are clean under clippy with every target. Check: `sluice exec <base> -- moon run core:lint flume:lint`.
 - [x] 6.2 The four crates of the events, the seams, the fakes and the suite are clean too. Check: `sluice exec <base> -- moon run events:lint seams:lint fakes:lint conformance:lint`.
 - [x] 6.3 No citation of the new scenarios is missing or unknown. Check: `sluice exec <base> -- moon run conformance:test-files -- --test conformance suite::`.
+- [ ] 6.4 The crates that group 2's last task and 4.4 change are clean under clippy with every target. Check: `sluice exec <base> -- moon run core:lint conformance:lint flume:lint`.
