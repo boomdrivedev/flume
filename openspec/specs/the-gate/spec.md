@@ -58,15 +58,21 @@ among them. The devenv shell SHALL refuse to evaluate where
 Each check SHALL carry one layer, `check-fast`, `check-openspec`,
 `check-tools` or `check-live`, and each that reads only what a change declares, with no
 key and no network, `check-static` beside it.
-`.config/sluice.toml` SHALL require `#check-static`, `#check-fast` and
-`#check-openspec` of every branch, and no other tag
+`.config/sluice.toml` SHALL require `#check-static` and
+`#check-openspec` of every branch, `#check-fast` of `main` alone, and no
+other tag; a bolt's `check-fast` tasks run elsewhere before it goes to main
 (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`;
 core.21, core.22).
 
 #### Scenario: A candidate's checks
 
-- **WHEN** main's gate or a bolt's tests a candidate
+- **WHEN** main's gate tests a candidate
 - **THEN** it runs each task that carries `check-static`, `check-fast` or `check-openspec` of the projects the candidate affects, and none that carries `check-tools` or `check-live`
+
+#### Scenario: A bolt's candidate
+
+- **WHEN** a bolt's gate tests a candidate
+- **THEN** it runs each task that carries `check-static` or `check-openspec` of the projects the candidate affects, and no task for carrying `check-fast` alone
 
 ### Requirement: The live walkthroughs pass under the pinned Claude Code
 
@@ -182,7 +188,7 @@ Linux and heavy tests on GitHub's pool"
 #### Scenario: Where a candidate's checks run
 
 - **WHEN** main's gate or a bolt's tests a candidate
-- **THEN** the hosts run `#check-static`, `#check-fast` and `#check-openspec`, and the pool `forge`, set up by proto, runs `site:release`
+- **THEN** the hosts run `#check-static`, `#check-openspec` and, for main, `#check-fast`, and the pool `forge`, set up by proto, runs `site:release`
 
 ### Requirement: The gate checks the commits' messages with git-cliff
 

@@ -65,6 +65,8 @@ When to run tests:
   work lands on, and change nothing until it ends. It asks Moon for what
   your change affects, saves each pass, and the merge reuses it. A
   `moon run` by hand saves nothing, and the merge runs it again.
+  On a branch that lands on a bolt, write the test and run none: the
+  bolt's whole tests run on another computer before it goes to main.
 - After a failure, run the failed test alone until it passes.
 - Then submit.
 - Start tests through Moon, not `cargo test`: a run past Moon reuses
