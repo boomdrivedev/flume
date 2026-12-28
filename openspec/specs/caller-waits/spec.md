@@ -79,7 +79,7 @@ A place waiting on its caller for five minutes, or for the launch's bound where 
 #### Scenario: The stall reaches the answerer
 
 - **WHEN** the same place, launched from the pane `ops`, stalls in the stream `east`, behind which the scratch source `acme` declares `east/operator` with a run, and no run of it stands
-- **THEN** the stall is delivered once to `ops` and stands pending for `east/operator`, whose run the settle wakes, and the run's `flume inbox` gives the stall with the stop-short's words and its key (193, S94)
+- **THEN** the stall is delivered once to `ops` by notice and once to `east/operator` by the first prompt of its run, which the settle wakes, it stands pending for each until that one confirms it, and the run's `flume inbox` gives the stall with the stop-short's words and its key (193, S94)
 
 #### Scenario: The role a question named
 

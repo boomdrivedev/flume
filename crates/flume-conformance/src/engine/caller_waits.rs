@@ -45,7 +45,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_launchs_bound,
         },
         Scenario {
-            name: "caller waits: a place launched from the pane ops stalls in east, behind which acme declares east/operator with a run, and its stall is handed once to ops by notice and stands pending for ops and east/operator, whose run the settle wakes and whose inbox gives the stall with the stop-short's words and key",
+            name: "caller waits: a place launched from the pane ops stalls in east, behind which acme declares east/operator with a run, and its stall is handed once to ops by notice and once to east/operator by the first prompt of the run that the settle wakes, and stands pending for both until each confirms it, and the run's inbox gives the stall with the stop-short's words and key",
             cites: &["193", "130", "43", "132", "S94"],
             run: the_stall_reaches_the_answerer,
         },
@@ -453,6 +453,10 @@ fn stall_asks(world: &World, id: &PlaceId) -> Result<StopShortWaited, String> {
     }
 }
 
+/// The stall reaches the place's recipient and the answerer behind its
+/// stream, once each: the recipient by notice, and the answerer by the first
+/// prompt of the run that the stall wakes
+/// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 fn the_stall_reaches_the_answerer(_: &()) -> Outcome {
     let world = World::new();
     east_and_west(&world);
@@ -472,10 +476,13 @@ fn the_stall_reaches_the_answerer(_: &()) -> Outcome {
         world
             .end_status(&held, &stall)
             .deliveries
-            .iter()
-            .map(|delivery| delivery.recipient.clone())
+            .into_iter()
+            .map(|delivery| (delivery.recipient, delivery.by))
             .collect::<Vec<_>>(),
-        vec!["ops".to_string()],
+        vec![
+            ("ops".to_string(), DeliveredBy::Notice),
+            ("east/operator".to_string(), DeliveredBy::SessionStart),
+        ],
         "the stall's deliveries"
     );
     ensure_eq!(
