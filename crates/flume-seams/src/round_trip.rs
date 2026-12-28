@@ -3655,12 +3655,17 @@ fn two_answers_in_one_session() {
         json["ends"][0]["answer"],
         serde_json::json!({
             "words": "notes.md",
+            "answers": {"who": {"options": ["second"], "words": "Not alone."}},
             "act": "retry",
             "at": 300,
             "session": {"sent_at": 298, "received_at": 300},
         })
     );
     assert_eq!(json["ends"][1]["answer"]["act"], "message");
+    assert!(
+        json["ends"][1]["answer"].get("answers").is_none(),
+        "no picks"
+    );
     assert!(json["ends"][0].get("claim").is_none(), "none unclaimed");
     assert_ne!(state.ends[0].of.key(), state.ends[1].of.key());
     assert!(!state.ends[0].same(&state.ends[1].of));
