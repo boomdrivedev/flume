@@ -3428,11 +3428,9 @@ pub async fn serves<Q: Subscribes>(
         // (a-tool-reads-its-version-from-the-package-that-installed-it).
         let versions =
             crate::host::socket::HostVersions::of(crate::version::own().map(str::to_string));
-        // The relays of agents' terminals to members' pages. weir gives no
-        // signature of an offer yet, so the computer says it relays none.
+        // The relays of agents' terminals to members' pages.
         let relays = crate::host::relays::Relays::new(
             cores.clone(),
-            Arc::new(crate::host::relays::Unsigned),
             Arc::new(crate::host::relays::member::Ledgers::of(
                 folders.clone(),
                 tasks.clone(),

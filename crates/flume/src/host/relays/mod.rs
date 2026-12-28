@@ -26,7 +26,6 @@ use crate::resident::Say;
 use flume_core::{Answer, RelayEnded, RelayStands};
 use flume_host_socket::v10;
 use flume_seams::PlaceId;
-use futures::future::BoxFuture;
 use link::{Line, Pace, PageLink};
 use livestore_schema::Event as _;
 use member::{Members, Unstanding};
@@ -39,7 +38,8 @@ use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use v10::{RelayEndedReason, RelayRefusedReason as Refused};
-use weir_bounded::TRY_FOR;
+use weir_attach::Origin;
+use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::tasks::{Clock, Tasks};
 
 /// The most relays that a computer carries at once, over every account.
@@ -105,61 +105,48 @@ impl Asked {
 /// the form's order, whose digest salts the relay's keys, and its signature
 /// over them.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Signed {
-    pub context: Vec<u8>,
-    pub signature: [u8; 64],
+struct Signed {
+    context: Vec<u8>,
+    signature: [u8; 64],
 }
 
-/// What signs an offer with the key of the host that is attached to an
-/// account. The key is weir's to read and to sign with, never flume's
+/// `offer` signed by weir with the key that the store of `attached` keeps
+/// for its `host.toml`, or the store's words of why not. weir forms the
+/// signed bytes from the offer's fields itself and gives the key's public
+/// half, by which flume forms the same bytes for the salt
 /// (a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach).
-pub trait SignsOffers: Send + Sync {
-    /// Whether it signs at all. A computer whose offers nothing signs tells
-    /// the cloud that it relays no terminal.
-    fn signs(&self) -> bool;
-
-    /// `offer` signed by the key of the host of `attached`, or why not.
-    fn sign<'a>(
-        &'a self,
-        attached: &'a Attached,
-        offer: &'a Offer,
-    ) -> BoxFuture<'a, Result<Signed, String>>;
-}
-
-/// No signer. weir-attach at flume's pin gives no function that signs a
-/// relay's offer with the host's key, and flume reads no key around it. So
-/// until flume takes a weir that does, this computer tells the cloud
-/// `relays: false`, and the cloud asks it none. weir's call takes the place
-/// of the body of `sign` here, and nothing else of the relay changes: it is
-/// given the account's `host.toml`, its store of keys and the offer's
-/// fields, and forms the signed bytes itself, so it signs no bytes that a
-/// caller gives. `signs` is true from then on.
-pub struct Unsigned;
-
-impl SignsOffers for Unsigned {
-    fn signs(&self) -> bool {
-        false
-    }
-
-    fn sign<'a>(&'a self, _: &'a Attached, _: &'a Offer) -> BoxFuture<'a, Result<Signed, String>> {
-        Box::pin(async { Err("weir gives no signature of a relay's offer".into()) })
-    }
-}
-
-/// No members: a stand-in for a flume host that relays nothing.
-struct NoMembers;
-
-impl Members for NoMembers {
-    fn stand<'a>(&'a self, _: &'a Attached, _: &'a Asked) -> BoxFuture<'a, Result<(), Unstanding>> {
-        Box::pin(async { Err(Unstanding::Ledger("no ledger is read".into())) })
-    }
+/// The key is read anew for each offer, so a store that opens after it was
+/// locked serves the next ask.
+async fn signed(attached: &Attached, offer: &Offer) -> Result<Signed, String> {
+    let given = weir_attach::relay_offer(
+        &attached.labels,
+        &attached.host_toml,
+        attached.keys.as_ref(),
+        &weir_attach::RelayOffer {
+            origin: &offer.origin,
+            relay: &offer.relay,
+            drive: &offer.drive,
+            place: &offer.place,
+            member: &offer.member,
+            browser_key: &offer.key,
+            nonce: &offer.nonce,
+            relay_key: &offer.computers,
+            ends_at: &offer.ends_at,
+        },
+        &Halt::default(),
+    )
+    .await
+    .map_err(|why| why.to_string())?;
+    Ok(Signed {
+        context: offer.context(given.key()),
+        signature: *given.signature(),
+    })
 }
 
 /// The computer's relays, shared by the sockets of every account.
 #[derive(Clone)]
 pub struct Relays {
     cores: Build,
-    signer: Arc<dyn SignsOffers>,
     members: Arc<dyn Members>,
     now: Now,
     room: Arc<Semaphore>,
@@ -167,11 +154,10 @@ pub struct Relays {
 
 impl Relays {
     /// The relays of the places of the cores that `cores` builds, each
-    /// member checked by `members` and each offer signed by `signer`.
-    pub fn new(cores: Build, signer: Arc<dyn SignsOffers>, members: Arc<dyn Members>) -> Relays {
+    /// member checked by `members`.
+    pub fn new(cores: Build, members: Arc<dyn Members>) -> Relays {
         Relays {
             cores,
-            signer,
             members,
             now: Arc::new(|| {
                 SystemTime::now()
@@ -188,30 +174,14 @@ impl Relays {
     pub fn with_now(self, now: Now) -> Relays {
         Relays { now, ..self }
     }
+}
 
-    /// A flume host that relays nothing.
-    pub fn none() -> Relays {
-        Relays::new(
-            Arc::new(|| Err("no terminal is relayed".into())),
-            Arc::new(Unsigned),
-            Arc::new(NoMembers),
-        )
-    }
-
-    /// Whether the computer answers a `v10.RelayAsked`.
-    pub fn relays(&self) -> bool {
-        self.signer.signs()
-    }
-
-    /// The frame of the computer's `v10.Terminals`.
-    pub fn terminals_frame(&self) -> String {
-        relay_frame(
-            v10::Terminals::NAME,
-            &v10::Terminals {
-                relays: self.relays(),
-            },
-        )
-    }
+/// The frame of the computer's `v10.Terminals` on a connection that is open.
+/// It says that the computer relays terminals, since the key that signs an
+/// offer was read to sign that connection's own upgrade: a computer whose
+/// key cannot be read holds no socket to say anything on.
+pub(super) fn terminals_frame() -> String {
+    relay_frame(v10::Terminals::NAME, &v10::Terminals { relays: true })
 }
 
 /// The frame of the message `args` of version 10, `name`, under a new id, as
@@ -522,7 +492,7 @@ impl Asking {
 
     /// The cloud's origin, where the account's `host.toml` names the ask's
     /// drive.
-    async fn origin(&self) -> Result<String, Refused> {
+    async fn origin(&self) -> Result<Origin, Refused> {
         let path = self.attached.host_toml.clone();
         let drive = self.asked.drive.clone();
         crate::resident::core(&self.tasks, move || {
@@ -530,7 +500,7 @@ impl Asking {
                 .ok()
                 .flatten()
                 .filter(|attachment| attachment.drives.iter().any(|named| named.id == drive))
-                .map(|attachment| attachment.cloud_origin.as_str().to_string())
+                .map(|attachment| attachment.cloud_origin)
         })
         .await
         .ok()
@@ -539,17 +509,14 @@ impl Asking {
     }
 
     /// Each check of the ask, the member's before any word of the place,
-    /// and the offer signed.
+    /// and the offer signed. It is signed before the place is read, so a
+    /// store that gives no key wakes no agent.
     async fn ready(&self) -> Result<Ready, Refused> {
-        if !self.relays.relays() {
-            return Err(Refused::Terminal);
-        }
         let asked = &self.asked;
         let ends_at =
             member::good_until(&asked.touched_at, (self.relays.now)()).ok_or(Refused::Touch)?;
         let origin = self.origin().await?;
         self.stands().await?;
-        let place = self.live().await?;
         let unmade = |why: String| {
             self.once(&format!(
                 "the relay of a terminal of the account {} is not offered: {why}",
@@ -569,15 +536,11 @@ impl Asking {
             computers: key.public(),
             ends_at: written_time(ends_at),
         };
-        let signed = self
-            .relays
-            .signer
-            .sign(&self.attached, &offer)
-            .await
-            .map_err(unmade)?;
+        let signed = signed(&self.attached, &offer).await.map_err(unmade)?;
         let ways = key
             .agree(&offer.key, &signed.context)
             .ok_or(Refused::Touch)?;
+        let place = self.live().await?;
         Ok(Ready {
             place,
             ends_at,

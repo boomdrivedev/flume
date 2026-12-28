@@ -10,7 +10,7 @@
 //! scratch host then holds its socket by the function `flume host` holds
 //! each account's socket with.
 
-use crate::common::{stopped, KeyRead};
+use crate::common::{relays_of_no_place, stopped, KeyRead};
 use flume::host::attach::{attach, labels, Accounts, TheCloud};
 use flume::host::socket::{self, Attached, Capacities};
 use flume::resident::Say;
@@ -251,8 +251,8 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
     runtime.block_on(async {
         // No client gives this host repositories, and no keeper records a
         // drive's follows.
-        // No version, no kind and no terminal goes: the cloud's proof here is the
-        // capacity alone.
+        // No version and no kind goes, and no place is there to relay: the
+        // cloud's proof here is the capacity alone.
         let (_given, none) =
             tokio::sync::watch::channel(flume::host::repositories::Tells::default());
         let (_versioned, versions) = tokio::sync::watch::channel(None);
@@ -260,7 +260,7 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
         let reports = socket::HostReports {
             versions,
             kinds,
-            relays: flume::host::relays::Relays::none(),
+            relays: relays_of_no_place(),
         };
         let (follows, _unheard) = flume::host::follows::Follows::channel();
         tasks.spawn(move |_| socket::hold(attached, follow, reports, none, follows, holding, say));

@@ -1404,10 +1404,11 @@ none of the member's words and leaves its question open.
 A relay ends when its page leaves or its connection drops, when the
 agent's terminal goes, when the 8 hours pass, when the member's key no
 longer stands, or when flume host stops. Where the cloud names version 10,
-flume host says once on each connection whether this computer relays
-terminals, as `{"id": …, "name": "v10.Terminals", "args": {"relays": …}}`.
-It says `false` for now, and refuses each ask: it has no way yet to sign the
-answer with the computer's key.
+flume host says once on each connection that this computer relays
+terminals, as `{"id": …, "name": "v10.Terminals", "args": {"relays": true}}`.
+It reads the computer's key from its credential store again for each ask.
+While the store is locked it refuses the ask and says why in one line, and
+once the store is open the next ask is answered.
 
 The cloud also sends each drive's follows of other drives' releases
 that stand, one drive at a time and whole, as

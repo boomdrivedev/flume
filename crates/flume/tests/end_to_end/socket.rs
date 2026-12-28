@@ -8,12 +8,11 @@
 //! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
 //! a-gate-test-asserts-no-real-time-bound).
 
-use crate::common::{stopped, KeyRead};
+use crate::common::{relays_of_no_place, stopped, KeyRead};
 use flume::commands::Build;
 use flume::host::attach::{labels, Accounts, AUTH_SCHEME};
 use flume::host::config::HostConfig;
 use flume::host::follows::{self, Follows, Heard};
-use flume::host::relays::Relays;
 use flume::host::repositories::Repositories;
 use flume::host::socket::{self, Attached, Capacities, Ended, Stores};
 use flume::resident::Say;
@@ -935,7 +934,7 @@ impl ScratchHost {
         let reports = socket::HostReports {
             versions,
             kinds,
-            relays: Relays::none(),
+            relays: relays_of_no_place(),
         };
         let scope = self.tasks.scope();
         let attached = Attached::of(&self.accounts, &self.host_toml(account));
@@ -2124,7 +2123,7 @@ impl ScratchHost {
                 accounts,
                 repositories,
                 follows,
-                Relays::none(),
+                relays_of_no_place(),
                 changes,
                 tasks,
                 say,
@@ -5827,14 +5826,14 @@ async fn no_kinds_go_where_the_cloud_did_not_speak_version_nine() {
     host.stop().await;
 }
 
-/// host-socket's "A cloud that speaks version 10", "A cloud that does not
-/// name version 10" and "An ask of a computer that relays none": a
-/// connection says once whether the computer relays terminals, at the first
-/// `v4.Spoken` that names 10, and refuses each ask in the form's words
+/// host-socket's "A cloud that speaks version 10" and "A cloud that does not
+/// name version 10": a connection says once that the computer relays
+/// terminals, at the first `v4.Spoken` that names 10, by the key that signed
+/// its upgrade, and answers an ask in the form's words
 /// (each-tool-offers-only-schema-versions-the-cloud-speaks,
 /// a-launchs-terminal-is-relayed-encrypted-end-to-end).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_computer_that_relays_no_terminal_says_so() {
+async fn a_computer_says_once_that_it_relays_terminals() {
     let world = Arc::new(a_host_that_holds_review());
     let cloud = StandIn::start().await;
     let host = ScratchHost::new("speaks-ten");
@@ -5867,13 +5866,14 @@ async fn a_computer_that_relays_no_terminal_says_so() {
     for _ in 0..2 {
         cloud.act(Act::Send(spoken_frame(&[4, 10])));
     }
-    let asked: Value = flume_host_socket::v10::SCHEMA
+    let mut asked: Value = flume_host_socket::v10::SCHEMA
         .files
         .iter()
         .find(|(name, _)| *name == "RelayAsked")
         .map(|(_, file)| serde_json::from_str::<Value>(file).expect("the file's JSON"))
         .map(|file| file["examples"][0].clone())
         .expect("an ask");
+    asked["touched_at"] = "2020-01-01T00:00:00Z".into();
     let left = serde_json::json!({ "relay": asked["relay"] });
     for (id, name, args) in [
         ("a", "v10.RelayAsked", &asked),
@@ -5890,16 +5890,18 @@ async fn a_computer_that_relays_no_terminal_says_so() {
             .await;
             assert_eq!(
                 refused,
-                serde_json::json!({ "relay": asked["relay"], "reason": "terminal" })
+                serde_json::json!({ "relay": asked["relay"], "reason": "touch" })
             );
         }
     }
     host.read_all(&cloud).await;
     assert_eq!(
         named(&cloud.texts_of(0), "v10.Terminals"),
-        [serde_json::json!({ "relays": false })],
+        [serde_json::json!({ "relays": true })],
         "once"
     );
+    let reads = host.keys.reads_of(&host.host_toml("acct-1"));
+    assert_eq!(reads.len(), 1, "the upgrade alone reads the key: {reads:?}");
     let said = host.said();
     assert!(!said.iter().any(|line| line.contains("v10.")), "{said:?}");
     host.stop().await;

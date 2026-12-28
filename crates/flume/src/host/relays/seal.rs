@@ -18,10 +18,10 @@ use base64::Engine as _;
 use p256::elliptic_curve::sec1::ToEncodedPoint as _;
 use p256::{PublicKey, SecretKey};
 use sha2::{Digest as _, Sha256};
+use weir_attach::Origin;
 use zeroize::Zeroizing;
 
 /// The first words of an offer's signed context.
-#[cfg(test)]
 const CONTEXT: &str = "boomdrive.v1 terminal relay";
 
 /// What HKDF expands the key of the computer's lines with.
@@ -48,7 +48,7 @@ pub fn read<const N: usize>(text: &str) -> Option<[u8; N]> {
 /// page asked, the computer's key of this relay, and when the relay ends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
-    pub origin: String,
+    pub origin: Origin,
     pub relay: String,
     pub drive: String,
     pub place: String,
@@ -63,17 +63,15 @@ pub struct Offer {
     pub ends_at: String,
 }
 
-/// The signed bytes as a browser forms them, for a test that stands in for
-/// one. The computer's own come of what signs the offer
-/// ([`super::SignsOffers`]).
-#[cfg(test)]
 impl Offer {
     /// The bytes that the computer whose Ed25519 public key is `host` signs
-    /// for this offer: each part after a NUL, in the form's order.
+    /// for this offer: each part after a NUL, in the form's order. weir forms
+    /// and signs the same bytes and gives none of them, so flume forms them
+    /// for the salt of the relay's keys alone.
     pub fn context(&self, host: &[u8; 32]) -> Vec<u8> {
         let mut context = CONTEXT.as_bytes().to_vec();
         let parts: [&[u8]; 10] = [
-            self.origin.as_bytes(),
+            self.origin.as_str().as_bytes(),
             self.relay.as_bytes(),
             self.drive.as_bytes(),
             self.place.as_bytes(),
@@ -230,7 +228,6 @@ impl Opening {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use ed25519_dalek::{Signature, VerifyingKey};
     use serde_json::Value;
 
     /// One whole relay of version 10, made once by the cloud's own tests
@@ -240,14 +237,14 @@ pub(super) mod tests {
         serde_json::from_str(include_str!("relay-vector.json")).expect("the vector's JSON")
     }
 
-    fn hex(text: &str) -> Vec<u8> {
+    pub(in crate::host::relays) fn hex(text: &str) -> Vec<u8> {
         (0..text.len())
             .step_by(2)
             .map(|at| u8::from_str_radix(&text[at..at + 2], 16).expect("hex"))
             .collect()
     }
 
-    fn text<'a>(value: &'a Value, at: &str) -> &'a str {
+    pub(in crate::host::relays) fn text<'a>(value: &'a Value, at: &str) -> &'a str {
         value
             .pointer(at)
             .and_then(Value::as_str)
@@ -257,7 +254,7 @@ pub(super) mod tests {
     pub(in crate::host::relays) fn offer(vector: &Value) -> Offer {
         let asked = |part: &str| text(vector, &format!("/asked/{part}")).to_string();
         Offer {
-            origin: text(vector, "/origin").into(),
+            origin: Origin::read(text(vector, "/origin")).expect("the origin"),
             relay: asked("relay"),
             drive: asked("drive"),
             place: asked("place"),
@@ -277,21 +274,6 @@ pub(super) mod tests {
         let host = read(text(vector, "/hostKey")).unwrap();
         key.agree(&offer.key, &offer.context(&host))
             .expect("the browser's key is a point")
-    }
-
-    /// The offer's signed bytes are the vector's, and its signature is by
-    /// the computer's key over them.
-    #[test]
-    fn an_offers_context_is_the_vectors() {
-        let vector = vector();
-        let host: [u8; 32] = read(text(&vector, "/hostKey")).unwrap();
-        let context = offer(&vector).context(&host);
-        assert_eq!(context, hex(text(&vector, "/offerContext")));
-        let signature: [u8; 64] = read(text(&vector, "/offered/signature")).unwrap();
-        VerifyingKey::from_bytes(&host)
-            .unwrap()
-            .verify_strict(&context, &Signature::from_bytes(&signature))
-            .expect("the vector's signature");
     }
 
     /// Each line of the vector's screens seals to the vector's bytes, and

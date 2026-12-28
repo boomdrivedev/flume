@@ -147,8 +147,9 @@
 //! `v10.RelayAsked`, `v10.RelayKeys` and `v10.RelayLeft`; flume host sends
 //! `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen` and
 //! `v10.RelayEnded`, and once on each connection, at the first `v4.Spoken`
-//! on it that names 10, after the kinds, `v10.Terminals`, which says whether
-//! this computer relays a terminal at all. A relay is its connection's: it
+//! on it that names 10, after the kinds, `v10.Terminals`, which says that
+//! this computer relays terminals: the key that signs an offer signed the
+//! connection's upgrade. A relay is its connection's: it
 //! ends with it, and as flume host stops each one's end is sent before the
 //! close.
 //!
@@ -161,7 +162,7 @@
 
 use super::attach::{account_files, Accounts};
 use super::follows::Follows;
-use super::relays::{Asked, Desk, Relays};
+use super::relays::{terminals_frame, Asked, Desk, Relays};
 use super::repositories::{Repositories, Tells};
 use crate::commands::Build;
 use crate::resident::Say;
@@ -1941,7 +1942,7 @@ fn kinds_due(
 /// `v4.Capacity`, and at each move of them to versions under an id
 /// it has not sent; once it names version 9, the host's kinds of `reports`
 /// ([`kinds_due`]) at that `v4.Spoken`, after the versions, and at each
-/// change of them; once it names version 10, whether the host relays
+/// change of them; once it names version 10, that the host relays
 /// terminals, at that `v4.Spoken` alone, after the kinds; each frame that a
 /// relay of the connection sends; each frame of the cloud's read, a `v2.Drives` with the read after it ([`after_drives`]), which is
 /// kept in its place where it is a `v8.Drives` that reads and is else
@@ -2066,7 +2067,7 @@ async fn connection(
                     due.extend(kinds_due(&reported, kinds, &mut sent_v9));
                     if reported.speaks_ten() && !told_terminals {
                         told_terminals = true;
-                        due.push(relays.terminals_frame());
+                        due.push(terminals_frame());
                     }
                     if let Err(why) = send_all(socket, due).await {
                         return Closed::Dropped(why);

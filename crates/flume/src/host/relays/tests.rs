@@ -1,12 +1,14 @@
 //! The relays of one connection, over the fakes: each check's refusal in
 //! the form's words, a whole relay with a page that holds the browser's
 //! half of the keys, its ends, the bound on how many run at once, and that
-//! nothing it carried is said or kept. The member's check and the host's
-//! signature are the test's own, each key made for the test.
+//! nothing it carried is said or kept. The member's check is the test's own;
+//! the host's signature is weir's, by the key made up for the worked
+//! example.
 
+use super::seal::tests::{hex, offer, text, vector};
 use super::seal::{Opening, Sealing};
 use super::*;
-use ed25519_dalek::{Signer as _, SigningKey, VerifyingKey};
+use ed25519_dalek::VerifyingKey;
 use flume_conformance::engine::world::{
     launch, launched, patch_that_hibernates, World, REPOSITORY,
 };
@@ -15,53 +17,61 @@ use flume_fakes::FakeAgent;
 use flume_seams::{
     Carry, EndHeld, EndOf, Host as _, Identity, Launch, PromptBy, StageState, StopKind,
 };
+use futures::future::BoxFuture;
 use serde_json::{json, Value};
-use weir_attach::{write_attachment, Attachment, HostKey, KeyError, KeyName, KeyStore, Origin};
+use std::future::Future;
+use std::os::unix::process::ExitStatusExt as _;
+use std::pin::Pin;
+use std::process::ExitStatus;
+use std::sync::atomic::{AtomicBool, Ordering};
+use weir_attach::{write_attachment, Attachment, Keychain, Runs, StoreEnd, StoreRun};
 
 const ORIGIN: &str = "https://boomdrive.example";
 const DRIVE: &str = "atlas";
 const NOW: i64 = 1_798_488_000;
 
-/// A store of keys that holds none: nothing here reads the host's key.
-struct NoKeys;
+/// macOS's keychain as weir reads it, its program a stand-in that runs
+/// nothing: it prints the key made up for the worked example, or, while it
+/// is locked, ends as `security` does then.
+#[derive(Default)]
+struct Keychained {
+    locked: AtomicBool,
+}
 
-impl KeyStore for NoKeys {
-    fn keep(&self, _: &KeyName, _: &HostKey) -> Result<(), KeyError> {
-        unreachable!("a relay keeps no key")
+impl Keychained {
+    /// The exit code of `security` on a keychain that is locked and may not
+    /// ask its person.
+    const LOCKED: i32 = 36;
+
+    fn lock(&self, locked: bool) {
+        self.locked.store(locked, Ordering::SeqCst);
     }
+}
 
-    fn read<'a>(
+impl Runs for Keychained {
+    fn run<'a>(
         &'a self,
-        _: &'a KeyName,
-        _: &'a weir_bounded::Halt,
-    ) -> crate::host::attach::KeyRead<'a> {
-        unreachable!("a relay reads no key of the host around weir")
+        _: StoreRun,
+        _: &'a Halt,
+    ) -> Pin<Box<dyn Future<Output = std::io::Result<StoreEnd>> + Send + 'a>> {
+        let (code, output) = if self.locked.load(Ordering::SeqCst) {
+            (Keychained::LOCKED, String::new())
+        } else {
+            let key: [u8; 32] = seal::read(text(&vector(), "/private/host")).expect("the key");
+            (0, key.iter().map(|byte| format!("{byte:02x}")).collect())
+        };
+        Box::pin(std::future::ready(Ok(StoreEnd {
+            status: Some(ExitStatus::from_raw(code << 8)),
+            stopped: None,
+            output: output.into_bytes().into(),
+            cut: false,
+        })))
     }
 }
 
 /// The id of the relay `at`, in the form the cloud makes one.
 fn relay(at: usize) -> String {
     format!("0000000{at}-0000-4000-8000-000000000000")
-}
-
-/// Signs as the host, by a key made for these tests.
-struct TestHost(SigningKey);
-
-impl SignsOffers for TestHost {
-    fn signs(&self) -> bool {
-        true
-    }
-
-    fn sign<'a>(
-        &'a self,
-        _: &'a Attached,
-        offer: &'a Offer,
-    ) -> BoxFuture<'a, Result<Signed, String>> {
-        let host = self.0.verifying_key().to_bytes();
-        let context = offer.context(&host);
-        let signature = self.0.sign(&context).to_bytes();
-        Box::pin(async move { Ok(Signed { context, signature }) })
-    }
 }
 
 /// Answers each check of a member as a test says.
@@ -78,6 +88,7 @@ impl Members for Says {
 struct Computer {
     world: Arc<World>,
     members: Arc<Says>,
+    keychain: Arc<Keychained>,
     relays: Relays,
     attached: Attached,
     tasks: Tasks,
@@ -110,7 +121,7 @@ impl Computer {
         write_attachment(
             &host_toml,
             &Attachment {
-                host_id: "host-1".into(),
+                host_id: text(&vector(), "/host").into(),
                 account_id: "acct-1".into(),
                 cloud_origin: Origin::read(ORIGIN).expect("an origin"),
                 drives: vec![weir_attach::Drive {
@@ -127,20 +138,17 @@ impl Computer {
             Arc::new(move || Ok(world.engine()))
         };
         let members = Arc::new(Says(Mutex::new(Ok(()))));
-        let relays = Relays::new(
-            cores,
-            Arc::new(TestHost(SigningKey::from_bytes(&[7; 32]))),
-            members.clone(),
-        )
-        .with_now(Arc::new(|| NOW));
+        let relays = Relays::new(cores, members.clone()).with_now(Arc::new(|| NOW));
+        let keychain = Arc::new(Keychained::default());
         Computer {
             world,
             members,
+            keychain: keychain.clone(),
             relays,
             attached: Attached {
                 account: "acct-1".into(),
                 host_toml,
-                keys: Arc::new(NoKeys),
+                keys: Arc::new(Keychain::default_keychain().keys(keychain)),
                 labels: crate::host::attach::labels().expect("the calls' labels"),
                 written: Default::default(),
                 stirs: Arc::default(),
@@ -206,9 +214,9 @@ impl Page {
     /// The relay opened by the `v10.RelayOffered` `offered`, its signature
     /// checked by the host's key as a browser checks it.
     fn open(&mut self, offered: &Value) -> Open {
-        let host = SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes();
+        let host = seal::read(text(&vector(), "/hostKey")).expect("the host's key");
         let offer = Offer {
-            origin: ORIGIN.into(),
+            origin: Origin::read(ORIGIN).expect("an origin"),
             relay: self.asked.relay.clone(),
             drive: self.asked.drive.clone(),
             place: self.asked.place.clone(),
@@ -358,18 +366,52 @@ async fn a_refusal_says_which_check_refused() {
         matches!(said.as_slice(), [line] if line.contains("acct-1") && line.contains("no head")),
         "{said:?}"
     );
+}
 
-    let unsigned = Computer {
-        relays: Relays {
-            signer: Arc::new(Unsigned),
-            ..computer.relays.clone()
-        },
-        ..computer
-    };
-    assert_eq!(refusal(&unsigned, asked).await, "terminal");
-    let terminals: Value = serde_json::from_str(&unsigned.relays.terminals_frame()).unwrap();
-    assert_eq!(terminals["name"], "v10.Terminals");
-    assert_eq!(terminals["args"], json!({ "relays": false }));
+/// weir signs an offer over the bytes that flume salts the relay's keys
+/// with: those of the worked example, by the example's made-up key.
+#[tokio::test]
+async fn weir_signs_the_bytes_that_flume_salts_a_relay_with() {
+    let vector = vector();
+    let signed = signed(&Computer::new().attached, &offer(&vector))
+        .await
+        .expect("signed");
+    assert_eq!(signed.context, hex(text(&vector, "/offerContext")));
+    assert_eq!(
+        seal::written(&signed.signature),
+        text(&vector, "/offered/signature")
+    );
+}
+
+/// A locked key store refuses each ask as `terminal`, said once by the
+/// store's own words, and the ask after it opens is offered on the same
+/// connection.
+#[tokio::test]
+async fn a_locked_key_store_refuses_an_ask_until_it_opens() {
+    let computer = Computer::new();
+    let (place, _) = computer.fix("one");
+    let mut desk = computer.desk();
+    computer.keychain.lock(true);
+    for at in 1..=2 {
+        desk.asked(Page::new(&relay(at), &place).asked);
+        let (name, args) = frame(&mut desk).await;
+        assert_eq!(name, "v10.RelayRefused", "{args}");
+        assert_eq!(args["reason"], "terminal");
+    }
+    let said = computer.said.lock().unwrap().clone();
+    assert!(
+        matches!(said.as_slice(), [line] if line.contains("acct-1")
+            && line.contains("security find-generic-password")
+            && line.contains("36")),
+        "{said:?}"
+    );
+
+    computer.keychain.lock(false);
+    let mut page = Page::new(&relay(3), &place);
+    desk.asked(page.asked.clone());
+    let (name, offered) = frame(&mut desk).await;
+    assert_eq!(name, "v10.RelayOffered", "{offered}");
+    page.open(&offered).line(&mut desk).await;
 }
 
 /// A sleeping agent is woken only where the ask says so, with none of the
@@ -387,6 +429,14 @@ async fn a_sleeping_agent_is_woken_where_the_ask_says_so() {
     let slept = computer.world.engine().hibernate(&id, false);
     assert_eq!(slept.refusal(), None);
     let mut page = Page::new(&relay(1), &computer.store_id(&id));
+    assert_eq!(refusal(&computer, page.asked.clone()).await, "asleep");
+
+    // A key store that signs no offer wakes no agent for it.
+    page.asked.wake = true;
+    computer.keychain.lock(true);
+    assert_eq!(refusal(&computer, page.asked.clone()).await, "terminal");
+    computer.keychain.lock(false);
+    page.asked.wake = false;
     assert_eq!(refusal(&computer, page.asked.clone()).await, "asleep");
 
     page.asked.wake = true;

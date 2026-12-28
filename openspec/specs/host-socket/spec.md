@@ -645,24 +645,38 @@ Where the host's lock cannot be read, `flume host` SHALL send no `v9.Kinds` for 
 - **WHEN** the lock records a kind whose label has 65 characters, one whose name has 65 characters, and 256 more
 - **THEN** the message holds 256 kinds and passes version 9's schema, the first kind's label is null, and the words name the label, the long name and the last kind
 
-### Requirement: The computer says whether it relays terminals
+### Requirement: The computer says that it relays terminals
 
-`flume host` SHALL send `v10.Terminals` once on each connection, at the first `v4.Spoken` there that names 10, after the `v9.Kinds` due there. Its `relays` SHALL be true only where something signs an offer with the host's key. While weir gives no function that signs one, `relays` SHALL be false, and each ask SHALL be refused as `terminal`, with no copy of the ledger opened (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
+`flume host` SHALL send `v10.Terminals` once on each connection, at the first `v4.Spoken` there that names 10, after the `v9.Kinds` due there. Its `relays` SHALL be true, since the key that signs an offer was read to sign that connection's own upgrade; a computer whose key cannot be read opens no socket and so says nothing (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
 
 #### Scenario: A cloud that speaks version 10
 
 - **WHEN** a stand-in cloud sends `v4.Spoken` naming 1 to 10, twice
-- **THEN** it reads one `v10.Terminals`
+- **THEN** it reads one `v10.Terminals`, whose `relays` is true
 
 #### Scenario: A cloud that does not name version 10
 
 - **WHEN** a stand-in cloud sends `v4.Spoken` naming 1 to 9
 - **THEN** it reads no frame of version 10
 
-#### Scenario: An ask of a computer that relays none
+### Requirement: weir signs each offer with the host's key
 
-- **WHEN** nothing signs an offer and the stand-in sends a `v10.RelayAsked`
-- **THEN** it reads a `v10.RelayRefused` of that relay for `terminal`
+`flume host` SHALL have weir sign each offer by the host's key, read anew for each, and SHALL salt the relay's keys by the same bytes. Where the key store is locked or gives no key, it SHALL refuse the ask as `terminal`, wake no agent, and say the store's words once on the connection, with no key in them. An ask after the store opens SHALL be offered (`a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach`).
+
+#### Scenario: The example's offer
+
+- **WHEN** the offer of version 10's worked example is signed through weir by the example's made-up key
+- **THEN** the signature and the bytes that flume takes the salt from are the example's
+
+#### Scenario: A key store that is locked, and opens later
+
+- **WHEN** two asks come while the key store is locked, and one after it opens
+- **THEN** the first two are refused for `terminal`, one line names the account and the store's failure, and the third is offered
+
+#### Scenario: A sleeping agent under a locked store
+
+- **WHEN** an ask with `wake` comes for a sleeping agent while the key store is locked
+- **THEN** it is refused for `terminal`, and the agent sleeps on
 
 ### Requirement: The computer checks the member of each ask itself
 
