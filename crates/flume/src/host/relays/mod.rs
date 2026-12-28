@@ -128,7 +128,10 @@ pub trait SignsOffers: Send + Sync {
 /// No signer. weir-attach at flume's pin gives no function that signs a
 /// relay's offer with the host's key, and flume reads no key around it. So
 /// until flume takes a weir that does, whose call stands here, this computer
-/// tells the cloud `relays: false`, and the cloud asks it none.
+/// tells the cloud `relays: false`, and the cloud asks it none. weir's call
+/// forms the signed bytes itself, from the offer's fields, so it signs no
+/// bytes that a caller gives; [`Offer::context`] then goes, and the salt of
+/// [`RelayKey::agree`], which is the digest of those bytes, comes of weir's.
 pub struct Unsigned;
 
 impl SignsOffers for Unsigned {
@@ -498,6 +501,7 @@ impl Asking {
                 return Err(Refused::Asleep)
             }
             // To wake it would clear its question, which is to stay open.
+            // The refusal goes once a question stays open through a wake.
             RelayStands::AsleepOnQuestion(_) => return Err(Refused::Wake),
             RelayStands::Asleep(place) => place,
         };
