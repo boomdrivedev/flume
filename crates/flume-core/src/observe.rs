@@ -1140,6 +1140,23 @@ mod tests {
         assert!(engine.watches.holds(&first.identity));
     }
 
+    /// place-decisions' "A message right after a settle".
+    #[test]
+    fn what_an_agent_said_rings_the_clock_for_its_place() {
+        let world = World::new();
+        let engine = world.engine();
+        let (one, _) = begun(&world, &engine, "one");
+        let (two, _) = begun(&world, &engine, "two");
+        engine.on_host_start();
+        for id in [&one, &two] {
+            engine.settle(Some(id));
+        }
+        assert!(engine.ring().is_empty(), "both were settled just now");
+        engine.agent_said(&one);
+        assert_eq!(engine.rings_in(), Some(0));
+        assert_eq!(engine.ring(), [one], "the place of the agent alone");
+    }
+
     /// The settling spec's scenario "The host start frees room for what
     /// waits".
     #[test]

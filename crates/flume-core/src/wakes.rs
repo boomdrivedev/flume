@@ -154,7 +154,8 @@ struct Entry {
     settled: Option<Seconds>,
     /// When the clock last rang for it, until a settle of it begins.
     rung: Option<Seconds>,
-    /// A place on its branch came, went or ended since its last settle.
+    /// A place on its branch came, went or ended, or its agent said something,
+    /// since its last settle.
     woken: bool,
     round: Round,
     time: Time,
@@ -620,6 +621,18 @@ impl Engine {
             .collect();
         self.store.wakes().hears(|hears| hears.extend(read));
         moved
+    }
+
+    /// An agent of `place` said something that flume host took in: the clock
+    /// rings for the place at its next reckoning, whenever its last settle was
+    /// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    pub fn agent_said(&self, place: &PlaceId) {
+        let mut memory = self.store.wakes().lock();
+        let mut places = memory.places.values_mut();
+        if let Some(entry) = places.find(|entry| entry.held.place.id == *place) {
+            entry.woken = true;
+            entry.time = Time::Unknown;
+        }
     }
 
     /// The merge queue of each repository not in `followed` is heard no more.

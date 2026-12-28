@@ -299,6 +299,20 @@ An act SHALL wait for its event to be written on the host, and SHALL NOT wait fo
 - **WHEN** the test `a_message_taken_in_again_after_a_stop_changes_nothing` puts a message back that was taken in
 - **THEN** nothing changes
 
+### Requirement: What an agent said settles its place
+
+A place of which a look or an ask took in a message other than its account's usage windows SHALL be settled at the clock's next reckoning, whenever its last settle was (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`).
+
+#### Scenario: Messages left while flume host was silent
+
+- **WHEN** the test `a_start_goes_on_by_itself_after_flume_host_was_silent` leaves both acks of a start while flume host answers nothing, and flume host goes on
+- **THEN** its own look takes them in and settles the place, and the stage reads begun with no act asked
+
+#### Scenario: A message right after a settle
+
+- **WHEN** the unit test `what_an_agent_said_rings_the_clock_for_its_place` settles two places, and takes in what the agent of one of them said
+- **THEN** the clock rings at once for that place, and not for the other
+
 ### Requirement: What a hook says of a start that is over goes to that start's record
 
 A hook never holds its agent up, so what it says can come once its start is over (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`). `flume host` SHALL write it to that start's own record, and SHALL NOT refuse it for that.
