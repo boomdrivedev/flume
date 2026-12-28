@@ -496,8 +496,8 @@ impl Agent for Claude {
     /// The session is resumed where the start carries one. The effort is
     /// passed as written where one is given and none where it is none
     /// ([`effort`]). The mode is passed where one is given and none where
-    /// it is none. The instructions go in the start's own file beside its
-    /// record, since herdr 0.9.5 types no argument holding a newline
+    /// it is none. The standing prompt goes in the start's own file beside
+    /// its record, in place of the settings' instructions, which it holds, since herdr 0.9.5 types no argument holding a newline
     /// (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). It
     /// runs the program the settings name by name or path, or the program
     /// it runs where it is a nix wrapper, with the variables the wrapper
@@ -512,6 +512,7 @@ impl Agent for Claude {
         &self,
         folder: &str,
         settings: &Settings,
+        standing: Option<&str>,
         mode: Option<&str>,
         own: &BTreeMap<String, serde_json::Value>,
         holds: &Held,
@@ -590,12 +591,12 @@ impl Agent for Claude {
         if let Some(mode) = mode {
             args.extend([mode::FLAG.to_string(), mode.to_string()]);
         }
-        if let Some(instructions) = &settings.instructions {
+        if let Some(standing) = standing {
             // A file that cannot be written is named all the same, as the
             // plugin is: Claude Code's words that it is missing are the
             // screen of the start that never came up.
             let record = Record::at(folder, identity);
-            let _ = record.set_standing_prompt(instructions);
+            let _ = record.set_standing_prompt(standing);
             args.extend([
                 STANDING_PROMPT_FLAG.to_string(),
                 record.standing_prompt().to_string_lossy().into_owned(),
@@ -1037,6 +1038,7 @@ mod tests {
         claude.command(
             &folder.to_string_lossy(),
             &Settings::default(),
+            None,
             None,
             &BTreeMap::new(),
             &flume_seams::Held::default(),

@@ -337,13 +337,14 @@ let
   };
 
   # To bump: the version, and the three checksums from the release's assets.
-  # The claims profile refuses a boom older than 0.38.0. boom publishes no
-  # x86_64-darwin build.
-  boomVersion = "0.38.0";
+  # The claims profile refuses a boom older than 0.38.0, and reads its version
+  # from the boom.version beside it, which the release's archive leaves to the
+  # package. boom publishes no x86_64-darwin build.
+  boomVersion = "0.51.0";
   boomHashes = {
-    aarch64-darwin = "033255266cc91e7b8e1d50688e8ab25d6775ba7a252b2fb9792bb85444e6b0c8";
-    aarch64-linux = "a227371826c8cf2123420dac68254c06974a00dcbca42bc65131ee97b60a84ba";
-    x86_64-linux = "8718cc42bdad3c85940ff7837b95601324bb4a82a48e130ac913c1587467565d";
+    aarch64-darwin = "7637d88b258fda4683ff4d12c18e3a0199b887998d74c0b0375f3ffe9a8beb1a";
+    aarch64-linux = "1a1d57d17f6fdbecbcf36be0d24f254129cec2daf7476ebc4e4c75b091beed55";
+    x86_64-linux = "1e9b9271b189c1f1620fa3fa3055f44193c84f5a154be9f35c5b19954bab0c78";
   };
   boomSystem = pkgs.stdenv.hostPlatform.system;
   boom = pkgs.stdenv.mkDerivation {
@@ -359,6 +360,7 @@ let
     installPhase = ''
       runHook preInstall
       install -Dm755 -t $out/bin boom
+      echo "${boomVersion}" > $out/bin/boom.version
       runHook postInstall
     '';
   };

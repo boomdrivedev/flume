@@ -96,7 +96,7 @@ fn each_fact_of_a_place_has_one_home() {
     }
     let to_come: BTreeSet<String> = TO_COME.map(String::from).into();
     let of_today: BTreeSet<String> = named.difference(&to_come).cloned().collect();
-    assert_eq!(of_today.len(), 324);
+    assert_eq!(of_today.len(), 325);
     let rowless: Vec<_> = fields.difference(&of_today).collect();
     let fieldless: Vec<_> = of_today.difference(&fields).collect();
     assert!(

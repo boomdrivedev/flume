@@ -706,6 +706,9 @@ pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stag
         hibernates: false,
         work_rules: false,
         repository_rules: false,
+        standing: None,
+        without_goals: false,
+        without_intent: false,
     }
 }
 
@@ -763,6 +766,9 @@ pub fn chart_stage(agents: ChartAgents, deliverable: Deliverable, prompt: &str) 
         work_rules: false,
         repository_rules: false,
         command: None,
+        standing: None,
+        without_goals: false,
+        without_intent: false,
         agents,
         join: Join::All,
         deliverables: vec![deliverable],

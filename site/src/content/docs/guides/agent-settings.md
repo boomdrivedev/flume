@@ -18,7 +18,7 @@ with the layer it came from, and the account with what chose it.
 | `program` | the agent program: any program herdr starts, by its name or a path to it, such as `claude`, `codex` or `amp` ([programs herdr starts](/guides/places-and-herdr/#programs-herdr-starts)) |
 | `model` | the model, in its program's own name, or a table of programs ([the model](#the-model)) |
 | `effort` | how hard the model works on each turn, in its program's own word, or a table of programs ([the effort](#the-effort)) |
-| `instructions` | text appended to the agent's system prompt, written to a file of the start's own and passed as `--append-system-prompt-file`, so it may hold newlines |
+| `instructions` | text for the agent beyond its prompt, the last layer of its standing prompt, which may hold newlines ([what an agent starts with](#what-an-agent-starts-with)) |
 | `beside` | a pane the agent's pane opens beside, under herdr |
 | `mode` | how far the agent may act in its place without asking a person: one of flume's four modes, or a table of programs ([the mode](#the-mode)) |
 | `keep_open` | how long the agent is kept open for an answer once it stops short needing one, as `<n>`, `<n>s`, `<n>m` or `<n>h` ([how long an agent is kept open](#how-long-an-agent-is-kept-open)) |
@@ -35,6 +35,39 @@ names it ([a pool chooses the program](#a-pool-chooses-the-program)).
 `keep_open` and `hibernate_after` default to `1h`, `memories` to `off`,
 `servers` to `listed`, and `tools` holds the six that every stage has.
 Every other setting is empty unless a layer gives it.
+
+## What an agent starts with
+
+Each agent starts with a standing prompt, ahead of the prompt of its
+stage. It holds up to four layers, each as written, in this order:
+
+| Layer | Who gives it |
+|---|---|
+| the goals | the launch's `--goals`, else the file that the repository's `[prompt] goals` names ([standing instructions and goals](/guides/kinds/#standing-instructions-and-goals)) |
+| the words of the intent that the place serves | the launch's `--intent-brief`, else the claims store that the repository binds, by the name that `--intent` gives |
+| the stage's standing instructions | the stage's `standing` file |
+| the settings' `instructions` | the highest layer of settings that gives them |
+
+A layer that nobody gives is left out, as are the goals and the intent's
+words for a stage whose kind says so
+([standing instructions and goals](/guides/kinds/#standing-instructions-and-goals)), and a line of `---` stands
+between two. The place keeps the goals and the intent's words as its
+launch read them, so every agent of the place starts from the same text.
+Nothing of the place itself is in it, no name, branch or time: agents of
+one repository, intent, stage and settings start with the same bytes,
+which a program can read from its prompt cache.
+
+A claims store keeps an intent's words and not its signals, so a launch
+that wants its agents to start from both gives them in `--intent-brief`.
+Where the store holds no such intent or cannot be read, the launch goes
+on without the words, and `flume status` says that the place holds none.
+
+Under Claude Code the standing prompt is written to a file of the
+start's own and passed as `--append-system-prompt-file`. A program with
+no such way gets it at the head of its first prompt, and one started with
+the settings' `instructions` is refused as before. A resumed session is
+given it again. An agent reads its intent again with
+[`flume intent`](/reference/commands/#flume-intent).
 
 ## The eight layers
 

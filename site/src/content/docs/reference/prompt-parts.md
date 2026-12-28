@@ -66,8 +66,8 @@ The answer: The root's README.
 
 ## What flume adds
 
-flume adds three things to a prompt, the first two only where the
-template does not place them itself:
+flume adds these to a prompt, the way to stop short and a failed
+readiness only where the template does not place them itself:
 
 - **The way to stop short.** Every prompt carries it. Where the
   template has no `{{needs}}`, flume appends it at the end:
@@ -85,6 +85,15 @@ template does not place them itself:
   whose readiness failed, carries what `{{unready}}` gives. Where the
   template has no `{{unready}}`, flume appends it.
 
+- **How to read its intent again.** Where the agent starts with the
+  words of its intent, flume says, just before the way to stop short:
+
+  ```text
+  When you are unsure what this work is for, or which of two ways serves
+  it, run `flume intent`: it gives the words of the intent that this work
+  serves and the claims accepted under it. Decide from what it says.
+  ```
+
 - **The roles it may ask.** Where a source of the host declares roles
   with words of what they answer, flume appends, after everything else,
   each role the agent may name with `flume needs --to`: the place's own
@@ -92,6 +101,11 @@ template does not place them itself:
   each with its source's words. It reads them from the sources at each
   start, so the list comes after every part a stage's repetitions share
   ([asking a role](/guides/callers-and-waits/#asking-a-role)).
+
+What each agent of a stage starts with alike, the goals, its intent's
+words and its standing instructions, stands ahead of the prompt in the
+agent's [standing prompt](/guides/agent-settings/#what-an-agent-starts-with),
+where no part is filled.
 
 flume adds nothing between a prompt's parts, and nothing that differs
 from start to start beyond what the parts fill and the roles a source

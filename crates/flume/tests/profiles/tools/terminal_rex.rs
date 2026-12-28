@@ -2949,6 +2949,7 @@ impl Agent for StandIn {
         &self,
         _folder: &str,
         _settings: &Settings,
+        _standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, Value>,
         _holds: &flume_seams::Held,

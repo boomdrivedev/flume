@@ -340,6 +340,7 @@ pub fn planner_run(base: Option<&str>, brief: Option<&str>) -> RoleRun {
         brief: brief.map(str::to_string),
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: None,
         answerer: false,

@@ -27,6 +27,9 @@
 //! Every agents table's `programs`, each program's own settings, is read by
 //! flume's one reader of them, a file it names read as a prompt is
 //! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+//! A repository's `[prompt]` is flume's own table, and its `goals` the path
+//! of the file whose text its places' agents start with
+//! (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
 //! A prompt is a path relative to its declaration's file, read beside it:
 //! at the same revision for a repository's, on disk for a launch's, and
 //! from the binary for flume's own, whose versions are each a declaration
@@ -40,9 +43,14 @@
 //! onto the seam's kind with its statechart: its title, its table spelled
 //! again as a declaration of it alone, and each state's stage parameters by
 //! the state's path, a state's `prompt` in its `params` read beside the
-//! declaration as a simple stage's prompt is. `command` beside `prompt` is
-//! the other key of `params` that weir does not name and the profile reads:
-//! a command stage's program and its arguments as a list of words, its
+//! declaration as a simple stage's prompt is, and its `standing`, the file
+//! of its agents' standing instructions, the same way. `goals` and `intent`
+//! beside them, each `true` or `false`, say whether its agents start with the
+//! goals and with the intent's words, and a state that names neither takes
+//! both
+//! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+//! `command` is the last key of `params` that weir does not name and the
+//! profile reads: a command stage's program and its arguments as a list of words, its
 //! program found beside the declaration as a prompt's path is, as the
 //! repository's path in a repository's declaration and as the host's
 //! absolute path beside a launch's file or in a package, and a word with no
@@ -523,6 +531,7 @@ impl Kinds for Weir {
                     kinds: vec![],
                     settings: BTreeMap::new(),
                     agents: Box::default(),
+                    goals: None,
                 }
             }
             Err(reason) => return KindsRead::CouldNotRead { reason },
@@ -1157,17 +1166,40 @@ fn read(text: &str, whose: Whose, beside: Reader) -> KindsRead {
         Whose::Repository => every_kind(&declaration.sections, beside, &mut problems),
         Whose::Launch => Settings::default(),
     };
+    let goals = match whose {
+        Whose::Repository => goals(&declaration.sections, beside, &mut problems),
+        Whose::Launch => None,
+    };
     if problems.is_empty() {
         KindsRead::Read {
             kinds,
             settings,
             agents: Box::new(agents),
+            goals,
         }
     } else {
         KindsRead::CouldNotRead {
             reason: problems.join("; "),
         }
     }
+}
+
+/// The text of the file that `goals` of a repository's `[prompt]`, among the
+/// declaration's `sections`, names, read as a stage's prompt is; none where
+/// it names none. A value that is no path of a file that `beside` can read
+/// is a problem that names `prompt.goals`
+/// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+fn goals(sections: &Table, beside: Reader, problems: &mut Vec<String>) -> Option<String> {
+    let table = sections.get("prompt")?;
+    let read = match table.as_table() {
+        None => Err("must be a key of a table, [prompt]".to_string()),
+        Some(table) => match table.get("goals")? {
+            Value::String(path) => beside(path).map(|(_, text)| text),
+            _ => Err("must be the path of the goals' file, a string".into()),
+        },
+    };
+    read.map_err(|reason| problems.push(format!("prompt.goals: {reason}")))
+        .ok()
 }
 
 /// A repository's `[agents]`, its settings for every kind it runs, among
@@ -1290,7 +1322,8 @@ fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>)
 /// path, its entries' settings read as a simple stage's agents are, its
 /// deliverables as a simple stage's, and its `prompt`, a string in the
 /// state's own `params`, read beside the declaration as a simple stage's
-/// prompt is, `<at>.params.prompt` named where it cannot be read. Every
+/// prompt is, `<at>.params.prompt` named where it cannot be read, and its
+/// `standing` the same way. Every
 /// other key of `params` is the template's, and ignored; its stages are
 /// none, and it starts ready with no settings of its own
 /// (flume-defines-no-field-of-the-kind-format).
@@ -1425,8 +1458,8 @@ fn state_of<'a>(
     found
 }
 
-/// A state's stage parameters at `at`, its `prompt` and its `command` read
-/// from the state's own `params` by `beside`, a command's program found
+/// A state's stage parameters at `at`, its `prompt`, its `standing` and its
+/// `command` read from the state's own `params` by `beside`, a command's program found
 /// in the repository's tree where `tree` says the declaration is a
 /// repository's. What it names for its sessions is each of its agents'
 /// before the agent's own.
@@ -1476,25 +1509,27 @@ fn map_chart_stage(
             0
         })
     });
-    let prompt = match state
+    let mut text = |key: &str, what: &str| match state
         .and_then(|state| state.params.as_ref())
-        .and_then(|params| params.get("prompt"))
+        .and_then(|params| params.get(key))
     {
         None => None,
         Some(Value::String(path)) => match beside(path) {
             Ok((_, text)) => Some(text),
             Err(reason) => {
-                problems.push(format!("{at}.params.prompt: {reason}"));
+                problems.push(format!("{at}.params.{key}: {reason}"));
                 None
             }
         },
         Some(_) => {
             problems.push(format!(
-                "{at}.params.prompt: must be the path of the prompt's file, a string"
+                "{at}.params.{key}: must be the path of the {what} file, a string"
             ));
             None
         }
     };
+    let prompt = text("prompt", "prompt's");
+    let standing = text("standing", "standing instructions'");
     let command = state
         .and_then(|state| state.params.as_ref())
         .and_then(|params| params.get("command"))
@@ -1515,6 +1550,20 @@ fn map_chart_stage(
     let in_params = state
         .and_then(|state| state.params.as_ref())
         .is_some_and(|params| asks_for_rules(params, &format!("{at}.params"), problems));
+    // `false` leaves the layer out, and a stage that says nothing takes it
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    let mut leaves_out = |key: &str| match state
+        .and_then(|state| state.params.as_ref())
+        .and_then(|params| params.get(key))
+    {
+        None | Some(Value::Boolean(true)) => false,
+        Some(Value::Boolean(false)) => true,
+        Some(_) => {
+            problems.push(format!("{at}.params.{key}: must be `true` or `false`"));
+            false
+        }
+    };
+    let (without_goals, without_intent) = (leaves_out("goals"), leaves_out("intent"));
     ChartStage {
         command,
         work_rules: in_entries || in_params,
@@ -1530,6 +1579,9 @@ fn map_chart_stage(
         prompt,
         on_fail: params.on_fail.clone(),
         send_back_limit,
+        standing,
+        without_goals,
+        without_intent,
     }
 }
 
@@ -1610,6 +1662,12 @@ fn map_stage(
             problems.push(format!("{at}.prompt: {reason}"));
             String::new()
         });
+    let standing = stage.standing.as_ref().and_then(|path| {
+        beside(path)
+            .map(|(_, text)| text)
+            .map_err(|reason| problems.push(format!("{at}.standing: {reason}")))
+            .ok()
+    });
     let send_back_limit = stage.max_send_backs.map(|times| {
         u32::try_from(times).unwrap_or_else(|_| {
             problems.push(format!("{at}.max_send_backs: is more than flume counts"));
@@ -1648,6 +1706,9 @@ fn map_stage(
         hibernates: stage.hibernate.unwrap_or(false),
         work_rules: asks_in_entries(&stage.agents, &format!("{at}.agents"), problems),
         repository_rules: stage.repository_rules,
+        standing,
+        without_goals: false,
+        without_intent: false,
     }
 }
 
@@ -1879,6 +1940,7 @@ mod tests {
                     kinds: vec![],
                     settings: BTreeMap::new(),
                     agents: Box::default(),
+                    goals: None,
                 };
             };
             read_in_tree(text, &|at| Ok(tree.get(at).cloned()), "the-revision")
@@ -2395,11 +2457,13 @@ model = "sonnet"
             kinds,
             settings,
             agents,
+            goals,
         } = repository.read()
         else {
             panic!("the declaration did not read");
         };
         assert!(kinds.is_empty());
+        assert_eq!(goals, None);
         assert_eq!(
             agents.model.as_ref().and_then(flume_seams::PerProgram::one),
             Some("opus")
@@ -2981,6 +3045,7 @@ agents = [{ instructions = "keep it short" }]
                 kinds: vec![],
                 settings: Default::default(),
                 agents: Box::default(),
+                goals: None,
             }
         );
     }

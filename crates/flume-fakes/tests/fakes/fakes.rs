@@ -444,6 +444,7 @@ fn the_agents_modes_are_scripted() {
         let command = agent.command(
             folder,
             &Settings::default(),
+            None,
             mode,
             &BTreeMap::new(),
             &flume_seams::Held::default(),
@@ -544,6 +545,7 @@ fn the_agent_names_its_mode_at_its_first_prompt() {
         let command = agent.command(
             folder,
             &Settings::default(),
+            None,
             Some("all"),
             &BTreeMap::new(),
             &flume_seams::Held::default(),
@@ -680,6 +682,7 @@ fn the_agents_command_resumes_the_session_it_is_given() {
             "/state/fix--one",
             &Settings::default(),
             None,
+            None,
             &BTreeMap::new(),
             &flume_seams::Held::default(),
             resume,
@@ -722,6 +725,7 @@ fn the_agents_word_names_the_session_it_resumes() {
         let command = agent.command(
             folder,
             &Settings::default(),
+            None,
             None,
             &BTreeMap::new(),
             &flume_seams::Held::default(),
@@ -894,6 +898,7 @@ fn a_carried_start_scripted_to_end_before_its_word() {
             folder,
             &Settings::default(),
             None,
+            None,
             &BTreeMap::new(),
             &flume_seams::Held::default(),
             resume,
@@ -962,6 +967,7 @@ fn the_agents_efforts_are_scripted() {
                 ..Settings::default()
             },
             None,
+            None,
             &BTreeMap::new(),
             &flume_seams::Held::default(),
             None,
@@ -1029,6 +1035,7 @@ fn the_agents_own_settings_are_scripted() {
         agent.command(
             folder,
             &Settings::default(),
+            None,
             None,
             own,
             &flume_seams::Held::default(),
@@ -2454,6 +2461,7 @@ fn the_roles_its_sources_declare() {
         brief: None,
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: answers.map(str::to_string),
         answerer,

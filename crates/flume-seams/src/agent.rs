@@ -645,7 +645,14 @@ pub trait Agent: Send + Sync {
     /// and nothing is passed when it is none. `settings.effort` is the
     /// agent's entry, a word [`Agent::effort`] took, given whole, passed as
     /// its profile gives its program an effort, and nothing is passed when
-    /// it is none. `own` is its program's own settings as the layers
+    /// it is none. `standing` is the start's standing prompt, its layers
+    /// joined by the core, the settings' instructions its last, so a
+    /// profile that builds [`Part::Instructions`] passes it whole by its
+    /// program's own way and `settings.instructions` in no other, and
+    /// nothing is passed when it is none. One that does not build the part
+    /// is given none
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    /// `own` is its program's own settings as the layers
     /// resolved them, its program's alone and taken by [`Agent::own`],
     /// passed its program's way, and nothing is passed when they are
     /// empty. `holds` is what [`Agent::holds`] found for the start. `resume` is the session the start resumes, which
@@ -658,6 +665,7 @@ pub trait Agent: Send + Sync {
         &self,
         folder: &str,
         settings: &crate::Settings,
+        standing: Option<&str>,
         mode: Option<&str>,
         own: &BTreeMap<String, serde_json::Value>,
         holds: &crate::Held,

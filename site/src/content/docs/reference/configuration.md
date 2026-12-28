@@ -977,6 +977,7 @@ answers = "The work's scope, for the stream north, which runs on another host."
 | `brief` | the run's brief | none |
 | `name` | the run's name, which names its place `<kind>--<name>` | `<stream>-<role>` |
 | `intent` | the intent the run serves | the repository and base, as for any launch |
+| `intent_brief` | the words of that intent, which the run's agents start with; with no `intent` beside it, the address is declared nothing, naming the key | the claims store's, where the repository binds one that holds the intent |
 | `agents` | the run's agents' settings, as a launch's `--agent` gives them: `program`, `model`, `effort`, `instructions`, `beside`, `session`, `mode`, `keep_open` and `programs`, `model` and `effort` each a string or a table of programs, and each stage's under `stages.<stage>`; a file a program's own settings name is read beside the roles file | none |
 | `answers` | what the role answers, in words a stage's agent reads to choose it; with none, no prompt lists the role | none |
 | `answerer` | `true` where the role stands behind its address's stream ([the answerer behind a stream](/guides/roles-and-wake/#the-answerer-behind-a-stream)) | `false` |
@@ -1109,7 +1110,21 @@ one needed. It names a place's origin `elaboration:<repository>/<place>`,
 the repository as Boom finds it for the repository's folder and the
 place's folder name, and reads the person's round on it with
 `boom wait --origin <origin> --timeout 0s` on the place's drive
-([a stage that proposes](/guides/kinds/#a-stage-that-proposes)).
+([a stage that proposes](/guides/kinds/#a-stage-that-proposes)). It
+reads an intent and the claims accepted under it by `boom intents` and
+`boom intent show` on the same drive; with a boom that lacks them, a
+launch goes on without its intent's words.
+
+### `[prompt]`
+
+| Key | Values | Meaning |
+|---|---|---|
+| `goals` | a path relative to `.config/`, as `"goals.md"` | A file of the repository's goals, which every agent of every kind the repository runs starts with, unless its launch gives goals of its own ([what an agent starts with](/guides/agent-settings/#what-an-agent-starts-with)). |
+
+flume reads the file with the kinds, at the base's current revision. A
+value that is not text, a file that the revision lacks or one outside
+the repository refuses the launch, naming `prompt.goals`. A launch's own
+declaration and a source's package give no goals.
 
 ### `[rules]`
 
@@ -1218,6 +1233,7 @@ known fields fail, naming every field that does.
 |---|---|---|---|
 | `name` | a non-empty string | unique in its kind | refused |
 | `prompt` | a path | its prompt, relative to the declaring file's folder; for a repository, read from git at the same revision | refused |
+| `standing` | a path | its standing instructions, read as its `prompt` is and given to each of its agents as written, with no part filled; one that asks for a part of a prompt refuses the launch | none |
 | `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless a conversation |
 | `conversation` | `true`, `false` | a stage with no deliverable, ended by `flume finish` | `false` |
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `memories`, `programs`, `skills`, `tools`, `subagents`, `plugins`, of which `model` and `effort` are each a string or a table of programs and the last four each a list of names, and `work_rules`, `true` where it asks for the rules of the work; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |

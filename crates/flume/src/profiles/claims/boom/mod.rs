@@ -1,5 +1,5 @@
 //! The claims profile over boom, every command and field it reads checked
-//! against the boom the tree pins, 0.38.0
+//! against the boom the tree pins, 0.51.0
 //! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 //! flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
 //!
@@ -41,6 +41,17 @@
 //!   `boom-not-run/1` among them, is a read that could not run, in boom's
 //!   words. It reads no `boom --version`: a host has an origin to read the
 //!   sends of only after a launch, which read it.
+//! - An intent is read by two calls run in no folder, which write
+//!   nothing. `boom --drive <drive> intents --json` lists the store's
+//!   intents, `boom-intents/1`: a name it does not list is no intent, told
+//!   so with no reading of a refusal's words. `boom --drive <drive> intent
+//!   show --json -- <name>` gives the one listed, `boom-intent/1`: its
+//!   words are the subject of the version that its `words` name, a blank
+//!   line and its body, and its claims those whose `status` is `accepted`.
+//!   Any other exit or answer is a read that could not run, in boom's
+//!   words, a boom of a release before intents among them. boom keeps no
+//!   signals of an intent, so the words are the intent's alone
+//!   (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 //! - The kinds of claims are Boom's seven.
 //!
 //! It starts its process as every profile of flume's does today, outside
@@ -50,8 +61,8 @@
 use crate::version::Version;
 use flume_seams::doors;
 use flume_seams::{
-    ClaimStore, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, SelectedWords,
-    SendsRead, SentNote,
+    ClaimStore, IntentRead, IntentWords, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote,
+    RoundRead, SelectedWords, SendsRead, SentNote,
 };
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -472,6 +483,98 @@ fn sends_of(code: Option<i32>, stdout: &str, stderr: &str) -> SendsRead {
     }
 }
 
+/// `boom-intents/1`, the one field the profile reads of each intent.
+#[derive(Deserialize)]
+struct IntentsAnswer {
+    format: String,
+    intents: Vec<IntentListed>,
+}
+
+#[derive(Deserialize)]
+struct IntentListed {
+    name: String,
+}
+
+/// `boom-intent/1`, the fields the profile reads: the version that is the
+/// intent's words, none where none is accepted, each version, and each
+/// claim version that names the intent.
+#[derive(Deserialize)]
+struct IntentAnswer {
+    format: String,
+    words: Option<IntentNamed>,
+    versions: Vec<IntentVersion>,
+    claims: Vec<IntentClaim>,
+}
+
+#[derive(Deserialize)]
+struct IntentNamed {
+    version: String,
+}
+
+#[derive(Deserialize)]
+struct IntentVersion {
+    version: String,
+    subject: String,
+    body: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct IntentClaim {
+    claim: String,
+    version: String,
+    status: String,
+}
+
+impl From<IntentAnswer> for IntentRead {
+    fn from(answer: IntentAnswer) -> IntentRead {
+        let words = answer.words.and_then(|words| {
+            let accepted = answer
+                .versions
+                .into_iter()
+                .find(|version| version.version == words.version)?;
+            Some(IntentWords {
+                text: match accepted.body {
+                    Some(body) => format!("{}\n\n{body}", accepted.subject),
+                    None => accepted.subject,
+                },
+                version: accepted.version,
+            })
+        });
+        let accepted = |claim: &IntentClaim| claim.status == "accepted";
+        IntentRead::Read {
+            words,
+            claims: answer
+                .claims
+                .into_iter()
+                .filter(accepted)
+                .map(|claim| format!("{}@{}", claim.claim, claim.version))
+                .collect(),
+        }
+    }
+}
+
+/// The answer of `boom <what>` that exited `code`: `stdout` as `T` where
+/// it exited 0 and `reads` takes it, and else why the read could not run,
+/// in boom's words.
+fn answer_of<T: for<'a> Deserialize<'a>>(
+    what: &str,
+    (code, stdout, stderr): (Option<i32>, String, String),
+    reads: impl Fn(&T) -> bool,
+) -> Result<T, String> {
+    serde_json::from_str::<T>(stdout.trim())
+        .ok()
+        .filter(|answer| code == Some(0) && reads(answer))
+        .ok_or_else(|| {
+            reason_of(&stdout).unwrap_or_else(|| {
+                format!(
+                    "boom {what} {}: {}",
+                    exited(code),
+                    words_of(&stdout, &stderr)
+                )
+            })
+        })
+}
+
 impl From<Act> for RoundAct {
     fn from(act: Act) -> RoundAct {
         RoundAct {
@@ -588,6 +691,26 @@ impl ClaimStore for Boom {
             Err(why) => SendsRead::CouldNotRead { reason: why },
             Ok((code, stdout, stderr)) => sends_of(code, &stdout, &stderr),
         }
+    }
+
+    fn intent(&self, name: &str, drive: &str) -> IntentRead {
+        let read = || {
+            let listed = self.run(None, &["--drive", drive, "intents", "--json"])?;
+            let listed = answer_of("intents", listed, |answer: &IntentsAnswer| {
+                answer.format == "boom-intents/1"
+            })?;
+            if !listed.intents.iter().any(|intent| intent.name == name) {
+                return Ok(IntentRead::Unknown);
+            }
+            let args = ["--drive", drive, "intent", "show", "--json", "--", name];
+            let shown = answer_of(
+                "intent show",
+                self.run(None, &args)?,
+                |answer: &IntentAnswer| answer.format == "boom-intent/1",
+            )?;
+            Ok(IntentRead::from(shown))
+        };
+        read().unwrap_or_else(|reason| IntentRead::CouldNotRead { reason })
     }
 
     fn kinds(&self) -> Vec<String> {

@@ -1,0 +1,60 @@
+{
+  "format": "boom-intent/1",
+  "store": "/scratch/boom/stores/boom_dev",
+  "name": "checkout-is-quick",
+  "state": "in_progress",
+  "words": {
+    "version": "93d0eae827c6",
+    "subject": "Checkout takes under a minute."
+  },
+  "waiting": {
+    "version": "5e6f7a8b9c0d",
+    "subject": "Checkout takes under half a minute."
+  },
+  "split_from": null,
+  "claims": [
+    {
+      "claim": "a-page-is-quick",
+      "kind": "invariant",
+      "version": "0a1b2c3d4e5f",
+      "status": "accepted",
+      "intent_version": "93d0eae827c6"
+    },
+    {
+      "claim": "a-page-is-cached",
+      "kind": "decision",
+      "version": "6a7b8c9d0e1f",
+      "status": "proposed",
+      "intent_version": "93d0eae827c6"
+    }
+  ],
+  "versions": [
+    {
+      "version": "93d0eae827c6",
+      "base": null,
+      "subject": "Checkout takes under a minute.",
+      "body": "Each payment is one tap.\n",
+      "split_from": null,
+      "proposer": "run-1",
+      "proposed_in": 3,
+      "status": "accepted",
+      "answer": "accepted",
+      "answered_by": "ada",
+      "answered_in": 4
+    },
+    {
+      "version": "5e6f7a8b9c0d",
+      "base": "93d0eae827c6",
+      "subject": "Checkout takes under half a minute.",
+      "body": null,
+      "split_from": null,
+      "proposer": "run-1",
+      "proposed_in": 9,
+      "status": "proposed",
+      "answer": null,
+      "answered_by": null,
+      "answered_in": null
+    }
+  ],
+  "acts": []
+}

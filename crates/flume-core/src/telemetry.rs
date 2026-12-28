@@ -792,6 +792,9 @@ pub(crate) mod tests {
             hibernates: false,
             work_rules: false,
             repository_rules: false,
+            standing: None,
+            without_goals: false,
+            without_intent: false,
         }
     }
 

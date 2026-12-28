@@ -755,6 +755,7 @@ fn the_command_passes_a_models_entry() {
         &harness.folder(),
         &settings,
         None,
+        None,
         &BTreeMap::new(),
         &flume_seams::Held::default(),
         None,
@@ -812,21 +813,22 @@ pub fn identity(stage: &str) -> Identity {
 }
 
 #[test]
-fn the_command_for_a_code_stage() {
+fn the_standing_prompt_goes_whole_by_the_starts_file() {
     // The command for a code stage: `claude` with the plugin, the model
-    // and the instructions. The instructions are in a file of the start's
-    // own beside its record, as given, newlines and all, since herdr types
-    // no argument that holds a newline
+    // and the standing prompt, in place of the settings' instructions. The
+    // standing prompt is in a file of the start's own beside its record, as
+    // given, newlines and all, since herdr types no argument that holds a
+    // newline
     // (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). Its
     // environment is the four FLUME_* words over its account's environment.
     // It passes no `--permission-mode` where the settings give no mode, and
     // nothing of the caller's session
     // (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     let harness = Harness::new();
-    let instructions = "Keep each commit small.\n\n- **Before you finish.** List each decision.\n";
+    let standing = "# Goals\n\nEach page is quick.\n\n\n---\n\nKeep each commit small.\n";
     let settings = Settings {
         model: Some("opus".into()),
-        instructions: Some(instructions.into()),
+        instructions: Some("Keep each commit small.\n".into()),
         ..Settings::default()
     };
     // A `PATH` holding no `claude`, so no wrapper of the host's is read
@@ -839,6 +841,7 @@ fn the_command_for_a_code_stage() {
     let command = harness.seam.command(
         &harness.folder(),
         &settings,
+        Some(standing),
         None,
         &BTreeMap::new(),
         &flume_seams::Held::default(),
@@ -869,8 +872,8 @@ fn the_command_for_a_code_stage() {
     );
     assert_eq!(
         std::fs::read_to_string(&file).expect("the standing prompt's file"),
-        instructions,
-        "the instructions as the file holds them"
+        standing,
+        "the standing prompt as the file holds it"
     );
     assert!(
         command
@@ -912,6 +915,7 @@ fn the_command_for_a_code_stage() {
         &harness.folder(),
         &by_path,
         None,
+        None,
         &BTreeMap::new(),
         &flume_seams::Held::default(),
         None,
@@ -938,6 +942,7 @@ fn the_command_passes_the_mode_it_is_given() {
         harness.seam.command(
             &harness.folder(),
             &settings,
+            None,
             mode,
             &BTreeMap::new(),
             &flume_seams::Held::default(),
@@ -973,6 +978,7 @@ fn the_command_for_a_stage_with_no_effort() {
             model: Some("opus".into()),
             ..Settings::default()
         },
+        None,
         Some("acceptEdits"),
         &BTreeMap::new(),
         &flume_seams::Held::default(),
@@ -1007,6 +1013,7 @@ fn the_command_for_a_stage_at_xhigh() {
             effort: Some("xhigh".into()),
             ..Settings::default()
         },
+        None,
         Some("acceptEdits"),
         &BTreeMap::new(),
         &flume_seams::Held::default(),
@@ -1082,6 +1089,7 @@ fn the_command_for_a_stage_in_edits() {
     let command = harness.seam.command(
         &harness.folder(),
         &settings,
+        None,
         Some(&value),
         &BTreeMap::new(),
         &flume_seams::Held::default(),
@@ -1108,6 +1116,7 @@ fn with_own(harness: &Harness, own: &BTreeMap<String, Value>) -> AgentCommand {
             model: Some("opus".into()),
             ..Settings::default()
         },
+        None,
         None,
         own,
         &flume_seams::Held::default(),
@@ -1837,6 +1846,7 @@ fn the_plugin_an_agent_loads() {
         &harness.folder(),
         &Settings::default(),
         None,
+        None,
         &BTreeMap::new(),
         &held,
         None,
@@ -1855,6 +1865,7 @@ fn the_plugin_an_agent_loads() {
     let second = harness.seam.command(
         &harness.folder(),
         &Settings::default(),
+        None,
         None,
         &BTreeMap::new(),
         &held,
@@ -2239,6 +2250,7 @@ fn trust_of(harness: &Harness, place: &PlaceRef) -> FolderTrust {
             &harness.folder(),
             &Settings::default(),
             None,
+            None,
             &BTreeMap::new(),
             &flume_seams::Held::default(),
             None,
@@ -2510,6 +2522,7 @@ fn the_command_of_a_carried_start() {
                 ..Settings::default()
             },
             None,
+            None,
             &BTreeMap::new(),
             &flume_seams::Held::default(),
             resume,
@@ -2600,6 +2613,7 @@ fn a_conversation_carried_to_a_home_whose_projects_links_the_firsts() {
     let command = harness.seam.command(
         &harness.folder(),
         &Settings::default(),
+        None,
         None,
         &BTreeMap::new(),
         &flume_seams::Held::default(),

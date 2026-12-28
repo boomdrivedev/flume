@@ -117,6 +117,9 @@ pub fn bump(agents: usize) -> Kind {
             hibernates: false,
             work_rules: false,
             repository_rules: false,
+            standing: None,
+            without_goals: false,
+            without_intent: false,
         }],
         fix: None,
         fix_limit: None,
@@ -237,6 +240,7 @@ fn the_same_revision_the_same_kinds<H: KindsHarness>(harness: &H) -> Outcome {
             kinds: first,
             settings: BTreeMap::new(),
             agents: Box::default(),
+            goals: None,
         },
         "a launch's declaration of the same kind"
     );

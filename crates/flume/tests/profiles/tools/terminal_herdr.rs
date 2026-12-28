@@ -2092,6 +2092,7 @@ fn a_nix_wrapped_claude_starts_under_herdr_from_the_agent_profile() {
         &server.folder(),
         &settings,
         None,
+        None,
         &BTreeMap::new(),
         &flume_seams::Held::default(),
         None,
@@ -2173,6 +2174,7 @@ fn instructions_of_many_lines_start_under_herdr_by_the_agent_profiles_file() {
     let command = claude.command(
         &server.folder(),
         &settings,
+        Some(instructions),
         None,
         &BTreeMap::new(),
         &flume_seams::Held::default(),
@@ -3539,6 +3541,7 @@ impl Agent for StandIn {
         &self,
         _folder: &str,
         _settings: &Settings,
+        _standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
         _holds: &flume_seams::Held,

@@ -371,6 +371,7 @@ follows a base place from its launch to its tidy.
 |---|---|---|
 | `name` | the stage's name, unique in its kind | refused |
 | `prompt` | the path of its prompt, relative to the declaration's own folder | refused |
+| `standing` | the path of its standing instructions, relative as `prompt` is: text that each agent of the stage starts with, before its prompt ([standing instructions and goals](#standing-instructions-and-goals)) | none |
 | `deliverables` | its one deliverable, in a list of one | refused, unless a conversation |
 | `conversation` | `true` for a stage with no deliverable, ended by `flume finish` | `false` |
 | `agents` | a list of exactly one table: the stage's agent and its settings, what its session holds among them ([settings](#settings)) | refused by flume |
@@ -653,6 +654,54 @@ naming the part, and starts no agent. The way to stop short is always
 in the prompt: where the template does not place `{{needs}}`, flume
 adds it at the end. [Prompt parts](/reference/prompt-parts/)
 lists every part.
+
+### Standing instructions and goals
+
+What is the same for every agent of a stage goes in the stage's
+`standing` file, and what one place is about stays in its prompt:
+
+```toml
+[[kinds.review.stages]]
+name = "review"
+prompt = "prompts/review.md"
+standing = "prompts/review-standing.md"
+deliverables = ["report:{{state}}/review.md"]
+agents = [{}]
+```
+
+flume gives the text to the agent as written, in its standing prompt,
+and fills no part in it: a launch whose standing instructions ask for a
+part, such as `{{branch}}`, is refused, naming the kind, the stage and
+the part. A statechart kind's state names its file in the state's
+`params`, beside its `prompt`.
+
+A statechart kind's stage can also leave out the goals, or the words of
+the intent that its place serves. A stage that builds from a plan needs
+the plan alone:
+
+```toml
+[kinds.feature.regions.main.states.build]
+machine = "stage"
+params = { agents = [{}], deliverables = ["commits"], prompt = "prompts/build.md", goals = false, intent = false }
+```
+
+A stage that says nothing takes both, and so does each stage of a simple
+kind. Of flume's own kinds, `change`'s apply leaves out both: it builds
+from the change that propose wrote.
+
+A repository names a file of its goals in its `.config/flume.toml`,
+relative to `.config/`, and each agent of the repository starts with
+them, whatever kind it runs:
+
+```toml
+[prompt]
+goals = "goals.md"
+```
+
+flume reads both at the base's current revision, with the kinds. A
+launch's own `--goals` stands in place of the repository's. [What an
+agent starts with](/guides/agent-settings/#what-an-agent-starts-with)
+gives the layers in order.
 
 ## Statechart kinds
 

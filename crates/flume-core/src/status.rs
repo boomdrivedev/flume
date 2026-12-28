@@ -32,7 +32,7 @@ use crate::{
     ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
     ExpiredEnd, GroupStatus, LastReadStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus,
     OwnStatus, OwnTaskStatus, PlaceStatus, Queued, RegionStatus, SessionAnswer, SessionWait,
-    SourceStatus, StageStatus, StageWait, SubmissionStatus, WaitingOn, Waits,
+    SourceStatus, StageStatus, StageWait, SubmissionStatus, TextStatus, WaitingOn, Waits,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -725,6 +725,8 @@ impl Engine {
             base_from: place.base_from,
             mark: place.mark.clone(),
             brief: place.brief.clone(),
+            goals: place.goals.as_ref().map(TextStatus::of),
+            intent_brief: place.intent_brief.as_ref().map(TextStatus::of),
             params: place.params.clone(),
             lands: place.kind.lands,
             phase: held.phase.clone(),

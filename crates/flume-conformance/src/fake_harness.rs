@@ -4,7 +4,7 @@
 use crate::seams::{
     agent::{AgentHarness, CarryAccounts, Efforts, LiveSessions, Modes, OwnWay, WindowsFrom},
     change::ChangeHarness,
-    claim_store::{ClaimStoreHarness, Made, SendMade, Served},
+    claim_store::{ClaimStoreHarness, IntentMade, Made, SendMade, Served},
     drive::DriveStoreHarness,
     fetcher::FetcherHarness,
     history::HistoryHarness,
@@ -81,6 +81,9 @@ pub fn flumes_own() -> Vec<Kind> {
         hibernates: false,
         work_rules: false,
         repository_rules: false,
+        standing: None,
+        without_goals: false,
+        without_intent: false,
     };
     let mut code = stage(
         "code",
@@ -194,6 +197,9 @@ pub fn flumes_own() -> Vec<Kind> {
         work_rules: false,
         repository_rules: false,
         command: None,
+        standing: None,
+        without_goals: false,
+        without_intent: false,
         agents: ChartAgents::Entries(vec![full.clone()]),
         join: Join::All,
         deliverables: vec![deliverable],
@@ -2007,6 +2013,45 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
             sent,
             between: (200, 200),
         }
+    }
+
+    fn intent(&self) -> IntentMade {
+        let (text, version) = ("Checkout is quick.\n\nOn any device.\n", "93d0eae827c6");
+        // The fake is given the claims accepted under it alone, as its
+        // store reads them.
+        self.claims.hold_intent(
+            "checkout-is-quick",
+            Some((text, version)),
+            &["a-page-is-quick@1"],
+        );
+        IntentMade {
+            name: "checkout-is-quick".into(),
+            drive: "local".into(),
+            read: IntentRead::Read {
+                words: Some(IntentWords {
+                    text: text.into(),
+                    version: version.into(),
+                }),
+                claims: vec!["a-page-is-quick@1".into()],
+            },
+        }
+    }
+
+    fn intent_waiting(&self) -> IntentMade {
+        self.claims.hold_intent("search-is-quick", None, &[]);
+        IntentMade {
+            name: "search-is-quick".into(),
+            drive: "local".into(),
+            read: IntentRead::Read {
+                words: None,
+                claims: vec![],
+            },
+        }
+    }
+
+    fn intent_unreadable(&self) -> (String, String) {
+        self.claims.cannot_read(Some("the store cannot be opened"));
+        ("checkout-is-quick".into(), "local".into())
     }
 
     fn unsendable(&self) -> String {

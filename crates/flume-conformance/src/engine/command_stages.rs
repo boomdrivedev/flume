@@ -61,6 +61,9 @@ pub fn command_stage(
             program,
             arguments: arguments.iter().map(|word| word.to_string()).collect(),
         }),
+        standing: None,
+        without_goals: false,
+        without_intent: false,
     }
 }
 

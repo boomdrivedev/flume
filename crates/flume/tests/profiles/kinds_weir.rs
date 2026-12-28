@@ -3,7 +3,8 @@
 //! kind's stages after its base declares the kind's next version, and a
 //! repository that declares no binding; a stage's repeat, an agents
 //! table's mode, an agents table's session read as no setting, an
-//! elaboration section, the binding from the default branch, a place
+//! elaboration section, a repository's goals and a stage's standing
+//! instructions, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
 //! version with change@1 to change@14, chore@1 to chore@3, and fix@1 to
 //! fix@3 side by side, change@6 to change@14 statechart kinds, what their
@@ -561,6 +562,164 @@ fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
     );
     assert_eq!(world.place.log.count("make"), 0, "places made");
     assert!(world.store.places().is_empty(), "held state was left");
+}
+
+/// The kinds-profile spec's "Goals read with the kinds" and "Goals that
+/// cannot be read"
+/// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+#[test]
+fn a_repositorys_goals_are_read_at_the_revision() {
+    const GOALS: &str = "# Goals\n\nEach page is quick for {{brief}}.\n";
+    let declaring =
+        |goals: &str| format!("[prompt]\ngoals = {goals}\n\n{}", reviewing("bump", 1, ""));
+    let repository = Repository::new("goals");
+    repository.write(".config/prompts/code.md", "{{brief}}");
+    repository.write("GOALS.md", GOALS);
+    repository.write(DECLARATION, &declaring("\"../GOALS.md\""));
+    let head = repository.commit("the goals");
+    repository.write("GOALS.md", "Other goals.\n");
+    repository.commit("the goals changed");
+    let read = |revision: &str| Weir.read_kinds(&repository.name(), &Revision::new(revision));
+    match read(&head) {
+        KindsRead::Read { kinds, goals, .. } => {
+            assert_eq!(kinds.len(), 1, "the kinds beside the goals");
+            assert_eq!(goals.as_deref(), Some(GOALS));
+        }
+        other => panic!("the goals read as {other:?}"),
+    }
+    // A launch's declaration gives none, whatever it holds.
+    let file = repository.dir.join(DECLARATION);
+    match Weir.read_declaration(&file.to_string_lossy()) {
+        KindsRead::Read { goals, .. } => assert_eq!(goals, None),
+        other => panic!("the launch's declaration read as {other:?}"),
+    }
+    for (goals, says) in [
+        ("3", "a string"),
+        ("\"nowhere.md\"", ".config/nowhere.md is not in"),
+        ("\"../../GOALS.md\"", "lies outside the repository"),
+    ] {
+        repository.write(DECLARATION, &declaring(goals));
+        let head = repository.commit(&format!("goals = {goals}"));
+        match read(&head) {
+            KindsRead::CouldNotRead { reason } => assert!(
+                reason.contains("prompt.goals: ") && reason.contains(says),
+                "goals = {goals}: {reason}"
+            ),
+            other => panic!("goals = {goals} read as {other:?}"),
+        }
+    }
+}
+
+/// The kinds-profile spec's "Both formats" and "A file that the revision
+/// lacks", of a stage's standing instructions.
+#[test]
+fn a_stages_standing_instructions_are_read() {
+    const STANDING: &str = "Write no {{word}} twice.\n";
+    let simple = |standing: &str| {
+        format!(
+            "[kinds.bump]\n\n[[kinds.bump.stages]]\nname = \"code\"\nprompt = \"p.md\"\nstanding = \"{standing}\"\ndeliverables = [\"commits\"]\nagents = [{{}}]\n\n[[kinds.bump.stages]]\nname = \"check\"\nprompt = \"p.md\"\ndeliverables = [\"commits\"]\nagents = [{{}}]\n"
+        )
+    };
+    let state = |standing: &str, to: &str| {
+        format!(
+            "machine = \"stage\"\nparams = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"p.md\"{standing} }}\ntransitions = [{{ when = {{ final = \"passed\" }}, to = \"{to}\" }}]\n"
+        )
+    };
+    let chart = |standing: &str| {
+        format!(
+            "[kinds.persona]\nversion = 1\ntitle = \"Persona\"\nbranch = \"persona\"\nlands = false\n\n[kinds.persona.regions.main]\ninitial = \"build\"\n\n[kinds.persona.regions.main.states.build]\n{}\n[kinds.persona.regions.main.states.test]\n{}\n[kinds.persona.regions.main.states.done]\nfinal = true\n",
+            state(&format!(", standing = \"{standing}\""), "test"),
+            state("", "done"),
+        )
+    };
+    let repository = Repository::new("standing");
+    repository.write(".config/p.md", "{{brief}}");
+    repository.write(".config/standing.md", STANDING);
+    let read = |declaration: &str| {
+        repository.write(DECLARATION, declaration);
+        let head = repository.commit("standing instructions");
+        Weir.read_kinds(&repository.name(), &Revision::new(head))
+    };
+    let both = format!("{}\n{}", simple("standing.md"), chart("standing.md"));
+    let KindsRead::Read { kinds, .. } = read(&both) else {
+        panic!("the declaration did not read: {:?}", read(&both));
+    };
+    let of = |name: &str| kinds.iter().find(|kind| kind.name == name).expect(name);
+    let stages: Vec<Option<&str>> = of("bump")
+        .stages
+        .iter()
+        .map(|stage| stage.standing.as_deref())
+        .collect();
+    assert_eq!(stages, [Some(STANDING), None], "the simple kind's");
+    let stages = &of("persona").statechart.as_ref().expect("a chart").stages;
+    assert_eq!(stages["main.build"].standing.as_deref(), Some(STANDING));
+    assert_eq!(stages["main.test"].standing, None);
+    for (declaration, field) in [
+        (simple("nowhere.md"), "kinds.bump.stages[0].standing: "),
+        (
+            chart("nowhere.md"),
+            "kinds.persona.regions.main.states.build.params.standing: ",
+        ),
+    ] {
+        match read(&declaration) {
+            KindsRead::CouldNotRead { reason } => assert!(
+                reason.contains(field) && reason.contains("nowhere.md"),
+                "{field} is not named in {reason}"
+            ),
+            other => panic!("a standing file that is absent read as {other:?}"),
+        }
+    }
+}
+
+/// kinds-profile's "The two keys read" and "A value that is no true or
+/// false" (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn a_stage_says_which_layers_it_leaves_out() {
+    let state = |keys: &str, to: &str| {
+        format!(
+            "machine = \"stage\"\nparams = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"p.md\"{keys} }}\ntransitions = [{{ when = {{ final = \"passed\" }}, to = \"{to}\" }}]\n"
+        )
+    };
+    let chart = |keys: &str| {
+        format!(
+            "[kinds.persona]\nversion = 1\ntitle = \"Persona\"\nbranch = \"persona\"\nlands = false\n\n[kinds.persona.regions.main]\ninitial = \"build\"\n\n[kinds.persona.regions.main.states.build]\n{}\n[kinds.persona.regions.main.states.both]\n{}\n[kinds.persona.regions.main.states.unsaid]\n{}\n[kinds.persona.regions.main.states.done]\nfinal = true\n",
+            state(keys, "both"),
+            state(", goals = true, intent = true", "unsaid"),
+            state("", "done"),
+        )
+    };
+    let repository = Repository::new("layers-left-out");
+    repository.write(".config/p.md", "{{brief}}");
+    let read = |keys: &str| {
+        repository.write(DECLARATION, &chart(keys));
+        let head = repository.commit("the layers");
+        Weir.read_kinds(&repository.name(), &Revision::new(head))
+    };
+    let KindsRead::Read { kinds, .. } = read(", goals = false, intent = false") else {
+        panic!("the declaration did not read");
+    };
+    let stages = &kinds[0].statechart.as_ref().expect("a chart").stages;
+    for (path, leaves_out) in [
+        ("main.build", true),
+        ("main.both", false),
+        ("main.unsaid", false),
+    ] {
+        let stage = &stages[path];
+        assert_eq!(
+            (stage.without_goals, stage.without_intent),
+            (leaves_out, leaves_out),
+            "{path}"
+        );
+    }
+    for key in ["goals", "intent"] {
+        match read(&format!(", {key} = \"no\"")) {
+            KindsRead::CouldNotRead { reason } => assert!(
+                reason.contains(&format!("states.build.params.{key}: ")),
+                "{key} is not named in {reason}"
+            ),
+            other => panic!("{key} as a text read as {other:?}"),
+        }
+    }
 }
 
 /// The kinds-profile spec's "A stage's policy read" and "A policy weir
@@ -2042,10 +2201,17 @@ fn each_versions_prompts_are_its_own() {
             put_back = put_back.replacen(words, earlier, 1);
         }
         assert_eq!(
+            (stage.without_goals, stage.without_intent),
+            (path == "main.apply", path == "main.apply"),
+            "change@14's apply alone leaves out the goals and the intent: {path}"
+        );
+        assert_eq!(
             ChartStage {
                 prompt: Some(put_back),
                 agents: unnamed(&stage.agents),
                 work_rules: false,
+                without_goals: false,
+                without_intent: false,
                 ..stage.clone()
             },
             thirteen.stages[path],
@@ -3526,8 +3692,14 @@ fn change_6_at_verify(world: &World, name: &str) -> PlaceId {
 /// first session begun: propose writes the change and apply ticks its one
 /// task.
 fn chart_change_at_verify(world: &World, name: &str, kind: &str, version: u32) -> PlaceId {
-    launched(&world.engine.launch(&launch(kind, name, Some("plan it"))))
-        .expect("a change launched");
+    chart_launch_at_verify(world, &launch(kind, name, Some("plan it")), version)
+}
+
+/// The change place that `asked` launches, run at `version` and carried to
+/// its verify as `chart_change_at_verify` says.
+fn chart_launch_at_verify(world: &World, asked: &Launch, version: u32) -> PlaceId {
+    let name = asked.name.as_str();
+    launched(&world.engine.launch(asked)).expect("a change launched");
     let id = World::id("change", name);
     assert_eq!(
         world.held(&id).expect("the place").place.kind.version,
@@ -3554,6 +3726,46 @@ fn change_6_rendered() -> (World, PlaceId, [String; 3]) {
         assert!(!prompt.contains("{{"), "a part left unfilled: {prompt}");
     }
     (world, id, prompts)
+}
+
+/// standing-prompt's "flume's own kinds": with goals and an intent's words
+/// set, propose, verify, a fix and a chore start with both, and apply, which
+/// builds from the change that propose wrote, with neither
+/// (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+#[test]
+fn flumes_own_stages_start_with_the_goals_and_the_intent_but_for_apply() {
+    let world = world_with_every_own_version();
+    let given = |kind: &str, name: &str| Launch {
+        goals: Some("Each page is quick.".into()),
+        intent: Some("ship".into()),
+        intent_brief: Some("Checkout takes under a minute.".into()),
+        ..launch(kind, name, Some("do it"))
+    };
+    chart_launch_at_verify(&world, &given("change", "plan"), newest_own_change(&world));
+    for (kind, name) in [("fix", "one"), ("chore", "two")] {
+        launched(&world.engine.launch(&given(kind, name))).expect("a launch");
+        world.settle(&World::id(kind, name));
+    }
+    for (kind, name, stage, takes) in [
+        ("change", "plan", "main.propose#1/1", true),
+        ("change", "plan", "main.apply#1/1", false),
+        ("change", "plan", "main.verify#1/1", true),
+        ("fix", "one", "code", true),
+        ("chore", "two", "code", true),
+    ] {
+        let identity = World::identity(kind, name, stage, 1);
+        let (command, _) = world.terminal.opened(&identity).expect(stage);
+        let at = command.args.iter().position(|arg| arg == "--instructions");
+        let standing = at.map(|at| command.args[at + 1].as_str());
+        let both = "Each page is quick.\n\n---\n\nCheckout takes under a minute.";
+        assert_eq!(standing, takes.then_some(both), "{kind}'s {stage}");
+        let prompt = world.prompt(&World::id(kind, name), &identity);
+        assert_eq!(
+            prompt.expect("a prompt").contains("flume intent"),
+            takes,
+            "whether the prompt of {kind}'s {stage} names flume intent"
+        );
+    }
 }
 
 #[test]

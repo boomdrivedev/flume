@@ -563,7 +563,8 @@ pub(crate) fn stop_unstarted(held: &mut HeldState) {
 }
 
 /// The session `n` of the stage at `path` for its entry `entry`: its
-/// declaration the stage's prompt, its deliverables with `{{session}}` and
+/// declaration the stage's prompt and its standing instructions, each as
+/// written, its deliverables with `{{session}}` and
 /// `{{file}}` filled, and `settings` as its one agent.
 fn session(
     path: &str,
@@ -616,6 +617,9 @@ fn session(
             hibernates: false,
             work_rules: stage.work_rules,
             repository_rules: stage.repository_rules,
+            standing: stage.standing.clone(),
+            without_goals: stage.without_goals,
+            without_intent: stage.without_intent,
         },
         command: vec![],
     };
@@ -675,6 +679,9 @@ fn command_session(
             hibernates: false,
             work_rules: false,
             repository_rules: false,
+            standing: None,
+            without_goals: false,
+            without_intent: false,
         },
         command,
     };
