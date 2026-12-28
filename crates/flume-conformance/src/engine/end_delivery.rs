@@ -1748,7 +1748,7 @@ fn a_wait_under_a_watch(_: &()) -> Outcome {
         "calls but the store's"
     );
     ensure!(
-        world.drives.host().log.count("records_of") > 0,
+        world.drives.host().log.count("record_count") > 0,
         "the store was not read"
     );
     ensure_eq!(
