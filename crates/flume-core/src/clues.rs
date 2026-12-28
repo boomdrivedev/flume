@@ -79,26 +79,25 @@ impl Engine {
         })
     }
 
-    /// The one reading of each terminal that a status takes, once its
-    /// `places`, those of `held` in their order, are read: where each
-    /// place's clues show, given to `places`, and what the host's part
-    /// gives of the terminals and of the bases of `every`
+    /// The one reading of each terminal that a read of a status takes, once
+    /// its `places`, each held state with its status, are read: where each
+    /// place's clues show, given to its status, and, where `host` gives every
+    /// place and each agent's state by its place, what the host's part gives
+    /// of the terminals and of the bases of those places
     /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
     pub(crate) fn read_terminals(
         &self,
-        held: &[&HeldState],
-        places: &mut [PlaceStatus],
-        every: &[SharedState],
-        agents: &BTreeMap<PlaceId, AgentState>,
-    ) -> TerminalsRead {
+        places: Vec<(&HeldState, &mut PlaceStatus)>,
+        host: Option<(&[SharedState], &BTreeMap<PlaceId, AgentState>)>,
+    ) -> Option<TerminalsRead> {
         let mut asks = TerminalAsks::default();
-        let placed: Vec<Option<ShownIn>> = held
+        let placed: Vec<Option<ShownIn>> = places
             .iter()
-            .zip(places.iter())
             .map(|(held, status)| self.ask_shown(held, status, &mut asks))
             .collect();
-        let based: Vec<(CountedBase, Vec<ShownIn>)> = self
-            .counted_bases(every, agents)
+        let based: Vec<(CountedBase, Vec<ShownIn>)> = host
+            .map(|(every, agents)| self.counted_bases(every, agents))
+            .unwrap_or_default()
             .into_iter()
             .map(|base| {
                 let shown = base
@@ -112,25 +111,29 @@ impl Engine {
                 (base, shown)
             })
             .collect();
-        let own = asks.kept(&self.terminal);
-        let bound = self.host_terminals();
-        let keeping: Vec<usize> = bound
-            .iter()
-            .map(|bound| asks.kept(&bound.terminal))
-            .collect();
+        let kept = host.map(|_| {
+            let own = asks.kept(&self.terminal);
+            let bound = self.host_terminals();
+            let keeping: Vec<usize> = bound
+                .iter()
+                .map(|bound| asks.kept(&bound.terminal))
+                .collect();
+            (own, bound, keeping)
+        });
         let read = asks.read();
-        for (status, at) in places.iter_mut().zip(placed) {
+        for ((_, status), at) in places.into_iter().zip(placed) {
             give_shown(status, at, &read);
         }
+        let (own, bound, keeping) = kept?;
         let kept = keeping.iter().map(|at| read[*at].kept.clone()).collect();
-        TerminalsRead {
+        Some(TerminalsRead {
             kept: read[own].kept.clone(),
             terminals: self.terminals_status(bound, kept),
             bases: based
                 .into_iter()
                 .flat_map(|(base, at)| base_clues(base, &at, &read))
                 .collect(),
-        }
+        })
     }
 
     /// Where the terminal shows the clues of `status`, that of the one

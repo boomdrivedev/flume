@@ -1539,7 +1539,7 @@ pub(crate) mod tests {
         pub kinds: std::sync::Arc<flume_fakes::FakeKinds>,
         pub place: std::sync::Arc<flume_fakes::FakePlace>,
         resolver: std::sync::Arc<flume_fakes::FakeResolver>,
-        history: std::sync::Arc<flume_fakes::FakeHistory>,
+        pub history: std::sync::Arc<flume_fakes::FakeHistory>,
         /// The host's fetcher each engine of the world reads each act's
         /// base through, over the fake git on the fake host's clock
         /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).

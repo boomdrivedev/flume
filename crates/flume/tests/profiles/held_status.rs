@@ -135,17 +135,13 @@ fn a_status_ask_takes_in_each_message_that_stands() {
 
     runtime.block_on(async {
         let tasks = Tasks::new();
+        let opened = Arc::new(Opened::default());
+        let changes = opened.changes().clone();
         let (store_asks, _led) = tokio::sync::mpsc::unbounded_channel();
-        let reads = CoreReads::with_store(
-            build.clone(),
-            tasks.clone(),
-            store_asks,
-            Arc::new(Opened::default()),
-        )
-        .stamping(&scratch.path("state/flume"));
+        let reads = CoreReads::with_store(build.clone(), tasks.clone(), store_asks, opened)
+            .stamping(&scratch.path("state/flume"));
         let records = Arc::new(flume_fakes::FakeDriveStore::default());
         let repositories = Arc::new(Repositories::over(records).0);
-        let (_changed, following) = tokio::sync::watch::channel(0);
         let listener = bind(&socket).expect("the socket");
         let serving = tasks.clone();
         tasks.spawn(move |_| async move {
@@ -154,7 +150,7 @@ fn a_status_ask_takes_in_each_message_that_stands() {
                 listener,
                 Arc::new(reads),
                 repositories,
-                following,
+                changes,
                 &serving,
                 say,
             )

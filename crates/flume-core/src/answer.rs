@@ -2840,6 +2840,120 @@ pub struct BranchKept {
     pub reason: Option<String>,
 }
 
+/// Each age that an answer gives, as `each` changes it: how long since a
+/// fetch, a last read or an account's reading, and how long a task of an
+/// agent's own has run. An age grows with the clock alone, so a status whose
+/// ages alone differ is the same status
+/// (flume-host-answers-status-from-the-status-it-keeps).
+pub(crate) trait Ages {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds));
+
+    /// Grows each age by the seconds `by`.
+    fn older(&mut self, by: Seconds) {
+        self.ages(&mut |age| *age = age.saturating_add(by));
+    }
+}
+
+impl<T: Ages> Ages for Option<T> {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        self.iter_mut().for_each(|of| of.ages(each));
+    }
+}
+
+impl<T: Ages> Ages for Vec<T> {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        self.iter_mut().for_each(|of| of.ages(each));
+    }
+}
+
+impl Ages for LastReadStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        each(&mut self.age);
+    }
+}
+
+impl Ages for CopiesStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        if let CopiesStatus::Read(copies) = self {
+            copies
+                .iter_mut()
+                .filter_map(|copy| copy.age.as_mut())
+                .for_each(each);
+        }
+    }
+}
+
+impl Ages for AgentStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        let running = self.own_tasks.iter_mut();
+        running
+            .filter_map(|task| task.running.as_mut())
+            .for_each(each);
+    }
+}
+
+impl Ages for PlaceStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        self.agent.ages(each);
+        self.agents.ages(each);
+        self.copies.ages(each);
+        self.last_read.ages(each);
+        for checkout in &mut self.checkouts {
+            checkout.copies.ages(each);
+            checkout.last_read.ages(each);
+        }
+    }
+}
+
+impl Ages for HostStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        let accounts = self.pools.iter_mut().flat_map(|pool| &mut pool.accounts);
+        for reading in accounts.filter_map(|account| account.reading.as_mut()) {
+            if let ReadingStatus::Read { age, .. } = reading {
+                each(age);
+            }
+        }
+    }
+}
+
+impl Ages for crate::RepositoryStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        self.copies.ages(each);
+        self.last_read.ages(each);
+    }
+}
+
+impl Ages for Answer {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        if let Answer::Status {
+            places,
+            host,
+            repositories,
+        } = self
+        {
+            places.ages(each);
+            host.ages(each);
+            repositories.ages(each);
+        }
+    }
+}
+
+impl Answer {
+    /// The answer `by` seconds after it was put together: each age grown by
+    /// them, and nothing else changed.
+    pub fn aged(mut self, by: Seconds) -> Answer {
+        self.older(by);
+        self
+    }
+
+    /// The answer with each of its ages left out, by which one status is told
+    /// from another.
+    pub fn ageless(mut self) -> Answer {
+        self.ages(&mut |age| *age = 0);
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
