@@ -161,7 +161,7 @@ impl Engine {
             .history
             .head(&place.repository, &place.branch)
             .unwrap_or_else(|| place.base_revision.clone());
-        match change.read_change(&place.repository, &head, &place.name) {
+        match self.change_read(change.as_ref(), place, &head) {
             ChangeRead::Read { facts } => Some(facts),
             ChangeRead::CouldNotRead { .. } => None,
         }

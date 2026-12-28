@@ -583,7 +583,8 @@ impl Engine {
     /// runs, but while it reaches another place's agent, so it waits for a
     /// settle of the place another task or command runs, and for that one
     /// alone. It asks the terminal of each agent of the place once, and
-    /// again after an act on that agent.
+    /// again after an act on that agent, and reads the place's history so too
+    /// ([`crate::history_once`]).
     pub(crate) fn settle_place(&self, id: &PlaceId) -> Tidied {
         let tidied = self.settle_steps(id);
         self.start_waiting();
@@ -606,6 +607,9 @@ impl Engine {
     ) -> Tidied {
         self.store.wakes().settles(id, self.host.now());
         let read = self.store.read(id);
+        let _pass = read
+            .as_ref()
+            .map(|read| self.history.pass([&read.state.place]));
         let _asked = read.map(|read| self.asked.settles(&read.state));
         let mut tidied = Tidied::default();
         // A statechart place's statechart ticks again after each tick
@@ -692,8 +696,9 @@ impl Engine {
             self.wake_roles(id);
         }
         let settling = self.settling(id, true);
-        // An act on the place meanwhile, a stop among them, can have ended
-        // the agent that this settle read.
+        // Its agent can have committed meanwhile, and an act on the place, a
+        // stop among them, can have ended the agent that this settle read.
+        self.history.anew();
         if version() != before {
             self.asked.forget_all();
         }

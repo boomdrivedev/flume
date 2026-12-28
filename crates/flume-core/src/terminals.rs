@@ -157,7 +157,7 @@ pub(crate) struct AgentOn<'a> {
 
 impl AgentOn<'_> {
     pub fn send(&self, text: &str) -> Sent {
-        self.engine.asked.forget(self.start);
+        self.engine.acts_on(self.start);
         match &self.terminal {
             Ok(terminal) => terminal.send(self.identity, text),
             Err(reason) => Sent::Refused {
@@ -169,7 +169,7 @@ impl AgentOn<'_> {
     /// `text` sent as `send` sends it, watching the turn it began within
     /// `within`; refused where no profile answers for its terminal.
     pub fn send_watching(&self, text: &str, within: std::time::Duration) -> SentWatching {
-        self.engine.asked.forget(self.start);
+        self.engine.acts_on(self.start);
         match &self.terminal {
             Ok(terminal) => terminal.send_watching(self.identity, text, within),
             Err(reason) => SentWatching::Refused {
@@ -204,7 +204,7 @@ impl AgentOn<'_> {
     /// its place read it, since the act then follows its own reading
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     pub fn still_ends(&self) -> bool {
-        let Some(before) = self.engine.asked.forget(self.start) else {
+        let Some(before) = self.engine.acts_on(self.start) else {
             return true;
         };
         let now = self.state();
@@ -221,7 +221,7 @@ impl AgentOn<'_> {
             Err(_) => TrustAnswer::NotAsked,
         };
         if answer == TrustAnswer::Answered {
-            self.engine.asked.forget(self.start);
+            self.engine.acts_on(self.start);
         }
         answer
     }
@@ -235,7 +235,7 @@ impl AgentOn<'_> {
     /// left is the settle's to name, which ends the hold again while the
     /// place records it not ended.
     pub fn close(&self) -> Closed {
-        self.engine.asked.forget(self.start);
+        self.engine.acts_on(self.start);
         let closed = match &self.terminal {
             Ok(terminal) => terminal.close(self.identity),
             Err(reason) => Closed::Refused {
