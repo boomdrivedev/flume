@@ -743,14 +743,17 @@ impl Engine {
     /// Why the place `held` starts no stage run and submits nothing now:
     /// the place's own launch names a lease, and the newest expiry that the
     /// store's offers give at the lease's number is at or before the host's
-    /// clock; or the place's state cannot be read for its lease, which is no
-    /// leave to go on. None where it names none, where its lease
+    /// clock; or the drive offers the launch at a newer lease, or its work as
+    /// a later launch, which goes on from the place's branch, so the place
+    /// lands nothing of it before it is dropped; or the place's state cannot
+    /// be read for its lease, which is no leave to go on. None where it names none, where its lease
     /// is live, and where the store's offers cannot be read, as a
     /// command's engine's cannot, flume host alone reading them; a
     /// renewal at its number lets it go on. Its running agent goes on.
     /// flume host says once, for each expiry, that the place waits on its
     /// lease
     /// (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing,
+    /// a-lease-replaced-drops-its-old-place,
     /// planning-renews-a-taken-lease-while-its-host-is-alive,
     /// the-drive-gives-its-leases-a-grace-after-an-outage).
     pub(crate) fn lease_lapsed(&self, held: &HeldState) -> Option<String> {
@@ -767,6 +770,19 @@ impl Engine {
         let lease = state.lease.as_ref()?;
         let drive = self.drive_of(&held.place);
         let offer = drive.offer_of(&lease.launch).ok()??;
+        if self
+            .replaced(drive.as_ref(), &offer, lease.number)
+            .unwrap_or(false)
+        {
+            let words = format!(
+                "the place {place} was launched from lease {} of the launch {}, which the drive offered again since: it starts and submits nothing more",
+                lease.number, lease.launch
+            );
+            if self.lapses.first(&state.id, &words) {
+                self.log(&words);
+            }
+            return Some(words);
+        }
         let expiry = offer.expires_at(lease.number)?.to_string();
         if after(&expiry, self.host.now()) {
             return None;
@@ -779,6 +795,26 @@ impl Engine {
             self.log(&words);
         }
         Some(words)
+    }
+
+    /// Whether `drive` offers the launch of `offer` at a newer lease than
+    /// `number`, or its planned work as a later launch; or why its offers
+    /// cannot be read.
+    pub(crate) fn replaced(
+        &self,
+        drive: &dyn DriveStore,
+        offer: &OfferFacts,
+        number: i64,
+    ) -> Result<bool, String> {
+        if offer.lease > number {
+            return Ok(true);
+        }
+        if offer.offer.planned_work.is_none() {
+            return Ok(false);
+        }
+        let offers = drive.offers()?.into_iter();
+        let mut later = offers.skip_while(|of| of.launch != offer.launch);
+        Ok(later.any(|of| of.tries_the_work_of(offer)))
     }
 
     /// The launch that `offer` gives in the drive `of`: in the host's one

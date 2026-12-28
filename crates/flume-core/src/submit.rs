@@ -892,13 +892,16 @@ impl Engine {
 
     /// A due submission is made with no agent of the place live, and one
     /// that flume host's end cut off goes on: it waits on nothing else
-    /// (each-wait-names-whom-or-what-it-waits-on). A request the merge queue holds for the place, not yet taken
+    /// (each-wait-names-whom-or-what-it-waits-on). A place that its caller is
+    /// dropping is not submitted: the settle that its drop runs first would
+    /// land the work given up (a-drop-or-a-done-makes-the-work-over). A request the merge queue holds for the place, not yet taken
     /// in, is open and undecided, its base driven one round as an open
     /// submission's is, so an intake there takes it in.
     fn due(&self, held: &HeldState, queue: &dyn MergeQueue) -> bool {
         let ours = &held.submission;
         let place = &held.place;
-        if ours.due && held.live_start().is_none() {
+        let ending = crate::lock(&self.ending).contains(&place.id);
+        if ours.due && !ending && held.live_start().is_none() {
             return self.submit(&place.id, false).is_ok();
         }
         if ours.request.is_some() && ours.id.is_none() && ours.verdict.is_none() {

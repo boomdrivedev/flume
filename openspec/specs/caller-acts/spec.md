@@ -115,6 +115,17 @@ place, for one whose kind lands (114).
 - **WHEN** a caller drops a fix whose branch holds a commit its base lacks, its agent quiet
 - **THEN** the agent is ended, the place removed through the place seam, and the branch kept and named in the answer (S9)
 
+### Requirement: A drop submits nothing of its place
+
+The settle that a drop runs first, where no caller keeps watch, SHALL
+submit nothing of the place it drops
+(`a-drop-or-a-done-makes-the-work-over`).
+
+#### Scenario: A drop with nobody watching lands nothing
+
+- **WHEN** no caller keeps watch, a fix's quiet agent has committed, and a caller drops the fix (the engine scenario `a_second_try_goes_on_from_the_kept_branch`)
+- **THEN** the merge queue is asked to submit nothing, the branch is kept at that commit, and a later try of the work goes on from it
+
 ### Requirement: Finish
 
 A finish SHALL end a conversation's agent once it is quiet, one not

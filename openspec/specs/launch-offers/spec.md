@@ -250,6 +250,15 @@ Where the store's settled order offers a place's launch at a newer lease's numbe
 - **WHEN** the engine scenario `a_newer_lease_waits_for_an_old_place_with_files` offers a launch at lease 2 while its place holds a file that is not committed, with its end and without, and then the file goes
 - **THEN** lease 2 is not taken while the place stands, its status names the folder and the file, and the launch is launched once the place is gone
 
+### Requirement: A replaced lease's place starts and submits nothing
+
+From the offer of the newer lease, or of a later try of its work, until its end, the old place SHALL start no stage run and submit nothing (`a-lease-replaced-drops-its-old-place`).
+
+#### Scenario: A finished stage under a replaced lease
+
+- **WHEN** the unit test `a_replaced_lease_stops_its_place_before_it_is_dropped` offers a launch at lease 2 while its place at lease 1 stands, and the engine scenario `a_newer_lease_goes_on_from_a_kept_branch` does so with a commit of a quiet agent on its branch and no watch kept over the host
+- **THEN** the old place has no leave to start or submit, nothing of it lands, and the new place goes on from its commit
+
 ### Requirement: A later try replaces an earlier try's place
 
 A place of an earlier try of a launch's planned work SHALL be dropped, and waited for, as a place of an older lease of the launch is (`a-unit-that-came-back-is-tried-again-or-dropped`).
@@ -295,6 +304,11 @@ A launch from a take of a lease whose launch, or an earlier try of whose work, h
 
 - **WHEN** the same engine scenario has the half built unit's place hold a file that is not committed
 - **THEN** the base place goes on, the unit's lease 2 waits naming the folder and the file, and the unit goes on from its commit once the file is gone
+
+#### Scenario: A second try over real git
+
+- **WHEN** the test `a_second_offer_stands_on_the_commit_of_the_first_try` commits in the worktree of a first try over a real git repository, has it dropped by its caller or by the second offer after its computer slept, and offers the work again
+- **THEN** the second try's worktree stands on that commit, on the same branch, and the base did not move
 
 #### Scenario: A second try of a unit
 

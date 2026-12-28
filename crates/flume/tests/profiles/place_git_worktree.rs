@@ -20,10 +20,13 @@
 
 use crate::common::engine::{base_at, PLACE_PROFILE};
 use crate::common::*;
+use flume::host::history::GitHistory;
 use flume::profiles::merge_queue::sluice::{equipped, EQUIP};
 use flume::profiles::place::git_worktree::{GitWorktree, Login, PlaceData, Step};
 use flume::profiles::{place_data, BuiltIn};
-use flume_conformance::engine::world::{kind, launch, launched, World};
+use flume_conformance::engine::world::{
+    kind, launch, launched, Offer, World, HOST_ID, OFFERED_DRIVE,
+};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::place::{self, Pinned, PlaceHarness};
 use flume_seams::*;
@@ -1994,6 +1997,89 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
     );
     for step in ["hook", "ready", "teardown"] {
         assert!(!mark(step).exists(), "the {step} ran");
+    }
+}
+
+/// launch-offers' "A second try over real git": a first try commits in its
+/// worktree and is dropped, by its caller or for the second offer on a computer
+/// that slept, and the second try's worktree stands on that commit.
+#[test]
+fn a_second_offer_stands_on_the_commit_of_the_first_try() {
+    const BRANCH: &str = "fix/store-drives";
+    for slept in [false, true] {
+        let repository = Repository::new("second-try");
+        let name = repository.name();
+        let main = repository.head();
+        let world = World::new();
+        base_at(&world, &name, &main);
+        world.kinds.set_binding(
+            &name,
+            Binding {
+                place: Some(PLACE_PROFILE.into()),
+                change: None,
+                merge_queue: Some("queue".into()),
+                claims: None,
+            },
+        );
+        let seam = Arc::new(profile(PlaceData::default(), &repository.scratch));
+        world.resolver.bind_place(PLACE_PROFILE, seam.clone());
+        let engine = || {
+            flume_core::Engine::new(
+                world.resolver.clone(),
+                world.terminal.clone(),
+                world.store.clone(),
+                world.drives.clone(),
+                Arc::new(GitHistory::new()),
+                world.host.clone(),
+                world.defaults.clone(),
+            )
+            .with_held_states(world.store.states())
+            .with_fetcher(world.fetcher.clone())
+        };
+        let offers = |launch: &str| {
+            let expires_at = world.host.now() + 30 * 60;
+            let offer = Offer {
+                work: Some("work-1".into()),
+                ..Offer::new(launch, 1, expires_at)
+            };
+            world.host.set_clone(&offer.repository, Some(&name));
+            world.bring_offer(&offer);
+            let mut launched = 0;
+            for _ in 0..4 {
+                let decided = engine().decide_offers(OFFERED_DRIVE, HOST_ID);
+                let decided = decided.expect("the offers are read");
+                assert_eq!(decided.refused, [], "slept {slept}: {launch}");
+                launched += decided.launched.len();
+            }
+            assert_eq!(launched, 1, "slept {slept}: the places of {launch}");
+        };
+
+        offers("launch-a");
+        let location = seam.location(&name, "fix--store-drives");
+        let location = location.expect("the place's location");
+        let (at, id) = (Path::new(&location), PlaceId::new(location.clone()));
+        engine().settle(Some(&id));
+        std::fs::write(at.join("mend.txt"), "mended\n").expect("the first try's work");
+        git(at, &["add", "mend.txt"]);
+        git(at, &["commit", "--quiet", "-m", "the first try's work"]);
+        let head = git(at, &["rev-parse", "HEAD"]);
+        assert_ne!(head, main, "the first try's commit");
+        if !slept {
+            let dropped = engine().drop_place(&id, true);
+            assert_eq!(dropped.refusal(), None, "{dropped:?}");
+            assert!(!at.exists(), "the first try's worktree stands");
+            assert_eq!(repository.git(&["rev-parse", BRANCH]), head);
+        }
+
+        world.host.advance(60 * 60);
+        offers("launch-b");
+        let held = world.held(&id).expect("the second try's place");
+        assert_eq!(held.place.launch_id.as_deref(), Some("launch-b"));
+        assert_eq!(held.place.take_up, Some(Revision::new(head.clone())));
+        assert_eq!(git(at, &["rev-parse", "HEAD"]), head, "slept {slept}");
+        assert_eq!(git(at, &["branch", "--show-current"]), BRANCH);
+        assert!(at.join("mend.txt").is_file(), "the first try's file");
+        assert_eq!(repository.head(), main, "slept {slept}: main moved");
     }
 }
 

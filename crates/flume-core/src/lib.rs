@@ -224,6 +224,10 @@ pub struct Engine {
     /// settle that settles its own place again takes it no second time
     /// (flume-host-decides-each-places-events-in-turn).
     settling: Mutex<BTreeSet<PlaceId>>,
+    /// The places that this engine is dropping, or ending as done, whose
+    /// work the settle before the act submits no more
+    /// (a-drop-or-a-done-makes-the-work-over).
+    ending: Mutex<BTreeSet<PlaceId>>,
     /// Where flume host runs a launch's readiness beside the task of its
     /// place; none in an engine that runs it within the launch, as the
     /// engine over the fakes and each command's do
@@ -422,6 +426,7 @@ impl Engine {
             telemetry: Arc::new(flume_seams::telemetry::Off),
             stepped: Stepped::default(),
             settling: Mutex::default(),
+            ending: Mutex::default(),
             beside: None,
             reading: Arc::default(),
             claims: Arc::new(HeldClaims::default()),
