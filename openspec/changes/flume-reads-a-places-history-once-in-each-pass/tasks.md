@@ -4,7 +4,7 @@
 
 ## 1. The ground
 
-- [ ] 1.1 weir's crates in `Cargo.toml`, `Cargo.lock` and `nix/packages/git-crates.nix` stand at one revision of weir's main that holds weir's change `weir-builds-each-checker-of-an-events-form-once`, and the comment over them says so. Where weir's main lacks it, stop: every task waits on it. Check: `sluice exec <base> -- moon run events:schema-generated`.
+- [x] 1.1 weir's crates in `Cargo.toml`, `Cargo.lock` and `nix/packages/git-crates.nix` stand at one revision of weir's main that holds weir's change `weir-builds-each-checker-of-an-events-form-once`, and the comment over them says so. Where weir's main lacks it, stop: every task waits on it. Check: `sluice exec <base> -- moon run events:schema-generated`.
 - [ ] 1.2 The drive store's profile counts the rows that it reads from its log, those of them that it read before, the events that it checks and the events that it gives out, and a test can read each count. Check: `sluice exec <base> -- moon run flume:test-files -- the_profile_counts_its_reads`, a new test.
 
 ## 2. The kept events

@@ -39,9 +39,9 @@
 mod generated;
 
 pub use generated::{
-    check, v1, v10, v2, v3, v4, v5, v6, v7, v8, v9, Event, NAMES, SKIPPABLE, VERSIONS,
+    check, checker, v1, v10, v2, v3, v4, v5, v6, v7, v8, v9, Event, NAMES, SKIPPABLE, VERSIONS,
 };
-pub use weir_instance::{Failure, Refused};
+pub use weir_instance::{Checker, Checkers, Failure, Refused};
 
 /// The events of the computer's own store, in the Rust that weir's generator
 /// writes from `stores/flume-host-store/` of the published schemas. They say

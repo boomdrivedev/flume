@@ -310,8 +310,9 @@ impl LiveStoreDrive {
         let inputs = events
             .iter()
             .map(|event| {
-                event.fits()?;
-                event.input().map_err(|refused| refused.to_string())
+                event.fits_by(self.open.checkers())?;
+                let input = event.input_by(self.open.checkers());
+                input.map_err(|refused| refused.to_string())
             })
             .collect::<Result<Vec<_>, String>>()?;
         weir_resident::kit::brought(&self.open, inputs)
@@ -377,7 +378,7 @@ impl LiveStoreDrive {
                         event.name
                     )
                 })?;
-                let event = Event::read(&event.name, event.args.clone())
+                let event = Event::read_by(&event.name, event.args.clone(), self.open.checkers())
                     .map_err(|refused| format!("flume's store {id} holds {refused}"))?;
                 Ok(NumberedEvent { number, event })
             })
@@ -638,7 +639,7 @@ impl HostRecords for LiveStoreDrive {
         place_events(&self.tables()?, place)?
             .into_iter()
             .map(|(name, args)| {
-                flume_events::host::Event::read(&name, args)
+                flume_events::host::Event::read_by(&name, args, self.open.checkers())
                     .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))
             })
             .collect()
@@ -658,7 +659,7 @@ impl HostRecords for LiveStoreDrive {
                 .and_then(Value::as_u64)
                 .ok_or_else(|| format!("flume's store holds a row with no n: {row:?}"))?;
             let (name, args) = event_in(row)?;
-            let event = flume_events::host::Event::read(&name, args)
+            let event = flume_events::host::Event::read_by(&name, args, self.open.checkers())
                 .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))?;
             Ok((n, event))
         })
@@ -671,7 +672,10 @@ impl HostRecords for LiveStoreDrive {
         }
         let inputs = events
             .iter()
-            .map(|event| event.input().map_err(|refused| refused.to_string()))
+            .map(|event| {
+                let input = event.input_by(self.open.checkers());
+                input.map_err(|refused| refused.to_string())
+            })
             .collect::<Result<Vec<_>, String>>()?;
         self.runtime
             .block_on(self.open.commit(inputs))
@@ -703,7 +707,7 @@ impl DriveStore for LiveStoreDrive {
     fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
         let mut events = vec![];
         for (name, args) in place_events(&self.tables()?, place)? {
-            let event = Event::read(&name, args)
+            let event = Event::read_by(&name, args, self.open.checkers())
                 .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))?;
             if event.version() == DECIDED
                 || matches!(
@@ -781,7 +785,7 @@ impl DriveStore for LiveStoreDrive {
     /// store's folder.
     fn commit(&self, events: &[Event]) -> Result<u64, String> {
         for event in events {
-            event.fits()?;
+            event.fits_by(self.open.checkers())?;
         }
         let _one = self
             .committing
@@ -844,7 +848,10 @@ impl DriveStore for LiveStoreDrive {
         }
         let inputs = taken
             .iter()
-            .map(|event| event.input().map_err(|refused| refused.to_string()))
+            .map(|event| {
+                let input = event.input_by(self.open.checkers());
+                input.map_err(|refused| refused.to_string())
+            })
             .collect::<Result<Vec<_>, String>>()?;
         self.runtime
             .block_on(self.open.commit(inputs))
@@ -1199,7 +1206,7 @@ fn kept_of_run<E: livestore_schema::Event + serde::Serialize>(run_id: &str, even
 }
 
 /// flume's store as each store opens: every version of the pinned schema,
-/// the generated check of an event against its version, and the field of
+/// the generated builder of the checker of an event's version, and the field of
 /// each event that names its maker, all as flume-events gives them.
 /// weir-resident's commit holds each event to it before LiveStore takes
 /// any, so an event that the cloud would refuse is refused on the host
@@ -1207,7 +1214,7 @@ fn kept_of_run<E: livestore_schema::Event + serde::Serialize>(run_id: &str, even
 /// a-refused-push-waits-on-its-copy-and-is-shown).
 pub const SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
     names: flume_events::NAMES,
-    check: flume_events::check,
+    checker: flume_events::checker,
     makers: flume_events::MAKERS,
 };
 
@@ -1248,7 +1255,7 @@ pub const HOST: Holds = Holds {
 /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub const HOST_SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
     names: &HOST_EVENTS,
-    check: host_check,
+    checker: host_checker,
     makers: &[],
 };
 
@@ -1268,12 +1275,13 @@ const HOST_EVENTS: [&str; flume_events::host::NAMES.len() + DELIVERY_EVENTS.len(
     names
 };
 
-/// Holds an event of the computer's own store to the file of its schema.
-fn host_check(name: &str, args: &Value) -> Result<(), flume_events::Refused> {
+/// Builds the checker of an event of the computer's own store by the file of
+/// its schema.
+fn host_checker(name: &str) -> Result<flume_events::Checker, flume_events::Refused> {
     if DELIVERY_EVENTS.contains(&name) {
-        return flume_events::check(name, args);
+        return flume_events::checker(name);
     }
-    flume_events::host::check(name, args)
+    flume_events::host::checker(name)
 }
 
 // ---- what the fields of an event hold ----
@@ -2241,7 +2249,8 @@ mod tests {
         spoken.sort_unstable();
         assert_eq!(spoken, named);
         for name in named {
-            let refused = (HOST_SPOKEN.check)(name, &serde_json::json!({}));
+            let refused = (HOST_SPOKEN.checker)(name)
+                .and_then(|checker| checker.check(&serde_json::json!({})));
             assert!(
                 matches!(refused, Err(flume_events::Refused::Failed { .. })),
                 "{name}: {refused:?}"
@@ -2252,7 +2261,7 @@ mod tests {
         for name in flume_events::host::NAMES {
             assert!(!drives.contains(&event(name)), "{name} is in both schemas");
         }
-        let unknown = (HOST_SPOKEN.check)("v10.PlaceEnded", &serde_json::json!({}));
+        let unknown = (HOST_SPOKEN.checker)("v10.PlaceEnded").map(|_| ());
         assert!(
             matches!(unknown, Err(flume_events::Refused::Unknown { .. })),
             "{unknown:?}"
