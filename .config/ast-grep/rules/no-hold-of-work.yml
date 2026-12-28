@@ -31,6 +31,11 @@ ignores:
   - crates/flume-conformance/src/engine/world.rs
   # The test that each way to ask for a hold is refused.
   - crates/flume/tests/end_to_end/command_line.rs
+  # The holds that an older flume kept in a place's record: read as a take reads
+  # the record, each made a wait or refused, and written nowhere.
+  - crates/flume-seams/src/old_holds.rs
+  # The test of a take of such records.
+  - crates/flume-core/src/tests/joined.rs
 rule:
   any:
     - kind: identifier
