@@ -75,7 +75,7 @@ Neither the list's lines nor its JSON SHALL hold a stop-short's words, a readine
 ### Requirement: The list's JSON form
 
 The list's answer SHALL be `{"list":{"places":[…],"streams":[…]}}`,
-each place with `place`, `repository`, `name`, `kind`, `stage`,
+each place with `place`, `repository`, `name`, `title`, `kind`, `stage`,
 `state`, `waits_on`, `kept` and `line`, a part it has none of left out,
 and each stream with `stream`, `session`, `multiplexer`, `runs` or
 `uncarried`, `sessions`, each other session it names with its `name`
@@ -177,3 +177,12 @@ A place's line SHALL add, for a place whose work is over and that still stands, 
 
 - **WHEN** the list is asked of a dropped place holding a file neither committed nor ignored, a done place whose agent is live, and a landed place tidied that stays for an end pending
 - **THEN** it gives the done place's line alone, ending `done · kept while its agent runs`; and, asked for every place, their lines end `dropped · kept holding work`, `done · kept while its agent runs` and `landed · tidied` (62, 63, 64, 65, 200)
+
+### Requirement: The list gives each place's title
+
+The list SHALL give each place's `title` as its launch gave it, from the place's held state, and none where the launch gave none; `line` SHALL NOT hold it (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: A titled place and one with no title
+
+- **WHEN** the scenario "titles: status gives each place's title and the subject it lands under, and the list its title" asks for the list of places with a title and with none
+- **THEN** each titled place's `title` is its launch's, the others have none, no `line` holds a title, and git's history is not read

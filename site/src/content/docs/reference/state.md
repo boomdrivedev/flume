@@ -841,6 +841,8 @@ Each place:
 | `identity` | the kind's identity as its launch read it, as `acme/review@2` |
 | `kind_from` | where the kind came from, as its launch read it, each field given only where it applies. `identity` gives its `source`, `name`, `version` and `spelled`, and `source` the source's name. A source the host declares gives `source_file` and `kind_dir`, the package's directory. The repository's gives `declaration_file`, `.config/flume.toml`, and `revision`, the base's, and a launch's `declaration_file`, the file's path. A package gives `hash`, and `lock_file`, the lock that recorded it: the repository's where it does, else the host's |
 | `name`, `branch`, `base`, `mark` | as the launch gave them |
+| `title` | the title of its work, as the launch gave it; left out where it gave none |
+| `subject` | the line that the place is submitted under, its type and its title or its name in words, which its landing shows first; status alone gives it, left out for a place whose kind lands nothing and for a base place with no title |
 | `brief`, `params` | the place's input: its brief whole, as its launch kept it, and the file in the place's own folder that holds its launch's parameters, which flume never reads; each left out where the launch gave none |
 | `goals`, `intent_brief` | the goals and the words of its intent, as the place's launch read them, for each stage whose `context` lists them: `text`, `from`, one of `launch`, `repository` and `claims`, and `version`, the intent's version where the claims store gave the words; each left out where nobody gave any. Status gives each with its text's SHA-256, `digest`, in place of the text |
 | `rules` | the rules that its launch named for the work, each as `<name>@<version>`, in the launch's order; left out where it named none |
@@ -997,12 +999,13 @@ the stream has none of is left out. Each place, by repository, then by
 |---|---|
 | `place`, `repository` | the place's location, which a tidied place gives with when it was tidied, and its repository |
 | `name` | `<kind>--<name>` |
+| `title` | the title that the place's launch gave, which `line` does not hold; left out where it gave none |
 | `kind` | `<kind>@<version>` |
 | `stage` | the stage the place's line names, without a repeating stage's group; left out for a place that is not live |
 | `state` | the place's state in its line's words |
 | `waits_on` | whom the place waits on: `caller`, `host`, `session`, a process that runs the conversation its waiting stage's start would carry, `merge_queue`, or `places`, a base place's while a place on its branch is live |
 | `kept` | what keeps a place whose work is over, in its line's words: `kept by <step>`, `kept holding work`, `kept holding a lock`, `kept holding work and a lock`, `kept while its agent runs`, `kept while its session runs`, `kept unread`, `being tidied` or `tidied` |
-| `line` | the parts joined by ` · `, as `flume list` prints it |
+| `line` | the parts but the title joined by ` · `, as `flume list` prints it for a place with no title |
 
 Each stream, in status's order:
 

@@ -1208,3 +1208,21 @@ Status and a launch's answer SHALL name, for each stage of a place, each entry o
 
 - **WHEN** the engine scenario "stage context: a status reads a repository's sources once" asks for the status of a place whose stage lists nothing, and then of three more whose stage lists a source
 - **THEN** the first ask reads no sources, and the second reads them once
+
+### Requirement: Status gives a place's title and what it lands under
+
+Status SHALL give the title that a place's launch gave as `title`, and the subject that its submission gives as `subject`. A place with no title SHALL have no `title`. A place whose kind lands nothing, and a base place with no title, SHALL have no `subject`. One status SHALL read each repository's default branch once at most, and only where a subject turns on it (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: What each place lands under
+
+- **WHEN** the scenario "titles: status gives each place's title and the subject it lands under, and the list its title" asks for the status of a fix onto the default branch, a fix onto `bolt/spring` and a base place, each titled, of a fix and a base place with no title, and of a titled place of a kind that lands nothing
+- **THEN** the subjects are the title after `fix: `, `chore: ` and `chore(bolt): `, `fix: a word kept`, none and none, each title is given as the launch gave it, and the default branch is read once
+
+### Requirement: Status prints a place's title near its top
+
+The person's form of status SHALL give one line under the place's own: `Title: ` with its subject, or with its title alone where it lands nothing; and with no title, what it lands under instead, its name or the merge queue's own words. A place that lands nothing and has no title SHALL have no such line (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: The title in the person's form
+
+- **WHEN** the unit test `a_places_title_line` forms a titled place, a place that lands under its name, a base place with no title, and a titled place that lands nothing
+- **THEN** the line under each one's own is `Title: feat: Release notes name each piece`, `No title: lands under its name, as fix: one`, `No title: lands under the merge queue's own words` and `Title: Release notes name each piece`

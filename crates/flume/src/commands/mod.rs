@@ -1407,13 +1407,28 @@ fn run_in(
     answered(&answer, cli.json)
 }
 
+/// How many characters wide the terminal is that standard output goes to;
+/// none where it goes to none, or to one that gives no width.
+fn terminal_width() -> Option<usize> {
+    let mut size = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: TIOCGWINSZ writes one winsize where it is given one, and
+    // `size` outlives the call.
+    let read = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) };
+    (read == 0 && size.ws_col > 0).then_some(usize::from(size.ws_col))
+}
+
 /// The answer printed for a person, or as its JSON with `--json`, and its
 /// exit.
 fn answered(answer: &Answer, json: bool) -> Outcome {
     let text = if json {
         answer.to_json()
     } else {
-        print::person(answer)
+        print::person_in(answer, terminal_width())
     };
     Outcome {
         text,

@@ -5,6 +5,9 @@
 //! alone, `chore(bolt): <title>`, and one with no title has none
 //! (flume-lands-a-place-under-its-title-and-its-kinds-type).
 
+use crate::base::base_place;
+use flume_seams::PlaceRecord;
+
 /// The type of a place whose kind gives none, and of a fix whose base is
 /// not released.
 const CHORE: &str = "chore";
@@ -16,7 +19,7 @@ const BASE_PLACE: &str = "chore(bolt)";
 
 /// The type of a fix, which lands as itself only on the default branch: no
 /// release holds what a fix of another base mends.
-pub(crate) const FIX: &str = "fix";
+const FIX: &str = "fix";
 
 /// The most characters of a title, which leaves room for a type before it
 /// in the subject that a merge queue keeps.
@@ -48,7 +51,7 @@ pub(crate) fn refused_title(title: &str) -> Option<String> {
 /// Whether `title` starts with a Conventional type of its own: lowercase
 /// letters, a scope in parentheses or none, `!` or none, a colon, a space
 /// and a description. Another case is no type, as in a kind's own.
-pub(crate) fn typed(title: &str) -> bool {
+fn typed(title: &str) -> bool {
     let Some((before, description)) = title.split_once(": ") else {
         return false;
     };
@@ -67,12 +70,7 @@ pub(crate) fn typed(title: &str) -> bool {
 /// else its name in words, after the type that its kind `lands_as`, else
 /// `chore`. A fix is a chore unless its base is `released`, the default
 /// branch. A title with a type of its own is the whole subject.
-pub(crate) fn subject(
-    title: Option<&str>,
-    name: &str,
-    lands_as: Option<&str>,
-    released: bool,
-) -> String {
+fn subject(title: Option<&str>, name: &str, lands_as: Option<&str>, released: bool) -> String {
     let title = title.map_or_else(|| name.replace('-', " "), str::to_string);
     if typed(&title) {
         return title;
@@ -87,11 +85,36 @@ pub(crate) fn subject(
 
 /// The subject of a base place whose launch gave `title`: the title after
 /// `chore(bolt)`, or the title whole where it has a type of its own.
-pub(crate) fn base_place_subject(title: &str) -> String {
+fn base_place_subject(title: &str) -> String {
     if typed(title) {
         return title.to_string();
     }
     format!("{BASE_PLACE}: {title}")
+}
+
+/// Whether the subject of `place` turns on its repository's default branch:
+/// only a fix's whose title has no type of its own.
+pub(crate) fn turns_on_default(place: &PlaceRecord) -> bool {
+    !base_place(&place.kind)
+        && place.kind.lands_as.as_deref() == Some(FIX)
+        && !place.title.as_deref().is_some_and(typed)
+}
+
+/// The subject that `place` is submitted under, which its status gives too:
+/// a base place's from its launch's title alone, none where the launch gave
+/// none. `default` is its repository's default branch, which counts only
+/// where the subject [`turns_on_default`]. Where that could not be read the
+/// type stays, since a wrong type costs one line of notes and a held
+/// submission costs the landing
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+pub(crate) fn subject_by(place: &PlaceRecord, default: Option<&str>) -> Option<String> {
+    let title = place.title.as_deref();
+    if base_place(&place.kind) {
+        return title.map(base_place_subject);
+    }
+    let released = !turns_on_default(place) || default.is_none_or(|branch| branch == place.base);
+    let lands_as = place.kind.lands_as.as_deref();
+    Some(subject(title, &place.name, lands_as, released))
 }
 
 #[cfg(test)]
