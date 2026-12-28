@@ -1,14 +1,15 @@
 # Verify
 
-The work holds, with one mend made here. It was judged by reading each requirement against the code and its test, at `1c8872e2a4` of `bolt/flume-next`, which holds the whole change.
+The work holds, with one mend made here. It was judged by reading each requirement against the code and its test, on this branch at `967826b16f`, which holds the bolt's head `d5694ea1f5`.
 
 ## Checks
 
-- **Tests: not run by me.** The evidence is a whole green run of the conformance, core and program tests on another computer, at `e69fe80cb1`, as the planner reports it. That revision holds the change's code. After it, up to `1c8872e2a4`, only `Cargo.toml`, `Cargo.lock` and `nix/packages/git-crates.nix` changed.
-- **Owed:** the mend below came after that run, so its scenario has not run. It is owed with the whole tests on the bolt's newest head, before main: `standing_prompts_hold_their_layers` and `stage_context`'s scenarios of the conformance suite.
-- The format and lint tasks of `core` and `conformance`, the two crates changed here, pass. The gate's own list was not run here.
-- `openspec instructions apply` reads 26 of 26 tasks done.
+- **Tests: not run by me.** The evidence is a whole green run of the conformance, core and program tests on another computer, at `e69fe80cb1`, as the planner reports it. That revision holds the change's code but for the mend below.
+- **Owed**, with the whole tests on the bolt's newest head, before main: the mend's scenario, in `standing_prompts_hold_their_layers`, and the scenarios of `stage context:`, which run through the same code. The gate's own list was not run here.
+- The format and lint tasks of `core` and `conformance`, the two crates that this branch changes, pass. The lint, clippy, is their type check too.
+- `openspec instructions apply` reads 27 of 27 tasks done.
 - `openspec validate --strict` passes.
+- The two requirements that the archive replaces, in `agent-profile` and `claims-profile`, lose no text that a later landing gave them.
 
 ## Mended
 
