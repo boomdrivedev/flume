@@ -3939,6 +3939,55 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     host.stop().await;
 }
 
+/// A computer with no runner, whose client never gave repositories, tells
+/// its drive those it has a clone of, once the cloud registers them, and on
+/// a connection opened again tells them under the id they had
+/// (drive-repositories' "A repository registered while the socket is open"
+/// and "A connection opened again").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_computer_with_no_runner_tells_the_repositories_it_has() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("no-runner");
+    let atlas = [("drv-a", Some("atlas"))];
+    host.attach_with("acct-1", &cloud.origin(), &atlas, toml::Table::new());
+    let clones = host.root.join("clones");
+    let bare = clones.join("example/atlas/atlas.git");
+    for folder in ["objects", "refs"] {
+        std::fs::create_dir_all(bare.join(folder)).expect("a bare repository");
+    }
+    std::fs::write(bare.join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+    let accounts = host.accounts.folder.clone();
+    flume::host::repositories::finder(
+        host.repositories.clone(),
+        Arc::new(move || Ok((Some(clones.clone()), accounts.clone()))),
+        &host.tasks,
+        host.say(),
+    );
+    cloud.greet(vec![
+        drives_frame(&atlas),
+        registered_frame("drv-a", &["example/atlas", "example/tools"]),
+    ]);
+    let world = Arc::new(a_host_and_its_streams());
+    let (_changed, _carried) = host.carry(&world);
+    let first = until_held("the repositories found", || {
+        repositories_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+    assert_eq!(
+        (first.1.clone(), first.2.clone()),
+        report("drv-a", &["example/atlas"])
+    );
+    assert!(host.records.records().is_empty(), "no client gave any");
+
+    cloud.act(Act::Drop);
+    let again = until("the repositories again", Duration::from_secs(60), || {
+        repositories_of(&cloud.texts_of(1)).first().cloned()
+    })
+    .await;
+    assert_eq!(again, first, "the same list under the same id");
+    host.stop().await;
+}
+
 /// A cloud that sends no `v2.Drives` reads no frame of version 2, though
 /// repositories were given for a drive the account's `host.toml` names and
 /// given again while the socket is open: it reads `v1.Capacity` alone

@@ -79,8 +79,11 @@
 //! left unread and said in one line, a message that flume host does not take
 //! once on a connection, and the socket stays open. Once the cloud has sent a `v2.Drives` on a connection, and only then, the connection sends
 //! each drive that the account's `host.toml` names the repositories a
-//! client gave it ([`super::repositories`]), when it reads the drives and
-//! again for each drive whose repositories differ from those it last sent
+//! client gave it, or, where no client gave any, those found on the
+//! computer ([`super::repositories`]), when it reads the drives and
+//! again for each drive whose repositories differ from those it last sent;
+//! a list alike the last one goes on a new connection under the id it had,
+//! so the cloud, which applies an id once, writes it once
 //! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive,
 //! each-tool-offers-only-schema-versions-the-cloud-speaks). So a cloud that
 //! speaks version 1 alone reads `v1.Capacity` alone.
@@ -147,7 +150,7 @@
 
 use super::attach::{account_files, Accounts};
 use super::follows::Follows;
-use super::repositories::{Held, Repositories};
+use super::repositories::{Repositories, Tells};
 use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
@@ -998,23 +1001,25 @@ impl Reported {
         self.drives.iter().cloned().collect()
     }
 
-    /// The frames due of `held`: none before the cloud sent a `v2.Drives`
-    /// or while nothing is held; else one `v2.Repositories` under a new id,
-    /// a random UUID of version 4, for each drive of the file, in its
-    /// order, whose repositories, those held or none, differ from those
-    /// last sent, each then taken as sent. Comparing only its own sends
+    /// The frames due of `tells`: none before the cloud sent a `v2.Drives`;
+    /// else one `v2.Repositories`, under the id that `last` gives, for each
+    /// drive of the file, in its order, that `tells` knows the repositories
+    /// of and whose repositories differ from those last sent on the
+    /// connection, each then taken as sent. Comparing only its own sends
     /// keeps flume host from holding the cloud's registrations.
-    pub fn due(&mut self, held: Option<&Held>) -> Vec<String> {
-        let Some(held) = held.filter(|_| self.spoke) else {
+    pub fn due(&mut self, tells: &Tells, last: &mut LastTold) -> Vec<String> {
+        if !self.spoke {
             return vec![];
-        };
+        }
         let mut frames = vec![];
         for drive in &self.drives {
-            let repositories = held.get(drive).cloned().unwrap_or_default();
+            let Some(repositories) = tells.of(drive) else {
+                continue;
+            };
             if self.sent.get(drive) == Some(&repositories) {
                 continue;
             }
-            let id = uuid::Uuid::new_v4().to_string();
+            let id = last.id_of(drive, &repositories);
             frames.push(repositories_frame(&id, drive, &repositories));
             self.sent.insert(drive.clone(), repositories);
         }
@@ -1025,6 +1030,34 @@ impl Reported {
     fn first(&mut self, words: &str) -> bool {
         self.said.insert(words.to_string())
     }
+}
+
+/// Each drive's repositories last sent, kept across the connections of its
+/// account's socket, with their id.
+#[derive(Clone, Debug, Default)]
+pub struct LastTold(BTreeMap<String, (Vec<String>, String)>);
+
+impl LastTold {
+    /// The id to send `repositories` of `drive` under, then taken as sent:
+    /// the one they were last sent with where they are the same, so that a
+    /// list sent again on a new connection is written once, else a new one,
+    /// a random UUID of version 4.
+    fn id_of(&mut self, drive: &str, repositories: &[String]) -> String {
+        if let Some((_, id)) = self.0.get(drive).filter(|(last, _)| last == repositories) {
+            return id.clone();
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.0
+            .insert(drive.to_string(), (repositories.to_vec(), id.clone()));
+        id
+    }
+}
+
+/// What an account's socket last sent, kept across its connections.
+#[derive(Clone, Debug, Default)]
+struct Lasts {
+    listed: LastListed,
+    told: LastTold,
 }
 
 /// The account's `v4.Capacity` last sent, kept across the connections of
@@ -1304,6 +1337,9 @@ pub struct Attached {
     pub keys: Arc<dyn KeyStore + Send + Sync>,
     pub labels: CallLabels,
     pub written: Written,
+    /// Told of each write of the file by flume host, which changes what
+    /// [`super::repositories::finder`] finds.
+    pub stirs: Arc<tokio::sync::Notify>,
 }
 
 impl Attached {
@@ -1322,6 +1358,7 @@ impl Attached {
             keys: accounts.keys.clone(),
             labels: accounts.labels.clone(),
             written: Written::default(),
+            stirs: Arc::default(),
         }
     }
 }
@@ -1611,6 +1648,7 @@ impl Talk<'_> {
             Ok(kept) => {
                 if let Some(at) = kept.written {
                     self.attached.written.set(at);
+                    self.attached.stirs.notify_one();
                 }
                 if kept.person_wrote {
                     self.person_wrote(reported);
@@ -1685,6 +1723,7 @@ impl Talk<'_> {
             Ok(Registered::Written(at)) => {
                 if let Some(at) = at {
                     self.attached.written.set(at);
+                    self.attached.stirs.notify_one();
                 }
             }
             Ok(Registered::PersonWrote) => self.person_wrote(reported),
@@ -1853,8 +1892,8 @@ async fn connection(
     socket: &mut Socket,
     capacity: &mut watch::Receiver<Option<Sent>>,
     reports: &mut HostReports,
-    repositories: &mut watch::Receiver<Option<Held>>,
-    last: &mut LastListed,
+    repositories: &mut watch::Receiver<Tells>,
+    last: &mut Lasts,
     stop: &tokio_util::sync::CancellationToken,
 ) -> Closed {
     let attached = talk.attached;
@@ -1944,10 +1983,10 @@ async fn connection(
                     if ahead.as_ref().is_some_and(ends) {
                         continue;
                     }
-                    let mut due = reported.due(repositories.borrow_and_update().as_ref());
+                    let mut due = reported.due(&repositories.borrow_and_update(), &mut last.told);
                     let reading = capacity.borrow().as_ref().map(|sent| sent.reading.clone());
                     if let Some(frame) =
-                        listed_due(talk, &reported, reading.as_ref(), last, !listed_here)
+                        listed_due(talk, &reported, reading.as_ref(), &mut last.listed, !listed_here)
                     {
                         listed_here = true;
                         due.push(frame);
@@ -1962,7 +2001,7 @@ async fn connection(
             },
             moved = repositories.changed(), if reporting => match moved {
                 Ok(()) => {
-                    let due = reported.due(repositories.borrow_and_update().as_ref());
+                    let due = reported.due(&repositories.borrow_and_update(), &mut last.told);
                     if let Err(why) = send_all(socket, due).await {
                         return Closed::Dropped(why);
                     }
@@ -1974,7 +2013,7 @@ async fn connection(
                     let newest = capacity.borrow_and_update().clone();
                     let reading = newest.as_ref().map(|sent| &sent.reading);
                     let frame = if reported.speaks_four() {
-                        let frame = listed_due(talk, &reported, reading, last, !listed_here);
+                        let frame = listed_due(talk, &reported, reading, &mut last.listed, !listed_here);
                         listed_here |= frame.is_some();
                         frame
                     } else {
@@ -2047,13 +2086,13 @@ async fn connection(
 /// `repositories` holds once the cloud has spoken version 2, the host's
 /// versions of `reports` once it has spoken version 5, and the host's kinds
 /// of `reports` once it has spoken version 9. It keeps
-/// the account's `v4.Capacity` last sent, and its id, across its
-/// connections, and `reports` keeps the host's versions and its kinds.
+/// the account's `v4.Capacity` and each drive's repositories last sent,
+/// each with its id, across its connections, and `reports` keeps the host's versions and its kinds.
 pub async fn hold(
     attached: Attached,
     mut capacity: watch::Receiver<Option<Sent>>,
     mut reports: HostReports,
-    mut repositories: watch::Receiver<Option<Held>>,
+    mut repositories: watch::Receiver<Tells>,
     follows: Follows,
     tasks: Tasks,
     say: Say,
@@ -2062,8 +2101,9 @@ pub async fn hold(
     let stop = tasks.token().clone();
     let mut pauses = backoff();
     let mut gone = false;
-    // The account's `v4.Capacity` last sent, across its connections.
-    let mut last = LastListed::default();
+    // The account's `v4.Capacity` and each drive's repositories last sent,
+    // across its connections.
+    let mut last = Lasts::default();
     loop {
         if stop.is_cancelled() {
             return Ended::Stopped;
@@ -2336,6 +2376,7 @@ pub async fn carry(
                     let written = Written::at(at);
                     let attached = Attached {
                         written: written.clone(),
+                        stirs: repositories.stirs(),
                         ..Attached::of(&accounts, &path)
                     };
                     let follow = capacities.follow();
