@@ -559,6 +559,29 @@ workers-within-their-tools-limit).
 - **WHEN** `[host] max_settles` is 1, one place's settle waits at its submit, and flume host settles again with another place's first stage delivered
 - **THEN** the other place's next stage starts only once the first place's settle ends
 
+### Requirement: flume host settles no more places than it may open files for
+
+As it starts, flume host SHALL raise its limit on open files as far as the
+system lets it. Beyond two settles at once, it SHALL begin one more only where
+the files it may still open are enough. A settle that finds no file free SHALL
+give its turn back and be tried again after a wait, said once for all that wait
+together.
+
+#### Scenario: More places than files
+
+- **WHEN** the unit test `a_start_opens_no_more_files_than_the_limit` wakes 100 places in a process that may open 64 files, each settle holding some of them, with settings that allow 100 settles at once
+- **THEN** each place is settled once, and no settle finds no file free
+
+#### Scenario: No file free
+
+- **WHEN** the unit test `a_settle_that_finds_no_file_free_is_tried_again` has two settles end in words and one in a panic for want of a file
+- **THEN** each place is settled once, and flume host's lines say the lack once
+
+#### Scenario: A slow place where files are few
+
+- **WHEN** the unit test `a_slow_place_holds_no_other_where_files_are_few` holds one place's submit while no file is free, and wakes five more places
+- **THEN** the five are settled while the first still waits
+
 ### Requirement: A launch's readiness runs beside its place's task
 
 Under flume host, the readiness of a launch that a settle or an ask of

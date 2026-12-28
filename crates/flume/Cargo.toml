@@ -114,6 +114,12 @@ livestore-sqlite.workspace = true
 # socket, whose connect does not block, and its fcntl, which keeps that
 # socket from each process flume starts.
 nix = { version = "0.31", features = ["fs", "hostname", "poll", "socket"] }
+# The limit on open files, which flume host raises as it starts, by the
+# crate and version the merge queue raises its own with.
+rlimit = "0.11"
+# A secret's random bytes from the system's own call, which opens no file,
+# at a version the build already holds.
+getrandom = "0.3"
 
 [features]
 # The profiles' tests against the tools the tree pins, the check-tools

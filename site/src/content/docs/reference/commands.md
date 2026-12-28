@@ -980,7 +980,9 @@ Each settle of a place runs in the place's own task, so a place whose
 settle waits on the merge queue or another tool holds no other place and
 not the watch. No more places settle at once than
 [`[host] max_settles`](/reference/configuration/) gives, eight by
-default.
+default, and fewer where the computer lets flume host open few files.
+flume host raises its limit on open files itself as it starts. What still
+finds no file free waits and is tried again, and flume host says so once.
 
 flume host keeps the record of the newest version that has run as it,
 `resident/newest` in flume's state folder. Once it holds its lock, a

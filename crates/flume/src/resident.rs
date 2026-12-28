@@ -114,6 +114,7 @@
 //! checkout is no place (one-live-place-for-each-repository-kind-and-name).
 
 use crate::commands::{Build, BuildOver};
+use crate::host::files;
 use crate::kept_status::{Changes, Named};
 use flume_core::QueueChanges;
 use flume_seams::{
@@ -195,6 +196,82 @@ pub async fn core<T: Send + 'static>(
             })
         })
         .await
+}
+
+/// How long a call that found no file free waits before it is tried again,
+/// at first; each later wait is twice the last, up to [`AGAIN_AT_MOST`].
+const AGAIN: Duration = Duration::from_millis(250);
+
+/// The longest wait between two tries of a call that finds no file free.
+const AGAIN_AT_MOST: Duration = Duration::from_secs(10);
+
+/// How long [`again`] tries a call that finds no file free, after which it
+/// answers the call's words. flume host's start waits on such a call, and
+/// its stop is heard only once it started.
+const AGAIN_WITHIN: Duration = Duration::from_secs(60);
+
+/// The calls of flume host that wait since the system opens no more files
+/// for it, so that the log says it once for all that wait together.
+#[derive(Default)]
+pub struct Shortage(std::sync::Mutex<usize>);
+
+/// One call that waits for files, until it is dropped.
+struct Short(Arc<Shortage>);
+
+impl Shortage {
+    fn held(&self) -> std::sync::MutexGuard<'_, usize> {
+        self.0.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    /// A call that ended with `words` waits for files from now on. Said
+    /// through `say` where none waited before.
+    fn begins(self: &Arc<Self>, words: &str, say: &Say) -> Short {
+        let first = {
+            let mut waiting = self.held();
+            *waiting += 1;
+            *waiting == 1
+        };
+        if first {
+            say(&format!(
+                "this computer lets flume host open no more files now, so what needs one waits and is tried again by itself; a higher limit on open files for flume host's service avoids the wait: {words}"
+            ));
+        }
+        Short(self.clone())
+    }
+}
+
+impl Drop for Short {
+    fn drop(&mut self) {
+        *self.0.held() -= 1;
+    }
+}
+
+/// Runs `call` through [`core`], and again after a wait while it ends for
+/// want of a file, in words or in a panic, for [`AGAIN_WITHIN`] at most and
+/// until `tasks` stop. It answers the last run's answer or words.
+async fn again<T: Send + 'static>(
+    tasks: &Tasks,
+    shortage: &Arc<Shortage>,
+    say: &Say,
+    call: impl Fn() -> Result<T, String> + Clone + Send + 'static,
+) -> Result<T, String> {
+    let until = Instant::now() + AGAIN_WITHIN;
+    let (mut short, mut pause) = (None, AGAIN);
+    loop {
+        let words = match core(tasks, call.clone()).await.and_then(|ran| ran) {
+            Err(words) if files::passes(&words) => words,
+            ran => return ran,
+        };
+        short.get_or_insert_with(|| shortage.begins(&words, say));
+        if Instant::now() + pause > until {
+            return Err(words);
+        }
+        tokio::select! {
+            _ = tasks.token().cancelled() => return Err(words),
+            _ = sleep(pause) => {}
+        }
+        pause = (pause * 2).min(AGAIN_AT_MOST);
+    }
 }
 
 /// The settles of the places, as the resident asks them. Each event names
@@ -603,6 +680,8 @@ pub struct Watch {
     messages: Arc<Queue>,
     /// What of the places' moves the lead of the stores hears.
     stirs: Arc<Stirs>,
+    /// The calls that wait for files.
+    shortage: Arc<Shortage>,
 }
 
 /// What wakes the lead of flume host's stores beside its waits on them.
@@ -628,6 +707,22 @@ impl Watch {
             seats: Arc::default(),
             messages: Arc::default(),
             stirs: Arc::default(),
+            shortage: Arc::default(),
+        }
+    }
+
+    /// The watch, which settles no more places at once than the files that
+    /// `free` says may still be opened are enough for, and whose calls that
+    /// wait for files are among those of `shortage`.
+    pub fn within(self, free: fn() -> usize, shortage: Arc<Shortage>) -> Watch {
+        let settlings = Arc::new(Settlings {
+            free: Some(free),
+            ..Settlings::default()
+        });
+        Watch {
+            settlings,
+            shortage,
+            ..self
         }
     }
 
@@ -640,13 +735,13 @@ impl Watch {
         }
         let (queue, build) = (queue.clone(), self.build.clone());
         let (tasks, say) = (self.tasks.clone(), self.say.clone());
-        let moved = self.moved.clone();
+        let (moved, shortage) = (self.moved.clone(), self.shortage.clone());
         self.tasks.spawn(move |stop| async move {
             while !stop.is_cancelled() {
                 queue.runs();
                 let build = build.clone();
-                let ran = core(&tasks, move || build().map(|core| job(&core))).await;
-                if let Err(words) | Ok(Err(words)) = ran {
+                let call = move || build().map(|core| job(&core));
+                if let Err(words) = again(&tasks, &shortage, &say, call).await {
                     say(&format!("{what} was not asked: {words}"));
                 }
                 // The clock is set again, since a stage whose source failed
@@ -694,7 +789,9 @@ impl Watch {
     /// however much it was, and what woke it while it waited for its turn
     /// is that settle's. A stop ends a settle still waiting for its turn. A
     /// settle that ran says so once it ends, naming the place, so a reader
-    /// of flume host's lines knows the place's steps are taken.
+    /// of flume host's lines knows the place's steps are taken. A settle
+    /// that found no file free gives its turn back, and is tried again after
+    /// a wait.
     fn begin(&self, id: PlaceId, began: Began, stepped: flume_core::Stepped) {
         let (settlings, build, tasks, say) = (
             self.settlings.clone(),
@@ -704,8 +801,10 @@ impl Watch {
         );
         let (moved, owed) = (self.moved.clone(), self.owed.clone());
         let (changes, stirs) = (self.changes.clone(), self.stirs.clone());
+        let shortage = self.shortage.clone();
         self.tasks.spawn(move |stop| async move {
             let (mut began, mut stepped) = (began, stepped);
+            let (mut short, mut pause) = (None, AGAIN);
             loop {
                 let turn = tokio::select! {
                     // A turn that a stopped settle left begins no settle.
@@ -714,12 +813,25 @@ impl Watch {
                     turn = settlings.turn() => turn,
                 };
                 began.runs();
-                let (place, build) = (id.clone(), build.clone());
+                let (place, build, given) = (id.clone(), build.clone(), stepped.clone());
                 let settled = core(&tasks, move || {
-                    let core = build()?.with_stepped(stepped);
+                    let core = build()?.with_stepped(given);
                     Ok::<_, String>(core.settle_beside(&place).is_some())
                 })
                 .await;
+                if let Err(words) | Ok(Err(words)) = &settled {
+                    if files::passes(words) {
+                        short.get_or_insert_with(|| shortage.begins(words, &say));
+                        drop(turn);
+                        tokio::select! {
+                            _ = stop.cancelled() => return,
+                            _ = sleep(pause) => {}
+                        }
+                        pause = (pause * 2).min(AGAIN_AT_MOST);
+                        continue;
+                    }
+                }
+                (short, pause) = (None, AGAIN);
                 // One that another command's settle held did nothing.
                 if !matches!(settled, Ok(Ok(false))) {
                     changes.tell([Named::Place(id.0.clone())]);
@@ -752,15 +864,15 @@ impl Watch {
 impl Settles for Watch {
     async fn on_exit(&self, ends: Ends) {
         let build = self.build.clone();
-        let said = core(&self.tasks, move || {
+        let said = again(&self.tasks, &self.shortage, &self.say, move || {
             let core = build()?;
-            core.on_exit(ends);
-            Ok::<_, String>(core.settles_at_once())
+            core.on_exit(ends.clone());
+            Ok(core.settles_at_once())
         })
         .await;
         match said {
-            Ok(Ok(at_once)) => self.settlings.at_once(at_once),
-            Err(words) | Ok(Err(words)) => (self.say)(&format!(
+            Ok(at_once) => self.settlings.at_once(at_once),
+            Err(words) => (self.say)(&format!(
                 "nobody takes the ends that the watches on the agents hear: {words}"
             )),
         }
@@ -772,13 +884,13 @@ impl Settles for Watch {
 
     async fn on_host_start(&self) -> Option<flume_core::HostStarted> {
         let build = self.build.clone();
-        let started = core(&self.tasks, move || {
-            Ok::<_, String>(build()?.on_host_start())
+        let started = again(&self.tasks, &self.shortage, &self.say, move || {
+            Ok(build()?.on_host_start())
         })
         .await;
         match started {
-            Ok(Ok(started)) => Some(started),
-            Err(words) | Ok(Err(words)) => {
+            Ok(started) => Some(started),
+            Err(words) => {
                 (self.say)(&format!("the live starts were not observed: {words}"));
                 None
             }
@@ -967,14 +1079,24 @@ impl Queue {
 /// that follows it. So a settle that launches a place, a role's run among
 /// them, waits on none of its readiness
 /// (a-readiness-runs-beside-its-places-task). A conclusion that could not
-/// be run is said.
-pub fn besides(cores: Build, tasks: &Tasks, say: Say) -> Build {
+/// be run is said, and one that found no file free for its core is tried
+/// again, among the calls of `shortage`.
+pub fn besides(cores: Build, tasks: &Tasks, say: Say, shortage: Arc<Shortage>) -> Build {
     let (inner, spawning) = (cores.clone(), tasks.clone());
     let runs: flume_core::Beside = Arc::new(move |work| {
         let (cores, ran, say) = (inner.clone(), spawning.clone(), say.clone());
+        let shortage = shortage.clone();
+        // The work runs once, whatever its core's tries.
+        let work = Arc::new(std::sync::Mutex::new(Some(work)));
         spawning.spawn(move |_| async move {
-            let concluded = core(&ran, move || cores().map(|core| work(&core))).await;
-            if let Err(words) | Ok(Err(words)) = concluded {
+            let call = move || {
+                let core = cores()?;
+                let work = work.lock().unwrap_or_else(|held| held.into_inner()).take();
+                let work = work.ok_or("it ended before its conclusion, for want of a file")?;
+                work(&core);
+                Ok(())
+            };
+            if let Err(words) = again(&ran, &shortage, &say, call).await {
                 say(&format!(
                     "a readiness beside its place's task was not run: {words}"
                 ));
@@ -987,9 +1109,12 @@ pub fn besides(cores: Build, tasks: &Tasks, say: Say) -> Build {
 /// The places whose settle a watch's settle of flume host began, each in
 /// its own task, and that have not ended: each waiting for its turn or
 /// running, and how many run, no more at once than the host's settings
-/// gave the newest watch's settle (workers-within-their-tools-limit).
+/// gave the newest watch's settle (workers-within-their-tools-limit), nor
+/// than the files that may still be opened are enough for.
 #[derive(Default)]
 struct Settlings {
+    /// How many more files may be opened; no bound where none is given.
+    free: Option<fn() -> usize>,
     held: std::sync::Mutex<Running>,
     freed: Notify,
 }
@@ -1037,6 +1162,14 @@ impl Drop for Began {
         }
     }
 }
+
+/// The settles that run at once however few files are free, where the
+/// host's settings let them, so one slow place holds no other back.
+const AT_LEAST: usize = 2;
+
+/// How long a settle that waits for files to be free waits before it counts
+/// them again, since what is no settle closes files too.
+const COUNTS: Duration = Duration::from_secs(1);
 
 /// A settle's turn among those the host lets run at once, given back once
 /// dropped.
@@ -1086,21 +1219,33 @@ impl Settlings {
         self.begin(place)
     }
 
-    /// Waits until fewer settles run than the host lets run at once, and
-    /// takes a turn.
+    /// Whether the files that may still be opened are enough for one more
+    /// settle beside `running`, each of which may not have opened its own
+    /// yet; always so for the first [`AT_LEAST`].
+    fn files_for(&self, running: usize) -> bool {
+        running < AT_LEAST || self.free.is_none_or(|free| free() / files::EACH > running)
+    }
+
+    /// Waits until fewer settles run than the host lets run at once and
+    /// files are free for one more, and takes a turn.
     async fn turn(self: &Arc<Self>) -> Turn {
         loop {
             let freed = self.freed.notified();
             tokio::pin!(freed);
             freed.as_mut().enable();
-            {
+            let short = {
                 let mut held = self.held();
-                if held.running < held.at_once.max(1) {
+                let within = held.running < held.at_once.max(1);
+                if within && self.files_for(held.running) {
                     held.running += 1;
                     return Turn(self.clone());
                 }
+                within
+            };
+            tokio::select! {
+                () = freed => {}
+                () = sleep(COUNTS), if short => {}
             }
-            freed.await;
         }
     }
 }
@@ -1120,17 +1265,18 @@ pub fn say_refusals(core: &flume_core::Engine, say: &Say) {
 /// once its stores are open and its socket is bound, so a place made
 /// before flume host started is claimed; then says each refusal. A claim
 /// the merge queue refuses is asked again at each look over the host
-/// (a-worktree-names-its-one-submitter).
-pub async fn claim_at_start(build: Build, tasks: &Tasks, say: Say) {
+/// (a-worktree-names-its-one-submitter). It is tried again while it finds
+/// no file free, among the calls of `shortage`.
+pub async fn claim_at_start(build: Build, tasks: &Tasks, say: Say, shortage: &Arc<Shortage>) {
     let said = say.clone();
-    let claimed = core(tasks, move || {
+    let claimed = again(tasks, shortage, &said, move || {
         let core = build()?;
         core.claim_live_worktrees();
         say_refusals(&core, &say);
-        Ok::<_, String>(())
+        Ok(())
     })
     .await;
-    if let Err(words) | Ok(Err(words)) = claimed {
+    if let Err(words) = claimed {
         said(&format!(
             "the worktrees' claims at its start were not asked: {words}"
         ));
@@ -3083,6 +3229,7 @@ pub async fn serves<Q: Subscribes>(
             "{words}; status is read again only after a settle"
         )),
     }
+    let shortage: Arc<Shortage> = Arc::default();
     let (store_asks, asked) = mpsc::unbounded_channel();
     {
         let following = changes.subscribe();
@@ -3094,7 +3241,12 @@ pub async fn serves<Q: Subscribes>(
     {
         let reads = Arc::new(
             crate::served::CoreReads::with_store(
-                besides(opened.cores(build.clone()), tasks, say.clone()),
+                besides(
+                    opened.cores(build.clone()),
+                    tasks,
+                    say.clone(),
+                    shortage.clone(),
+                ),
                 tasks.clone(),
                 store_asks,
                 opened.clone(),
@@ -3118,13 +3270,19 @@ pub async fn serves<Q: Subscribes>(
     // its keepers and its watch
     // (every-step-of-a-start-reads-whether-its-agent-lives-first).
     let watch = Watch::new(
-        besides(opened.cores(build.clone()), tasks, say.clone()),
+        besides(
+            opened.cores(build.clone()),
+            tasks,
+            say.clone(),
+            shortage.clone(),
+        ),
         every,
         say.clone(),
         tasks.clone(),
     )
     .telling(changes.clone())
-    .stirring(&opened);
+    .stirring(&opened)
+    .within(files::free, shortage.clone());
     let ends = begin(&watch, &say).await;
     {
         // Each live place's worktree claimed for flume host, once its
@@ -3134,7 +3292,7 @@ pub async fn serves<Q: Subscribes>(
         let cores = opened.cores(build.clone());
         let (claiming, say) = (tasks.clone(), say.clone());
         tasks.spawn(move |_| async move {
-            claim_at_start(cores, &claiming, say).await;
+            claim_at_start(cores, &claiming, say, &shortage).await;
         });
     }
     {
@@ -3251,7 +3409,9 @@ pub enum Refused {
 }
 
 /// `flume host`: the host's resident over its own core and the merge
-/// queue's subscription. It takes its lock, then starts its run, as
+/// queue's subscription. First it raises its limit on open files as far as
+/// the system lets it ([`files::raise`]), and says where it could not. It
+/// takes its lock, then starts its run, as
 /// weir-resident's [`ResidentRun`] starts a resident's: it starts no resident
 /// where the record of the newest version that has run as flume host,
 /// `resident/newest` in flume's state folder, names a newer version than
@@ -3269,6 +3429,11 @@ pub enum Refused {
 /// (a-resident-writes-why-it-ends). Its log is its standard error, where
 /// each of its lines goes. Otherwise it answers what kept it from running.
 pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<(), Refused> {
+    if let Err(words) = files::raise() {
+        eprintln!(
+            "flume host: the limit on open files stays as flume host was started with: {words}"
+        );
+    }
     let state = crate::host::config::flume_state().map_err(Refused::Words)?;
     let _lock = lock(&state).map_err(Refused::Words)?;
     let run = ResidentRun::start(
@@ -6733,7 +6898,7 @@ mod tests {
             let id = launched_refused(&kit, &world, &world_cores(&world), NO_QUEUE).await;
             world.queue.refuse_worktree_claims(None);
             let (say, lines) = kept_lines();
-            claim_at_start(hosts_cores(&world), kit.tasks(), say).await;
+            claim_at_start(hosts_cores(&world), kit.tasks(), say, &Arc::default()).await;
             assert_eq!(
                 world.queue.worktree_claims(),
                 BTreeMap::from([(id.0.clone(), "fix/one".to_string())]),
@@ -7389,6 +7554,136 @@ mod tests {
         });
     }
 
+    /// Places of `kind`, each launched and settled by none since.
+    fn launched_places(
+        world: &flume_conformance::engine::world::World,
+        kind: &str,
+        count: usize,
+    ) -> Vec<flume_seams::PlaceId> {
+        use flume_conformance::engine::world::{launch, launched, World};
+        let made = |at| {
+            let name = format!("p{at}");
+            launched(&world.engine.launch(&launch(kind, &name, Some("do it"))))
+                .expect("the launch");
+            World::id(kind, &name)
+        };
+        (0..count).map(made).collect()
+    }
+
+    /// Wakes each of `places` at once, waits for the end of their settles,
+    /// and asserts that each settled once.
+    async fn each_settles_once(
+        watch: &Watch,
+        lines: &Mutex<Vec<String>>,
+        places: &[flume_seams::PlaceId],
+    ) {
+        for id in places {
+            watch.wake(id, &flume_core::Stepped::default());
+        }
+        settles_end(watch).await;
+        for id in places {
+            assert_eq!(settled(lines, id), 1, "{id}: {:?}", lines.lock().unwrap());
+        }
+    }
+
+    /// The lines that say flume host may open no more files.
+    fn short_lines(lines: &Mutex<Vec<String>>) -> usize {
+        let said = lines.lock().unwrap();
+        let short = said
+            .iter()
+            .filter(|line| line.contains("open no more files"));
+        short.count()
+    }
+
+    /// A host of more places than the files it may open settles each once,
+    /// in lots that the limit allows, whatever its settings allow.
+    #[test]
+    fn a_start_opens_no_more_files_than_the_limit() {
+        files::tests::under(64, "resident::tests::more_places_than_files");
+    }
+
+    #[test]
+    #[ignore = "it needs a process of a low limit: a_start_opens_no_more_files_than_the_limit runs it"]
+    fn more_places_than_files() {
+        let world = two_kinds();
+        let places = launched_places(&world, "beta", 100);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let cores: Build = {
+                let world = world.clone();
+                // A settle's files, held for a while.
+                Arc::new(move || {
+                    let held = (0..12).map(|_| std::fs::File::open("/dev/null"));
+                    let held: Result<Vec<_>, _> = held.collect();
+                    let held = held.map_err(|error| error.to_string())?;
+                    std::thread::sleep(Duration::from_millis(5));
+                    drop(held);
+                    Ok(world.engine())
+                })
+            };
+            let watch =
+                Watch::new(cores, 60, say, tasks.clone()).within(files::free, Arc::default());
+            watch.settlings.at_once(100);
+            each_settles_once(&watch, &lines, &places).await;
+            assert_eq!(short_lines(&lines), 0, "{:?}", lines.lock().unwrap());
+        });
+    }
+
+    /// A settle that finds no file free, in words or in a panic, is tried
+    /// again, and the log says so once for them all.
+    #[test]
+    fn a_settle_that_finds_no_file_free_is_tried_again() {
+        let world = two_kinds();
+        let places = launched_places(&world, "beta", 3);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let tries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let cores: Build = {
+                let world = world.clone();
+                Arc::new(move || {
+                    let short = std::io::Error::from_raw_os_error(libc::EMFILE);
+                    match tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                        0 | 2 => Err(format!("the configuration was not read: {short}")),
+                        1 => panic!("a file was not opened: {short}"),
+                        _ => Ok(world.engine()),
+                    }
+                })
+            };
+            let watch = Watch::new(cores, 60, say, tasks.clone());
+            watch.settlings.at_once(3);
+            each_settles_once(&watch, &lines, &places).await;
+            assert_eq!(short_lines(&lines), 1, "{:?}", lines.lock().unwrap());
+            assert_eq!(*watch.shortage.held(), 0, "none waits");
+            assert!(watch.take_owed().is_empty(), "none is owed");
+        });
+    }
+
+    /// With no file free, one place whose settle waits holds no other.
+    #[test]
+    fn a_slow_place_holds_no_other_where_files_are_few() {
+        let world = two_kinds();
+        let slow = launched_place(&world, "alpha", "a", "code");
+        let places = launched_places(&world, "beta", 5);
+        let gate = Opens(world.queue.hold_submits());
+        delivers(&world, "alpha", "a", "a.rs");
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone())
+                .within(|| 0, Arc::default());
+            watch.settlings.at_once(8);
+            watch.wake(&slow, &flume_core::Stepped::default());
+            assert!(until(|| gate.0.waiting() == 1).await, "the submit waits");
+            for id in &places {
+                watch.wake(id, &flume_core::Stepped::default());
+            }
+            let every = || places.iter().all(|id| settled(&lines, id) == 1);
+            assert!(until(every).await, "{:?}", lines.lock().unwrap());
+            assert_eq!(settled(&lines, &slow), 0, "the slow one still waits");
+            gate.0.open();
+            settles_end(&watch).await;
+        });
+    }
+
     /// While A's settle runs, a caller's retry of B settles B at once.
     #[test]
     fn an_act_on_a_place_settles_it_while_another_places_settle_runs() {
@@ -7447,7 +7742,7 @@ mod tests {
         let world = two_kinds();
         let gate = Opens(world.place.hold_readiness());
         on_host(|tasks| async move {
-            let cores = besides(world_cores(&world), &tasks, quiet());
+            let cores = besides(world_cores(&world), &tasks, quiet(), Arc::default());
             let launched = tokio::time::timeout(
                 WITHIN,
                 tasks.core(move |_| {

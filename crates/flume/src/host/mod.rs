@@ -26,8 +26,8 @@
 //! beside them, are [`checkouts`]'s, and [`keep_checkouts`] starts their
 //! keeper with flume host, by what [`keeping_of_host`] reads at each keep
 //! (flume-host-keeps-a-main-checkout-of-each-repository). The
-//! operating system's notice of a process's exit is [`exit`]'s. No tool is
-//! named here
+//! operating system's notice of a process's exit is [`exit`]'s, and how
+//! many files flume host may hold open [`files`]'s. No tool is named here
 //! (code-outside-a-profile-names-no-tool).
 
 pub mod attach;
@@ -35,6 +35,7 @@ pub mod checkouts;
 pub mod clones;
 pub mod config;
 pub mod exit;
+pub mod files;
 pub mod follows;
 pub mod history;
 pub mod hold;
@@ -55,7 +56,7 @@ use flume_seams::{
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
@@ -316,11 +317,11 @@ impl Host for RealHost {
         *BOOTED.get_or_init(self::process::booted)
     }
 
+    /// Read by the system's own call, which opens no file, so a host that
+    /// may open no more still gives one.
     fn secret(&self) -> Secret {
         let mut bytes = [0u8; 32];
-        File::open("/dev/urandom")
-            .and_then(|mut random| random.read_exact(&mut bytes))
-            .expect("the host gives random bytes from /dev/urandom");
+        getrandom::fill(&mut bytes).expect("the system gives random bytes");
         Secret(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
     }
 

@@ -1615,6 +1615,11 @@ The herdr profile's open SHALL keep in its record the process it checked running
 - **WHEN** the unit test `an_exit_notice_on_an_ended_process_is_gone` arms an exit notice on a child process that has ended and been reaped
 - **THEN** the notice answers gone at once
 
+#### Scenario: A notice that no file is left for
+
+- **WHEN** the unit test `a_notice_that_no_file_is_left_for_is_lost` arms an exit notice on a process that runs, where its own process may open no more files
+- **THEN** the notice answers that its sender is out of reach, never gone, and one armed once files are free is armed
+
 ### Requirement: herdr's watch hears its pane where it reads no process
 
 Where the herdr profile's record of an agent keeps no process, as after an open that read no start time, its watch SHALL be herdr 0.9.5's `pane.exited` and `pane.closed` for the agent's pane, by one subscription to each server's socket, reading and keeping no process; a pane gone when armed SHALL be heard gone, and a subscription that does not answer within its bound or ends, its sender out of reach (`an-agent-lives-until-its-machine-sends-its-exit`).
