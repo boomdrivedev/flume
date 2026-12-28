@@ -131,9 +131,9 @@ While a stream is paused for a drive, no agent of that drive's places in the str
 
 Each stage waiting for room SHALL give the first of these that holds
 it: a process that runs its conversation, with each process or what
-flume could not read; its stream, paused for its drive; no room under
-its stream's bound, past its other labels' reserved share or under the
-host's bound, with that bound; no usable account of its pool, with the
+flume could not read; a source of its context, with why; its
+stream, paused for its drive; no room under its stream's bound, past
+its other labels' reserved share or under the host's bound, with that bound; no usable account of its pool, with the
 soonest time one is free; else its turn, with how many stages ahead of
 it can start (70, 143, 145, 181).
 
@@ -160,7 +160,7 @@ it can start (70, 143, 145, 181).
 #### Scenario: Each reason in the person's form
 
 - **WHEN** the unit test `each_reason_in_the_persons_form` forms an entry of the queue for each reason
-- **THEN** each line gives `waiting for room:`, the place, its stage, its stream, its label and its priority, then `waits:` and its reason: `its conversation, which process 4242 still runs`, `a pause, the live control <id> paused the stream work for the drive local's places`, `room, the stream work at its bound of 5`, `room, the stream work's room left, held reserved for operation`, `room, the host at its bound of 4`, `an account, none of the pool work usable, the soonest free at <time>`, or `its turn, 2 stages ahead of it can start`, and with none ahead `its turn, no stage ahead of it, so the next settle starts it` (70)
+- **THEN** each line gives `waiting for room:`, the place, its stage, its stream, its label and its priority, then `waits:` and its reason: `its conversation, which process 4242 still runs`, `the text of its context that boom gives, which flume could not read: <words>`, `a pause, the live control <id> paused the stream work for the drive local's places`, `room, the stream work at its bound of 5`, `room, the stream work's room left, held reserved for operation`, `room, the host at its bound of 4`, `an account, none of the pool work usable, the soonest free at <time>`, or `its turn, 2 stages ahead of it can start`, and with none ahead `its turn, no stage ahead of it, so the next settle starts it` (70)
 
 ### Requirement: Status gives the starts behind each count of room
 

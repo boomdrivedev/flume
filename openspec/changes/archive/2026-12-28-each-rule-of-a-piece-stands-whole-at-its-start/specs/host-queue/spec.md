@@ -7,8 +7,8 @@
 Each stage waiting for room SHALL give the first of these that holds
 it: a process that runs its conversation, with each process or what
 flume could not read; a source of its context, with why; its
-stream, paused for its drive; no room under its stream's bound, past its other labels' reserved share or under the
-host's bound, with that bound; no usable account of its pool, with the
+stream, paused for its drive; no room under its stream's bound, past
+its other labels' reserved share or under the host's bound, with that bound; no usable account of its pool, with the
 soonest time one is free; else its turn, with how many stages ahead of
 it can start (70, 143, 145, 181).
 

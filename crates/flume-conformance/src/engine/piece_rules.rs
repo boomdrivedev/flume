@@ -191,13 +191,28 @@ fn a_rule_that_holds_a_secret(_: &()) -> Outcome {
 
 /// place-status's "Rules in status".
 fn status_names_them(_: &()) -> Outcome {
-    let world = ruled();
+    let world = World::new();
+    let code = Stage {
+        context: Some(vec![ContextEntry::Name("store".into())]),
+        ..stage("code", Some(Deliverable::Commits), "Fix it.\n\n{{needs}}")
+    };
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("fix", false, vec![code])]);
+    world
+        .kinds
+        .set_command_source(REPOSITORY, "store", &["rules", "print"]);
+    world.place.set_answer("print", "A rule.");
     let rules = ["b-rule@2", "a-rule@1"];
     launched(&world.engine.launch(&naming("one", &rules)))?;
     launched(&world.engine.launch(&naming("two", &[])))?;
+    let commands = || world.place.log.count("answer");
+    let ran = commands();
+    ensure_eq!(ran, 2, "the commands of the two starts");
     let given = |name: &str| Ok::<_, String>(world.status(&World::id("fix", name))?.rules);
     ensure_eq!(given("one")?, rules, "the first place's rules");
     ensure_eq!(given("two")?, Vec::<String>::new(), "the second's");
+    ensure_eq!(commands(), ran, "the commands that status ran");
     Ok(())
 }
 
