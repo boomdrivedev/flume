@@ -53,7 +53,7 @@ gix = { version = "0.89", default-features = false, features = [
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# weir's crates, taken at 959b478c, whose weir-resident is the one writer of
+# weir's crates, taken at 3bfe4c8c, whose weir-resident is the one writer of
 # a tool's stores and checks each event before it is written, and gives
 # each thing of a tool its queue, with the types of a decision in weir-decide
 # (weir-resident-gives-each-tool-its-queues-and-runs-its-acts). Its
@@ -124,22 +124,22 @@ serde_json = "1"
 # flume gives them (a-host-has-no-runner); and weir-bounded, for the Halt
 # that the attach call takes; and weir-words, which alone knows what a
 # secret and a path of a computer look like in words, and cleans them.
-weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
-weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
-weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
-weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
+weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
+weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
+weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
+weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
 # weir's generator and check of a store's schema, at the revision of
 # weir's other crates: flume-events holds its committed Rust to what it
 # writes (each-stores-events-have-one-schema-and-one-generator).
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
 # weir's one check of a value against its version, which the generated
 # Rust of flume-events and of flume-host-socket calls, at the revision of
 # weir's other crates
 # (weir-instance-holds-the-one-check-of-a-value-against-its-version).
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
 # weir's skeleton of a resident, at the revision of weir's other crates:
 # the opening of a tool's store for a drive, its runtime and the tasks it
 # tracks, the kit its tests run in, a tool's version and its order, and
@@ -150,23 +150,25 @@ weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4
 # a-tool-reads-its-version-from-the-package-that-installed-it,
 # an-older-client-never-ends-a-newer-resident,
 # a-resident-writes-why-it-ends).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
 # The types of a decision, which flume-core's one function takes and gives, in
 # a crate with no dependency
 # (decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database).
-weir-decide = { git = "https://github.com/boomdrivedev/weir", rev = "959b478c4697c192c0923b3e5150c2c28c5e950e" }
+weir-decide = { git = "https://github.com/boomdrivedev/weir", rev = "3bfe4c8c5161693efc9b14c7996c5a1acfeb4378" }
 # LiveStore's Rust client, at the source and revision weir takes it from,
-# afterthought's livestore-contrib at edeedc8, so that weir-resident's
-# store and flume's are one crate: no crate of it is on crates.io, so each
-# is taken by that revision (the-shared-framework-is-livestore-and-effect).
-livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
-livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
+# afterthought's livestore-contrib at e25663e, where a write costs its own
+# events alone and a float in an event's args reads back as it was written,
+# so that weir-resident's store and flume's are one crate: no crate of it is
+# on crates.io, so each is taken by that revision
+# (each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision).
+livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
+livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
 # The leader's event log, by which the drive store's profile reads the
 # events a store's own copy committed after a number, and the sequence
 # number that counts them, at the same revision of livestore-contrib
 # (a-reader-keeps-its-own-position).
-livestore-core = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
-livestore-sqlite = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
+livestore-core = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
+livestore-sqlite = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
 # flume host's tokio edge: its runtime, its timers, the socket of the merge
 # queue's resident and the signals that stop it; its tasks tracked and
 # cancelled by tokio-util's TaskTracker and CancellationToken; the core
