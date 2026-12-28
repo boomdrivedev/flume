@@ -15,8 +15,8 @@ use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
-    way_to_stop_short, Answer, MessageState, MessageWaits, PendingMessage, Retry,
-    UndeliveredMessage,
+    way_to_stop_short, Answer, MessageState, MessageWaits, MessageWaitsUntil, PendingMessage,
+    Retry, UndeliveredMessage,
 };
 use flume_fakes::Plan;
 use flume_seams::*;
@@ -1793,6 +1793,7 @@ fn status_gives_each_message(_: &()) -> Outcome {
     let id = fix_for(&world, "one", &["ops"])?;
     let agent = code("one", 1);
     let address = world.address(&id)?;
+    let sent = world.host.now();
     let first = world.message(&id, "ops", "the first")?;
     let confirmed = world
         .engine()
@@ -1810,6 +1811,19 @@ fn status_gives_each_message(_: &()) -> Outcome {
     let third = world.message(&id, "ops", "the third")?;
     let given = world.status(&id)?;
     ensure_eq!(given.agent_address, Some(address), "the agent's address");
+    ensure_eq!(
+        given
+            .messages
+            .iter()
+            .map(|message| (message.at, message.waits_until))
+            .collect::<Vec<_>>(),
+        vec![
+            (sent, None),
+            (sent, Some(MessageWaitsUntil::Confirmed)),
+            (world.host.now(), Some(MessageWaitsUntil::Confirmed)),
+        ],
+        "when each was sent, and until when it waits"
+    );
     ensure_eq!(
         given
             .messages

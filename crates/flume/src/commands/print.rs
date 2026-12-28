@@ -7,11 +7,11 @@
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, CallerWait, ChartStatus,
     CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus, LastReadStatus, LaunchOrEnd,
-    MessageState, MessageWaits, OwnStatus, OwnTaskStatus, PlaceStatus, PoolStatus, Queued,
-    ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait,
-    SourceStatus, StageStatus, StageWait, StandingFound, StandingStatus, StreamControls,
-    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, UnreadPlace, WaitingPlace,
-    WindowOutcome, Woke,
+    MessageState, MessageWaits, MessageWaitsUntil, OwnStatus, OwnTaskStatus, PlaceStatus,
+    PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer,
+    SessionWait, SourceStatus, StageStatus, StageWait, StandingFound, StandingStatus,
+    StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, UnreadPlace,
+    WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
@@ -1893,6 +1893,29 @@ fn clock(at: Seconds) -> String {
         .map_or_else(|| at.to_string(), |at| at.format("%H:%M").to_string())
 }
 
+/// The day and time of day, `2026-12-24 09:41`, at which a message was sent,
+/// in `zone`.
+fn sent_at<Z: chrono::TimeZone>(at: Seconds, zone: &Z) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    in_zone(at, zone, "%Y-%m-%d %H:%M")
+}
+
+/// `at` in `zone`, in the form `form`.
+fn in_zone<Z: chrono::TimeZone>(at: Seconds, zone: &Z, form: &str) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    i64::try_from(at)
+        .ok()
+        .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
+        .map_or_else(
+            || at.to_string(),
+            |at| at.with_timezone(zone).format(form).to_string(),
+        )
+}
+
 /// The current agent's line: its identity, program, said to come from its
 /// account where its account named it, account and state,
 /// the account from the strategy, or the account a lost or hibernated
@@ -2789,14 +2812,31 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
 }
 
 /// A message at an agent's address: its key, who sent it, its first line,
-/// and its state: what it waits on, when its last notice was posted, when
-/// and by what its agent read it, when it was confirmed, and whether it is
-/// expired (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+/// and its state: when one that waits was sent and that it waits until its
+/// agent confirms it, what it waits on, when its last notice was posted,
+/// when and by what its agent read it, when it was confirmed, and whether
+/// it is expired. Each time is in the reader's own zone
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 fn message_line(message: &flume_core::PendingMessage) -> String {
+    message_line_in(message, &chrono::Local)
+}
+
+/// [`message_line`], with its times in `zone`.
+fn message_line_in<Z: chrono::TimeZone>(message: &flume_core::PendingMessage, zone: &Z) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    let clock = |at: Seconds| in_zone(at, zone, "%H:%M");
     let mut state: Vec<String> = vec![];
+    if let Some(until) = message.waits_until {
+        state.push(format!("sent at {}", sent_at(message.at, zone)));
+        state.push(match until {
+            MessageWaitsUntil::Confirmed => "waits until its agent confirms it".to_string(),
+        });
+    }
     if message.state == MessageState::Waiting {
         state.push(match message.waits {
-            Some(waits) => format!("waiting: {}", message_waits_words(waits)),
+            Some(waits) => format!("waiting: {}", message_waits_words(waits, clock)),
             None => "waiting".to_string(),
         });
     }
@@ -2825,8 +2865,9 @@ fn message_line(message: &flume_core::PendingMessage) -> String {
     )
 }
 
-/// What a message that no notice covered waits on, in words.
-fn message_waits_words(waits: MessageWaits) -> String {
+/// What a message that no notice covered waits on, in words, its time as
+/// `clock` gives it.
+fn message_waits_words(waits: MessageWaits, clock: impl Fn(Seconds) -> String) -> String {
     match waits {
         MessageWaits::NextSettle => "the next settle gives the notice".to_string(),
         MessageWaits::NextNotice { at } => format!("the next notice is due at {}", clock(at)),
@@ -5802,6 +5843,7 @@ mod tests {
                     noticed_at: None,
                     read: None,
                     waits: Some(MessageWaits::NextSettle),
+                    waits_until: Some(MessageWaitsUntil::Confirmed),
                 }],
                 reporting: vec![
                     PlaceId::new("/places/fix--one"),
@@ -5812,15 +5854,62 @@ mod tests {
             }],
             ..HostStatus::default()
         });
+        let message = format!(
+            "      message/east/ops/0a1b2c3d from ops: the nightly job failed; sent at {}, waits until its agent confirms it, waiting: the next settle gives the notice",
+            sent_at(120, &chrono::Local)
+        );
         assert_eq!(
             lines[1..lines.len() - 1],
             [
                 "  0 ends pending for east/ops, its run /places/turn--east-ops",
                 "    messages:",
-                "      message/east/ops/0a1b2c3d from ops: the nightly job failed; waiting: the next settle gives the notice",
+                message.as_str(),
                 "    reporting: fix--one, fix--two",
             ]
         );
+    }
+
+    #[test]
+    fn a_messages_times_are_in_the_readers_zone() {
+        // Sent at 14:02 UTC and read five hours west of it, a message was
+        // sent at 09:02, and in a zone past midnight on the next day. A
+        // confirmed one waits no more.
+        let mut message = flume_core::PendingMessage {
+            key: "message/east/ops/0a1b2c3d".into(),
+            from: Some("ops".into()),
+            at: 1_798_120_920,
+            line: "look".into(),
+            handovers: vec![],
+            expired: false,
+            state: MessageState::Waiting,
+            since: 1_798_120_920,
+            noticed_at: None,
+            read: None,
+            waits: Some(MessageWaits::NextNotice { at: 1_798_121_520 }),
+            waits_until: Some(MessageWaitsUntil::Confirmed),
+        };
+        let zone = |hours: i32| chrono::FixedOffset::east_opt(hours * 3600).unwrap();
+        assert_eq!(
+            message_line_in(&message, &zone(-5)),
+            "message/east/ops/0a1b2c3d from ops: look; sent at 2026-12-24 09:02, waits until its agent confirms it, waiting: the next notice is due at 09:12"
+        );
+        assert_eq!(sent_at(message.at, &zone(10)), "2026-12-25 00:02");
+        let form = serde_json::to_value(&message).unwrap();
+        assert_eq!(
+            (&form["at"], &form["waits_until"]),
+            (&json!(1_798_120_920), &json!("confirmed"))
+        );
+        message.state = MessageState::Confirmed;
+        message.waits = None;
+        message.waits_until = None;
+        assert_eq!(
+            message_line_in(&message, &zone(-5)),
+            "message/east/ops/0a1b2c3d from ops: look; confirmed at 09:02"
+        );
+        assert!(serde_json::to_value(&message)
+            .unwrap()
+            .get("waits_until")
+            .is_none());
     }
 
     #[test]
@@ -5840,7 +5929,10 @@ mod tests {
             noticed_at: None,
             read: None,
             waits: None,
+            waits_until: Some(MessageWaitsUntil::Confirmed),
         };
+        let sent = sent_at(at, &chrono::Local);
+        let noticed = in_zone(at, &chrono::Local, "%H:%M");
         let lines = place_lines(&PlaceStatus {
             agent_address: Some("place/fix--one/0a1b2c3d".into()),
             messages: vec![
@@ -5863,10 +5955,8 @@ mod tests {
             from.map(|from| &lines[from + 1..from + 3]),
             Some(
                 &[
-                    "    message/place/fix--one/0a1b2c3d/1111aaaa from ops: commit lock.rs; noticed at 14:02"
-                        .to_string(),
-                    "    message/place/fix--one/0a1b2c3d/2222bbbb from ops: main has moved; waiting: its stage waits on an answer"
-                        .to_string(),
+                    format!("    message/place/fix--one/0a1b2c3d/1111aaaa from ops: commit lock.rs; sent at {sent}, waits until its agent confirms it, noticed at {noticed}"),
+                    format!("    message/place/fix--one/0a1b2c3d/2222bbbb from ops: main has moved; sent at {sent}, waits until its agent confirms it, waiting: its stage waits on an answer"),
                 ][..]
             ),
             "{lines:?}"

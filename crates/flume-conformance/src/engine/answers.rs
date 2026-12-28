@@ -214,6 +214,7 @@ fn place_status() -> PlaceStatus {
             noticed_at: None,
             read: None,
             waits: Some(MessageWaits::NextNotice { at: 720 }),
+            waits_until: Some(MessageWaitsUntil::Confirmed),
         }],
         claims_origin: None,
         launch_id: Some("unit-7f3a".into()),

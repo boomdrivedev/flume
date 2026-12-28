@@ -30,7 +30,10 @@ use crate::joined::SharedState;
 use crate::open_sessions::waits_on_answer;
 use crate::start::Starts;
 use crate::{Answer, Answering, CollectedMessage, Engine, Found, Woke};
-use crate::{MessageState, MessageWaits, PendingMessage, StandingFound, UndeliveredMessage};
+use crate::{
+    MessageState, MessageWaits, MessageWaitsUntil, PendingMessage, StandingFound,
+    UndeliveredMessage,
+};
 use flume_seams::*;
 use weir_delivery::Recorded;
 
@@ -297,6 +300,8 @@ impl Engine {
                             self.message_waits(address, held, agent, standing, owing)
                         })
                     }),
+                    waits_until: (state != MessageState::Confirmed)
+                        .then_some(MessageWaitsUntil::Confirmed),
                 }
             })
             .collect()
