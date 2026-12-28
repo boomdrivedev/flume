@@ -21,7 +21,8 @@ use crate::machine::asks::runs::{
 };
 use crate::open_sessions::told;
 use crate::prompt::{
-    after_roles, asks, group_text, may_name, notes_path, render, session_part, way_to_stop_short,
+    after_roles, asks, before_last_needs, group_text, may_name, notes_path, render, session_part,
+    unasked_words, way_to_stop_short,
 };
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
@@ -186,8 +187,8 @@ pub(crate) enum Start {
 }
 
 /// Why flume starts a stage afresh on its own, with words of its own in
-/// its prompt when it asks for `{{words}}`. Such a start counts toward no
-/// bound of the kind's and waits on no caller.
+/// its prompt. Such a start counts toward no bound of the kind's and waits
+/// on no caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StartReason {
     /// The stage's earlier agent stopped at its account's usage limit.
@@ -237,6 +238,12 @@ impl StartReason {
     /// is lost with its agent.
     pub(crate) fn after(self, held: &HeldState, start: &StartHeld) -> String {
         then_words(self.words(), told(held, start).as_deref())
+    }
+
+    /// What `words` hold after flume's own for this start; none where they
+    /// hold nothing more, or are not this start's.
+    pub(crate) fn rest(self, words: &str) -> Option<&str> {
+        words.strip_prefix(&self.words())?.strip_prefix("\n\n")
     }
 }
 
@@ -325,7 +332,7 @@ pub(crate) fn end_wait(stage: &mut StageHeld) {
 }
 
 /// `first`, then `words` when there are any, joined by a blank line.
-fn then_words(first: String, words: Option<&str>) -> String {
+pub(crate) fn then_words(first: String, words: Option<&str>) -> String {
     match words {
         Some(words) => format!("{first}\n\n{words}"),
         None => first,
@@ -483,6 +490,10 @@ impl Engine {
     /// name, come last, after every part the stage's repetitions share,
     /// and after them the kinds `kinds` that a role's entry names
     /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
+    /// `words` stand where the template asks for them, and otherwise once,
+    /// at its end, under a line that says what they are and before the way
+    /// to stop short where that comes last, so no start drops the words it
+    /// was given.
     /// The start's `batch`, what waits at the address of the place's agent,
     /// comes just before the way to stop short, wherever its template puts
     /// that way.
@@ -564,8 +575,23 @@ impl Engine {
                 PromptPart::Checks => checks.clone(),
             }
         };
-        let mut text = render(&stage.prompt, fill)?;
-        if !asks(&stage.prompt, PromptPart::Needs) {
+        // The words a template has no place for come last, but before the
+        // way to stop short where that ends the prompt
+        // (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+        let unasked = words.filter(|_| !asks(&stage.prompt, PromptPart::Words));
+        let (body, way_after) = match before_last_needs(&stage.prompt) {
+            Some(body) if unasked.is_some() => (body, true),
+            _ => (
+                stage.prompt.as_str(),
+                !asks(&stage.prompt, PromptPart::Needs),
+            ),
+        };
+        let mut text = render(body, fill)?;
+        if let Some(words) = unasked {
+            text.push_str("\n\n");
+            text.push_str(&unasked_words(words));
+        }
+        if way_after {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
         }
@@ -1150,8 +1176,15 @@ impl Engine {
                     Ok((way(resumed), given))
                 }
                 Some(_) => {
-                    let words = StartReason::Carried.words();
-                    Ok((way(then_batch(words.clone())), Some(words)))
+                    // The carried conversation holds what its stage was told
+                    // before, which the record keeps for a fresh start after
+                    // this one.
+                    let carried = StartReason::Carried.words();
+                    let told = words
+                        .as_deref()
+                        .and_then(|words| StartReason::Spent.rest(words));
+                    let given = then_words(carried.clone(), told);
+                    Ok((way(then_batch(carried)), Some(given)))
                 }
                 None => self
                     .fill(

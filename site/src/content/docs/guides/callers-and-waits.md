@@ -611,7 +611,6 @@ nothing:
 | A retry with `--words` of | is refused, since |
 |---|---|
 | the submission | a submission runs no agent |
-| a stage whose prompt has no `{{words}}` | its fresh agent would read none |
 | a command stage | a command takes no prompt |
 
 Where readiness fails again, a retry with words is refused with the step

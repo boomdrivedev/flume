@@ -58,6 +58,16 @@ pub fn way_to_stop_short(agent: &dyn Agent, identity: &Identity) -> String {
     format!("{} {ONE_WAY_TO_ASK}", agent.stop_short(identity))
 }
 
+/// The plain line over the words a stage is started again with, where its
+/// prompt has no `{{words}}` to hold them.
+pub const WORDS_GIVEN: &str = "These words answer what this stage asked, or say what to do now:";
+
+/// `words` as a prompt with no `{{words}}` gives them at its end: under
+/// [`WORDS_GIVEN`], whole.
+pub(crate) fn unasked_words(words: &str) -> String {
+    format!("{WORDS_GIVEN}\n\n{words}")
+}
+
 /// The roles a stop-short of a place in `stream` may name, of every role
 /// `answering` gives, the host's sources' roles declared with words of
 /// what they answer: all but `own`, the place's own address where it is a
@@ -268,6 +278,13 @@ pub(crate) fn session_part(part: PromptPart, session: Option<&ChartSession>) -> 
 /// Whether `template` asks for `part` bare.
 pub(crate) fn asks(template: &str, part: PromptPart) -> bool {
     template.contains(&format!("{{{{{}}}}}", part.name()))
+}
+
+/// What `template` holds before the `{{needs}}` it ends with on a line of
+/// its own; none where it ends otherwise.
+pub(crate) fn before_last_needs(template: &str) -> Option<&str> {
+    let before = template.trim_end().strip_suffix("{{needs}}")?;
+    before.ends_with('\n').then(|| before.trim_end())
 }
 
 /// The template with every part filled by `fill`, or the first part it

@@ -721,9 +721,9 @@ command stage by its path runs its newest run again. The statechart decides wher
 next, never a retry.
 
 A retry with `--words` is refused, ending and changing nothing, where
-it names the submission or a stage whose prompt has no `{{words}}`. Where readiness
-fails again, it is refused with the step that failed and its words are
-kept for the next retry with none
+it names the submission or a command stage. Where readiness fails again,
+it is refused with the step that failed and its words are kept for the
+next retry with none
 ([retrying](/guides/callers-and-waits/#retrying)).
 
 A retry with `--submission` answers by what became of the submit:

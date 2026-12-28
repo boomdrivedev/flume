@@ -7,11 +7,12 @@
 
 use super::account_pools::{begun_fix, fill_first_at_homes, home, stops_at_limit, UNREACHED};
 use super::base_places::spring_mended;
+use super::carried_conversations::{carries_to, lost_with_host, retry_talk, talk, LOST_WORDS};
 use super::settling::{change_at_verify, deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, Retry, KEEP_OPEN};
-use flume_fakes::Plan;
+use flume_core::{way_to_stop_short, Answer, Retry, KEEP_OPEN, WORDS_GIVEN};
+use flume_fakes::{FakeAgent, Plan};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -67,9 +68,19 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: words_for_the_submission,
         },
         Scenario {
-            name: "retry: words for a stage whose prompt asks for none are refused",
+            name: "retry: words stand once in every fresh prompt, at its end where it has no place for them",
             cites: &["42"],
             run: words_a_prompt_asks_not_for,
+        },
+        Scenario {
+            name: "retry: words reach a lost talk whose prompt has no place for them, resumed or fresh",
+            cites: &["42", "49"],
+            run: a_lost_talk_whose_prompt_asks_for_no_words,
+        },
+        Scenario {
+            name: "retry: words outlive a carried start that never begins",
+            cites: &["42", "146"],
+            run: words_outlive_a_carried_start_that_never_begins,
         },
         Scenario {
             name: "retry: words beside a readiness that fails again are refused and kept",
@@ -456,28 +467,112 @@ fn words_for_the_submission(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The way to stop short as `who`'s prompt gives it.
+fn way(world: &World, who: &Identity) -> String {
+    way_to_stop_short(world.agent.as_ref(), who)
+}
+
 fn words_a_prompt_asks_not_for(_: &()) -> Outcome {
-    let world = World::new();
-    let code = stage("code", Some(Deliverable::Commits), "{{brief}}");
-    world
-        .kinds
-        .set_kinds(REPOSITORY, vec![kind("mend", true, vec![code])]);
-    launched(&world.engine.launch(&launch("mend", "one", Some("x"))))?;
-    let id = World::id("mend", "one");
-    world.settle(&id);
-    world
-        .terminal
-        .kill(&World::identity("mend", "one", "code", 1));
-    world.settle(&id);
-    let reason = refused(&retry(&world, &id, "code", Some(ANSWER)))?;
-    ensure!(
-        reason.contains("stage code") && reason.contains("takes no words"),
-        "the refusal names not the stage and its prompt: {reason}"
-    );
-    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
-    retried(&world, &id, "code", None)?;
-    ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
+    let given = format!("{WORDS_GIVEN}\n\n{ANSWER}");
+    for (template, filled) in [
+        ("{{brief}}", format!("x\n\n{given}\n\n<way>")),
+        ("{{brief}}\n\n{{needs}}", format!("x\n\n{given}\n\n<way>")),
+        ("{{needs}}\n\n{{brief}}", format!("<way>\n\nx\n\n{given}")),
+        (
+            "{{brief}}{{#words}} Again: {{words}}{{/words}}",
+            format!("x Again: {ANSWER}\n\n<way>"),
+        ),
+    ] {
+        let world = World::new();
+        let code = stage("code", Some(Deliverable::Commits), template);
+        world
+            .kinds
+            .set_kinds(REPOSITORY, vec![kind("mend", true, vec![code])]);
+        launched(&world.engine.launch(&launch("mend", "one", Some("x"))))?;
+        let id = World::id("mend", "one");
+        world.settle(&id);
+        ensure!(
+            !prompt_of(&world, &id, 0, 1)?.contains(WORDS_GIVEN),
+            "a start with no words says that it has some"
+        );
+        world
+            .terminal
+            .kill(&World::identity("mend", "one", "code", 1));
+        world.settle(&id);
+        retried(&world, &id, "code", Some(ANSWER))?;
+        let second = World::identity("mend", "one", "code", 2);
+        ensure_eq!(
+            prompt_of(&world, &id, 0, 2)?,
+            filled.replace("<way>", &way(&world, &second)),
+            format!("the retry's prompt of {template}")
+        );
+    }
     Ok(())
+}
+
+fn a_lost_talk_whose_prompt_asks_for_no_words(_: &()) -> Outcome {
+    for carries in [true, false] {
+        let world = World::new();
+        world.kinds.set_kinds(
+            REPOSITORY,
+            vec![kind(
+                "research",
+                false,
+                vec![stage("talk", None, "Talk {{name}} over.")],
+            )],
+        );
+        world.agent.set_session(&talk(1), "s-1");
+        world.agent.carry_to(
+            FakeAgent::LOGIN,
+            match carries {
+                true => Carry::Yes {
+                    session: "s-1".into(),
+                },
+                false => Carry::No {
+                    why: UNREACHED.into(),
+                },
+            },
+        );
+        launched(&world.engine.launch(&launch("research", "one", Some("x"))))?;
+        let id = World::id("research", "one");
+        world.settle(&id);
+        lost_with_host(&world, &id)?;
+        retry_talk(&world, &id, Some(ANSWER), false)?;
+        let start = start_of(&world, &id, 0)?;
+        ensure_eq!(
+            (start.n, start.conversation.map(|from| from.carried)),
+            (2, Some(carries)),
+            "talk's start after the retry, and whether it carries its conversation"
+        );
+        let prompt = start.prompt.text;
+        let way = way(&world, &talk(2));
+        if carries {
+            in_order(&prompt, &["Your session was lost", ANSWER, &way])?;
+        } else {
+            in_order(
+                &prompt,
+                &["Talk one over.", WORDS_GIVEN, LOST_WORDS, ANSWER, &way],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn words_outlive_a_carried_start_that_never_begins(_: &()) -> Outcome {
+    let world = World::new();
+    fill_first_at_homes(&world);
+    carries_to(&world, "work-2");
+    world.agent.carried_starts_end();
+    let id = begun_fix(&world, "one")?;
+    ensure!(
+        world.engine.stop(&id, false).refusal().is_none(),
+        "the stop was refused"
+    );
+    retried(&world, &id, "code", Some(ANSWER))?;
+    world.settle(&id);
+    stops_at_limit(&world, "one", 2, Some(world.host.now() + 3600));
+    world.settle(&id);
+    in_order(&prompt_of(&world, &id, 0, 4)?, &["usage limit", ANSWER])
 }
 
 fn words_beside_a_failing_readiness(_: &()) -> Outcome {
