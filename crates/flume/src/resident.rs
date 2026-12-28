@@ -3126,6 +3126,9 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 /// hands the holder to each socket to the cloud, which sends them
 /// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive,
 /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+/// While no client gave any, it finds them itself, by the root of clones
+/// and the accounts' folder that `checkouts` reads
+/// ([`crate::host::repositories::finder`]).
 /// `lines` writes each line whole. The words of each task follow
 /// `flume host:` ([`subject`]), and each line about the cloud starts with
 /// its time.
@@ -3305,6 +3308,15 @@ pub async fn serves<Q: Subscribes>(
         let following = changes.subscribe();
         let carrying = tasks.clone();
         let follows = crate::host::keep_follows(tasks, lines.clone());
+        // While no client gave the drives' repositories, as on a computer
+        // with no runner, flume host finds them itself.
+        let keeping = checkouts.clone();
+        crate::host::repositories::finder(
+            repositories.clone(),
+            Arc::new(move || keeping().map(|read| (read.clones, read.accounts))),
+            tasks,
+            lines.clone(),
+        );
         crate::host::keep_checkouts(tasks, checkouts, lines.clone());
         // flume's own version, the one its package names, goes among the
         // host's versions

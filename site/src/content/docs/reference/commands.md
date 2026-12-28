@@ -1151,6 +1151,13 @@ when an ask changes them, so a restart loses none of them. Where that
 store cannot be read, flume host says so in one line, and holds none
 until the next ask.
 
+Where no client ever gave any, as on a computer that runs flume host and
+no runner, flume host finds them itself: of the repositories that the
+account's `host.toml` holds as registered to each drive, those with a
+clone under `[host] clones`. It tells each drive of them by the drive's
+own names, and gives no path. The first ask of a client stands in their
+place.
+
 flume host leads flume's store of each drive it serves, `flume_<drive>`:
 the host's own drive, `local`, each drive that an attachment of the host
 names, and each drive that a place registered on the host names, but never a drive
