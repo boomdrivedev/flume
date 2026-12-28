@@ -1114,8 +1114,13 @@ pub(crate) fn session_answers(held: &HeldState, index: usize) -> Vec<SessionAnsw
 
 /// Why the stage `name` waits, in the words that status, its line and its
 /// question give it: its kind has it wait for its caller.
-fn kind_waits(name: &str) -> String {
-    format!("its kind has {name} wait for its caller")
+/// A stage that an older flume held back has the words that the place waits
+/// with instead (each-wait-names-whom-or-what-it-waits-on).
+fn kind_waits(held: &HeldState, name: &str) -> String {
+    let on = held.waiting.as_ref().map(|waiting| &waiting.on);
+    on.filter(|on| on.why == Waits::KindWaits && on.stage.as_deref() == Some(name))
+        .and_then(|on| on.words.clone())
+        .unwrap_or_else(|| format!("its kind has {name} wait for its caller"))
 }
 
 /// The one reason that holds the stage at `index` of `held` where it
@@ -1130,7 +1135,7 @@ pub(crate) fn stage_wait(held: &HeldState, index: usize, queued: &[Queued]) -> O
     let live = held.phase == Phase::Live;
     match stage.state {
         StageState::WaitingOnCaller if live => Some(StageWait::Caller {
-            words: Some(kind_waits(&stage.name)),
+            words: Some(kind_waits(held, &stage.name)),
             since: stage.since,
         }),
         StageState::WaitingOnReadiness if live => Some(StageWait::Readiness {
@@ -1257,7 +1262,7 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
                 Some(index),
                 Waits::KindWaits,
                 stage.since,
-                Some(kind_waits(&stage.name)),
+                Some(kind_waits(held, &stage.name)),
             ),
             _ => waits(
                 Act::Retry,
@@ -1504,7 +1509,7 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
                 ..on
             })
         }
-        StageState::WaitingOnCaller => retry(Waits::KindWaits, Some(kind_waits(&stage.name))),
+        StageState::WaitingOnCaller => retry(Waits::KindWaits, Some(kind_waits(held, &stage.name))),
         StageState::WaitingOnReadiness => retry(
             Waits::Unready,
             held.readiness

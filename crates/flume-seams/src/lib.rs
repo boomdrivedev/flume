@@ -28,6 +28,7 @@ mod kinds;
 mod launch;
 pub mod limits;
 mod merge_queue;
+mod old_holds;
 mod place;
 mod prompt;
 mod resolver;

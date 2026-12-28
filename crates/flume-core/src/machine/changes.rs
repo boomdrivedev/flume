@@ -77,7 +77,9 @@ pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
 
 /// `next` with the trace and the spans of `told`, which the events make and
 /// what is decided names none of, and without the asks that it took, which
-/// are said by an event each.
+/// are said by an event each. A time that says nothing goes: since when a
+/// submission waits that waits for nothing, and since when a stage stands
+/// that was not reached. A wait or a state with no time has that of its event.
 fn traced(next: &HeldState, told: &HeldState) -> HeldState {
     let mut next = next.clone();
     next.asks.clear();
@@ -86,6 +88,18 @@ fn traced(next: &HeldState, told: &HeldState) -> HeldState {
         if let (Some(start), Some(told)) = (&mut stage.start, &told.start) {
             start.span.clone_from(&told.span);
         }
+        let unreached = |of: &StageHeld| of.state == StageState::NotReached;
+        if stage.since.is_none() || (unreached(stage) && unreached(told)) {
+            stage.since = told.since;
+        }
+        if stage.state == StageState::WaitingForRoom && stage.wait_recorded.is_none() {
+            stage.wait_recorded = told.wait_recorded;
+        }
+    }
+    let ours = &mut next.submission;
+    match ours.waiting {
+        None => ours.waiting_since = None,
+        Some(_) => ours.waiting_since = ours.waiting_since.or(told.submission.waiting_since),
     }
     next
 }
@@ -114,8 +128,23 @@ pub fn launch<'a>(
     if let Some(chart) = &next.chart {
         turn.transition("start", &chart.state);
     }
-    write(&mut turn, next)?;
+    write(&mut turn, next).map_err(|why| format!("{why}; {}", first(next)))?;
     Ok(turn)
+}
+
+/// What comes first where a place with a history, as an older flume's, is
+/// refused for a fact that no event gives by itself.
+fn first(next: &HeldState) -> &'static str {
+    let ours = &next.submission;
+    if ours.submitting || ours.cut_off {
+        "take the place once the merge queue answered its submission"
+    } else if !ours.earlier.is_empty() {
+        "take the place once the merge queue ended its earlier submissions"
+    } else if next.stages.iter().any(|stage| stage.untaken.is_some()) {
+        "take the place once an agent began with what its retry gave it"
+    } else {
+        "have the flume that holds the place settle it or retry its stage, then take it"
+    }
 }
 
 /// The place's own record: its priority, its stream, and the revisions that
@@ -862,11 +891,15 @@ fn acts(turn: &mut Turn, next: &HeldState) {
         turn.act_given(v10::ActKind::TakeBase, None, TAKES, Some(&given));
     }
     if let Some(words) = &ours.waiting {
-        if ours.landing_refused && !turn.submission.landing_refused {
-            turn.landing_refused(v10::LandingOf::Submission, words);
-        } else if turn.submission.waiting != ours.waiting {
-            turn.submission_blocked(words);
-        }
+        let refused = ours.landing_refused && !turn.submission.landing_refused;
+        let blocked = turn.submission.waiting != ours.waiting;
+        turn.begun_at(ours.waiting_since, |turn| {
+            if refused {
+                turn.landing_refused(v10::LandingOf::Submission, words);
+            } else if blocked {
+                turn.submission_blocked(words);
+            }
+        });
     }
 }
 
@@ -934,7 +967,11 @@ fn room(turn: &mut Turn, index: usize, stage: &StageHeld, room: &RoomWait) {
         (held.order, &held.words, &held.carry) == (room.order, &room.words, &room.carry)
     });
     if !stands || !same {
-        turn.room_wait(index, room, stage.counts.as_ref());
+        // One that stands already keeps the time that it has.
+        let since = stage.since.filter(|_| !stands);
+        turn.begun_at(since, |turn| {
+            turn.room_wait(index, room, stage.counts.as_ref());
+        });
         return;
     }
     let looked = held.is_some_and(|held| {

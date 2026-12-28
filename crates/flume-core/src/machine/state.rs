@@ -68,6 +68,8 @@ pub struct OpenWait {
     pub question: Option<String>,
     pub work: Option<Work>,
     pub since: Seconds,
+    /// What it waits for, in its own words.
+    pub words: Option<String>,
     pub stalled: bool,
     pub limit_passed: bool,
     /// Whether it is the place's wait on a move of its caller: on a person,
@@ -750,7 +752,9 @@ impl PlaceState {
         let Some(at) = at else {
             return;
         };
-        self.last = at;
+        // A wait's event has the time that the wait began, which can come
+        // before the event that it follows.
+        self.last = self.last.max(at);
         crate::held::record_ends(&mut self.held, at);
     }
 
@@ -1552,9 +1556,13 @@ impl PlaceState {
             self.held.waiting = None;
             return;
         };
-        let (since, stalled) = (wait.since, wait.stalled);
+        let (since, stalled, words) = (wait.since, wait.stalled, wait.words.clone());
         self.held.waiting = crate::status::waiting_on(&self.held, Some(0)).map(|mut on| {
             on.since = Some(since);
+            // No state of the stage holds what it waits for.
+            if on.why == Waits::KindWaits {
+                on.words = words.or(on.words);
+            }
             Waiting { on, stalled }
         });
     }
@@ -1968,6 +1976,7 @@ impl PlaceState {
                 soak_time: work.soak_time.0.clone(),
             }),
             since,
+            words: words.clone(),
             stalled: false,
             limit_passed: false,
             contests: of.contest.is_some(),
@@ -2035,7 +2044,7 @@ impl PlaceState {
     /// A stage not reached that the place waits on its caller's word for
     /// (a-stages-end-takes-the-policy-auto-or-manual).
     fn stand_waiting(&mut self, stage: Option<&str>, at: Seconds) {
-        if self.held.chart.is_some() || self.held.submission.waiting.is_some() {
+        if self.held.submission.waiting.is_some() {
             return;
         }
         let index = stage.and_then(|name| self.stage_at(name));

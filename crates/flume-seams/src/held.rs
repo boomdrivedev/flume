@@ -15,7 +15,10 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+// `remote` leaves the two traits to `old_holds`, which reads the holds of an
+// older flume's record first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct HeldState {
     pub place: PlaceRecord,
     pub phase: Phase,

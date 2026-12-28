@@ -282,3 +282,207 @@ fn a_place_that_did_not_move_is_read_by_its_count() {
     assert_eq!(priority(&second.place.id), 7);
     assert_eq!(priority(&first.place.id), first.priority);
 }
+
+/// When each wait of [`taken`] began, long before the place is taken.
+const LONG_AGO: Seconds = 1_000;
+
+/// The place `old`, taken whole into stores that never held it, as it reads
+/// in the process that took it and in one that starts after it.
+fn taken(old: &HeldState) -> [HeldState; 2] {
+    let (stores, _) = stores();
+    let id = old.place.id.clone();
+    stores.put(&id, old.clone());
+    let took = stores.held(&id).expect("the place");
+    stores.restart();
+    [took, stores.held(&id).expect("the place")]
+}
+
+/// [`held`] as an older flume's record gives it, `change` made to its JSON.
+fn record(change: impl FnOnce(&mut serde_json::Value)) -> Result<HeldState, String> {
+    let mut record = serde_json::to_value(held()).expect("its JSON");
+    change(&mut record);
+    serde_json::from_value(record).map_err(|why| why.to_string())
+}
+
+#[test]
+fn a_taken_wait_for_room_keeps_since_when_it_waits() {
+    let mut old = held();
+    old.stages[0].state = StageState::WaitingForRoom;
+    old.stages[0].since = Some(LONG_AGO);
+    // One that an older flume did not record the begin of.
+    old.stages[0].wait_recorded = None;
+    old.stages[0].room = Some(RoomWait {
+        order: 7,
+        words: Some("mend it again".into()),
+        ..RoomWait::default()
+    });
+    for read in taken(&old) {
+        let stage = &read.stages[0];
+        assert_eq!(stage.state, StageState::WaitingForRoom);
+        assert_eq!(stage.since, Some(LONG_AGO));
+        assert_eq!(stage.wait_recorded, Some(LONG_AGO));
+        assert_eq!(stage.room, old.stages[0].room);
+    }
+}
+
+#[test]
+fn a_taken_submission_waits_on_its_checks_and_on_the_branch_that_they_hold() {
+    let mut old = held();
+    old.submission.submits = 1;
+    old.submission.id = Some("41".into());
+    // Since when it waited for its caller, left by an older flume after that
+    // wait was over, says nothing.
+    old.submission.waiting_since = Some(LONG_AGO);
+    let branch = EndOf::BranchHeld {
+        branch: "main".into(),
+        check: "root:lint".into(),
+        file: "deny.toml".into(),
+        since: LONG_AGO,
+    };
+    old.ends.push(EndHeld {
+        of: branch.clone(),
+        read_at: LONG_AGO + 60,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    });
+    for read in taken(&old) {
+        let ours = &read.submission;
+        assert_eq!((ours.submits, ours.id.as_deref()), (1, Some("41")));
+        assert_eq!((&ours.verdict, &ours.waiting), (&None, &None));
+        assert_eq!(ours.waiting_since, None);
+        assert!(read.ends.iter().any(|end| end.of == branch), "{read:?}");
+    }
+}
+
+#[test]
+fn a_taken_wait_on_the_entries_of_a_branch_keeps_since_when_it_waits() {
+    let mut old = held();
+    old.contested = Some(ContestedHeld {
+        cause: FixCause::Conflicted {
+            submission: "41".into(),
+        },
+        queue: "main".into(),
+        with: vec![Contester {
+            id: "40".into(),
+            from: "fix/two".into(),
+        }],
+        onto: None,
+        files: vec!["mend.rs".into()],
+        words: "it conflicts with #40".into(),
+        since: LONG_AGO,
+    });
+    for read in taken(&old) {
+        assert_eq!(read.contested, old.contested);
+    }
+}
+
+#[test]
+fn a_taken_submission_that_waits_for_its_caller_keeps_its_words_and_since_when() {
+    for refused in [false, true] {
+        let mut old = held();
+        old.submission.submits = 1;
+        old.submission.id = Some("41".into());
+        old.submission.waiting = Some("the merge queue took no landing".into());
+        old.submission.waiting_since = Some(LONG_AGO);
+        old.submission.landing_refused = refused;
+        for read in taken(&old) {
+            let ours = &read.submission;
+            assert_eq!(ours.waiting, old.submission.waiting);
+            assert_eq!(ours.waiting_since, Some(LONG_AGO));
+            assert_eq!(ours.landing_refused, refused);
+            let on = read.waiting.expect("a wait on its caller").on;
+            assert_eq!(on.since, Some(LONG_AGO));
+            assert_eq!(on.words, old.submission.waiting);
+        }
+    }
+    // One whose record gives no time waits since it was taken.
+    let mut old = held();
+    old.submission.waiting = Some("the merge queue took no landing".into());
+    for read in taken(&old) {
+        assert!(read.submission.waiting_since > Some(LONG_AGO));
+    }
+}
+
+#[test]
+fn a_stage_that_an_older_flume_held_back_waits_for_its_caller_with_the_holds_words() {
+    let words = "until the design is ruled";
+    let old = record(|record| {
+        record["stages"][0]["state"] = "on_hold".into();
+        record["holds"] = serde_json::json!([
+            {"on": "stage", "stage": "code", "words": words, "since": LONG_AGO},
+        ]);
+        record["waiting"] = serde_json::json!({
+            "act": "retry", "stage": "code", "why": "on_hold", "since": LONG_AGO,
+            "words": words, "stalled": false,
+        });
+    });
+    for read in taken(&old.expect("the record reads")) {
+        assert_eq!(read.stages[0].state, StageState::WaitingOnCaller);
+        let on = crate::status::waiting_on(&read, None).expect("a wait on its caller");
+        assert_eq!(on.why, Waits::KindWaits);
+        assert_eq!(
+            on.words.as_deref(),
+            Some(words),
+            "a settle reads them again"
+        );
+        let waiting = read.waiting.expect("a wait on its caller").on;
+        assert_eq!(waiting.words.as_deref(), Some(words));
+        assert_eq!(waiting.since, Some(LONG_AGO));
+    }
+}
+
+#[test]
+fn a_submission_that_an_older_flume_held_back_waits_for_its_caller_with_the_holds_words() {
+    let words = "until the release is cut";
+    let old = record(|record| {
+        record["submission"]["due"] = true.into();
+        record["holds"] = serde_json::json!([
+            {"on": "submission", "words": words, "since": LONG_AGO},
+        ]);
+    });
+    for read in taken(&old.expect("the record reads")) {
+        assert!(!read.submission.due, "no settle submits it");
+        assert_eq!(read.submission.waiting.as_deref(), Some(words));
+        let on = read.waiting.expect("a wait on its caller").on;
+        assert_eq!((on.act, on.why), (Act::Retry, Waits::Submission));
+        assert_eq!(
+            (on.words.as_deref(), on.since),
+            (Some(words), Some(LONG_AGO))
+        );
+    }
+}
+
+#[test]
+fn a_hold_on_what_a_place_has_not_come_to_is_refused_with_what_to_do() {
+    let holds = [
+        (
+            serde_json::json!({"on": "submission", "since": 1}),
+            "last stage delivered",
+        ),
+        (
+            serde_json::json!({"on": "stage", "stage": "code", "since": 1}),
+            "take the place once code waits on hold",
+        ),
+    ];
+    for (hold, first) in holds {
+        let refused = record(|record| record["holds"] = serde_json::json!([hold]));
+        let refused = refused.expect_err("the place would run past its hold");
+        assert!(refused.contains(first), "{refused}");
+    }
+}
+
+#[test]
+fn a_taken_submission_with_no_answer_yet_is_refused_with_what_to_do() {
+    let (stores, _) = stores();
+    let mut old = held();
+    old.submission.due = true;
+    old.submission.cut_off = true;
+    let refused = stores.refusal(&old).expect("a refusal");
+    assert!(refused.contains("submission.cut_off"), "{refused}");
+    assert!(
+        refused.contains("once the merge queue answered its submission"),
+        "{refused}"
+    );
+    assert_eq!(stores.held(&old.place.id), None, "nothing is written");
+}

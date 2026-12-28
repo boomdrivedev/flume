@@ -1056,6 +1056,15 @@ impl Joined {
         if self.find(&next.place.id)?.is_some() {
             return Err(format!("the place {} already stands", next.place.id));
         }
+        // A submission that waits is the place's wait on its caller, which a
+        // record can leave to be read.
+        let mut read = None;
+        let waits = next.phase == Phase::Live && next.submission.waiting.is_some();
+        if waits && next.waiting.is_none() {
+            let next = read.insert(next.clone());
+            crate::held::refresh_waiting(next, writes.now, None);
+        }
+        let next = read.as_ref().unwrap_or(next);
         let params = next.place.params.as_ref();
         let params = params.and_then(|path| self.store.read_file(&next.place.id, path));
         let materials = self.materials(&id);
@@ -1394,6 +1403,14 @@ impl Joined {
         // What each launch records, where the state names none, and the
         // time of the act that the state is at.
         let mut first = next.clone();
+        // The place comes to a stage by its first start, or as it waits for
+        // room or is refused before that.
+        let comes_to = |stage: &StageHeld| {
+            matches!(
+                stage.state,
+                StageState::WaitingForRoom | StageState::Refused
+            )
+        };
         let trace = materials::fingerprint(&place.0)[..32].to_string();
         let record = &mut first.place;
         record.token.get_or_insert_with(|| trace[..8].to_string());
@@ -1402,7 +1419,7 @@ impl Joined {
         if first
             .stages
             .iter()
-            .all(|stage| stage.starts == 0 && stage.start.is_none())
+            .all(|stage| stage.starts == 0 && stage.start.is_none() && !comes_to(stage))
         {
             first.current = None;
         }
@@ -1424,7 +1441,8 @@ impl Joined {
             ]
         });
         let ends = first.ends.iter().map(|end| Some(end.read_at));
-        let newest = times.chain(ends).flatten().max();
+        let waited = [first.submission.waiting_since];
+        let newest = times.chain(ends).chain(waited).flatten().max();
         if matches!(first.phase, Phase::Live | Phase::Making { .. }) {
             writes.now = newest.unwrap_or_default().max(writes.now);
         }
