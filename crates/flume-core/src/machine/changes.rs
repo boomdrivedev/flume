@@ -385,7 +385,7 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
         let given = Hibernates { why: of.why };
         turn.act_given(v10::ActKind::CloseAgent, Some(index), CLOSES, Some(&given));
     }
-    stands(turn, index, stage);
+    stands(turn, next, index);
 }
 
 /// The takes of an answer to a stop-short: each is the hand of its words,
@@ -508,8 +508,10 @@ fn closed(turn: &mut Turn, next: &HeldState, index: usize) {
     }
 }
 
-/// The state that the run `stage` came to, where it is not the turn's.
-fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
+/// The state that the run of the stage at `index` came to, where it is not
+/// the turn's.
+fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
+    let stage = &next.stages[index];
     let was = turn.stages[index].clone();
     let (Some(held), Some(start)) = (&was.start, &stage.start) else {
         return;
@@ -556,7 +558,13 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
             };
             let end = stage.end.as_ref();
             if let Some(end) = end.or((state == StageState::Repeating).then_some(&repeats)) {
-                turn.stage_ended(index, state, end);
+                let last_words = next.asks.iter().find_map(|ask| match ask {
+                    CallerAsk::LastWords { stage, words } if *stage == index => {
+                        Some(words.as_str())
+                    }
+                    _ => None,
+                });
+                turn.stage_ended(index, state, end, last_words);
             }
         }
         _ => {}
@@ -926,12 +934,12 @@ fn stage(turn: &mut Turn, next: &HeldState, index: usize) {
         if let (Some(start), Some(by)) = (&stage.start, by.map(|of| of.by)) {
             turn.resumed(index, by, &resume_file(start));
             start_goes_on(turn, index, start);
-            stands(turn, index, stage);
+            stands(turn, next, index);
         }
     } else if let Some(start) = stage.start.as_ref().filter(|_| !same_run(&was, stage)) {
         begin(turn, next, index, start);
         start_goes_on(turn, index, start);
-        stands(turn, index, stage);
+        stands(turn, next, index);
     }
     if stage.state == StageState::Refused
         && (was.state, &was.refused_part, &was.refused_setting)

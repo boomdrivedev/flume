@@ -618,6 +618,9 @@ pub(crate) struct StageEnded {
     pub state: StageState,
     pub head: Revision,
     pub report: Option<String>,
+    /// The last words of its agent, as the agent's own record holds them;
+    /// none where it holds none.
+    pub last_words: Option<String>,
     /// The lines that `made.jsonl` holds.
     pub lines: Vec<String>,
     /// The entry of the newest act of the person's round that ended it,
@@ -653,6 +656,14 @@ impl Decides for StageEnded {
         start.past_limit = false;
         stage.state = state;
         stage.untaken = None;
+        // They go into the end's event alone: a delivered end gives its
+        // place's recipients and status none of its agent's words.
+        if let Some(words) = &self.last_words {
+            held.asks.push(CallerAsk::LastWords {
+                stage: index,
+                words: words.clone(),
+            });
+        }
         // A repetition that delivered its group with a task still unticked
         // records no end, and keeps its count, so the stage's end carries
         // every repetition's lines in order

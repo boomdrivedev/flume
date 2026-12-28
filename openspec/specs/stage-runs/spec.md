@@ -309,6 +309,38 @@ never begun, the terminal's screen (43, 44; record 0016).
 - **WHEN** a code stage's agent stays quiet past its limit after two commits, its last message asking nothing
 - **THEN** the stage's end carries that message and both commits
 
+### Requirement: A good end closes with the agent's last words
+
+The `StageEnded` of a stage that delivered or finished, a repetition's among them, SHALL hold in `closing_message` the last words of its agent as the agent's own record holds them, cleaned and cut as "Outside words are cleaned before they are decided on" says.
+
+#### Scenario: Last words at a good end
+
+- **WHEN** the unit test `a_good_end_closes_with_the_agents_last_words` ends a stage delivered, finished and as a repetition, its agent's last words `1 sentence is left: it names no place`
+- **THEN** each event's `closing_message` holds those words whole
+
+#### Scenario: Last words over the most
+
+- **WHEN** the unit test `a_good_ends_long_last_words_are_cut_and_say_so` ends a stage delivered whose agent's last words are 8001 characters
+- **THEN** `closing_message` holds at most 8000 characters, says that some are left out, and names the file of the whole
+
+### Requirement: A good end's last words go into its event alone
+
+The last words that a good end closes with SHALL go into no notice, inbox or status of that end (`each-event-of-a-place-holds-its-own-facts`).
+
+#### Scenario: The place read back
+
+- **WHEN** the unit test `a_good_end_closes_with_the_agents_last_words` reads the place back from its events
+- **THEN** its stage's end holds none of the words
+
+### Requirement: A good end with no last words says none
+
+The `closing_message` of a good end SHALL be null where the agent said nothing, or where its profile reads last words from its terminal, whose bytes no event carries.
+
+#### Scenario: No last words
+
+- **WHEN** the unit test `a_good_end_with_no_last_words_leaves_them_empty` ends a stage delivered whose agent said nothing, and one whose agent's last words are read from its terminal
+- **THEN** each event's `closing_message` is null
+
 ### Requirement: An asking agent is kept open for its answer
 
 Where the terminal of its start hands a running agent words, the core

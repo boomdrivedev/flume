@@ -665,6 +665,7 @@ fn an_end_whose_head_was_not_read_names_none() {
             state: StageState::Delivered,
             head: Revision::unread(),
             report: None,
+            last_words: None,
             lines: vec![],
             round: None,
         };
@@ -682,6 +683,81 @@ fn an_end_whose_head_was_not_read_names_none() {
     assert!(!events
         .iter()
         .any(|event| matches!(event, Event::BranchHeadMoved(_))));
+}
+
+/// The one `StageEnded` of a place whose stage ended well as `state`, `said`
+/// its agent's last words, and that stage read from the events after a
+/// restart.
+fn ended_well(
+    world: &World,
+    state: StageState,
+    said: Option<&str>,
+) -> (flume_events::v10::StageEnded, StageHeld) {
+    let held = at_work(world);
+    let id = &held.place.id;
+    let identity = start(1, 0).identity;
+    world.store.put(id, held.clone());
+    if let Some(said) = said {
+        world.agent.set_last_words(&identity, said);
+    }
+    let head = flume_fakes::commit(7);
+    assert!(world.engine().ended(id, &identity, state, head, None));
+    world.store.restart();
+    let read = world.store.held(id).expect("the place");
+    let ended = the_one(world, |event| match event {
+        Event::V10StageEnded(of) => Some(of),
+        _ => None,
+    });
+    (ended, read.stages[0].clone())
+}
+
+/// A stage that ended well closes with its agent's last words, a repetition
+/// among them. The place's state, which its recipients and status read,
+/// holds none of them.
+#[test]
+fn a_good_end_closes_with_the_agents_last_words() {
+    let said = "1 sentence is left: it names no place";
+    for state in [
+        StageState::Delivered,
+        StageState::Finished,
+        StageState::Repeating,
+    ] {
+        let world = World::new();
+        let (ended, stage) = ended_well(&world, state, Some(said));
+        let closing = ended.closing_message.as_ref().expect("the last words");
+        assert_eq!(closing.text.to_string(), said, "{state:?}");
+        assert_eq!(closing.full_text_file.0, None, "{state:?}");
+        let end = stage.end.unwrap_or_default();
+        assert_eq!((end.words, end.last_words), (None, None), "{state:?}");
+    }
+}
+
+/// An agent that said nothing, or whose last words its profile reads from
+/// its terminal, leaves the closing message of a good end empty.
+#[test]
+fn a_good_end_with_no_last_words_leaves_them_empty() {
+    for said in [None, Some(" \n")] {
+        let world = World::new();
+        let (ended, _) = ended_well(&world, StageState::Delivered, said);
+        assert!(ended.closing_message.is_none(), "{said:?}");
+    }
+    let world = World::new();
+    world.agent.reads_from_its_terminal(&[Part::LastWords]);
+    let (ended, _) = ended_well(&world, StageState::Delivered, Some("of the record"));
+    assert!(ended.closing_message.is_none());
+}
+
+/// Last words over the most that an event holds are cut, say so, and name
+/// the file of the whole.
+#[test]
+fn a_good_ends_long_last_words_are_cut_and_say_so() {
+    let world = World::new();
+    let said = "é".repeat(8001);
+    let (ended, _) = ended_well(&world, StageState::Delivered, Some(&said));
+    let closing = ended.closing_message.as_ref().expect("the last words");
+    assert!(closing.text.chars().count() <= 8000);
+    assert!(closing.text.ends_with(" characters left out]"));
+    assert!(closing.full_text_file.is_some());
 }
 
 /// What a settle reads of a place with no branch is no head, and never its

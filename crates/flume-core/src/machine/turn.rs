@@ -1628,8 +1628,16 @@ impl<'a> Turn<'a> {
     }
 
     /// The end `end` of the current run of the stage at `index`, as
-    /// `state`, one of the states that end a run.
-    pub fn stage_ended(&mut self, index: usize, state: StageState, end: &StageEnd) {
+    /// `state`, one of the states that end a run. `last_words` are the
+    /// agent's at a good end, which closes with them; any other end closes
+    /// with its own words.
+    pub fn stage_ended(
+        &mut self,
+        index: usize,
+        state: StageState,
+        end: &StageEnd,
+        last_words: Option<&str>,
+    ) {
         let run_id = self.run(index);
         let stage = self.stage_name(index);
         let start = self.state.held.stages[index].start.as_ref();
@@ -1652,7 +1660,7 @@ impl<'a> Turn<'a> {
             StageState::NeverBegun => v10::Outcome::NeverBegun,
             _ => v10::Outcome::Failed,
         };
-        let words = self.text_or(end.words.as_deref());
+        let words = self.text_or(end.words.as_deref().or(last_words));
         let report = end.report.as_deref().map(|text| self.hidden(text));
         let last_words = end.last_words.as_deref().map(|text| self.hidden(text));
         let made = (!end.made.is_empty()).then(|| {
@@ -1995,6 +2003,7 @@ impl<'a> Turn<'a> {
             }
             // What the turn holds of it says how it ended.
             CallerAsk::Ended(_)
+            | CallerAsk::LastWords { .. }
             | CallerAsk::NoRecord(_)
             | CallerAsk::BranchKept(_)
             | CallerAsk::SentBack { .. }
