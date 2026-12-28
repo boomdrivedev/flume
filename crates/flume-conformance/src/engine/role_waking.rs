@@ -402,7 +402,7 @@ fn declare_turn(world: &World, address: &str, plan: Stage, run: RoleRun) {
 /// As `declare_turn`, `turn` landing where `lands`.
 fn declare_turn_landing(world: &World, address: &str, plan: Stage, run: RoleRun, lands: bool) {
     use crate::seams::kinds::{entry, hash_of};
-    let mut turn = kind("turn", lands, vec![plan]);
+    let mut turn = ends_by_itself(kind("turn", lands, vec![plan]));
     turn.version = 1;
     turn.label = Some("planning".into());
     world.host.set_source(ACME, ACME_KINDS);

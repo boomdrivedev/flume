@@ -19,7 +19,7 @@ sidebar:
 | `flume stop <place>` | End the place's agent and nothing else. |
 | `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered. |
 | `flume drop <place>` | Give up the place's work, and tidy it. |
-| `flume done <place>` | Declare complete the work of a place whose kind does not land, and tidy it. |
+| `flume done <place>` | Declare complete the work of a place whose kind does not land, and tidy it, where its last stage is `manual` or before its end. |
 | `flume priority <place> <n>` | Set the place's priority in the host's queue. |
 | `flume tidy [<place>]` | Remove what is over, for one place or every place. |
 | `flume settle [<place>]` | Move a place, or every place, on; with `--every <time>`, the places where something is pending, as a watch over the host. |

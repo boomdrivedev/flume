@@ -191,6 +191,7 @@ pub fn flumes_own() -> Vec<Kind> {
     through_its_tool.stages[2].prompt = "Verify {{change}} against the work, commit the report, and archive it through its change tool's own archive.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}".into();
     own.push(through_its_tool);
     let chart_stage = |deliverable: Deliverable, prompt: &str| ChartStage {
+        policy: Policy::Auto,
         command: None,
         standing: None,
         context: None,

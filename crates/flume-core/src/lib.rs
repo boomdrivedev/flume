@@ -225,7 +225,7 @@ pub struct Engine {
     /// (flume-host-decides-each-places-events-in-turn).
     settling: Mutex<BTreeSet<PlaceId>>,
     /// The places that this engine is dropping, or ending as done, whose
-    /// work the settle before the act submits no more
+    /// work the settle before the act neither submits nor ends by itself
     /// (a-drop-or-a-done-makes-the-work-over).
     ending: Mutex<BTreeSet<PlaceId>>,
     /// Where flume host runs a launch's readiness beside the task of its

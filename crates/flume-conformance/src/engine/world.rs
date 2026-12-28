@@ -726,8 +726,15 @@ pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stag
     }
 }
 
-/// A kind of a repository's or a launch's, at version 1.
-pub fn kind(name: &str, lands: bool, stages: Vec<Stage>) -> Kind {
+/// A kind of a repository's or a launch's, at version 1. One that lands
+/// nothing ends in a manual stage where that stage delivers something, so its
+/// place stands for its caller's word at its end and a scenario reads it there;
+/// [`ends_by_itself`] gives the kind that asks for no word
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub fn kind(name: &str, lands: bool, mut stages: Vec<Stage>) -> Kind {
+    if let Some(last) = stages.last_mut().filter(|_| !lands) {
+        last.policy = Policy::Manual;
+    }
     Kind {
         name: name.into(),
         version: 1,
@@ -748,14 +755,20 @@ pub fn kind(name: &str, lands: bool, stages: Vec<Stage>) -> Kind {
 /// kinds profile gives it: `text` its table spelled alone, which the fake
 /// kinds reads back through weir's crate, landing where `text` says
 /// `lands = true`, and `stages` each stage-template state's parameters by
-/// its path.
+/// its path. Each stage of one that lands nothing is manual, as [`kind`]'s
+/// last is.
 pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Kind {
+    let lands = text.contains("lands = true");
+    let policy = match lands {
+        true => Policy::Auto,
+        false => Policy::Manual,
+    };
     Kind {
         name: name.into(),
         version: 1,
         branch_prefix: name.into(),
         starts_unready: false,
-        lands: text.contains("lands = true"),
+        lands,
         agents: KindSettings::default(),
         label: None,
         stages: vec![],
@@ -767,16 +780,36 @@ pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Ki
             text: text.into(),
             stages: stages
                 .into_iter()
-                .map(|(path, stage)| (path.to_string(), stage))
+                .map(|(path, stage)| (path.to_string(), ChartStage { policy, ..stage }))
                 .collect(),
         }),
     }
+}
+
+/// `kind` with each stage that delivers something auto, so a place of one that
+/// lands nothing is over at its end with no caller's word
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+pub fn ends_by_itself(mut kind: Kind) -> Kind {
+    for stage in &mut kind.stages {
+        if !stage.deliverables.is_empty() && !stage.proposes() {
+            stage.policy = Policy::Auto;
+        }
+    }
+    for stage in kind
+        .statechart
+        .iter_mut()
+        .flat_map(|of| of.stages.values_mut())
+    {
+        stage.policy = Policy::Auto;
+    }
+    kind
 }
 
 /// A stage template's parameters: `agents`, joined by all, delivering
 /// `deliverable`, its sessions' prompt `prompt`.
 pub fn chart_stage(agents: ChartAgents, deliverable: Deliverable, prompt: &str) -> ChartStage {
     ChartStage {
+        policy: Policy::Auto,
         command: None,
         standing: None,
         context: None,
@@ -921,6 +954,16 @@ impl World {
             .iter()
             .find(|held| held.name == stage)
             .map(|held| held.state)
+    }
+
+    /// Has the place `id` kept once its work is over, by a file that nobody
+    /// committed, so its held state is read after its end.
+    pub fn keeps(&self, id: &PlaceId) {
+        let holds = Holds {
+            untracked: vec!["kept.txt".into()],
+            ..Holds::default()
+        };
+        self.place.set_holds(&id.0, holds);
     }
 
     /// The prompt the start under `identity` was opened with.

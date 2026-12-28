@@ -2359,14 +2359,14 @@ impl PlaceState {
         };
         let exit = of.exit_code.0.and_then(|code| i32::try_from(code).ok());
         // The store holds an exit that its kind took as a failed run's end,
-        // whose words say where it went.
+        // or an exit 0 as a delivered run's, whose words say where it went.
         let went_to = exit
-            .filter(|_| state == StageState::Failed)
+            .filter(|_| matches!(state, StageState::Failed | StageState::Delivered))
             .zip(words.as_deref())
             .and_then(|(exit, words)| crate::command::went_to(&stage.name, exit, words));
         let state = match went_to {
-            Some(_) => StageState::Exited,
-            None => state,
+            Some(_) if state == StageState::Failed => StageState::Exited,
+            _ => state,
         };
         let ran = (of.exit_code.is_some() || of.output_file.is_some()).then(|| Ran {
             exit,

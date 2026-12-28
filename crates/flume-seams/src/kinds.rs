@@ -134,6 +134,11 @@ pub struct ChartStage {
     /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Vec<ContextEntry>>,
+    /// Who ends the stage (a-stages-end-takes-the-policy-auto-or-manual): a
+    /// place whose kind lands nothing waits for its caller's word where the
+    /// stage that a region ran last is manual.
+    #[serde(default, skip_serializing_if = "Policy::is_auto")]
+    pub policy: Policy,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
@@ -309,6 +314,12 @@ pub enum Policy {
     Auto,
     /// The stage also waits for a person's word.
     Manual,
+}
+
+impl Policy {
+    fn is_auto(&self) -> bool {
+        *self == Policy::Auto
+    }
 }
 
 impl Stage {

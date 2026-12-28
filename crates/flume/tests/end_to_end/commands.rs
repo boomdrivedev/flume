@@ -4098,7 +4098,8 @@ fn a_launch_keeps_its_params_file_whole() {
 /// A declaration the launch carries of `moving`, beside its program
 /// `bin/move` holding `script`: its one state `move` runs `bin/move
 /// {{params}}` by the command template, on to `done` once it passes; it
-/// takes no failure and lands nowhere.
+/// takes no failure and lands nowhere, its stage manual, so its place stands at
+/// its end for its caller's word.
 fn moving_kinds(host: &Host, script: &str) -> String {
     let dir = host.scratch.path("moving");
     std::fs::create_dir_all(dir.join("bin")).expect("the programs' folder");
@@ -4120,7 +4121,7 @@ initial = "move"
 
 [kinds.moving.regions.main.states.move]
 machine = "command"
-params = { command = ["bin/move", "{{params}}"] }
+params = { command = ["bin/move", "{{params}}"], policy = "manual" }
 transitions = [{ when = { final = "passed" }, to = "done" }]
 
 [kinds.moving.regions.main.states.done]

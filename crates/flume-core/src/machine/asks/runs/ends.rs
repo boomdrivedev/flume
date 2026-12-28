@@ -11,7 +11,7 @@ use crate::reading::lines_from;
 use crate::start::Starts;
 use flume_seams::*;
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a settle read of the running stage of the start under `identity`,
 /// whose agent it read at `at`, against the stage's `limit`: since when its
@@ -816,22 +816,23 @@ impl Decides for EndedQuiet {
     }
 }
 
-/// A role's run whose last stage delivered or finished, its agent ended, is
-/// done with no caller's word. A role's run whose kind lands is submitted as
-/// any place's. It answers whether this ended it.
+/// The run of a place whose kind lands nothing reached its kind's end, its
+/// agent ended, and is done with no caller's word. A place whose kind lands
+/// is submitted instead. It answers whether this ended it
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
 #[derive(Clone, Debug)]
-pub(crate) struct RoleRunOver {
-    /// The head of the branch that flume keeps of the run.
+pub(crate) struct RunOver {
+    /// The head of the branch that flume keeps of the place.
     pub head: Option<Revision>,
 }
 
-/// The words of the end of a role's run that is over by itself.
-pub(crate) const RUN_OVER: &str = "the role's run is over: its last stage ended";
+/// The words of the end of a place that is over by itself at its kind's end.
+pub(crate) const RUN_OVER: &str = "its run reached its kind's end, and its kind lands nothing";
 
-/// The end of a role's run that is over by itself, at `now`, with `head`,
-/// that of the branch that flume keeps of it.
-pub(crate) fn run_ended(head: Option<Revision>, now: Seconds) -> EndHeld {
-    EndHeld {
+/// Makes the work of `held` over by itself, at `now`, with `head`, that of
+/// the branch that flume keeps of it.
+pub(crate) fn end_run(held: &mut HeldState, head: Option<Revision>, now: Seconds) {
+    held.ends.push(EndHeld {
         of: EndOf::Over {
             over: Over::Done,
             words: Some(RUN_OVER.into()),
@@ -841,35 +842,64 @@ pub(crate) fn run_ended(head: Option<Revision>, now: Seconds) -> EndHeld {
         delivery_recorded: false,
         answer: None,
         claim: None,
+    });
+    held.phase = Phase::Over {
+        over: Over::Done,
+        kept: None,
+    };
+}
+
+/// Whether `held` is a live place whose kind lands nothing and stands at its
+/// kind's end, with no word of a person owed there: a final state in each top
+/// region of a statechart kind with no decision standing, or the last stage of
+/// a simple kind delivered or finished. A manual last stage owes the caller's
+/// word (a-stages-end-takes-the-policy-auto-or-manual).
+pub(crate) fn at_its_end(held: &HeldState) -> bool {
+    if held.phase != Phase::Live || held.place.kind.lands {
+        return false;
     }
-}
-
-/// Whether `held` is a live role's run whose last stage delivered or
-/// finished, its agent ended, and whose kind does not land.
-pub(crate) fn role_run_over(held: &HeldState) -> bool {
-    let last = held.stages.len().checked_sub(1);
-    let delivered = last
+    if let Some(chart) = &held.chart {
+        return chart.over && chart.decisions.is_empty() && !manual_at_the_end(held);
+    }
+    held.stages
+        .len()
+        .checked_sub(1)
         .filter(|last| held.current == Some(*last))
-        .is_some_and(|last| {
-            let stage = &held.stages[last];
-            matches!(stage.state, StageState::Delivered | StageState::Finished)
-                && !stage.start.as_ref().is_some_and(|start| !start.exited())
-        });
-    delivered && held.role.is_some() && !held.place.kind.lands && held.phase == Phase::Live
+        .is_some_and(|last| match held.stages[last].state {
+            StageState::Delivered => !held.declared(last).waits_for_word(),
+            StageState::Finished => true,
+            _ => false,
+        })
 }
 
-impl Decides for RoleRunOver {
+/// Whether the stage that a top region of the statechart of `held` ran last is
+/// manual.
+fn manual_at_the_end(held: &HeldState) -> bool {
+    let mut last: BTreeMap<&str, usize> = BTreeMap::new();
+    for (index, stage) in held.stages.iter().enumerate() {
+        if let Some(session) = &stage.session {
+            let region = session.stage.split('.').next().unwrap_or_default();
+            last.insert(region, index);
+        }
+    }
+    last.values()
+        .any(|index| held.declared(*index).waits_for_word())
+}
+
+/// Whether the work of `held` is over by itself now: it stands at its kind's
+/// end ([`at_its_end`]) and no agent of it runs.
+pub(crate) fn run_over(held: &HeldState) -> bool {
+    at_its_end(held) && held.live_start().is_none()
+}
+
+impl Decides for RunOver {
     type Told = bool;
 
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
-        if !role_run_over(held) {
+        if !run_over(held) {
             return Step::Keep(false);
         }
-        held.ends.push(run_ended(self.head.clone(), now));
-        held.phase = Phase::Over {
-            over: Over::Done,
-            kept: None,
-        };
+        end_run(held, self.head.clone(), now);
         Step::Write(true)
     }
 }

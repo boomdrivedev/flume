@@ -35,6 +35,7 @@ pub mod kept_branches;
 pub mod kept_words;
 pub mod kind_sources;
 pub mod labels;
+pub mod lands_nothing;
 pub mod late_opens;
 pub mod launch_ends;
 pub mod launch_ids;
@@ -155,6 +156,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(statechart_runs::scenarios());
     every.extend(command_stages::scenarios());
     every.extend(conflict_commands::scenarios());
+    every.extend(lands_nothing::scenarios());
     every.extend(nothing_left::exits_read());
     every.extend(nothing_left::not_submitted());
     every.extend(nothing_left::quick_versions());

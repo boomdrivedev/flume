@@ -366,8 +366,12 @@ pub fn what_ended(of: &EndOf) -> String {
                 ),
                 None => stage.clone(),
             };
+            let taken = end.ran.as_ref().and_then(Ran::taken);
             match state {
-                StageState::Delivered => format!("{stage} delivered"),
+                StageState::Delivered => match taken {
+                    Some(taken) => format!("{stage} {taken}"),
+                    None => format!("{stage} delivered"),
+                },
                 StageState::EndedShort if end.needs == Some(StopKind::FoundWork) => {
                     format!("{stage} found work")
                 }
@@ -392,7 +396,7 @@ pub fn what_ended(of: &EndOf) -> String {
                 },
                 StageState::Stuck => format!("{stage} stuck"),
                 StageState::Failed => format!("{stage} failed"),
-                StageState::Exited => match end.ran.as_ref().and_then(Ran::taken) {
+                StageState::Exited => match taken {
                     Some(taken) => format!("{stage} {taken}"),
                     None => format!("{stage} exited"),
                 },

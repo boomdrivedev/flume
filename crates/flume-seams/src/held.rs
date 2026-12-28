@@ -2340,7 +2340,8 @@ pub enum StageState {
     /// A command stage's run that failed: its command exited otherwise
     /// than 0, or exited 0 with nothing committed, began otherwise than
     /// its start recorded, or stopped with no exit recorded. An exit that
-    /// a transition of its state takes is [`StageState::Exited`] instead.
+    /// a transition of its state takes is [`StageState::Exited`] instead, and
+    /// an exit 0 taken so is [`StageState::Delivered`].
     Failed,
     /// A command stage's run whose exit its kind took: a transition of its
     /// state that reads the exit moved on by it, to the state that

@@ -49,6 +49,7 @@ pub fn command_stage(
     limit: Option<u32>,
 ) -> ChartStage {
     ChartStage {
+        policy: Policy::Auto,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
