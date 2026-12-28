@@ -1085,14 +1085,18 @@ impl Engine {
         made: Option<&MemberMove>,
     ) -> Answer {
         let mut tidy = Tidied::default();
+        let before = self.store.read(place).map(|read| read.state);
         tidy.add(self.settle_ending(place));
         let Some(read) = self.store.read(place) else {
             // It landed and was tidied as this act settled it.
             let tidied = self.tidied_of(place).into_iter();
             let newest = tidied.filter_map(|id| self.store.read(&id)).last();
             let landed = newest.and_then(|read| landed_as(&read.state, place));
-            tidy.landed
-                .extend(landed.filter(|_| tidy.removed.contains(place)));
+            // A place that owes nobody its end keeps no document, and its
+            // drive's store alone says that it landed.
+            let landed = landed.filter(|_| tidy.removed.contains(place));
+            let landed = landed.or_else(|| self.landed_in_store(before.as_ref()?, place));
+            tidy.landed.extend(landed);
             return Answer::Acted {
                 act,
                 place: place.clone(),
@@ -1165,6 +1169,18 @@ impl Engine {
             tidy: Some(only(tidy, place)),
             key: None,
         }
+    }
+
+    /// The place `place` as landed, where the store of its drive holds that
+    /// end of `held`, whose state this computer let go of.
+    fn landed_in_store(&self, held: &HeldState, place: &PlaceId) -> Option<PlaceLanded> {
+        let id = crate::drive::store_id(held.trace.as_ref())?;
+        let ended = self.drive_of(&held.place).place(&id).ok()??.ended?;
+        let commit = ended.commit.filter(|_| ended.outcome == "landed")?;
+        Some(PlaceLanded {
+            place: place.clone(),
+            commit: Revision::new(commit),
+        })
     }
 
     /// Ends a conversation's agent once quiet, one not quiet only when

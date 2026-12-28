@@ -124,6 +124,17 @@ fn a_lapsed_lease_stops_its_place_until_it_is_renewed() {
 }
 
 #[test]
+fn a_replaced_lease_stops_its_place_before_it_is_dropped() {
+    let (world, store) = world();
+    let (place, _) = launched(&world, &store);
+    let held = world.store.held(&place).expect("the place");
+    offer(&world, &store, 2);
+    let words = world.engine().lease_lapsed(&held);
+    let words = words.expect("no leave to go on");
+    assert!(words.contains("offered again"), "{words}");
+}
+
+#[test]
 fn a_place_whose_lease_cannot_be_read_starts_nothing() {
     let (world, store) = world();
     let (place, _) = launched(&world, &store);

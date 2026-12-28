@@ -616,15 +616,7 @@ impl Engine {
         let Some(offer) = drive.offer_of(&lease.launch)? else {
             return Ok(false);
         };
-        if offer.lease > lease.number {
-            return Ok(true);
-        }
-        if offer.offer.planned_work.is_none() {
-            return Ok(false);
-        }
-        let offers = drive.offers()?.into_iter();
-        let mut later = offers.skip_while(|of| of.launch != offer.launch);
-        Ok(later.any(|of| of.tries_the_work_of(&offer)))
+        self.replaced(drive.as_ref(), &offer, lease.number)
     }
 
     /// The head of the branch of `place` that a newer lease of its launch, or

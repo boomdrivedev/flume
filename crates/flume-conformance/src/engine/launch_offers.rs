@@ -1927,11 +1927,15 @@ fn try_of(world: &World, launch: &str, work: &str) -> Offer {
 }
 
 /// The first try of `offer`'s work, launched, with one commit on its branch
-/// and nothing merged, and ended where `ended`: its place and that commit.
+/// and nothing merged, and ended where `ended`, by a drop while flume host
+/// keeps its watch: its place and that commit. Where it is not ended, no watch
+/// is kept, as on a computer that wakes after a night, so what drops the place
+/// settles it first.
 fn first_try(world: &World, offer: &Offer, ended: bool) -> Result<(PlaceId, Revision), String> {
     let id = launched_from(world, offer)?;
     let head = world.commit(&format!("{}/{}", offer.kind, offer.name), &["mend.rs"]);
     if ended {
+        world.keep_watch();
         let dropped = world.engine().drop_place(&id, true);
         ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
         world.offers_drive().settle();
@@ -2124,6 +2128,7 @@ fn kept_by_hand(world: &World, from: Option<&Revision>) -> Result<Revision, Stri
     let id = launched(&world.engine().launch(&asked))?.place;
     world.settle(&id);
     let head = world.commit("fix/store-drives", &["by-hand.rs"]);
+    world.keep_watch();
     let dropped = world.engine().drop_place(&id, true);
     ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
     Ok(head)
@@ -2145,6 +2150,7 @@ fn kept_for_another_drive(world: &World) -> Result<Revision, String> {
     let id = World::id("fix", "store-drives");
     world.settle(&id);
     let head = world.commit("fix/store-drives", &["mend.rs"]);
+    world.keep_watch();
     let dropped = world.engine().drop_place(&id, true);
     ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
     store.settle();

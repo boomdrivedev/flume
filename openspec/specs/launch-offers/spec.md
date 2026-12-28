@@ -238,7 +238,12 @@ While its lease's expiry is at or before the host's clock, a place SHALL start n
 
 ### Requirement: A replaced lease drops its place
 
-Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`). While an older place of the launch cannot be dropped or stands untidied, flume host SHALL leave the newer lease, and SHALL say in its log and in status what it waits on.
+Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`). While an older place of the launch cannot be dropped or stands untidied, flume host SHALL leave the newer lease, and SHALL say in its log and in status what it waits on. From the offer of the newer lease, or of a later try of its work, until its end the old place SHALL start no stage run and submit nothing (`a-lease-replaced-drops-its-old-place`).
+
+#### Scenario: A finished stage under a replaced lease
+
+- **WHEN** the unit test `a_replaced_lease_stops_its_place_before_it_is_dropped` offers a launch at lease 2 while its place at lease 1 stands, and the engine scenario `a_newer_lease_goes_on_from_a_kept_branch` does so with a commit of a quiet agent on its branch and no watch kept over the host
+- **THEN** the old place has no leave to start or submit, nothing of it lands, and the new place goes on from its commit
 
 #### Scenario: An offer at the next number
 
@@ -295,6 +300,11 @@ A launch from a take of a lease whose launch, or an earlier try of whose work, h
 
 - **WHEN** the same engine scenario has the half built unit's place hold a file that is not committed
 - **THEN** the base place goes on, the unit's lease 2 waits naming the folder and the file, and the unit goes on from its commit once the file is gone
+
+#### Scenario: A second try over real git
+
+- **WHEN** the test `a_second_offer_stands_on_the_commit_of_the_first_try` commits in the worktree of a first try over a real git repository, has it dropped by its caller or by the second offer after its computer slept, and offers the work again
+- **THEN** the second try's worktree stands on that commit, on the same branch, and the base did not move
 
 #### Scenario: A second try of a unit
 
