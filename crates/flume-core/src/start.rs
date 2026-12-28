@@ -1547,6 +1547,7 @@ impl Engine {
             ) => OpenIn::Session { name },
             (None, _) => OpenIn::Own,
         };
+        self.asked.forget_all();
         let opened = terminal.open(
             &place,
             &folder,

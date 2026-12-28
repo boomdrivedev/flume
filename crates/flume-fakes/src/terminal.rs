@@ -420,6 +420,8 @@ struct Running {
     no_program: bool,
     state: AgentState,
     schedule: Vec<(Seconds, AgentState)>,
+    /// The state it reads once its state was asked once more.
+    after_next: Option<AgentState>,
     carried: bool,
     command: AgentCommand,
     at: OpenIn,
@@ -440,6 +442,7 @@ impl Running {
             no_program: false,
             state,
             schedule: vec![],
+            after_next: None,
             carried: false,
             command,
             at: OpenIn::Own,
@@ -545,6 +548,14 @@ impl FakeTerminal {
     pub fn schedule(&self, agent: &Identity, at: Seconds, state: AgentState) {
         if let Some(running) = lock(&self.state).agents.get_mut(&agent.to_string()) {
             running.schedule.push((at, state));
+        }
+    }
+
+    /// The agent reads `state` once its state was asked once more, as one
+    /// that began to work just after flume read it.
+    pub fn after_next_state(&self, agent: &Identity, state: AgentState) {
+        if let Some(running) = lock(&self.state).agents.get_mut(&agent.to_string()) {
+            running.after_next = Some(state);
         }
     }
 
@@ -1445,7 +1456,15 @@ impl Terminal for FakeTerminal {
         if !self.holds_agents() {
             return AgentState::Unknown;
         }
-        self.read(&agent.to_string())
+        let state = self.read(&agent.to_string());
+        let next = lock(&self.state)
+            .agents
+            .get_mut(&agent.to_string())
+            .and_then(|running| running.after_next.take());
+        if let Some(next) = next {
+            self.set_state(agent, next);
+        }
+        state
     }
 
     /// Whether it holds its agents, as scripted: true until
