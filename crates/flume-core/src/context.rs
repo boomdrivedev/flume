@@ -321,6 +321,16 @@ pub struct ContextsUnread(Mutex<Remembered>);
 struct Remembered {
     waits: BTreeMap<StageOf, ContextWait>,
     reads: BTreeSet<StageOf>,
+    /// When flume host's clock last rang.
+    rung: Option<Seconds>,
+}
+
+impl Remembered {
+    /// When each source may be asked again that the clock did not ring for.
+    fn to_come(&self) -> impl Iterator<Item = Seconds> + '_ {
+        let times = self.waits.values().map(|wait| wait.at + AGAIN);
+        times.filter(|at| self.rung.is_none_or(|rung| *at > rung))
+    }
 }
 
 /// A stage's wait on a source of its context, since the ask that failed
@@ -386,20 +396,25 @@ impl ContextsUnread {
     /// whose start is made now comes to wait only after its read, so its
     /// wait stays.
     pub(crate) fn keep_only(&self, waiting: &BTreeSet<StageOf>) {
-        let Remembered { waits, reads } = &mut *lock(&self.0);
+        let Remembered { waits, reads, .. } = &mut *lock(&self.0);
         waits.retain(|of, _| waiting.contains(of) || reads.contains(of));
     }
 
     /// How long after `now` the soonest source may be asked again; none for a
-    /// moment that has passed, so a stage short of room makes no loop of
-    /// settles.
+    /// moment that the clock rang for ([`ContextsUnread::rings`]), so a stage
+    /// short of room makes no loop.
     pub(crate) fn next(&self, now: Seconds) -> Option<Seconds> {
-        lock(&self.0)
-            .waits
-            .values()
-            .filter_map(|wait| (wait.at + AGAIN).checked_sub(now))
-            .filter(|left| *left > 0)
-            .min()
+        let memory = lock(&self.0);
+        memory.to_come().min().map(|at| at.saturating_sub(now))
+    }
+
+    /// The clock rings at `now`: whether a source may be asked again since it
+    /// last rang.
+    pub(crate) fn rings(&self, now: Seconds) -> bool {
+        let mut memory = lock(&self.0);
+        let due = memory.to_come().any(|at| at <= now);
+        memory.rung = Some(now);
+        due
     }
 }
 
@@ -611,8 +626,8 @@ impl Engine {
 mod tests {
     use super::*;
 
-    /// stage-context's "When the next settle is due": the time left to the
-    /// minute's end, and none once it has passed.
+    /// stage-context's "When the source is asked again": the time left to the
+    /// minute's end, for which the clock rings once.
     #[test]
     fn a_wait_on_a_source_is_due_a_minute_after_its_read() {
         let memory = ContextsUnread::default();
@@ -628,11 +643,14 @@ mod tests {
         memory.keep(&of, Some(wait.clone()));
         assert_eq!(memory.next(1045), Some(15), "45 seconds after");
         assert!(!wait.due(1045));
-        assert_eq!(memory.next(1075), None, "75 seconds after");
+        assert!(!memory.rings(1045), "nothing is due");
+        assert_eq!(memory.next(1075), Some(0), "75 seconds after");
         assert!(wait.due(1075));
+        assert!(memory.rings(1075), "the clock rings for it");
+        assert!(!memory.rings(1075), "once");
+        assert_eq!(memory.next(1075), None, "no loop for a stage short of room");
         let later = (PlaceId::new("/r/places/fix--two"), 0);
         memory.keep(&later, Some(ContextWait { at: 1040, ..wait }));
-        assert_eq!(memory.next(1045), Some(15), "the soonest of two");
         assert_eq!(memory.next(1075), Some(25), "the one still to come");
         memory.keep_only(&BTreeSet::from([of]));
         assert_eq!(memory.next(1075), None, "a stage that waits no longer");

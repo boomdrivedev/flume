@@ -28,7 +28,6 @@ use crate::deliveries::{
 };
 use crate::ends::{carried_item, notice_of};
 use crate::hibernate::hibernation_claimed;
-use crate::joined::SharedState;
 use crate::machine::asks::requests::DeliveriesOwed;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
@@ -129,18 +128,13 @@ pub(crate) enum Carries {
 
 /// The stage's state and the start of `documents` whose identity is
 /// `identity`, as a claim names it.
-fn start_of<'a>(
-    documents: &'a [SharedState],
-    identity: &str,
-) -> Option<(StageState, &'a StartHeld)> {
-    documents.iter().find_map(|held| {
-        held.stages.iter().find_map(|stage| {
-            stage
-                .start
-                .as_ref()
-                .filter(|start| start.identity.to_string() == identity)
-                .map(|start| (stage.state, start))
-        })
+fn start_of<'a>(held: &'a HeldState, identity: &str) -> Option<(StageState, &'a StartHeld)> {
+    held.stages.iter().find_map(|stage| {
+        stage
+            .start
+            .as_ref()
+            .filter(|start| start.identity.to_string() == identity)
+            .map(|start| (stage.state, start))
     })
 }
 
@@ -149,7 +143,6 @@ fn start_of<'a>(
 #[derive(Default)]
 pub(crate) struct Told {
     standing: Option<Standing>,
-    places: Option<Vec<SharedState>>,
 }
 
 /// The agent of a place's live start as one settle tells it, read once and
@@ -213,7 +206,7 @@ impl Engine {
         identity: &Identity,
         carries: Carries,
     ) -> Option<StartBatch> {
-        self.settle_start_claims(&self.every_held());
+        self.settle_start_claims();
         let ended: Vec<Claimed> = self
             .claims_read()
             .iter()
@@ -260,8 +253,9 @@ impl Engine {
     /// the start is live and its prompt not yet received; and otherwise let
     /// go of, recording nothing, as for a start read never begun or ended
     /// before its prompt was received, so the next start carries them, or
-    /// for a claim whose delivery was confirmed meanwhile.
-    fn settle_start_claims(&self, documents: &[SharedState]) {
+    /// for a claim whose delivery was confirmed meanwhile. It reads the place
+    /// of each such start and no other.
+    fn settle_start_claims(&self) {
         let claims = self.claims_read();
         if claims.iter().all(|claim| claim.start.is_none()) {
             return;
@@ -270,7 +264,8 @@ impl Engine {
         let mut let_go: Vec<Claimed> = vec![];
         for claim in claims.iter().filter(|claim| claim.start.is_some()) {
             let start = claim.start.as_deref().unwrap_or_default();
-            match start_of(documents, start) {
+            let held = self.place_where(|held| start_of(held, start).is_some());
+            match held.as_deref().and_then(|held| start_of(held, start)) {
                 Some((_, start)) if start.prompt.received_at.is_some() => {
                     if stands(claim, &owing) && !owing.unread(&claim.drive) {
                         let at = start.prompt.received_at.unwrap_or(claim.at);
@@ -295,13 +290,6 @@ impl Engine {
             }
         }
         self.release_claims(&let_go);
-    }
-
-    /// Settles the claims of the starts, where any stands.
-    fn settle_any_start_claims(&self) {
-        if self.claims_read().iter().any(|claim| claim.start.is_some()) {
-            self.settle_start_claims(&self.every_held());
-        }
     }
 
     /// Writes the place `id` where an end of it has a delivery to record,
@@ -347,7 +335,7 @@ impl Engine {
             None => owed_recipients(&self.owing()),
         };
         self.record_answered();
-        self.settle_any_start_claims();
+        self.settle_start_claims();
         let mut told = Told::default();
         for recipient in recipients {
             self.hand_batch(&recipient, &mut told);
@@ -411,16 +399,8 @@ impl Engine {
             }
         }
         if addressed {
-            let places = told.places.get_or_insert_with(|| self.every_held());
-            let id = places
-                .iter()
-                .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
-                .find(|held| Self::address_of(held).as_deref() == Some(recipient))
-                .map(|held| held.place.id.clone());
-            if let Some(id) = id {
-                if let Some(read) = self.store.read(&id) {
-                    self.tell_place(&read.state, recipient, now, last.as_ref(), passed);
-                }
+            if let Some(held) = self.place_at(recipient) {
+                self.tell_place(&held, recipient, now, last.as_ref(), passed);
                 return;
             }
             if of_a_place {

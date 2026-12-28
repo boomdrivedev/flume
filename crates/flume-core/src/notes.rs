@@ -17,7 +17,7 @@
 //! whose brief cannot be filled stays owed, and one refused otherwise is
 //! held with its words and never launched again.
 
-use crate::joined::Read;
+use crate::joined::SharedState;
 use crate::machine::words;
 use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
 use flume_seams::limits::PlaceName;
@@ -263,19 +263,19 @@ impl Engine {
         });
     }
 
-    /// Keeps the origin of each of `documents`' places that names one and
+    /// Keeps the origin of each place of `every` that names one and
     /// has none kept in its drive's notes, as its launch keeps it: a place
     /// whose command died between its make and its keep. Of two places of
     /// one origin, the later launched is kept. A drive whose notes keep
     /// each is not written.
-    fn keep_held_origins(&self, documents: &[Read]) {
+    fn keep_held_origins(&self, every: &[SharedState]) {
         let now = self.host.now();
         let mut by_drive: BTreeMap<String, BTreeMap<String, OriginKept>> = BTreeMap::new();
-        for read in documents {
-            let Some((origin, kept)) = origin_kept(&read.state, now) else {
+        for held in every {
+            let Some((origin, kept)) = origin_kept(held, now) else {
                 continue;
             };
-            let origins = by_drive.entry(read.state.place.drive.clone()).or_default();
+            let origins = by_drive.entry(held.place.drive.clone()).or_default();
             if origins
                 .get(&origin)
                 .is_none_or(|other| other.launched_at <= kept.launched_at)
@@ -331,8 +331,8 @@ impl Engine {
     /// for its profile and changes nothing else, and holds back no other
     /// drive (no-drive-delays-another-drives-work).
     pub(crate) fn read_sends(&self) {
-        self.keep_held_origins(&self.store.read_every());
-        for drive in self.served_drives(&self.held_drives()) {
+        self.keep_held_origins(&self.known());
+        for drive in self.served_drives(&self.known_drives()) {
             let Some(notes) = self.drive_notes(&drive) else {
                 continue;
             };

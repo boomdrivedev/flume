@@ -21,11 +21,10 @@
 //! run in it. sluice host sends a `document` line for a folder when it is
 //! added and each time its overview changes. flume reads of each document
 //! only each branch's name, its records' `version`, which moves on every
-//! write, its `revision` and whether it is `gone`: a document whose
-//! reading differs from the folder's last is a change heard in each
-//! repository followed there, and the
-//! first document of a folder, sent as it is added, is told as its first
-//! reading, since a settle has just read it. Each overview is handed whole to
+//! write, its `revision` and whether it is `gone`: each branch whose
+//! reading differs from the folder's last is a change of that branch, heard
+//! in each repository followed there. The first document of a folder, sent
+//! as it is added, is told as its first reading. Each overview is handed whole to
 //! the profile's memory of the folder ([`super::ask::hear`]), which answers a
 //! settle from it, and drops it once the folder is followed no more or the
 //! subscription ends. An `error` line, or a line flume cannot read,
@@ -100,10 +99,14 @@ fn folder_of(repository: &str) -> String {
     Reader::at(repository).path().to_string_lossy().into_owned()
 }
 
+/// A branch's name, its records' version, its revision and whether it is
+/// gone; the folder itself under the empty name, where it is gone.
+type Branch = (String, Value, Value, bool);
+
 /// What flume reads of a folder's overview: each branch's name, records'
 /// version, revision and whether it is gone, and whether the folder
 /// itself is.
-pub fn reading(overview: &Value) -> Vec<(String, Value, Value, bool)> {
+pub fn reading(overview: &Value) -> Vec<Branch> {
     let mut read: Vec<_> = overview
         .get("branches")
         .and_then(Value::as_array)
@@ -122,6 +125,17 @@ pub fn reading(overview: &Value) -> Vec<(String, Value, Value, bool)> {
         read.push((String::new(), Value::Null, Value::Null, true));
     }
     read
+}
+
+/// The branches whose readings in `before` and `now` differ, one that only
+/// one of them holds among them.
+fn moved<'a>(before: &'a [Branch], now: &'a [Branch]) -> BTreeSet<&'a str> {
+    let one_way = |of: &'a [Branch], other: &'a [Branch]| {
+        of.iter()
+            .filter(|branch| !other.contains(branch))
+            .map(|branch| branch.0.as_str())
+    };
+    one_way(before, now).chain(one_way(now, before)).collect()
 }
 
 /// The subscription of the host's sluice host, its socket found at each
@@ -161,7 +175,7 @@ struct Held {
     /// two names of one repository share its folder.
     folders: BTreeMap<String, BTreeSet<String>>,
     /// Each folder's last reading.
-    read: BTreeMap<String, Vec<(String, Value, Value, bool)>>,
+    read: BTreeMap<String, Vec<Branch>>,
 }
 
 impl Held {
@@ -228,10 +242,16 @@ impl Held {
         let now = reading(&document["overview"]);
         let before = self.read.insert(folder.to_string(), now.clone());
         for repository in repositories {
-            match &before {
-                None => heard.first(repository),
-                Some(before) if *before != now => heard.change(repository),
-                Some(_) => {}
+            let Some(before) = &before else {
+                heard.first(repository);
+                continue;
+            };
+            for branch in moved(before, &now) {
+                match branch {
+                    // The folder itself came or went.
+                    "" => heard.whole(repository),
+                    branch => heard.change(repository, branch),
+                }
             }
         }
         Ok(())
@@ -341,6 +361,7 @@ impl Subscribes for Subscription {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use flume_core::QueueChanges;
     use serde_json::json;
     use tokio::net::UnixListener;
 
@@ -407,6 +428,10 @@ pub(crate) mod tests {
         let mut d = a.clone();
         d["branches"][0]["revision"] = json!("def");
         assert_ne!(reading(&a), reading(&d), "a branch's revision moved");
+        assert_eq!(moved(&reading(&a), &reading(&d)), ["main"].into());
+        let without = overview(&[("main", 3)]);
+        assert_eq!(moved(&reading(&a), &reading(&without)), ["bolt/a"].into());
+        assert!(moved(&reading(&a), &reading(&b)).is_empty());
     }
 
     /// A stand-in sluice host on `socket`: it answers one connection's
@@ -489,10 +514,25 @@ pub(crate) mod tests {
         assert_eq!(next(&mut received).await, json!({"ask": "subscribe"}));
         assert_eq!(next(&mut received).await, json!({"add": one}));
 
-        // The document sent as the folder is added is no change.
+        // The document sent as the folder is added is its first reading, and
+        // what changed there before it is not known.
         send.send(json!({"document": {"folder": one, "overview": overview(&[("main", 1)])}}))
             .unwrap();
-        // A document whose reading is unmoved is no change either.
+        let first = async {
+            loop {
+                let taken = heard.take();
+                if !taken.is_empty() {
+                    return taken;
+                }
+                heard.notified().await;
+            }
+        };
+        let mut whole = QueueChanges::default();
+        whole.whole(&one);
+        let first = tokio::time::timeout(Duration::from_secs(5), first).await;
+        assert_eq!(first.expect("the first reading"), whole);
+        let _ = futures::FutureExt::now_or_never(heard.notified());
+        // A document whose reading is unmoved is no change.
         send.send(json!({"document": {"folder": one, "overview": overview(&[("main", 1)])}}))
             .unwrap();
         // One for a folder not followed is passed over.
@@ -504,15 +544,19 @@ pub(crate) mod tests {
                 .is_err(),
             "a change heard where none came"
         );
-        send.send(json!({"document": {"folder": one, "overview": overview(&[("main", 2)])}}))
+        send.send(json!({"document": {"folder": one, "overview": overview(&[("main", 1), ("bolt/a", 1)])}}))
             .unwrap();
         tokio::time::timeout(Duration::from_secs(5), heard.notified())
             .await
             .expect("the change heard");
         assert_eq!(
             heard.take(),
-            BTreeSet::from([one.clone()]),
-            "the repository that changed, as it is followed"
+            {
+                let mut changes = QueueChanges::default();
+                changes.branch(&one, "bolt/a");
+                changes
+            },
+            "the branch that changed, in its repository as it is followed"
         );
 
         follow.send_replace(BTreeSet::from([two.clone()]));

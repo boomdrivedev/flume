@@ -326,44 +326,161 @@ place waits on (119, 208, 225; core.62).
 - **WHEN** the unit test `a_start_that_holds_room_is_pending_whatever_its_place_waits_on` holds a fix whose code start closed never begun after two sendings, its fake agent working, the place waiting on its caller's retry, then sends that agent's exit and settles the place
 - **THEN** the fix is pending while its start's record holds no exit, and once the settle writes the exit it is pending no more
 
-### Requirement: flume host settles a base place where it may have moved
+### Requirement: A change of the merge queue settles the places on its branch
 
-Under flume host, a live base place SHALL be pending as one only where a
-change was heard in its repository, or a minute passed, since its last
-settle that ran began, where it was not settled since flume host
-started, or where its own state asks a settle. A settle that did not run
-SHALL serve no change. Where no flume host keeps watch, each live base
-place SHALL be pending
-(a-settle-reads-only-the-places-where-something-is-pending).
+flume host SHALL settle, for the changes it hears of the merge queue, the
+places on a branch that moved and no other: each live place that lands on it
+whose submission is in flight, and each live base place that lands on it or
+that has it as its own (flume-host-decides-each-places-events-in-turn,
+a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: One decided branch
+
+- **WHEN** the unit test `one_decided_branch_settles_the_places_on_it` holds two base places in two repositories and work on both branches, the merge queue decides the entry of one of two places at work on one of the branches, and flume host hears that branch
+- **THEN** the base place that has the branch and the place whose entry was decided settle once each, and no other place settles
 
 #### Scenario: A change in one repository
 
-- **WHEN** the unit test `a_change_in_one_repository_settles_no_base_place_of_another` holds two repositories with one base place each, work on both branches, and after one whole pass a change is heard in one
-- **THEN** the next pass settles that one's base place and not the other's
+- **WHEN** the unit test `a_change_in_one_repository_settles_no_base_place_of_another` holds two repositories with one base place each, work on both branches, and hears a change of the base branch of one
+- **THEN** that one's base place settles and not the other's
 
-#### Scenario: A take read in the pass its change begins
+#### Scenario: A take read as its change is heard
 
-- **WHEN** the unit test `a_take_the_merge_queue_made_is_read_in_the_pass_its_change_begins` has the fake merge queue make a take in conflict after a landing, with no work on the branch and with work on it, and a change is heard
-- **THEN** that pass holds the conflict; with no work it launches the fix, and with work the fix waits, and the pass after the work ends launches it
+- **WHEN** the unit test `a_take_the_merge_queue_made_is_read_as_its_change_is_heard` has the fake merge queue make a take in conflict after a landing, with no work on the branch and with work on it, and the branch's change is heard
+- **THEN** the base place holds the conflict; with no work it launches the fix, and with work the fix waits and is launched once the work ends
 
-#### Scenario: A notice that never comes
+### Requirement: Each change heard is kept by its branch until it is served
 
-- **WHEN** the unit test `a_change_no_notice_told_is_read_within_a_minute` hears a change of another repository every ten seconds and none of a base place's own
-- **THEN** the base place is settled once its minute ends, and not before
+Each change heard SHALL be kept by its repository and its branch until flume
+host took it, and those heard within two seconds of the first SHALL be taken
+together. The first reading of a repository SHALL count as a change of each
+of its branches, since one may have been missed. A change heard while a
+place's settle runs SHALL settle the place once more after it, and a settle
+that did not run SHALL serve no change
+(flume-host-decides-each-places-events-in-turn).
 
-#### Scenario: A change heard while its settle runs
+#### Scenario: Changes heard while its settle runs
 
-- **WHEN** the unit test `a_change_heard_while_a_base_places_settle_runs_settles_it_again` hears a change while the base place's settle waits at the readiness of the fix it launches
-- **THEN** the pass passes the place over, and the settle's end makes one more pass, which settles it once more
+- **WHEN** the unit test `a_change_heard_while_a_base_places_settle_runs_settles_it_again` hears two changes while the base place's settle waits at the readiness of the fix it launches
+- **THEN** the base place settles once more after that settle
+
+#### Scenario: A settle that did not run
+
+- **WHEN** the unit test `a_settle_another_command_kept_from_running_serves_no_change` hears a change while another command holds the base place's settle
+- **THEN** no settle of it ends, and the host's next settle begins it again
+
+### Requirement: One clock rings for the place whose time comes
+
+flume host SHALL keep in memory, for each place, the next time at which
+something can be pending on it with no event, and SHALL have one clock, set to
+the earliest of those times, which rings for that place alone. It SHALL work a
+place's time out again only once something of the place changed, and SHALL
+ring for no place twice within a minute, unless it settled meanwhile
+(flume-host-decides-each-places-events-in-turn).
+
+#### Scenario: The earliest time
+
+- **WHEN** the unit test `the_clock_rings_at_the_earliest_time_alone` has a place wait for a time, and then one for an earlier time
+- **THEN** the clock rings once, at the earlier time, and flume host takes no look over the host for it
+
+### Requirement: A place that nothing tells of is settled each minute
+
+The clock SHALL ring for a place a minute after its last settle began while
+something is pending on it that nothing tells flume host of, as for an agent
+at work and for work that is over and kept
+(a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: A minute with no event
+
+- **WHEN** the unit test `a_minute_with_no_event_settles_no_place_with_no_agent_at_work` holds two base places, a place whose entry is in the merge queue, one that waits on its caller and one whose agent works, their merge queue heard, and three minutes pass with no event
+- **THEN** each minute settles the place whose agent works and no other, and reads the events of no other
+
+### Requirement: A wait of known length ends at its own time
+
+The clock SHALL ring for a place that waits on its caller at the second that
+its wait stalls, for a request to the merge queue that no intake took in five
+minutes after it was last read, and for a tidied place as a delivery of its
+ends expires.
+
+#### Scenario: A place's own time
+
+- **WHEN** the unit test `the_clock_rings_for_the_place_whose_time_comes` holds two base places that wait on their caller, the merge queue of one heard
+- **THEN** the one settles at the second that it stalls and not before, and each minute once the subscription ended; the other settles each minute
+
+### Requirement: A place whose merge queue is heard waits for its change
+
+The clock SHALL ring for no place because its submission is in flight or it is
+a base place, while the standing subscription hears its merge queue. Once that
+subscription ended, each such place SHALL be settled each minute. A base place
+SHALL settle at once where a place on its branch came, went or ended
+(a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: Each base place once after a break
+
+- **WHEN** the unit test `a_subscription_held_again_settles_each_base_place_once` ends the subscription of flume host over two repositories whose base places have work on them
+- **THEN** both repositories are followed, and once it is held again each base place is settled once
+
+### Requirement: The seats of the host have a queue of their own
+
+flume host SHALL start the stages that wait for room in a queue of their own,
+beside every place's settle. It SHALL wake where a start holds its room no
+more, where a stage comes to wait for room, and at each look while a stage
+waits, for room that comes with no event. A place's settle SHALL look over no
+other place for room
+(how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it,
+flume-host-decides-each-places-events-in-turn).
+
+#### Scenario: One seat comes free
+
+- **WHEN** the unit test `a_seat_that_comes_free_starts_one_stage` has two stages wait for the one seat of a host, and the agent that holds it ends
+- **THEN** the end's place settles, one of the two stages starts, the other still waits, and neither of their places settles
+
+### Requirement: The messages of the host have a queue of their own
+
+flume host SHALL tell each recipient of what waits for it, wake each role with
+a delivery it has not read, and tell the sender of each message left at a
+place that ended, in a queue of their own. It SHALL wake as a delivery is
+recorded, handed over or confirmed, as a place ends, and once a minute
+(flume-host-decides-each-places-events-in-turn).
+
+#### Scenario: A message
+
+- **WHEN** the unit test `a_delivery_that_moves_wakes_the_messages_once` records a delivery in the store of a drive, with nothing else moved
+- **THEN** the round of the messages wakes once, and no place settles
+
+### Requirement: A wake of the lead runs over what woke it alone
+
+Each wait on the members' moves, the live controls, the offers or the requests
+to merge of a store SHALL wake a run over that one thing of that store. The
+offers SHALL wake too as a start gives its room back, and the requests as a
+place's settle ends while one is not over
+(flume-host-decides-each-places-events-in-turn).
+
+#### Scenario: One wait of the lead
+
+- **WHEN** the unit test `a_wake_of_the_lead_runs_over_what_woke_it_alone` wakes the lead of the stores for the live controls of one store
+- **THEN** the lead does the controls, and neither the members' moves nor the requests to merge
+
+### Requirement: The rest of the host is read once a minute
+
+The lead SHALL open the stores again and run over each of them once a minute.
+At each look, flume host SHALL read the person's sends of notes, claim again
+the worktrees whose claim was refused, and read the host for its telemetry. No
+settle of a place SHALL cause any of these
+(flume-host-decides-each-places-events-in-turn).
+
+#### Scenario: The lead's own minute
+
+- **WHEN** the unit test `the_lead_runs_at_its_start_and_each_minute_whatever_settles` runs the lead beside flume host's looks
+- **THEN** the lead runs over every store at its start and a minute after that run ended, and no look makes it run
 
 ### Requirement: A base place's own state asks a settle
 
 A live base place SHALL be pending while a take of it is open or was cut
 off, its take's fix waits and its branch is free, it waits on entries a
-conflict named, a fix of it is written live and does not stand, the wait
-it holds is not the one its branch's places give now, or its forecast
-would be asked and a place stood on its branch since the last. Each
-SHALL be read from the pass's one reading of the places
+conflict named, a fix of it is written live and does not stand, the wait it
+holds is not the one its branch's places give now, or nobody hears its merge
+queue. Each SHALL be read from one reading of the places
 (a-settle-reads-only-the-places-where-something-is-pending).
 
 #### Scenario: A base place stalled again
@@ -373,12 +490,11 @@ SHALL be read from the pass's one reading of the places
 
 ### Requirement: flume host keeps watch over the host
 
-`flume host`, flume's resident, SHALL settle the places where something
-is pending as a watch's settle does, at once, again at each change its
-merge queue's subscription hears and at each exit a start's watch
-hears, and again a minute after its last settle where it heard none;
-changes heard together, and while a settle runs, SHALL make one settle
-after it (208, 225; record 0082; core.13).
+`flume host`, flume's resident, SHALL look over the host at once, and again a
+minute after each look ended. A look SHALL write the host's watch, and SHALL
+read from the stores only the places not yet read. No change heard, agent's
+end or ring of the clock SHALL make or move a look (208, 225; record 0082;
+core.13).
 
 #### Scenario: A minute with nothing heard
 
@@ -387,33 +503,50 @@ after it (208, 225; record 0082; core.13).
 
 #### Scenario: A change heard
 
-- **WHEN** the resident hears a change thirty seconds after its first settle
-- **THEN** it settles two seconds later, settles nothing in the minute after that settle, and settles once that minute ends
+- **WHEN** the unit test `a_change_heard_is_told_by_its_branch_and_moves_no_backstop` has the resident hear a change thirty seconds after its first settle
+- **THEN** it takes the change two seconds later, by its branch, and settles the host next a minute after that first settle
 
 #### Scenario: Many changes heard together
 
-- **WHEN** twenty changes are heard at once and one more while the settle they began waits
-- **THEN** they make two settles, and nothing more settles with nothing heard since
+- **WHEN** the unit test `changes_heard_together_are_told_once_by_their_branches` hears twenty changes at once, one more of another repository a second after, and one more later
+- **THEN** the first ones are taken once, each by its repository and branch, and the last by itself
 
 #### Scenario: A stop
 
 - **WHEN** the resident is stopped
 - **THEN** it ends within a second, its subscription and every watch it armed with it
 
-### Requirement: flume host settles each pending place in its own task
+### Requirement: A look is the net under the events
 
-Each settle of flume host's watch SHALL begin the settle of each place
-where something is pending in that place's own task, passing over a
-place whose settle still runs, no more running at once than `[host]
-max_settles` gives; it SHALL take the host's own steps once and write
-its end once each such place is begun or passed over, waiting on none.
-A place's settle that moves what the resident follows SHALL make one
-settle after it (places-are-independent,
+Each look after the first SHALL find from memory alone each place on which
+something is pending that nothing announced, each whose time came a minute or
+more ago with no ring, and each exit that a watch heard and told nobody of. It
+SHALL say each in flume's log, as a fault of flume's own that names the place
+and what was missed
+(residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+
+#### Scenario: An exit that nobody announced
+
+- **WHEN** the unit test `the_net_says_an_exit_that_nobody_announced` has the watch on an agent hear its exit where nobody takes the ends, and three minutes pass
+- **THEN** the clock settles the place, and flume's log holds one line that says a fault of flume's own, naming the place and the agent
+
+#### Scenario: A ring that did not come
+
+- **WHEN** the unit test `the_net_says_a_time_that_the_clock_did_not_ring_for` lets a place's time pass by a minute with no ring
+- **THEN** the next look says so in flume's log, naming the place
+
+### Requirement: flume host settles each place in its own task
+
+flume host SHALL settle each place that an event names, and each place that
+its clock rings for, in that place's own task, no more running at once than
+`[host] max_settles` gives. It SHALL pass over a place that the clock rings
+for while a settle of it runs. Its look SHALL take the host's own steps once
+and write its end, waiting on no place's settle (places-are-independent,
 workers-within-their-tools-limit).
 
 #### Scenario: One place held at its merge queue
 
-- **WHEN** one place's submit waits at the fake merge queue, another place's first stage delivered, and flume host settles once
+- **WHEN** one place's submit waits at the fake merge queue, another place's first stage delivered, and flume host looks once a minute after their last settles
 - **THEN** the other place's next stage starts and the watch's end is written within its bound while the submit still waits; the same holds where the first place's confirm of its landing waits in place of its submit
 
 #### Scenario: A place whose settle still runs
@@ -446,8 +579,8 @@ resident, the repository of each live place whose submission is in
 flight, a refused one its caller waits on among them, and of each base
 place, read from held state alone, and no other; it SHALL ask nothing
 while it follows none, and SHALL hold the subscription again a minute
-after it ended, settling each minute meanwhile (124, 203, 225; record
-0082).
+after it ended, settling each minute meanwhile. It SHALL read what to
+follow again as each place's settle ends (124, 203, 225; record 0082).
 
 #### Scenario: A chore followed while in flight
 
@@ -464,39 +597,24 @@ after it ended, settling each minute meanwhile (124, 203, 225; record
 - **WHEN** the resident's settles give one repository, then two, then none
 - **THEN** its subscription follows each set in turn
 
+#### Scenario: A submission that begins
+
+- **WHEN** the unit test `a_places_settle_that_ends_moves_what_the_subscription_follows` ends a place's settle that began a submission in a second repository
+- **THEN** the subscription follows both, with no settle of the host
+
 #### Scenario: A subscription that ended
 
 - **WHEN** the subscription ends a second after the resident starts
 - **THEN** it is held again a minute later, and the minute's settle ran meanwhile
-
-### Requirement: Each settle is told the repositories that changed
-
-Each settle of flume host's watch SHALL be told every repository heard
-to change since the one before it began. The first reading of each
-repository by a subscription held again SHALL count as a change in it,
-since one may have been missed meanwhile. flume host SHALL settle sooner
-than a minute after its last settle where a base place's own minute ends
-sooner
-(flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
-
-#### Scenario: Changes heard together
-
-- **WHEN** the unit test `a_settle_is_told_each_repository_that_changed` hears changes in two repositories together, and later one more
-- **THEN** one settle is told both repositories, and a later one the third change's alone
-
-#### Scenario: Each base place once after a break
-
-- **WHEN** the unit test `a_subscription_held_again_settles_each_base_place_once` ends the subscription of flume host over two repositories whose base places have work on them
-- **THEN** both repositories are followed, and once it is held again each base place is settled once
 
 ### Requirement: The resident hears sluice on sluice host's socket
 
 The sluice profile's subscription SHALL connect to sluice host's socket,
 say its hello, ask a subscription and add and remove each followed
 repository's folder, starting no sluice command and no sluice host; a
-document SHALL be a change only where a branch's records' version,
-revision or gone moved since the folder's last, told by each followed
-repository of that folder as its places name it, and an error line or no
+document SHALL be a change of each branch whose records' version, revision
+or gone moved since the folder's last, and of no other, told by each
+followed repository of that folder as its places name it, and an error line or no
 socket SHALL end it with words (record 0082).
 
 #### Scenario: Followed, heard and ended
@@ -725,24 +843,23 @@ When flume host starts, after a reboot too, it SHALL open its stores and bind it
 - **WHEN** the unit test `the_host_start_closes_each_exited_start_and_starts_what_waits` builds a core over a host of two agents holding a fix whose code start was starting when the host stopped, its fake terminal agent gone, a fix whose watch's sender is out of reach, and a third fix waiting for room behind them, and runs the host start alone, with no settle
 - **THEN** the first fix's code reads never begun with its room free, the waiting fix's code has started, the second fix's start is written unknown with one record in its place's trace, and nothing was stopped
 
-### Requirement: An exit heard wakes a settle
+### Requirement: An agent's end settles its place alone
 
-flume host SHALL settle within a second of a watch's wake, whatever it last heard of its merge queue; exits heard together, and while a settle runs, SHALL make one settle after it. Its minute settle SHALL read what each watch heard, and ask no agent and no process whether it lives (`an-agent-lives-until-its-machine-sends-its-exit`, `flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription`).
+Each end that a watch hears of an agent, and each loss of a watch's sender, SHALL name the start whose agent it is and that start's place. flume host SHALL take it to the queue of that place at once, whatever else it waits for, and SHALL settle that place and no other for it (`an-agent-lives-until-its-machine-sends-its-exit`, `flume-host-decides-each-places-events-in-turn`).
 
-#### Scenario: An exit heard
+#### Scenario: Each end goes to its own place
 
-- **WHEN** the unit test `an_exit_heard_settles_within_a_second` runs the resident over a paused clock and calls a watch's wake thirty seconds after its first settle, then calls three wakes at once
-- **THEN** it settles within a second of the first wake and once more for the three, and settles nothing else until a minute after its last settle
+- **WHEN** the unit test `each_end_heard_goes_to_its_own_place_at_once` runs the resident over a paused clock, and the ends of two places' agents come, some of them while a change of the merge queue gathers
+- **THEN** each end is taken to its own place at once, in the order heard, and none settles the host
 
-#### Scenario: An exit heard while a change gathers
+### Requirement: Ends of one place are served by one settle
 
-- **WHEN** the unit test `an_exit_heard_while_a_change_gathers_settles_within_a_second` runs the resident over a paused clock, hears a change of its merge queue thirty seconds after its first settle, and calls a watch's wake a tenth of a second later
-- **THEN** it settles within a second of the wake, before the change's two seconds of gathering end, and settles nothing more for the change
+Ends of one place that come before its settle runs SHALL be that settle's, and those that come while it runs SHALL make one settle after it. The place's settle each minute SHALL read what each watch heard, and SHALL ask no agent and no process whether it lives (`an-agent-lives-until-its-machine-sends-its-exit`).
 
-#### Scenario: An exit heard while a moved follow gathers
+#### Scenario: One end settles one place
 
-- **WHEN** the unit test `an_exit_heard_while_a_moved_follow_gathers_settles_within_a_second` runs the resident over a paused clock, a place's settle beside the watch moves what it follows thirty seconds after its first settle, and a watch's wake is called a tenth of a second later
-- **THEN** it settles within a second of the wake, before the move's two seconds of gathering end, and settles nothing more for the move
+- **WHEN** the unit test `one_agents_end_settles_one_place` has three places at work and the agent of one ends, and two more ends of a place come while that place's settle waits at its submit
+- **THEN** the first end settles its place once and neither of the others, and the two that came during a settle settle their place once more after it
 
 ### Requirement: flume host's start waits on no merge queue
 
@@ -1227,7 +1344,7 @@ Between two rounds, `flume host` SHALL ask the merge queue about the repository 
 
 #### Scenario: Rounds closer than a minute
 
-- **WHEN** the unit test `every_part_is_read_once_a_minute_whatever_the_rounds` has the resident settle at ten changes heard within one minute
+- **WHEN** the unit test `every_part_is_read_once_a_minute_whatever_the_rounds` has the resident hear ten changes within one minute
 - **THEN** every part is read once in that minute
 
 ### Requirement: An answer holds each change before its ask and waits for no round

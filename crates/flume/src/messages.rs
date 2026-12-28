@@ -401,7 +401,7 @@ pub fn take_in_every(engine: &Engine, place: Option<&PlaceId>, say: &Say) {
     };
     let places = match place {
         Some(place) => vec![place.clone()],
-        None => match engine.place_ids() {
+        None => match engine.known_places() {
             Ok(places) => places,
             Err(why) => {
                 once(format!("the hooks' messages wait for the next look: {why}"));

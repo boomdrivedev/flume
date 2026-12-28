@@ -282,12 +282,8 @@ impl Engine {
         if !self.batch_pending(address) {
             return None;
         }
-        let (id, index) = self.store.read_every().into_iter().find_map(|read| {
-            let held = read.state;
-            let index = hibernating(&held)?;
-            (Self::address_of(&held).as_deref() == Some(address))
-                .then(|| (held.place.id.clone(), index))
-        })?;
+        let held = self.place_at(address)?;
+        let (id, index) = (held.place.id.clone(), hibernating(&held)?);
         match self.resume_stage(&id, index, ResumedBy::Delivery, None, Resuming::Hibernating) {
             Ok(()) => Some(id),
             Err(why) => {

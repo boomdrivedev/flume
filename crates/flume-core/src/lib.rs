@@ -19,7 +19,6 @@ mod answer;
 mod answer_takes;
 pub mod atoms;
 mod base;
-mod base_settles;
 mod batch;
 mod chart;
 mod clones;
@@ -87,6 +86,7 @@ mod unread;
 mod unsettled;
 mod wait;
 mod wake;
+mod wakes;
 mod worktree_claims;
 
 pub use accounts::{FRESH, NONE_REPORTED, NO_WINDOWS, RESET_NEAR, THRESHOLD};
@@ -94,7 +94,6 @@ pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use answer_takes::take_words;
-pub use base_settles::BaseSettles;
 pub use context::ContextsUnread;
 pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
@@ -127,6 +126,7 @@ pub use start_record::{
 };
 pub use turned::TAKE_GONE;
 pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
+pub use wakes::QueueChanges;
 pub use worktree_claims::WorktreeClaims;
 
 use flume_seams::{

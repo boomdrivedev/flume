@@ -177,7 +177,7 @@ A cancel of a request SHALL withdraw nothing while a request of the same launch 
 
 ### Requirement: flume host does each request through its store's wait
 
-flume host's lead SHALL do the requests of each store it serves, one at a time in the store's settled order and after its live controls, at its start, at each change it hears and at each wake of weir-resident's wait on the open requests. Where a wait cannot be taken, the lead SHALL say so once and do the requests at its other runs. A `read` ask's run SHALL do none.
+flume host's lead SHALL do the requests of each store it serves, one at a time in the store's settled order, at its start and once a minute, each time after its live controls, at each wake of weir-resident's wait on the open requests, and, while a request is not over, as a place's settle ends. Where a wait cannot be taken, the lead SHALL say so once and do the requests at its other runs. A `read` ask's run SHALL do none.
 
 #### Scenario: A request that the store brings
 

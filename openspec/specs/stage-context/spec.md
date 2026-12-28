@@ -99,7 +99,7 @@ While a source that its list asks cannot be asked, no agent of the stage SHALL s
 
 ### Requirement: A waiting stage asks again each minute
 
-Flume host SHALL ask again at its first settle, 60 seconds or more after the ask that failed, that finds room for the stage, and SHALL have such a settle due when the 60 seconds end. It SHALL start the stage once each source has answered, with the words that it waited with, and with no caller's act. After a restart of Flume host the next settle SHALL ask.
+Flume host SHALL ask again as the seats first wake with room for the stage, 60 seconds or more after the ask that failed, and its clock SHALL wake them when the 60 seconds end. It SHALL start the stage once each source has answered, with the words that it waited with, and with no caller's act. After a restart of Flume host the seats' first wake SHALL ask.
 
 #### Scenario: The source answers again
 
@@ -111,10 +111,10 @@ Flume host SHALL ask again at its first settle, 60 seconds or more after the ask
 - **WHEN** the engine scenario "stage context: a restart asks again" restarts flume host while a stage waits, with the command mended
 - **THEN** the next settle starts the stage
 
-#### Scenario: When the next settle is due
+#### Scenario: When the source is asked again
 
 - **WHEN** the unit test `a_wait_on_a_source_is_due_a_minute_after_its_read` asks 45 seconds after a failed ask, and again 75 seconds after it
-- **THEN** the first answers 15 seconds, and the second asks for no settle sooner than the usual one
+- **THEN** the first answers 15 seconds, and the second rings the clock at once, and only once
 
 ### Requirement: An entry that nobody gives is left out and named
 

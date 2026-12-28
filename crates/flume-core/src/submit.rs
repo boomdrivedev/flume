@@ -94,7 +94,7 @@ use std::sync::{Arc, Mutex};
 /// How long a settle leaves a request that the merge queue has not taken
 /// in, from its submit or its last read, before it reads it again
 /// (a-host-fetches-only-for-an-act-even-under-load).
-const REQUEST_AGAIN: Seconds = 5 * 60;
+pub(crate) const REQUEST_AGAIN: Seconds = 5 * 60;
 
 /// The end of a landing place that holds no change against its base.
 struct NothingLeft {
@@ -2171,16 +2171,15 @@ mod tests {
         let now = world.host.now();
         let held = |id: &PlaceId| world.store.held(id).expect("the place");
         assert_eq!(
-            pending(&held(&fix), &owing, now, None),
+            pending(&held(&fix), &owing, now, None, true),
             Some(Pending::Submission)
         );
         let quiet = BaseRead {
             on_branch: 1,
             unlaunched: false,
-            due: false,
         };
         assert_eq!(
-            pending(&held(&train), &owing, now, Some(&quiet)),
+            pending(&held(&train), &owing, now, Some(&quiet), true),
             Some(Pending::Base)
         );
     }

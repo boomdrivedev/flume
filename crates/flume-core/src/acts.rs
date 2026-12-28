@@ -1481,12 +1481,7 @@ impl Engine {
     /// under its name.
     pub fn message_agent(&self, address: &str, words: &str, answering: &Answering) -> Answer {
         let place = self
-            .every_held()
-            .iter()
-            .find(|held| {
-                matches!(held.phase, Phase::Making { .. } | Phase::Live)
-                    && Self::address_of(held).as_deref() == Some(address)
-            })
+            .place_where(|held| crate::wakes::at_address(held, address))
             .map(|held| held.place.id.clone());
         match place {
             Some(place) => self.message_answering(&place, words, answering),

@@ -965,14 +965,20 @@ flume host [--every <bound>]
 ```
 
 flume's resident, which the host's service manager runs and keeps
-running, one on a host. It keeps watch over the host: it settles the
-places where something is pending at once, at each change it hears in
-the merge queue, and at least every `<bound>`, a minute by default.
-Each of those settles begins the settle of each such place in the
-place's own task and records its end once each is begun, so a place
-whose settle waits on the merge queue or another tool holds no other
-place and not the watch. A place whose settle still runs is passed over
-until it ends, and no more places settle at once than
+running, one on a host. What happens to one place settles that place at
+once and no other: a change in the merge queue the places on the branch
+that changed, and an agent's end the agent's place. A place that waits
+for a time, as one whose agent works waits a minute, is settled as that
+time comes. A place whose settle still runs is passed over then. A stage
+that waits for room starts as room comes free.
+
+Every `<bound>`, a minute by default, flume host looks over all places in
+its memory. A look finds what moved and nobody announced, and flume's log
+then names the place and what was missed.
+
+Each settle of a place runs in the place's own task, so a place whose
+settle waits on the merge queue or another tool holds no other place and
+not the watch. No more places settle at once than
 [`[host] max_settles`](/reference/configuration/) gives, eight by
 default.
 

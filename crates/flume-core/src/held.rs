@@ -773,6 +773,24 @@ pub(crate) fn read_stall(
     }
 }
 
+/// When the place `held` stalls, as [`read_stall`] would record it, where it
+/// stays as it stands at `now`; none where it does not stall.
+pub(crate) fn stalls_at(
+    held: &HeldState,
+    now: Seconds,
+    on_branch: Option<usize>,
+) -> Option<Seconds> {
+    if held.phase != Phase::Live {
+        return None;
+    }
+    let since = waiting_read(held, on_branch, Some(now))?.on.since?;
+    let at = since + held.stall_after;
+    let mut next = held.clone();
+    read_stall(&mut next, at.max(now), on_branch, &|_| None);
+    let stalled = |held: &HeldState| held.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
+    (stalled(&next) && !stalled(held)).then_some(at)
+}
+
 /// The stop-short that the move `waiting` answers. It is the end of the
 /// start of the place's current stage that ended short, when the move is a
 /// retry that answers it. It gives the stop-short's words, whether it needs

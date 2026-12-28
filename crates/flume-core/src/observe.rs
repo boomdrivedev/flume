@@ -19,8 +19,9 @@
 //! by the start's identity, and armed again at the first observation of
 //! the settle after one that read its sender lost; none is armed for a
 //! start whose record holds its exit, which is final
-//! (an-agent-lives-until-its-machine-sends-its-exit). Each watch wakes the
-//! engine's wake, which flume host sets, and settles nothing
+//! (an-agent-lives-until-its-machine-sends-its-exit). Each watch hands the
+//! end that it hears, with its start and its place, to what flume host
+//! gave the engine for them, and settles nothing
 //! (no-terminal-settles-a-place).
 //!
 //! flume host's start observes every live start before it watches for
@@ -35,7 +36,7 @@ use crate::machine::asks::runs::ObservationsRecorded;
 use crate::{lock, Engine, QUIET_LIMIT};
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// How deep an observation reads: whether the agent lives alone, which
@@ -62,7 +63,7 @@ pub struct HostStarted {
 
 /// The watches the engine armed, each by its start's identity and secret,
 /// so a place made again under a name gone never reads an earlier start's
-/// watch, the wake each calls, and how many settles began: flume host's one
+/// watch, what takes the ends they hear, and how many settles began: flume host's one
 /// memory, which it gives every engine it builds, or an engine's own.
 ///
 /// It keeps too the last state that a terminal gave of each start's agent,
@@ -72,9 +73,20 @@ pub struct HostStarted {
 #[derive(Default)]
 pub struct Watches {
     held: Mutex<BTreeMap<(Identity, String), Kept>>,
+    ends: Arc<Mutex<Option<Ends>>>,
     last: Mutex<BTreeMap<(Identity, String), AgentState>>,
-    wake: Arc<Mutex<Option<Wake>>>,
     settles: AtomicU64,
+    /// Each exit that a settle read from a kept watch whose wake had told
+    /// nobody of it by then.
+    untold: Mutex<Vec<Untold>>,
+}
+
+/// An exit that a settle read before anybody was told of it.
+struct Untold {
+    place: PlaceId,
+    start: Identity,
+    at: Seconds,
+    told: Arc<AtomicBool>,
 }
 
 /// One watch kept, and the settle that first read its sender lost, none
@@ -82,19 +94,56 @@ pub struct Watches {
 struct Kept {
     watch: Box<dyn Watch>,
     lost_at: Option<u64>,
+    /// Whether its wake handed the end on.
+    told: Arc<AtomicBool>,
 }
 
 impl Watches {
-    /// The wake each watch is given: whatever wake the engine's `on_exit`
-    /// set when it is called, nothing before.
-    fn waker(&self) -> Wake {
-        let wake = self.wake.clone();
+    /// The wake that the watch on the start `start` of the place `place` is
+    /// given: it hands that start's end to whatever the engine's `on_exit`
+    /// set when it is called, and to nothing before. `told` says so once it
+    /// did.
+    fn waker(&self, place: &PlaceId, start: &Identity, told: &Arc<AtomicBool>) -> Wake {
+        let (ends, told) = (self.ends.clone(), told.clone());
+        let end = AgentEnd {
+            place: place.clone(),
+            start: start.clone(),
+        };
         Arc::new(move || {
-            let wake = lock(&wake).clone();
-            if let Some(wake) = wake {
-                wake();
+            let ends = lock(&ends).clone();
+            if let Some(ends) = ends {
+                told.store(true, Ordering::SeqCst);
+                ends(end.clone());
             }
         })
+    }
+
+    /// Notes that a settle at `at` read the exit of `start`, of the place
+    /// `place`, from its watch, where `told` says that nobody was told of it.
+    /// Its wake can be under way, so what it says later counts.
+    fn reads_exit(&self, place: &PlaceId, start: &Identity, at: Seconds, told: &Arc<AtomicBool>) {
+        let mut untold = lock(&self.untold);
+        if !told.load(Ordering::SeqCst) && !untold.iter().any(|of| of.start == *start) {
+            untold.push(Untold {
+                place: place.clone(),
+                start: start.clone(),
+                at,
+                told: told.clone(),
+            });
+        }
+    }
+
+    /// Takes each exit that a settle before `now` read from a watch and that
+    /// nobody was told of since.
+    pub(crate) fn never_told(&self, now: Seconds) -> Vec<(PlaceId, Identity)> {
+        let mut untold = lock(&self.untold);
+        untold.retain(|of| !of.told.load(Ordering::SeqCst));
+        let (before, later) = std::mem::take(&mut *untold)
+            .into_iter()
+            .partition(|of| of.at < now);
+        *untold = later;
+        let before: Vec<Untold> = before;
+        before.into_iter().map(|of| (of.place, of.start)).collect()
     }
 
     /// Whether a watch is held for `identity`.
@@ -372,7 +421,7 @@ impl Engine {
                 exit: Exit::Rebooted,
             };
         }
-        match self.heard(start) {
+        match self.heard(id, start) {
             Heard::Nothing => Observation::lives(),
             Heard::NotYet if self.host.now() >= start.started_at + self.limit_of(id, start) => {
                 Observation::Exited {
@@ -406,10 +455,10 @@ impl Engine {
             .unwrap_or(QUIET_LIMIT)
     }
 
-    /// What `start`'s watch heard, arming it first where none is held; a
+    /// What the watch on `start`, a start of the place `id`, heard, arming it first where none is held; a
     /// watch whose sender an earlier settle read lost is dropped and armed
     /// again, the one read that may hear the exit at once.
-    fn heard(&self, start: &StartHeld) -> Heard {
+    fn heard(&self, id: &PlaceId, start: &StartHeld) -> Heard {
         let settle = self.watches.settles.load(Ordering::SeqCst);
         let key = (start.identity.clone(), start.secret.0.clone());
         {
@@ -424,6 +473,12 @@ impl Engine {
                         kept.lost_at = Some(settle);
                         return heard;
                     }
+                    (Heard::Exited { .. }, _) => {
+                        let (now, told) = (self.host.now(), kept.told.clone());
+                        let start = &start.identity;
+                        self.watches.reads_exit(id, start, now, &told);
+                        return heard;
+                    }
                     _ => return heard,
                 }
             }
@@ -431,14 +486,23 @@ impl Engine {
         // Armed out of the lock, as arming is a bounded call on the
         // terminal; where another observation armed it meanwhile, its
         // watch is kept and this one dropped.
-        let watch = self.agent_on(start).watch(self.watches.waker());
+        let told = Arc::new(AtomicBool::new(false));
+        let wake = self.watches.waker(id, &start.identity, &told);
+        let watch = self.agent_on(start).watch(wake);
         let heard = watch.heard();
         let mut held = lock(&self.watches.held);
         if let Some(kept) = held.get(&key) {
             return kept.watch.heard();
         }
         let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
-        held.insert(key, Kept { watch, lost_at });
+        held.insert(
+            key,
+            Kept {
+                watch,
+                lost_at,
+                told,
+            },
+        );
         heard
     }
 
@@ -547,10 +611,11 @@ impl Engine {
         (self.stands(&held.place.id, start) != AgentState::Stopped).then_some((index, start))
     }
 
-    /// The wake every watch calls when it hears an exit or loses its
-    /// sender: flume host's, which settles; none until it is set.
-    pub fn on_exit(&self, wake: Wake) {
-        *lock(&self.watches.wake) = Some(wake);
+    /// Gives every watch `ends`, which takes the end of each agent that one
+    /// hears exit or whose sender it loses: flume host's, which settles the
+    /// end's place; none until it is set.
+    pub fn on_exit(&self, ends: Ends) {
+        *lock(&self.watches.ends) = Some(ends);
     }
 
     /// flume host's start, before it watches for anything else. It
@@ -569,8 +634,9 @@ impl Engine {
         let mut started = HostStarted::default();
         let mut exited: BTreeMap<PlaceId, Vec<Identity>> = BTreeMap::new();
         let mut unknown: Vec<PlaceId> = vec![];
-        for read in self.store.read_every() {
-            let held = read.state;
+        // From here on memory holds every place.
+        self.know_every();
+        for held in self.known() {
             // A tidied place's tidy ended every agent of it.
             if matches!(held.phase, Phase::Tidied { .. }) {
                 continue;
@@ -686,7 +752,6 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::telemetry::tests::World;
-    use std::sync::atomic::AtomicUsize;
 
     /// The place `fix--<name>` launched and settled until its stage began,
     /// over one engine, with its id and its start as held.
@@ -949,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn observe_each_exit_wakes_the_engines_wake() {
+    fn observe_each_exit_names_its_start_and_its_place() {
         let world = World::new();
         let engine = world.engine();
         let (id, start) = begun(&world, &engine, "one");
@@ -957,16 +1022,22 @@ mod tests {
             engine.observe(&id, &start, Look::Life),
             Observation::lives()
         );
-        let woken = Arc::new(AtomicUsize::new(0));
-        let counter = woken.clone();
-        engine.on_exit(Arc::new(move || {
-            counter.fetch_add(1, Ordering::SeqCst);
-        }));
+        let (other, second) = begun(&world, &engine, "two");
+        assert_eq!(
+            engine.observe(&other, &second, Look::Life),
+            Observation::lives()
+        );
+        let heard: Arc<Mutex<Vec<AgentEnd>>> = Arc::default();
+        let hears = heard.clone();
+        engine.on_exit(Arc::new(move |end| lock(&hears).push(end)));
         world.terminal.kill(&start.identity);
         assert_eq!(
-            woken.load(Ordering::SeqCst),
-            1,
-            "the wake set after its arm"
+            *lock(&heard),
+            [AgentEnd {
+                place: id.clone(),
+                start: start.identity.clone(),
+            }],
+            "the end of the one start, taken by what was set after its arm"
         );
         assert_eq!(
             engine.observe(&id, &start, Look::Life),

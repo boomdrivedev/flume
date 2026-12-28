@@ -480,13 +480,13 @@ impl FixPlaces {
 
 /// The place of `every`, one reading of the places, that stands as the
 /// base place `base`'s fix `number`, a tidied document aside.
-pub(crate) fn fix_standing_in(
-    every: &[SharedState],
+pub(crate) fn fix_standing_in<'a>(
+    every: impl IntoIterator<Item = &'a SharedState>,
     base: &PlaceId,
     number: u32,
 ) -> Option<PlaceId> {
     every
-        .iter()
+        .into_iter()
         .find(|held| {
             !matches!(held.phase, Phase::Tidied { .. })
                 && held

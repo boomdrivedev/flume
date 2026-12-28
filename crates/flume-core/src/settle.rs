@@ -25,13 +25,12 @@
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 
 use crate::base::{base_place, on_branch_in};
-use crate::fixes::fix_standing_in;
 use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::runs::{role_run_over, CluesShown, NextStage, RoleRunOver, StallRead};
 use crate::machine::words::{clean, Known};
-use crate::pending::{forecasts, pending, waits_on_a_wake, BaseRead};
+use crate::pending::{pending, waits_on_a_wake, BaseRead};
 use crate::start::Starts;
-use crate::{Answer, BaseSettles, Engine, Tidied};
+use crate::{Answer, Engine, Tidied};
 use flume_seams::*;
 use std::collections::BTreeSet;
 
@@ -119,7 +118,7 @@ impl Engine {
     /// died with no end. Only that settle renews the watch, and the watch
     /// decides nothing of what the settle does.
     pub fn settle_every(&self, bound: Seconds) -> Answer {
-        let begun = match self.begin_watch(bound, None) {
+        let begun = match self.begin_watch(bound) {
             Ok(begun) => begun,
             Err(words) => return Answer::refused(words),
         };
@@ -134,24 +133,54 @@ impl Engine {
         }
     }
 
-    /// Begins a watch's settle whose bound is `bound`, as flume host runs
-    /// one: it writes the host's watch as [`Engine::settle_every`] does
-    /// and reads the places where something is pending, from held state
-    /// alone, settling none. flume host then begins the settle of each in
-    /// its own task, [`Engine::settle_beside`], no more at once than the
-    /// host's settings give, and ends the watch's settle with
-    /// [`Engine::end_watch_settle`] once each is begun or passed over, so a
-    /// place whose settle waits on another tool holds no other place and
-    /// not the watch (places-are-independent,
+    /// Begins a watch's settle whose bound is `bound`: it writes the host's
+    /// watch as [`Engine::settle_every`] does and reads the places where
+    /// something is pending, from held state alone, settling none.
+    pub fn begin_watch(&self, bound: Seconds) -> Result<WatchBegun, String> {
+        self.watch_begins(bound, || self.pending_places())
+    }
+
+    /// Begins flume host's look over all places, as its watch takes one each
+    /// `bound`: it writes the host's watch as [`Engine::settle_every`] does,
+    /// reads every place once, and from then on only those that did not read,
+    /// and works out from memory when each place wakes ([`Engine::ring`]).
+    /// It says first what moved a place and nobody announced, as a fault.
+    /// So it names no place to settle: flume host settles each place that its
+    /// clock rings for in the place's own task, [`Engine::settle_beside`], no
+    /// more at once than the host's settings give, so a place whose settle
+    /// waits on another tool holds no other place and not the watch. It ends
+    /// the look with [`Engine::end_look`] (places-are-independent,
     /// flume-host-decides-each-places-events-in-turn,
-    /// workers-within-their-tools-limit). `bases` is what flume host
-    /// remembers of its settles of the base places, which leaves out each
-    /// base place whose base, branch and wait cannot have moved since;
-    /// none, for a caller's watch, reads each base place pending.
-    pub fn begin_watch(
+    /// workers-within-their-tools-limit).
+    pub fn look(&self, bound: Seconds) -> Result<WatchBegun, String> {
+        self.watch_begins(bound, || {
+            self.say_missed();
+            self.know_every();
+            self.times_again();
+            self.wake_the_hosts_queues();
+            (vec![], vec![])
+        })
+    }
+
+    /// What flume host does for its messages, in their own queue, once each
+    /// time that they wake ([`Engine::messages_wake`]): the host's own steps as
+    /// [`Engine::settle_pending`] takes them, and the wake step of each place
+    /// whose end stands pending for a role's address that has not read it.
+    pub fn settle_messages(&self) {
+        let owing = self.owing();
+        let mut unread = self.known();
+        unread.retain(|held| waits_on_a_wake(held, &owing));
+        let ids: Vec<PlaceId> = unread.iter().map(|held| held.place.id.clone()).collect();
+        self.settle_host_steps(&ids);
+    }
+
+    /// Writes that a watch's settle whose bound is `bound` began, and then
+    /// gives the places that `reads` gives: those to settle, and those whose
+    /// wake step alone is owed.
+    fn watch_begins(
         &self,
         bound: Seconds,
-        bases: Option<&BaseSettles>,
+        reads: impl FnOnce() -> (Vec<PlaceId>, Vec<PlaceId>),
     ) -> Result<WatchBegun, String> {
         if bound == 0 {
             return Err("a watch's bound is a positive duration, and 0 seconds is none".into());
@@ -164,39 +193,31 @@ impl Engine {
             ended: None,
         };
         self.keep_watch(watched.clone());
-        let (places, unread) = self.pending_places(bases.map(|bases| (bases, bound)));
+        let (places, unread) = reads();
         Ok(WatchBegun {
             watched,
             places,
             unread,
-            at_once: self.host.max_settles().max(1),
+            at_once: self.settles_at_once(),
         })
     }
 
-    /// Settles the place `id` in its own task, as flume host settles each
-    /// place a watch's settle begins: as [`Engine::settle_place`] settles
-    /// it, or none where a settle of the place runs, which this one passes
-    /// over (flume-host-decides-each-places-events-in-turn). `bases` keeps
-    /// when the settle of a base place that ran began, read before it asks
-    /// anything, so a change heard while it runs is a new one.
-    pub fn settle_beside(&self, id: &PlaceId, bases: &BaseSettles) -> Option<Tidied> {
-        let _settling = self.settling(id, false)?;
-        let began = bases.begins(id, self.host.now());
-        let tidied = self.settle_place(id);
-        if let Some(began) = began {
-            bases.ran(id, began);
-        }
-        Some(tidied)
+    /// How many places the host's settings let flume host settle at one
+    /// time, at least one (workers-within-their-tools-limit).
+    pub fn settles_at_once(&self) -> usize {
+        self.host.max_settles().max(1)
     }
 
-    /// How long until the first base place that `begun` did not begin has
-    /// gone a watch's bound without a settle, as `bases` remembers them, or
-    /// until the source that a stage waits on may be asked again, where that
-    /// is sooner.
-    pub fn next_base(&self, begun: &WatchBegun, bases: &BaseSettles) -> Option<Seconds> {
-        let now = self.host.now();
-        let base = bases.next(&begun.places, now, begun.watched.bound);
-        base.into_iter().chain(self.unread_contexts.next(now)).min()
+    /// Settles the place `id` in its own task, as flume host settles each
+    /// place that wakes: as [`Engine::settle_place`] settles
+    /// it, but for the stages that wait for room, or none where a settle of the
+    /// place runs, which this one passes
+    /// over (flume-host-decides-each-places-events-in-turn).
+    /// The room that it frees wakes the seats' own queue, which starts what
+    /// waits, so it looks over no other place for that.
+    pub fn settle_beside(&self, id: &PlaceId) -> Option<Tidied> {
+        let _settling = self.settling(id, false)?;
+        Some(self.settle_steps(id))
     }
 
     /// Ends the watch's settle `begun` once each place it read pending is
@@ -212,19 +233,31 @@ impl Engine {
         self.end_watch(&begun.watched);
     }
 
+    /// Ends the look `begun` of flume host's: the person's sends of notes read
+    /// and the places they owe launched, the host's reading handed on, and
+    /// last the watch's end written. The seats and the messages have queues of
+    /// their own.
+    pub fn end_look(&self, begun: &WatchBegun) {
+        self.read_sends();
+        self.read_host();
+        self.end_watch(&begun.watched);
+    }
+
     /// The repositories where a change in their merge queue can move a
     /// place, each by the repository its places name: those of the live
     /// places whose submission is in flight, and those of the base places.
     /// It reads held state alone and asks no seam. A watch that hears its
     /// merge queue follows these, and no others
     /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
-    pub fn followed(&self) -> std::collections::BTreeSet<String> {
-        self.store
-            .read_every()
+    pub fn followed(&self) -> BTreeSet<String> {
+        let followed: BTreeSet<String> = self
+            .known()
             .into_iter()
-            .filter(|read| crate::pending::moved_by_its_merge_queue(&read.state))
-            .map(|read| read.state.place.repository.clone())
-            .collect()
+            .filter(|held| crate::pending::moved_by_its_merge_queue(held))
+            .map(|held| held.place.repository.clone())
+            .collect();
+        self.hears_of(&followed);
+        followed
     }
 
     /// Writes the host's watch as `watched`, by compare-and-set, and reads
@@ -357,7 +390,7 @@ impl Engine {
     /// (a-settle-reads-only-the-places-where-something-is-pending).
     pub(crate) fn settle_pending(&self) -> (Vec<PlaceId>, Tidied) {
         self.settle_begins();
-        let (places, unread) = self.pending_places(None);
+        let (places, unread) = self.pending_places();
         let mut tidy = Tidied::default();
         for id in &places {
             tidy.add(self.settle_place(id));
@@ -370,13 +403,8 @@ impl Engine {
     /// the host's deliveries once and the clock once; and the places it
     /// reads only to wake, whose end stands pending for a role's address
     /// nothing handed it to. The places on each base place's branch, and
-    /// the place of its fix, come from that one reading too; `bases`, with
-    /// the watch's bound, says which base places' last settle still
-    /// serves, and without it each is read pending.
-    fn pending_places(
-        &self,
-        bases: Option<(&BaseSettles, Seconds)>,
-    ) -> (Vec<PlaceId>, Vec<PlaceId>) {
+    /// the place of its fix, come from that one reading too.
+    fn pending_places(&self) -> (Vec<PlaceId>, Vec<PlaceId>) {
         let every = self.store.every_place();
         for (place, why) in self.store.newly_unread(&every.unread) {
             self.log(&format!(
@@ -388,27 +416,10 @@ impl Engine {
         let now = self.host.now();
         let live_base =
             |held: &HeldState| held.phase == Phase::Live && base_place(&held.place.kind);
-        if let Some((bases, _)) = bases {
-            let live = every.iter().filter(|held| live_base(held));
-            bases.pass(&live.map(|held| &held.place.id).collect());
-        }
         let (mut places, mut unread) = (vec![], vec![]);
         for held in &every {
-            let base = live_base(held).then(|| {
-                let on_branch = on_branch_in(&every, &held.place).len();
-                BaseRead {
-                    on_branch,
-                    unlaunched: held.fixes.iter().any(|fix| {
-                        fix.ended == FixEnded::Live
-                            && fix_standing_in(&every, &held.place.id, fix.number).is_none()
-                    }),
-                    due: bases.is_none_or(|(bases, bound)| {
-                        let forecasts = forecasts(held, on_branch);
-                        bases.due(held, on_branch > 0, forecasts, now, bound)
-                    }),
-                }
-            });
-            if pending(held, &owing, now, base.as_ref()).is_some() {
+            let base = live_base(held).then(|| BaseRead::of(held, every.iter()));
+            if pending(held, &owing, now, base.as_ref(), false).is_some() {
                 places.push(held.place.id.clone());
             } else if waits_on_a_wake(held, &owing) {
                 unread.push(held.place.id.clone());
@@ -422,6 +433,11 @@ impl Engine {
     /// the host's own steps, and the wake step of each place of `unread`.
     fn settle_host_after(&self, unread: &[PlaceId]) {
         self.start_waiting();
+        self.settle_host_steps(unread);
+    }
+
+    /// The host's own steps, and the wake step of each place of `unread`.
+    fn settle_host_steps(&self, unread: &[PlaceId]) {
         self.settle_host();
         // The wake step of each place not read whose end stands pending
         // for a role's address nothing handed it to, after the host's
@@ -534,7 +550,15 @@ impl Engine {
     /// runs, and for that one alone. It asks the terminal of each agent of
     /// the place once, and again after an act on that agent.
     pub(crate) fn settle_place(&self, id: &PlaceId) -> Tidied {
+        let tidied = self.settle_steps(id);
+        self.start_waiting();
+        tidied
+    }
+
+    /// The steps of [`Engine::settle_place`] on the place itself.
+    fn settle_steps(&self, id: &PlaceId) -> Tidied {
         let _settling = self.settling(id, true);
+        self.store.wakes().settles(id, self.host.now());
         let read = self.store.read(id);
         let _asked = read.map(|read| self.asked.settles(&read.state));
         let mut tidied = Tidied::default();
@@ -581,7 +605,6 @@ impl Engine {
         self.hand_batches(Some(id));
         self.wake_roles(id);
         self.show(id);
-        self.start_waiting();
         tidied
     }
 
@@ -643,9 +666,9 @@ impl Engine {
         let Some(mut clues) = self.clues(&held, None, group.as_ref()) else {
             return;
         };
-        // Nothing is written between the two counts, so one reading of the
-        // places gives both.
-        let every = self.every_held();
+        // A clue is display only, so memory gives both counts: a settle, which
+        // each event of a place causes, reads no other place for them.
+        let every = self.known();
         clues.base = self.base_count(&every, &held.place);
         let on_branch =
             base_place(&held.place.kind).then(|| on_branch_in(&every, &held.place).len());
