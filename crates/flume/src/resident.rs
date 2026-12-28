@@ -7585,13 +7585,16 @@ mod tests {
             let settles = || waits.each_ref().map(|id| settled(&lines, id));
             assert_eq!(count(StageState::WaitingForRoom), 2, "both wait");
             let before = settles();
+            let of_a = settled(&lines, &a);
             world
                 .terminal
                 .kill(&World::identity("alpha", "a", "code", 1));
             let end = tokio::time::timeout(WITHIN, ends.recv()).await;
             watch.ended(end.expect("the end heard").expect("the end"));
             settles_end(&watch).await;
-            assert_eq!(settled(&lines, &a), 2, "the end's own settle");
+            // The look settled no place where nothing was pending
+            // (a-settle-reads-only-the-places-where-something-is-pending).
+            assert_eq!(settled(&lines, &a), of_a + 1, "the end's own settle");
             let next = watch.next(&none).await.expect("what the places wait for");
             assert!(next.seats, "the seat that came free wakes the seats");
             watch.seat();
@@ -7612,7 +7615,9 @@ mod tests {
         let a = launched_place(&world, "alpha", "a", "code");
         on_host(|tasks| async move {
             let (say, lines) = kept_lines();
-            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            // Cores that share one reading of the deliveries, as flume
+            // host's do.
+            let watch = Watch::new(hosts_cores(&world), 60, say, tasks.clone());
             pass(&watch).await;
             let wakes = async || {
                 let next = watch.next(&BTreeSet::new()).await;
@@ -7622,7 +7627,7 @@ mod tests {
             // more.
             assert!(wakes().await, "at the look");
             watch.messages();
-            sleep(Duration::from_millis(500)).await;
+            assert!(until(|| !watch.messages.held().0).await, "the round ends");
             wakes().await;
             assert!(!wakes().await, "nothing moved since");
             let before = settled(&lines, &a);
@@ -8493,6 +8498,8 @@ mod tests {
         use flume_conformance::engine::proposing_stages::PAPER;
         use flume_seams::StageState;
         let (world, id) = waits_on_a_round();
+        // The settles before flume host started told nobody of draft's exit.
+        world.restart();
         let (folder, log) = claims_log("wakes");
         world
             .claim_store
@@ -8593,17 +8600,18 @@ mod tests {
             settles_end(&watch).await;
             let counts = || [&spring, &summer].map(|id| settled(&lines, id));
             assert_eq!(counts(), [2, 1], "once each, and the reading's own");
-            for minute in 1..=4 {
+            // Both were launched a minute before the look.
+            for minute in 1..=3 {
                 world.host.advance(60);
                 pass(&watch).await;
                 assert_eq!(counts(), [2, 1 + minute], "minute {minute}");
             }
             world.host.advance(59);
             pass(&watch).await;
-            assert_eq!(counts(), [2, 5], "a second before its five minutes");
+            assert_eq!(counts(), [2, 4], "a second before its five minutes");
             world.host.advance(1);
             pass(&watch).await;
-            assert_eq!(counts(), [3, 6], "as it stalls");
+            assert_eq!(counts(), [3, 5], "as it stalls");
             let ends = world.held(&spring).expect("train--spring").ends;
             let stall =
                 |end: &flume_seams::EndHeld| matches!(end.of, flume_seams::EndOf::Stall { .. });
@@ -8614,7 +8622,7 @@ mod tests {
                 world.host.advance(60);
                 pass(&watch).await;
             }
-            assert_eq!(counts(), [5, 8], "each minute");
+            assert_eq!(counts(), [5, 7], "each minute");
         });
     }
 

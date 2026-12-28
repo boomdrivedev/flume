@@ -546,10 +546,16 @@ impl Decides for StartEnded {
                     return Step::Keep(());
                 }
             }
+            let started = stage.state == StageState::Starting;
             if let Some(start) = stage.start.as_mut() {
                 self.ended.close(start, &mut stage.state);
             }
-            if let Some(end) = &self.end {
+            // What its caller read of an agent that starts is the end of a
+            // stage that still starts now. One that said it started, or that
+            // the settle of its agent's exit ended first, reads stopped, which
+            // has no such end.
+            let ends = self.ended != StartEnds::StoppedByCaller || started;
+            if let Some(end) = self.end.as_ref().filter(|_| ends) {
                 stage.end = Some(end.clone());
             }
             // A command's delivery lets go of its stage's count, as an

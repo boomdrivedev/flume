@@ -39,7 +39,9 @@
 //!
 //! Where the command passes `--append-system-prompt-file <file>` naming no
 //! file, it prints `Error: Append system prompt file not found: <file>`
-//! and exits 1 before any hook, as that release does.
+//! and exits 1 before any hook, as that release does. It keeps what the file
+//! holds in its log alone, as `stands on: <the text as JSON>`, so a
+//! walkthrough reads the session's standing prompt.
 //!
 //! Where the command passes `--effort <word>`, it reads the word as that
 //! release reads it, trimmed and in lower case, `med` read as `medium`
@@ -239,6 +241,7 @@ fn main() {
     let mut mode = None;
     let mut resume = None;
     let mut flag = None;
+    let mut standing = None;
     let mut words = args.iter().peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -268,6 +271,7 @@ fn main() {
                     eprintln!("Error: Append system prompt file not found: {file}");
                     std::process::exit(1);
                 }
+                standing = std::fs::read_to_string(&file).ok();
             }
             "--model" | "--append-system-prompt" => {
                 words.next();
@@ -277,6 +281,9 @@ fn main() {
         }
     }
     let runs = runs(&script());
+    if let Some(standing) = standing {
+        log(&format!("stands on: {}", json!(standing)));
+    }
     let mut mode = match mode.as_deref() {
         None | Some("manual") => "default".to_string(),
         Some(passed) => passed.to_string(),
@@ -1517,6 +1524,11 @@ fn now() -> String {
 /// start.
 fn say(line: &str) {
     println!("stand-in: {line}");
+    log(line);
+}
+
+/// Keeps `line` in the log, where one is kept, and shows it nowhere.
+fn log(line: &str) {
     if let Some(log) = LOG.get() {
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
