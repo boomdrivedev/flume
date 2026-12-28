@@ -52,7 +52,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 
 const MEMBER: &str = "member-7f3a";
 
-fn refund() -> Value {
+pub(super) fn refund() -> Value {
     json!({ "questions": [
         {
             "id": "who", "text": "Who may give a refund over £500?", "answer": "one",
@@ -72,7 +72,7 @@ fn refund() -> Value {
 }
 
 /// The code stage of the fix `id` asks `set`.
-fn ask(world: &World, id: &PlaceId, set: &Value) -> Result<Answer, String> {
+pub(super) fn ask(world: &World, id: &PlaceId, set: &Value) -> Result<Answer, String> {
     let start = world
         .held(id)
         .and_then(|held| held.stages[0].start.clone())

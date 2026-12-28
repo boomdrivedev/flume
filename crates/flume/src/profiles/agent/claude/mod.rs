@@ -46,9 +46,9 @@ pub mod wrapper;
 use crate::git::Reader;
 use flume_seams::{
     Agent, AgentCommand, Carry, Contents, FolderTrust, Guarded, Held, Identity, Live, MemoriesWay,
-    ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Posted, Reading, Received, Reserved,
-    Secret, Servers, SessionFiles, Settings, Spent, TrustForm, TurnRead, Unsettled, Unwritten,
-    Windows,
+    ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Posted, PromptHeld, Reading, Received,
+    Reserved, Seconds, Secret, Servers, SessionFiles, Settings, Spent, TrustForm, TurnRead,
+    Unsettled, Unwritten, Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -327,6 +327,17 @@ fn paste_tag(text: &str) -> Option<usize> {
 /// and none at its ends: what the agent received, as it is compared with
 /// the prompt sent ([`as_sent`]).
 pub fn as_received(text: &str) -> String {
+    collapsed(&bare_of(text, " "))
+}
+
+/// `text`, a prompt Claude Code submitted, with each paste tag it wrapped
+/// around pasted text taken off, and all else as it was typed.
+pub fn untagged(text: &str) -> String {
+    bare_of(text, "")
+}
+
+/// `text` with `instead` in place of each paste tag.
+fn bare_of(text: &str, instead: &str) -> String {
     let mut bare = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('<') {
@@ -334,7 +345,7 @@ pub fn as_received(text: &str) -> String {
         let from = &rest[at..];
         match paste_tag(from) {
             Some(length) => {
-                bare.push(' ');
+                bare.push_str(instead);
                 rest = &from[length..];
             }
             None => {
@@ -344,7 +355,7 @@ pub fn as_received(text: &str) -> String {
         }
     }
     bare.push_str(rest);
-    collapsed(&bare)
+    bare
 }
 
 /// `text`, a prompt flume sends, as Claude Code delivers it to the agent,
@@ -915,6 +926,46 @@ impl Agent for Claude {
     /// ([`inbox`]).
     fn post(&self, folder: &str, agent: &Identity, line: &str) -> Posted {
         inbox::post(&Record::at(folder, agent), line)
+    }
+
+    /// Whether the start's session reported an inbox ([`inbox`]).
+    fn posts(&self, folder: &str, agent: &Identity) -> bool {
+        Record::at(folder, agent).inbox().is_some()
+    }
+
+    /// The transcript's turn or queued record that holds the line posted to
+    /// the session's inbox.
+    fn took(&self, folder: &str, agent: &Identity, text: &str, since: Seconds) -> Received {
+        let record = Record::at(folder, agent);
+        let Some(started) = record.started() else {
+            return Received::Unknown;
+        };
+        let path = started.transcript_path;
+        match transcript::Transcript::read_from(Path::new(&path), started.from) {
+            transcript::Read::Read(transcript) if transcript.took_line(text, since) => {
+                Received::Received { record: path }
+            }
+            transcript::Read::Read(_) | transcript::Read::NotWritten => {
+                Received::NotReceived { record: path }
+            }
+            transcript::Read::Unreadable => Received::Unknown,
+        }
+    }
+
+    /// The digest that the received ack of `text`, typed as a prompt, has.
+    fn prompt_key(&self, text: &str) -> Option<String> {
+        Some(digest(&as_sent(text)))
+    }
+
+    /// Each prompt of the session's whole transcript, one from before a
+    /// resume among them, as Claude Code records it
+    /// ([`transcript::Transcript::prompts_held`]).
+    fn prompts(&self, folder: &str, agent: &Identity) -> Option<Vec<PromptHeld>> {
+        let started = Record::at(folder, agent).started()?;
+        match transcript::Transcript::read(Path::new(&started.transcript_path)) {
+            transcript::Read::Read(transcript) => Some(transcript.prompts_held()),
+            _ => None,
+        }
     }
 
     /// The windows `flume hook usage` kept beside the start's record, with

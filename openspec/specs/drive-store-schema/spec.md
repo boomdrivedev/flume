@@ -418,6 +418,15 @@ Version 10 of flume's store's schema SHALL hold each event that the design lists
 - **WHEN** the test `a_set_with_a_field_that_this_flume_lacks_is_read_without_it` folds a set and answers with a field more in the set, a part, an option and an answer
 - **THEN** the place holds the set and the answers without them (`a-reader-ignores-properties-its-pinned-set-lacks`)
 
+### Requirement: Version 10 holds where an answer was typed
+
+`AnswerReceived` of version 10 SHALL hold `typed` where a person typed the answer in the agent's terminal and the agent recorded it: the computer, and each prompt that it was taken from, with its text and when it was typed. `answered_by` SHALL be null beside it. It SHALL require no such field, so an answer without it is one that came another way (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`, `a-released-schema-version-only-grows`).
+
+#### Scenario: A typed answer's event
+
+- **WHEN** the test `a_typed_answer_is_read_and_one_without_it_too` reads an `AnswerReceived` with `typed` and one without
+- **THEN** the first gives the computer and the prompts in order, and the second none
+
 ### Requirement: Version 10's events say what a reader may pass over
 
 An event of version 10 SHALL be marked skippable only where a reader that passes over it gets no state wrong that Flume decides on (`each-event-is-critical-unless-its-schema-marks-it-skippable`).

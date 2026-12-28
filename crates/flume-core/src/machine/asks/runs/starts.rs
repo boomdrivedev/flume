@@ -1032,12 +1032,23 @@ impl Decides for PromptReceived {
     type Told = ();
 
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
-        on_start(held, &self.identity, |start, state| {
+        let step = on_start(held, &self.identity, |start, state| {
             if !start.exited() && matches!(*state, StageState::Starting | StageState::Started) {
                 received(start, self.record.as_deref(), now);
                 *state = StageState::Begun;
             }
-        })
+        });
+        begun_asking(held, &self.identity, now);
+        step
+    }
+}
+
+/// Where the start under `identity` has begun with its question still open,
+/// it waits on its answer again.
+fn begun_asking(held: &mut HeldState, identity: &Identity, now: Seconds) {
+    let index = held.index_of(identity);
+    if let Some(index) = index.filter(|&at| held.stages[at].state == StageState::Begun) {
+        crate::open_sessions::asks_still(held, index, now);
     }
 }
 
@@ -1087,6 +1098,7 @@ impl Decides for BegunAfter {
             }
             None => stage.state = StageState::Started,
         }
+        begun_asking(held, &self.identity, now);
         Step::Write(true)
     }
 }

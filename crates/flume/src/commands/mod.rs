@@ -319,6 +319,26 @@ enum Command {
         #[arg(required_unless_present = "set", conflicts_with = "set")]
         words: Option<String>,
     },
+    /// From an agent flume started, whose question is open: record what a
+    /// person typed in its terminal as the answer. flume reads the words of
+    /// each prompt named from the session itself, and the stage goes on. An
+    /// accept, a send back, a drop, a plan's yes and a start are never
+    /// taken here: each takes the person's own signature, on the page of the
+    /// work.
+    #[command(after_long_help = ANSWERS_HELP)]
+    Answered {
+        /// The question's key, as it came with the prompt.
+        question: String,
+        /// The key of a prompt that the answer is taken from, as it came
+        /// with the prompt; named once for each.
+        #[arg(long = "prompt", value_name = "KEY", required = true)]
+        prompts: Vec<String>,
+        /// For a question asked with `--set`: a file that holds the JSON of
+        /// the answers, or `-` for standard input. Words given for a part
+        /// must stand in the prompts named, as the person typed them.
+        #[arg(long, value_name = "FILE")]
+        answers: Option<PathBuf>,
+    },
     /// Set the place's priority.
     Priority {
         place: String,
@@ -1075,8 +1095,8 @@ fn run_asked(
         Err(error) => return Ok(unparsed(&error)),
     };
     if let Command::Hook { event } = &cli.command {
-        // What a hook needs of the core, which writes nothing; the hook's
-        // own process read its input.
+        // What a hook needs of the core; the hook's own process read its
+        // input.
         let input = caller.text(Path::new(HOOKS_INPUT)).unwrap_or_default();
         return crate::profiles::hook_answered(event, &input, build).map(|text| Outcome {
             text,
@@ -1094,7 +1114,8 @@ fn run_asked(
 /// The file that an ask of a hook gives its input under.
 const HOOKS_INPUT: &str = "/dev/stdin";
 
-/// The file that `flume needs --set` names, `-` its standard input.
+/// The file that `flume needs --set` or `flume answered --answers` names,
+/// `-` its standard input.
 fn set_file(named: &Path) -> &Path {
     match named == Path::new("-") {
         true => Path::new("/dev/stdin"),
@@ -1136,6 +1157,25 @@ Each question has a `text`, and what of these it needs:
 `writes` lists what the design book then holds: a `claim`, its `paragraph` and the `words`, and the `context` of a new claim.
 Beside `questions`, `view` names an artifact of the work that shows them, such as mockups.
 A person can always answer in their own words."#;
+
+/// The form of the answers to a set of questions, for the agent that
+/// records what a person typed
+/// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+const ANSWERS_HELP: &str = r#"Where the question was asked in words, give no --answers: the prompts named are the answer, whole.
+
+Where it was asked with a set (--set), the answers (--answers) are a JSON object, one entry for each part answered, by the `id` of the part, or by its number, from 1, where the parts have no `id`:
+
+  {
+    "who": { "options": ["second"], "words": "A second person, but not on a weekend." },
+    "days": { "number": 14 }
+  }
+
+An entry holds at least one of these:
+  options      the `id` of each option that the person picked
+  number       the number that they gave
+  words        their own words for the part, as they typed them, never yours
+
+Leave out a part that they did not answer. An answer that does not fit the set is refused, and the question stays open."#;
 
 /// What the hook of the words `args` with `input` needs of the core, as
 /// flume host answers it through `asks`, or why it did not.
@@ -1206,6 +1246,7 @@ impl Command {
             | Command::Tidy { .. }
             | Command::Settle { .. }
             | Command::Needs { .. }
+            | Command::Answered { .. }
             | Command::Priority { .. }
             | Command::Wait { .. }
             | Command::Inbox { .. }
@@ -1252,6 +1293,7 @@ impl Command {
             | Command::Wake { .. }
             | Command::Open { .. } => true,
             Command::Needs { .. }
+            | Command::Answered { .. }
             | Command::Wait { .. }
             | Command::Inbox { .. }
             | Command::Confirm { .. }
@@ -1281,6 +1323,13 @@ impl Command {
                 let set = set.as_deref().map(set_file);
                 return set
                     .map(|file| ("the set of questions", file))
+                    .into_iter()
+                    .collect();
+            }
+            Command::Answered { answers, .. } => {
+                let answers = answers.as_deref().map(set_file);
+                return answers
+                    .map(|file| ("the answers", file))
                     .into_iter()
                     .collect();
             }
@@ -1398,9 +1447,9 @@ fn run_in(
             if crate::profiles::hook_reads_input(event) {
                 let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
             }
-            let (text, unanswered) = crate::profiles::hook(event, &input, &|| match asks {
-                Some(asks) => hook_asked(&args, caller, &input, asks),
-                None => crate::profiles::hook_answered(event, &input, build),
+            let (text, unanswered) = crate::profiles::hook(event, &input, &|input| match asks {
+                Some(asks) => hook_asked(&args, caller, input, asks),
+                None => crate::profiles::hook_answered(event, input, build),
             });
             // A hook that flume host did not answer says so once. What it
             // had to say stands in the place's folder, and it still exits 0
@@ -1654,6 +1703,21 @@ fn act(
                 StopKind::NeedsAnswer
             };
             build()?.needs_to(&identity, &secret, words, kind, to.as_deref())
+        }
+        Command::Answered {
+            question,
+            prompts,
+            answers,
+        } => {
+            let identity = from_agent(env, AGENT)?;
+            let secret = from_agent(env, SECRET)?;
+            let answers = answers.as_deref().map(|file| {
+                caller
+                    .text(set_file(file))
+                    .map_err(|error| format!("the answers {}: {error}", file.display()))
+            });
+            let answers = answers.transpose()?;
+            build()?.answered(&identity, &secret, question, prompts, answers.as_deref())
         }
         Command::Launch(args) => {
             let launch = launch_of(args, caller, given, &calls()?)?;
@@ -2284,9 +2348,9 @@ fn host_settles(core: &Engine, env: &Env<'_>, answer: &Answer) {
 /// command runs only in an agent flume started
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
 fn from_agent(env: &Env<'_>, name: &str) -> Result<String, String> {
-    env(name).filter(|value| !value.is_empty()).ok_or_else(|| {
-        format!("flume needs runs only in an agent flume started, and {name} is not set")
-    })
+    env(name)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("this runs only in an agent flume started, and {name} is not set"))
 }
 
 /// The launch the words give, in the repository the command runs in.
@@ -3041,6 +3105,60 @@ mod tests {
             .and_then(|(_, rest)| rest.split_once("\n\n"));
         let (set, _) = shown.expect("a set in the help");
         flume_seams::QuestionSet::read(set).unwrap_or_else(|why| panic!("{why}"));
+    }
+
+    #[test]
+    fn a_typed_answer_names_its_prompts() {
+        // One prompt, and several with the answers to a set; and an answer
+        // taken from no prompt, which is none that a person typed.
+        let read = |words: &[&str]| {
+            let named = ["flume", "answered", "stage/code/1/ended-short"];
+            Cli::try_parse_from(named.iter().chain(words)).map(|cli| cli.command)
+        };
+        let two = ["--prompt", "aa", "--prompt", "bb", "--answers", "-"];
+        for (words, count) in [(["--prompt", "aa"].as_slice(), 1), (two.as_slice(), 2)] {
+            let command = read(words).unwrap_or_else(|why| panic!("{words:?}: {why}"));
+            assert!(
+                matches!(&command, Command::Answered { prompts, .. } if prompts.len() == count),
+                "{words:?}"
+            );
+        }
+        assert!(read(&[]).is_err(), "an answer from no prompt was taken");
+        let command = read(&two).unwrap_or_else(|why| panic!("{why}"));
+        let named: Vec<&Path> = command.texts().into_iter().map(|(_, file)| file).collect();
+        assert_eq!(named, [Path::new("/dev/stdin")]);
+    }
+
+    #[test]
+    fn answered_help_gives_answers_that_flume_takes() {
+        // The answers that the help shows fit the set that the help of
+        // `flume needs` shows.
+        let json = |help: &'static str| {
+            let from = help.find("\n  {").expect("JSON in the help");
+            let rest = &help[from..];
+            &rest[..rest.find("\n  }").expect("its end") + 4]
+        };
+        let set = flume_seams::QuestionSet::read(json(SET_HELP));
+        let answers: flume_seams::Answers =
+            serde_json::from_str(json(ANSWERS_HELP)).expect("the answers");
+        let taken = set.and_then(|set| set.takes(&answers));
+        assert_eq!(taken, Ok(()));
+    }
+
+    #[test]
+    fn answered_outside_an_agent_builds_nothing() {
+        let words = [
+            "flume",
+            "answered",
+            "stage/code/1/ended-short",
+            "--prompt",
+            "aa",
+        ];
+        let outcome = run(words, &|_| None, &|| panic!("the core is built"), &|| {
+            panic!("flume host is reached")
+        });
+        assert_eq!(outcome.code, 1, "{}", outcome.text);
+        assert!(outcome.text.contains(AGENT), "{}", outcome.text);
     }
 
     #[test]

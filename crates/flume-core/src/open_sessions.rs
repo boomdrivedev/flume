@@ -126,6 +126,7 @@ impl Engine {
             session: Some(handed),
             by: answering.by.clone(),
             key: answering.key.clone(),
+            typed: None,
         };
         let recorded = self.ask_or_why(
             id,
@@ -378,6 +379,64 @@ pub(crate) fn answer_index(held: &HeldState) -> Option<usize> {
     (!found || !crate::submit::found_goes_back(held, index)).then_some(index)
 }
 
+/// The stop-short of the stage at `index` that nobody answered yet: the
+/// question of its start that is open now, whether its agent is kept open,
+/// sleeps, or was woken and has yet to begin again; none where its start has
+/// none, or its found work sends the place back
+/// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+pub(crate) fn open_question(held: &HeldState, index: usize) -> Option<&EndHeld> {
+    let stage = held.stages.get(index)?;
+    let start = stage.start.as_ref()?;
+    let works = held.chart.is_none() || crate::chart::works(held, index);
+    let stands = stage.state == StageState::EndedShort || stage.state.running();
+    if held.phase != Phase::Live || !works || !stands {
+        return None;
+    }
+    held.ends.iter().rev().find(|end| {
+        let EndOf::Stage {
+            stage: name,
+            start: n,
+            state: StageState::EndedShort,
+            answered,
+            end: ended,
+            ..
+        } = &end.of
+        else {
+            return false;
+        };
+        let asks = match ended.needs {
+            Some(StopKind::NeedsAnswer) => true,
+            Some(StopKind::FoundWork) => {
+                held.chart.is_none() && !crate::submit::found_goes_back(held, index)
+            }
+            None => false,
+        };
+        let ours = *name == stage.name && *n == start.n && *answered == start.answered;
+        ours && asks && end.answer.is_none()
+    })
+}
+
+/// Ends the stage at `index` short again with the question that its start
+/// still has open, its agent, woken with none of a person's words, having
+/// begun: the same question under the same key, its agent kept open for its
+/// answer from `now`. Nothing where its start has none open
+/// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+pub(crate) fn asks_still(held: &mut HeldState, index: usize, now: Seconds) {
+    let Some(EndOf::Stage { end, .. }) = open_question(held, index).map(|end| &end.of) else {
+        return;
+    };
+    let mut end = (**end).clone();
+    let stage = &mut held.stages[index];
+    let Some(start) = &stage.start else {
+        return;
+    };
+    end.open_until = Some(now.saturating_add(crate::agent_acts::keep_open(start)));
+    end.closed = None;
+    end.idle_since = None;
+    stage.end = Some(end);
+    stage.state = StageState::EndedShort;
+}
+
 /// When the start `start` of the stage at `index` last took an answer in
 /// its session, read received, as the ends `held` records give it; none
 /// where it took none.
@@ -474,14 +533,15 @@ impl Kept {
         }
         let stage = &mut held.stages[self.index];
         let same = stage.state == StageState::EndedShort
-            && stage
-                .start
-                .as_ref()
-                .is_some_and(|start| start.identity == self.start.identity);
+            && stage.start.as_ref().is_some_and(|start| {
+                start.identity == self.start.identity && start.answered == self.start.answered
+            });
+        // Its time can start anew while it is kept open, and its count of
+        // answers grows with each question it is done with.
         stage
             .end
             .as_mut()
-            .filter(|end| same && end.open_until == self.end.open_until)
+            .filter(|end| same && end.open_until.is_some())
     }
 
     /// Records `answer`, which the agent took while it was kept open, on

@@ -1744,3 +1744,39 @@ fn a_set_with_a_field_that_this_flume_lacks_is_read_without_it() {
         json!({ "who": { "options": ["second"] } })
     );
 }
+
+/// An answer that a person typed in the agent's terminal gives where and
+/// from which prompts, and one of an older flume, or from elsewhere, none
+/// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+#[test]
+fn a_typed_answer_is_read_and_one_without_it_too() {
+    let words = |text: &str| json!({ "text": text, "full_text_file": null });
+    let received = |typed: Option<Value>| {
+        let mut fields = json!({
+            "place_id": PLACE, "question_id": QUESTION, "run_id": SECOND,
+            "delivery_method": "message", "end_key": "stage/code/1/ended-short",
+            "answer_text": words("A second person.\n\nOn a weekend, the lead."),
+            "prerequisites": [], "answered_by": null,
+            "sent_at": "2026-12-28T09:29:40Z", "deliverable_baseline": null,
+            "cause": SECOND, "at": "2026-12-28T09:31:00Z"
+        });
+        if let Some(typed) = typed {
+            fields["typed"] = typed;
+        }
+        match event("v10.AnswerReceived", fields) {
+            Event::AnswerReceived(of) => of,
+            other => panic!("{other:?}"),
+        }
+    };
+    let typed = json!({
+        "host": "build-host",
+        "prompts": [
+            { "text": words("A second person."), "typed_at": "2026-12-28T09:27:10Z" },
+            { "text": words("On a weekend, the lead."), "typed_at": "2026-12-28T09:29:40Z" },
+        ],
+    });
+    assert_eq!(json!(received(Some(typed.clone())))["typed"], typed);
+    let bare = received(None);
+    assert!(bare.typed.is_none());
+    assert!(json!(bare).get("typed").is_none());
+}

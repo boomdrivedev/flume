@@ -11,6 +11,7 @@ use crate::machine::asks::runs::StageEnded;
 use crate::machine::decide::{family, Decides, Step};
 use crate::machine::state::{priority_set, stream_set};
 use crate::machine::words::of_host;
+use crate::open_sessions::open_question;
 use crate::question_moves::{answer_move, claim, record_move, take_move, MemberMove};
 use crate::start::Starts;
 use flume_seams::*;
@@ -42,6 +43,8 @@ family!(Requests:
     TakeSettled,
     TakeLetGo,
     SessionAnswered,
+    PromptTyped,
+    TypedAnswered,
     SessionLetGo,
     SessionEnded,
     LeftInPane,
@@ -661,8 +664,15 @@ impl Decides for StoppedShort {
         let Some(index) = held.index_of(&self.identity) else {
             return Step::Keep(false);
         };
+        // A new ask of the stage takes the place of its open one, under a key
+        // of its own
+        // (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+        let again = open_question(held, index).is_some();
+        if again && !asks_again(held, index, now) {
+            return Step::Keep(false);
+        }
         let stage = &mut held.stages[index];
-        if !stage.state.running() {
+        if !again && !stage.state.running() {
             return Step::Keep(false);
         }
         if let (Some(record), Some(start)) = (&self.receipt, stage.start.as_mut()) {
@@ -685,6 +695,22 @@ impl Decides for StoppedShort {
         });
         Step::Write(true)
     }
+}
+
+/// Makes the open question of the stage at `index` one that its next ask
+/// replaces: the ask's key counts one more. False, nothing changed, while an
+/// answer's take on it holds or its agent is being put to sleep.
+fn asks_again(held: &mut HeldState, index: usize, now: Seconds) -> bool {
+    let place = &held.place.id;
+    let taken = open_question(held, index).is_none_or(|end| being_taken(end, place, now).is_some());
+    let start = held.stages[index].start.as_mut();
+    let Some(start) = start.filter(|start| !taken && start.hibernated.is_none()) else {
+        return false;
+    };
+    start.answered += 1;
+    // The place waits on its caller for the new question from now on.
+    held.waiting = None;
+    true
 }
 
 /// Claims the answer to the stop-short `key` for a command, only while the
@@ -976,6 +1002,7 @@ fn answer_of(take: &AnswerClaim, sent: Seconds, read_at: Seconds) -> AnswerHeld 
         }),
         by: take.by.clone(),
         key: take.key.clone(),
+        typed: None,
     }
 }
 
@@ -1008,6 +1035,90 @@ impl Decides for SessionAnswered {
     }
 }
 
+/// A person typed a prompt to the agent `kept`, whose question is open: the
+/// time that it is kept open starts anew, `keep_open` long, and a letting go
+/// for the time that passed, its agent not yet ended, stands no more
+/// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them,
+/// an-agent-that-needs-an-answer-is-kept-open-for-a-time).
+#[derive(Clone, Debug)]
+pub(crate) struct PromptTyped {
+    pub kept: crate::open_sessions::Kept,
+    pub keep_open: Seconds,
+}
+
+impl Decides for PromptTyped {
+    /// Whether the time started anew.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let until = now.saturating_add(self.keep_open);
+        // One that is being put to sleep is ended whatever is typed.
+        let start = held.stages[self.kept.index].start.as_ref();
+        let sleeps = start.is_some_and(|start| start.hibernated.is_some());
+        let Some(end) = self.kept.end_in(held).filter(|_| !sleeps) else {
+            return Step::Keep(false);
+        };
+        let over = |closed: &SessionClosed| {
+            let timed = matches!(closed.by, ClosedBy::Time | ClosedBy::Hibernated);
+            !timed || closed.ended_at.is_some() || closed.left_in_pane
+        };
+        if end.closed.as_ref().is_some_and(over) || end.open_until >= Some(until) {
+            return Step::Keep(false);
+        }
+        end.open_until = Some(until);
+        end.closed = None;
+        Step::Write(true)
+    }
+}
+
+/// The agent `kept` recorded `answer`, taken from words that a person typed
+/// to it, as the answer to its open question `key`: one write takes it, only
+/// while the question is unanswered and no other answer's take holds, and the
+/// stage goes on under the same start, counted from `ask`, the first prompt
+/// that the answer names
+/// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them,
+/// a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+#[derive(Clone, Debug)]
+pub(crate) struct TypedAnswered {
+    pub kept: crate::open_sessions::Kept,
+    pub key: EndKey,
+    pub answer: AnswerHeld,
+    pub ask: flume_seams::Ask,
+}
+
+impl Decides for TypedAnswered {
+    /// Why it was refused, where it was.
+    type Told = Result<(), String>;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Self::Told> {
+        let index = self.kept.index;
+        if let Err(why) = crate::typed::still_open(held, index, &self.key, now) {
+            return Step::Keep(Err(why));
+        }
+        let start = held.stages[index].start.as_ref();
+        if start.is_some_and(|start| start.hibernated.is_some()) {
+            return Step::Keep(Err(format!(
+                "the agent of the stop-short {} is being put to sleep, so its answer was not recorded: have it woken, and record the answer then",
+                self.key
+            )));
+        }
+        let mut answer = AnswerHeld {
+            at: now,
+            ..self.answer.clone()
+        };
+        if let Some(session) = &mut answer.session {
+            session.received_at = now;
+        }
+        if !self.kept.carry_on(held, answer, self.ask.clone()) {
+            return Step::Keep(Err(format!(
+                "the stage moved on before the answer to the stop-short {} was recorded",
+                self.key
+            )));
+        }
+        Step::Write(Ok(()))
+    }
+}
+
 /// The agent `kept` is kept open no more, by `by`: for its stage to
 /// hibernate, its start is claimed for that
 /// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume,
@@ -1029,7 +1140,11 @@ impl Decides for SessionLetGo {
         let Some(end) = self.kept.end_in(held) else {
             return Step::Keep(false);
         };
-        if end.closed.is_some() {
+        // A prompt that a person typed since it was read started its time
+        // anew.
+        let timed = matches!(self.by, ClosedBy::Time | ClosedBy::Hibernated);
+        let anew = timed && end.open_until.is_some_and(|until| now < until);
+        if end.closed.is_some() || anew {
             return Step::Keep(false);
         }
         end.closed = Some(SessionClosed {

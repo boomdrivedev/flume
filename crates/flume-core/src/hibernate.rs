@@ -94,9 +94,11 @@ impl Engine {
 
     /// The caller's resume of the place's hibernating stage, with flume's
     /// words that its session resumes and what ran in it then has stopped
-    /// as its prompt's words; refused, naming the place, where nothing of
-    /// it hibernates, or where its agent hibernated waiting on its
-    /// answer, which a message or a retry with words gives.
+    /// as its prompt's words; one whose agent hibernated waiting on its
+    /// answer is woken with its question, which stays open under the same
+    /// key, and with nobody's answer
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them);
+    /// refused, naming the place, where nothing of it hibernates.
     pub fn resume(&self, place: &PlaceId) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
@@ -125,17 +127,16 @@ impl Engine {
                 Err(reason) => Answer::refused(reason),
             };
         }
-        let answer_resumes = stage.state == StageState::EndedShort
-            && stage
-                .end
-                .as_ref()
-                .and_then(|end| end.closed)
-                .is_some_and(|closed| closed.by == ClosedBy::Hibernated);
-        if held.phase == Phase::Live && answer_resumes {
-            return Answer::refused(format!(
-                "the stage {} of the place {place} hibernated waiting on its answer, which resumes it: flume message {place} <answer>, or flume retry {place} --words <answer> (213)",
-                stage.name
-            ));
+        // One asleep on its question is woken with it still open: it goes on
+        // only with its answer.
+        if hibernated_waiting(&held) == Some(index) {
+            let question = stage.end.as_ref().and_then(|end| end.words.as_deref());
+            let words = woken_asking(question.unwrap_or_default());
+            let by = ResumedBy::Caller;
+            return match self.resume_stage(place, index, by, Some(words), Resuming::Any) {
+                Ok(()) => self.acted(Act::Resume, place),
+                Err(reason) => Answer::refused(reason),
+            };
         }
         nothing()
     }
@@ -192,6 +193,7 @@ impl Engine {
             session: None,
             by: answering.by.clone(),
             key: answering.key.clone(),
+            typed: None,
         };
         let recorded = HibernatedAnswer {
             key,
@@ -531,6 +533,13 @@ impl Engine {
         self.end_hibernated(id, &Due { index, start }, !stopped)
             .unwrap_or(false)
     }
+}
+
+/// The words that wake an agent whose `question` nobody answered yet.
+fn woken_asking(question: &str) -> String {
+    format!(
+        "Your session hibernated and was woken here so that a person can talk to you. Your question is still open, and nobody has answered it: {question}\n\nDo no work on your stage before it is answered. End your turn now, and wait: what a person types here comes with the ways to take it, and an answer that they give elsewhere reaches you here. If this session does not hold the work that led to the question, ask it again."
+    )
 }
 
 /// The index of the place's current stage where it hibernates.

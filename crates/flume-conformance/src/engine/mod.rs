@@ -90,6 +90,7 @@ pub mod telemetry;
 pub mod terminal_readings;
 pub mod tidying;
 pub mod titles;
+pub mod typed_answers;
 pub mod world;
 
 use crate::Scenario;
@@ -171,5 +172,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(titles::scenarios());
     every.extend(stage_context::scenarios());
     every.extend(piece_rules::scenarios());
+    every.extend(typed_answers::scenarios());
     every
 }

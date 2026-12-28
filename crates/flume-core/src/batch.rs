@@ -659,6 +659,9 @@ impl Engine {
                 }
             }
         }
+        // The line reads as typed by whoever sits there, so flume keeps that
+        // it is its own.
+        self.note_sent(id, start, line);
         // A send with no answer may have typed the line, so it stands as
         // sent, and a repeat covers one that did not.
         match self.agent_on(start).send(line) {

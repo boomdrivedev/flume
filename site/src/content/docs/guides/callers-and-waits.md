@@ -512,9 +512,12 @@ as before.
 
 While the agent is kept open, a retry with `--words` naming its stage,
 or a message to the place, is the stage's answer. flume hands it to the
-agent that asked, typed at its prompt once the agent waits, read back
-as received, or sent once more. The agent reads the question and the
-answer:
+agent that asked. Under Claude Code it goes through the session's own
+inbox, also while the agent works, so a line that you typed there and
+did not send stays as it is. Where the agent's program has no inbox,
+flume clears the prompt and types the answer once the agent waits, reads
+it back as received, or sends it once more. The agent reads the question
+and the answer:
 
 ```text
 The question: Which README, the root's or the parser's?
@@ -551,6 +554,37 @@ A retry with no words is no answer: it ends the agent once quiet, or
 with `--force`, and starts a fresh one with the question alone. To have
 a fresh agent take your answer while the agent is kept open,
 `flume stop <place>` it first, then retry with your words.
+
+### Typing to the agent
+
+You can also type to the agent in its own terminal, under Claude Code.
+Nothing that you type closes its question by itself. With each prompt
+flume tells the agent that its question is open, and the agent says what
+your words are:
+
+- **An answer.** The agent records it with `flume answered`, and the
+  question closes everywhere, as with an answer from elsewhere. What it
+  made since your prompt counts for its stage.
+- **A part of one.** The agent says what is still open.
+- **No answer**, such as a question back. The agent replies, and its
+  question stays open.
+
+flume reads your words from the session itself, and refuses a record
+that rests on a prompt that no person typed or that came before the
+question. The first answer that flume takes counts, wherever it came
+from. Status says that it was typed in the agent's terminal, and on
+which computer; it names nobody, since flume cannot tell who sat there.
+
+Nothing that takes your signature is done from the terminal: to accept,
+send back or drop work, approve a plan or start work, use its button.
+
+Each prompt starts the time that the agent is kept open anew. An agent
+that commits, or proposes a version, while its question is open is sent
+back once, to record your answer or to ask again. A new question takes
+the place of the open one.
+
+To talk to an agent that hibernated on its question, wake it with
+`flume resume <place>`. Its question stays open.
 
 ### Let go
 

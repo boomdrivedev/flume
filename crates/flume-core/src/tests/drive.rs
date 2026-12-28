@@ -450,6 +450,7 @@ fn an_answered_question_takes_no_move() {
         by: Some("design".into()),
         key: None,
         answers: None,
+        typed: None,
     });
     let asked = questions(&document);
     assert_eq!(asked.len(), 1, "{asked:?}");

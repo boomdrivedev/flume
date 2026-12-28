@@ -3225,3 +3225,121 @@ fn a_sessions_folder_that_cannot_be_read() {
         }
     );
 }
+
+/// The record of a prompt as 2.1.322 writes it: its text, what sent it and
+/// when.
+fn prompt_record(text: &str, origin: Value, source: &str, at: &str) -> String {
+    let record = json!({
+        "type": "user",
+        "message": { "role": "user", "content": text },
+        "origin": origin,
+        "promptSource": source,
+        "timestamp": at,
+    });
+    format!("{record}\n")
+}
+
+#[test]
+fn the_prompts_of_a_session_say_who_sent_each_and_when() {
+    // A prompt typed at the terminal, one inside paste tags, one queued and
+    // folded into the running turn, which counts from when it was queued, a
+    // line of the session's inbox and a task's end: each with its key, the
+    // digest its received ack has, and its words whole
+    // (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    let human = json!({ "kind": "human" });
+    let pasted = "Use these:\n<pasted_content id=\"fad0\">a.rs\nb.rs</pasted_content id=\"fad0\">";
+    let peer = "<cross-session-message from=\"flume\">\nThe question: Which?\n\nThe answer: b.rs &amp; c.rs\n</cross-session-message>";
+    let transcript = harness.transcript(&who);
+    std::fs::write(
+        &transcript,
+        [
+            prompt_record("Only a.rs.", human.clone(), "typed", "2026-12-28T10:00:00Z"),
+            prompt_record(pasted, human.clone(), "typed", "2026-12-28T10:01:00Z"),
+            format!(
+                "{}\n{}\n",
+                json!({
+                    "type": "queue-operation", "operation": "enqueue",
+                    "content": "and c.rs", "timestamp": "2026-12-28T10:02:00Z",
+                }),
+                json!({
+                    "type": "attachment", "timestamp": "2026-12-28T10:05:00Z",
+                    "attachment": {
+                        "type": "queued_command", "commandMode": "prompt",
+                        "prompt": "and c.rs", "origin": human,
+                    },
+                })
+            ),
+            prompt_record(
+                peer,
+                json!({ "kind": "peer", "from": "flume" }),
+                "queued",
+                "2026-12-28T10:06:00Z",
+            ),
+            prompt_record(
+                "<task-notification><task-id>b1</task-id></task-notification>",
+                json!({ "kind": "task-notification" }),
+                "queued",
+                "2026-12-28T10:07:00Z",
+            ),
+        ]
+        .concat(),
+    )
+    .expect("the transcript");
+    let at = |time: &str| rfc3339_read(time);
+    let held = harness.seam.prompts(&folder, &who).expect("the prompts");
+    let read: Vec<(PromptBy, Option<Seconds>, &str)> = held
+        .iter()
+        .take(3)
+        .map(|prompt| (prompt.by, prompt.at, prompt.words.as_str()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (PromptBy::Keyboard, at("2026-12-28T10:00:00Z"), "Only a.rs."),
+            (
+                PromptBy::Keyboard,
+                at("2026-12-28T10:01:00Z"),
+                "Use these:\na.rs\nb.rs"
+            ),
+            (PromptBy::Keyboard, at("2026-12-28T10:02:00Z"), "and c.rs"),
+        ]
+    );
+    assert_eq!(held.len(), 5);
+    assert!(held[3..].iter().all(|prompt| prompt.by == PromptBy::Other));
+    assert_eq!(held[1].key, digest(&as_received(pasted)));
+    assert_eq!(
+        harness.seam.prompt_key("Only  a.rs."),
+        Some(held[0].key.clone())
+    );
+    // No word of a prompt is written out with it.
+    assert!(!format!("{held:?}").contains("a.rs"), "{held:?}");
+
+    // The posted line reads taken by its words, from when it was posted.
+    let line = "The question: Which?\n\nThe answer: b.rs & c.rs";
+    let since = at("2026-12-28T10:06:00Z").expect("a time");
+    let took = |line: &str, since| harness.seam.took(&folder, &who, line, since);
+    assert!(matches!(took(line, since), Received::Received { .. }));
+    assert!(matches!(
+        took(line, since + 1),
+        Received::NotReceived { .. }
+    ));
+    assert!(matches!(
+        took("The question: Which?\n\nThe answer: d.rs", since),
+        Received::NotReceived { .. }
+    ));
+}
+
+#[test]
+fn a_session_posts_once_it_reported_an_inbox() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    assert!(!harness.seam.posts(&folder, &who));
+    let inbox = Inbox::open(&harness.inboxes.path("ib"));
+    report(&harness.record(&who), &inbox.path);
+    assert!(harness.seam.posts(&folder, &who));
+}

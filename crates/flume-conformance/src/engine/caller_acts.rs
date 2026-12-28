@@ -1206,6 +1206,7 @@ fn by_ops(act: Act, at: Seconds, key: Option<EndKey>, session: bool) -> AnswerHe
         by: Some("east/ops".into()),
         key,
         answers: None,
+        typed: None,
     }
 }
 
@@ -1952,7 +1953,8 @@ fn an_answer_with_no_key(_: &()) -> Outcome {
             session: None,
             by: None,
             key: None,
-            answers: None
+            answers: None,
+            typed: None,
         }),
         "the answer the stop-short's end holds, no key named"
     );
