@@ -366,6 +366,10 @@ pub enum Word {
     Failed {
         failure: Failure,
         last_words: String,
+        /// The transcript's length in bytes when the hook ran; none in the
+        /// word of an earlier flume.
+        #[serde(default)]
+        after: Option<u64>,
     },
     /// The session ended.
     Ended { reason: String },
@@ -404,9 +408,10 @@ pub fn take(folder: &str, agent: &str, id: &str, said: &Value) -> Result<Took, U
         Word::Failed {
             failure,
             last_words,
+            after,
         } => record
             .set_failure(failure)
-            .and_then(|()| record.set_last_words(last_words)),
+            .and_then(|()| record.set_last_words(last_words, *after)),
         Word::Ended { reason } => record.mark_ended(reason),
         Word::Refused { act } => record.refuse(id, act),
         Word::Windows { windows } => {
@@ -928,9 +933,12 @@ pub fn hook_asking(
                     (None, false) => format!("the turn failed: {error}"),
                     (None, true) => "the turn failed".to_string(),
                 };
+                let transcript = text("transcript_path");
                 let left = own.leave(&Word::Failed {
                     failure,
                     last_words: words,
+                    after: (!transcript.is_empty())
+                        .then(|| transcript::length(Path::new(&transcript))),
                 });
                 if let Err(why) = left {
                     start.unanswered(why);

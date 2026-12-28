@@ -2799,19 +2799,27 @@ fn last_words_before_the_carried_agent_wrote_any() {
 #[test]
 fn last_words_after_a_failed_turn() {
     // A turn failed, and its reason is the agent's last words while that
-    // turn is its latest. Once the agent took another prompt and went on,
-    // its last message is; the reason stands where it wrote none.
+    // turn is its latest, and after another prompt until the agent wrote a
+    // message: what it said before the turn failed never takes the reason's
+    // place. A reason with no word of where the transcript stood, as an
+    // earlier flume recorded it, stands.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
     harness.start(&AgentCommand::default(), &who, &folder);
     let words = || harness.seam.last_words(&folder, &who);
-    harness.hit_usage_limit(&who);
+    harness.say_last(&who, "half way through the parser");
+    assert_eq!(words().as_deref(), Some("half way through the parser"));
     let reason = "You've hit your session limit";
-    harness
-        .record(&who)
-        .set_last_words(reason)
-        .expect("the reason");
+    let fails = |after: Option<u64>| {
+        harness.hit_usage_limit(&who);
+        harness
+            .record(&who)
+            .set_last_words(reason, after)
+            .expect("the reason");
+    };
+    let length = || Some(transcript::length(&harness.transcript(&who)));
+    fails(length());
     assert_eq!(words().as_deref(), Some(reason));
     harness
         .record(&who)
@@ -2820,7 +2828,13 @@ fn last_words_after_a_failed_turn() {
     assert_eq!(words().as_deref(), Some(reason));
     harness.say_last(&who, "the parser is done");
     assert_eq!(words().as_deref(), Some("the parser is done"));
-    harness.hit_usage_limit(&who);
+    fails(length());
+    assert_eq!(words().as_deref(), Some(reason));
+    fails(None);
+    harness
+        .record(&who)
+        .clear_failure()
+        .expect("the next prompt");
     assert_eq!(words().as_deref(), Some(reason));
 }
 

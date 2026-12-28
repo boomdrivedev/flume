@@ -40,6 +40,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
       asking.json                   the asking mark, while a question is open
       refused                       each act the guard refused
       last-words                    why the agent's last turn failed
+      last-words-after              the length of the transcript when that turn failed
       failure.json                  the failed turn's error, its words and when the hook ran
       unsettled.json                the agent began otherwise than its start recorded: each variable by name, whether the program differed, its session and transcript
       inbox.json                    the address of the inbox the session last named, and when the hook ran, never the token beside it

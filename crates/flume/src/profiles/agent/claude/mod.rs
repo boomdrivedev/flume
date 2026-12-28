@@ -812,22 +812,28 @@ impl Agent for Claude {
         }
     }
 
-    /// The reason the StopFailure hook recorded, where the agent's latest
-    /// turn failed; else the last message of the start's own part of the
-    /// transcript, and the reason of an earlier failed turn where that part
-    /// holds none.
+    /// The reason the StopFailure hook recorded, until the agent took
+    /// another prompt and wrote a message after the turn that failed; then
+    /// the last such message. The last message of the start's own part of
+    /// the transcript where no turn failed. A reason that an earlier flume
+    /// recorded, with no word of where the transcript stood, stands.
     fn last_words(&self, folder: &str, agent: &Identity) -> Option<String> {
         let record = Record::at(folder, agent);
         if !record.readable() {
             return None;
         }
         let reason = record.last_words();
-        if reason.is_some() && record.failure().is_some() {
+        let after = record.last_words_after();
+        if reason.is_some() && (record.failure().is_some() || after.is_none()) {
             return reason;
         }
         let said = record.started().and_then(|started| {
             let path = Path::new(&started.transcript_path);
-            match transcript::Transcript::read_from(path, started.from) {
+            let from = match reason {
+                Some(_) => after.map_or(started.from, |after| after.max(started.from)),
+                None => started.from,
+            };
+            match transcript::Transcript::read_from(path, from) {
                 transcript::Read::Read(transcript) => transcript.last_message(),
                 _ => None,
             }
