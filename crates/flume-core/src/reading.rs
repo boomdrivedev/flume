@@ -838,7 +838,7 @@ impl Engine {
 /// holding nothing; or why the tree does not count, where the place is
 /// gone, could not be read, or stands at another head
 /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
-fn tree_at(read: PlaceRead, head: &Revision) -> (Vec<String>, Option<String>) {
+pub(crate) fn tree_at(read: PlaceRead, head: &Revision) -> (Vec<String>, Option<String>) {
     match read {
         PlaceRead::Live {
             head: at, holds, ..

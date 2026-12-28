@@ -7,6 +7,7 @@ use crate::chart::{decision_at, unapplied};
 use crate::hibernate::hibernating;
 use crate::launch::and_list;
 use crate::live_controls::place_named;
+use crate::machine::asks::runs::StageEnded;
 use crate::machine::decide::{family, Decides, Step};
 use crate::machine::state::{priority_set, stream_set};
 use crate::machine::words::of_host;
@@ -34,6 +35,7 @@ family!(Requests:
     StoppedShort,
     AnswerClaimed,
     ClaimLetGo,
+    StageFinished,
     HandingMarked,
     WordsSent,
     HandingEnded,
@@ -706,13 +708,64 @@ impl Decides for AnswerClaimed {
         let Some(end) = held.ends.iter_mut().find(|end| end.of.end_key() == *key) else {
             return Step::Keep(Err(format!("the place {place} holds no stop-short {key}")));
         };
-        if let Some(other) = end.claim.as_ref().filter(|other| now < other.until) {
+        if let Some(taking) = being_taken(end, place, now) {
             return Step::Keep(Err(format!(
-                "an answer to the stop-short {key} of the place {place} is being taken, {}: an answer is taken once, and nothing was typed",
-                take_words(other)
+                "{taking}: an answer is taken once, and nothing was typed"
             )));
         }
         end.claim = Some(self.claim.clone());
+        Step::Write(Ok(()))
+    }
+}
+
+/// That an answer to the stop-short `end` of `place` is being taken at
+/// `now`, and by whom; none where no take of it holds.
+pub(crate) fn being_taken(end: &EndHeld, place: &PlaceId, now: Seconds) -> Option<String> {
+    let take = end.claim.as_ref().filter(|take| now < take.until)?;
+    Some(format!(
+        "an answer to the stop-short {} of the place {place} is being taken, {}",
+        end.of.end_key(),
+        take_words(take)
+    ))
+}
+
+/// A caller finishes the stage that waits on the answer to the stop-short
+/// `key`: the finish and the stage's end are one write, taken only while the
+/// place waits on that stop-short, it is unanswered and no answer's take
+/// holds. So of a finish and an answer at once, one alone is taken
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open,
+/// a-conversation-ends-only-on-its-callers-finish).
+#[derive(Clone, Debug)]
+pub(crate) struct StageFinished {
+    pub key: EndKey,
+    pub finish: CallerAsk,
+    pub ended: StageEnded,
+}
+
+impl Decides for StageFinished {
+    /// Why it was refused, where it was.
+    type Told = Result<(), String>;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Self::Told> {
+        let key = &self.key;
+        let place = held.place.id.clone();
+        if let Err(reason) = keyed(held, None, &place, key, None, true) {
+            return Step::Keep(Err(reason));
+        }
+        let Some(at) = held.ends.iter().position(|end| end.of.end_key() == *key) else {
+            return Step::Keep(Err(format!("the place {place} holds no stop-short {key}")));
+        };
+        if let Some(taking) = being_taken(&held.ends[at], &place, now) {
+            return Step::Keep(Err(format!("{taking}, so nothing was finished")));
+        }
+        if !self.ended.decide(held, now).told() {
+            return Step::Keep(Err(format!(
+                "the place {place} moved on before its stage was finished"
+            )));
+        }
+        // A take that lapsed goes with the question.
+        held.ends[at].claim = None;
+        held.asks.push(self.finish.clone());
         Step::Write(Ok(()))
     }
 }

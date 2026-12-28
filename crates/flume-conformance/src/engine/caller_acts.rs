@@ -4,12 +4,13 @@
 
 use super::carried_conversations::{by_hand, retry_talk, talk, talking};
 use super::decisions::until;
+use super::proposing_stages::ORIGIN;
 use super::role_waking::{configure, fix_for, planner_id, planner_run, runs, PLANNER};
 use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Answer, Answering, Retry, ANSWER_BOUND, KEEP_OPEN};
-use flume_fakes::{Gate, Plan, FAKE_MACHINE};
+use flume_fakes::{FakeClaimStore, Gate, Plan, FAKE_MACHINE};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -99,6 +100,41 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "finish: a conversation whose agent stopped reads lost, and a finish ends it delivered",
             cites: &["45", "109", "40"],
             run: a_lost_conversation_finished,
+        },
+        Scenario {
+            name: "finish: a fix's code that committed and then asked is finished: code reads delivered, its agent is asked nothing and ended, and the fix is submitted",
+            cites: &["109", "24", "42", "47"],
+            run: a_question_finished,
+        },
+        Scenario {
+            name: "finish: a stage that asked, took an answer and asked again with nothing new is finished on the commit it made before the answer",
+            cites: &["109", "25", "42"],
+            run: a_question_finished_after_an_answer,
+        },
+        Scenario {
+            name: "finish: the stage after one finished on its question starts, once the agent that asked has ended",
+            cites: &["109", "40", "42"],
+            run: a_finished_question_goes_on,
+        },
+        Scenario {
+            name: "finish: a stage that asked is refused its finish by name with a task open, with a tracked file changed and with nothing made, and its question stands",
+            cites: &["109", "24", "42"],
+            run: a_question_with_something_missing,
+        },
+        Scenario {
+            name: "finish: refused while an answer is being taken, and the answer is recorded; an answer after a finish is refused with nothing typed",
+            cites: &["109", "42", "53"],
+            run: a_finish_and_an_answer_at_once,
+        },
+        Scenario {
+            name: "finish: refused for a stage that delivers claims, and where versions of the place wait on the person",
+            cites: &["109", "212"],
+            run: a_question_with_claims,
+        },
+        Scenario {
+            name: "finish: an agent that does not end at the finish of its question starts and submits nothing until a settle ends it",
+            cites: &["109", "31", "40"],
+            run: a_finished_agent_that_does_not_end,
         },
         Scenario {
             name: "retry: the first stage of a place whose readiness failed runs readiness again",
@@ -2126,6 +2162,298 @@ fn a_hibernating_conversation_finished(_: &()) -> Outcome {
         ),
         (Some(StageState::Finished), closes),
         "talk once finished, and the agents closed"
+    );
+    Ok(())
+}
+
+/// The agent `who` of the place's stage at `index` stops short with
+/// [`ASKED`], and a settle reads it, its agent kept open.
+fn asks(world: &World, id: &PlaceId, index: usize, who: &Identity) -> Outcome {
+    super::open_sessions::stops_short(world, id, index, who, ASKED, StopKind::NeedsAnswer)?;
+    world.settle(id);
+    ensure_eq!(
+        world.held(id).map(|held| held.stages[index].state),
+        Some(StageState::EndedShort),
+        "the stage once its agent asked"
+    );
+    Ok(())
+}
+
+/// The finishes that the store of the world's drive holds.
+fn finishes(world: &World) -> usize {
+    let events = world.drive.events();
+    let asked = |event: &&Event| matches!(event, Event::FinishRequested(_));
+    events.iter().filter(asked).count()
+}
+
+/// The fix `one` whose code committed and then asked.
+fn committed_and_asking(world: &World) -> Result<(PlaceId, Identity), String> {
+    let id = fix_begun(world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    deliver_fix(world, &id);
+    asks(world, &id, 0, &code)?;
+    Ok((id, code))
+}
+
+fn a_question_finished(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = committed_and_asking(&world)?;
+    let sent = world.terminal.sent_to(&code).len();
+    ensure_eq!(world.queue.log.count("submit"), 0, "submits before it");
+    taken(&world.engine.finish(&id, false))?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Delivered),
+        "code once finished"
+    );
+    ensure_eq!(
+        (
+            world.terminal.sent_to(&code).len(),
+            world.terminal.log.count("close"),
+            world.terminal.log.count("open"),
+            world.queue.log.count("submit"),
+            finishes(&world),
+        ),
+        (sent, 1, 1, 1, 1),
+        "the words sent to the agent, the closes, the opens, the submits and the finishes in the store"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure!(
+        held.ends.iter().all(|end| end.answer.is_none()),
+        "the finish is recorded as an answer: {:?}",
+        held.ends
+    );
+    Ok(())
+}
+
+fn a_question_finished_after_an_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = committed_and_asking(&world)?;
+    taken(
+        &world
+            .engine
+            .retry(&id, Retry::Stage("code".into()), Some(READ.into()), false),
+    )?;
+    asks(&world, &id, 0, &code)?;
+    taken(&world.engine.finish(&id, false))?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.queue.log.count("submit")
+        ),
+        (Some(StageState::Delivered), 1),
+        "code once finished, and the submits"
+    );
+    Ok(())
+}
+
+fn a_finished_question_goes_on(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "round",
+            false,
+            vec![
+                stage("build", Some(Deliverable::Commits), "{{brief}}"),
+                stage("check", Some(Deliverable::Commits), "{{brief}}"),
+            ],
+        )],
+    );
+    launched(&world.engine.launch(&launch("round", "one", Some("x"))))?;
+    let id = World::id("round", "one");
+    world.settle(&id);
+    world.commit("round/one", &["a.rs"]);
+    let build = World::identity("round", "one", "build", 1);
+    asks(&world, &id, 0, &build)?;
+    taken(&world.engine.finish(&id, false))?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "build"),
+            world
+                .stage_state(&id, "check")
+                .is_some_and(StageState::running),
+            world.terminal.log.count("open"),
+        ),
+        (Some(StageState::Delivered), true, 2),
+        "build, whether check runs, and the agents opened"
+    );
+    Ok(())
+}
+
+/// The finish of the place is refused naming each of `named`, and its
+/// question stands: nothing ended, and no finish is in the store.
+fn finish_refused(world: &World, id: &PlaceId, named: &[&str]) -> Outcome {
+    let reason = refused(&world.engine.finish(id, false))?;
+    for name in named {
+        ensure!(
+            reason.contains(name),
+            "the refusal names not {name}: {reason}"
+        );
+    }
+    ensure_eq!(
+        (
+            world.held(id).map(|held| held.stages[0].state),
+            world.terminal.log.count("close"),
+            finishes(world),
+        ),
+        (Some(StageState::EndedShort), 0, 0),
+        "the stage, the closes and the finishes in the store after the refusal"
+    );
+    Ok(())
+}
+
+fn a_question_with_something_missing(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun("build", Some(Deliverable::TasksTicked), "one")?;
+    let work = World::identity("build", "one", "work", 1);
+    world.tick("build/one", "one", 1, 2);
+    asks(&world, &id, 0, &work)?;
+    finish_refused(&world, &id, &["work", "tasks ticked", "1.2 task"])?;
+    world.tick("build/one", "one", 2, 2);
+    let location = world.held(&id).ok_or("no held state")?.place.location;
+    let holds = |uncommitted: Vec<String>| Holds {
+        uncommitted,
+        untracked: vec!["scratch.md".into()],
+        lock: None,
+    };
+    world
+        .place
+        .set_holds(&location, holds(vec!["notes.md".into()]));
+    finish_refused(&world, &id, &["uncommitted", "notes.md"])?;
+    // A file that git does not track holds nothing back.
+    world.place.set_holds(&location, holds(vec![]));
+    taken(&world.engine.finish(&id, false))?;
+    ensure_eq!(
+        world.stage_state(&id, "work"),
+        Some(StageState::Delivered),
+        "work once nothing is missing"
+    );
+
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    asks(&world, &id, 0, &World::identity("fix", "one", "code", 1))?;
+    finish_refused(&world, &id, &["code", "commits", "fix/one"])
+}
+
+fn a_finish_and_an_answer_at_once(_: &()) -> Outcome {
+    // The answer first: its take holds while its words are handed.
+    let world = World::new();
+    let (id, code) = committed_and_asking(&world)?;
+    world.terminal.set_state(&code, AgentState::Working);
+    let finish: Arc<Mutex<Option<Answer>>> = Arc::default();
+    let (other, place, into, terminal, who) = (
+        world.engine(),
+        id.clone(),
+        finish.clone(),
+        world.terminal.clone(),
+        code.clone(),
+    );
+    world.host.at_next_sleep(move || {
+        let answer = other.finish(&place, true);
+        *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(answer);
+        terminal.set_state(&who, AgentState::Waiting);
+    });
+    taken(
+        &world
+            .engine
+            .retry(&id, Retry::Stage("code".into()), Some(READ.into()), false),
+    )?;
+    let finish = finish
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+        .ok_or("the finish was not asked during the answer's hand")?;
+    let reason = refused(&finish)?;
+    ensure!(
+        reason.contains("is being taken"),
+        "the refusal names not the answer being taken: {reason}"
+    );
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.log.count("close"),
+            finishes(&world)
+        ),
+        (Some(StageState::Begun), 0, 0),
+        "code once answered, the closes and the finishes in the store"
+    );
+
+    // The finish first: the answer names a question that is over.
+    let world = World::new();
+    let (id, code) = committed_and_asking(&world)?;
+    let sent = world.terminal.sent_to(&code).len();
+    taken(&world.engine.finish(&id, false))?;
+    let key = EndKey::Stage {
+        stage: "code".into(),
+        start: 1,
+        state: StageState::EndedShort,
+        answered: 0,
+    };
+    refused(&world.engine.retry_answering(
+        &id,
+        Retry::Stage("code".into()),
+        Some(READ.into()),
+        false,
+        &answering(Some(key), "ops"),
+    ))?;
+    ensure_eq!(
+        (
+            world.terminal.sent_to(&code).len(),
+            world.terminal.log.count("open")
+        ),
+        (sent, 1),
+        "the words sent to code's agent, and the agents opened"
+    );
+    Ok(())
+}
+
+fn a_question_with_claims(_: &()) -> Outcome {
+    use super::proposing_stages::{draft_of, drafting, studying};
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    asks(&world, &id, 0, &draft_of(1))?;
+    finish_refused(&world, &id, &["draft", "delivers claims"])?;
+
+    let world = World::new();
+    let id = studying(&world)?;
+    world.commit("study/cache", &["gather.md"]);
+    asks(
+        &world,
+        &id,
+        0,
+        &World::identity("study", "cache", "gather", 1),
+    )?;
+    world
+        .claim_store
+        .answer(ORIGIN, FakeClaimStore::waiting(&["n@1"]));
+    finish_refused(&world, &id, &["gather", "n@1"])
+}
+
+fn a_finished_agent_that_does_not_end(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, code) = committed_and_asking(&world)?;
+    world.terminal.refuse_close(&code);
+    let reason = refused(&world.engine.finish(&id, false))?;
+    ensure!(
+        reason.contains("is finished") && reason.contains("did not end"),
+        "the refusal says not what stands: {reason}"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.queue.log.count("submit")
+        ),
+        (Some(StageState::Delivered), 0),
+        "code, and the submits while its agent lives"
+    );
+    world.terminal.allow_close(&code);
+    world.settle(&id);
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "the submits once a settle ended the agent"
     );
     Ok(())
 }
