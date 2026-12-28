@@ -145,6 +145,8 @@ fn one_event(real: &RealStores, engine: &Engine, id: &PlaceId) {
 fn settles(real: &RealStores, among: usize) -> Vec<(&'static str, Cost)> {
     let world = &real.world;
     let engine = real.engine();
+    // As flume host starts, after which its acts know the places from memory.
+    engine.on_host_start();
     world.keep_watch();
     world.queue.moves_on_its_own();
     let main = world.git.branch_head(REPOSITORY, "main").expect("main");
