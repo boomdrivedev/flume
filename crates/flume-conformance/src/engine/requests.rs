@@ -753,39 +753,45 @@ fn table() -> Vec<Row> {
                 ],
             )],
         ),
+        // A talk ends after its caller's finish
+        // (a-conversation-ends-only-on-its-callers-finish), and so does a
+        // stage that stopped short on a question, a talk's too, its agent
+        // kept open or hibernated
+        // (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+        // A talk owes no deliverable, so none is missing at its finish.
         row(
             "finish",
             &[Of::Talk],
-            &[Lost, Quiet, Hibernating],
+            &[Lost, Quiet, Short, ShortHibernated, Hibernating],
             &[],
             &[
                 (NOT_QUIET, &[Working]),
-                (
-                    "runs no conversation",
-                    &[Creating, Waiting, Queued, Short, ShortHibernated, Over],
-                ),
+                ("runs no conversation", &[Creating, Waiting, Queued, Over]),
                 (NONE_STANDS, &[Tidied]),
             ],
         ),
         row(
             "finish!",
             &[Of::Talk],
-            &[Lost, Quiet, Working, Hibernating],
+            &[Lost, Quiet, Working, Short, ShortHibernated, Hibernating],
             &[],
             &[
-                (
-                    "runs no conversation",
-                    &[Creating, Waiting, Queued, Short, ShortHibernated, Over],
-                ),
+                ("runs no conversation", &[Creating, Waiting, Queued, Over]),
                 (NONE_STANDS, &[Tidied]),
             ],
         ),
+        // A stage that is no talk is finished only while it waits on its
+        // question (finish). These stages committed nothing since their
+        // entry, so the finish is refused and names what is missing
+        // (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open,
+        // a-deliverable-counts-only-when-made-since-its-stages-last-ask).
         row(
             "finish",
             &[Of::Patch, Of::Mend, Of::Base],
             &[],
             &[],
             &[
+                ("its deliverable does not exist", &[Short, ShortHibernated]),
                 (
                     "runs no conversation",
                     &[
@@ -795,8 +801,6 @@ fn table() -> Vec<Row> {
                         Queued,
                         Quiet,
                         Working,
-                        Short,
-                        ShortHibernated,
                         Hibernating,
                         Submitted,
                         Over,
