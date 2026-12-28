@@ -64,7 +64,7 @@
 //! this computer, with nothing opened, and any other's where this computer
 //! kept it (a-launch-granted-again-starts-from-its-base). So does a later
 //! launch of the same planned work. A branch that this computer kept of
-//! other planned work moves aside to a name of its own.
+//! other planned work of the same drive moves aside to a name of its own.
 
 use crate::context::{refused_rules, GOALS};
 use crate::machine::asks::requests::SetupBegins;
@@ -1256,13 +1256,13 @@ impl Engine {
             None => Whose::Unknown,
         };
         let aside = match (&whose, &held) {
-            (Whose::Other(lease), Some(head)) if !crate::base::base_place(&kind) => {
+            (Whose::Planned(lease), Some(head)) if !crate::base::base_place(&kind) => {
                 self.aside(repository, &branch, head, lease)?
             }
             _ => None,
         };
         let earlier = queue.filter(|_| {
-            let other = matches!(whose, Whose::Other(_));
+            let other = matches!(whose, Whose::Planned(_) | Whose::Foreign);
             crate::base::base_place(&kind) && again.began() && !other
         });
         let stands = |head| (Some(TakeUp { head, record: None }), false);
@@ -1301,11 +1301,11 @@ impl Engine {
                             base: launch.base.clone(),
                             drive: LOCAL_DRIVE.into(),
                         });
-                        let words = lacking.words;
-                        lacking.lack.of(match left {
-                            Some(left) => format!("{words}; at {location}, {left}"),
-                            None => words,
-                        })
+                        let words = match left {
+                            Some(left) => format!("{}; at {location}, {left}", lacking.words),
+                            None => lacking.words,
+                        };
+                        Lacking { words, ..lacking }
                     })?
             }
         };
@@ -1591,10 +1591,11 @@ impl Engine {
     /// `launch`, an offer's: that of the newest place that this computer
     /// made at `location` on it, whatever its drive, a refused one aside,
     /// since that made none. It is the launch's own where the place was of
-    /// the launch or of another try of its work, and another's where both
-    /// name their planned work and the two differ. Of any other place, a
-    /// person's or one whose offer names no work, it is not known. Or why a
-    /// store cannot be read (one-live-place-for-each-repository-kind-and-name).
+    /// the launch or of another try of its work, and other planned work's
+    /// where both are of one drive and name their planned work, and the two
+    /// differ. A place of another drive, a person's and one whose offer names
+    /// no work left a branch that is foreign to the launch. Or why a store
+    /// cannot be read (one-live-place-for-each-repository-kind-and-name).
     fn whose_branch(&self, launch: &Launch, location: &str, branch: &str) -> Result<Whose, String> {
         let (Some(of), Some(asked)) = (&launch.drive, &launch.id) else {
             return Ok(Whose::Unknown);
@@ -1621,25 +1622,26 @@ impl Engine {
         let Some((_, drive, place)) = newest else {
             return Ok(Whose::Unknown);
         };
-        let Some(lease) = place.lease else {
-            return Ok(Whose::Unknown);
+        // Two drives can give one name to two units that are both at work, so
+        // only the launch's own drive says that a unit of the name is over.
+        let Some(lease) = place.lease.filter(|_| drive == *of) else {
+            return Ok(Whose::Foreign);
         };
-        if drive == *of && lease.launch == *asked {
+        if lease.launch == *asked {
             return Ok(Whose::Own);
         }
-        let ours = self.drives.store(of).offer_of(asked)?;
-        let theirs = self.drives.store(&drive).offer_of(&lease.launch)?;
-        let (Some(ours), Some(theirs)) = (ours, theirs) else {
-            return Ok(Whose::Unknown);
+        let store = self.drives.store(of);
+        let (Some(ours), Some(theirs)) = (store.offer_of(asked)?, store.offer_of(&lease.launch)?)
+        else {
+            return Ok(Whose::Foreign);
         };
-        if drive == *of && ours.tries_the_work_of(&theirs) {
+        if ours.tries_the_work_of(&theirs) {
             return Ok(Whose::Own);
         }
-        let named = ours.offer.planned_work.is_some() && theirs.offer.planned_work.is_some();
-        let differ = drive != *of || ours.offer.planned_work != theirs.offer.planned_work;
-        Ok(match named && differ {
-            true => Whose::Other(lease),
-            false => Whose::Unknown,
+        let (ours, theirs) = (&ours.offer.planned_work, &theirs.offer.planned_work);
+        Ok(match ours.is_some() && theirs.is_some() && ours != theirs {
+            true => Whose::Planned(lease),
+            false => Whose::Foreign,
         })
     }
 
@@ -1670,7 +1672,7 @@ impl Engine {
         };
         let to = format!("{branch}--{}-{}", lease.launch, lease.number);
         if !self.history.valid_branch(&to) {
-            return Err(Lack::Repository.of(format!(
+            return Err(branch_refused(format!(
                 "the branch {branch} of other work stands at {head}, and cannot move aside to {to}, which is no valid branch"
             )));
         }
@@ -1838,26 +1840,26 @@ impl Engine {
                 head: standing,
                 record: record.map(|(version, _)| version),
             })),
-            (Some(head), _) => refused(format!(
+            (Some(head), _) => Err(branch_refused(format!(
                 "the branch {branch} stands at {standing}, not at {head}; {only}"
-            )),
+            ))),
             (None, Some((_, kept))) => {
                 // Its kind's whole identity, `<source>/<name>@<version>`, of
                 // which a place's name has the kind's name alone.
                 let kind = kept.kind.rsplit('/').next().unwrap_or_default();
                 let kind = kind.split('@').next().unwrap_or_default();
-                refused(format!(
+                Err(branch_refused(format!(
                     "the branch {branch} that flume kept for {kind}--{} stands at {standing}; {only}",
                     kept.name
-                ))
+                )))
             }
             (None, None) if crate::base::base_place(kind) || self.store.read(id).is_some() => {
                 Ok(None)
             }
-            (None, None) => refused(format!(
+            (None, None) => Err(branch_refused(format!(
                 "the branch {branch} of {}--{name} stands at {standing}, and flume did not make it; {only}",
                 kind.name
-            )),
+            ))),
         }
     }
 
@@ -2242,6 +2244,16 @@ fn branch_unread(branch: &str, why: &str) -> Lacking {
     }
 }
 
+/// The refusal of a launch over a branch that stands under its place's name
+/// and that it may neither take up nor move, which `words` name
+/// (one-live-place-for-each-repository-kind-and-name).
+fn branch_refused(words: String) -> Lacking {
+    Lacking {
+        branch: true,
+        ..Lack::Repository.of(words)
+    }
+}
+
 /// Where the earlier places of an offer's launch ran, those that a computer
 /// refused aside: nowhere, for a launch offered once and for one that its
 /// caller asks for (a-launch-granted-again-starts-from-its-base).
@@ -2320,6 +2332,7 @@ impl Lack {
             lack: self,
             words,
             passes: false,
+            branch: false,
         }
     }
 }
@@ -2333,6 +2346,10 @@ pub struct Lacking {
     /// Whether it says nothing of the launch, but of something that could
     /// not be read now. What flume launches by itself is then asked again.
     pub passes: bool,
+    /// Whether it is a branch that stands under the place's name and is not
+    /// the launch's to take up or to move. It stands until a person moves it,
+    /// so a later try of planned work ends by it.
+    pub branch: bool,
 }
 
 /// Why a launch made no place, and whether it [passes](Lacking::passes).
@@ -2395,10 +2412,14 @@ pub(crate) struct Resolution {
 enum Whose {
     /// The launch's own, or that of an earlier try of its work.
     Own,
-    /// Of other planned work, whose place ran under this lease.
-    Other(LeaseFacts),
-    /// Of a launch that names no planned work, or of nobody's that flume
-    /// knows.
+    /// Of other planned work of the launch's drive, whose place ran under
+    /// this lease. No two units of a drive share a name while one is queued,
+    /// at work or came back, so that work merged or was dropped.
+    Planned(LeaseFacts),
+    /// Of another drive's work, or of a launch that names no planned work, a
+    /// person's among them. It is never moved or taken up.
+    Foreign,
+    /// Of no place that this computer made.
     Unknown,
 }
 
