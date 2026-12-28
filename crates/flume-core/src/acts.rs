@@ -2238,7 +2238,7 @@ fn left_beside(stage: &StageHeld) -> bool {
 }
 
 /// The place `place` as landed, where the work of `held` is over so.
-fn landed_as(held: &HeldState, place: &PlaceId) -> Option<PlaceLanded> {
+pub(crate) fn landed_as(held: &HeldState, place: &PlaceId) -> Option<PlaceLanded> {
     match &held.phase {
         Phase::Over {
             over: Over::Landed { commit },

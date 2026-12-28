@@ -323,10 +323,13 @@ yet, so it declines an offer that names one, for its `repository`.
 A launch at a newer lease, and a later launch of the same planned work
 under the same kind and name, goes on from the branch that this computer
 kept of the earlier one, at its head. It waits while the earlier place
-stands with files not committed. A branch that flume kept of other planned
-work under that name moves to `<branch>--<launch>-<lease>`, named for the
-lease that left it, with every commit; flume host's log gives its new name
-and its head.
+stands with files not committed, withdraws a submission that place left
+open, and starts nothing where the earlier work landed. A branch that flume
+kept of other planned work of the same drive under that name moves to
+`<branch>--<launch>-<lease>`, named for the lease that left it, with every
+commit; flume host's log gives its new name and its head. No other branch
+is moved: the offer is declined naming the branch, and a later launch of the
+same planned work is taken and ends `refused` with those words.
 
 A take launches a place only once it is settled and the first take of
 its number in the store's order, while its lease's expiry is after the

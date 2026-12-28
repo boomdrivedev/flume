@@ -226,6 +226,15 @@ A place of an earlier try of a launch's planned work SHALL be dropped, and waite
 - **WHEN** the engine scenario `a_second_try_waits_for_files` offers a work again while the place of its first try holds a file that is not committed, with its end and without, and then the file goes
 - **THEN** the offer waits naming the folder and the file, and the new place then goes on from the first try's commit
 
+### Requirement: Work that landed in any try starts nothing
+
+Where a place of an offer's launch, or of an earlier try of its planned work, landed, flume host SHALL neither take nor decline the offer, and SHALL drop each other place of its own of those launches (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`, `a-lease-replaced-drops-its-old-place`).
+
+#### Scenario: A second try beside a submission
+
+- **WHEN** the engine scenario `a_second_try_beside_a_submission` offers a work again while the merge queue holds the submission of its first try's place open, and in another run where that submission landed before the drop
+- **THEN** in the first the submission is withdrawn and the new place goes on from the branch, and in the second the first place ends `landed` and the offer is neither taken nor launched
+
 ### Requirement: A replaced lease leaves the branch and the places on it
 
 The end of a place for a newer lease of its launch SHALL remove no branch. A place on the branch of a base place SHALL neither hold up the base place's newer lease nor be ended by it (`places-are-independent`, `a-launch-granted-again-starts-from-its-base`).
@@ -266,21 +275,35 @@ A launch from a take of a lease whose launch, or an earlier try of whose work, h
 
 ### Requirement: A kept branch of other work moves aside
 
-Where the newest place that this computer made under an offer's kind and name was of other planned work, and flume keeps a record of its branch, flume SHALL move the branch to `<branch>--<launch>-<lease>` of the lease that left it, with every commit and its record. It SHALL name the branch, its head and its new name in its log, and start the new place from its base (`one-live-place-for-each-repository-kind-and-name`).
+Where the newest place that this computer made under an offer's kind and name was of other planned work of the same drive, and flume keeps a record of its branch, flume SHALL move the branch to `<branch>--<launch>-<lease>` of the lease that left it, with every commit and its record. It SHALL name the branch, its head and its new name in its log, and start the new place from its base (`one-live-place-for-each-repository-kind-and-name`).
 
 #### Scenario: A branch of other work under the same name
 
 - **WHEN** the engine scenario `a_branch_of_other_work_moves_aside` keeps a branch with one commit of one planned work, and offers another planned work under the same kind and name, with flume's record of the branch and without
 - **THEN** with the record the commit stands on the branch's new name, its record with it, and the new place starts from its base; without it the branch stands as it stood and the offer is declined naming it
 
-### Requirement: A branch of nobody's that flume knows blocks an offer
+### Requirement: Any other branch blocks an offer
 
-An offer whose branch stands SHALL be declined naming the branch and its head, with the branch left as it stands, where flume knows neither that the branch is of the offer's work nor that it kept it of other planned work (`one-live-place-for-each-repository-kind-and-name`).
+An offer whose branch stands SHALL be declined naming the branch and its head, with the branch left as it stands, where the branch is neither of the offer's work nor kept of other planned work of the same drive. A branch of a launch by hand, of an offer that names no planned work and of another drive's work is such a branch (`one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: A branch of no planned work of the drive
+
+- **WHEN** the engine scenario `a_branch_of_no_work_of_the_drive_is_never_moved` offers a planned work under the name of a branch that flume kept of a launch by hand, of an offer in version 1, and of another drive's planned work
+- **THEN** each offer is declined naming `repository`, the branch and its head, and the branch and its record stand as they stood
 
 #### Scenario: An offer that names no planned work
 
 - **WHEN** the engine scenario `an_offer_of_no_planned_work_moves_nothing` offers a launch in version 1, and one in version 7, under the name of a kept branch of another launch
 - **THEN** the offer is declined naming `repository` and the branch's head, and the branch stands as it stood
+
+### Requirement: A later try whose branch is refused ends refused
+
+flume host SHALL take a later try of planned work whose branch is refused, and end it `refused` with the words that name the branch and its head, so that its work comes back. It SHALL NOT decline it for that branch (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`).
+
+#### Scenario: A second try whose branch is refused
+
+- **WHEN** the engine scenario `a_second_try_whose_branch_is_refused_ends_refused` offers a work again after a launch by hand took up the branch of its first try and was dropped
+- **THEN** the store holds one take of the second try and one `PlaceEnded` `refused` under its lease that names the branch, and no decline, and the branch stands as it stood
 
 ### Requirement: A base place's branch is never opened anew while it may stand
 

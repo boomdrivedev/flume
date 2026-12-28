@@ -20,14 +20,18 @@
 //! a-launch-granted-again-starts-from-its-base). A later launch of the same
 //! planned work, a second try of it, replaces the earlier launch in the same
 //! way, and goes on from its branch
-//! (a-unit-that-came-back-is-tried-again-or-dropped). Once a place of a
-//! launch landed, on any host and under any lease, it drops each other place of its
-//! own of that launch, and takes and declines no offer of it.
+//! (a-unit-that-came-back-is-tried-again-or-dropped). One whose branch is
+//! refused is taken and ends refused with flume's words, so its work comes
+//! back in place of an offer that waits for good. Once a place of a
+//! launch, or of another try of its work, landed, on any host and under any
+//! lease, it drops each other place of its own of them, and takes and
+//! declines no offer of the launch.
 
+use crate::acts::landed_as;
 use crate::joined::SharedState;
 use crate::launch::{Again, Lack, Lacking, Resolving, Unmade};
 use crate::machine::words::{clean, of_host, Known};
-use crate::{lock, Act, Engine, RoomWanted};
+use crate::{lock, Act, Answer, Engine, RoomWanted};
 use flume_events::v10;
 use flume_seams::*;
 use std::collections::BTreeSet;
@@ -75,24 +79,30 @@ fn after(at: &str, now: Seconds) -> bool {
     rfc3339_read(at).is_some_and(|at| at > now)
 }
 
-/// The places of the launch `launch` with no end, of `places`.
-fn working_on<'a>(
-    launch: &'a str,
-    places: &'a [PlaceFacts],
-) -> impl Iterator<Item = &'a PlaceFacts> {
-    places.iter().filter(move |place| {
-        place.ended.is_none() && place.lease.as_ref().is_some_and(|of| of.launch == launch)
+/// Whether `place` is of `offer`'s launch, or of one of `before`, the
+/// earlier tries of its work.
+fn works_on(offer: &OfferFacts, before: &[&OfferFacts], place: &PlaceFacts) -> bool {
+    place.lease.as_ref().is_some_and(|lease| {
+        lease.launch == offer.launch || before.iter().any(|of| of.launch == lease.launch)
     })
 }
 
-/// The end of the first place of the launch `launch` that landed, of
-/// `places`.
-fn landing_of<'a>(launch: &str, places: &'a [PlaceFacts]) -> Option<&'a EndedFacts> {
-    places
-        .iter()
-        .filter(|place| place.lease.as_ref().is_some_and(|of| of.launch == launch))
-        .filter_map(|place| place.ended.as_ref())
-        .find(|ended| ended.outcome == "landed")
+/// Words for the landing of the first place of `offer`'s launch, or of one of
+/// `before`, the earlier tries of its work, that landed, of `places`: a unit
+/// is merged by a landing in any try of it
+/// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+fn landing_of(offer: &OfferFacts, before: &[&OfferFacts], places: &[PlaceFacts]) -> Option<String> {
+    let works = places.iter().filter(|place| works_on(offer, before, place));
+    let landed = works.filter_map(|place| Some((place.lease.as_ref()?, place.ended.as_ref()?)));
+    let (lease, ended) = landed
+        .into_iter()
+        .find(|(_, ended)| ended.outcome == "landed")?;
+    let commit = ended.commit.as_ref();
+    let at = commit.map_or(String::new(), |commit| format!(" at {commit}"));
+    Some(format!(
+        "another place of its work landed{at}, of the launch {}",
+        lease.launch
+    ))
 }
 
 /// What the worktree that holds `holds` holds, in words.
@@ -186,7 +196,9 @@ impl Engine {
     /// a later launch tries again. Where a place of the
     /// offer's launch landed, it drops each other place of its own of the
     /// launch in the same way, whatever its lease, and passes over the
-    /// offer. It answers what it
+    /// offer; so it does where a place of an earlier try of its work landed.
+    /// A later try whose branch is refused is taken all the same: the launch
+    /// from its take is refused with those words, which end it. It answers what it
     /// took, declined, launched, dropped and left, or why the store's
     /// offers cannot be read.
     pub fn decide_offers(&self, of: &str, host: &str) -> Result<OffersDecided, String> {
@@ -211,8 +223,8 @@ impl Engine {
             vec![]
         };
         for (offer, before) in offers.iter().zip(&tries) {
-            if let Some(landed) = landing_of(&offer.launch, &places) {
-                self.drop_landed(of, offer, landed, &places, &mut decided);
+            if let Some(landed) = landing_of(offer, before, &places) {
+                self.drop_landed(of, offer, before, &landed, &places, &mut decided);
                 continue;
             }
             // The later try goes on from what this one left.
@@ -236,7 +248,13 @@ impl Engine {
             if !live {
                 continue;
             }
-            match self.offer_resolves(of, offer, again) {
+            let resolved = match self.offer_resolves(of, offer, again) {
+                // A decline leaves the offer open and its work waiting for a
+                // computer for good, so the take ends it as refused.
+                Err(lacking) if lacking.branch && !before.is_empty() => Ok(()),
+                resolved => resolved,
+            };
+            match resolved {
                 Ok(()) => {
                     let place = self.new_id(32);
                     let take = lease_taken_event(
@@ -353,7 +371,9 @@ impl Engine {
     }
 
     /// Drops `place`, whose lease was replaced, where it stands here with its
-    /// work not over, for `words`. Or why it was not dropped.
+    /// work not over, for `words`. Or why it was not dropped, as where its
+    /// submission landed first: its work is merged, and the next decision
+    /// reads that end.
     fn drop_older(
         &self,
         of: &str,
@@ -365,12 +385,19 @@ impl Engine {
             return Ok(());
         }
         let held = self
-            .stands_here(of, &place.id)
+            .held_here(of, &place.id)
             .map_err(|why| format!("a place whose lease was replaced was not dropped: {why}"))?;
         let Some(held) = held else {
             return Ok(());
         };
         let id = held.place.id.clone();
+        let landed = || format!("the place {id}, whose lease was replaced, landed first");
+        if landed_as(&held, &id).is_some() {
+            return Err(landed());
+        }
+        if !matches!(held.phase, Phase::Making { .. } | Phase::Live) {
+            return Ok(());
+        }
         // The places on a base place's branch hold up no newer lease of it
         // and are not ended by it: each one's own lease decides about it, and
         // the drive grants that again only once the base place stands
@@ -388,6 +415,9 @@ impl Engine {
             return Err(format!(
                 "the place {id}, whose lease was replaced, was not dropped: {why}"
             ));
+        }
+        if matches!(&answer, Answer::Acted { tidy: Some(tidy), .. } if !tidy.landed.is_empty()) {
+            return Err(landed());
         }
         self.log(&format!("dropped the place {id}: {words}"));
         decided.dropped.push(place.id.clone());
@@ -423,8 +453,9 @@ impl Engine {
     }
 
     /// Drops each place of this host's in the drive `of` that `places`, the
-    /// store's, holds with no end and that works on `offer`'s launch, of
-    /// which another place ended as `landed` says. One that the merge queue
+    /// store's, holds with no end and that works on `offer`'s launch or on
+    /// one of `before`, the earlier tries of its work, of which another place
+    /// landed, as the words `landed` say. One that the merge queue
     /// holds a submission of is settled first, so where it landed too it
     /// reads its own landing and ends by it. A place that
     /// cannot be read or dropped is said, and tried again at the next
@@ -433,22 +464,19 @@ impl Engine {
         &self,
         of: &str,
         offer: &OfferFacts,
-        landed: &EndedFacts,
+        before: &[&OfferFacts],
+        landed: &str,
         places: &[PlaceFacts],
         decided: &mut OffersDecided,
     ) {
-        let at = landed
-            .commit
-            .as_ref()
-            .map_or(String::new(), |commit| format!(" at {commit}"));
-        let words = format!("another place of its launch {} landed{at}", offer.launch);
         let mut left = |why: String| {
             let words = format!("a place of a launch that landed was not dropped: {why}");
             decided
                 .left
                 .push((offer.launch.clone(), offer.lease, words));
         };
-        for place in working_on(&offer.launch, places) {
+        let working = places.iter().filter(|place| place.ended.is_none());
+        for place in working.filter(|place| works_on(offer, before, place)) {
             let settled = self.stands_here(of, &place.id).and_then(|held| {
                 let Some(held) = held else {
                     return Ok(None);
@@ -467,9 +495,9 @@ impl Engine {
                     continue;
                 }
             };
-            match self.drop_for(&id, true, None, &words).refusal() {
+            match self.drop_for(&id, true, None, landed).refusal() {
                 None => {
-                    self.log(&format!("dropped the place {id}: {words}"));
+                    self.log(&format!("dropped the place {id}: {landed}"));
                     decided.dropped.push(place.id.clone());
                 }
                 Some(why) => left(format!("the place {id}: {why}")),

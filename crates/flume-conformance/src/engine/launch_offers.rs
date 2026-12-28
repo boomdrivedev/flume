@@ -216,6 +216,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_offer_of_no_planned_work_moves_nothing,
         },
         Scenario {
+            name: "launch offers: a branch that flume kept of a launch by hand, of an offer that names no planned work, or of another drive's planned work is never moved, and an offer of planned work under its name is declined naming the branch and its head",
+            cites: &["52", "102"],
+            run: a_branch_of_no_work_of_the_drive_is_never_moved,
+        },
+        Scenario {
+            name: "launch offers: a second try whose branch is refused is taken and ends refused once, naming the branch, and moves nothing",
+            cites: &["52", "102"],
+            run: a_second_try_whose_branch_is_refused_ends_refused,
+        },
+        Scenario {
+            name: "launch offers: a second try withdraws the submission that its first try left open and goes on from its branch, and starts nothing where that submission landed first",
+            cites: &["52", "102"],
+            run: a_second_try_beside_a_submission,
+        },
+        Scenario {
             name: "launch offers: an offer of version 9 past its expiry, and one whose work a later launch tries again, start nothing",
             cites: &["102"],
             run: an_offer_withdrawn_or_tried_again_starts_nothing,
@@ -2094,6 +2109,175 @@ fn an_offer_of_no_planned_work_moves_nothing(_: &()) -> Outcome {
         );
         let now = world.git.branch_head(REPOSITORY, "fix/store-drives");
         ensure_eq!(now, Some(head), "the kept branch");
+    }
+    Ok(())
+}
+
+/// The fix `store-drives` launched by hand, with a commit of its own, and
+/// dropped, its branch kept: from the branch's head `from` where it is given.
+/// The branch's head.
+fn kept_by_hand(world: &World, from: Option<&Revision>) -> Result<Revision, String> {
+    let asked = Launch {
+        take_up: from.cloned(),
+        ..launch("fix", "store-drives", Some("x"))
+    };
+    let id = launched(&world.engine().launch(&asked))?.place;
+    world.settle(&id);
+    let head = world.commit("fix/store-drives", &["by-hand.rs"]);
+    let dropped = world.engine().drop_place(&id, true);
+    ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
+    Ok(head)
+}
+
+/// The fix `store-drives` of the planned work `work-1` of another drive, with
+/// one commit, and dropped, its branch kept. The branch's head.
+fn kept_for_another_drive(world: &World) -> Result<Revision, String> {
+    let other = "drv-other";
+    let store = world.drives.open(other);
+    world.host.set_attached_drives(&[other]);
+    store.commit_as_another_host(&[try_of(world, "launch-a", "work-1").event()]);
+    let mut places = 0;
+    for _ in 0..3 {
+        places += world.engine().decide_offers(other, HOST_ID)?.launched.len();
+        store.settle();
+    }
+    ensure_eq!(places, 1, "the places of the other drive");
+    let id = World::id("fix", "store-drives");
+    world.settle(&id);
+    let head = world.commit("fix/store-drives", &["mend.rs"]);
+    let dropped = world.engine().drop_place(&id, true);
+    ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
+    store.settle();
+    Ok(head)
+}
+
+/// launch-offers' "A branch of no planned work of the drive".
+fn a_branch_of_no_work_of_the_drive_is_never_moved(_: &()) -> Outcome {
+    let branch = "fix/store-drives";
+    for left_by in ["hand", "an offer of no work", "another drive"] {
+        let world = World::new();
+        world.keep_clone();
+        let head = match left_by {
+            "hand" => kept_by_hand(&world, None)?,
+            "another drive" => kept_for_another_drive(&world)?,
+            _ => {
+                let offer = Offer::new("launch-a", 1, half_an_hour(&world));
+                first_try(&world, &offer, true)?.1
+            }
+        };
+        let before = record(&world, branch).ok_or("no record of the kept branch")?;
+        world.bring_offer(&try_of(&world, "launch-b", "work-2"));
+        let (launched, _) = looks(&world)?;
+        ensure_eq!(launched, 0, "{left_by}: the places");
+        let declines = world.declines();
+        ensure!(
+            matches!(declines.as_slice(), [(launch, 1, _, lack, words)]
+                if launch == "launch-b" && lack == "repository"
+                    && words.contains(branch) && words.contains(&head.0)),
+            "{left_by}: the declines: {declines:?}"
+        );
+        ensure_eq!(world.place.log.count("set_aside"), 0, "{left_by}: moves");
+        let now = world.git.branch_head(REPOSITORY, branch);
+        ensure_eq!(now, Some(head), "{left_by}: the branch");
+        ensure_eq!(record(&world, branch), Some(before), "{left_by}: record");
+    }
+    Ok(())
+}
+
+/// launch-offers' "A second try whose branch is refused".
+fn a_second_try_whose_branch_is_refused_ends_refused(_: &()) -> Outcome {
+    let branch = "fix/store-drives";
+    let world = World::new();
+    world.keep_clone();
+    let (_, first) = first_try(&world, &try_of(&world, "launch-a", "work-1"), true)?;
+    // A person took the work up by hand, so the branch is theirs.
+    world.host.advance(60);
+    let head = kept_by_hand(&world, Some(&first))?;
+    world.bring_offer(&try_of(&world, "launch-b", "work-1"));
+    let (mut launched, mut refused) = (0, vec![]);
+    for _ in 0..5 {
+        let decided = world.decide_offers()?;
+        world.offers_drive().settle();
+        launched += decided.launched.len();
+        refused.extend(decided.refused);
+    }
+    ensure_eq!(launched, 0, "the places");
+    let [(place, words)] = refused.as_slice() else {
+        return Err(format!("not refused once: {refused:?}"));
+    };
+    ensure!(
+        words.contains(branch) && words.contains(&head.0),
+        "the words name not the branch: {words}"
+    );
+    ensure_eq!(world.declines(), vec![], "the declines");
+    let events = world.offers_drive().events();
+    let ends: Vec<_> = events
+        .iter()
+        .filter(|event| event.name() == PLACE_ENDED && event.place() == Some(place.as_str()))
+        .collect();
+    ensure_eq!(ends.len(), 1, "the ends of the second try");
+    ensure_eq!(
+        ends[0].args()["outcome"],
+        serde_json::json!("refused"),
+        "the end"
+    );
+    let said = ends[0].args()["reason"]["text"].to_string();
+    ensure!(
+        said.contains(branch),
+        "the end names not the branch: {said}"
+    );
+    ensure_eq!(lease_of(ends[0]), named_lease("launch-b", 1), "its lease");
+    ensure_eq!(world.place.log.count("set_aside"), 0, "the moves aside");
+    let now = world.git.branch_head(REPOSITORY, branch);
+    ensure_eq!(now, Some(head), "the branch");
+    Ok(())
+}
+
+/// launch-offers' "A second try beside a submission".
+fn a_second_try_beside_a_submission(_: &()) -> Outcome {
+    let branch = "fix/store-drives";
+    for lands in [false, true] {
+        let world = World::new();
+        world.keep_clone();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = launched_from(&world, &try_of(&world, "launch-a", "work-1"))?;
+        deliver_fix(&world, &id);
+        world.settle(&id);
+        let held = world.held(&id).ok_or("the first place is gone")?;
+        let entry = held.submission.id.clone().ok_or("no submission")?;
+        let head = world.git.branch_head(REPOSITORY, branch);
+        if lands {
+            world.queue.decide_entry(REPOSITORY, &entry, Plan::Land);
+        }
+        world.bring_offer(&try_of(&world, "launch-b", "work-1"));
+        let (launched, left) = looks(&world)?;
+        ensure_eq!(
+            launched,
+            usize::from(!lands),
+            format!("lands {lands}: the places, left {left:?}")
+        );
+        let first = world.queue.submissions(REPOSITORY, branch).into_iter();
+        let first = first
+            .map(|of| (of.id, of.state))
+            .find(|(of, _)| *of == entry);
+        let (_, state) = first.ok_or("the merge queue holds no submission")?;
+        let takes = world.takes();
+        let second = takes.iter().filter(|(launch, ..)| launch == "launch-b");
+        ensure_eq!(second.count(), usize::from(!lands), "lands {lands}: takes");
+        if lands {
+            ensure!(
+                matches!(state, SubmissionState::Landed { .. }),
+                "the submission: {state:?}"
+            );
+            let events = world.offers_drive().events();
+            let ends = events.iter().filter(|event| event.name() == PLACE_ENDED);
+            let ends: Vec<_> = ends.map(|end| end.args()["outcome"].clone()).collect();
+            ensure_eq!(ends, vec![serde_json::json!("landed")], "the ends");
+            continue;
+        }
+        ensure_eq!(state, SubmissionState::Withdrawn, "the submission");
+        let held = world.held(&id).ok_or("no place of the second try")?;
+        ensure_eq!(held.place.take_up, head, "what it took up");
     }
     Ok(())
 }
