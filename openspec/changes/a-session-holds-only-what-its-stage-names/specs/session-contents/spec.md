@@ -80,6 +80,11 @@ A source of context MAY name, by `plugin` of its `[context.<name>]`, the plugin 
 - **WHEN** the repository's `[context.claims]` gives `plugin = "claims"`, its `[agents]` gives `plugins = ["claims", "other"]`, and of a kind's two stages `code` alone lists `claims`
 - **THEN** the agent of `code` is given `claims` and `other`, and the agent of `verify` is given `other` and no `claims`
 
+#### Scenario: A source of the host's
+
+- **WHEN** the host's `[context.claims]` gives `plugin = "claims"`, the repository names no such source, and a stage asks it
+- **THEN** its agent is given `claims`, from `host`
+
 ### Requirement: A plugin is found where the host says
 
 A plugin's folder SHALL be the one that the host's `[plugins]` gives under its name, else the one of that name in the account's own list of plugin folders. A start whose plugin is in neither, or whose folder holds no such plugin, SHALL be refused before anything opens, naming the plugin and `[plugins]`.

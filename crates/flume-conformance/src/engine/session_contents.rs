@@ -95,6 +95,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["32"],
             run: one_stage_asks_and_one_does_not,
         },
+        Scenario {
+            name: "session contents: A source of the host's: the host's rules name the plugin claims, and the agent of a stage that asks for them is given it from host",
+            cites: &["32"],
+            run: a_source_of_the_hosts,
+        },
     ]
 }
 
@@ -421,6 +426,44 @@ fn one_stage_asks_and_one_does_not(_: &()) -> Outcome {
         plugins_where(|stage| stage.context = Some(vec![]))?,
         vec!["other".to_string()],
         "the plugins of a stage with an empty list"
+    );
+    Ok(())
+}
+
+/// The repository declares `pair`, whose stage `code` asks the source
+/// `store`.
+fn asks_the_store(world: &World) {
+    let mut coding = stage("code", Some(Deliverable::Commits), "Code {{name}}.");
+    coding.context = Some(vec![ContextEntry::Name("store".into())]);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind(PAIR, false, vec![coding])]);
+    world.place.set_answer("print-all", "Every rule.");
+    world.host.set_plugin("claims", Some("/opt/claims"));
+}
+
+/// The command of the source `store`.
+fn the_store() -> ContextGives {
+    ContextGives::Command {
+        run: vec!["rules".into(), "print-all".into()],
+    }
+}
+
+fn a_source_of_the_hosts(_: &()) -> Outcome {
+    let world = World::new();
+    asks_the_store(&world);
+    world.host.set_context_source(
+        "store",
+        ContextSource {
+            gives: the_store(),
+            plugin: Some("claims".into()),
+        },
+    );
+    let held = given(&world)?;
+    ensure_eq!(
+        plugins(&held),
+        vec![("claims", Layer::Host, "/opt/claims")],
+        "the plugins of code"
     );
     Ok(())
 }

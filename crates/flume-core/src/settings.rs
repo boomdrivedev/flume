@@ -563,8 +563,9 @@ impl Engine {
             // The plugin that comes with a source goes to a stage that asks
             // the source, and to no other, whoever named it.
             let (with, without) = crate::context::plugins(stage, sources);
-            let with: Vec<String> = with.into_iter().collect();
-            Named::join(&mut contents.plugins, &with, Layer::Repository);
+            for (plugin, layer) in with {
+                Named::join(&mut contents.plugins, &[plugin], layer);
+            }
             contents
                 .plugins
                 .retain(|plugin| !without.contains(&plugin.name));
