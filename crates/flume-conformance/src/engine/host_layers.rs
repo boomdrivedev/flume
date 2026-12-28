@@ -76,6 +76,7 @@ fn s83_both_layers_in_status(_: &()) -> Outcome {
             key: "streams.work.session".into(),
             pin: "streams.work".into(),
         }],
+        left_out: None,
     };
     world.host.set_configuration(configuration.clone());
     world.host.set_stream(
@@ -168,6 +169,14 @@ fn a_local_layer_not_taken(_: &()) -> Outcome {
         },
         values: managed(),
         passed_over: vec![],
+        left_out: Some(LeftOut {
+            file: Some("/c/flume/config.local.toml".into()),
+            faults: vec![LocalFault {
+                line: Some(4),
+                key: Some("pools.work".into()),
+                words: "the local layer may not set it".into(),
+            }],
+        }),
     };
     world.host.set_configuration(configuration.clone());
     let status = host(&world)?;

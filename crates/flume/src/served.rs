@@ -1770,9 +1770,13 @@ impl Reads for CoreReads {
         let Some(state) = self.state.clone() else {
             return Stamp::default();
         };
-        crate::resident::core(&self.tasks, move || Stamp::of(&state))
-            .await
-            .unwrap_or_default()
+        crate::resident::core(&self.tasks, move || {
+            use crate::host::config::{config_file, local_config_file};
+            let settings = [config_file(), local_config_file()];
+            Stamp::of(&state).with_settings(&settings.into_iter().flatten().collect::<Vec<_>>())
+        })
+        .await
+        .unwrap_or_default()
     }
 }
 

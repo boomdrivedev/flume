@@ -122,6 +122,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_terminal_asked_once,
         },
         Scenario {
+            name: "settle: a settle reads its place's history once, over one place and over many, and the next settle reads a commit made since",
+            cites: &["46", "25"],
+            run: the_history_read_once,
+        },
+        Scenario {
+            name: "status: a status of one of many places reads the history of that place once, and of no other",
+            cites: &["56", "57"],
+            run: the_history_of_one_of_many,
+        },
+        Scenario {
             name: "settle: a settle repeated changes nothing",
             cites: &["74", "46"],
             run: a_settle_repeated,
@@ -1433,6 +1443,97 @@ fn the_terminal_asked_once(_: &()) -> Outcome {
     );
     let held = world.held(&id).ok_or("the place is gone")?;
     ensure_eq!(held.failures.len(), 0, "failures recorded");
+    Ok(())
+}
+
+/// How many times git was asked for the head of each of `branches`.
+fn heads_read(world: &World, branches: &[&str]) -> Vec<usize> {
+    let heads = world.history.log.of("head");
+    let read = |branch: &&str| {
+        let of = format!("head {REPOSITORY} {branch}");
+        heads.iter().filter(|call| **call == of).count()
+    };
+    branches.iter().map(read).collect()
+}
+
+/// Each question that git, or the change at a head, was asked more than once.
+fn asked_twice(world: &World) -> Vec<String> {
+    let mut calls = world.history.log.calls();
+    calls.extend(world.change.log.calls());
+    calls.sort();
+    let twice = calls.windows(2).filter(|two| two[0] == two[1]);
+    twice.map(|two| two[0].clone()).collect()
+}
+
+/// settling's "One place, many places and a commit between two settles".
+fn the_history_read_once(_: &()) -> Outcome {
+    let clear = |world: &World| {
+        world.history.log.clear();
+        world.change.log.clear();
+    };
+    // A stage whose deliverable, clues and line each ask for the change.
+    let world = World::new();
+    world.keep_watch();
+    let id = world.begun("build", Some(Deliverable::TasksTicked), "one")?;
+    let work = World::identity("build", "one", "work", 1);
+    world.terminal.set_state(&work, AgentState::Working);
+    world.tick("build/one", "one", 1, 2);
+    clear(&world);
+    world.settle(&id);
+    ensure_eq!(heads_read(&world, &["build/one"]), vec![1], "one place");
+    ensure_eq!(asked_twice(&world), Vec::<String>::new(), "asked twice");
+
+    // One engine takes both settles, so what the first read could stay.
+    let head = world.tick("build/one", "one", 2, 2);
+    clear(&world);
+    world.engine.settle(Some(&id));
+    let settled = world.tick("build/one", "one", 1, 2);
+    clear(&world);
+    world.engine.settle(Some(&id));
+    ensure_eq!(heads_read(&world, &["build/one"]), vec![1], "the next pass");
+    let calls = world.change.log.calls();
+    ensure!(
+        calls.iter().any(|call| call.contains(&settled.0))
+            && !calls.iter().any(|call| call.contains(&head.0)),
+        "the second settle read another head than the commit made since: {calls:?}"
+    );
+
+    let world = World::new();
+    world.keep_watch();
+    let names = ["one", "two", "three"];
+    for name in names {
+        let id = fix_begun(&world, name)?;
+        let code = World::identity("fix", name, "code", 1);
+        world.terminal.set_state(&code, AgentState::Working);
+        deliver_fix(&world, &id);
+    }
+    clear(&world);
+    world.engine().settle(None);
+    ensure_eq!(
+        heads_read(&world, &["fix/one", "fix/two", "fix/three"]),
+        vec![1, 1, 1],
+        "each of many places"
+    );
+    Ok(())
+}
+
+/// place-status's "The history of one of many".
+fn the_history_of_one_of_many(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let one = fix_begun(&world, "one")?;
+    for name in ["two", "three"] {
+        fix_begun(&world, name)?;
+    }
+    deliver_fix(&world, &one);
+    world.history.log.clear();
+    let status = world.status(&one)?;
+    ensure_eq!(status.delivered, Some(true), "the place's own commit");
+    ensure_eq!(
+        heads_read(&world, &["fix/one", "fix/two", "fix/three"]),
+        vec![1, 0, 0],
+        "the heads read"
+    );
     Ok(())
 }
 

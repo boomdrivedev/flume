@@ -1292,6 +1292,14 @@ fn host_status() -> HostStatus {
                 key: "streams.work.priority".into(),
                 pin: "streams.work".into(),
             }],
+            left_out: Some(LeftOut {
+                file: Some("/c/flume/config.local.toml".into()),
+                faults: vec![LocalFault {
+                    line: Some(4),
+                    key: Some("pools.work".into()),
+                    words: "the local layer may not set it".into(),
+                }],
+            }),
         },
     }
 }
@@ -1929,6 +1937,12 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.host.bases[].shown_at",
             "status.host.bound",
             "status.host.configuration",
+            "status.host.configuration.left_out",
+            "status.host.configuration.left_out.faults",
+            "status.host.configuration.left_out.faults[].key",
+            "status.host.configuration.left_out.faults[].line",
+            "status.host.configuration.left_out.faults[].words",
+            "status.host.configuration.left_out.file",
             "status.host.configuration.local",
             "status.host.configuration.local.state",
             "status.host.configuration.passed_over",

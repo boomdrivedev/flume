@@ -147,13 +147,15 @@
 use crate::profiles::kinds::weir::source_fault;
 use flume_seams::{
     read_span, Account, ConfigLayer, ConfigValue, ContextSource, HostConfiguration, HostSource,
-    HostSourceRead, KindSessions, KindSettings, LabelFrom, LabelHeld, LocalLayer, NamedBy,
-    PinnedKey, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, SelectorMatch,
-    Servers, SetVersions, Settings, Share, StageSession, Strategy, Stream, StreamDisplay,
-    StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM, ENDS_EXPIRE, SET,
+    HostSourceRead, KindSessions, KindSettings, LabelFrom, LabelHeld, LeftOut, LocalFault,
+    LocalLayer, NamedBy, PinnedKey, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName,
+    Seconds, SelectorMatch, Servers, SetVersions, Settings, Share, StageSession, Strategy, Stream,
+    StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
+    ENDS_EXPIRE, SET,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use toml::de::DeTable;
 use toml::{Table, Value};
 
 /// The profile a stream and the host naming none get, for its
@@ -437,12 +439,16 @@ impl HostConfig {
         let directory = directory_of(managed);
         let config = match text_in(local) {
             Ok(local) => HostConfig::layers_in(&managed_text, local.as_deref(), &directory),
-            Err(fault) => HostConfig::layers_in(&managed_text, None, &directory)
-                .map(|config| config.local_not_taken(vec![], Some(fault))),
+            Err(fault) => HostConfig::layers_in(&managed_text, None, &directory).map(|config| {
+                let words = format!("the file cannot be read as text: {fault}");
+                config.local_not_taken(vec![], Some(fault), vec![fault_at(None, None, words)])
+            }),
         };
-        config
-            .map_err(|fault| format!("{}: {fault}", managed.display()))?
-            .with_sources(managed)
+        let mut config = config.map_err(|fault| format!("{}: {fault}", managed.display()))?;
+        if let Some(left_out) = &mut config.configuration.left_out {
+            left_out.file = Some(local.display().to_string());
+        }
+        config.with_sources(managed)
     }
 
     /// This configuration with the sources in `sources/` beside the
@@ -498,25 +504,68 @@ impl HostConfig {
         };
         let mut local_table: Table = match local.parse() {
             Ok(table) => table,
-            Err(error) => return Ok(alone.local_not_taken(vec![], Some(toml_fault(local, &error)))),
+            Err(error) => {
+                let line = error.span().map(|span| line_at(local, span.start));
+                let at = fault_at(
+                    line,
+                    line.and_then(|line| key_on_line(local, line)),
+                    format!("the file is not TOML: {}", error.message().trim_end()),
+                );
+                return Ok(alone.local_not_taken(
+                    vec![],
+                    Some(toml_fault(local, &error)),
+                    vec![at],
+                ));
+            }
         };
-        let local_selectors = local_table
-            .remove("selectors")
-            .map(|given| selectors_of(&given))
+        let given_selectors = local_table.remove(SELECTORS);
+        let local_selectors = given_selectors
+            .as_ref()
+            .map(|given| {
+                selectors_of(given).map_err(|fault| without_secrets(fault, &[SELECTORS], given))
+            })
             .transpose();
         let found = LocalUnits::of(&local_table);
         if !found.keys.is_empty() || found.fault.is_some() || local_selectors.is_err() {
+            let old_key = old_keys_refused(&local_table)
+                .err()
+                .map(|fault| without_secrets(fault, &[], &Value::Table(local_table.clone())));
+            let mut faults: Vec<LocalFault> = found
+                .keys
+                .iter()
+                .map(|key| {
+                    let path = key_path(key).unwrap_or_default();
+                    let moved = old_key
+                        .clone()
+                        .filter(|fault| fault.starts_with(&format!("{key}: ")));
+                    fault_at(
+                        line_of(local, &path),
+                        Some(key.clone()),
+                        moved.unwrap_or_else(|| may_not_set(&path)),
+                    )
+                })
+                .collect();
+            if let Some((path, fault)) = &found.fault {
+                let line = line_of(local, path);
+                faults.push(fault_at(line, Some(dotted(path)), fault.clone()));
+            }
+            if let (Some(given), Err(fault)) = (&given_selectors, &local_selectors) {
+                let (line, key) = selector_at_fault(local, given);
+                faults.push(fault_at(line, Some(key), fault.clone()));
+            }
             let fault = found
                 .fault
-                .or_else(|| old_keys_refused(&local_table).err())
+                .map(|(_, fault)| fault)
+                .or(old_key)
                 .or_else(|| local_selectors.as_ref().err().cloned());
-            return Ok(alone.local_not_taken(found.keys, fault));
+            return Ok(alone.local_not_taken(found.keys, fault, faults));
         }
         let local_selectors = local_selectors.unwrap_or_default().unwrap_or_default();
         let pins = pins_of(&managed)?;
         let mut merged = managed.clone();
         let mut taken = vec![];
         let mut passed_over = vec![];
+        let mut set = vec![];
         for (path, value) in found.units {
             let read = as_read(&path);
             match pins.iter().find(|(_, pin)| read.starts_with(pin)) {
@@ -525,8 +574,9 @@ impl HostConfig {
                     pin: pin.clone(),
                 }),
                 None => {
-                    set_at(&mut merged, &path, value);
+                    set_at(&mut merged, &path, value.clone());
                     taken.push(read);
+                    set.push((path, value));
                 }
             }
         }
@@ -570,14 +620,34 @@ impl HostConfig {
                     passed_over,
                 ))
             }
-            Err(fault) => Ok(alone.local_not_taken(vec![], Some(fault))),
+            Err(fault) => {
+                let (at, words) = match unit_at_fault(&managed, &set, &fault, directory) {
+                    Some((path, value)) => {
+                        let under: Vec<&str> = path.iter().map(String::as_str).collect();
+                        let words = without_secrets(fault, &under, value);
+                        let line = line_of(local, path);
+                        (fault_at(line, Some(dotted(path)), words.clone()), words)
+                    }
+                    None => (fault_at(None, None, fault.clone()), fault),
+                };
+                Ok(alone.local_not_taken(vec![], Some(words), vec![at]))
+            }
         }
     }
 
     /// This configuration, read from the managed layer alone, with its
-    /// local layer not taken for `keys` or `fault`.
-    fn local_not_taken(mut self, keys: Vec<String>, fault: Option<String>) -> HostConfig {
+    /// local layer not taken for `keys` or `fault`, and `faults` saying
+    /// where each lies and what would be right, in the order of their
+    /// lines.
+    fn local_not_taken(
+        mut self,
+        keys: Vec<String>,
+        fault: Option<String>,
+        mut faults: Vec<LocalFault>,
+    ) -> HostConfig {
+        faults.sort_by_key(|fault| fault.line);
         self.configuration.local = LocalLayer::NotTaken { keys, fault };
+        self.configuration.left_out = Some(LeftOut { file: None, faults });
         self
     }
 
@@ -620,6 +690,7 @@ impl HostConfig {
                 local,
                 values,
                 passed_over,
+                left_out: None,
             },
             ..self
         }
@@ -953,10 +1024,193 @@ fn toml_fault(text: &str, error: &toml::de::Error) -> String {
     let message = error.message().trim_end();
     match error.span() {
         Some(span) => {
-            let line = text[..span.start.min(text.len())].matches('\n').count() + 1;
-            format!("{message} at line {line}")
+            format!("{message} at line {}", line_at(text, span.start))
         }
         None => message.to_string(),
+    }
+}
+
+/// The line of `text`, from 1, that the byte `at` lies on.
+fn line_at(text: &str, at: usize) -> usize {
+    let before = &text.as_bytes()[..at.min(text.len())];
+    before.iter().filter(|byte| **byte == b'\n').count() + 1
+}
+
+/// One fault of the local layer, its `words` without the key they open with
+/// where that is `key`.
+fn fault_at(line: Option<usize>, key: Option<String>, words: String) -> LocalFault {
+    let opening = key.as_ref().map(|key| format!("{key}: "));
+    let words = opening
+        .and_then(|opening| words.strip_prefix(&opening).map(str::to_string))
+        .unwrap_or(words);
+    LocalFault { line, key, words }
+}
+
+/// The line of the TOML `text` that the key at `path` stands on, or the
+/// nearest table above it that the text names; none where it names none.
+fn line_of(text: &str, path: &[String]) -> Option<usize> {
+    let root = DeTable::parse(text).ok()?;
+    let mut table = root.get_ref();
+    let mut line = None;
+    for segment in path {
+        let Some((key, value)) = table.iter().find(|(key, _)| key.get_ref() == segment) else {
+            break;
+        };
+        line = Some(line_at(text, key.span().start));
+        let Some(inner) = value.get_ref().as_table() else {
+            break;
+        };
+        table = inner;
+    }
+    line
+}
+
+/// The dotted key that the line `line` of `text`, which is no TOML from
+/// there on, gives or whose table it opens. None where the lines before it
+/// leave a value open, since the line may then be a part of that value,
+/// and none where what stands for the key is shaped as a credential.
+fn key_on_line(text: &str, line: usize) -> Option<String> {
+    let mut start = 0;
+    let lines: Vec<(usize, &str)> = text
+        .split_inclusive('\n')
+        .map(|line| {
+            let at = start;
+            start += line.len();
+            (at, line.trim())
+        })
+        .collect();
+    let begins_anew = |at: usize| text[..at].parse::<Table>().is_ok();
+    let opens = |line: &str| {
+        let (key, _) = line.trim_start_matches('[').split_once(']')?;
+        key_path(key.trim())
+    };
+    let (at, own) = lines.get(line.checked_sub(1)?)?;
+    if !begins_anew(*at) {
+        return None;
+    }
+    let path = if own.starts_with('[') {
+        opens(own)?
+    } else {
+        let (key, _) = own.split_once('=')?;
+        let key = key_path(key.trim())?;
+        let table = lines[..line - 1]
+            .iter()
+            .rev()
+            .find(|(at, line)| line.starts_with('[') && begins_anew(*at));
+        let mut path = match table {
+            Some((_, line)) => opens(line)?,
+            None => vec![],
+        };
+        path.extend(key);
+        path
+    };
+    let secret = |name: &String| flume_core::shaped_as_credential("", name);
+    (!path.iter().any(secret)).then(|| dotted(&path))
+}
+
+/// What would be right in place of the key at `path`, which the local
+/// layer may not set: the names it may set in the nearest table above it
+/// that holds some, of a stream's those alone that flume reads.
+fn may_not_set(path: &[String]) -> String {
+    let held = (0..path.len())
+        .rev()
+        .map(|n| &path[..n])
+        .find(|table| table.is_empty() || leads_to_local_key(table))
+        .unwrap_or_default();
+    let of_a_stream = held.len() == 2 && held[0] == "streams";
+    let mut names: Vec<&str> = LOCAL_KEYS
+        .iter()
+        .filter(|key| key.len() > held.len() && begins(key, held))
+        .map(|key| key[held.len()])
+        .filter(|name| *name != "*")
+        .filter(|name| !of_a_stream || STREAM_WORDS.contains(name))
+        .collect();
+    let at = if held.is_empty() {
+        names.push(SELECTORS);
+        "at its top".to_string()
+    } else {
+        format!("under {}", dotted(held))
+    };
+    names.sort_unstable();
+    names.dedup();
+    let may = match names.is_empty() {
+        true => String::new(),
+        false => format!("; {at} it may set {}", names.join(", ")),
+    };
+    format!("the local layer may not set it{may}. Take it out, or set it in config.toml")
+}
+
+/// The line and the key of the first of the local layer's selectors that
+/// refuses, `given` its `selectors` and `text` its file.
+fn selector_at_fault(text: &str, given: &Value) -> (Option<usize>, String) {
+    let whole = || (line_of(text, &[SELECTORS.to_string()]), SELECTORS.into());
+    let Some(items) = given.as_array() else {
+        return whole();
+    };
+    let Some(n) =
+        (0..items.len()).find(|n| selectors_of(&Value::Array(items[..=*n].to_vec())).is_err())
+    else {
+        return whole();
+    };
+    let line = DeTable::parse(text).ok().and_then(|root| {
+        let (_, selectors) = root
+            .get_ref()
+            .iter()
+            .find(|(key, _)| key.get_ref() == SELECTORS)?;
+        let item = selectors.get_ref().as_array()?.get(n)?;
+        Some(line_at(text, item.span().start))
+    });
+    (line, format!("{SELECTORS}[{n}]"))
+}
+
+/// The unit of the local layer's `set` that makes the reader refuse with
+/// `fault`: the first with which, and with those before it over `managed`,
+/// it says so.
+fn unit_at_fault<'a>(
+    managed: &Table,
+    set: &'a [(Vec<String>, Value)],
+    fault: &str,
+    directory: &Path,
+) -> Option<&'a (Vec<String>, Value)> {
+    let mut merged = managed.clone();
+    set.iter().find(|(path, value)| {
+        set_at(&mut merged, path, value.clone());
+        HostConfig::from_table(&merged, directory).is_err_and(|refused| refused == fault)
+    })
+}
+
+/// `words` with each string of `value`, which stands at `path`, given as
+/// `<set>` where it could be a secret: one shaped as a credential, and
+/// every one of a program's own settings
+/// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+fn without_secrets(words: String, path: &[&str], value: &Value) -> String {
+    match value {
+        Value::String(text) => {
+            let own = path
+                .windows(3)
+                .any(|run| run[0] == "programs" && run[2] == "settings");
+            let name = path.last().copied().unwrap_or_default();
+            if text.is_empty() || !(own || flume_core::shaped_as_credential(name, text)) {
+                return words;
+            }
+            // As TOML writes it, its quotes left, then as it is.
+            let written = value.to_string();
+            let written = written.trim_matches(|c| c == '"' || c == '\'');
+            let words = match written.is_empty() {
+                true => words,
+                false => words.replace(written, SET),
+            };
+            words.replace(text.as_str(), SET)
+        }
+        Value::Array(items) => items
+            .iter()
+            .fold(words, |words, item| without_secrets(words, path, item)),
+        Value::Table(table) => table.iter().fold(words, |words, (name, inner)| {
+            let mut at = path.to_vec();
+            at.push(name);
+            without_secrets(words, &at, inner)
+        }),
+        _ => words,
     }
 }
 
@@ -1014,12 +1268,12 @@ fn dotted(path: &[String]) -> String {
 
 /// What a local layer's table holds: each unit it sets, by its path, in
 /// order; each key it may not set, named once; and its fault, a table of
-/// the list's that is no table.
+/// the list's that is no table, with its path.
 #[derive(Default)]
 struct LocalUnits {
     units: Vec<(Vec<String>, Value)>,
     keys: Vec<String>,
-    fault: Option<String>,
+    fault: Option<(Vec<String>, String)>,
 }
 
 impl LocalUnits {
@@ -1042,8 +1296,9 @@ impl LocalUnits {
                 }
                 _ if is_local_key(path) => self.units.push((path.clone(), value.clone())),
                 _ if leads_to_local_key(path) => {
-                    self.fault
-                        .get_or_insert_with(|| format!("[{}] is not a table", dotted(path)));
+                    self.fault.get_or_insert_with(|| {
+                        (path.clone(), format!("[{}] is not a table", dotted(path)))
+                    });
                 }
                 _ => {
                     let key = dotted(named_by(path));
@@ -1803,6 +2058,21 @@ fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessio
     Ok(sessions)
 }
 
+/// The keys a stream's table is read for.
+const STREAM_WORDS: &[&str] = &[
+    "agents",
+    "priority",
+    "pool",
+    "threshold",
+    "session",
+    "multiplexer",
+    "view",
+    "terminal_app",
+    "title",
+    "labels",
+    "kinds",
+];
+
 /// The `streams` table: each stream with its bound, its priority, zero
 /// where it gives none, its pool, its threshold on its pool's accounts,
 /// read as a pool's (a-stream-may-hold-its-own-threshold-below-its-pools),
@@ -1818,24 +2088,7 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
     for (name, table) in streams {
         let at = format!("streams.{}", quoted(name));
         let table = table.as_table().ok_or(format!("[{at}] is not a table"))?;
-        only(
-            table,
-            &[
-                "agents",
-                "priority",
-                "pool",
-                "threshold",
-                "session",
-                "multiplexer",
-                "view",
-                "terminal_app",
-                "title",
-                "labels",
-                "kinds",
-            ],
-            &at,
-            "a stream",
-        )?;
+        only(table, STREAM_WORDS, &at, "a stream")?;
         let priority = match table.get("priority") {
             None => 0,
             Some(value) => value
@@ -5792,6 +6045,76 @@ label = "inception"
                 "{local}: the fault on one line: {fault}"
             );
         }
+    }
+
+    /// Each kind of fault of the local layer, with its line, its key and
+    /// what would be right, and no value that could be a secret, in one
+    /// table (wrong-input-is-one-table-of-cases-for-each-input).
+    #[test]
+    fn a_local_file_left_out_says_where_and_what_would_be_right() {
+        // Made here, so no scan of this file takes it for a real one.
+        let secret = format!("ghp_{}", "16C7e42F292c6912E7710c838347Ae178B4a");
+        let cases = [
+            (
+                "a key of the managed layer's",
+                "[streams.work]\nagents = 3\n\n[pools.work]\nstrategy = \"fill-first\"\n"
+                    .to_string(),
+            ),
+            ("a key misspelled", "[streams.work]\nagnets = 3\n".into()),
+            (
+                "a value its key refuses",
+                "[streams.work]\npriority = 3\nagents = \"three\"\n".into(),
+            ),
+            ("a table that is none", "\nstreams = 3\n".into()),
+            (
+                "no TOML",
+                "[streams.work]\npriority = 3\nagents = \n".into(),
+            ),
+            (
+                "a key given twice",
+                "[streams.work]\nagents = 3\nagents = 4\n".into(),
+            ),
+            (
+                "a selector",
+                selector("match = { kind = \"fix\" }\nlabel = \"planning\"")
+                    + &selector("match = { kind = \"chore\" }"),
+            ),
+            ("an old key", "[kinds.chore]\nstream = \"work\"\n".into()),
+            (
+                "a secret in a value",
+                format!("[agents]\nkeep_open = \"1h\"\n[plugins]\nqueue = \"{secret}\"\n"),
+            ),
+            (
+                "a secret on a line of its own",
+                format!("[agents]\n{secret} = \n"),
+            ),
+            (
+                "a secret in a value left open",
+                format!("[agents]\ninstructions = \"\"\"\ntoken = {secret}\n"),
+            ),
+        ];
+        let mut told = String::new();
+        for (what, local) in cases {
+            let config = HostConfig::layers(WORK, Some(&local)).unwrap();
+            assert_eq!(config.streams["work"].agents, Some(6), "{what}");
+            let left_out = config.configuration.left_out.as_ref().expect(what);
+            let json = serde_json::to_string(&config.configuration).unwrap();
+            assert!(!json.contains(&secret), "{what}: {json}");
+            told.push_str(&format!("# {what}\n"));
+            for LocalFault { line, key, words } in &left_out.faults {
+                let line = line.map_or("-".into(), |line| line.to_string());
+                let key = key.as_deref().unwrap_or("-");
+                // What the reader of TOML says after this is its own.
+                let words = match words.split_once("not TOML: ") {
+                    Some((words, _)) => format!("{words}not TOML"),
+                    None => words.clone(),
+                };
+                told.push_str(&format!("{line} | {key} | {words}\n"));
+            }
+        }
+        assert_eq!(told, include_str!("left_out.txt"));
+        let taken = HostConfig::layers(WORK, Some("[streams.work]\nagents = 3\n")).unwrap();
+        assert_eq!(taken.configuration.left_out, None, "the file mended");
     }
 
     #[test]

@@ -290,9 +290,33 @@ pub struct PinnedKey {
     pub pin: String,
 }
 
+/// One fault of a local layer that is not taken: the line of the file it
+/// lies at and its dotted key, each where the file gives one, and the
+/// words of what is wrong and what would be right, which hold no value
+/// that could be a secret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalFault {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    pub words: String,
+}
+
+/// A local layer that is not taken: its file, none for a configuration
+/// read from text, and its faults in the order of their lines.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOut {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(default)]
+    pub faults: Vec<LocalFault>,
+}
+
 /// The host's configuration as it stands when asked: whether its local
-/// layer was taken, every value with its layer, and each local key
-/// passed over with its pin.
+/// layer was taken, every value with its layer, each local key passed over
+/// with its pin, and, where the local layer is not taken, where it is
+/// wrong and what would be right.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostConfiguration {
     pub local: LocalLayer,
@@ -300,6 +324,8 @@ pub struct HostConfiguration {
     pub values: Vec<ConfigValue>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passed_over: Vec<PinnedKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<LeftOut>,
 }
 
 /// The managed layer's `[telemetry]` as it reads

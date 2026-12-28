@@ -744,6 +744,15 @@ At each change, `flume host` SHALL read again the parts of its status that the c
 - **WHEN** the unit test `an_exit_in_another_place_shows_in_the_same_document` changes place A after the agent of place B exited, which nothing told flume host of
 - **THEN** the read after the change of place A finds the exit and reads place B too, and that same document holds the change of A and the exit of B
 
+### Requirement: An ask of one place reads the others for their agents alone
+
+For an ask of one place, `flume host` SHALL read each fact of that place, and of each other place that a change named only its held state and its agents, which the host's part shows. The rest of such a place SHALL be read with the next ask that shows it (`flume-host-answers-status-from-the-status-it-keeps`).
+
+#### Scenario: One place asked for while others changed
+
+- **WHEN** the unit test `a_status_of_one_place_reads_the_others_for_their_agents_alone` changes three places, one of whose agents exited, asks for the status of the first, and then for that of every place
+- **THEN** the first ask reads the history of the first place once and no history or tree of the others, its host's part equals the one of the second ask, and the second ask reads the other two once and the first no more
+
 ### Requirement: A submit is counted with its answer
 
 Before flume calls the merge queue to submit a place, it SHALL mark the
@@ -1445,6 +1454,24 @@ One settle SHALL ask the terminal for the state of its place's agent once, and u
 
 - **WHEN** the engine scenario "settle: a settle asks the terminal once of its place's agent, and anew before it ends it" settles a fix whose agent works, then one whose agent delivered and is quiet, then one whose agent reads working again just before its close
 - **THEN** the first settle logs one ask of the terminal, the second asks anew before the close, and the third closes nothing
+
+### Requirement: A pass reads a place's history once
+
+One settle of a place, and one read of status, SHALL ask git for the head of each place's branch once, and each question at that head once, the change at it among them. Each step of the pass SHALL take its answer from that reading, and no pass SHALL take what another read (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
+
+#### Scenario: One place, many places and a commit between two settles
+
+- **WHEN** the engine scenario "settle: a settle reads its place's history once, over one place and over many, and the next settle reads a commit made since" settles a place whose agent works on a change, settles it again on the same engine after one more commit, and settles three fixes naming no place
+- **THEN** each settle asks for the head of each place's branch once and asks no question twice, and the second settle reads the change at the new commit alone
+
+### Requirement: A pass reads the history anew after an act or an exit
+
+After an act of flume's on the place's agent or its branch, after a wait, and once an agent's exit is first heard, a pass SHALL read the place's history anew before it uses it, so that an agent's last commit counts (`a-place-moves-on-as-soon-as-a-settle-reads-that-it-may`).
+
+#### Scenario: An exit heard within a pass
+
+- **WHEN** the unit test `a_pass_reads_anew_after_an_act_and_after_the_first_word_of_an_exit` reads a head, commits, has an exit heard, and reads the head again
+- **THEN** the second read gives the commit
 
 ### Requirement: A place with nothing submitted asks the merge queue nothing
 

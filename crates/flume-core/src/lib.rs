@@ -35,6 +35,7 @@ mod fixes;
 mod glob;
 mod held;
 mod hibernate;
+mod history_once;
 mod holds;
 mod joined;
 mod kinds_lock;
@@ -204,7 +205,8 @@ pub struct Engine {
     /// each place's events to, in the store of its drive
     /// (a-places-drive-is-the-one-its-launch-names).
     drives: Arc<dyn DriveStores>,
-    history: Arc<dyn History>,
+    /// Git's history, which a pass over a place reads once.
+    history: history_once::HistoryOnce,
     host: Arc<dyn Host>,
     /// The host's fetcher, through which each act reads the head of its
     /// base and a launch records a default branch the copy lacks; none in
@@ -412,7 +414,7 @@ impl Engine {
             terminal,
             store: Arc::new(joined),
             drives,
-            history,
+            history: history_once::HistoryOnce::new(history),
             host,
             fetcher: None,
             defaults,

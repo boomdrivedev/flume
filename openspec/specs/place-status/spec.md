@@ -95,6 +95,11 @@ One whole read of status SHALL read every place of this host once for the whole 
 - **WHEN** status is asked of three base places together, one with a fix on its branch, then of that one alone, then of it again once another fix was launched on its branch, then of a landed place kept for its pending end
 - **THEN** each ask reads every place once, and the third gives both fixes on the branch (56, 58, 203)
 
+#### Scenario: The history of one of many
+
+- **WHEN** the engine scenario "status: a status of one of many places reads the history of that place once, and of no other" asks the status of one of three fixes, which holds a commit
+- **THEN** the head of its branch is read once, the heads of the other two are not read, and it reads delivered (56, 57)
+
 ### Requirement: One status takes one reading of each terminal
 
 One read of status SHALL read each terminal once for all that it gives of it:

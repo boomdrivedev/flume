@@ -2201,6 +2201,42 @@ fn flume_writes_neither_configuration_file() {
     assert_eq!(read(), before, "a layer's file was written");
 }
 
+/// A local layer that is not taken is said at the top of status until the
+/// file is right, and by a command that runs by the settings on its error
+/// stream, once, its output its answer alone
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+#[test]
+fn a_local_layer_left_out_is_said_until_it_is_right() {
+    let host = Host::new("left-out");
+    host.configure("[streams.work]\nagents = 4\n");
+    host.configure_local("[streams.work]\npriority = 30\nagnets = 3\n");
+    let file = host.scratch.path("config/flume/config.local.toml");
+    let said = format!(
+        "The host's local layer is not taken: flume runs by the managed layer alone until {} is right\n  Line 3, streams.work.agnets: ",
+        file.display()
+    );
+    let dir = host.scratch.root.clone();
+    let status = || host.flume(&dir, &["status"], &[]).text;
+    let wrong = status();
+    assert!(wrong.starts_with(&said), "{wrong}");
+    let mut settle = host.command(Path::new(env!("CARGO_BIN_EXE_flume")), &dir, &[]);
+    let output = settle
+        .args(["settle", "--json"])
+        .output()
+        .expect("flume runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(errors.matches(&said).count(), 1, "{errors}");
+    let answer = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        serde_json::from_str::<Value>(answer.trim()).is_ok(),
+        "{answer}"
+    );
+    host.configure_local("[streams.work]\npriority = 30\nagents = 3\n");
+    let right = status();
+    assert!(!right.contains("not taken"), "{right}");
+    assert!(right.contains("streams.work.agents = 3"), "{right}");
+}
+
 /// `flume launch --kind fix --name <name>` with `agents` over
 /// `repository` under the printed command, flume's own binary and its
 /// profiles built in, the fix landing nowhere: what the launch answered.
