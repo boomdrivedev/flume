@@ -66,9 +66,7 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
         EndOf::Outlives { stage, .. } if unanswered_in(held).is_none() => {
             format!("; end it by force: {}", force_command(held, stage))
         }
-        EndOf::Stage { stage, end, .. }
-            if end.idle_since.is_some() || end.no_round_on.is_some() =>
-        {
+        EndOf::Stage { stage, end, .. } if end.is_flumes_own() => {
             format!("; clear: {}", clear_command(held, stage))
         }
         _ => String::new(),

@@ -1217,16 +1217,23 @@ fn a_finish_with_nothing_waiting(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
-    let world = World::new();
-    world.terminal.add_session(CALLER, AgentState::Waiting);
-    let id = drafting(&world, false)?;
-    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+/// The paper place `cache`, its draft ended short by flume, since the claim
+/// store holds no round of its own on the place's origin.
+pub fn draft_with_no_round(world: &World) -> Result<PlaceId, String> {
+    let id = drafting(world, false)?;
+    delivered_draft(world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     world
         .claim_store
         .answer(PAPER, FakeClaimStore::waiting(&[]));
     world.settle(&id);
-    ended_short_naming_the_origin(&world, &id, 0)?;
+    ended_short_naming_the_origin(world, &id, 0)?;
+    Ok(id)
+}
+
+fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session(CALLER, AgentState::Waiting);
+    draft_with_no_round(&world)?;
     let notices: Vec<String> = world
         .terminal
         .notices(CALLER)

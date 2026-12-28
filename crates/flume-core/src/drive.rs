@@ -309,8 +309,9 @@ pub fn wait_question(place: &str, on: &WaitingOn) -> Option<HeldQuestion> {
 ///
 /// - None when `open` is false: the place's work is over or the question
 ///   has an answer.
-/// - `answer` when the question is `answerable`: a stop-short that the
-///   place waits on, or a standing decision.
+/// - `answer` when the question is `answerable`: an agent's own stop-short
+///   that the place waits on, or a standing decision. A stage that flume
+///   ended short itself asked nothing, so its question takes none.
 /// - `retry` when the question is the move that the place waits on,
 ///   `waited`, and that move is a retry.
 /// - `drop` when the question is the move that the place waits on, or
@@ -370,7 +371,10 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
         // wait, even when it has an answer. Then it takes no move.
         let waited = live && waited_end.as_ref() == Some(&end.of.end_key());
         waits_asked |= waited;
-        question.facts.moves = moves_now(open, waited, waiting.filter(|_| waited));
+        // Where flume ended the stage itself, no agent asked anything, so
+        // there is nothing to answer.
+        let flumes_own = matches!(&end.of, EndOf::Stage { end, .. } if end.is_flumes_own());
+        question.facts.moves = moves_now(open, waited && !flumes_own, waiting.filter(|_| waited));
         questions.push(question);
     }
     if let Some(chart) = &held.chart {

@@ -168,7 +168,7 @@ flume host SHALL do the moves of each drive's store, and SHALL commit each move'
 
 ### Requirement: A question names the moves that it takes
 
-Each question SHALL take, in the order `answer`, `retry`, `drop`: `answer` where it is a stop-short the place waits on with no answer, or a decision standing with none given; `retry` where it is the move the place waits on and that move is a retry; and `drop` where it is the move the place waits on, or takes another. Every other question SHALL take none.
+Each question SHALL take, in the order `answer`, `retry`, `drop`: `answer` where it is an agent's own stop-short the place waits on with no answer, or a decision standing with none given; `retry` where it is the move the place waits on and that move is a retry; and `drop` where it is the move the place waits on, or takes another. Every other question SHALL take none.
 
 #### Scenario: A stop-short waited on
 
@@ -199,6 +199,25 @@ Each question SHALL take, in the order `answer`, `retry`, `drop`: `answer` where
 
 - **WHEN** the stop-short of a fix's code stage is answered by `flume retry` with words
 - **THEN** its question takes no move
+
+### Requirement: A question of flume's own end takes no answer
+
+Where flume ended a stage short itself, for its quiet agent or for finding no round of its own, its question SHALL take `retry` and `drop` and no `answer`, since no agent asked anything. The store's question SHALL keep the moves it was asked with, and what it takes now SHALL be read from the place's end (`a-stuck-stage-ends-short-in-flumes-words-with-one-notice`).
+
+#### Scenario: A stage ended for its quiet agent
+
+- **WHEN** flume ends a fix's code stage short, its agent quiet past the stage's limit, over the fakes
+- **THEN** the end's question takes `retry` and `drop`
+
+#### Scenario: A stage ended for no round of its own
+
+- **WHEN** flume ends a stage that proposes short, the claim store holding no round of its own, over the fakes
+- **THEN** the end's question takes `retry` and `drop`
+
+#### Scenario: A question that an older flume asked
+
+- **WHEN** the question of a stage that flume ended for its quiet agent stands in the store with `answer`, `retry` and `drop`, and a newer flume settles its place and does a member's `answer` and then a member's `retry`
+- **THEN** the question takes `retry` and `drop`, the answer is answered not done naming them, and the retry is answered done
 
 ### Requirement: A member's move runs the act of flume's own command
 
