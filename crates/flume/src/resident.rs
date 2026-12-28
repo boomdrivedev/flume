@@ -222,6 +222,10 @@ pub trait Settles: Send + Sync {
     /// of its own, and waits for none of those settles.
     fn ring(&self) -> impl Future<Output = ()> + Send;
 
+    /// Starts the stages waiting for room that the host has room for, in the
+    /// queue of the seats, and waits for none of it.
+    fn seat(&self);
+
     /// Gives every watch on an agent's exit `ends`, which takes the
     /// agent's end once the watch hears it or loses its sender; nothing by
     /// default (an-agent-lives-until-its-machine-sends-its-exit).
@@ -266,6 +270,9 @@ pub struct Next {
     /// How long until the clock rings for the first place whose time comes;
     /// none where no place waits for a time.
     pub rings: Option<Duration>,
+    /// Whether room came free or a stage came to wait for it, and a stage
+    /// waits.
+    pub seats: bool,
 }
 
 /// What the resident's subscription heard, kept together until the resident
@@ -522,6 +529,9 @@ pub async fn run<S: Settles, Q: Subscribes>(
                     reckoned = None;
                     match settles.next(&changes.taken()).await {
                         Ok(next) => {
+                            if next.seats {
+                                settles.seat();
+                            }
                             rings = next.rings.map(|rings| Instant::now() + rings);
                             follow.send_if_modified(|held| {
                                 let moved = *held != next.follow;
@@ -578,6 +588,8 @@ pub struct Watch {
     /// settle held: what woke them stands, and the next watch's settle
     /// begins theirs again.
     owed: Arc<std::sync::Mutex<BTreeSet<PlaceId>>>,
+    /// The queue of the host's seats.
+    seats: Arc<Queue>,
 }
 
 impl Watch {
@@ -591,7 +603,32 @@ impl Watch {
             settlings: Arc::default(),
             moved: Arc::default(),
             owed: Arc::default(),
+            seats: Arc::default(),
         }
+    }
+
+    /// Runs `job`, a step of the host's that is no place's, in `queue`: beside
+    /// every settle, one run of it at a time, and once more where it was asked
+    /// for while it ran. It takes no turn of the places' settles.
+    fn run_in(&self, queue: &Arc<Queue>, what: &'static str, job: fn(&flume_core::Engine)) {
+        if !queue.asks() {
+            return;
+        }
+        let (queue, build) = (queue.clone(), self.build.clone());
+        let (tasks, say) = (self.tasks.clone(), self.say.clone());
+        self.tasks.spawn(move |stop| async move {
+            while !stop.is_cancelled() {
+                queue.runs();
+                let build = build.clone();
+                let ran = core(&tasks, move || build().map(|core| job(&core))).await;
+                if let Err(words) | Ok(Err(words)) = ran {
+                    say(&format!("{what} was not asked: {words}"));
+                }
+                if queue.ends() {
+                    return;
+                }
+            }
+        });
     }
 
     /// The watch, with `changes` told of each place as a settle of it ends.
@@ -750,7 +787,7 @@ impl Settles for Watch {
         core(&self.tasks, move || {
             let core = build()?;
             if let Some(begun) = &begun {
-                core.end_watch_settle(begun);
+                core.end_look(begun);
             }
             // A worktree's claim the merge queue refused is asked again
             // after each settle, and each refusal said once
@@ -802,6 +839,7 @@ impl Settles for Watch {
             Ok(Next {
                 follow: core.followed(),
                 rings: core.rings_in().map(Duration::from_secs),
+                seats: core.seats_wake(),
             })
         })
         .await?
@@ -834,8 +872,44 @@ impl Settles for Watch {
         }
     }
 
+    fn seat(&self) {
+        let starts = flume_core::Engine::start_waiting;
+        self.run_in(&self.seats, "the start of what waits for room", starts);
+    }
+
     async fn moved(&self) {
         self.moved.notified().await;
+    }
+}
+
+/// A queue of one step of the host's: whether it runs, and whether it was
+/// asked for since its run began.
+#[derive(Default)]
+struct Queue(std::sync::Mutex<(bool, bool)>);
+
+impl Queue {
+    fn held(&self) -> std::sync::MutexGuard<'_, (bool, bool)> {
+        self.0.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    /// Asks for a run. True where none is under way, so its asker begins it.
+    fn asks(&self) -> bool {
+        let mut held = self.held();
+        let idle = !held.0;
+        *held = (true, true);
+        idle
+    }
+
+    /// A run begins, and serves each ask before it.
+    fn runs(&self) {
+        self.held().1 = false;
+    }
+
+    /// The run ended. True where nothing asked since it began.
+    fn ends(&self) -> bool {
+        let mut held = self.held();
+        held.0 = held.1;
+        !held.0
     }
 }
 
@@ -3287,8 +3361,11 @@ mod tests {
             Ok(Next {
                 follow: self.followed.lock().unwrap().clone(),
                 rings: rings.map(|at| at.saturating_duration_since(Instant::now())),
+                ..Next::default()
             })
         }
+
+        fn seat(&self) {}
 
         async fn ring(&self) {
             self.rung.lock().unwrap().push(Instant::now());
@@ -3719,6 +3796,10 @@ mod tests {
 
         async fn ring(&self) {
             self.watch.ring().await;
+        }
+
+        fn seat(&self) {
+            self.watch.seat();
         }
     }
 
@@ -6957,6 +7038,54 @@ mod tests {
             gate.0.open();
             assert!(until(|| watch.settlings.held().places.is_empty()).await);
             assert_eq!(settled(&lines, &a), before[0] + 2, "once more, and once");
+        });
+    }
+
+    /// The settling spec's scenario "One seat comes free": the one agent that
+    /// the host has room for ends, and one of the two stages that wait for its
+    /// seat starts, with no settle of either place.
+    #[test]
+    fn a_seat_that_comes_free_starts_one_stage() {
+        use flume_conformance::engine::world::{launch, launched, World};
+        use flume_seams::StageState;
+        let world = two_kinds();
+        world.host.set_bound(Some(1));
+        let a = launched_place(&world, "alpha", "a", "code");
+        let waits = ["b", "c"].map(|name| {
+            let launch = launch("beta", name, Some("do it"));
+            launched(&world.engine.launch(&launch)).expect("the launch");
+            World::id("beta", name)
+        });
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say.clone(), tasks.clone());
+            let mut ends = begin(&watch, &say).await;
+            pass(&watch).await;
+            let none = BTreeSet::new();
+            watch.next(&none).await.expect("what the places wait for");
+            let count = |state| {
+                let states = waits.iter().map(|id| world.stage_state(id, "one"));
+                states.filter(|held| *held == Some(state)).count()
+            };
+            let settles = || waits.each_ref().map(|id| settled(&lines, id));
+            assert_eq!(count(StageState::WaitingForRoom), 2, "both wait");
+            let before = settles();
+            world
+                .terminal
+                .kill(&World::identity("alpha", "a", "code", 1));
+            let end = tokio::time::timeout(WITHIN, ends.recv()).await;
+            watch.ended(end.expect("the end heard").expect("the end"));
+            settles_end(&watch).await;
+            assert_eq!(settled(&lines, &a), 2, "the end's own settle");
+            let next = watch.next(&none).await.expect("what the places wait for");
+            assert!(next.seats, "the seat that came free wakes the seats");
+            watch.seat();
+            assert!(until(|| count(StageState::Begun) == 1).await, "one starts");
+            assert_eq!(count(StageState::WaitingForRoom), 1, "one still waits");
+            assert_eq!(settles(), before, "no settle of a place that waits");
+            // The start itself frees no room.
+            let next = watch.next(&none).await.expect("what the places wait for");
+            assert!(!next.seats, "nothing came free since");
         });
     }
 

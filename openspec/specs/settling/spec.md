@@ -411,6 +411,23 @@ flume-host-decides-each-places-events-in-turn).
 - **WHEN** the unit test `a_subscription_held_again_settles_each_base_place_once` ends the subscription of flume host over two repositories whose base places have work on them
 - **THEN** both repositories are followed, and once it is held again each base place is settled once
 
+### Requirement: The seats of the host have a queue of their own
+
+flume host SHALL start the stages that wait for room in a queue of their own,
+beside every place's settle and with no turn of `[host] max_settles`. That
+queue SHALL wake where a start that held room holds it no more, where a stage
+comes to wait for room, and at each look while a stage waits, for what frees
+room with no event: an account's reset, a bound of the host's, or a process
+that ran the conversation a start would carry. A place's settle under flume
+host SHALL look over no other place for room
+(how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it,
+flume-host-decides-each-places-events-in-turn).
+
+#### Scenario: One seat comes free
+
+- **WHEN** the unit test `a_seat_that_comes_free_starts_one_stage` has two stages wait for the one seat of a host, and the agent that holds it ends
+- **THEN** the end's place settles, one of the two stages starts, the other still waits, and neither of their places settles
+
 ### Requirement: A base place's own state asks a settle
 
 A live base place SHALL be pending while a take of it is open or was cut

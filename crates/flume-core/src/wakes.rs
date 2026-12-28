@@ -9,6 +9,10 @@
 //! host has one clock, set to the earliest of those times, which rings for
 //! that place. A place's time is worked out again only once its state, a
 //! place on its branch or what is heard of its merge queue changed.
+//!
+//! The seats of the host have a queue of their own beside the places'. It
+//! wakes as a start gives its room back and as a stage comes to wait for room,
+//! and starts what waits ([`Engine::start_waiting`]).
 
 use crate::base::base_place;
 use crate::held::stalls_at;
@@ -16,7 +20,7 @@ use crate::joined::SharedState;
 use crate::pending::{moved_by_its_merge_queue, pending, BaseRead, Pending};
 use crate::submit::REQUEST_AGAIN;
 use crate::Engine;
-use flume_seams::{HeldState, Owing, Phase, PlaceId, PlaceRecord, Seconds};
+use flume_seams::{HeldState, Owing, Phase, PlaceId, PlaceRecord, Seconds, StageState};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -104,6 +108,9 @@ struct Memory {
     unread: Option<BTreeSet<String>>,
     /// The repositories whose merge queue the standing subscription read.
     hears: BTreeSet<String>,
+    /// Whether a start gave its room back, or a stage came to wait for room,
+    /// since the seats last woke.
+    seats: bool,
 }
 
 struct Entry {
@@ -131,6 +138,24 @@ fn stands(held: &HeldState) -> bool {
     matches!(held.phase, Phase::Making { .. } | Phase::Live)
 }
 
+/// The starts of `held` that hold room.
+fn holding(held: &HeldState) -> BTreeSet<String> {
+    let starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
+    starts
+        .filter(|start| !start.command && !start.exited())
+        .map(|start| start.identity.to_string())
+        .collect()
+}
+
+/// The stages of `held` that wait for room.
+fn waiting(held: &HeldState) -> BTreeSet<usize> {
+    let stages = held.stages.iter().enumerate();
+    stages
+        .filter(|(_, stage)| stage.state == StageState::WaitingForRoom)
+        .map(|(index, _)| index)
+        .collect()
+}
+
 fn live_base(held: &HeldState) -> bool {
     held.phase == Phase::Live && base_place(&held.place.kind)
 }
@@ -150,6 +175,11 @@ impl Memory {
                 entry.time = Time::Unknown;
             }
         }
+    }
+
+    fn waits(&self) -> bool {
+        let mut places = self.places.values();
+        places.any(|entry| !waiting(&entry.held).is_empty())
     }
 
     /// What a live base place's branch and fixes read now; none for any other
@@ -247,11 +277,17 @@ impl Wakes {
         if let Some(unread) = &mut memory.unread {
             unread.remove(id);
         }
+        let was = memory.places.get(id).map(|entry| entry.held.clone());
+        let (held_room, waited) = was
+            .as_deref()
+            .map(|was| (holding(was), waiting(was)))
+            .unwrap_or_default();
+        let freed = !held_room.is_subset(&holding(held));
+        memory.seats |= freed || !waiting(held).is_subset(&waited);
+        let stood = was.as_deref().is_some_and(stands);
         let entry = memory.places.entry(id.to_string());
-        let mut stood = false;
         let entry = entry
             .and_modify(|entry| {
-                stood = stands(&entry.held);
                 entry.held = held.clone();
                 entry.time = Time::Unknown;
             })
@@ -265,6 +301,7 @@ impl Wakes {
     pub(crate) fn forget(&self, id: &str) {
         let mut memory = self.lock();
         if let Some(entry) = memory.places.remove(id) {
+            memory.seats |= !holding(&entry.held).is_empty();
             if stands(&entry.held) {
                 memory.wake_base(&entry.held.place);
             }
@@ -301,6 +338,14 @@ impl Wakes {
             .collect();
         every.sort_by(|one, other| one.place.id.cmp(&other.place.id));
         Some(every)
+    }
+
+    /// Whether a stage of any place waits for room; none until every place was
+    /// read once.
+    pub(crate) fn any_waits(&self) -> Option<bool> {
+        let memory = self.lock();
+        memory.unread.as_ref()?;
+        Some(memory.waits())
     }
 
     /// A settle of `place` begins at `now`, and reads whatever woke it.
@@ -423,6 +468,20 @@ impl Engine {
         }
         rung.sort();
         rung.into_iter().map(|(_, place)| place).collect()
+    }
+
+    /// Whether the seats wake: a start gave its room back or a stage came to
+    /// wait for room since this was last asked, and a stage waits.
+    pub fn seats_wake(&self) -> bool {
+        let mut memory = self.store.wakes().lock();
+        std::mem::take(&mut memory.seats) && memory.waits()
+    }
+
+    /// Wakes the seats, since what holds a stage back may have moved with no
+    /// event: an account's reset, a bound of the host's, or a process that ran
+    /// the conversation its start would carry.
+    pub(crate) fn wake_seats(&self) {
+        self.store.wakes().lock().seats = true;
     }
 
     /// Works out every place's time again, as the host's deliveries stand: an

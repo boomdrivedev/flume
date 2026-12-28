@@ -1423,13 +1423,14 @@ impl Engine {
     /// the host has. For each stage waiting while a process runs the
     /// conversation its start would carry, it asks the agent profile's live
     /// again. It passes the stage over while the process runs, and claims
-    /// it, room allowing, once live reads none.
-    pub(crate) fn start_waiting(&self) {
-        let any = self.store.read_every().iter().any(|read| {
-            read.state
-                .stages
-                .iter()
-                .any(|stage| stage.state == StageState::WaitingForRoom)
+    /// it, room allowing, once live reads none. Whether any stage waits comes
+    /// from memory, once every place was read into it.
+    pub fn start_waiting(&self) {
+        let any = self.store.wakes().any_waits().unwrap_or_else(|| {
+            self.every_held().iter().any(|held| {
+                let mut stages = held.stages.iter();
+                stages.any(|stage| stage.state == StageState::WaitingForRoom)
+            })
         });
         if !any {
             return;

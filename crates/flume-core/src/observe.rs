@@ -578,8 +578,9 @@ impl Engine {
         let mut started = HostStarted::default();
         let mut exited: BTreeMap<PlaceId, Vec<Identity>> = BTreeMap::new();
         let mut unknown: Vec<PlaceId> = vec![];
-        for read in self.store.read_every() {
-            let held = read.state;
+        // From here on memory holds every place.
+        self.know_every();
+        for held in self.known() {
             // A tidied place's tidy ended every agent of it.
             if matches!(held.phase, Phase::Tidied { .. }) {
                 continue;

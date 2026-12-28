@@ -148,13 +148,14 @@ impl Engine {
     /// clock rings for in the place's own task, [`Engine::settle_beside`], no
     /// more at once than the host's settings give, so a place whose settle
     /// waits on another tool holds no other place and not the watch. It ends
-    /// the look with [`Engine::end_watch_settle`] (places-are-independent,
+    /// the look with [`Engine::end_look`] (places-are-independent,
     /// flume-host-decides-each-places-events-in-turn,
     /// workers-within-their-tools-limit).
     pub fn look(&self, bound: Seconds) -> Result<WatchBegun, String> {
         self.watch_begins(bound, || {
             self.know_every();
             self.times_again();
+            self.wake_seats();
             let owing = self.owing();
             let mut unread = self.known();
             unread.retain(|held| waits_on_a_wake(held, &owing));
@@ -199,11 +200,14 @@ impl Engine {
 
     /// Settles the place `id` in its own task, as flume host settles each
     /// place that wakes: as [`Engine::settle_place`] settles
-    /// it, or none where a settle of the place runs, which this one passes
+    /// it, but for the stages that wait for room, or none where a settle of the
+    /// place runs, which this one passes
     /// over (flume-host-decides-each-places-events-in-turn).
+    /// The room that it frees wakes the seats' own queue, which starts what
+    /// waits, so it looks over no other place for that.
     pub fn settle_beside(&self, id: &PlaceId) -> Option<Tidied> {
         let _settling = self.settling(id, false)?;
-        Some(self.settle_place(id))
+        Some(self.settle_steps(id))
     }
 
     /// Ends the watch's settle `begun` once each place it read pending is
@@ -214,6 +218,16 @@ impl Engine {
     /// written, only where the watch held is still this settle's.
     pub fn end_watch_settle(&self, begun: &WatchBegun) {
         self.settle_host_after(&begun.unread);
+        self.read_sends();
+        self.read_host();
+        self.end_watch(&begun.watched);
+    }
+
+    /// Ends the look `begun` of flume host's: the host's own steps taken, as
+    /// [`Engine::end_watch_settle`] takes them but for the stages that wait
+    /// for room, which the seats' own queue starts.
+    pub fn end_look(&self, begun: &WatchBegun) {
+        self.settle_host_steps(&begun.unread);
         self.read_sends();
         self.read_host();
         self.end_watch(&begun.watched);
@@ -409,6 +423,11 @@ impl Engine {
     /// the host's own steps, and the wake step of each place of `unread`.
     fn settle_host_after(&self, unread: &[PlaceId]) {
         self.start_waiting();
+        self.settle_host_steps(unread);
+    }
+
+    /// The host's own steps, and the wake step of each place of `unread`.
+    fn settle_host_steps(&self, unread: &[PlaceId]) {
         self.settle_host();
         // The wake step of each place not read whose end stands pending
         // for a role's address nothing handed it to, after the host's
@@ -521,6 +540,13 @@ impl Engine {
     /// runs, and for that one alone. It asks the terminal of each agent of
     /// the place once, and again after an act on that agent.
     pub(crate) fn settle_place(&self, id: &PlaceId) -> Tidied {
+        let tidied = self.settle_steps(id);
+        self.start_waiting();
+        tidied
+    }
+
+    /// The steps of [`Engine::settle_place`] on the place itself.
+    fn settle_steps(&self, id: &PlaceId) -> Tidied {
         let _settling = self.settling(id, true);
         self.store.wakes().settles(id, self.host.now());
         let read = self.store.read(id);
@@ -569,7 +595,6 @@ impl Engine {
         self.hand_batches(Some(id));
         self.wake_roles(id);
         self.show(id);
-        self.start_waiting();
         tidied
     }
 
