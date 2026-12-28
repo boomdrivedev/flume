@@ -957,7 +957,13 @@ fn the_command_passes_the_mode_it_is_given() {
     };
     assert_eq!(
         after_settings(&command(Some("acceptEdits"))),
-        ["--model", "opus", "--permission-mode", "acceptEdits"]
+        [
+            "--model",
+            "opus",
+            "--permission-mode",
+            "acceptEdits",
+            SHARED_START_FLAG
+        ]
     );
     assert!(
         !command(None)
@@ -997,7 +1003,13 @@ fn the_command_for_a_stage_with_no_effort() {
     );
     assert_eq!(
         after_settings(&command),
-        ["--model", "opus", "--permission-mode", "acceptEdits"]
+        [
+            "--model",
+            "opus",
+            "--permission-mode",
+            "acceptEdits",
+            SHARED_START_FLAG
+        ]
     );
 }
 
@@ -1034,7 +1046,8 @@ fn the_command_for_a_stage_at_xhigh() {
             "--effort",
             "xhigh",
             "--permission-mode",
-            "acceptEdits"
+            "acceptEdits",
+            SHARED_START_FLAG
         ]
     );
 }
@@ -1104,7 +1117,7 @@ fn the_command_for_a_stage_in_edits() {
     assert_eq!(command.program, NAME);
     assert_eq!(
         after_settings(&command),
-        ["--permission-mode", "acceptEdits"]
+        ["--permission-mode", "acceptEdits", SHARED_START_FLAG]
     );
 }
 
@@ -1222,7 +1235,8 @@ fn the_command_for_a_stage_with_own_settings() {
             "--settings",
             &file,
             "--model",
-            "opus"
+            "opus",
+            SHARED_START_FLAG
         ]
     );
     assert_eq!(command.files.keys().collect::<Vec<_>>(), [&file]);
@@ -2555,7 +2569,8 @@ fn the_command_of_a_carried_start() {
             "--resume",
             "s-1",
             "--model",
-            "opus"
+            "opus",
+            SHARED_START_FLAG
         ]
     );
     assert_eq!(
@@ -2566,7 +2581,8 @@ fn the_command_of_a_carried_start() {
             "--settings",
             &file,
             "--model",
-            "opus"
+            "opus",
+            SHARED_START_FLAG
         ]
     );
 }
@@ -2628,7 +2644,10 @@ fn a_conversation_carried_to_a_home_whose_projects_links_the_firsts() {
         &Secret("s".into()),
         "carry on from where you stopped",
     );
-    assert_eq!(after_settings(&command), ["--resume", SESSION]);
+    assert_eq!(
+        after_settings(&command),
+        ["--resume", SESSION, SHARED_START_FLAG]
+    );
     assert_eq!(
         (tree(&harness.home("work-1")), tree(&second)),
         before,

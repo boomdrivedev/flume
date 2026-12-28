@@ -909,6 +909,14 @@ fn a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent() {
     // own, so its block of the prompt reaches Claude Code in time
     // (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
     let host = Host::new("silent-mode");
+    // The person accepted the mode, or the start is refused
+    // (no-agent-stops-at-a-prompt-no-member-sees).
+    std::fs::create_dir_all(host.path("home/.claude")).expect("the account's home");
+    std::fs::write(
+        host.path("home/.claude/settings.json"),
+        json!({ "skipDangerousModePermissionPrompt": true }).to_string(),
+    )
+    .expect("the account's consent");
     let agent = host.launch_with("fix", &["--agent", "mode=full"]);
     let _held = host.hold_flume_host();
     let ran = hook_in_time(

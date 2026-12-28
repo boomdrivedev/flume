@@ -1127,11 +1127,12 @@ fn an_act_over_mcp_answers_as_the_command_line_answers() {
 }
 
 #[test]
-fn flume_host_reads_a_repositorys_binding_beside_the_places_and_no_line() {
+fn flume_host_reads_a_repositorys_binding_beside_the_places() {
     // The status flume host serves gives each repository asked by its folder
-    // beside the places, its binding read; one asked with no repository gives
-    // none; and a status of lines naming one is refused. What the binding
-    // gives is the core's repository report's own tests'.
+    // beside the places, its binding read, and one asked with no repository
+    // gives none. flume host refuses a status of lines that names one, which
+    // its socket's own tests hold. What the binding gives is the core's
+    // repository report's own tests'.
     use flume::served::{read_core, Asked};
     use flume_conformance::engine::world::REPOSITORY;
     let world = World::new();
@@ -1151,17 +1152,6 @@ fn flume_host_reads_a_repositorys_binding_beside_the_places_and_no_line() {
     assert!(repositories[0]["binding"].is_object(), "{binding}");
     let plain = read(Asked::default());
     assert!(plain["status"].get("repositories").is_none(), "{plain}");
-    let lines = read(Asked {
-        line: true,
-        repositories: vec![REPOSITORY.into()],
-        ..Asked::default()
-    });
-    assert!(
-        lines["refused"]["refusal"]["reason"]
-            .as_str()
-            .is_some_and(|reason| reason.contains("names no repository")),
-        "{lines}"
-    );
 }
 
 /// command-line's "A kept branch refused and then taken up": a fix

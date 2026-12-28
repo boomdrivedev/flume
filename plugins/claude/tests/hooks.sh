@@ -349,6 +349,9 @@ jq -e '.program == true' "$(unsettled)" >/dev/null || fail "the record does not 
 # it is blocked, no received ack is written, and the agent's record names
 # the mode asked and the mode begun, `default` read as `manual`
 # (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+# The account's person accepted that mode, or the start is refused
+# (no-agent-stops-at-a-prompt-no-member-sees).
+printf '{"skipDangerousModePermissionPrompt": true}\n' >"$scratch/account-1/settings.json"
 (cd "$repo" && "$flume" launch --kind fix --name three --brief "fix the reader" \
   --kinds "$fixtures/kinds.toml" --recipient caller --agent mode=full --json >/dev/null) || fail "the launch in full"
 place=$(located fix--three)
