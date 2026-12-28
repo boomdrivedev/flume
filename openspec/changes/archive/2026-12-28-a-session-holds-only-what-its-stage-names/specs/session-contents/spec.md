@@ -73,12 +73,22 @@ A session SHALL be given the plugin of each merge queue and claims profile that 
 
 ### Requirement: The plugin of a source goes to a stage that asks the source
 
-A source of context MAY name, by `plugin` of its `[context.<name>]`, the plugin that comes with it. A stage whose context asks that source SHALL be given the plugin, and any other stage SHALL NOT, whoever else names it. flume SHALL NOT tell which from the name of a kind, a stage or a tool (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`).
+A source of context MAY name, by `plugin` of its `[context.<name>]`, the plugin that comes with it. A stage whose context asks that source SHALL be given the plugin, and any other stage SHALL NOT, whoever else names it. A session that resumes while the sources cannot be read SHALL keep the plugins that it began with. flume SHALL NOT tell which from the name of a kind, a stage or a tool (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`).
 
 #### Scenario: One stage asks and one does not
 
 - **WHEN** the repository's `[context.claims]` gives `plugin = "claims"`, its `[agents]` gives `plugins = ["claims", "other"]`, and of a kind's two stages `code` alone lists `claims`
 - **THEN** the agent of `code` is given `claims` and `other`, and the agent of `verify` is given `other` and no `claims`
+
+#### Scenario: A source of the host's
+
+- **WHEN** the host's `[context.claims]` gives `plugin = "claims"`, the repository names no such source, and a stage asks it
+- **THEN** its agent is given `claims`, from `host`
+
+#### Scenario: A session resumed while the sources do not read
+
+- **WHEN** a stage that asks the source of the plugin `claims` hibernates, the default branch's sources can then not be read, and the stage resumes
+- **THEN** the resumed session is given `claims`, as it began
 
 ### Requirement: A plugin is found where the host says
 

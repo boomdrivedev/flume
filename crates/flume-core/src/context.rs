@@ -241,19 +241,27 @@ pub(crate) fn holds_the_intent(place: &PlaceRecord, stage: &Stage) -> bool {
         })
 }
 
-/// The plugins that come with the sources that `stage` asks, and those that
-/// come only with sources that it does not ask.
-pub(crate) fn plugins(stage: &Stage, sources: &Named) -> (BTreeSet<String>, BTreeSet<String>) {
+/// The plugins that come with the sources that `stage` asks, each with the
+/// layer that names its source, and those that come only with sources that
+/// it does not ask.
+pub(crate) fn plugins(
+    stage: &Stage,
+    sources: &Named,
+) -> (BTreeMap<String, Layer>, BTreeSet<String>) {
     let asked: BTreeSet<&str> = entries(stage).iter().map(ContextEntry::of).collect();
-    let of = |asks: bool| -> BTreeSet<String> {
-        sources
-            .iter()
-            .filter(|(name, _)| asked.contains(name.as_str()) == asks)
-            .filter_map(|(_, (_, source))| source.plugin.clone())
-            .collect()
-    };
-    let (with, without) = (of(true), of(false));
-    let without = without.difference(&with).cloned().collect();
+    let mut with = BTreeMap::new();
+    let mut without = BTreeSet::new();
+    for (name, (layer, source)) in sources {
+        let Some(plugin) = &source.plugin else {
+            continue;
+        };
+        if asked.contains(name.as_str()) {
+            with.entry(plugin.clone()).or_insert(*layer);
+        } else {
+            without.insert(plugin.clone());
+        }
+    }
+    without.retain(|plugin| !with.contains_key(plugin));
     (with, without)
 }
 
@@ -717,26 +725,29 @@ mod tests {
         }
     }
 
-    /// stage-context's "The plugin of a source".
+    /// session-contents' "The plugin of a source goes to a stage that asks
+    /// the source".
     #[test]
     fn a_plugin_goes_with_the_source_that_is_asked() {
-        let source = |plugin: &str| {
+        let source = |layer: Layer, plugin: &str| {
             let gives = ContextGives::Command {
                 run: vec!["print".into()],
             };
             let plugin = Some(plugin.to_string());
-            (Layer::Repository, ContextSource { gives, plugin })
+            (layer, ContextSource { gives, plugin })
         };
         let sources = Named::from([
-            ("one".to_string(), source("a")),
-            ("two".to_string(), source("b")),
-            ("three".to_string(), source("a")),
+            ("one".to_string(), source(Layer::Host, "a")),
+            ("two".to_string(), source(Layer::Repository, "b")),
+            ("three".to_string(), source(Layer::Repository, "a")),
         ]);
         let mut stage = crate::telemetry::tests::held().place.kind.stages[0].clone();
         stage.context = Some(vec![ContextEntry::Name("one".into())]);
         let set = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
-        assert_eq!(plugins(&stage, &sources), (set(&["a"]), set(&["b"])));
+        let with = BTreeMap::from([("a".to_string(), Layer::Host)]);
+        assert_eq!(plugins(&stage, &sources), (with, set(&["b"])));
         stage.context = None;
-        assert_eq!(plugins(&stage, &sources), (set(&[]), set(&["a", "b"])));
+        let none = BTreeMap::new();
+        assert_eq!(plugins(&stage, &sources), (none, set(&["a", "b"])));
     }
 }

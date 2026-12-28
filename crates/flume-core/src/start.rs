@@ -926,12 +926,17 @@ impl Engine {
             }) {
                 return Err(why);
             }
+            let earlier = after.as_ref().and_then(|after| {
+                let at = read.state.index_of(&after.start)?;
+                let start = read.state.stages[at].start.as_ref()?;
+                (start.identity == after.start).then_some(start.holds.as_ref()?)
+            });
             holds = self.held_of(
                 place,
                 &resolution,
                 terminal.0.as_ref(),
                 stage,
-                named.unwrap_or(&BTreeMap::new()),
+                named.ok_or(earlier),
                 &env,
             )?;
             Ok((resolution, terminal, opens_in))
