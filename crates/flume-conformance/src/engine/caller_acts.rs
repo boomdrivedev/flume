@@ -1133,6 +1133,7 @@ fn answering(key: Option<EndKey>, by: &str) -> Answering {
         key,
         by: Some(by.into()),
         made: None,
+        answers: None,
     }
 }
 
@@ -1204,6 +1205,7 @@ fn by_ops(act: Act, at: Seconds, key: Option<EndKey>, session: bool) -> AnswerHe
         }),
         by: Some("east/ops".into()),
         key,
+        answers: None,
     }
 }
 
@@ -1493,6 +1495,7 @@ fn take_by_ops(
             made_from: 0,
             boom: None,
         }),
+        answers: None,
     })
 }
 
@@ -1949,6 +1952,7 @@ fn an_answer_with_no_key(_: &()) -> Outcome {
             session: None,
             by: None,
             key: None,
+            answers: None
         }),
         "the answer the stop-short's end holds, no key named"
     );
@@ -2014,6 +2018,7 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
             key: Some(construct_key(0)),
             by: Some(by),
             made: None,
+            answers: None,
         },
     ))?;
     ensure_eq!(

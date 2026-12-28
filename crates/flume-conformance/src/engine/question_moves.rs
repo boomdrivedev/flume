@@ -269,6 +269,7 @@ pub(super) fn make(
         by: MEMBER.into(),
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
+        answers: None,
     };
     world.drive.commit(&[stored.made_event(&made)])?;
     Ok(id)
@@ -555,6 +556,7 @@ fn answered(_: &()) -> Outcome {
             key: Some(asking_key()),
             by: Some("design".into()),
             made: None,
+            answers: None,
         },
     );
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
@@ -659,6 +661,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
         moves: words(&["retry", "drop"]),
         hold: None,
         answer: None,
+        set: None,
     };
     elsewhere.questions = vec![asked.clone()];
     let launch = elsewhere.launched_event().ok_or("no launch")?;
@@ -1327,6 +1330,7 @@ fn a_move_in_an_attached_drives_store(_: &()) -> Outcome {
         by: MEMBER.into(),
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
+        answers: None,
     };
     attached.commit(&[stored.made_event(&made)])?;
     for drive in world.drives.drives()? {

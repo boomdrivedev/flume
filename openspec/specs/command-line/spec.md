@@ -45,6 +45,30 @@ missing or not the current start's (41, C.4).
 - **WHEN** `flume needs "which design?"` runs with no `FLUME_AGENT`
 - **THEN** it is refused and nothing changes
 
+### Requirement: needs takes a question as a set
+
+`flume needs --set <file>` SHALL ask a set of questions in place of the
+words, the file its JSON in the form that each tool's store has, and
+`--set -` SHALL read it from standard input. It SHALL be refused with
+words, and with `--found`. `flume needs --help` SHALL give the form, with
+a set that flume takes
+(`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: A set in place of the words
+
+- **WHEN** the test `a_set_is_asked_in_place_of_words` reads `flume needs` with a set's file, with `-`, with a set and words, with a set and `--found`, and with neither
+- **THEN** the first two are taken, and the others are usage errors
+
+#### Scenario: The help's set
+
+- **WHEN** the test `needs_help_gives_a_set_that_flume_takes` reads the set that `flume needs --help` shows
+- **THEN** flume takes it as a set to ask
+
+#### Scenario: A set from standard input
+
+- **WHEN** the end-to-end test `a_set_asked_from_a_file_or_standard_input_takes_picks` has the agents of two fixes ask a set, one from a file of its folder and one from standard input, and a member answers each by picks
+- **THEN** each question holds the set, `flume status` gives its parts in plain words, and the store's answer holds the picks and their text
+
 ### Requirement: A launch naming no base is cut from the default branch
 
 `flume launch` with no `--base` SHALL take the repository's default

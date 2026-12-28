@@ -511,6 +511,38 @@ whoever answers the question decides whether it is a person's (28, 41,
 - **WHEN** a construct's prompt is rendered, with roles listed or none
 - **THEN** its way to stop short says the agent asks by it alone, and writes no card and no message to a person
 
+### Requirement: A stop-short may ask a set of questions
+
+A stop-short that needs an answer SHALL take its question as a set of
+parts. Its words SHALL be the set as one text, and its
+`v10.QuestionAsked` SHALL hold the set beside them. A set that the form
+refuses, that nobody could answer, or that holds a path of the computer
+or a secret SHALL be refused, naming what to mend, and the stage goes on
+(`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: A set asked
+
+- **WHEN** a fix's code agent stops short asking a set of two parts over the fakes, and flume host starts again
+- **THEN** the stop-short's words are the set as one text, and the store's question and the place's end hold the set
+
+#### Scenario: A set to mend
+
+- **WHEN** the agent asks a set with no questions, one whose `only_if` names no option, and one whose option's detail holds a path of the computer, and then a mended one
+- **THEN** each of the three is refused naming the place in it, the path itself left out, the stage goes on, and the fourth is asked
+
+### Requirement: What nobody could answer
+
+Flume SHALL refuse a set with ids on only some parts, two parts or two
+options of one id, a field that the part's `answer` does not take, a part
+to pick from with no options, or limits that nothing fits. It SHALL refuse
+an `only_if` that names no option of another part or waits on itself, and
+an advice that names no option.
+
+#### Scenario: Each fault
+
+- **WHEN** the test `a_set_that_nobody_could_answer_says_what_to_mend` reads a set with each of these faults, and one with two of them
+- **THEN** each is refused naming the part and the fault, and the last names both
+
 ### Requirement: A stop-short may name the role it is for
 
 A stop-short SHALL take an optional role or address, `flume needs

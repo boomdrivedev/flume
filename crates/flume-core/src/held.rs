@@ -417,6 +417,12 @@ impl Engine {
         }
     }
 
+    /// What this computer knows of the words that an event of the place
+    /// `held` holds: its folders, and the secrets that none may hold.
+    pub(crate) fn known_words(&self, held: &HeldState) -> crate::machine::words::Known {
+        crate::joined::known(held, &self.known_of_host())
+    }
+
     /// The place `at` with what a turn of it is decided on beside it.
     fn around(&self, at: At) -> Result<Standing, String> {
         let deliveries = match self.drives.store(&at.drive).speaks(flume_seams::DELIVERIES) {

@@ -1,0 +1,657 @@
+//! A question asked as a set of parts, and a person's answer to one, in the
+//! one form that each tool's store and each page has
+//! (a-question-has-one-form-in-each-store-and-on-each-page). What the form
+//! itself cannot refuse is held here: of a set before it is asked, and of an
+//! answer before anything is done of it. Each also reads as one text, for
+//! whoever knows only the text.
+
+use crate::{name_of, v1, v10, Refused};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use v10::{AnswerKind, Question};
+
+/// What stands for an answer that gives nothing for any part, where every
+/// part can stay empty.
+const ALL_EMPTY: &str = "Every part was left empty.";
+
+/// The parts that an agent asks at once, as `QuestionAsked` of version 10
+/// holds them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct QuestionSet(v10::Set);
+
+/// What a person gave for each part of a set, by the part's id, or by its
+/// place from 1 where the set's parts have none.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Answers(v10::Answers);
+
+/// Two are the same where their JSON is. No number of either is one that
+/// JSON cannot hold.
+macro_rules! same_json {
+    ($name:ident) => {
+        impl PartialEq for $name {
+            fn eq(&self, other: &$name) -> bool {
+                json!(self) == json!(other)
+            }
+        }
+
+        impl Eq for $name {}
+    };
+}
+same_json!(QuestionSet);
+same_json!(Answers);
+
+impl From<&v10::Set> for QuestionSet {
+    fn from(set: &v10::Set) -> QuestionSet {
+        QuestionSet(set.clone())
+    }
+}
+
+impl From<&QuestionSet> for v10::Set {
+    fn from(set: &QuestionSet) -> v10::Set {
+        set.0.clone()
+    }
+}
+
+impl From<&v10::Answers> for Answers {
+    fn from(answers: &v10::Answers) -> Answers {
+        Answers(answers.clone())
+    }
+}
+
+impl From<&Answers> for v10::Answers {
+    fn from(answers: &Answers) -> v10::Answers {
+        answers.0.clone()
+    }
+}
+
+/// Version 1 has the form word for word as version 10 does.
+impl From<&v1::Answers> for Answers {
+    fn from(answers: &v1::Answers) -> Answers {
+        let each = answers.iter().map(|(part, gave)| {
+            let options = gave.options.iter().map(|id| v10::PartId(id.0.clone()));
+            let gave = v10::Answer {
+                options: options.collect(),
+                number: gave.number,
+                words: gave.words.clone(),
+            };
+            (part.clone(), gave)
+        });
+        Answers(v10::Answers(each.collect()))
+    }
+}
+
+impl QuestionSet {
+    /// The set that `text`, a JSON object in the form, gives. Or each thing
+    /// to mend in it, by its place, in words that repeat no value but an id
+    /// of the set.
+    pub fn read(text: &str) -> Result<QuestionSet, String> {
+        let value: Value = serde_json::from_str(text)
+            .map_err(|why| format!("the set of questions is not JSON: {why}"))?;
+        let mend = |faults: Vec<String>| {
+            format!(
+                "the set of questions cannot be asked, and nothing was recorded; mend it and ask again: {}",
+                faults.join("; ")
+            )
+        };
+        let faults = out_of_form(&value);
+        if !faults.is_empty() {
+            return Err(mend(faults));
+        }
+        let set: QuestionSet =
+            serde_json::from_value(value).map_err(|why| mend(vec![why.to_string()]))?;
+        match set.faults() {
+            faults if faults.is_empty() => Ok(set),
+            faults => Err(mend(faults)),
+        }
+    }
+
+    fn parts(&self) -> &[Question] {
+        &self.0.questions
+    }
+
+    /// The key that part `at` is answered under.
+    fn key(&self, at: usize) -> String {
+        match &self.parts()[at].id {
+            Some(id) => id.0.clone(),
+            None => (at + 1).to_string(),
+        }
+    }
+
+    fn part(&self, key: &str) -> Option<(usize, &Question)> {
+        let at = (0..self.parts().len()).find(|at| self.key(*at) == key)?;
+        Some((at, &self.parts()[at]))
+    }
+
+    /// What the form cannot refuse of the set.
+    fn faults(&self) -> Vec<String> {
+        let mut faults = vec![];
+        let ids: Vec<&String> = self
+            .parts()
+            .iter()
+            .flat_map(|of| &of.id)
+            .map(|id| &id.0)
+            .collect();
+        if !ids.is_empty() && ids.len() < self.parts().len() {
+            faults.push(
+                "some questions have an `id` and some have none: give each one, or none".into(),
+            );
+        }
+        for id in twice(ids) {
+            faults.push(format!(
+                "two questions have the id `{id}`: give each its own"
+            ));
+        }
+        for (at, part) in self.parts().iter().enumerate() {
+            let named = format!("the question {}", self.named(at));
+            faults.extend(
+                misplaced(part)
+                    .into_iter()
+                    .chain(unbounded(part))
+                    .chain(unnamed(part))
+                    .map(|fault| format!("{named} {fault}")),
+            );
+            if let Some(fault) = self.waits_on_none(at) {
+                faults.push(format!("{named} {fault}"));
+            }
+        }
+        faults
+    }
+
+    /// How a refusal names part `at`: by its id, or its place.
+    fn named(&self, at: usize) -> String {
+        match &self.parts()[at].id {
+            Some(id) => format!("`{}`", id.0),
+            None => (at + 1).to_string(),
+        }
+    }
+
+    /// Why the `only_if` of part `at` can never hold.
+    fn waits_on_none(&self, at: usize) -> Option<String> {
+        let only_if = self.parts()[at].only_if.as_ref()?;
+        let (question, option) = (&only_if.question.0, &only_if.option.0);
+        let other = self
+            .parts()
+            .iter()
+            .position(|of| of.id.as_ref().is_some_and(|id| id.0 == *question));
+        let Some(other) = other else {
+            return Some(format!(
+                "has an `only_if` that names the question `{question}`, which the set has not"
+            ));
+        };
+        if !self.parts()[other]
+            .options
+            .iter()
+            .any(|of| of.id.0 == *option)
+        {
+            return Some(format!(
+                "has an `only_if` that names the option `{option}`, which the question `{question}` has not"
+            ));
+        }
+        // Each part on the way waits on one other at most, so a way longer
+        // than the set goes round.
+        let mut on = Some(other);
+        for _ in 0..self.parts().len() {
+            on = self.parts()[on?]
+                .only_if
+                .as_ref()
+                .and_then(|of| self.part(&of.question.0))
+                .map(|(at, _)| at);
+        }
+        on.map(|_| "has an `only_if` that waits on itself, so nobody is ever asked it".to_string())
+    }
+
+    /// The set as one text: each part with what can be picked and what its
+    /// answer takes. A set of one part in words is that part's text.
+    pub fn text(&self) -> String {
+        let several = self.parts().len() > 1;
+        let mut lines = vec![];
+        for (at, part) in self.parts().iter().enumerate() {
+            let number = if several {
+                format!("{}. ", at + 1)
+            } else {
+                String::new()
+            };
+            let mut line = format!("{number}{}", part.text);
+            for note in self.notes(part) {
+                line.push_str(&format!(" ({note})"));
+            }
+            lines.push(line);
+            for option in &part.options {
+                lines.push(format!("- {}: {}", option.label.0, option.detail.0));
+            }
+            for taken in &part.suggestions {
+                lines.push(format!(
+                    "- Suggested: {} (from {})",
+                    taken.text.0, taken.from.0
+                ));
+            }
+            if let Some(draft) = &part.draft {
+                lines.push(format!("Draft: {}", draft.0));
+            }
+            if let Some(advice) = &part.advice {
+                let label = label_of(part, &advice.option.0);
+                lines.push(format!("Advice: {} {}", sentence(&label), advice.why.0));
+            }
+        }
+        if let Some(view) = &self.0.view {
+            lines.push(format!("See {view}."));
+        }
+        lines.join("\n")
+    }
+
+    /// What a part's answer takes beside its text, and when it is asked.
+    fn notes(&self, part: &Question) -> Vec<String> {
+        let mut notes = vec![];
+        let bounds = match (part.least, part.most) {
+            (Some(least), Some(most)) if least == most => Some(least.to_string()),
+            (Some(least), Some(most)) => Some(format!("{least} to {most}")),
+            (Some(least), None) => Some(format!("{least} or more")),
+            (None, Some(most)) => Some(format!("{most} at most")),
+            (None, None) => None,
+        };
+        match part.answer {
+            Some(AnswerKind::One) => notes.push("pick one".into()),
+            Some(AnswerKind::Several) => notes.push(match bounds {
+                Some(bounds) => format!("pick {bounds}"),
+                None => "pick one or more".into(),
+            }),
+            Some(AnswerKind::Number) => {
+                let unit = part.unit.as_ref().map(|unit| format!(" of {}", unit.0));
+                let bounds = bounds.map(|bounds| format!(", {bounds}"));
+                notes.push(format!(
+                    "a number{}{}",
+                    unit.unwrap_or_default(),
+                    bounds.unwrap_or_default()
+                ));
+            }
+            Some(AnswerKind::Words) | None => {}
+        }
+        match part.takes {
+            Some(v10::QuestionTakes::Email) => notes.push("an email address".into()),
+            Some(v10::QuestionTakes::Link) => notes.push("a link".into()),
+            Some(v10::QuestionTakes::Date) => notes.push("a date".into()),
+            None => {}
+        }
+        if part.optional == Some(true) {
+            notes.push("can stay empty".into());
+        }
+        let on = part.only_if.as_ref();
+        if let Some((on, (at, other))) = on.and_then(|on| Some((on, self.part(&on.question.0)?))) {
+            let label = label_of(other, &on.option.0);
+            notes.push(format!("only with “{label}” in {}", at + 1));
+        }
+        notes
+    }
+
+    /// Holds `answers` to the set, before anything is done of them. Or each
+    /// thing that keeps them from being its answer.
+    pub fn takes(&self, answers: &Answers) -> Result<(), String> {
+        let mut faults = vec![];
+        for key in answers.0.keys() {
+            if self.part(key).is_none() {
+                faults.push(format!("the set has no question `{key}`"));
+            }
+        }
+        for (at, part) in self.parts().iter().enumerate() {
+            let key = self.key(at);
+            let gave = answers.gave(&key);
+            let asked = self.asks(at, answers);
+            let fault = match gave {
+                None if asked && part.optional != Some(true) => {
+                    Some("must be answered, and has no answer".to_string())
+                }
+                None => None,
+                Some(_) if !asked => Some(
+                    "is asked only with an option that is not picked, and has an answer".into(),
+                ),
+                Some(gave) => misfit(part, gave),
+            };
+            if let Some(fault) = fault {
+                faults.push(format!("the question `{key}` {fault}"));
+            }
+        }
+        match faults.is_empty() {
+            true => Ok(()),
+            false => Err(format!(
+                "the answer does not fit the question, so it was not taken: {}",
+                faults.join("; ")
+            )),
+        }
+    }
+
+    /// Whether `answers` have part `at` asked: it waits on no option, or on
+    /// one that is picked of a part that is asked itself.
+    fn asks(&self, at: usize, answers: &Answers) -> bool {
+        let mut at = at;
+        for _ in 0..=self.parts().len() {
+            let Some(on) = &self.parts()[at].only_if else {
+                return true;
+            };
+            let picked = answers
+                .gave(&on.question.0)
+                .is_some_and(|gave| gave.options.iter().any(|id| id.0 == on.option.0));
+            match self.part(&on.question.0).filter(|_| picked) {
+                Some((other, _)) => at = other,
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// `answers` as one text: each part that has an answer, in the set's
+    /// order, its question and then what was picked by its label, the number
+    /// with its unit and the person's own words as they stand.
+    pub fn answer_text(&self, answers: &Answers) -> String {
+        let lines: Vec<String> = self
+            .parts()
+            .iter()
+            .enumerate()
+            .filter_map(|(at, part)| {
+                let gave = answers.gave(&self.key(at))?;
+                Some(format!("{} {}", part.text, said(part, gave)))
+            })
+            .collect();
+        match lines.is_empty() {
+            true => ALL_EMPTY.to_string(),
+            false => lines.join("\n"),
+        }
+    }
+}
+
+impl Answers {
+    /// What was given for the part `key`; none for an entry that holds
+    /// nothing.
+    fn gave(&self, key: &str) -> Option<&v10::Answer> {
+        self.0
+            .get(key)
+            .filter(|of| !of.options.is_empty() || of.number.is_some() || of.words.is_some())
+    }
+
+    /// The answers with the person's own words of each part as `fit` gives
+    /// them, and with none where it gives an empty text, which the form
+    /// refuses.
+    #[must_use]
+    pub fn with_words(&self, fit: impl Fn(&str) -> String) -> Answers {
+        let mut answers = self.clone();
+        for gave in answers.0 .0.values_mut() {
+            let words = gave.words.as_deref().map(&fit);
+            gave.words = words.filter(|words| !words.is_empty());
+        }
+        let kept = answers.clone();
+        answers.0 .0.retain(|part, _| kept.gave(part).is_some());
+        answers
+    }
+}
+
+/// Each of `ids` that stands more than once, once.
+fn twice<'a>(ids: impl IntoIterator<Item = &'a String>) -> BTreeSet<&'a String> {
+    let mut seen = BTreeSet::new();
+    ids.into_iter().filter(|id| !seen.insert(*id)).collect()
+}
+
+fn picks(part: &Question) -> bool {
+    matches!(part.answer, Some(AnswerKind::One | AnswerKind::Several))
+}
+
+/// Each field of `part` that its `answer` does not take, and the options
+/// that one to pick from lacks.
+fn misplaced(part: &Question) -> Vec<String> {
+    let number = matches!(part.answer, Some(AnswerKind::Number));
+    let several = matches!(part.answer, Some(AnswerKind::Several));
+    let words = matches!(part.answer, Some(AnswerKind::Words) | None);
+    let bounded = number || several;
+    let fields = [
+        (
+            "options",
+            !part.options.is_empty(),
+            picks(part),
+            "`one` or `several`",
+        ),
+        (
+            "advice",
+            part.advice.is_some(),
+            picks(part),
+            "`one` or `several`",
+        ),
+        (
+            "least",
+            part.least.is_some(),
+            bounded,
+            "`several` or `number`",
+        ),
+        (
+            "most",
+            part.most.is_some(),
+            bounded,
+            "`several` or `number`",
+        ),
+        ("takes", part.takes.is_some(), words, "`words`"),
+        ("long", part.long.is_some(), words, "`words`"),
+        ("draft", part.draft.is_some(), words, "`words`"),
+        (
+            "suggestions",
+            !part.suggestions.is_empty(),
+            words,
+            "`words`",
+        ),
+        ("unit", part.unit.is_some(), number, "`number`"),
+        ("start", part.start.is_some(), number, "`number`"),
+        ("writes", !part.writes.is_empty(), number, "`number`"),
+    ];
+    let mut faults: Vec<String> = fields
+        .into_iter()
+        .filter(|(_, given, fits, _)| *given && !fits)
+        .map(|(field, _, _, of)| format!("has `{field}`, which only an `answer` of {of} takes"))
+        .collect();
+    if picks(part) && part.options.is_empty() {
+        faults.push("has no `options` to pick from: give them, or ask it in `words`".into());
+    }
+    faults
+}
+
+/// The bounds of `part` that no answer fits.
+fn unbounded(part: &Question) -> Vec<String> {
+    let mut faults = vec![];
+    let (least, most) = (part.least, part.most);
+    if let (Some(least), Some(most)) = (least, most) {
+        if least > most {
+            faults.push(format!(
+                "has a `least` of {least} above its `most` of {most}"
+            ));
+        }
+    }
+    if matches!(part.answer, Some(AnswerKind::Several)) {
+        let whole = |of: Option<f64>| of.is_none_or(|of| of >= 0.0 && of.fract() == 0.0);
+        if !whole(least) || !whole(most) {
+            faults.push("has a `least` or a `most` that is no count of options".into());
+        }
+        if most.is_some_and(|most| most < 1.0) {
+            faults.push("has a `most` that lets nothing be picked".into());
+        }
+        if least.is_some_and(|least| least > count(part.options.len())) {
+            faults.push("has a `least` above the count of its options".into());
+        }
+    }
+    if let Some(start) = part.start {
+        if !within(part, start) {
+            faults.push(format!(
+                "has a `start` of {start} outside its `least` and `most`"
+            ));
+        }
+    }
+    faults
+}
+
+/// The options of `part` that share an id, and an advice that names none.
+fn unnamed(part: &Question) -> Vec<String> {
+    let ids = part.options.iter().map(|option| &option.id.0);
+    let mut faults: Vec<String> = twice(ids)
+        .into_iter()
+        .map(|id| format!("has two options with the id `{id}`: give each its own"))
+        .collect();
+    if let Some(advice) = part.advice.as_ref().filter(|_| picks(part)) {
+        let option = &advice.option.0;
+        if !part.options.iter().any(|of| of.id.0 == *option) {
+            faults.push(format!(
+                "has an `advice` that names the option `{option}`, which it has not"
+            ));
+        }
+    }
+    faults
+}
+
+/// Why `gave` is no answer of `part`. Own words alone answer any part.
+fn misfit(part: &Question, gave: &v10::Answer) -> Option<String> {
+    if let Some(number) = gave.number {
+        if !matches!(part.answer, Some(AnswerKind::Number)) {
+            return Some("takes no number, and has one".into());
+        }
+        if !within(part, number) {
+            return Some(format!("has the number {number}, outside {}", limits(part)));
+        }
+    }
+    if gave.options.is_empty() {
+        return None;
+    }
+    if !picks(part) {
+        return Some("has no options, and one is picked".into());
+    }
+    let ids: Vec<&String> = gave.options.iter().map(|id| &id.0).collect();
+    for id in &ids {
+        if !part.options.iter().any(|option| option.id.0 == **id) {
+            return Some(format!("has no option `{id}`"));
+        }
+    }
+    if let Some(id) = twice(ids.iter().copied()).first() {
+        return Some(format!("has the option `{id}` picked twice"));
+    }
+    let picked = ids.len();
+    match part.answer {
+        Some(AnswerKind::One) if picked > 1 => {
+            Some(format!("takes one option, and {picked} are picked"))
+        }
+        Some(AnswerKind::Several) if !within(part, count(picked)) => Some(format!(
+            "has {picked} options picked, outside {}",
+            limits(part)
+        )),
+        _ => None,
+    }
+}
+
+fn within(part: &Question, number: f64) -> bool {
+    part.least.is_none_or(|least| number >= least) && part.most.is_none_or(|most| number <= most)
+}
+
+fn limits(part: &Question) -> String {
+    match (part.least, part.most) {
+        (Some(least), Some(most)) => format!("its limits of {least} to {most}"),
+        (Some(least), None) => format!("its limit of {least} or more"),
+        (None, Some(most)) => format!("its limit of {most} at most"),
+        (None, None) => "its limits".into(),
+    }
+}
+
+/// A count of options as the form's numbers are.
+fn count(of: usize) -> f64 {
+    u32::try_from(of).map_or(f64::MAX, f64::from)
+}
+
+/// The label of the option `id` of `part`, or the id where it has none.
+fn label_of(part: &Question, id: &str) -> String {
+    let option = part.options.iter().find(|option| option.id.0 == id);
+    option.map_or(id, |option| &option.label.0).to_string()
+}
+
+/// `words` ended as a sentence is.
+fn sentence(words: &str) -> String {
+    match words.ends_with(['.', '!', '?', '…']) {
+        true => words.to_string(),
+        false => format!("{words}."),
+    }
+}
+
+/// What `gave` says of `part`.
+fn said(part: &Question, gave: &v10::Answer) -> String {
+    let labels: Vec<String> = gave
+        .options
+        .iter()
+        .map(|id| label_of(part, &id.0))
+        .collect();
+    let number = gave.number.map(|number| match &part.unit {
+        Some(unit) => format!("{number} {}", unit.0),
+        None => number.to_string(),
+    });
+    [
+        (!labels.is_empty()).then(|| sentence(&labels.join(", "))),
+        number.as_deref().map(sentence),
+        gave.words.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" ")
+}
+
+/// Each place of `value` that is not of the form, with what the form asks
+/// there. The form is the one that `QuestionAsked` of version 10 holds a set
+/// to, so the set is held to it within such an event.
+fn out_of_form(value: &Value) -> Vec<String> {
+    const FIELD: &str = "/question_set";
+    let asked = json!({
+        "place_id": "0af7651916cd43dd8448eb211c80319c",
+        "lease": null,
+        "question_id": "019b5404-0011-7a3c-9e21-4f0d6b7c8a91",
+        "question_key": "code/1/ended-short",
+        "stage": "code",
+        "region_state": null,
+        "question_text": null,
+        "answerer_kind": null,
+        "addressee": null,
+        "allowed_moves": [],
+        "question_set": value,
+        "cause": "019b5400-0001-7a3c-9e21-4f0d6b7c8a91",
+        "at": "2026-01-01T00:00:00Z",
+    });
+    match crate::check(name_of::<v10::QuestionAsked>(), &asked) {
+        Ok(()) => vec![],
+        Err(Refused::Failed { failures, .. }) => failures
+            .iter()
+            .map(|failure| {
+                let at = failure.at.strip_prefix(FIELD).unwrap_or(&failure.at);
+                asked_there(at, &failure.keyword)
+            })
+            .collect(),
+        Err(other) => vec![other.to_string()],
+    }
+}
+
+/// What the form asks at the JSON Pointer `at`, where the keyword `keyword`
+/// of it fails.
+fn asked_there(at: &str, keyword: &str) -> String {
+    let named: Vec<&str> = at
+        .split('/')
+        .filter(|part| !part.is_empty() && part.parse::<usize>().is_err())
+        .collect();
+    let what = match named.last().copied() {
+        None => "a set is an object with `questions`, and `view` where there is one",
+        Some("questions") => "a question has a `text`, and of `id`, `answer` (`words`, `one`, `several` or `number`), `optional`, `options`, `least`, `most`, `takes`, `long`, `draft`, `suggestions`, `unit`, `start`, `only_if`, `writes` and `advice` those that it needs",
+        Some("options") => "an option has an `id`, a `label` and a `detail`, and `writes` where it says what the design book then holds",
+        Some("advice") => "an advice has an `option` and a `why`",
+        Some("only_if") => "an `only_if` has a `question` and an `option`",
+        Some("suggestions") => "a suggestion has a `text` and a `from`",
+        Some("writes") => "each of `writes` has a `claim`, a `paragraph` from 1 and its `words`, and a `context` where the claim does not exist yet",
+        Some("id" | "option" | "question") => "an id is words in lower case joined by hyphens, 64 characters at most",
+        Some("answer") => "an `answer` is `words`, `one`, `several` or `number`",
+        Some("takes") => "a `takes` is `email`, `link` or `date`",
+        Some("least" | "most" | "start") => "it is a number",
+        Some("optional" | "long") => "it is true or false",
+        Some("claim" | "context") => "it is a name in lower case joined by hyphens",
+        Some("paragraph") => "it is a whole number from 1",
+        Some(_) => "it is text that is not empty",
+    };
+    let at = if at.is_empty() { "the set" } else { at };
+    format!("{at} is not of the form (`{keyword}`): {what}")
+}

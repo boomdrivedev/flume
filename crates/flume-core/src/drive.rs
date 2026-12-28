@@ -113,6 +113,7 @@ fn question_of(
         addressee,
         asked_at: rfc3339_of(at),
         moves: vec![],
+        set: None,
         hold: None,
         answer,
     }
@@ -135,7 +136,7 @@ pub fn stop_short_question(place: &str, end: &EndHeld) -> Option<HeldQuestion> {
         return None;
     }
     let key = end.of.end_key();
-    let facts = question_of(
+    let mut facts = question_of(
         place,
         key.to_string(),
         end.read_at,
@@ -148,8 +149,10 @@ pub fn stop_short_question(place: &str, end: &EndHeld) -> Option<HeldQuestion> {
             words: answer.words.clone(),
             by: answer.by.clone(),
             at: rfc3339_of(answer.at),
+            answers: answer.answers.clone(),
         }),
     );
+    facts.set.clone_from(&read.set);
     Some(HeldQuestion {
         asked: Asked::StopShort {
             stage: stage.clone(),
@@ -212,6 +215,7 @@ pub fn decision_questions(
                         words: given.answer.clone(),
                         by: Some(given.by.clone()).filter(|by| by != UNNAMED),
                         at: rfc3339_of(given.at),
+                        answers: None,
                     }),
                 ),
             }

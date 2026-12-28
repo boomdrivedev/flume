@@ -383,6 +383,56 @@ stop short says so: the agent writes no card and no message to a person
 itself, since whoever answers the question decides whether it is a
 person's ([prompt parts](/reference/prompt-parts/#what-flume-adds)).
 
+### Asking a set
+
+Where the answers can be picked, or there is more than one thing to
+settle, the agent asks a set of questions in place of the words, from a
+file or, with `-`, from standard input:
+
+```sh
+flume needs --set asked.json
+```
+
+```json
+{
+  "questions": [
+    {
+      "id": "who", "text": "Who may give a refund over £500?", "answer": "one",
+      "options": [
+        { "id": "second", "label": "A second person", "detail": "Anyone else on support says yes first." },
+        { "id": "lead", "label": "The team's lead", "detail": "The lead of support says yes first." }
+      ],
+      "advice": { "option": "second", "why": "A second person is there on each shift." }
+    },
+    {
+      "id": "days", "text": "Within how many days?", "answer": "number",
+      "least": 1, "most": 90, "unit": "days",
+      "only_if": { "question": "who", "option": "second" }
+    }
+  ]
+}
+```
+
+A question is answered by `one` or `several` of its options, by a
+`number`, or in `words`, as where it does not say. `flume needs --help`
+gives every field. flume refuses a set that nobody could answer, such as
+one whose `only_if` names no option, and says what to mend. The stage
+goes on, and the agent asks again.
+
+`flume status` and the inbox show the parts in plain words, and an
+answer in words is taken as for any question. A member can also answer by
+picks. flume holds them to the set first: each question that must be
+answered is, a question behind an option has an answer only with that
+option, and a number and a count lie within their limits. A person can
+always answer in their own words. Picks that do not fit are answered not
+done, with why, and change nothing. The agent gets the answer as one
+text:
+
+```text
+Who may give a refund over £500? A second person. On a weekend, the lead.
+Within how many days? 14 days.
+```
+
 ### Asking a role
 
 An agent's question may be another role's than the place's recipients':

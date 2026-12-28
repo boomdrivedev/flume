@@ -167,12 +167,12 @@ Version 1 SHALL hold `MoveMade`, naming the permission `boomdrive.rail.answer`, 
 
 ### Requirement: MoveMade holds a member's move
 
-`MoveMade` SHALL hold `id`, `place`, `lease`, `question`, `move`, `words`, `by` and `made_at`, and no other field. `id` and `question` SHALL be UUIDs version 7, `move` one of `answer`, `retry`, `hold` and `drop`, `words` 1 to 8,000 characters or null, `by` the member's id in 1 to 200 characters, and `made_at` a time in RFC 3339.
+`MoveMade` SHALL hold `id`, `place`, `lease`, `question`, `move`, `words`, `by` and `made_at`, `answers` where the move answers a set by its parts, and no other field. `id` and `question` SHALL be UUIDs version 7, `move` one of `answer`, `retry`, `hold` and `drop`, `words` 1 to 8,000 characters or null, `by` the member's id in 1 to 200 characters, and `made_at` a time in RFC 3339.
 
 #### Scenario: A member's move
 
 - **WHEN** the test `move_made_holds_a_members_move` reads `MoveMade`'s schema and holds its examples to it
-- **THEN** it requires exactly those eight fields, each example passes, and an instance whose words are empty, one whose words are 8,001 characters, one whose move is `resume`, and one whose `by` is empty are each refused
+- **THEN** it requires exactly those eight fields and not `answers`, each example passes, and an instance whose words are empty, one whose words are 8,001 characters, one whose move is `resume`, and one whose `by` is empty are each refused
 
 ### Requirement: MoveAnswered holds flume's answer to a move
 
@@ -398,6 +398,25 @@ Version 10 of flume's store's schema SHALL hold each event that the design lists
 #### Scenario: The events of version 10
 - **WHEN** the test `version_10_holds_the_designs_events` reads the generated names of version 10
 - **THEN** they are the 70 names of the design's list, and each holds the four shared fields
+
+### Requirement: Version 10 holds a question's set and its answers
+
+`QuestionAsked` of version 10 SHALL hold `question_set` where the question was asked as a set of parts, beside its text, and `QuestionAnswered` and `AnswerReceived` SHALL hold `answers` where it was answered by its parts, beside the text that flume writes of them. None of the three SHALL require its field (`a-question-has-one-form-in-each-store-and-on-each-page`, `a-released-schema-version-only-grows`).
+
+#### Scenario: A set and its answers
+
+- **WHEN** the test `a_set_and_its_answers_fold` folds a question asked as a set, a member's `MoveMade` with `answers` and the question's answer
+- **THEN** the place's question holds the set, and the move and the answer hold the answers as they were given
+
+#### Scenario: An older flume's events
+
+- **WHEN** the test `a_question_of_an_older_flume_has_no_set` folds the same events without the fields
+- **THEN** the question has no set and its answer no answers by part, and the facts name neither
+
+#### Scenario: A field that this flume lacks
+
+- **WHEN** the test `a_set_with_a_field_that_this_flume_lacks_is_read_without_it` folds a set and answers with a field more in the set, a part, an option and an answer
+- **THEN** the place holds the set and the answers without them (`a-reader-ignores-properties-its-pinned-set-lacks`)
 
 ### Requirement: Version 10's events say what a reader may pass over
 

@@ -61,6 +61,7 @@ pub mod place_status;
 pub mod places;
 pub mod proposing_stages;
 pub mod question_moves;
+pub mod question_sets;
 pub mod relay;
 pub mod repeating_stages;
 pub mod requests;
@@ -163,6 +164,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(nothing_left::told());
     every.extend(nothing_left::kept_after_the_end());
     every.extend(question_moves::scenarios());
+    every.extend(question_sets::scenarios());
     every.extend(cloud_order::scenarios());
     every.extend(decisions::scenarios());
     every.extend(clones::scenarios());

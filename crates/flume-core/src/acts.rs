@@ -94,12 +94,15 @@ fn not_known_yet(place: &PlaceId, why: &str) -> String {
 /// where the caller names none. And the member's move that
 /// the act runs, which the act claims in a write of its own before it
 /// changes anything else; none for a command's act
-/// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it). And
+/// what it gives for each part of a question asked as a set, which its
+/// words say as one text; none for an answer in one text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answering {
     pub key: Option<EndKey>,
     pub by: Option<String>,
     pub made: Option<MemberMove>,
+    pub answers: Option<Answers>,
 }
 
 /// A caller's stop of the agent it ends, asked for by `by`.
@@ -801,6 +804,7 @@ impl Engine {
                 key,
                 AnswerHeld {
                     words: words.clone(),
+                    answers: answering.answers.clone(),
                     act: Act::Retry,
                     at: self.host.now(),
                     session: None,
@@ -2372,6 +2376,7 @@ impl Engine {
             host: (!machine.is_empty()).then_some(machine),
             process: Some(self.host.command()),
             words: Some(taking.words.to_string()),
+            answers: answering.answers.clone(),
             act: Some(taking.act),
             handed: taking.handed,
             sent: None,

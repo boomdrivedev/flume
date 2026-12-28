@@ -373,7 +373,9 @@ of a statechart place its id, `<region>#<n>`. Any other wait has the key
 it names or `submission`, and when flume first read it, in seconds. So a
 lost agent is `wait/lost/code/1764494400`. A stall is its wait's
 question, and asks none of its own. A question's words are the
-stop-short's or the decision's. For any other wait, they are the word
+stop-short's or the decision's. A stop-short that asked
+[a set](/guides/callers-and-waits/#asking-a-set) has the set beside its
+words, `question_set`, which the words say as one text. For any other wait, they are the word
 the place's line gives its reason, then `: ` and the wait's own words,
 as `not ready: setup: the setup command failed`.
 
@@ -393,7 +395,10 @@ place's work is over takes none.
 
 A member of the drive moves a question by `MoveMade`: its `id`, its
 place, the question's `id`, the `move`, its `words` and `by`, the
-member. flume host follows the moves with no answer in its store, and
+member. An `answer` to a set can hold `answers` in place of the words,
+what the member picked and wrote for each part by its id. flume holds them
+to the set first, and the answer it records has them beside the text that
+flume writes of them. flume host follows the moves with no answer in its store, and
 does each once, in order of its id. It runs the act that its own command
 runs: an `answer` as `flume retry --answers` for a stop-short or as
 `flume answer` for a decision, each given by the member, a `retry` as

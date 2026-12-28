@@ -1823,7 +1823,8 @@ impl<'a> Turn<'a> {
 
     /// Asks the question `id`: of a stage, of a `region` of the statechart in
     /// a state, or of the whole place. It names who answers where its
-    /// addressee does, a role or an agent.
+    /// addressee does, a role or an agent. One asked as a `set` has its words
+    /// beside it, for whoever knows only the text.
     #[allow(clippy::too_many_arguments)]
     pub fn asked(
         &mut self,
@@ -1834,6 +1835,7 @@ impl<'a> Turn<'a> {
         words: Option<&str>,
         addressee: Option<String>,
         moves: Vec<v10::Move>,
+        set: Option<&QuestionSet>,
     ) {
         let words = self.text_or(words);
         drive!(
@@ -1847,19 +1849,21 @@ impl<'a> Turn<'a> {
                 answerer_kind: addressee.as_ref().map(|_| "agent".to_string()),
                 addressee: addressee,
                 allowed_moves: moves,
+                question_set: set.map(v10::Set::from),
             }
         );
     }
 
-    pub fn answered(&mut self, question: &str, words: &str, waits: &[Work], by: Option<String>) {
-        let words = self.text(words);
+    pub fn answered(&mut self, question: &str, answer: AnswerFacts, waits: &[Work]) {
+        let words = self.text(&answer.words);
         drive!(
             self,
             QuestionAnswered {
                 question_id: question.to_string(),
                 answer_text: words,
                 prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
-                answered_by: by.filter(|by| by != UNNAMED),
+                answered_by: answer.by.filter(|by| by != UNNAMED),
+                answers: answer.answers.as_ref().map(v10::Answers::from),
             }
         );
     }
@@ -1905,6 +1909,7 @@ impl<'a> Turn<'a> {
                 answer_text: words,
                 prerequisites: Vec::<v10::Work>::new(),
                 answered_by: answer.by.clone(),
+                answers: answer.answers.as_ref().map(v10::Answers::from),
                 sent_at: time_or(answer.session.as_ref().map(|session| session.sent_at)),
                 deliverable_baseline: counted,
             }

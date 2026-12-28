@@ -642,6 +642,8 @@ pub(crate) struct StoppedShort {
     /// had read it before.
     pub receipt: Option<String>,
     pub words: String,
+    /// The question's parts, where it is asked as a set.
+    pub set: Option<QuestionSet>,
     pub kind: StopKind,
     pub addressee: Option<String>,
     pub made: Vec<Made>,
@@ -673,6 +675,7 @@ impl Decides for StoppedShort {
         stage.state = StageState::EndedShort;
         stage.end = Some(StageEnd {
             words: Some(self.words.clone()),
+            set: self.set.clone(),
             needs: Some(self.kind),
             addressee: self.addressee.clone(),
             made: self.made.clone(),
@@ -964,6 +967,7 @@ fn standing<'a>(
 fn answer_of(take: &AnswerClaim, sent: Seconds, read_at: Seconds) -> AnswerHeld {
     AnswerHeld {
         words: take.words.clone().unwrap_or_default(),
+        answers: take.answers.clone(),
         act: take.act.unwrap_or(Act::Retry),
         at: take.at,
         session: Some(Handed {

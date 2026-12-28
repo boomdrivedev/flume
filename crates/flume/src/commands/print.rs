@@ -7518,6 +7518,7 @@ mod tests {
                 }),
                 by: None,
                 key: None,
+                answers: None,
             },
         };
         let stage = StageStatus {
@@ -8361,6 +8362,7 @@ mod tests {
                 handed: true,
                 sent: Some(4001),
                 ask: None,
+                answers: None,
             },
         };
         let stall = EndStatus {
@@ -8450,6 +8452,7 @@ mod tests {
                     session: None,
                     by: Some("east/ops".into()),
                     key: Some("stage/construct/1/ended-short".parse().unwrap()),
+                    answers: None,
                 }),
                 claim: None,
             },

@@ -296,11 +296,19 @@ enum Command {
     },
     /// From an agent flume started: its stage cannot deliver without an
     /// answer, or found work, its end going to the place's recipients, or
-    /// to the role `--to` names alone.
+    /// to the role `--to` names alone. A question whose answers can be
+    /// picked, or that has more than one part, is asked with `--set`.
+    #[command(after_long_help = SET_HELP)]
     Needs {
         /// The stage found work a stage before its own must do again.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "set")]
         found: bool,
+        /// The question as a set of parts, in place of the words: a file
+        /// that holds its JSON, or `-` for standard input. Whoever answers
+        /// picks an option, sets a number or writes their own words. A set
+        /// that nobody could answer is refused, naming what to mend.
+        #[arg(long, value_name = "FILE")]
+        set: Option<PathBuf>,
         /// The role the words are for, one the stage's prompt lists: a
         /// role alone, `<role>`, is the place's own stream's, and an
         /// address, `<stream>/<role>`, any stream's. The end goes to that
@@ -308,7 +316,8 @@ enum Command {
         /// prompt did not list is refused, naming those it did.
         #[arg(long, value_name = "ROLE OR ADDRESS")]
         to: Option<String>,
-        words: String,
+        #[arg(required_unless_present = "set", conflicts_with = "set")]
+        words: Option<String>,
     },
     /// Set the place's priority.
     Priority {
@@ -1085,6 +1094,49 @@ fn run_asked(
 /// The file that an ask of a hook gives its input under.
 const HOOKS_INPUT: &str = "/dev/stdin";
 
+/// The file that `flume needs --set` names, `-` its standard input.
+fn set_file(named: &Path) -> &Path {
+    match named == Path::new("-") {
+        true => Path::new("/dev/stdin"),
+        false => named,
+    }
+}
+
+/// The form of a set of questions, for the agent that asks one
+/// (a-question-has-one-form-in-each-store-and-on-each-page).
+const SET_HELP: &str = r#"A set of questions (--set) is a JSON object, its parts answered at once:
+
+  {
+    "questions": [
+      {
+        "id": "who", "text": "Who may give a refund over £500?", "answer": "one",
+        "options": [
+          { "id": "second", "label": "A second person", "detail": "Anyone else on support says yes first." },
+          { "id": "lead", "label": "The team's lead", "detail": "The lead of support says yes first." }
+        ],
+        "advice": { "option": "second", "why": "A second person is there on each shift." }
+      },
+      {
+        "id": "days", "text": "Within how many days?", "answer": "number",
+        "least": 1, "most": 90, "unit": "days", "only_if": { "question": "who", "option": "second" }
+      }
+    ]
+  }
+
+Each question has a `text`, and what of these it needs:
+  id           its name, words in lower case joined by hyphens; each question has one, or none has
+  answer       `one` or `several` of its options, a `number`, or `words`, as where it is left out
+  optional     true where it can stay empty
+  only_if      the option of another question that must be picked before this one is asked
+  one, several `options`, each with an `id`, a `label`, a `detail`, and `writes`; `advice`, an `option` and `why`
+  several      `least` and `most`, how many to pick
+  number       `least`, `most`, `unit`, `start`, and `writes`
+  words        `takes` (`email`, `link` or `date`), `long`, `draft`, and `suggestions`, each a `text` and where it is `from`
+
+`writes` lists what the design book then holds: a `claim`, its `paragraph` and the `words`, and the `context` of a new claim.
+Beside `questions`, `view` names an artifact of the work that shows them, such as mockups.
+A person can always answer in their own words."#;
+
 /// What the hook of the words `args` with `input` needs of the core, as
 /// flume host answers it through `asks`, or why it did not.
 fn hook_asked(
@@ -1223,8 +1275,16 @@ impl Command {
     /// The files that the command reads as text, each with what it is as a
     /// refusal names it.
     fn texts(&self) -> Vec<(&'static str, &Path)> {
-        let Command::Launch(args) = self else {
-            return vec![];
+        let args = match self {
+            Command::Launch(args) => args,
+            Command::Needs { set, .. } => {
+                let set = set.as_deref().map(set_file);
+                return set
+                    .map(|file| ("the set of questions", file))
+                    .into_iter()
+                    .collect();
+            }
+            _ => return vec![],
         };
         // A brief given as words is taken in place of its file.
         let brief = args.brief_file.as_deref().filter(|_| args.brief.is_none());
@@ -1573,9 +1633,21 @@ fn act(
     let named = |place: &str| place::place(place, given, &caller.folder, &holds);
     let maybe = |place: &Option<String>| place.as_deref().map(named).transpose();
     Ok(match &cli.command {
-        Command::Needs { found, to, words } => {
+        Command::Needs {
+            found,
+            set,
+            to,
+            words,
+        } => {
             let identity = from_agent(env, AGENT)?;
             let secret = from_agent(env, SECRET)?;
+            if let Some(file) = set {
+                let set = caller
+                    .text(set_file(file))
+                    .map_err(|error| format!("the set of questions {}: {error}", file.display()))?;
+                return Ok(build()?.needs_set(&identity, &secret, &set, to.as_deref()));
+            }
+            let words = words.as_deref().unwrap_or_default();
             let kind = if *found {
                 StopKind::FoundWork
             } else {
@@ -1924,6 +1996,7 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
         key,
         by: core.giver(here(env).as_ref()),
         made: None,
+        answers: None,
     }
 }
 
@@ -2928,6 +3001,46 @@ mod tests {
             assert!(outcome.usage, "{words:?}: {}", outcome.text);
             assert!(outcome.text.contains("--repository"), "{}", outcome.text);
         }
+    }
+
+    #[test]
+    fn a_set_is_asked_in_place_of_words() {
+        // The words, a set, and one of the two alone; a set asks, so it is no
+        // found.
+        let read = |words: &[&str]| {
+            Cli::try_parse_from(["flume", "needs"].iter().chain(words)).map(|cli| cli.command)
+        };
+        for words in [
+            ["--set", "asked.json"].as_slice(),
+            ["--set", "-", "--to", "ops"].as_slice(),
+        ] {
+            let command = read(words).unwrap_or_else(|why| panic!("{words:?}: {why}"));
+            assert!(
+                matches!(command, Command::Needs { words: None, .. }),
+                "{words:?}"
+            );
+        }
+        for words in [
+            [].as_slice(),
+            ["--set", "asked.json", "which design?"].as_slice(),
+            ["--found", "--set", "asked.json"].as_slice(),
+        ] {
+            assert!(read(words).is_err(), "{words:?} was taken");
+        }
+        // Only the command's own process can read its standard input.
+        let command = read(&["--set", "-"]).unwrap_or_else(|why| panic!("{why}"));
+        let named: Vec<&Path> = command.texts().into_iter().map(|(_, file)| file).collect();
+        assert_eq!(named, [Path::new("/dev/stdin")]);
+    }
+
+    #[test]
+    fn needs_help_gives_a_set_that_flume_takes() {
+        // The set that the help shows is one that an agent can ask as it is.
+        let shown = SET_HELP
+            .split_once("\n\n")
+            .and_then(|(_, rest)| rest.split_once("\n\n"));
+        let (set, _) = shown.expect("a set in the help");
+        flume_seams::QuestionSet::read(set).unwrap_or_else(|why| panic!("{why}"));
     }
 
     #[test]

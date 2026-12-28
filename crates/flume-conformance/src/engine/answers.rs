@@ -140,6 +140,7 @@ fn answered() -> AnswerHeld {
         }),
         by: Some("east/ops".into()),
         key: Some("stage/code/1/ended-short".parse().expect("an end's key")),
+        answers: None,
     }
 }
 
@@ -283,6 +284,7 @@ fn place_status() -> PlaceStatus {
                 head: Some(flume_fakes::commit(3)),
                 report: Some("/s/conclusion.md".into()),
                 words: Some("which design?".into()),
+                set: None,
                 needs: Some(StopKind::NeedsAnswer),
                 addressee: Some("east/design".into()),
                 last_words: Some("I need the design".into()),
@@ -501,7 +503,7 @@ fn place_status() -> PlaceStatus {
                 act: Some(Act::Retry),
                 handed: true,
                 sent: Some(131),
-                ask: None,
+                ask: None, answers: None
             },
         }),
         waits_on_session: Some(SessionWait {

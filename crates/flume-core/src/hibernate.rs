@@ -186,6 +186,7 @@ impl Engine {
             .unwrap_or_else(|| self.ask_now(&held, index));
         let answer = AnswerHeld {
             words: words.to_string(),
+            answers: answering.answers.clone(),
             act,
             at: self.host.now(),
             session: None,

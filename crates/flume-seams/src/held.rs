@@ -7,6 +7,7 @@
 //! stage's end keeps only what was reported at that moment.
 
 use crate::{
+    drive::{Answers, QuestionSet},
     is_address, Binding, Contester, ControlAnswerFacts, Declared, Forecast, Given, Holds, Identity,
     Kind, KindFrom, KindIdentity, KindSettings, LabelHeld, MergeStatusFacts, MoveAnswerFacts,
     PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt, Readiness, RepositoryName, Revision,
@@ -1067,6 +1068,10 @@ pub struct AnswerClaim {
     /// The answer's words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// What the answer gives for each part of a set, which its words say as
+    /// one text; none for an answer in one text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Answers>,
     /// The act the words came by.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub act: Option<Act>,
@@ -1096,6 +1101,10 @@ pub struct AnswerClaim {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerHeld {
     pub words: String,
+    /// What it gives for each part of a set, which its words say as one
+    /// text; none for an answer in one text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Answers>,
     pub act: Act,
     pub at: Seconds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2745,6 +2754,11 @@ pub struct StageEnd {
     pub report: Option<String>,
     /// A stop-short's words, whole.
     pub words: Option<String>,
+    /// For a stop-short that asked its question as a set, the set, which
+    /// `words` say as one text
+    /// (a-question-has-one-form-in-each-store-and-on-each-page).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set: Option<QuestionSet>,
     /// Whether the stop-short needs an answer or found work.
     pub needs: Option<StopKind>,
     /// The role's address, whole, a stop-short named as the one its words

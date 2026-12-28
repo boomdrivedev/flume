@@ -1409,6 +1409,7 @@ fn the_answer_three_hours_later(_: &()) -> Outcome {
         key: Some(code_key()),
         by: Some("ops".into()),
         made: None,
+        answers: None,
     };
     taken(
         &world
@@ -1492,6 +1493,7 @@ fn an_answer_that_resumes_counts_from_the_answer(_: &()) -> Outcome {
         key: Some(code_key()),
         by: Some("ops".into()),
         made: None,
+        answers: None,
     };
     taken(
         &world

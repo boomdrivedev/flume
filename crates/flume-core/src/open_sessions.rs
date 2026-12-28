@@ -120,6 +120,7 @@ impl Engine {
         };
         let answer = AnswerHeld {
             words: words.to_string(),
+            answers: answering.answers.clone(),
             act,
             at,
             session: Some(handed),

@@ -1,0 +1,353 @@
+//! A question that an agent asks as a set of parts, over the fakes: the set
+//! goes to the store beside its text, a member's picks are held to it before
+//! anything is done, and the agent gets the answer once and whole
+//! (a-question-has-one-form-in-each-store-and-on-each-page,
+//! a-members-move-on-a-places-question-is-an-event-in-flumes-store). Each
+//! scenario cites the clauses of the waits it holds.
+
+use super::question_moves::{
+    answer_moves, answered_not_done, asking_key, fix_asking, make_on, question, store_id,
+};
+use super::settling::fix_begun;
+use super::world::World;
+use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::{Answer, Answering, Retry};
+use flume_seams::*;
+use serde_json::{json, Value};
+
+pub fn scenarios() -> Vec<Scenario<()>> {
+    vec![
+        Scenario {
+            name: "question sets: a stop-short asked as a set goes to the store with the set and its text, and reads alike after a restart",
+            cites: &["41", "42", "130"],
+            run: a_set_is_asked,
+        },
+        Scenario {
+            name: "question sets: a set that the form refuses, that nobody could answer or that holds a path of the computer is refused with what to mend, and the stage goes on",
+            cites: &["41"],
+            run: a_set_refused,
+        },
+        Scenario {
+            name: "question sets: a member's picks reach the agent once as one text, and the store keeps them as they are",
+            cites: &["42", "49"],
+            run: picks_reach_the_agent,
+        },
+        Scenario {
+            name: "question sets: picks that do not fit the set are answered not done with why, change nothing, and the question still takes an answer",
+            cites: &["42", "49"],
+            run: picks_that_do_not_fit,
+        },
+        Scenario {
+            name: "question sets: an answer in one text, a member's or a command's, is taken for a set as it is for a text, with no picks",
+            cites: &["42", "49"],
+            run: one_text_answers_a_set,
+        },
+        Scenario {
+            name: "question sets: picks on a question asked in one text, or beside words, are answered not done",
+            cites: &["42", "49"],
+            run: picks_that_nothing_takes,
+        },
+    ]
+}
+
+const MEMBER: &str = "member-7f3a";
+
+fn refund() -> Value {
+    json!({ "questions": [
+        {
+            "id": "who", "text": "Who may give a refund over £500?", "answer": "one",
+            "options": [
+                { "id": "second", "label": "A second person",
+                  "detail": "Anyone else on support says yes first." },
+                { "id": "lead", "label": "The team's lead",
+                  "detail": "The lead of support says yes first." }
+            ]
+        },
+        {
+            "id": "days", "text": "Within how many days?", "answer": "number",
+            "least": 1, "most": 90, "unit": "days",
+            "only_if": { "question": "who", "option": "second" }
+        }
+    ] })
+}
+
+/// The code stage of the fix `id` asks `set`.
+fn ask(world: &World, id: &PlaceId, set: &Value) -> Result<Answer, String> {
+    let start = world
+        .held(id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("the code stage has no start")?;
+    let (identity, secret) = (start.identity.to_string(), &start.secret.0);
+    Ok(world
+        .engine
+        .needs_set(&identity, secret, &set.to_string(), None))
+}
+
+/// The fix `one`, its code stage stopped short asking [`refund`], settled.
+fn asking(world: &World) -> Result<PlaceId, String> {
+    let id = fix_begun(world, "one")?;
+    let asked = ask(world, &id, &refund())?;
+    ensure!(asked.refusal().is_none(), "the stop-short: {asked:?}");
+    world.settle(&id);
+    Ok(id)
+}
+
+/// A member's `answer` to the stop-short of `id` with `answers`, beside
+/// `words` where given, under an id of `n`: its id.
+fn pick(
+    world: &World,
+    id: &PlaceId,
+    answers: Value,
+    words: Option<&str>,
+    n: u8,
+) -> Result<String, String> {
+    let place = store_id(world, id)?;
+    let asked = question(world, id, &asking_key().to_string())?;
+    let stored = world.drive.place(&place)?.ok_or("no place in the store")?;
+    let made = MoveFacts {
+        id: format!("019ad3b0-1a00-7b11-8c22-3d44e55f60{n:02x}"),
+        place,
+        question: asked.id,
+        r#move: "answer".into(),
+        words: words.map(str::to_string),
+        answers: Some(serde_json::from_value(answers).map_err(|why| why.to_string())?),
+        by: MEMBER.into(),
+        made_at: "2026-12-28T09:30:00Z".into(),
+        answer: None,
+    };
+    world.drive.commit(&[stored.made_event(&made)])?;
+    Ok(made.id)
+}
+
+/// The end of the stop-short of `held`.
+fn stop_short(held: &HeldState) -> Result<&EndHeld, String> {
+    held.ends
+        .iter()
+        .find(|end| end.of.end_key() == asking_key())
+        .ok_or_else(|| "no stop-short stands".to_string())
+}
+
+fn a_set_is_asked(_: &()) -> Outcome {
+    let world = World::new();
+    let id = asking(&world)?;
+    let text = "1. Who may give a refund over £500? (pick one)\n\
+                - A second person: Anyone else on support says yes first.\n\
+                - The team's lead: The lead of support says yes first.\n\
+                2. Within how many days? (a number of days, 1 to 90) (only with “A second person” in 1)";
+    let asked = question(&world, &id, &asking_key().to_string())?;
+    let set: QuestionSet = serde_json::from_value(refund()).map_err(|why| why.to_string())?;
+    ensure_eq!(asked.words.as_deref(), Some(text), "the question's text");
+    ensure_eq!(asked.set.as_ref(), Some(&set), "the store's set");
+    ensure_eq!(
+        asked.moves,
+        ["answer", "retry", "drop"].map(str::to_string).to_vec(),
+        "the question's moves"
+    );
+    let before = world.held(&id).ok_or("the place is gone")?;
+    world.restart();
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.ends, before.ends, "the ends after a restart");
+    let asks = stop_short(&held)?;
+    let EndOf::Stage { end, .. } = &asks.of else {
+        return Err("the stop-short is no stage's end".into());
+    };
+    ensure_eq!(end.set.as_ref(), Some(&set), "the end's set");
+    ensure_eq!(
+        held.stages[0].end.as_ref().and_then(|end| end.set.as_ref()),
+        Some(&set),
+        "the stage's end's set"
+    );
+    Ok(())
+}
+
+fn a_set_refused(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let mut unnamed = refund();
+    unnamed["questions"][1]["only_if"]["option"] = json!("nobody");
+    let mut path = refund();
+    path["questions"][0]["options"][0]["detail"] =
+        json!("As /Users/someone/notes/refunds.md has it.");
+    for (set, naming) in [
+        (json!({ "questions": [] }), "/questions"),
+        (unnamed, "`nobody`"),
+        (path, "/questions/0/options/0/detail"),
+    ] {
+        let asked = ask(&world, &id, &set)?;
+        let why = asked.refusal().ok_or("the set was taken")?;
+        ensure!(
+            why.contains(naming) && why.contains("nothing was recorded"),
+            "the refusal names no {naming}: {why}"
+        );
+        ensure!(
+            !why.contains("/Users/someone"),
+            "the refusal holds the path: {why}"
+        );
+    }
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "the code stage after the refusals"
+    );
+    // Mended, it is asked.
+    let asked = ask(&world, &id, &refund())?;
+    ensure!(asked.refusal().is_none(), "the mended set: {asked:?}");
+    Ok(())
+}
+
+fn picks_reach_the_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let id = asking(&world)?;
+    let picks = json!({
+        "who": { "options": ["second"], "words": "On a weekend, the lead." },
+        "days": { "number": 14 }
+    });
+    let made = pick(&world, &id, picks.clone(), None, 1)?;
+    answer_moves(&world)?;
+    let text = "Who may give a refund over £500? A second person. On a weekend, the lead.\n\
+                Within how many days? 14 days.";
+    let asked = question(&world, &id, &asking_key().to_string())?;
+    let answer = asked.answer.ok_or("the question holds no answer")?;
+    let picks: Answers = serde_json::from_value(picks).map_err(|why| why.to_string())?;
+    ensure_eq!(answer.words.as_str(), text, "the answer's text");
+    ensure_eq!(answer.by.as_deref(), Some(MEMBER), "who gave it");
+    ensure_eq!(answer.answers.as_ref(), Some(&picks), "the store's picks");
+    let stored = world.drive.place(&store_id(&world, &id)?)?;
+    let done = stored
+        .as_ref()
+        .and_then(|place| place.move_of(&made))
+        .and_then(|made| made.answer.as_ref())
+        .map(|answer| (answer.done, answer.words.clone()));
+    ensure_eq!(done, Some((true, None)), "the move's answer");
+    // The agent kept open for the answer gets it whole, and once.
+    let agent = World::identity("fix", "one", "code", 1);
+    let mut sent = world.terminal.sent_to(&agent);
+    sent.retain(|sent| sent.contains(text));
+    ensure_eq!(sent.len(), 1, format!("the answers sent: {sent:?}"));
+    let before = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(
+        stop_short(&before)?
+            .answer
+            .as_ref()
+            .and_then(|answer| answer.answers.as_ref()),
+        Some(&picks),
+        "the stop-short's picks"
+    );
+    world.restart();
+    ensure_eq!(
+        world.held(&id).map(|held| held.ends),
+        Some(before.ends),
+        "the ends after a restart"
+    );
+    Ok(())
+}
+
+fn picks_that_do_not_fit(_: &()) -> Outcome {
+    let world = World::new();
+    let id = asking(&world)?;
+    let before = world.held(&id);
+    let second = |days: Value| json!({ "who": { "options": ["second"] }, "days": days });
+    let mut n = 0;
+    for (picks, naming) in [
+        (json!({}), "`who` must be answered"),
+        (json!({ "who": { "options": ["ceo"] } }), "no option `ceo`"),
+        (
+            json!({ "who": { "options": ["second"] } }),
+            "`days` must be answered",
+        ),
+        (second(json!({ "number": 91 })), "limits of 1 to 90"),
+        (
+            json!({ "who": { "options": ["lead"] }, "days": { "number": 2 } }),
+            "asked only with an option",
+        ),
+        (
+            json!({ "who": { "options": ["lead"] }, "why": { "words": "x" } }),
+            "no question `why`",
+        ),
+    ] {
+        n += 1;
+        let made = pick(&world, &id, picks, None, n)?;
+        answer_moves(&world)?;
+        answered_not_done(&world, &made, &[naming, "not taken"])?;
+    }
+    ensure_eq!(world.held(&id), before, "the place after the refused picks");
+    // The question still takes an answer, the person's own words alone too.
+    pick(
+        &world,
+        &id,
+        json!({ "who": { "words": "Nobody." } }),
+        None,
+        9,
+    )?;
+    answer_moves(&world)?;
+    let asked = question(&world, &id, &asking_key().to_string())?;
+    ensure_eq!(
+        asked.answer.map(|answer| answer.words),
+        Some("Who may give a refund over £500? Nobody.".to_string()),
+        "the answer"
+    );
+    Ok(())
+}
+
+fn one_text_answers_a_set(_: &()) -> Outcome {
+    let words = "A second person, within two weeks.";
+    for member in [true, false] {
+        let world = World::new();
+        let id = asking(&world)?;
+        if member {
+            make_on(
+                &world,
+                &id,
+                &asking_key().to_string(),
+                "answer",
+                Some(words),
+                1,
+            )?;
+            answer_moves(&world)?;
+        } else {
+            let retried = world.engine.retry_answering(
+                &id,
+                Retry::Stage("code".into()),
+                Some(words.into()),
+                false,
+                &Answering {
+                    key: Some(asking_key()),
+                    by: Some("design".into()),
+                    ..Answering::default()
+                },
+            );
+            ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
+        }
+        let asked = question(&world, &id, &asking_key().to_string())?;
+        let answer = asked.answer.ok_or("the question holds no answer")?;
+        ensure_eq!(
+            (answer.words.as_str(), answer.answers),
+            (words, None),
+            "the answer"
+        );
+    }
+    Ok(())
+}
+
+fn picks_that_nothing_takes(_: &()) -> Outcome {
+    let who = json!({ "who": { "options": ["lead"] } });
+    // The question was asked in one text.
+    let world = World::new();
+    let id = fix_asking(&world, "one")?;
+    let made = pick(&world, &id, who.clone(), None, 1)?;
+    answer_moves(&world)?;
+    answered_not_done(&world, &made, &["one text", "answered in words"])?;
+    // The answer is said twice.
+    let world = World::new();
+    let id = asking(&world)?;
+    let made = pick(&world, &id, who, Some("The lead."), 1)?;
+    answer_moves(&world)?;
+    answered_not_done(&world, &made, &["said once"])?;
+    ensure!(
+        question(&world, &id, &asking_key().to_string())?
+            .answer
+            .is_none(),
+        "the question holds an answer"
+    );
+    Ok(())
+}

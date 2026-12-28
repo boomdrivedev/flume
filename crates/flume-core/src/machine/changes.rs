@@ -1514,12 +1514,13 @@ fn questions(turn: &mut Turn, next: &HeldState) {
                 facts.words.as_deref(),
                 facts.addressee.clone(),
                 moves.collect(),
+                facts.set.as_ref(),
             );
         }
         let open = held.as_ref().is_none_or(|held| !held.answered);
         if let Some(answer) = facts.answer.filter(|_| open) {
             let id = held.map_or(facts.id, |held| held.id);
-            turn.answered(&id, &answer.words, &[], answer.by);
+            turn.answered(&id, answer, &[]);
         }
     }
 }

@@ -24,6 +24,23 @@ use flume_seams::*;
 /// once.
 pub const ANSWER_RECORDED_WITHIN: Seconds = 2 * POLL;
 
+/// The JSON Pointer of the first text within `value`, itself at `at`, that is
+/// `unfit`.
+fn text_at(at: &str, value: &serde_json::Value, unfit: &dyn Fn(&str) -> bool) -> Option<String> {
+    use serde_json::Value::{Array, Object, String as Text};
+    match value {
+        Text(text) => unfit(text).then(|| at.to_string()),
+        Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(n, item)| text_at(&format!("{at}/{n}"), item, unfit)),
+        Object(fields) => fields
+            .iter()
+            .find_map(|(key, field)| text_at(&format!("{at}/{key}"), field, unfit)),
+        _ => None,
+    }
+}
+
 impl Engine {
     /// The place and stage index whose live current start `identity`
     /// names.
@@ -78,6 +95,35 @@ impl Engine {
         kind: StopKind,
         to: Option<&str>,
     ) -> Answer {
+        self.stopped_short(identity, secret, words, None, kind, to)
+    }
+
+    /// An agent's stop-short that asks its question as a set, `set` its JSON
+    /// in the form that each store has, to the role `to` where it names one,
+    /// as [`Engine::needs_to`] takes one. Its words are the set as one text,
+    /// for whoever knows only the text. A set that the form refuses, that
+    /// nobody could answer, or that holds a path of the computer or a secret,
+    /// is refused, naming each thing to mend, and the stage goes on
+    /// (a-question-has-one-form-in-each-store-and-on-each-page).
+    pub fn needs_set(&self, identity: &str, secret: &str, set: &str, to: Option<&str>) -> Answer {
+        let set = match QuestionSet::read(set) {
+            Ok(set) => set,
+            Err(why) => return Answer::refused(why),
+        };
+        let words = set.text();
+        let kind = StopKind::NeedsAnswer;
+        self.stopped_short(identity, secret, &words, Some(set), kind, to)
+    }
+
+    fn stopped_short(
+        &self,
+        identity: &str,
+        secret: &str,
+        words: &str,
+        set: Option<QuestionSet>,
+        kind: StopKind,
+        to: Option<&str>,
+    ) -> Answer {
         self.settle_attended();
         let Some((held, index)) = self.current_start(identity) else {
             return Answer::refused(format!(
@@ -90,6 +136,9 @@ impl Engine {
             .is_none_or(|start| start.secret.0 != secret)
         {
             return Answer::refused(format!("the secret is not {identity}'s start's"));
+        }
+        if let Some(why) = set.as_ref().and_then(|set| self.unsayable(&held, set)) {
+            return Answer::refused(why);
         }
         let Some((held, index)) = self.once_answered(identity, held, index) else {
             return Answer::refused(format!(
@@ -150,6 +199,7 @@ impl Engine {
                 identity: start.identity.clone(),
                 receipt,
                 words: words.to_string(),
+                set,
                 kind,
                 addressee,
                 made,
@@ -166,6 +216,29 @@ impl Engine {
                 Answer::refused(words)
             }
         }
+    }
+
+    /// Why no event may hold `set`, a question of the place `held`: the first
+    /// text of it with a path of the computer or a secret, by its place and
+    /// never by its value; none where each may be held. A set is never
+    /// cleaned, since it stands as it was asked.
+    fn unsayable(&self, held: &HeldState, set: &QuestionSet) -> Option<String> {
+        let known = self.known_words(held);
+        let folders = [&known.place, &known.repository, &known.home];
+        let own: Vec<&str> = folders
+            .into_iter()
+            .flatten()
+            .chain(&known.secrets)
+            .map(String::as_str)
+            .filter(|own| !own.is_empty())
+            .collect();
+        let unfit = |text: &str| {
+            weir_words::find(text).is_some() || own.iter().any(|own| text.contains(own))
+        };
+        let at = text_at("", &serde_json::json!(set), &unfit)?;
+        Some(format!(
+            "the set of questions cannot be asked, and nothing was recorded: {at} holds a path of this computer or what looks like a secret; name a file from the repository's root, and a secret by where it is kept, and ask again"
+        ))
     }
 
     /// The place and stage index of the live current start `identity`

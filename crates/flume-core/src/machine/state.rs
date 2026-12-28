@@ -1384,6 +1384,9 @@ impl PlaceState {
                     answered: false,
                 };
                 self.questions.insert(of.question_key.to_string(), question);
+                if let Some(set) = &of.question_set {
+                    self.asked_as(&of.question_key, &set.into());
+                }
                 at(&of.at)
             }
             V10QuestionAnswered(of) => {
@@ -2388,7 +2391,11 @@ impl PlaceState {
                 .unwrap_or_default(),
             went_to,
         });
+        // An end that is told again asks what it asked.
+        let set = stage.end.take().filter(|end| end.words == words);
+        let set = set.and_then(|end| end.set);
         stage.end = Some(StageEnd {
+            set,
             head: revision_of(&of.branch_head.0),
             report: of.report_file.as_deref().and_then(|file| files.file(file)),
             words,
@@ -2587,6 +2594,31 @@ impl PlaceState {
         })
     }
 
+    /// The stop-short of the question `key` asked `set`: no other event says
+    /// it of the end, which the same turn made.
+    fn asked_as(&mut self, key: &str, set: &QuestionSet) {
+        let HeldState { ends, stages, .. } = &mut self.held;
+        let of = ends.iter_mut().rev().map(|end| &mut end.of);
+        for of in of.filter(|of| of.end_key().to_string() == key) {
+            let EndOf::Stage {
+                stage, start, end, ..
+            } = of
+            else {
+                continue;
+            };
+            end.set = Some(set.clone());
+            let ours = stages.iter_mut().find(|held| {
+                held.name == *stage
+                    && held.state == StageState::EndedShort
+                    && held.start.as_ref().is_some_and(|held| held.n == *start)
+            });
+            if let Some(end) = ours.and_then(|held| held.end.as_mut()) {
+                end.set = Some(set.clone());
+            }
+            return;
+        }
+    }
+
     fn answer_received(&mut self, of: &v10::AnswerReceived, files: Files) -> Seconds {
         let received = at(&of.at);
         let words = text(files, &of.answer_text);
@@ -2615,6 +2647,7 @@ impl PlaceState {
             let given = end.claim.take().map_or(received, |claim| claim.at);
             end.answer = Some(AnswerHeld {
                 words: words.clone(),
+                answers: of.answers.as_ref().map(Answers::from),
                 act,
                 at: given,
                 session: sent_at.map(|sent_at| Handed {

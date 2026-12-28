@@ -7,7 +7,7 @@ The moves that each question of a place takes, and flume host doing each member'
 
 ### Requirement: A move is done only while its question takes it
 
-A move of a question the store does not hold, of a place whose work is over, whose words do not fit it, words for `answer` and none for `retry` and `drop`, or that its question takes no longer SHALL be answered not done, with the reason, and nothing done. Flume SHALL claim the move only while its question takes it, in the place's own turn, before or with the first event that changes the place.
+A move of a question the store does not hold, of a place whose work is over, whose words do not fit it, words or answers by each part for `answer`, one of the two, and neither for `retry` and `drop`, or that its question takes no longer SHALL be answered not done, with the reason, and nothing done. Flume SHALL claim the move only while its question takes it, in the place's own turn, before or with the first event that changes the place.
 
 #### Scenario: A move its question takes no longer
 
@@ -38,6 +38,44 @@ A move of a question the store does not hold, of a place whose work is over, who
 
 - **WHEN** the test `a_members_hold_is_answered_not_done` brings a `v1.MoveMade` of `hold` on the question of a lost code stage
 - **THEN** the move is answered not done with the words that work has no hold, and the question takes `retry` and `drop` as before
+
+### Requirement: A question asked as a set takes picks that fit it
+
+Flume SHALL hold an `answer`'s `answers` to the question's set before it does anything of the move. Where they do not fit, or the question was asked in one text, the move SHALL be answered not done with each reason, and nothing done. An answer in one text SHALL be taken for a set as for a text, with no picks (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: Picks that fit
+
+- **WHEN** a member's `answer` to a set picks an option with own words beside it and sets the number that the option asks for, and flume host does it over the fakes
+- **THEN** the agent kept open gets once each part's question with the option's label, the member's words as they stand and the number with its unit, the store's question holds the answers as they were given beside that text, and the move is answered done
+
+#### Scenario: Picks that do not fit
+
+- **WHEN** a member's `answer` leaves out a part that must be answered, names an option or a part that the set has not, answers a part whose option is not picked, or gives a number past its `most`
+- **THEN** each is answered not done, its words naming the part and why, the place is as it was, and the question takes a later answer
+
+#### Scenario: One text for a set
+
+- **WHEN** a member's `answer` with words, or `flume retry` with words, answers a set over the fakes
+- **THEN** the store's answer has the words, and no answers by part
+
+#### Scenario: Picks that nothing takes
+
+- **WHEN** a member's `answer` gives answers by part on a question asked in one text, or beside words
+- **THEN** it is answered not done, saying that the question is answered in words, or that an answer is said once
+
+### Requirement: What fits a set
+
+Answers fit a set where each part and option that they name is in it, and each part that is asked and not optional has an answer. A part behind an `only_if` SHALL have one only where that option is picked. `one` SHALL take one option, and a number and a count of options SHALL lie within their `least` and `most`. A person's own words alone SHALL answer any part.
+
+#### Scenario: Own words alone
+
+- **WHEN** the test `answers_that_fit_are_taken` holds to a set a part to pick from and a number, each answered in words alone
+- **THEN** the set takes both
+
+#### Scenario: What does not fit
+
+- **WHEN** the test `answers_that_do_not_fit_say_why` holds to a set two options of `one`, an option picked twice, a count past its `most`, and a number for a part in words
+- **THEN** each is refused, naming the part and why
 
 ### Requirement: Each move is answered once
 

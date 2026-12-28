@@ -192,6 +192,23 @@ fn statechart_kind() -> Kind {
 
 /// What a run made: a spike by its address, a preview by the branch
 /// and revision that bring it up, and a line that is no object.
+/// A question asked as a set of one part, whose answers can be picked.
+fn asked_set() -> QuestionSet {
+    let set = serde_json::json!({ "questions": [{
+        "id": "who", "text": "Who may give a refund?", "answer": "one",
+        "options": [
+            { "id": "second", "label": "A second person", "detail": "Anyone else on support." }
+        ]
+    }] });
+    serde_json::from_value(set).expect("a set")
+}
+
+/// A pick in that set.
+fn picked() -> Answers {
+    let answers = serde_json::json!({ "who": { "options": ["second"], "words": "Not alone." } });
+    serde_json::from_value(answers).expect("the answers")
+}
+
 fn made() -> Vec<Made> {
     [
         r#"{"name":"spike","what":"spike","address":"https://forge.example/o/r/tree/spike/x?ref=a%2Fb"}"#,
@@ -371,6 +388,7 @@ pub(crate) fn held() -> HeldState {
                 head: Some(Revision::new("c3")),
                 report: Some("/s/conclusion.md".into()),
                 words: Some("which design?".into()),
+                set: Some(asked_set()),
                 needs: Some(StopKind::FoundWork),
                 addressee: Some("east/planner".into()),
                 last_words: Some("I could not sign in".into()),
@@ -1368,6 +1386,7 @@ fn a_held_state() {
                 made_from: 2,
                 boom: None,
             }),
+            answers: Some(picked()),
         });
     }
     round_trips(taking.clone());
@@ -3535,6 +3554,7 @@ fn two_answers() -> HeldState {
                 }),
                 by: None,
                 key: None,
+                answers: Some(picked()),
             },
         ),
         stop_short(
@@ -3550,6 +3570,7 @@ fn two_answers() -> HeldState {
                 }),
                 by: None,
                 key: None,
+                answers: None,
             },
         ),
     ];
@@ -3576,6 +3597,7 @@ fn an_answer_being_taken() {
         handed: true,
         sent: Some(510),
         ask: None,
+        answers: None,
     });
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -3608,6 +3630,7 @@ fn an_answer_being_taken() {
         handed: false,
         sent: None,
         ask: None,
+        answers: None,
     };
     assert_eq!(
         serde_json::to_value(&bare).expect("a claim as JSON"),
@@ -3649,6 +3672,7 @@ fn two_answers_in_one_session() {
         session: None,
         by: None,
         key: None,
+        answers: None,
     });
 }
 
@@ -3664,6 +3688,7 @@ fn an_answer_with_who_gave_it_and_its_key() {
         session: None,
         by: Some("east/ops".into()),
         key: Some("stage/construct/1/ended-short".parse().expect("a key")),
+        answers: None,
     };
     round_trips(answer.clone());
     let json = serde_json::to_value(&answer).expect("the answer as JSON");

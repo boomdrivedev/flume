@@ -546,6 +546,18 @@ saying what it found, and then to stop (28, 41, 131; core.31).
 - **WHEN** the profile's way to stop short is asked for the agent of a fix's code stage and for a change's verify stage
 - **THEN** each is the same text, which names `flume needs --found` for work a stage before this one must do again, and holds neither "cannot deliver past" nor anything of either agent's identity (28, 41; core.31)
 
+### Requirement: The way to stop short tells of a set
+
+An agent profile's way to stop short SHALL name `flume needs --set
+<file>`, and `--set -` for standard input, for a question whose answers
+can be picked or that has more than one part, and `flume needs --help`
+for the form (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: The words an agent is told of a set
+
+- **WHEN** Claude Code's way to stop short is asked for
+- **THEN** its text names `flume needs --set <file>`, `--set -` and `flume needs --help`
+
 ### Requirement: The settings' effort passed by --effort
 
 The agent profile SHALL start `claude` with `--effort` and the
