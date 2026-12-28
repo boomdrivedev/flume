@@ -93,6 +93,7 @@ pub mod store {
 
 // ---- the drive store seam's profiles: a profile unit appends its module line below ----
 pub mod drive {
+    pub mod kept;
     pub mod livestore;
     pub mod queues;
 }

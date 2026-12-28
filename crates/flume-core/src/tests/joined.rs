@@ -242,3 +242,38 @@ fn a_hibernated_session_that_its_caller_stopped_reads_back_stopped() {
     assert_eq!(end.closed, Some(closed(ClosedBy::Stopped)));
     assert_eq!(stage.start.as_ref().expect("its start").hibernated, None);
 }
+
+#[test]
+fn a_place_that_did_not_move_is_read_by_its_count() {
+    // Another engine writes, so this one learns of it from the stores alone.
+    let (stores, drives) = stores();
+    let first = held();
+    let mut second = held();
+    second.place.id = PlaceId::new("/places/fix--two");
+    for state in [&first, &second] {
+        stores.put(&state.place.id.clone(), state.clone());
+    }
+    let reader = Joined::new(
+        stores.files.clone(),
+        drives.clone(),
+        Arc::new(|_, _| None),
+        Arc::new(|| (0, "test".into(), None)),
+    );
+    let read = || {
+        let logs = [&drives.local().log, &drives.host().log];
+        logs.iter().for_each(|log| log.clear());
+        assert_eq!(reader.read_every().len(), 2);
+        logs.map(|log| [log.of("events_of"), log.of("records_of")].concat())
+    };
+    let [own, host] = read();
+    assert_eq!(own.len(), 2, "each place is built once: {own:?}");
+    assert!(!host.is_empty(), "the computer's own store was not read");
+    assert_eq!(read().concat(), Vec::<String>::new(), "nothing moved");
+    stores.change(&second.place.id, |held| held.priority = 7);
+    let id = reader.id_of(&second.place.id).expect("the place");
+    let [own, _] = read();
+    assert_eq!(own, [format!("events_of {id}")], "the one that moved");
+    let priority = |place| reader.read(place).expect("the place").state.priority;
+    assert_eq!(priority(&second.place.id), 7);
+    assert_eq!(priority(&first.place.id), first.priority);
+}

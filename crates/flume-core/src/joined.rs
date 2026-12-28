@@ -117,6 +117,9 @@ const DECIDED: u32 = 10;
 #[derive(Default)]
 pub struct HeldStates {
     kept: Mutex<BTreeMap<String, Kept>>,
+    /// Where each place is registered, by its id, or none where it is not,
+    /// with the count of its records that say so.
+    registered: Mutex<BTreeMap<String, (u64, Option<Registered>)>>,
     /// The lock of each path that a launch makes a place at.
     launches: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
     /// Held by each write of an engine that has no queues, from its last look
@@ -213,6 +216,9 @@ impl HeldStates {
         began.remove(id);
         let mut unmade = self.unmade.lock().unwrap_or_else(PoisonError::into_inner);
         unmade.remove(id);
+        let registered = self.registered.lock();
+        let mut registered = registered.unwrap_or_else(PoisonError::into_inner);
+        registered.remove(id);
     }
 
     /// Remembers `state`, which a turn decided on the place at the version
@@ -369,25 +375,26 @@ impl Reads for Materials {
 
 /// Where a place of this computer is recorded: its id in the stores, and the
 /// drive that holds its events.
+#[derive(Clone)]
 struct Registered {
     id: String,
     drive: String,
     place: PlaceId,
-    records: Vec<host_store::Event>,
+    /// The path of its repository.
+    repository: String,
 }
 
 impl Registered {
     /// Whether a stop cut its launch off between the two stores: its drive's
-    /// store holds none of its `events`, and this computer's own holds, since
+    /// store holds none of its `events`, and this computer's own `records` of it hold, since
     /// it last let go of the place, those of one write alone, the launch's. A
     /// refused launch asked again under the same id registers it anew. A place that did more stands,
     /// though its drive's store shows nothing of it now, as one does that
     /// another attachment opened.
-    fn cut(&self, events: &[Event]) -> bool {
+    fn cut(events: &[Event], records: &[host_store::Event]) -> bool {
         let gone =
             |record: &host_store::Event| matches!(record, host_store::Event::PlaceUnregistered(_));
-        let causes: BTreeSet<_> = self
-            .records
+        let causes: BTreeSet<_> = records
             .iter()
             .rev()
             .take_while(|record| !gone(record))
@@ -698,23 +705,39 @@ impl Joined {
     }
 
     /// The place whose id is `id`, where this computer registers it. Or why
-    /// its own store cannot be read.
+    /// its own store cannot be read. Its records are read again only where
+    /// their count moved.
     fn registered_as(&self, id: &str) -> Result<Option<Registered>, String> {
-        let records = self.drives.host_records().records_of(id)?;
+        let host = self.drives.host_records();
+        let registered = || {
+            let registered = self.kept.registered.lock();
+            registered.unwrap_or_else(PoisonError::into_inner)
+        };
+        let known = registered().get(id).cloned();
+        if let Some((count, of)) = known {
+            if host.record_count(id)? == count {
+                return Ok(of);
+            }
+        }
+        let records = host.records_of(id)?;
         let last = records.iter().rev().find_map(|record| match record {
             host_store::Event::PlaceRegistered(of) => Some(Some((
                 of.drive_id.to_string(),
                 PlaceId::new(of.path.to_string()),
+                of.repository_path.to_string(),
             ))),
             host_store::Event::PlaceUnregistered(_) => Some(None),
             _ => None,
         });
-        Ok(last.flatten().map(|(drive, place)| Registered {
+        let of = last.flatten().map(|(drive, place, repository)| Registered {
             id: id.to_string(),
             drive,
             place,
-            records,
-        }))
+            repository,
+        });
+        let known = (records.len() as u64, of.clone());
+        registered().insert(id.to_string(), known);
+        Ok(of)
     }
 
     /// The place at `place` that this computer registers. Or why its own
@@ -733,9 +756,20 @@ impl Joined {
     /// A write puts the computer's own events before the drive's, so the
     /// drive's are read first: whatever a read across a write finds of the
     /// drive's, it finds what the computer's own store says of it too.
+    ///
+    /// A place that this process holds is asked for the count of its events
+    /// alone, and they are taken only where it moved.
     fn state_of(&self, of: &Registered) -> Result<Option<Kept>, String> {
-        let events = self.drives.store(&of.drive).events_of(&of.id)?;
-        let records = self.drives.host_records().records_of(&of.id)?;
+        let (drive, host) = (self.drives.store(&of.drive), self.drives.host_records());
+        let held = self.kept.lock().get(&of.id).cloned();
+        if let Some(kept) = held {
+            let count = drive.event_count(&of.id)? + host.record_count(&of.id)?;
+            if kept.version == count {
+                return Ok(Some(kept));
+            }
+        }
+        let events = drive.events_of(&of.id)?;
+        let records = host.records_of(&of.id)?;
         let version = (events.len() + records.len()) as u64;
         let before = self.kept.lock().get(&of.id).cloned();
         if let Some(kept) = before.as_ref().filter(|kept| kept.version == version) {
@@ -814,7 +848,7 @@ impl Joined {
             match self.state_of(of) {
                 Ok(kept) => held.extend(kept.map(|kept| kept.held)),
                 Err(why) => {
-                    if self.drives.store(&of.drive).events_of("").is_ok() {
+                    if self.drives.store(&of.drive).event_count("").is_ok() {
                         unread.push((of.place.0.clone(), why));
                     }
                 }
@@ -897,7 +931,11 @@ impl Joined {
             let Ok(events) = self.drives.store(&of.drive).events_of(&of.id) else {
                 continue;
             };
-            if of.cut(&events) || over(&events) && self.lost(&of, &events) {
+            let Ok(records) = self.drives.host_records().records_of(&of.id) else {
+                continue;
+            };
+            let cut = Registered::cut(&events, &records);
+            if cut || over(&events) && self.lost(&of, &events, &records) {
                 self.let_go(&of, writes)?;
             }
         }
@@ -910,16 +948,20 @@ impl Joined {
         let Some(of) = self.find(place)? else {
             return Ok(());
         };
-        match self.drives.store(&of.drive).events_of(&of.id) {
-            Ok(events) if of.cut(&events) => self.let_go(&of, writes),
-            Ok(_) | Err(_) => Ok(()),
+        let events = self.drives.store(&of.drive).events_of(&of.id);
+        let records = self.drives.host_records().records_of(&of.id);
+        match (events, records) {
+            (Ok(events), Ok(records)) if Registered::cut(&events, &records) => {
+                self.let_go(&of, writes)
+            }
+            _ => Ok(()),
         }
     }
 
     /// Whether the folder that holds what `events` name does not stand.
-    fn lost(&self, of: &Registered, events: &[Event]) -> bool {
+    fn lost(&self, of: &Registered, events: &[Event], records: &[host_store::Event]) -> bool {
         let materials = self.materials(&of.id);
-        PlaceState::build(&of.drive, events, &of.records, &materials);
+        PlaceState::build(&of.drive, events, records, &materials);
         materials.lost()
     }
 
@@ -1071,14 +1113,16 @@ impl Joined {
         let (Some(kept), Some(of)) = (kept, of) else {
             return;
         };
-        let Ok(events) = self.drives.store(&of.drive).events_of(id) else {
+        let events = self.drives.store(&of.drive).events_of(id);
+        let records = self.drives.host_records().records_of(id);
+        let (Ok(events), Ok(records)) = (events, records) else {
             return;
         };
-        if (events.len() + of.records.len()) as u64 != kept.version {
+        if (events.len() + records.len()) as u64 != kept.version {
             return;
         }
         let materials = self.materials(id);
-        let mut told = PlaceState::build(&of.drive, &events, &of.records, &materials)
+        let mut told = PlaceState::build(&of.drive, &events, &records, &materials)
             .expect("a place that was written has a launch");
         changes::unsaid(&kept.held, &mut told.held);
         let mut lost = changes::differences(&told.held, &kept.held);
@@ -1339,17 +1383,10 @@ impl Joined {
     pub(crate) fn unread_on(&self, repository: &str, base: &str) -> Vec<PlaceId> {
         let (registered, unread) = self.registry().unwrap_or_default();
         let on_base = |facts: &PlaceFacts| facts.ended.is_none() && facts.launch.base == base;
-        let of_repository = |of: &Registered| {
-            let mut records = of.records.iter().rev();
-            let path = records.find_map(|record| match record {
-                host_store::Event::PlaceRegistered(at) => Some(at.repository_path.to_string()),
-                _ => None,
-            });
-            path.as_deref() == Some(repository)
-        };
+        let of_repository = |of: &Registered| of.repository == repository;
         let stands_on = |of: &Registered| {
             let drive = self.drives.store(&of.drive);
-            let opens = drive.events_of("").is_ok();
+            let opens = drive.event_count("").is_ok();
             opens
                 && drive
                     .place(&of.id)

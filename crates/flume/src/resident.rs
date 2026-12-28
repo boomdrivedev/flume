@@ -1350,6 +1350,10 @@ impl DriveStore for Moving {
         self.drive.events_of(place)
     }
 
+    fn event_count(&self, place: &str) -> Result<u64, String> {
+        self.drive.event_count(place)
+    }
+
     fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
         self.drive.unanswered()
     }
@@ -1444,6 +1448,10 @@ impl DriveStore for Shut {
     }
 
     fn events_of(&self, _: &str) -> Result<Vec<flume_seams::Event>, String> {
+        self.refused()
+    }
+
+    fn event_count(&self, _: &str) -> Result<u64, String> {
         self.refused()
     }
 
