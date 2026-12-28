@@ -4322,16 +4322,23 @@ fn a_role_run_as_its_source_declares_it() {
         repositories: Vec::new(),
         kinds: BTreeMap::new(),
     };
-    round_trips(run.clone());
+    round_trips(run);
+    // Each field by name, so that a key added to the entry is given here.
     let bare = RoleRun {
+        source: "acme".into(),
+        repository: "/r".into(),
+        repositories: Vec::new(),
+        kind: "turn".into(),
+        priority: 5,
         base: None,
         brief: None,
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: None,
         answerer: false,
-        ..run
+        kinds: BTreeMap::new(),
     };
     round_trips(bare.clone());
     assert_eq!(
