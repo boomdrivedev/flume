@@ -285,6 +285,11 @@ pub struct Listed {
     pub repository: String,
     /// `<kind>--<name>`.
     pub name: String,
+    /// The title that its launch gave, as given, which `line` does not hold;
+    /// none where it gave none
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// `<kind>@<version>`.
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -590,6 +595,15 @@ pub struct PlaceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind_from: Option<KindFrom>,
     pub name: String,
+    /// The title that its launch gave, as given; none where it gave none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The subject that the place is submitted under, the first line of its
+    /// landing; none for a place whose kind lands nothing, and for a base
+    /// place with no title, whose landing the merge queue words
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
     pub branch: String,
     pub base: String,
     /// Where the launch read the base's revision
