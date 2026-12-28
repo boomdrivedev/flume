@@ -1277,6 +1277,15 @@ What the merge queue did not take out SHALL not refuse the drop. The place SHALL
 - **WHEN** a caller drops a submitted fix while the merge queue answers nothing, a settle runs, flume starts again, and the merge queue answers at the next settle
 - **THEN** the drop is taken, status says that the withdrawal is still owed with the merge queue's words, and the last settle withdraws the entry and removes the place
 
+### Requirement: A drop during a submit or a take records no removal before its end
+
+While flume's own submit or take of a dropped place still runs, the drop's answer SHALL say that the withdrawal is still owed. No removal of the place SHALL begin or be recorded before that act's end (`an-act-is-done-only-after-its-event-is-committed`).
+
+#### Scenario: A drop while a take is being asked
+
+- **WHEN** a caller drops a base place while the merge queue has not answered its take, and the merge queue then answers
+- **THEN** the log holds `PlaceEnded` dropped, then the take's `ActEnded` done, then one removal, which ends done
+
 ### Requirement: A dropped place's submission is given its end
 
 The end of a submission that left the queue after the drop SHALL be recorded as `SubmissionEnded` after `PlaceEnded`. A withdrawal by a drop SHALL be told to the recipients by the drop's end alone, and any other end as a submission's (`a-drop-or-a-done-makes-the-work-over`).
