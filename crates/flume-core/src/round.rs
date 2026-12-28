@@ -247,14 +247,39 @@ pub(crate) fn take(held: &mut HeldState, index: usize, entry: u64) -> bool {
 
 /// The words a stage sent back resumes with: that the person sent its
 /// proposal back, each act of the round with who made it and its entry,
-/// each note with its claim and version, its paragraph, its words and its
-/// selected words between the words before and after them, and that the
-/// agent answers each note with a new version under the same origin and
-/// then stops (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+/// the person's own words on lines of their own, each note with its claim
+/// and version, its paragraph, its words and its selected words between
+/// the words before and after them, and that the agent proposes new
+/// versions under the same origin that do what the person asks and answer
+/// each note, and then stops
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). Where the
+/// round has more than one act, the versions that a person's words are on
+/// stand before them.
 pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
     let mut words = format!("The person's round on {origin} ended: your proposal was sent back.\n");
     for act in acts {
-        words.push_str(&format!("\n- {}", act_words(act)));
+        let said = match persons_words(act) {
+            Some(_) => act_closed(act),
+            None => act_words(act),
+        };
+        words.push_str(&format!("\n- {said}"));
+    }
+    let asked: Vec<String> = acts
+        .iter()
+        .filter_map(|act| {
+            let asked = persons_words(act)?;
+            Some(if acts.len() > 1 {
+                format!("On {}:\n{asked}", act.versions.join(", "))
+            } else {
+                asked.to_string()
+            })
+        })
+        .collect();
+    if !asked.is_empty() {
+        words.push_str(&format!(
+            "\n\nThe person's words:\n\n{}",
+            asked.join("\n\n")
+        ));
     }
     let notes: Vec<&RoundNote> = acts.iter().flat_map(|act| &act.notes).collect();
     if !notes.is_empty() {
@@ -274,7 +299,7 @@ pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
         }
     }
     words.push_str(&format!(
-        "\n\nAnswer each note with a new version of its claim proposed under the origin {origin}, and then stop."
+        "\n\nPropose new versions under the origin {origin} that do what the person asks, answer each note there is with one of them, and then stop."
     ));
     words
 }
@@ -290,23 +315,37 @@ pub(crate) fn dropped_words(origin: &str, acts: &[RoundAct]) -> String {
     )
 }
 
+/// The words a person gave as the reason of `act`, none where an agent made
+/// it or where they hold nothing.
+fn persons_words(act: &RoundAct) -> Option<&str> {
+    act.person.as_ref()?;
+    let words = act.reason.as_deref()?.trim();
+    (!words.is_empty()).then_some(words)
+}
+
 /// One act of a round in flume's words: what it did, by whom, in which
 /// entry, the versions it closed, and its reason where it gives one.
 fn act_words(act: &RoundAct) -> String {
-    let by = act.person.as_deref().map_or_else(
-        || "by its author".to_string(),
-        |person| format!("by {person}"),
-    );
-    let mut words = format!(
-        "{} {by} in entry {}: {}",
-        act.act.replace('_', " "),
-        act.entry,
-        act.versions.join(", ")
-    );
+    let mut words = act_closed(act);
     if let Some(reason) = &act.reason {
         words.push_str(&format!(" ({reason})"));
     }
     words
+}
+
+/// One act of a round in flume's words without its reason: what it did, by
+/// whom, in which entry, and the versions it closed.
+fn act_closed(act: &RoundAct) -> String {
+    let by = act.person.as_deref().map_or_else(
+        || "by its author".to_string(),
+        |person| format!("by {person}"),
+    );
+    format!(
+        "{} {by} in entry {}: {}",
+        act.act.replace('_', " "),
+        act.entry,
+        act.versions.join(", ")
+    )
 }
 
 /// Why a read found no round of the stage's own.
@@ -334,3 +373,7 @@ impl NoRound {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/round.rs"]
+mod tests;

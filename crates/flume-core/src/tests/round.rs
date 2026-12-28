@@ -1,0 +1,100 @@
+//! The words a stage sent back resumes with.
+
+use super::*;
+use flume_fakes::FakeClaimStore;
+
+const ORIGIN: &str = "elaboration:acme/paper--cache";
+
+/// The last line of the words of every send back.
+const LAST: &str = "Propose new versions under the origin elaboration:acme/paper--cache that do what the person asks, answer each note there is with one of them, and then stop.";
+
+/// ada's send back of `version` in `entry`, with `reason` and `notes`.
+fn sent_back(entry: u64, version: &str, reason: Option<&str>, notes: Vec<RoundNote>) -> RoundAct {
+    RoundAct {
+        act: "sent_back".into(),
+        entry,
+        person: Some("ada".into()),
+        at: 100,
+        reason: reason.map(str::to_string),
+        versions: vec![version.into()],
+        notes,
+    }
+}
+
+fn a_note() -> RoundNote {
+    FakeClaimStore::note("a-2", "a", "1", 2, "say why it is read once", None)
+}
+
+#[test]
+fn a_send_back_with_words_and_no_note_gives_the_words_on_lines_of_their_own() {
+    let acts = [sent_back(
+        14,
+        "a@1",
+        Some("say it in one page\nand name the cache"),
+        vec![],
+    )];
+    assert_eq!(
+        sent_back_words(ORIGIN, &acts),
+        format!(
+            "The person's round on {ORIGIN} ended: your proposal was sent back.\n\n\
+             - sent back by ada in entry 14: a@1\n\n\
+             The person's words:\n\n\
+             say it in one page\nand name the cache\n\n\
+             {LAST}"
+        )
+    );
+}
+
+#[test]
+fn a_send_back_with_a_note_and_no_words_gives_the_note_alone() {
+    for reason in [None, Some(" \n")] {
+        let acts = [sent_back(14, "a@1", reason, vec![a_note()])];
+        let words = sent_back_words(ORIGIN, &acts);
+        assert!(!words.contains("The person's words:"), "{words}");
+        assert!(
+            words.ends_with(&format!(
+                "The person's notes:\n\n\
+                 - a@1, paragraph 2: say why it is read once\n\n\
+                 {LAST}"
+            )),
+            "{words}"
+        );
+    }
+}
+
+#[test]
+fn a_send_back_with_words_and_a_note_gives_the_words_before_the_note() {
+    let acts = [sent_back(
+        14,
+        "a@1",
+        Some("say it in one page"),
+        vec![a_note()],
+    )];
+    assert_eq!(
+        sent_back_words(ORIGIN, &acts),
+        format!(
+            "The person's round on {ORIGIN} ended: your proposal was sent back.\n\n\
+             - sent back by ada in entry 14: a@1\n\n\
+             The person's words:\n\n\
+             say it in one page\n\n\
+             The person's notes:\n\n\
+             - a@1, paragraph 2: say why it is read once\n\n\
+             {LAST}"
+        )
+    );
+}
+
+#[test]
+fn the_words_of_two_send_backs_each_name_the_versions_they_are_on() {
+    let acts = [
+        sent_back(14, "a@1", Some("say it in one page"), vec![]),
+        sent_back(15, "b@1", Some("name the cache"), vec![]),
+    ];
+    let words = sent_back_words(ORIGIN, &acts);
+    assert!(
+        words.contains(
+            "The person's words:\n\nOn a@1:\nsay it in one page\n\nOn b@1:\nname the cache\n\n"
+        ),
+        "{words}"
+    );
+}
