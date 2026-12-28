@@ -1,7 +1,7 @@
 use crate::{lock, Log};
 use flume_seams::{
-    ClaimStore, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, Seconds,
-    SelectedWords, SendsRead, SentNote,
+    ClaimStore, IntentRead, IntentWords, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote,
+    RoundRead, Seconds, SelectedWords, SendsRead, SentNote,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
@@ -33,10 +33,14 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// its position, the oldest first, a drive with none given reading no
 /// send and the last entry 0; while told it cannot read a drive's sends,
 /// each read of that drive could not run, with its words. It keeps the
-/// kinds of claims a test gives, else [`KEPT_KINDS`]. Each call is logged
-/// in order: `origin <repository> <drive> <place>`, `round <origin>
-/// <drive>`, `sends <drive> <after>` and `kinds`.
+/// kinds of claims a test gives, else [`KEPT_KINDS`]. It holds each intent a
+/// test gives, and no other. While told it cannot read, a read of an
+/// intent could not run either. Each call is logged in order: `origin
+/// <repository> <drive> <place>`, `round <origin> <drive>`, `sends <drive>
+/// <after>`, `intent <name> <drive>` and `kinds`.
 pub struct FakeClaimStore {
+    /// The plugin that it names, as scripted once.
+    plugin: std::sync::OnceLock<String>,
     state: Mutex<ClaimsState>,
     after_sends: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub log: Log,
@@ -51,6 +55,7 @@ struct ClaimsState {
     sends: BTreeMap<String, (Vec<NotesSent>, u64)>,
     unsendable: BTreeMap<String, String>,
     kinds: Option<Vec<String>>,
+    intents: BTreeMap<String, IntentRead>,
 }
 
 impl Default for FakeClaimStore {
@@ -60,8 +65,14 @@ impl Default for FakeClaimStore {
 }
 
 impl FakeClaimStore {
+    /// It names `plugin` as the one that it gives an agent's program.
+    pub fn names_plugin(&self, plugin: &str) {
+        self.plugin.get_or_init(|| plugin.to_string());
+    }
+
     pub fn new() -> FakeClaimStore {
         FakeClaimStore {
+            plugin: Default::default(),
             state: Mutex::default(),
             after_sends: Mutex::default(),
             log: Log::default(),
@@ -173,6 +184,22 @@ impl FakeClaimStore {
             selected: note.selected,
             origin: origin.map(Into::into),
         }
+    }
+
+    /// The fake holds the intent `name` from now, on every drive: its
+    /// accepted words with their version, none where no version is
+    /// accepted, and each claim accepted under it.
+    pub fn hold_intent(&self, name: &str, words: Option<(&str, &str)>, claims: &[&str]) {
+        lock(&self.state).intents.insert(
+            name.into(),
+            IntentRead::Read {
+                words: words.map(|(text, version)| IntentWords {
+                    text: text.into(),
+                    version: version.into(),
+                }),
+                claims: claims.iter().map(|claim| claim.to_string()).collect(),
+            },
+        );
     }
 
     /// The fake keeps `kinds` from now.
@@ -291,6 +318,10 @@ impl FakeClaimStore {
 }
 
 impl ClaimStore for FakeClaimStore {
+    fn plugin(&self) -> Option<&str> {
+        self.plugin.get().map(String::as_str)
+    }
+
     fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed {
         self.log
             .push(format!("origin {repository} {drive} {place}"));
@@ -358,6 +389,21 @@ impl ClaimStore for FakeClaimStore {
                 .into_iter()
                 .filter(|sent| sent.entry > after)
                 .collect(),
+        }
+    }
+
+    fn intent(&self, name: &str, drive: &str) -> IntentRead {
+        self.log.push(format!("intent {name} {drive}"));
+        let state = lock(&self.state);
+        match &state.unreadable {
+            Some(reason) => IntentRead::CouldNotRead {
+                reason: reason.clone(),
+            },
+            None => state
+                .intents
+                .get(name)
+                .cloned()
+                .unwrap_or(IntentRead::Unknown),
         }
     }
 

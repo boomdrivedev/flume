@@ -1890,6 +1890,45 @@ pub enum BaseFrom {
     OriginLacks,
 }
 
+/// A text that a place's agents start with, and where the place's launch
+/// took it from
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GivenText {
+    pub from: TextFrom,
+    /// The text, byte for byte as given.
+    pub text: String,
+    /// The version of the intent that the text is the words of, where the
+    /// claims store gave them, since what is done for an intent names its
+    /// version (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// Where a place's launch took a text that its agents start with. Its
+/// [`Display`](std::fmt::Display) is its spelling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TextFrom {
+    /// The launch gave it.
+    Launch,
+    /// The file that the repository's default branch names held it.
+    Repository,
+    /// The repository's claims store held it: an intent's words alone,
+    /// since the store keeps no signals of an intent.
+    Claims,
+}
+
+impl std::fmt::Display for TextFrom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            TextFrom::Launch => "launch",
+            TextFrom::Repository => "repository",
+            TextFrom::Claims => "claims",
+        })
+    }
+}
+
 /// What a launch fixed of a place (a-launch-fixes-what-its-place-runs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceRecord {
@@ -2011,6 +2050,23 @@ pub struct PlaceRecord {
     /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The goals that each agent of the place starts with, as its launch
+    /// read them, so no later stage reads them again. None where neither
+    /// the launch nor the repository gave any
+    /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goals: Option<GivenText>,
+    /// The words of the intent that `intent` names, as the launch gave them
+    /// or the claims store held them when the place was made. None for a
+    /// place that serves no named intent, and where nobody gave its words
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_brief: Option<GivenText>,
+    /// The rules that the launch named for the work, each as
+    /// `<name>@<version>`, as given and in its order. Nothing after the
+    /// launch changes them (a-launch-fixes-what-its-place-runs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its
@@ -2773,12 +2829,26 @@ impl Made {
     }
 }
 
+/// What a start's standing prompt held: its text byte for byte, or none
+/// where no part of it was there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandingHeld {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
 /// One start of a stage and its agent, or of a command stage's run.
 /// Whether its agent lives is never a flag of its own: it is the one
 /// observation of the agent, which [`StartHeld::observed`] caches
 /// (one-observation-says-whether-a-starts-agent-lives).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartHeld {
+    /// The standing prompt that its conversation began with, which each
+    /// start that goes on with the conversation keeps; none for a command's
+    /// run and for a start of a flume that kept none
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<StandingHeld>,
     /// Whether it is a command stage's run, which is no agent: it took no
     /// room and no account, and its terminal runs its command; false for
     /// an agent's start.
@@ -2810,6 +2880,11 @@ pub struct StartHeld {
     /// variable's digest keyed by its secret, never a value
     /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
     pub start_record: StartRecord,
+    /// What its session was started with, as its agent's profile found it
+    /// before anything opened. None for a command's run, and for a start of
+    /// a flume that recorded nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<crate::Held>,
     /// The agent's own record, once a reading names it.
     pub record: Option<String>,
     pub prompt: Prompt,

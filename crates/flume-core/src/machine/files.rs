@@ -48,6 +48,12 @@ pub struct SettingsFile {
     pub take_up: Option<Revision>,
     /// The title that the launch gave the place's work.
     pub title: Option<String>,
+    /// The goals that the place's agents start with.
+    pub goals: Option<GivenText>,
+    /// The words of the place's intent, with where they came from.
+    pub intent_brief: Option<GivenText>,
+    /// The rules that the launch named for the place's work.
+    pub rules: Vec<String>,
     /// The newest entry of the branch that the merge queue held at the
     /// launch.
     pub before: Option<String>,
@@ -65,6 +71,14 @@ pub struct StartFile {
     pub program: String,
     pub settings: Settings,
     pub start_record: StartRecord,
+    /// What the session is started with, none where a flume recorded
+    /// nothing of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holds: Option<Held>,
+    /// The standing prompt that its conversation began with, none where a
+    /// flume kept none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub standing: Option<StandingHeld>,
     pub from: BTreeMap<String, Given>,
     pub pool_from: Option<PoolFrom>,
     pub group: Option<GroupHeld>,

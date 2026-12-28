@@ -132,6 +132,32 @@ impl Store for StateDir {
         written.map_err(|error| format!("{path} could not be written: {error}"))
     }
 
+    fn write_link(&self, place: &PlaceId, path: &str, target: &str) -> Result<(), String> {
+        let folder = self.folder_path(place);
+        let file = Path::new(path);
+        let under = file.starts_with(&folder)
+            && file != folder
+            && !file
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir));
+        let (Some(directory), Some(name), true) = (file.parent(), file.file_name(), under) else {
+            return Err(format!("{path} lies outside the place's folder"));
+        };
+        let made = fs::create_dir_all(directory).and_then(|()| {
+            let temporary = directory.join(format!(
+                ".{}.{}-{}.tmp",
+                name.to_string_lossy(),
+                std::process::id(),
+                TEMPORARY.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::os::unix::fs::symlink(target, &temporary)?;
+            fs::rename(&temporary, file).inspect_err(|_| {
+                let _ = fs::remove_file(&temporary);
+            })
+        });
+        made.map_err(|error| format!("{path} could not be made a link: {error}"))
+    }
+
     /// Written beside and linked to its path, which fails where a file
     /// stands, so the file is never half written and two writers never
     /// both write; the text that stands given where one does.

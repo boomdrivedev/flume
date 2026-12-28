@@ -116,6 +116,9 @@ pub const HOMES: &[Fact] = &[
     row(339, "PlaceRecord", "launch_id", Home::Drive, "PlaceLaunched.launch_id", "3"),
     row(340, "PlaceRecord", "take_up", Home::Material, "PlaceLaunched.settings_file", "2"),
     row(343, "PlaceRecord", "title", Home::Material, "PlaceLaunched.settings_file", ""),
+    row(345, "PlaceRecord", "goals", Home::Material, "PlaceLaunched.settings_file", ""),
+    row(346, "PlaceRecord", "intent_brief", Home::Material, "PlaceLaunched.settings_file; its words in PlaceLaunched.intent.digest", ""),
+    row(347, "PlaceRecord", "rules", Home::Material, "PlaceLaunched.settings_file", ""),
     row(55, "CheckoutHeld", "repository", Home::Host, "CheckoutRegistered.repository_path", "5"),
     row(56, "CheckoutHeld", "folder", Home::Host, "CheckoutRegistered.folder_path", "5"),
     row(57, "CheckoutHeld", "address", Home::Drive, "CheckoutAdded.repository", "2"),
@@ -394,6 +397,8 @@ pub const HOMES: &[Fact] = &[
     row(337, "EndOf.BranchHeld", "file", Home::Drive, "WaitBegan.blocked_branch (its path)", "6"),
     row(338, "EndOf.BranchHeld", "since", Home::Drive, "WaitBegan.waiting_since_at", "6"),
     row(344, "StartHeld", "stop_asked", Home::Drive, "StopRequested.run_id", ""),
+    row(348, "StartHeld", "holds", Home::Material, "StageStarted.start_file", ""),
+    row(349, "StartHeld", "standing", Home::Material, "StageStarted.start_file", ""),
 ];
 
 #[cfg(test)]

@@ -39,7 +39,7 @@ pub enum Bounded {
 /// and answers no exit
 /// (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
 pub fn run_bounded(command: Command, bound: Duration) -> Result<Bounded, String> {
-    run_under(command, bound, false).map(|(bounded, _)| bounded)
+    run_under(command, None, bound, false).map(|ran| ran.bounded)
 }
 
 /// `command` run as [`run_bounded`] runs it, its output read too: the
@@ -48,27 +48,89 @@ pub fn run_bounded_read(
     command: Command,
     bound: Duration,
 ) -> Result<(Bounded, Option<String>), String> {
-    run_under(command, bound, true)
+    run_under(command, None, bound, true)
+        .map(|ran| (ran.bounded, ran.output.map(|output| output.words())))
 }
+
+/// What a program that [`run_bounded_whole`] ran came to.
+#[derive(Debug)]
+pub struct Whole {
+    pub ended: Bounded,
+    /// All that it printed on its output, byte for byte, or why there is no
+    /// such text; none where it answered no exit within its bound.
+    pub output: Option<Result<String, String>>,
+    /// What it printed on its errors, whichever way it ended.
+    pub errors: String,
+}
+
+/// `command` run as [`run_bounded_read`] runs it with `input` on its
+/// standard input, its output given only where it was read to its end and is
+/// UTF-8 text. A command that reads less of its input than all has not
+/// failed.
+pub fn run_bounded_whole(command: Command, input: &str, bound: Duration) -> Result<Whole, String> {
+    let ran = run_under(command, Some(input), bound, true)?;
+    let errors = match (&ran.bounded, ran.late) {
+        (Bounded::Exited { errors, .. }, _) => errors.clone(),
+        (Bounded::Unanswered, Some(late)) => late.by(Instant::now() + LATE).words(),
+        (Bounded::Unanswered, None) => String::new(),
+    };
+    Ok(Whole {
+        ended: ran.bounded,
+        output: ran.output.map(Output::whole),
+        errors: errors.trim().to_string(),
+    })
+}
+
+/// How long the errors of a program that was ended at its bound are read
+/// for: its group is gone by then, and what it printed stands in the pipe.
+const LATE: Duration = Duration::from_secs(1);
 
 /// How long the rest of an ended child's output is waited for, where a
 /// process that it left running holds the pipe.
 const REST: Duration = Duration::from_secs(5);
 
-/// What a thread of its own reads of a child's pipe.
+/// What a thread of its own reads of a child's pipe. It says at the end
+/// whether it read the pipe to its end.
 struct Reading {
     read: Arc<Mutex<Vec<u8>>>,
-    ended: mpsc::Receiver<()>,
+    ended: mpsc::Receiver<bool>,
+}
+
+/// What was read of a child's pipe, and whether that is all of it.
+struct Output {
+    read: Vec<u8>,
+    ended: bool,
+}
+
+impl Output {
+    /// What was read, whole or not, each byte that is no UTF-8 replaced.
+    fn words(&self) -> String {
+        String::from_utf8_lossy(&self.read).into_owned()
+    }
+
+    /// What was read as it was printed, or why that is no whole text.
+    fn whole(self) -> Result<String, String> {
+        if !self.ended {
+            return Err(
+                "what it printed could not be read to its end: a process that it left running can hold its output open"
+                    .into(),
+            );
+        }
+        String::from_utf8(self.read).map_err(|_| "what it printed is no UTF-8 text".into())
+    }
 }
 
 impl Reading {
     /// What was read once the pipe ended, or by `deadline`: a process that
     /// the child left running can hold the pipe for as long as it runs.
-    fn by(self, deadline: Instant) -> String {
+    fn by(self, deadline: Instant) -> Output {
         let left = deadline.saturating_duration_since(Instant::now());
-        let _ = self.ended.recv_timeout(left);
+        let ended = self.ended.recv_timeout(left).unwrap_or(false);
         let read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
-        String::from_utf8_lossy(&read).into_owned()
+        Output {
+            read: read.clone(),
+            ended,
+        }
     }
 }
 
@@ -80,29 +142,55 @@ fn read_on_thread(pipe: Option<impl Read + Send + 'static>) -> Option<Reading> {
         let into = read.clone();
         std::thread::spawn(move || {
             let mut some = [0; 8192];
-            while let Ok(count @ 1..) = pipe.read(&mut some) {
-                let mut into = into.lock().unwrap_or_else(PoisonError::into_inner);
-                into.extend_from_slice(&some[..count]);
-            }
-            let _ = ends.send(());
+            let whole = loop {
+                match pipe.read(&mut some) {
+                    Ok(0) => break true,
+                    Ok(count) => {
+                        let mut into = into.lock().unwrap_or_else(PoisonError::into_inner);
+                        into.extend_from_slice(&some[..count]);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break false,
+                }
+            };
+            let _ = ends.send(whole);
         });
         Reading { read, ended }
     })
 }
 
+/// What a run under a bound came to: its end, its output where it was read
+/// and the program exited, and its errors still to read where it did not.
+struct Ran {
+    bounded: Bounded,
+    output: Option<Output>,
+    late: Option<Reading>,
+}
+
 /// `command` run to its end within `bound`, its output read where `read`
-/// says so and closed otherwise.
+/// says so and closed otherwise, and its standard input `input` or closed.
 fn run_under(
     mut command: Command,
+    input: Option<&str>,
     bound: Duration,
     read: bool,
-) -> Result<(Bounded, Option<String>), String> {
+) -> Result<Ran, String> {
     command
-        .stdin(Stdio::null())
+        .stdin(match input {
+            Some(_) => Stdio::piped(),
+            None => Stdio::null(),
+        })
         .stdout(if read { Stdio::piped() } else { Stdio::null() })
         .stderr(Stdio::piped());
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|error| format!("{error}"))?;
+    // Written on a thread of its own, since a child that reads nothing
+    // leaves a long input standing in the pipe until it ends.
+    if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input.map(str::to_string)) {
+        std::thread::spawn(move || {
+            let _ = std::io::Write::write_all(&mut pipe, input.as_bytes());
+        });
+    }
     let output = read_on_thread(child.stdout.take());
     let errors = read_on_thread(child.stderr.take());
     let deadline = Instant::now() + bound;
@@ -110,16 +198,17 @@ fn run_under(
         match child.try_wait() {
             Ok(Some(status)) => {
                 let ends = deadline.min(Instant::now() + REST);
-                let errors = errors.map(|read| read.by(ends)).unwrap_or_default();
+                let errors = errors.map(|read| read.by(ends).words());
                 let output = output.map(|read| read.by(ends));
-                return Ok((
-                    Bounded::Exited {
+                return Ok(Ran {
+                    bounded: Bounded::Exited {
                         success: status.success(),
                         code: status.code(),
-                        errors: errors.trim().to_string(),
+                        errors: errors.unwrap_or_default().trim().to_string(),
                     },
                     output,
-                ));
+                    late: None,
+                });
             }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             Ok(None) => {
@@ -129,7 +218,11 @@ fn run_under(
                     unsafe { libc::kill(-group, libc::SIGKILL) };
                 }
                 let _ = child.wait();
-                return Ok((Bounded::Unanswered, None));
+                return Ok(Ran {
+                    bounded: Bounded::Unanswered,
+                    output: None,
+                    late: errors,
+                });
             }
             Err(error) => return Err(format!("{error}")),
         }
@@ -694,7 +787,7 @@ mod tests {
         let mut command = Command::new("sh");
         command.args(["-c", "set -m; sleep 30 & echo $! >&2; echo went"]);
         let begun = Instant::now();
-        let (ended, output) = run_under(command, Duration::from_secs(300), true).expect("a run");
+        let (ended, output) = run_bounded_read(command, Duration::from_secs(300)).expect("a run");
         assert!(matches!(ended, Bounded::Exited { success: true, .. }));
         assert!(begun.elapsed() < Duration::from_secs(25), "waited for it");
         assert_eq!(output.as_deref().map(str::trim), Some("went"));

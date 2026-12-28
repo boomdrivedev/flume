@@ -88,6 +88,15 @@ impl Host {
         }
     }
 
+    /// The host's configuration `text`, its agents given its account's own
+    /// setup: this `claude` is a shell script, which a start that lists its
+    /// session's things passes over for the program itself, and none of these
+    /// tests reads what a session holds.
+    fn configure_whole(&self, text: &str) {
+        self.under
+            .configure_whole(&format!("{text}\n[agents]\nservers = \"account\"\n"));
+    }
+
     /// The configuration home the binary's herdr calls run under, which
     /// a window's command names.
     fn config_home(&self) -> String {
@@ -147,7 +156,7 @@ fn s90_a_streams_view_through_the_binary() {
     // refused elsewhere
     // (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
     let host = Host::new("s90");
-    host.walk.configure_whole(
+    host.configure_whole(
         "[host]\nmultiplexer = \"herdr\"\nterminal_app = \"ghostty\"\n\
          [streams.w]\ntitle = \"Work Herdr\"\n\
          [streams.o]\nterminal_app = \"terminal\"\ntitle = \"Office Herdr\"\n",
@@ -234,8 +243,7 @@ fn s90_the_printed_window_through_the_binary() {
     // No terminal app named: the line printed on a line of its own, its
     // variable by name, and nothing run.
     let host = Host::new("s90-printed");
-    host.walk
-        .configure_whole("[host]\nmultiplexer = \"herdr\"\n[streams.w]\nagents = 1\n");
+    host.configure_whole("[host]\nmultiplexer = \"herdr\"\n[streams.w]\nagents = 1\n");
     let printed = host.walk.person(&["open", "w"]);
     let line = printed
         .lines()
@@ -259,7 +267,7 @@ fn s91_a_stream_under_the_printed_command_beside_one_under_herdr() {
     // multiplexer with where it came from
     // (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     let host = Host::new("s91");
-    host.walk.configure_whole(
+    host.configure_whole(
         "[host]\nmultiplexer = \"herdr\"\n[streams.w]\nagents = 1\n\
          [streams.t]\nmultiplexer = \"printed\"\n",
     );
@@ -365,7 +373,7 @@ fn s107_a_design_session_through_the_binary() {
     // in its session, no server keeping a tab or a workspace of flume's
     // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     let host = Host::for_session("s107", "w-design");
-    host.walk.configure_whole(
+    host.configure_whole(
         "[host]\nmultiplexer = \"herdr\"\nterminal_app = \"ghostty\"\n\
          [streams.w]\ntitle = \"Work Herdr\"\n\
          [streams.w.kinds.research]\nsession = \"w-design\"\n",

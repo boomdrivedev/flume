@@ -107,6 +107,7 @@
         effort = "high";
         mode = "edits";
         keep_open = "30m";
+        memories = "program";
         instructions = "Say \"done\" when the tasks are ticked.";
         programs.scribe = {
           file = "people-settings.json";
@@ -159,8 +160,20 @@
   agents = {
     model = "opus";
     keep_open = "1h";
+    memories = "off";
+    servers = "account";
     programs.scribe.settings.theme = "dark";
     streams.work.effort = "high";
+  };
+
+  plugins.review = "/opt/agent-plugins/review";
+
+  context.claims = {
+    run = [
+      "claims"
+      "print"
+    ];
+    plugin = "review";
   };
 
   telemetry = {

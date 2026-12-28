@@ -24,6 +24,7 @@ mod chart;
 mod clones;
 mod clues;
 pub mod command;
+mod context;
 mod deliver;
 pub mod deliveries;
 pub mod doors;
@@ -93,6 +94,7 @@ pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use answer_takes::take_words;
+pub use context::ContextsUnread;
 pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
@@ -107,7 +109,10 @@ pub use observe::{HostStarted, Look, Watches};
 pub use offers::{LeaseLapses, OffersDecided};
 pub use own::shaped_as_credential;
 pub use parts::{Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts};
-pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
+pub use prompt::{
+    group_name, standing_prompt, way_to_stop_short, INTENT_AGAIN, KINDS_WORDS, LAYERS_APART,
+    ONE_WAY_TO_ASK,
+};
 pub use question_moves::{MemberMove, MovesDone};
 pub use refresh::Refresh;
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
@@ -245,6 +250,10 @@ pub struct Engine {
     /// one memory, which it gives every engine it builds, or the engine's
     /// own.
     lapses: Arc<LeaseLapses>,
+    /// Each stage that waits since a source of its context could not be asked:
+    /// flume host's one memory, which it gives every engine it builds, or
+    /// the engine's own.
+    unread_contexts: Arc<ContextsUnread>,
     /// The watch armed on each start's agent's exit, and the wake each
     /// calls: flume host's one memory, which it gives every engine it
     /// builds, or the engine's own
@@ -416,6 +425,7 @@ impl Engine {
             submitter: None,
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
+            unread_contexts: Arc::default(),
             watches: Arc::default(),
             turns: None,
             seen: Mutex::default(),
@@ -519,6 +529,16 @@ impl Engine {
     /// `lapses`, flume host's one memory, shared by every engine it builds.
     pub fn with_lease_lapses(self, lapses: Arc<LeaseLapses>) -> Engine {
         Engine { lapses, ..self }
+    }
+
+    /// The engine keeping each stage that waits on a source of its context in
+    /// `unread_contexts`, flume host's one memory, shared by every engine it
+    /// builds.
+    pub fn with_unread_contexts(self, unread_contexts: Arc<ContextsUnread>) -> Engine {
+        Engine {
+            unread_contexts,
+            ..self
+        }
     }
 
     /// The engine keeping each start's watch in `watches`, flume host's
@@ -671,6 +691,9 @@ mod tests {
             launch_id: None,
             take_up: None,
             title: None,
+            goals: None,
+            intent_brief: None,
+            rules: vec![],
             notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),

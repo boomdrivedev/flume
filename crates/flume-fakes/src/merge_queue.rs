@@ -237,6 +237,8 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// since that alone asks the merge queue. `asks` gives each call that asked
 /// it (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 pub struct FakeMergeQueue {
+    /// The plugin that it names, as scripted once.
+    plugin: std::sync::OnceLock<String>,
     git: Arc<FakeGit>,
     state: Mutex<QueueState>,
     /// What runs once just before the next release of a worktree's claim
@@ -370,8 +372,14 @@ struct QueueState {
 }
 
 impl FakeMergeQueue {
+    /// It names `plugin` as the one that it gives an agent's program.
+    pub fn names_plugin(&self, plugin: &str) {
+        self.plugin.get_or_init(|| plugin.to_string());
+    }
+
     pub fn new(git: Arc<FakeGit>) -> FakeMergeQueue {
         FakeMergeQueue {
+            plugin: Default::default(),
             git,
             state: Mutex::default(),
             before_release: Mutex::default(),
@@ -1640,6 +1648,10 @@ impl FakeMergeQueue {
 }
 
 impl MergeQueue for FakeMergeQueue {
+    fn plugin(&self) -> Option<&str> {
+        self.plugin.get().map(String::as_str)
+    }
+
     fn submit(
         &self,
         place: &PlaceRef,

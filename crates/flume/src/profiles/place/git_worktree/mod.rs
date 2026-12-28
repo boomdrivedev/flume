@@ -63,15 +63,18 @@
 //! handed with a reading of what it printed, as the merge queue's
 //! equipping of the place is, gives the readiness the steps that reading
 //! gives, the merge queue's own; nothing of the readiness is kept in the
-//! place, its git directory among it.
+//! place, its git directory among it. A command of the repository that
+//! answers runs in the place under the same environment and through no
+//! shell.
 
 use crate::git::{ChildCall, Git, Reader, Worktree};
 use crate::host::process::Bounded;
 use crate::shell::{quote, tail};
 use flume_seams::{
-    BranchRemoved, Checkout, HoldEnded, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef,
-    Readiness, ReadyStep, Removed, Revision, TakenUp,
+    Answered, BranchRemoved, Checkout, HoldEnded, Holds, MakeOutcome, Moved, Place, PlaceRead,
+    PlaceRef, Readiness, ReadyStep, Removed, Revision, TakenUp,
 };
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -202,6 +205,8 @@ pub struct GitWorktree {
     calls: ChildCall,
     /// How long the steps of one readiness or one teardown may run.
     steps_bound: Duration,
+    /// How long a command of the repository that answers may run.
+    answer_bound: Duration,
 }
 
 impl std::fmt::Debug for GitWorktree {
@@ -225,6 +230,9 @@ const REMOVE_STEP: &str = "git worktree remove";
 /// hour that the place's queue gives a setup and a removal, so whoever runs
 /// them says how they ended.
 const STEPS_BOUND: Duration = Duration::from_secs(55 * 60);
+
+/// How long a command of the repository that answers may run.
+const ANSWER_BOUND: Duration = Duration::from_secs(30);
 
 /// How many times what stands at a gone place's location is removed
 /// before the place is kept, so a process writing there as it goes does
@@ -269,6 +277,7 @@ impl GitWorktree {
             own: crate::host::config::flume_data().ok(),
             calls: calls.clone(),
             steps_bound: STEPS_BOUND,
+            answer_bound: ANSWER_BOUND,
         }
     }
 
@@ -277,6 +286,14 @@ impl GitWorktree {
     pub fn with_steps_bound(self, bound: Duration) -> GitWorktree {
         GitWorktree {
             steps_bound: bound,
+            ..self
+        }
+    }
+
+    /// The profile whose commands that answer may run for `bound`.
+    pub fn with_answer_bound(self, bound: Duration) -> GitWorktree {
+        GitWorktree {
+            answer_bound: bound,
             ..self
         }
     }
@@ -321,6 +338,60 @@ impl GitWorktree {
             status.is_ok_and(|of| of.uncommitted.is_empty() && of.untracked.is_empty())
         };
         adding && linked(Path::new(&place.location)).is_some_and(|gitdir| !index(gitdir) || clean())
+    }
+
+    /// All that the command `words` prints in the folder `location`, run
+    /// through no shell under the login environment and `env`; or why there
+    /// is no text, with its last words.
+    fn printed(
+        &self,
+        location: &str,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Result<String, String> {
+        let (program, arguments) = words.split_first().ok_or("the command names no program")?;
+        // A path beside the place's files is the place's, whatever folder
+        // flume runs in.
+        let at = match program.contains('/') {
+            true => Path::new(location).join(program),
+            false => PathBuf::from(program),
+        };
+        let mut command = Command::new(at);
+        command
+            .args(arguments)
+            .current_dir(location)
+            .env_clear()
+            .envs(
+                self.login
+                    .variables()
+                    .iter()
+                    .map(|(name, value)| (name, value)),
+            )
+            .envs(env);
+        let ran = crate::host::process::run_bounded_whole(command, input, self.answer_bound)
+            .map_err(|error| format!("{program} could not run: {error}"))?;
+        let why = match (ran.ended, ran.output) {
+            (Bounded::Exited { success: true, .. }, Some(Ok(text))) => return Ok(text),
+            (Bounded::Exited { success: true, .. }, Some(Err(why))) => why,
+            (Bounded::Exited { success: true, .. }, None) => "its output was not read".into(),
+            (
+                Bounded::Exited {
+                    code: Some(code), ..
+                },
+                _,
+            ) => format!("it exited {code}"),
+            (Bounded::Exited { code: None, .. }, _) => "a signal ended it".into(),
+            (Bounded::Unanswered, _) => format!(
+                "it did not end within {} s, and flume ended it",
+                self.answer_bound.as_secs()
+            ),
+        };
+        let last = tail(&ran.errors);
+        Err(match last.is_empty() {
+            true => format!("{program}: {why}"),
+            false => format!("{program}: {why}: {last}"),
+        })
     }
 
     /// Runs `step` in the place: whether it passed, what it printed on its
@@ -887,6 +958,19 @@ impl Place for GitWorktree {
             }
         }
         readiness
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        match self.printed(&place.location, words, input, env) {
+            Ok(text) => Answered::Printed { text },
+            Err(why) => Answered::Not { why },
+        }
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {

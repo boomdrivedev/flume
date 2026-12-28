@@ -154,8 +154,18 @@ enum Command {
         #[arg(id = "address", value_name = "REPOSITORY")]
         repository: String,
     },
-    /// The exact prompt a stage would be sent at its next start.
+    /// The exact prompt a stage would be sent at its next start, and the
+    /// standing prompt its agent would start with, apart from it.
     Prompt { place: String, stage: String },
+    /// The intent that a place serves: its name, its words as the place
+    /// keeps them, and the claims accepted under it now. An agent that is
+    /// unsure what its work is for runs it with no place. It changes
+    /// nothing.
+    Intent {
+        /// The place; the one that `$FLUME_PLACE` names where none is
+        /// given.
+        place: Option<String>,
+    },
     /// Message a place's agent or a role's address, `<stream>/<role>`: the
     /// words wait at the agent's address, whatever the agent does, a notice
     /// of one line tells it that something waits, and it reads them whole by
@@ -609,6 +619,21 @@ enum Ack {
         #[arg(last = true, required = true, value_name = "PROGRAM")]
         command: Vec<String>,
     },
+    /// The variables of an account's settings file given to a start's
+    /// program: `names`, read from `settings` as this process begins, each
+    /// where its environment does not hold it, and in no file of flume's;
+    /// this process then becomes the program.
+    Given {
+        /// The account's settings file.
+        #[arg(long, value_name = "FILE")]
+        settings: PathBuf,
+        /// The names, joined by commas.
+        #[arg(long, value_delimiter = ',', value_name = "NAMES")]
+        names: Vec<String>,
+        /// The program and then its arguments, after `--`.
+        #[arg(last = true, required = true, value_name = "PROGRAM")]
+        command: Vec<String>,
+    },
     /// A printed start's lease, held while its command runs: refused,
     /// running nothing, where the secret is not its start's; else the lease
     /// written in the place's own folder, its command run as the one child,
@@ -668,6 +693,19 @@ struct LaunchArgs {
     brief: Option<String>,
     #[arg(long, value_name = "FILE")]
     brief_file: Option<PathBuf>,
+    /// The goals, which each agent starts with whose stage lists `goals` in
+    /// its `context`; the text of the file that `[context.goals]` of the
+    /// repository's `.config/flume.toml` names, where none are given.
+    #[arg(
+        long,
+        value_name = "TEXT",
+        allow_hyphen_values = true,
+        conflicts_with = "goals_file"
+    )]
+    goals: Option<String>,
+    /// A file that holds the goals, read once, at the launch.
+    #[arg(long, value_name = "FILE")]
+    goals_file: Option<PathBuf>,
     /// A file of parameters the launch carries, read whole: flume keeps
     /// it in the place's own folder as `params`, and reads, rewrites and
     /// runs no word of it. A command stage's `{{params}}` is that file's
@@ -678,6 +716,16 @@ struct LaunchArgs {
     /// A declaration of kinds the launch carries.
     #[arg(long, value_name = "FILE")]
     kinds: Option<PathBuf>,
+    /// A rule that the work must keep, `<name>@<version>`, once for each, in
+    /// the order that a source gets them. flume hands their names to the
+    /// command of each source that a stage's `context` asks,
+    /// `[context.<name>]` of the repository's `.config/flume.toml` or of the
+    /// host's settings, and puts what it prints in what the agent starts
+    /// with. While a command fails, no agent of such a stage starts: the
+    /// stage waits, `flume status` gives the command's words, and flume asks
+    /// again each minute. flume takes no rule from the brief's words.
+    #[arg(long, value_name = "NAME@VERSION")]
+    rule: Vec<String>,
     /// A recipient of the place's ends: a terminal's session by its name,
     /// or a role's address, `<stream>/<role>`, of any stream, whose run is
     /// woken for them. A name no pane holds is sent no notice: its ends,
@@ -723,6 +771,19 @@ struct LaunchArgs {
     /// where none is named.
     #[arg(long)]
     intent: Option<String>,
+    /// The words of that intent, and its signals where you have them, which
+    /// each agent starts with whose stage lists `intent` in its `context`; what the claims store that the
+    /// repository binds holds for the intent's name where none are given.
+    #[arg(
+        long,
+        value_name = "TEXT",
+        allow_hyphen_values = true,
+        conflicts_with = "intent_brief_file"
+    )]
+    intent_brief: Option<String>,
+    /// A file that holds the words of the intent, read once, at the launch.
+    #[arg(long, value_name = "FILE")]
+    intent_brief_file: Option<PathBuf>,
     /// The drive whose store holds the place, by its id: the place takes
     /// it where an attachment of the host names it, and the host's own
     /// drive, `local`, otherwise.
@@ -1079,6 +1140,7 @@ impl Command {
             | Command::List { .. }
             | Command::Clone { .. }
             | Command::Prompt { .. }
+            | Command::Intent { .. }
             | Command::Launches { .. }
             | Command::Merge { .. } => true,
             Command::Status { .. }
@@ -1102,6 +1164,8 @@ impl Command {
         let brief = args.brief_file.as_deref().filter(|_| args.brief.is_none());
         [
             ("the brief", brief),
+            ("the goals", args.goals_file.as_deref()),
+            ("the intent's words", args.intent_brief_file.as_deref()),
             ("the parameters", args.params_file.as_deref()),
         ]
         .into_iter()
@@ -1237,6 +1301,11 @@ fn run_in(
                 }
                 Ack::Launched { command } => return launch_command(command),
                 Ack::Leased { command } => return ack_leased(command),
+                Ack::Given {
+                    settings,
+                    names,
+                    command,
+                } => return ack_given(settings, names, command),
                 Ack::Exited { code } => return ack_exited(*code),
             };
             if let Some(why) = unanswered {
@@ -1459,6 +1528,15 @@ fn act(
         Command::Prompt { place, stage } => {
             let place = named(place)?;
             build()?.prompt(&place, stage)
+        }
+        Command::Intent { place } => {
+            let place = match place {
+                Some(place) => named(place)?,
+                None => here(env).ok_or(
+                    "no place is named, and FLUME_PLACE is not set: name the place whose intent to give",
+                )?,
+            };
+            build()?.intent(&place)
         }
         Command::Message {
             target,
@@ -1914,6 +1992,31 @@ fn launch_command(command: &[String]) -> Outcome {
     }
 }
 
+/// This process become `command`'s program with each of `names` that the
+/// account's settings file `settings` gives and this environment does not
+/// hold, since a value of that file goes into no file of flume's
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+fn ack_given(settings: &Path, names: &[String], command: &[String]) -> Outcome {
+    use std::os::unix::process::CommandExt;
+    let refused = |reason: String, code: u8| Outcome {
+        text: format!("refused: {reason}"),
+        usage: false,
+        code,
+    };
+    let Some((program, args)) = command.split_first() else {
+        return refused("flume ack given names no program".into(), LAUNCH_REFUSED);
+    };
+    let given = match crate::profiles::agent::claude::account::Account::read(settings.into()) {
+        Ok(account) => account.variables(&std::env::vars().collect()),
+        Err(reason) => return refused(reason, LAUNCH_REFUSED),
+    };
+    let error = std::process::Command::new(program)
+        .args(args)
+        .envs(given.iter().filter(|(name, _)| names.contains(name)))
+        .exec();
+    refused(format!("{program} could not be run: {error}"), 127)
+}
+
 /// A printed start's lease held while `command` runs, the start's record's
 /// file, which only its identity and secret open, read before anything
 /// runs; the place settled at the
@@ -2059,15 +2162,21 @@ fn launch_at(
     repository: String,
     base: String,
 ) -> Result<Launch, String> {
-    let brief = match (&args.brief, &args.brief_file) {
-        (Some(brief), _) => Some(brief.clone()),
-        (None, Some(file)) => Some(
-            caller
-                .text(file)
-                .map_err(|error| format!("the brief {}: {error}", file.display()))?,
-        ),
-        (None, None) => None,
+    let text = |what: &str, text: &Option<String>, file: &Option<PathBuf>| match (text, file) {
+        (Some(text), _) => Ok(Some(text.clone())),
+        (None, Some(file)) => caller
+            .text(file)
+            .map(Some)
+            .map_err(|error| format!("{what} {}: {error}", file.display())),
+        (None, None) => Ok(None),
     };
+    let brief = text("the brief", &args.brief, &args.brief_file)?;
+    let goals = text("the goals", &args.goals, &args.goals_file)?;
+    let intent_brief = text(
+        "the intent's words",
+        &args.intent_brief,
+        &args.intent_brief_file,
+    )?;
     let params = args
         .params_file
         .as_ref()
@@ -2121,6 +2230,9 @@ fn launch_at(
         drive: args.drive.clone(),
         take_up: args.take_up.clone().map(Revision::new),
         title: args.title.clone(),
+        goals,
+        intent_brief,
+        rules: args.rule.clone(),
         priority_from: flume_seams::PriorityFrom::Launch,
         id: args.id.clone(),
     })
@@ -2281,6 +2393,34 @@ mod tests {
         assert_eq!(none.take_up, None);
     }
 
+    /// command-line's "Rules on the command line": the launch the core is
+    /// given names each `--rule`, as given and in the order given, and none
+    /// with no `--rule`
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[test]
+    fn launch_passes_its_rules_to_the_core() {
+        use clap::Parser;
+        let launched = |more: &[&str]| {
+            let words = ["flume", "launch", "--kind", "fix", "--name", "one"];
+            let cli = Cli::try_parse_from(words.iter().chain(more)).expect("the words parse");
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {more:?}");
+            };
+            launch_at(
+                args,
+                &Caller::of_process(&|_| None),
+                "/r".into(),
+                "main".into(),
+            )
+            .expect("a launch")
+        };
+        assert_eq!(
+            launched(&["--rule", "b-rule@2", "--rule", "a-rule@1"]).rules,
+            ["b-rule@2", "a-rule@1"]
+        );
+        assert_eq!(launched(&[]).rules, Vec::<String>::new());
+    }
+
     /// command-line's "A title on the command line": the launch the core is
     /// given has the title that `--title` gives, as given, and none with no
     /// `--title` (flume-lands-a-place-under-its-title-and-its-kinds-type).
@@ -2327,6 +2467,77 @@ mod tests {
         };
         assert_eq!(launched(&["--id", "try-1"]).id.as_deref(), Some("try-1"));
         assert_eq!(launched(&[]).id, None);
+    }
+
+    /// command-line's "Goals and words on the command line" and "A file that
+    /// cannot be read"
+    /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+    #[test]
+    fn launch_passes_its_goals_and_its_intents_words() {
+        let asked = |more: &[&str]| {
+            let words = ["flume", "launch", "--kind", "fix", "--name", "one"];
+            let cli = Cli::try_parse_from(words.iter().chain(more))?;
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {more:?}");
+            };
+            let caller = Caller::of_process(&|_| None);
+            Ok::<_, clap::Error>(launch_at(args, &caller, "/r".into(), "main".into()))
+        };
+        let given = |more: &[&str]| {
+            let launch = asked(more).expect("words flume takes").expect("a launch");
+            (launch.goals, launch.intent_brief)
+        };
+        let scratch = Scratch::new("launch-texts");
+        let file = |name: &str, text: &str| {
+            let path = scratch.path(name);
+            std::fs::write(&path, text).expect("a file of the launch's");
+            path.to_string_lossy().into_owned()
+        };
+        let (goals, words) = ("- Each page is quick.\n", "Checkout is quick.\n\nSignals.");
+        let texts = (Some(goals.to_string()), Some(words.to_string()));
+        assert_eq!(
+            given(&[
+                "--intent",
+                "ship",
+                "--goals",
+                goals,
+                "--intent-brief",
+                words
+            ]),
+            texts
+        );
+        let (goals_file, words_file) = (file("goals.md", goals), file("intent.md", words));
+        assert_eq!(
+            given(&[
+                "--intent",
+                "ship",
+                "--goals-file",
+                &goals_file,
+                "--intent-brief-file",
+                &words_file,
+            ]),
+            texts
+        );
+        assert_eq!(given(&[]), (None, None));
+        for beside in [
+            ["--goals", goals, "--goals-file", &goals_file],
+            ["--intent-brief", words, "--intent-brief-file", &words_file],
+        ] {
+            assert!(asked(&beside).is_err(), "{beside:?}");
+        }
+        let none = scratch.path("none.md").to_string_lossy().into_owned();
+        for (flag, what) in [
+            ("--goals-file", "the goals"),
+            ("--intent-brief-file", "the intent's words"),
+        ] {
+            let refused = asked(&[flag, &none])
+                .expect("words flume takes")
+                .expect_err("a file that is not there");
+            assert!(
+                refused.contains(what) && refused.contains(&none),
+                "{refused}"
+            );
+        }
     }
 
     /// command-line's "A command's git": a command's core, built with a

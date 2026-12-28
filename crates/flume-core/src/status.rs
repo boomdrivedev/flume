@@ -28,6 +28,7 @@
 //! (flume-host-answers-status-from-the-status-it-keeps).
 
 use crate::base::{base_place, submission_open};
+use crate::context::{left_out_of, lists_an_entry, Sources};
 use crate::deliveries::AgentRead;
 use crate::held::waiting_now;
 use crate::joined::SharedState;
@@ -41,7 +42,8 @@ use crate::{
     ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
     ExpiredEnd, GroupStatus, LastReadStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus,
     OwnStatus, OwnTaskStatus, PlaceLine, PlaceStatus, Queued, RegionStatus, SessionAnswer,
-    SessionWait, SourceStatus, StageStatus, StageWait, SubmissionStatus, WaitingOn, Waits,
+    SessionWait, SourceStatus, StageStatus, StageWait, SubmissionStatus, TextStatus, WaitingOn,
+    Waits,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -121,11 +123,13 @@ pub(crate) fn merge_queue_by() -> Instant {
 
 /// What status reads of one place's repository: its submission where its
 /// merge queue was read for it, and the copies of its repository, whose
-/// last read, where they have one, is the submission's too.
+/// last read, where they have one, is the submission's too; and its sources
+/// of context, where a stage of the place lists an entry.
 #[derive(Clone, Default)]
 pub(crate) struct RepositoryReading {
     submission: Option<ReadAcross>,
     copies: CopiesReading,
+    sources: Option<Arc<Sources>>,
 }
 
 /// What one reading of the repositories gives: of each place, by its index,
@@ -259,7 +263,9 @@ impl Engine {
     /// of `named` are read beside them, by its folder and its binding. Each repository's merge queue
     /// is read once for all its places, its submissions and its copies in
     /// one read, the repositories side by side, and the fetcher's copies
-    /// of each repository once, with no call, each answered by `until`
+    /// of each repository once, with no call, each answered by `until`. The
+    /// sources of context of each repository are read once too, for its
+    /// places whose stages list an entry
     /// (a-host-fetches-only-for-an-act-even-under-load,
     /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
     pub(crate) fn repository_reads(
@@ -287,8 +293,8 @@ impl Engine {
             }
             let Some(profile) = place.binding.merge_queue.as_ref() else {
                 let read = RepositoryReading {
-                    submission: None,
                     copies: fetch(&place.repository),
+                    ..RepositoryReading::default()
                 };
                 reads.places.insert(at, read);
                 continue;
@@ -335,11 +341,27 @@ impl Engine {
                 let read = RepositoryReading {
                     submission: branch.as_ref().and_then(|_| submissions.next()),
                     copies: copies.clone(),
+                    ..RepositoryReading::default()
                 };
                 reads.places.insert(*at, read);
             }
             for at in &ask.named {
                 reads.named[*at] = copies.clone();
+            }
+        }
+        let mut listing: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (at, held) in held.iter().enumerate() {
+            if lists_an_entry(held) {
+                listing.entry(&held.place.repository).or_default().push(at);
+            }
+        }
+        let listing: Vec<(&str, Vec<usize>)> = listing.into_iter().collect();
+        let sources = side_by_side(&listing, |(repository, _)| {
+            Arc::new(self.sources_of(repository))
+        });
+        for ((_, places), sources) in listing.into_iter().zip(sources) {
+            for at in places {
+                reads.places.entry(at).or_default().sources = Some(sources.clone());
             }
         }
         reads
@@ -467,7 +489,11 @@ impl Engine {
         read: RepositoryReading,
         until: Instant,
     ) -> OwnFacts {
-        let RepositoryReading { submission, copies } = read;
+        let RepositoryReading {
+            submission,
+            copies,
+            sources,
+        } = read;
         let CopiesReading {
             copies,
             mut last_read,
@@ -640,6 +666,7 @@ impl Engine {
                     own,
                     effort,
                     model: model_status(start),
+                    session_contents: start.holds.clone(),
                     degraded,
                     unscoped: held
                         .start_holds
@@ -793,6 +820,10 @@ impl Engine {
             base_from: place.base_from,
             mark: place.mark.clone(),
             brief: place.brief.clone(),
+            goals: place.goals.as_ref().map(TextStatus::of),
+            intent_brief: place.intent_brief.as_ref().map(TextStatus::of),
+            rules: place.rules.clone(),
+            context_left_out: sources.map_or(vec![], |sources| left_out_of(held, &sources)),
             params: place.params.clone(),
             lands: place.kind.lands,
             phase: held.phase.clone(),

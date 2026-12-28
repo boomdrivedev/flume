@@ -1,6 +1,6 @@
 ---
 title: The Claude Code plugin
-description: The plugin flume hands every agent it starts, how its hooks tell flume an agent started and received its prompt, the place's line it pins under the prompt, how a message reaches a session at its wait, and the plugin for your own sessions, with /launch and flume's status, message, launch and wake over MCP.
+description: The plugin flume hands every agent it starts, how a session is held to what its stage names, how its hooks tell flume an agent started and received its prompt, the place's line it pins under the prompt, how a message reaches a session at its wait, and the plugin for your own sessions, with /launch and flume's status, message, launch and wake over MCP.
 sidebar:
   order: 3
 ---
@@ -22,23 +22,31 @@ manifest naming the binary's revision as its version, and starts each
 agent with it:
 
 ```sh
-claude --plugin-dir <plugin> --settings <file> [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] [--append-system-prompt-file <file>] '<prompt>'
+claude --setting-sources project --strict-mcp-config --mcp-config <servers> --tools <tools> [--add-dir <person>] --plugin-dir <plugin>... --settings <file> [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] --exclude-dynamic-system-prompt-sections [--append-system-prompt-file <file>] '<prompt>'
 ```
+
+The options before `--settings` hold the session to its list ([a session
+that holds its list](#a-session-that-holds-its-list)). On a host that
+gives its agents [their person's own
+setup](/guides/agent-settings/#its-persons-own-setup), `--plugin-dir`
+with flume's plugin stands there alone.
 
 `--settings` names `own-settings.json`, a file beside the start's
 record holding one JSON object, never a file a layer named: the keys
 the layers resolved ([a program's own
 settings](/guides/agent-settings/#a-programs-own-settings)), and
 `crossSessionInbound` as `accept`, which lets flume's notices in ([how
-a notice gets in](#how-a-notice-gets-in)). Claude Code lays it over the
-user's, the project's and the local settings. Take a host that gives no
+a notice gets in](#how-a-notice-gets-in)), and the switch of [auto
+memory](#auto-memory). For a session held to its list it holds what the
+list turns off as well. Claude Code lays it over the settings it reads by
+itself. Take a host that gives its agents their person's setup and no
 own setting but its table for a fork, whose commits and pull requests
 must name no one ([what a commit says about who made
 it](/guides/agent-settings/#what-a-commit-says-about-who-made-it)).
 Each agent in the fork gets this file:
 
 ```json
-{"attribution":{"commit":"","pr":"","sessionUrl":false},"crossSessionInbound":"accept"}
+{"attribution":{"commit":"","pr":"","sessionUrl":false},"autoMemoryEnabled":false,"crossSessionInbound":"accept","env":{"CLAUDE_CODE_DISABLE_AUTO_MEMORY":"1"}}
 ```
 
 `--effort` is there only where a layer gives the agent an effort, one
@@ -54,12 +62,17 @@ and status says so on the agent's line, naming the variable.
 
 `--resume` is there only for a start that carries a spent agent's
 conversation ([a conversation carried](#a-conversation-carried)).
+`--exclude-dynamic-system-prompt-sections` has Claude Code say what differs
+from machine to machine and folder to folder, such as the working
+directory, in the first message and not ahead of the standing prompt. So
+two starts of one stage in two places share the start of their requests,
+and the second reads it from the prompt cache.
 `--append-system-prompt-file` names a file beside the start's record
-holding the agent's instructions as given, since herdr starts no
+holding the agent's standing prompt as given, since herdr starts no
 program whose arguments hold a newline.
 
-in the place, with the agent's environment and these variables of
-flume's:
+The command runs in the place, with the agent's environment and these
+variables of flume's:
 
 | Variable | What it holds |
 |---|---|
@@ -104,6 +117,93 @@ words there, and the variable Claude Code reads over it. It checks the
 escape Claude Code puts on a prompt's text too. Bun runs the release's
 own code that finds its paste tag, and each character it reads as part
 of one must be one flume reads.
+
+## A session that holds its list
+
+A session starts with [what its stage and its repository
+name](/guides/agent-settings/#what-a-session-holds) and nothing of its
+person's own setup:
+
+| Given | What it does |
+|---|---|
+| `--setting-sources project` | reads the repository's settings, skills and `CLAUDE.md`, and leaves out the person's settings, skills, plugins, hooks and servers |
+| `--strict-mcp-config --mcp-config <servers>` | loads the servers of one file and no other: flume's own and the repository's |
+| `--tools <tools>` | gives those tools of Claude Code's alone. `Agent` is there only where a sub-agent is named, and `ToolSearch`, which finds a server's tools as they are needed, where there is a server |
+| `disableBundledSkills`, `skillOverrides` and `enabledPlugins` in the settings file | turn off Claude Code's own skills, and each skill and command of the repository that is not named |
+| `Agent(<name>)` in `permissions.deny` | denies each sub-agent that is not named, where one is |
+
+### The view of a plugin
+
+Claude Code can turn off no single skill of a plugin that `--plugin-dir`
+loads. So flume gives each start a view of each plugin, flume's own among
+them: a folder beside the start's record that holds the plugin's
+manifest, and links to its hooks, to what they run and to each named
+skill and sub-agent. Nothing in the plugin's own folder changes, and an
+update of the plugin reaches the next start.
+
+### The hooks that must stand
+
+Some hooks guard the work: flume's own, and those of the plugins of the
+tools that flume binds. flume reads the plugin's hooks before each start.
+Where one is missing, the stage is refused, naming the plugin, the event
+and the hook, and no terminal opens. Under herdr the same goes for the
+hook by which herdr learns the agent's state: the refusal names
+`herdr integration install claude`, which writes it.
+
+### The person's file
+
+The `CLAUDE.md` of the account's configuration home still reaches the
+agent, whole. `--add-dir` names a folder that holds one link to it, and
+never the home, which the agent could then read and write.
+
+### What an account's settings still give
+
+flume reads the account's `settings.json` at each start and carries the
+part of it that is not setup:
+
+- the keys of the account's sign-in;
+- its permission rules, but for the mode they begin in, which is flume's
+  `mode`;
+- its `outputStyle`;
+- the person's consent to the mode, as below;
+- its `env`, handed to the program as it starts and written to no file,
+  since a value can be a secret.
+
+A layer's own value comes first, and lists of rules are joined. A file
+that does not read refuses the start. Everything else in it stays out: a
+status line, a hook or a server that agents need is given in [a layer's
+own settings](/guides/agent-settings/#a-programs-own-settings) or in the
+repository.
+
+### Consent to a mode
+
+Claude Code asks its person once, for each configuration home, whether
+they accept `bypassPermissions`, which flume's `full` passes, and `auto`.
+flume never answers. A start in either mode is refused until the home's
+`settings.json` holds the answer, in words that give the command to run:
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-work claude --permission-mode bypassPermissions
+```
+
+### The program itself
+
+A shell script named `claude` that comes first on `PATH`, one that adds
+options of its own, would undo the list. flume passes over it for the
+next `claude` on `PATH` that is no such script, and refuses the start
+where there is none: put the program's own folder on the account's `PATH`,
+or name the program by its path in the setting `program`. A nix wrapper
+is no such script.
+
+### Auto memory
+
+Claude Code's auto memory saves notes on a project and reads them in later
+sessions. flume starts each agent with it off, or on where [`memories =
+"program"`](/guides/agent-settings/#memories) says so, by
+`autoMemoryEnabled` and by the variable that outranks it,
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY`, both in the settings file. On, the
+notes go where the account's `autoMemoryDirectory` says. Off, the notes on
+disk stay as they are. This holds on every host, whatever its `servers`.
 
 ## What each hook does
 

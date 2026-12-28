@@ -42,11 +42,28 @@ pub enum Answer {
         mismatched_fields: Vec<String>,
         brief_compared: bool,
     },
-    /// The exact prompt a stage would be sent.
+    /// The exact prompt a stage would be sent, and the standing prompt its
+    /// agent would start with: none where no layer is there, and where the
+    /// program has no way to take one, so the prompt begins with it.
     Prompt {
         place: PlaceId,
         stage: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        standing: Option<String>,
+    },
+    /// The intent that a place serves: its name; its words, with where they
+    /// came from and the version the claims store gave them at, none where
+    /// nobody gives any; and each claim accepted under it now, as
+    /// `<name>@<version>`, or why the claims cannot be given
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    Intent {
+        place: PlaceId,
+        name: String,
+        words: Option<GivenText>,
+        claims: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        claims_unread: Option<String>,
     },
     /// A caller's or an agent's act taken on a place; a message recorded at
     /// the address of the place's agent with the key that confirms it.
@@ -497,6 +514,28 @@ pub struct Refusal {
     pub reason: String,
 }
 
+/// A text that a place's agents start with, as status names it: where its
+/// launch took it from, the SHA-256 of the text in hex, and the version of
+/// the intent whose words it is, where the claims store gave them
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextStatus {
+    pub from: TextFrom,
+    pub digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+impl TextStatus {
+    pub(crate) fn of(given: &GivenText) -> TextStatus {
+        TextStatus {
+            from: given.from,
+            digest: crate::launch::sha256(&given.text),
+            version: given.version.clone(),
+        }
+    }
+}
+
 /// Every fact of one place that status gives, each read where it lives
 /// when asked
 /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
@@ -563,11 +602,34 @@ pub struct PlaceStatus {
     /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<String>,
+    /// Where the goals that the place's agents start with came from, and
+    /// their digest; none where the place has none
+    /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goals: Option<TextStatus>,
+    /// Where the words of the place's intent came from, and their digest;
+    /// none where the place has none. Words `from` the claims store are
+    /// the intent's words alone, with no signals, since the store keeps
+    /// none of an intent; a launch can give both
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_brief: Option<TextStatus>,
     /// The file in the place's own folder that holds its launch's
     /// parameters, which flume never reads; none where the launch gave
     /// none (a-launch-carries-parameters-that-flume-never-reads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<String>,
+    /// The rules that its launch named for the work, each as
+    /// `<name>@<version>`, in the launch's order; none where it named none
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    /// Each entry of context that a stage lists and that its next start
+    /// would go on without, by its stage and its entry, with why. None is
+    /// left out in silence
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_left_out: Vec<String>,
     pub lands: bool,
     pub phase: Phase,
     /// Each readiness step's outcome and words.
@@ -1880,6 +1942,13 @@ pub enum RoomWanted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unread: Option<String>,
     },
+    /// The source of its stage's context that flume could not ask, with why.
+    /// The host asks it again by itself
+    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+    Context {
+        source: String,
+        why: String,
+    },
     /// Its turn: its room and its account are free, and `ahead` stages of
     /// other places stand before it in the order stages start and can
     /// start now; at none, the next settle starts it
@@ -1919,6 +1988,13 @@ impl RoomWanted {
                     )
                 ),
             },
+            RoomWanted::Context { source, why } => {
+                // A command's words may stand on several lines, and a reason
+                // is one.
+                let why: Vec<&str> = why.split_whitespace().collect();
+                let why = why.join(" ");
+                format!("the text of its context that {source} gives, which flume could not read: {why}")
+            }
             RoomWanted::Paused {
                 stream,
                 drive,
@@ -2605,6 +2681,13 @@ pub struct AgentStatus {
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelStatus>,
+    /// What its session was started with, as its start recorded it: each
+    /// thing with the layer that named it, and what was named and not got,
+    /// or that it holds its person's own setup; none for a start that
+    /// recorded nothing of it, as an older flume's
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_contents: Option<Held>,
     /// Each part of the agent seam its program's profile does not build,
     /// in the parts' order, with how flume reads it; none where its profile
     /// builds every part or no profile binds its program
@@ -2730,7 +2813,7 @@ pub struct AgentSettings {
     pub settings: Settings,
     pub env: BTreeMap<String, String>,
     /// Each setting's layer and value as written, by `program`, `model`,
-    /// `instructions`, `mode`, `keep_open`, `drive_variables`, its names as
+    /// `instructions`, `mode`, `memories`, `keep_open`, `drive_variables`, its names as
     /// JSON text (an-agents-settings-give-it-its-places-drive), or
     /// `env.<NAME>`, an environment variable's value
     /// [`flume_seams::SET`] and its layer `account`; a drive variable is

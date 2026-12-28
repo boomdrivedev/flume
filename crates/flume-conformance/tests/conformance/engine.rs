@@ -64,11 +64,41 @@ fn the_drive_store_agrees_with_status() {
     pass_all("drive store", &engine::drive_store::scenarios(), || ());
 }
 
+/// What a session holds, run alone as the drive store's scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn sessions_hold_what_is_named() {
+    pass_all(
+        "session contents",
+        &engine::session_contents::scenarios(),
+        || (),
+    );
+}
+
+/// What a session remembers of earlier ones, run alone as the drive store's
+/// scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn memories_are_a_setting_of_their_own() {
+    pass_all("memories", &engine::memories::scenarios(), || ());
+}
+
 /// flume host as each place's one submitter, run alone as the drive
 /// store's scenarios are (a-worktree-names-its-one-submitter).
 #[test]
 fn each_place_names_flume_host_its_submitter() {
     pass_all("submitters", &engine::submitters::scenarios(), || ());
+}
+
+/// What an agent starts with ahead of its prompt, run alone too
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+#[test]
+fn standing_prompts_hold_their_layers() {
+    pass_all(
+        "standing prompts",
+        &engine::standing_prompt::scenarios(),
+        || (),
+    );
 }
 
 /// A stage that proposes, run alone as the drive store's scenarios are
@@ -358,6 +388,22 @@ fn a_world_holds_the_store_of_local_alone() {
 #[test]
 fn titles_are_kept_and_submitted() {
     pass_all("titles", &engine::titles::scenarios(), || ());
+}
+
+/// What each agent starts with, the ordered list of its stage, run alone as
+/// the drive store's scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn each_stage_starts_with_its_context() {
+    pass_all("stage context", &engine::stage_context::scenarios(), || ());
+}
+
+/// What a launch may name as the rules of its work, run alone as the drive
+/// store's scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn a_place_keeps_the_rules_of_its_work() {
+    pass_all("piece rules", &engine::piece_rules::scenarios(), || ());
 }
 
 /// How each message and end that waits at an address reaches its agent,

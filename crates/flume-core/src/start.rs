@@ -12,6 +12,7 @@
 
 use crate::accounts::{Choice, Programs};
 use crate::batch::Carries;
+use crate::context::{asks_a_command, ContextUnread, ContextWanted, StartContext};
 use crate::joined::LeftOpen;
 use crate::machine::asks::runs::{
     AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered, OpeningEnded,
@@ -40,6 +41,20 @@ pub(crate) enum Claim {
     Agent(Box<AgentClaim>),
     /// A command stage's run, which is no agent.
     Run(Box<RunClaim>),
+}
+
+/// Why a claim wrote no start as live.
+pub(crate) enum Unclaimed {
+    Not(Start),
+    /// Nothing is written: the start wants its stage's context read
+    /// first, by a caller that has left the lock of the host's room.
+    Context(Box<ContextWanted>),
+}
+
+impl From<Start> for Unclaimed {
+    fn from(start: Start) -> Unclaimed {
+        Unclaimed::Not(start)
+    }
 }
 
 /// A command stage's run written as live, its script still to run: its
@@ -71,6 +86,17 @@ pub(crate) struct RunClaim {
     opens_in: Option<SessionHeld>,
 }
 
+/// The first prompt of a session of `agent`'s: `text`, headed by the
+/// standing prompt where the agent's program has no way to take one.
+pub(crate) fn headed(standing: Option<&str>, agent: &dyn Agent, text: String) -> String {
+    match standing {
+        Some(standing) if !agent.parts().builds(Part::Instructions) => {
+            format!("{standing}{}{text}", crate::prompt::LAYERS_APART)
+        }
+        _ => text,
+    }
+}
+
 /// A start written as live, its agent still to open.
 pub(crate) struct AgentClaim {
     identity: Identity,
@@ -78,6 +104,8 @@ pub(crate) struct AgentClaim {
     /// The words of its hold, which its terminal runs its program after.
     hold: Vec<String>,
     text: String,
+    /// The standing prompt, for a program that has a way to take it.
+    standing: Option<String>,
     place: PlaceRef,
     /// The settings the agent starts with.
     settings: Settings,
@@ -105,6 +133,8 @@ pub(crate) struct AgentClaim {
     /// Its program's own settings as the layers resolved them, which its
     /// profile takes, none when they give none.
     own: BTreeMap<String, serde_json::Value>,
+    /// What its session holds, as its profile found it.
+    holds: Held,
 }
 
 /// What a start came to.
@@ -492,9 +522,14 @@ impl Engine {
                 true => crate::prompt::proposing_text(origin),
                 false => crate::prompt::talk_text(origin),
             });
+        // An agent that starts with the words of its intent is told how to read the
+        // intent again
+        // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+        let again =
+            crate::context::holds_the_intent(place, stage).then_some(crate::prompt::INTENT_AGAIN);
         let stop_short = agent.map(|agent| {
             let way = way_to_stop_short(agent, identity);
-            [batch, proposing.as_deref(), Some(&way)]
+            [batch, proposing.as_deref(), again, Some(&way)]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
@@ -589,17 +624,35 @@ impl Engine {
     /// two settles at once never start past the bound
     /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
     /// The agent is opened once the lock is released. Otherwise the stage
-    /// waits for room with its words.
+    /// waits for room with its words. The sources that its context asks are
+    /// asked once the lock is released too, and the room is then judged anew,
+    /// so a slow command holds up no other start.
     pub(crate) fn start_stage(&self, id: &PlaceId, index: usize, words: Option<String>) -> Start {
-        let claimed = {
-            let _room = self.host.room();
-            let queue = self.queue();
-            self.claim(id, index, words, Admit::Queue(&queue))
+        let of = (id.clone(), index);
+        // What an earlier start of the stage waited on is not this one's.
+        self.unread_contexts.keep(&of, None);
+        let mut context = None;
+        // Held up to the claim that has the stage wait, so no settle beside
+        // this one reads the context, or lets go of why it waits, before.
+        let mut _reads = None;
+        let claim = loop {
+            let claimed = {
+                let _room = self.host.room();
+                let queue = self.queue();
+                let admit = Admit::Queue(&queue);
+                self.claim(id, index, words.clone(), admit, context.as_ref())
+            };
+            match claimed {
+                Ok(claim) => break claim,
+                Err(Unclaimed::Not(start)) => return start,
+                Err(Unclaimed::Context(wanted)) => {
+                    _reads = self.unread_contexts.begin(&of);
+                    context = Some(self.context_of(&of, &wanted));
+                }
+            }
         };
-        match claimed {
-            Ok(claim) => self.open(id, claim),
-            Err(start) => start,
-        }
+        drop(_reads);
+        self.open(id, claim)
     }
 
     /// Claims the stage's start in held state, called under the room lock.
@@ -632,18 +685,25 @@ impl Engine {
     /// words, then the way to stop short. When it does not carry, it is the
     /// next start, with the stage's prompt and flume's words before the
     /// resume's (a-resume-goes-on-with-the-hibernating-stages-own-session).
+    /// A start whose context asks a command is claimed with `context`, as it
+    /// was read or the source that could not be asked. Claimed with none, it
+    /// writes nothing and gives what it wants read, once nothing else refuses
+    /// it or has it wait. With a source not asked, its stage waits for room.
+    /// A start that goes on with a conversation keeps the standing prompt
+    /// that the conversation began with.
     pub(crate) fn claim(
         &self,
         id: &PlaceId,
         index: usize,
         words: Option<String>,
         admit: Admit<'_>,
-    ) -> Result<Claim, Start> {
+        context: Option<&Result<StartContext, ContextUnread>>,
+    ) -> Result<Claim, Unclaimed> {
         let Some(read) = self.store.read(id) else {
-            return Err(Start::NoPlace);
+            return Err(Start::NoPlace.into());
         };
         if let Some(words) = self.lease_lapsed(&read.state) {
-            return Err(Start::Lapsed(words));
+            return Err(Start::Lapsed(words).into());
         }
         // A session of a statechart stage's entry that is over starts no
         // agent, whatever would start it: a retry, a wait for room, or the
@@ -652,7 +712,7 @@ impl Engine {
         // a stop with no force would, so none works on beside it
         // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
         if let Some(words) = crate::chart::over(&read.state, index) {
-            return Err(Start::Over(words));
+            return Err(Start::Over(words).into());
         }
         if read.state.chart.is_some() {
             self.end_over_agents(id, &read.state, index);
@@ -664,7 +724,7 @@ impl Engine {
             .as_ref()
             .is_some_and(|session| !session.command.is_empty())
         {
-            return self.claim_run(id, index, admit.queue());
+            return Ok(self.claim_run(id, index, admit.queue())?);
         }
         // Before an agent's start opens, each copy the terminal brought
         // back under an earlier start of the place whose exit was heard is
@@ -826,6 +886,31 @@ impl Engine {
             kind_started(terminal.0.as_ref(), &resolution, stage_name, &env)?;
             Ok((resolution, terminal, opens_in))
         });
+        // The agent's profile is asked under the same environment what the
+        // session holds of what its layers name, before anything opens: a
+        // start that would lack a guard is refused until a retry
+        // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+        let sources = self.sources_of(&place.repository);
+        let named = sources.as_ref().ok();
+        let mut holds = Held::default();
+        let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
+            // One that goes on with a conversation keeps what it began with.
+            let fresh = named.filter(|_| after.is_none());
+            if let Some(why) = fresh.and_then(|named| {
+                crate::context::refused(stage_name, stage.context.as_deref(), &stage.prompt, named)
+            }) {
+                return Err(why);
+            }
+            holds = self.held_of(
+                place,
+                &resolution,
+                terminal.0.as_ref(),
+                stage,
+                named.unwrap_or(&BTreeMap::new()),
+                &env,
+            )?;
+            Ok((resolution, terminal, opens_in))
+        });
         // The program of the start whose conversation the start would
         // carry: its profile alone reads that conversation, so a start on
         // an account of another program carries it not, asking no profile.
@@ -958,6 +1043,42 @@ impl Engine {
             _ => None,
         };
         let label_name = label.as_ref().map(|label| label.name.as_str());
+        // A start that goes on with a conversation keeps the standing prompt
+        // that the conversation began with, and what status says of it, and
+        // asks no source. One kept before a start recorded its own is read as
+        // a fresh start's is.
+        let kept = resume
+            .as_ref()
+            .and(after.as_ref())
+            .and_then(|after| {
+                let at = read.state.index_of(&after.start)?;
+                read.state.stages[at].start.as_ref()
+            })
+            .filter(|start| {
+                after
+                    .as_ref()
+                    .is_some_and(|after| after.start == start.identity)
+            })
+            .and_then(|start| start.standing.as_ref().map(|standing| (start, standing)));
+        let commanded = asks_a_command(place, stage, &sources);
+        let wants_context = kept.is_none() && commanded;
+        // With no command to ask, the context is read here; else it is the
+        // one that the caller read. The sources read again for this claim
+        // that cannot be read have the stage wait, as one not asked does.
+        let context = match (&sources, &resolution) {
+            _ if kept.is_some() => None,
+            (Err(why), _) if commanded && context.is_some() => Some(Err(ContextUnread {
+                source: crate::context::SOURCES.into(),
+                why: why.clone(),
+            })),
+            (_, Ok((resolution, _, _))) if !commanded => {
+                ContextWanted::of(place, stage, &resolution.resolved, sources.clone())
+                    .ok()
+                    .map(|wanted| self.read_context(&wanted))
+            }
+            _ => context.cloned(),
+        };
+        let given = context.as_ref().and_then(|context| context.as_ref().ok());
         // The prompt of the start that the stage would make from `held`,
         // and whether the queue has it wait.
         let read_prompt = |held: &HeldState, resolution: &Resolution| {
@@ -974,6 +1095,17 @@ impl Engine {
                 None => self.next_identity(held, index),
             };
             let agent = resolution.agent.as_ref();
+            // Each start is given the standing prompt, a resume's too. A
+            // program with no way to take one gets it at the head of its
+            // session's first prompt, and a start that goes on with that
+            // session does not repeat it.
+            let standing = match (&kept, given) {
+                (Some((_, standing)), _) => standing.text.clone(),
+                (None, Some(context)) => {
+                    context.standing(held.declared(index), &resolution.resolved.settings)
+                }
+                (None, None) => None,
+            };
             // A start that carries its conversation is sent flume's words,
             // a lost conversation's retry's words after them, and the way
             // to stop short, nothing of the stage's prompt filled; a lost
@@ -1033,7 +1165,7 @@ impl Engine {
                         &kinds,
                         batch,
                     )
-                    .map(|text| (text, fresh.clone())),
+                    .map(|text| (headed(standing.as_deref(), agent, text), fresh.clone())),
             };
             let waits = match admit {
                 Admit::Queue(queue) => queue.must_wait(
@@ -1051,6 +1183,7 @@ impl Engine {
                 identity,
                 head,
                 group: group.flatten(),
+                standing,
                 filled,
                 waits,
             }
@@ -1082,6 +1215,15 @@ impl Engine {
                         },
                     );
                 }
+            }
+            match (&kept, given) {
+                (Some((start, _)), _) => {
+                    let held = |setting: &String| setting.starts_with(crate::context::SETTING);
+                    let given = start.from.iter().filter(|(setting, _)| held(setting));
+                    from.extend(given.map(|(setting, given)| (setting.clone(), given.clone())));
+                }
+                (None, Some(context)) => from.extend(context.given.clone()),
+                (None, None) => {}
             }
             let secret = self.host.secret();
             let hold = self.host.hold(&secret);
@@ -1128,6 +1270,7 @@ impl Engine {
                 account,
                 moved,
                 start_record,
+                holds: Some(holds.clone()),
                 may_name: listed.iter().map(|role| role.address.clone()).collect(),
                 conversation: conversation.clone(),
                 session: opens_in.clone(),
@@ -1150,14 +1293,18 @@ impl Engine {
             resumed_by,
             made_from,
             boom,
+            wants_context,
+            context: context
+                .as_ref()
+                .map(|context| context.as_ref().map(|_| ()).map_err(Clone::clone)),
             prompt: None,
             opening: None,
         };
-        let mut claimed = Err(Start::NoPlace);
+        let mut claimed = Err(Start::NoPlace.into());
         for _ in 0..CLAIMS {
             let told = match self.ask_or_why(id, ask.clone()) {
                 Ok(Some(Claimed::Not(start))) => {
-                    claimed = Err(start);
+                    claimed = Err(start.into());
                     break;
                 }
                 Ok(Some(told)) => told,
@@ -1165,15 +1312,23 @@ impl Engine {
                 // The store refused the events of the claim's write, a wait
                 // for room's among them, so nothing of it is written.
                 Err(why) => {
-                    claimed = Err(Start::Unrecorded(format!(
-                        "{why}; the stage starts again at the next settle"
-                    )));
+                    let why = format!("{why}; the stage starts again at the next settle");
+                    claimed = Err(Start::Unrecorded(why).into());
                     break;
                 }
             };
             let Ok((resolution, (terminal, named), opens_in)) = &resolution else {
                 break;
             };
+            if told == Claimed::ReadContext {
+                claimed = Err(
+                    match ContextWanted::of(place, stage, &resolution.resolved, sources.clone()) {
+                        Ok(wanted) => Unclaimed::Context(Box::new(wanted)),
+                        Err(why) => Start::Unrecorded(why).into(),
+                    },
+                );
+                break;
+            }
             // What the start is given is read of the place as it stands
             // now, once the claim says that the start may be made.
             if told != Claimed::Live {
@@ -1203,6 +1358,9 @@ impl Engine {
                 secret: opening.secret,
                 hold: opening.hold.words,
                 text,
+                standing: prompt
+                    .standing
+                    .filter(|_| resolution.agent.parts().builds(Part::Instructions)),
                 place: prompt.of.place.place_ref(),
                 settings: resolution.command_settings(),
                 env: env.clone(),
@@ -1214,10 +1372,11 @@ impl Engine {
                 mode: resolution.mode.clone(),
                 resume: resume.clone(),
                 own: resolution.own_keys(),
+                holds: holds.clone(),
             })));
             break;
         }
-        if let Err(Start::Unrecorded(why)) = &claimed {
+        if let Err(Unclaimed::Not(Start::Unrecorded(why))) = &claimed {
             self.log(&format!(
                 "the start of {id}'s stage {stage_name} was not made: {why}"
             ));
@@ -1470,6 +1629,7 @@ impl Engine {
             secret,
             hold,
             text,
+            standing,
             place,
             settings,
             env,
@@ -1481,6 +1641,7 @@ impl Engine {
             mode,
             resume,
             own,
+            holds,
         } = claim;
         self.move_checkouts(id);
         if let Err(over) = self.still_opens(id, &identity) {
@@ -1490,8 +1651,10 @@ impl Engine {
         let mut command = agent.command(
             &folder,
             &settings,
+            standing.as_deref(),
             mode.as_deref(),
             &own,
+            &holds,
             resume.as_deref(),
             &env,
             &place,
@@ -1829,7 +1992,7 @@ impl Engine {
         );
     }
 
-    /// Writes each file `command` lists into the place's own `folder`
+    /// Writes each file and makes each link `command` lists in the place's own `folder`
     /// through the store, written beside and renamed over, readable by
     /// the host's user alone; or, writing nothing, why not: a file
     /// outside the folder, named, or the store's words.
@@ -1839,13 +2002,22 @@ impl Engine {
         folder: &str,
         command: &AgentCommand,
     ) -> Result<(), String> {
-        if let Some(outside) = command.files.keys().find(|path| !under(folder, path)) {
+        let session = &command.session;
+        let mut listed = command
+            .files
+            .keys()
+            .chain(session.files.keys())
+            .chain(session.links.keys());
+        if let Some(outside) = listed.find(|path| !under(folder, path)) {
             return Err(format!(
                 "its command lists the file {outside}, which lies outside the place's folder {folder}"
             ));
         }
-        for (path, text) in &command.files {
+        for (path, text) in command.files.iter().chain(&session.files) {
             self.store.write_file(id, path, text)?;
+        }
+        for (path, target) in &session.links {
+            self.store.write_link(id, path, target)?;
         }
         Ok(())
     }

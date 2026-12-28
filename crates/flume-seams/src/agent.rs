@@ -3,7 +3,7 @@
 //! folder with the identity, where the agent profile keeps its marks.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// The one name flume gives an agent: its repository, its place, its
@@ -142,6 +142,12 @@ pub struct AgentCommand {
     /// command needs none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, String>,
+    /// What the session holds beside those files.
+    #[serde(default, skip_serializing_if = "SessionFiles::is_empty")]
+    pub session: SessionFiles,
+    /// The variables of `env` whose values go into no file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwritten: Option<Unwritten>,
     /// The words that run the program through flume's launcher, its
     /// program by its absolute path and then its arguments, after which a
     /// terminal puts the program and its arguments; none where the core
@@ -156,6 +162,45 @@ pub struct AgentCommand {
     /// (every-process-of-a-stages-agent-ends-with-the-agent).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hold: Vec<String>,
+}
+
+/// The files and the links of what an agent's session holds, each by its
+/// absolute path under the place's own folder, which the core writes with
+/// the command's own files: a file with its text, a link with the absolute
+/// path that it leads to
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionFiles {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub links: BTreeMap<String, String>,
+}
+
+impl SessionFiles {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.links.is_empty()
+    }
+}
+
+/// The variables of a command's environment whose values go into no file. A
+/// terminal that writes the environment to a file leaves them out of it, and
+/// puts `giver`, words that give them to the program and become it, right
+/// before the program.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unwritten {
+    pub names: BTreeSet<String>,
+    pub giver: Vec<String>,
+}
+
+impl Unwritten {
+    /// `env` as a terminal may write it to a file.
+    pub fn written(&self, env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        env.iter()
+            .filter(|(name, _)| !self.names.contains(*name))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
+    }
 }
 
 /// A key of its program's settings that another of flume's settings or
@@ -600,10 +645,17 @@ pub trait Agent: Send + Sync {
     /// and nothing is passed when it is none. `settings.effort` is the
     /// agent's entry, a word [`Agent::effort`] took, given whole, passed as
     /// its profile gives its program an effort, and nothing is passed when
-    /// it is none. `own` is its program's own settings as the layers
+    /// it is none. `standing` is the start's standing prompt, its layers
+    /// joined by the core, the settings' instructions its last, so a
+    /// profile that builds [`Part::Instructions`] passes it whole by its
+    /// program's own way and `settings.instructions` in no other, and
+    /// nothing is passed when it is none. One that does not build the part
+    /// is given none
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    /// `own` is its program's own settings as the layers
     /// resolved them, its program's alone and taken by [`Agent::own`],
     /// passed its program's way, and nothing is passed when they are
-    /// empty. `resume` is the session the start resumes, which
+    /// empty. `holds` is what [`Agent::holds`] found for the start. `resume` is the session the start resumes, which
     /// [`Agent::carry`] answered yes with, so a profile that answers no
     /// yes is never given one. What the start carries by a file, such as
     /// a standing prompt no terminal can type as an argument, is written
@@ -613,8 +665,10 @@ pub trait Agent: Send + Sync {
         &self,
         folder: &str,
         settings: &crate::Settings,
+        standing: Option<&str>,
         mode: Option<&str>,
         own: &BTreeMap<String, serde_json::Value>,
+        holds: &crate::Held,
         resume: Option<&str>,
         env: &BTreeMap<String, String>,
         place: &crate::PlaceRef,
@@ -622,6 +676,30 @@ pub trait Agent: Send + Sync {
         secret: &Secret,
         prompt: &str,
     ) -> AgentCommand;
+
+    /// What a session started in `place` under `env` holds of `contents`,
+    /// asked before anything opens, or why the start is refused: each thing
+    /// that was named with its layer, and what was not found, and no value
+    /// of a variable. By default each named thing is not passed, for a
+    /// program that flume gives no list. It reads only, so it is safe to ask
+    /// at every claim (every-act-of-flume-is-safe-to-repeat,
+    /// a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn holds(
+        &self,
+        _place: &crate::PlaceRef,
+        _env: &BTreeMap<String, String>,
+        contents: &crate::Contents,
+    ) -> Result<crate::Held, String> {
+        Ok(crate::Held::not_passed(contents))
+    }
+
+    /// What its program does with the notes that it saves by itself, and
+    /// whether `command` starts it as the settings' `memories` says. By
+    /// default flume knows no way
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn memories(&self) -> crate::MemoriesWay {
+        crate::MemoriesWay::NotPassed
+    }
 
     /// Whether the agent under `agent` has said it started under its
     /// start's identity, with flume's guard and stop check in force, read
@@ -814,6 +892,12 @@ pub trait Agent: Send + Sync {
     /// by default.
     fn reserved(&self) -> Vec<Reserved> {
         vec![]
+    }
+
+    /// What to write in the place of the reserved `key`, given as `value`,
+    /// where another key of flume's says the same: one line and its table.
+    fn instead(&self, _key: &str, _value: &serde_json::Value) -> Option<String> {
+        None
     }
 
     /// Whether the profile passes `given`, its program's own settings as

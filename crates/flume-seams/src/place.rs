@@ -2,6 +2,7 @@
 
 use crate::Revision;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// A place as the place seam is handed it, with the drive whose store
 /// holds it, which the merge queue is given with its submission
@@ -135,6 +136,15 @@ pub enum Moved {
     Gone,
 }
 
+/// answer: all that a command of the repository printed, or why there is no
+/// text, with the command's last words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answered {
+    Printed { text: String },
+    Not { why: String },
+}
+
 /// The place seam: a worktree of one repository on a branch of its own,
 /// or a standing role's folder of checkouts of its repositories, each
 /// detached on no branch. Make never touches a branch or a location that
@@ -188,6 +198,20 @@ pub trait Place: Send + Sync {
     /// caller's, stopping at the first that fails
     /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness;
+
+    /// What a command of the repository, `words`, prints in the place, byte
+    /// for byte. It reads `input` on its standard input. It runs through no
+    /// shell, under the login environment with `env` and nothing of the
+    /// caller's, and ends with its process group
+    /// at the profile's bound. No text is given of one that failed, that
+    /// did not end in time, or whose output is not whole.
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered;
 
     /// The place's branch, its head and what it holds.
     fn read(&self, place: &PlaceRef) -> PlaceRead;

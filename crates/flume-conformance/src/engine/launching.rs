@@ -1764,6 +1764,7 @@ fn role_run(source: &str, answerer: bool) -> RoleRun {
         brief: None,
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: None,
         answerer,

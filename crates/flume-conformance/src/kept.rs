@@ -268,6 +268,10 @@ impl Store for Kept {
         self.files.write_file(place, path, text)
     }
 
+    fn write_link(&self, place: &PlaceId, path: &str, target: &str) -> Result<(), String> {
+        self.files.write_link(place, path, target)
+    }
+
     fn create_file(
         &self,
         place: &PlaceId,

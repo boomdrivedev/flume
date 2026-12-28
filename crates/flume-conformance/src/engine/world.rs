@@ -74,6 +74,10 @@ pub struct World {
     /// What flume's log said once of a place that waits, which every engine
     /// of the world shares, as flume host's do.
     pub lapses: Arc<flume_core::LeaseLapses>,
+    /// Each stage that waits since its repository's rules could not be read,
+    /// one memory every engine of the world shares until flume host
+    /// restarts.
+    pub unread_contexts: Mutex<Arc<flume_core::ContextsUnread>>,
     /// The watch on each start's agent's exit, one memory every engine of
     /// the world shares, as flume host gives the engines it builds, until
     /// flume host restarts (an-agent-lives-until-its-machine-sends-its-exit).
@@ -167,6 +171,7 @@ impl World {
         let telemetry = Arc::new(FakeTelemetry::default());
         let worktree_claims = Arc::new(WorktreeClaims::default());
         let lapses = Arc::new(flume_core::LeaseLapses::default());
+        let unread_contexts = Arc::new(flume_core::ContextsUnread::default());
         let watches = Arc::new(Watches::default());
         let engine = Engine::new(
             resolver.clone(),
@@ -183,6 +188,7 @@ impl World {
         .with_claims(claims.clone())
         .with_worktree_claims(worktree_claims.clone())
         .with_lease_lapses(lapses.clone())
+        .with_unread_contexts(unread_contexts.clone())
         .with_watches(watches.clone());
         World {
             git,
@@ -203,6 +209,7 @@ impl World {
             claims,
             worktree_claims,
             lapses,
+            unread_contexts: Mutex::new(unread_contexts),
             watches: Mutex::new(watches),
             submitter: None,
             resolver,
@@ -265,6 +272,12 @@ impl World {
         .with_claims(self.claims.clone())
         .with_worktree_claims(self.worktree_claims.clone())
         .with_lease_lapses(self.lapses.clone())
+        .with_unread_contexts(
+            self.unread_contexts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        )
         .with_watches(
             self.watches
                 .lock()
@@ -304,6 +317,10 @@ impl World {
             .watches
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(Watches::default());
+        *self
+            .unread_contexts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::default();
     }
 
     /// How many events the store of `local` and the store of the host took,
@@ -704,6 +721,8 @@ pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stag
         makes: vec![],
         repeats: false,
         hibernates: false,
+        standing: None,
+        context: None,
     }
 }
 
@@ -759,6 +778,8 @@ pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Ki
 pub fn chart_stage(agents: ChartAgents, deliverable: Deliverable, prompt: &str) -> ChartStage {
     ChartStage {
         command: None,
+        standing: None,
+        context: None,
         agents,
         join: Join::All,
         deliverables: vec![deliverable],

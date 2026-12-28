@@ -184,3 +184,17 @@ The person's form SHALL give, under each stream, each start that holds its room 
 
 - **WHEN** the unit test `a_streams_starts_are_given_under_their_labels` gives the person's form of a stream `build` with six starts, two under `operation`, four under none, and its pool's accounts `work-1` and `work-2`
 - **THEN** the two are named under `label operation`, the four under `no label: 4 agents running`, each with its account and its observation, and each account's line names its starts
+
+### Requirement: A stage that waits on a source of its context says so
+
+A stage waiting for room whose context has a source that could not be asked SHALL give that as its reason, naming the source, with why and with the command's words. The reason SHALL come after a process that runs the stage's conversation, and ahead of every other reason that holds a waiting stage. Such a stage SHALL count as ahead of no other (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: A source before room
+
+- **WHEN** the engine scenario "stage context: an unasked source comes before room" has a stage wait on a source that fails, and another place's agent then takes the host's last room
+- **THEN** its entry gives the source with the command's words, and not the host's room, and a third stage that waits has no stage ahead of it
+
+#### Scenario: The person's form
+
+- **WHEN** the unit test `an_unasked_source_in_the_persons_form` forms an entry whose command's words stand on two lines
+- **THEN** its line ends `waits: the text of its context that boom gives, which flume could not read: <words>`, the words on one line

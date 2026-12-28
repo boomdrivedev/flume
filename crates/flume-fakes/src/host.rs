@@ -1,8 +1,8 @@
 use crate::{lock, Log};
 use flume_seams::{
-    AttachedDrive, ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings,
-    HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom, LabelHeld,
-    NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry,
+    AttachedDrive, ConfigLayer, ConfigValue, ContextSource, HoldEnded, Host, HostConfiguration,
+    HostSettings, HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom,
+    LabelHeld, NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry,
     RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch, SetVersions,
     Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld,
     TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
@@ -182,6 +182,9 @@ struct HostState {
     streams_agents: BTreeMap<String, Settings>,
     /// The settings for every agent on the host.
     every_agent: Settings,
+    servers: flume_seams::Servers,
+    context: BTreeMap<String, ContextSource>,
+    plugins: BTreeMap<String, String>,
     login: BTreeMap<String, String>,
     /// What the sources declare of roles: each address's entry, each
     /// entry that declares nothing, and each roles file not read.
@@ -336,6 +339,9 @@ impl Default for FakeHost {
                 repos_agents: BTreeMap::new(),
                 streams_agents: BTreeMap::new(),
                 every_agent: Settings::default(),
+                servers: flume_seams::Servers::default(),
+                context: BTreeMap::new(),
+                plugins: BTreeMap::new(),
                 login: BTreeMap::from([("HOME".to_string(), "/home/user".to_string())]),
                 roles: HostRoles::default(),
                 streams: BTreeMap::new(),
@@ -580,6 +586,25 @@ impl FakeHost {
     /// `[agents]`.
     pub fn set_every_agent(&self, settings: Settings) {
         lock(&self.state).every_agent = settings;
+    }
+
+    /// The source of context `name` that the host's configuration names.
+    pub fn set_context_source(&self, name: &str, source: ContextSource) {
+        lock(&self.state).context.insert(name.into(), source);
+    }
+
+    /// Whose setup the host's agents start with, its `[agents] servers`.
+    pub fn set_servers(&self, servers: flume_seams::Servers) {
+        lock(&self.state).servers = servers;
+    }
+
+    /// The folder of the plugin `name`, its `[plugins]`, or none.
+    pub fn set_plugin(&self, name: &str, folder: Option<&str>) {
+        let mut state = lock(&self.state);
+        match folder {
+            Some(folder) => state.plugins.insert(name.to_string(), folder.to_string()),
+            None => state.plugins.remove(name),
+        };
     }
 
     /// A variable of the host user's login environment, or none; `HOME`
@@ -1086,6 +1111,11 @@ impl Host for FakeHost {
         lock(&self.state).pools.get(name).cloned()
     }
 
+    fn context_sources(&self) -> BTreeMap<String, ContextSource> {
+        self.log.push("context_sources");
+        lock(&self.state).context.clone()
+    }
+
     fn settings(&self, repository: &RepositoryName, kind: &str, stream: &str) -> HostSettings {
         let state = lock(&self.state);
         let repository = state.table_for(repository);
@@ -1109,6 +1139,8 @@ impl Host for FakeHost {
                 .cloned()
                 .unwrap_or_default(),
             every_agent: state.every_agent.clone(),
+            servers: state.servers,
+            plugins: state.plugins.clone(),
         }
     }
 

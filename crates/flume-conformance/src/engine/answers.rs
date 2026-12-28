@@ -159,6 +159,7 @@ fn settings() -> Settings {
         keep_open: None,
         hibernate_after: None,
         drive_variables: None,
+        ..Settings::default()
     }
 }
 
@@ -227,7 +228,19 @@ fn place_status() -> PlaceStatus {
         base_from: Some(BaseFrom::Origin),
         mark: Some("team-a".into()),
         brief: Some("Mend the parser.\n\nIt drops a field.".into()),
+        goals: Some(TextStatus {
+            from: TextFrom::Repository,
+            digest: "0".repeat(64),
+            version: None,
+        }),
+        intent_brief: Some(TextStatus {
+            from: TextFrom::Claims,
+            digest: "1".repeat(64),
+            version: Some("93d0eae827c6".into()),
+        }),
         params: Some("/d/places/1/fix--one/params".into()),
+        rules: vec!["b-rule@2".into(), "a-rule@1".into()],
+        context_left_out: vec!["code: goals, since nobody gives it".into()],
         lands: true,
         phase: Phase::Over {
             over: Over::Landed {
@@ -302,6 +315,18 @@ fn place_status() -> PlaceStatus {
         }],
         current: Some("code".into()),
         agent: Some(AgentStatus {
+            session_contents: Some(Held {
+                skills: vec![Named::new("one", Layer::Kind)],
+                missing: vec![Missing {
+                    what: What::Skill,
+                    named: Named::new("two", Layer::Repository),
+                    why: Why::NotFound {
+                        looked_in: vec!["the repository".into()],
+                    },
+                }],
+                memories: Some(MemoriesWay::Switched),
+                ..Held::default()
+            }),
             left_in_pane: true,
             identity: "flume:/r:fix--one:code:2".into(),
             stage: "code".into(),
@@ -1129,6 +1154,7 @@ fn host_status() -> HostStatus {
                     brief: Some("read the records".into()),
                     name: None,
                     intent: None,
+                    intent_brief: None,
                     agents: RoleAgents::default(),
                     answers: None,
                     answerer: false,
@@ -1372,6 +1398,21 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                 place: place.clone(),
                 stage: "code".into(),
                 text: "do it".into(),
+                standing: Some("the goals".into()),
+            },
+        ),
+        (
+            "intent",
+            Answer::Intent {
+                place: place.clone(),
+                name: "ship".into(),
+                words: Some(GivenText {
+                    from: TextFrom::Claims,
+                    text: "Checkout is quick.".into(),
+                    version: Some("93d0eae827c6".into()),
+                }),
+                claims: vec!["a-page-is-quick@0a1b2c3d4e5f".into()],
+                claims_unread: Some("the claims store could not be read".into()),
             },
         ),
         (
@@ -2104,6 +2145,17 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].agent.terminal",
             "status.places[].agent.terminal.from",
             "status.places[].agent.terminal.profile",
+            "status.places[].agent.session_contents",
+            "status.places[].agent.session_contents.from",
+            "status.places[].agent.session_contents.memories",
+            "status.places[].agent.session_contents.missing",
+            "status.places[].agent.session_contents.missing[].from",
+            "status.places[].agent.session_contents.missing[].name",
+            "status.places[].agent.session_contents.missing[].what",
+            "status.places[].agent.session_contents.missing[].why",
+            "status.places[].agent.session_contents.skills",
+            "status.places[].agent.session_contents.skills[].from",
+            "status.places[].agent.session_contents.skills[].name",
             "status.places[].agent.settings",
             "status.places[].agent.settings.beside",
             "status.places[].agent.settings.effort",
@@ -2120,6 +2172,13 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].base_from",
             "status.places[].branch",
             "status.places[].brief",
+            "status.places[].goals",
+            "status.places[].goals.digest",
+            "status.places[].goals.from",
+            "status.places[].intent_brief",
+            "status.places[].intent_brief.digest",
+            "status.places[].intent_brief.from",
+            "status.places[].intent_brief.version",
             "status.places[].cannot_read",
             "status.places[].clues",
             "status.places[].clues.display_agent",
@@ -2212,6 +2271,8 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].mark",
             "status.places[].name",
             "status.places[].params",
+            "status.places[].rules",
+            "status.places[].context_left_out",
             "status.places[].phase",
             "status.places[].phase.over",
             "status.places[].phase.over.kept",
@@ -3145,7 +3206,27 @@ pub const FIELDS: &[(&str, &[&str])] = &[
     ),
     (
         "prompt",
-        &["prompt", "prompt.place", "prompt.stage", "prompt.text"],
+        &[
+            "prompt",
+            "prompt.place",
+            "prompt.stage",
+            "prompt.standing",
+            "prompt.text",
+        ],
+    ),
+    (
+        "intent",
+        &[
+            "intent",
+            "intent.claims",
+            "intent.claims_unread",
+            "intent.name",
+            "intent.place",
+            "intent.words",
+            "intent.words.from",
+            "intent.words.text",
+            "intent.words.version",
+        ],
     ),
     (
         "acted",

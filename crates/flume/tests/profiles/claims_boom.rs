@@ -1,8 +1,9 @@
-//! The claims profile over boom reading the answers boom 0.38.0 prints: a
+//! The claims profile over boom reading the answers boom prints: a
 //! stand-in `boom` under each test's scratch folder logs each call with
 //! the folder it ran in, a line each, and answers from the fixtures under
 //! `fixtures/boom/`, whose `README.md` names the code each follows
-//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+//! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 
 use crate::common::*;
 use flume::profiles::claims::boom::Boom;
@@ -26,8 +27,9 @@ struct StandIn {
 
 impl StandIn {
     /// The stand-in naming `version` at `boom --version`, and answering
-    /// `query`, `wait` and `sends` as [`StandIn::answer`] gives them; any other call
-    /// it refuses in boom's refusal.
+    /// `query`, `wait`, `sends`, `intents` and `intent` as
+    /// [`StandIn::answer`] gives them; any other call it refuses in boom's
+    /// refusal.
     fn new(version: &str) -> StandIn {
         let repository = Repository::new("boom-claims");
         let folder = repository.scratch.path("stand-in");
@@ -49,6 +51,8 @@ case "$*" in
   "--drive "*" query --json") name=query ;;
   "--drive "*" wait --origin "*" --timeout 0s --json") name=wait ;;
   "--drive "*" sends --after "*" --json") name=sends ;;
+  "--drive "*" intents --json") name=intents ;;
+  "--drive "*" intent show --json -- "*) name=intent ;;
   *) name= ;;
 esac
 if [ -n "$name" ] && [ -f "$answers/$name.json" ]; then
@@ -78,8 +82,8 @@ exit 2
         }
     }
 
-    /// The stand-in answers `call`, `query`, `wait` or `sends`, with `fixture`,
-    /// exiting `code`.
+    /// The stand-in answers `call`, `query`, `wait`, `sends`, `intents` or
+    /// `intent`, with `fixture`, exiting `code`.
     fn answer(&self, call: &str, fixture: &str, code: i32) {
         fs::copy(
             format!("{FIXTURES}/{fixture}"),
@@ -460,4 +464,50 @@ fn the_boom_profile_reads_boom_sends_answer() {
         SendsRead::CouldNotRead { reason } => assert!(reason.contains("boom"), "{reason}"),
         read => panic!("a read with no boom read {read:?}"),
     }
+}
+
+/// The claims-profile spec's "An intent with two claims" and "No such
+/// intent, and an older boom"
+/// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+#[test]
+fn the_boom_profile_reads_an_intent() {
+    let stand_in = StandIn::new("boom 0.51.0");
+    stand_in.answer("intents", "intents-two.json", 0);
+    stand_in.answer("intent", "intent-shown.json", 0);
+    assert_eq!(
+        stand_in.seam.intent("checkout-is-quick", "dev"),
+        IntentRead::Read {
+            words: Some(IntentWords {
+                text: "Checkout takes under a minute.\n\nEach payment is one tap.\n".into(),
+                version: "93d0eae827c6".into(),
+            }),
+            claims: vec!["a-page-is-quick@0a1b2c3d4e5f".into()],
+        }
+    );
+    let shown = [
+        "--drive dev intents --json",
+        "--drive dev intent show --json -- checkout-is-quick",
+    ];
+    assert_eq!(stand_in.args(), shown);
+
+    assert_eq!(
+        stand_in.seam.intent("nowhere", "dev"),
+        IntentRead::Unknown,
+        "a name that is not listed"
+    );
+    assert_eq!(
+        stand_in.args(),
+        [shown[0], shown[1], shown[0]],
+        "a name that is not listed is not shown"
+    );
+
+    // A boom of a release before intents knows no such command.
+    let older = StandIn::new("boom 0.38.0");
+    let IntentRead::CouldNotRead { reason } = older.seam.intent("checkout-is-quick", "dev") else {
+        panic!("an older boom read an intent");
+    };
+    assert!(
+        reason.contains("answers no --drive dev intents"),
+        "{reason}"
+    );
 }

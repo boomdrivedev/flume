@@ -49,9 +49,9 @@ pub mod usage;
 use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
-    HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, HostUsage, LabelHeld,
-    PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, SetVersions, StartHold,
-    Stream, StreamDisplay, StreamHeld, TelemetryTable,
+    ContextSource, HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource,
+    HostUsage, LabelHeld, PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret,
+    SetVersions, StartHold, Stream, StreamDisplay, StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -383,6 +383,10 @@ impl Host for RealHost {
         self.recipient.clone()
     }
 
+    fn context_sources(&self) -> BTreeMap<String, ContextSource> {
+        self.config.context.clone()
+    }
+
     /// The configuration's settings as this command read it. The engine
     /// is built for each command, so each start reads the host's
     /// configuration as it stands
@@ -412,6 +416,8 @@ impl Host for RealHost {
                 .cloned()
                 .unwrap_or_default(),
             every_agent: config.every_agent.clone(),
+            servers: config.servers,
+            plugins: config.plugins.clone(),
         }
     }
 

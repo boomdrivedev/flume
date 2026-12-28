@@ -159,6 +159,7 @@ impl Engine {
             priority_from: PriorityFrom::Role,
             stream: Some(stream_of(address).into()),
             intent: run.intent.clone(),
+            intent_brief: run.intent_brief.clone(),
             every_stage: run.agents.every_stage.clone(),
             settings: run.agents.stages.clone(),
             ..Launch::default()

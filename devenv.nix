@@ -170,6 +170,45 @@ let
     '';
   };
 
+  # The Codex that the check-tools tests read, for them alone. To bump: the
+  # version and the four checksums of the release's .zst files.
+  codexVersion = "0.179.0";
+  codexAssets = {
+    aarch64-darwin = {
+      target = "aarch64-apple-darwin";
+      sha256 = "11189a6281f11f5968cccdab91c5afa8a8458003c965ba84b5655d8598eba2df";
+    };
+    x86_64-darwin = {
+      target = "x86_64-apple-darwin";
+      sha256 = "a0e5dc61d25a7180a9413f9105053326894c99786aee17f8cb81939ab08dbe77";
+    };
+    aarch64-linux = {
+      target = "aarch64-unknown-linux-musl";
+      sha256 = "6ee653e0839d62a12f6ac2697b85a12b588be8df727f18bf3735db428806ae19";
+    };
+    x86_64-linux = {
+      target = "x86_64-unknown-linux-musl";
+      sha256 = "41ab5ebc88aabcbb53c854431142fbff32feb89a575f8a4a69699ed516a6fb6e";
+    };
+  };
+  codexAsset = codexAssets.${pkgs.stdenv.hostPlatform.system};
+  codex = pkgs.stdenvNoCC.mkDerivation {
+    pname = "codex";
+    version = codexVersion;
+    src = pkgs.fetchurl {
+      url = "https://github.com/openai/codex/releases/download/rust-v${codexVersion}/codex-${codexAsset.target}.zst";
+      inherit (codexAsset) sha256;
+    };
+    dontUnpack = true;
+    dontStrip = true;
+    nativeBuildInputs = [ pkgs.zstd ];
+    installPhase = ''
+      mkdir -p $out/bin
+      unzstd -q $src -o $out/bin/codex
+      chmod 755 $out/bin/codex
+    '';
+  };
+
   # nixpkgs' builds, as devenv.lock gives them, are asserted to be the versions
   # named here, so a lock that moves one fails to evaluate.
   typescriptVersion = "7.0.2";
@@ -298,13 +337,14 @@ let
   };
 
   # To bump: the version, and the three checksums from the release's assets.
-  # The claims profile refuses a boom older than 0.38.0. boom publishes no
-  # x86_64-darwin build.
-  boomVersion = "0.38.0";
+  # The claims profile refuses a boom older than 0.38.0, and reads its version
+  # from the boom.version beside it, which the release's archive leaves to the
+  # package. boom publishes no x86_64-darwin build.
+  boomVersion = "0.51.0";
   boomHashes = {
-    aarch64-darwin = "033255266cc91e7b8e1d50688e8ab25d6775ba7a252b2fb9792bb85444e6b0c8";
-    aarch64-linux = "a227371826c8cf2123420dac68254c06974a00dcbca42bc65131ee97b60a84ba";
-    x86_64-linux = "8718cc42bdad3c85940ff7837b95601324bb4a82a48e130ac913c1587467565d";
+    aarch64-darwin = "7637d88b258fda4683ff4d12c18e3a0199b887998d74c0b0375f3ffe9a8beb1a";
+    aarch64-linux = "1a1d57d17f6fdbecbcf36be0d24f254129cec2daf7476ebc4e4c75b091beed55";
+    x86_64-linux = "1e9b9271b189c1f1620fa3fa3055f44193c84f5a154be9f35c5b19954bab0c78";
   };
   boomSystem = pkgs.stdenv.hostPlatform.system;
   boom = pkgs.stdenv.mkDerivation {
@@ -320,6 +360,7 @@ let
     installPhase = ''
       runHook preInstall
       install -Dm755 -t $out/bin boom
+      echo "${boomVersion}" > $out/bin/boom.version
       runHook postInstall
     '';
   };
@@ -374,6 +415,7 @@ in
     vale
     allium
     claude
+    codex
     typescript
     openspec
     inputs.plugin-openspec.packages.${pkgs.stdenv.hostPlatform.system}.check-openspec

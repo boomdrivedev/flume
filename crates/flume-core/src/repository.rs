@@ -456,6 +456,8 @@ mod tests {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            standing: None,
+            context: None,
         }];
         kind
     }

@@ -44,6 +44,7 @@ pub mod launching;
 pub mod list;
 pub mod live_controls;
 pub mod made_things;
+pub mod memories;
 pub mod merge_requests;
 pub mod message_delivery;
 pub mod messages;
@@ -53,6 +54,7 @@ pub mod offered_launches;
 pub mod open;
 pub mod open_sessions;
 pub mod own_settings;
+pub mod piece_rules;
 pub mod place_line;
 pub mod place_status;
 pub mod places;
@@ -66,9 +68,12 @@ pub mod role_waking;
 pub mod running_through;
 pub mod selected;
 pub mod sent_notes;
+pub mod session_contents;
 pub mod sessions;
 pub mod settling;
+pub mod stage_context;
 pub mod stage_runs;
+pub mod standing_prompt;
 pub mod standing_roles;
 pub mod start_integrity;
 pub mod starts;
@@ -127,6 +132,8 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(repeating_stages::scenarios());
     every.extend(streams::scenarios());
     every.extend(sessions::scenarios());
+    every.extend(session_contents::scenarios());
+    every.extend(memories::scenarios());
     every.extend(labels::scenarios());
     every.extend(host_layers::scenarios());
     every.extend(account_pools::scenarios());
@@ -140,6 +147,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(hibernation::scenarios());
     every.extend(base_places::scenarios());
     every.extend(open_sessions::scenarios());
+    every.extend(standing_prompt::scenarios());
     every.extend(standing_roles::scenarios());
     every.extend(relay::scenarios());
     every.extend(telemetry::scenarios());
@@ -157,5 +165,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(decisions::scenarios());
     every.extend(clones::scenarios());
     every.extend(titles::scenarios());
+    every.extend(stage_context::scenarios());
+    every.extend(piece_rules::scenarios());
     every
 }

@@ -560,19 +560,25 @@ impl Engine {
         (memory, now)
     }
 
-    /// How long until the clock rings for the first place, none where no
-    /// place waits for a time.
+    /// How long until the clock rings for the first place, or for a stage whose
+    /// source may be asked again, none where nothing waits for a time.
     pub fn rings_in(&self) -> Option<Seconds> {
         let (memory, now) = self.reckoned();
         let first = memory.places.values().filter_map(Entry::at).min();
-        first.map(|at| at.saturating_sub(now))
+        let first = first.map(|at| at.saturating_sub(now));
+        first
+            .into_iter()
+            .chain(self.unread_contexts.next(now))
+            .min()
     }
 
     /// The places that the clock rings for now, whose time has come, the
     /// earliest first. It rings for none of them again within a minute, unless
-    /// a settle of the place begins.
+    /// a settle of the place begins. Where a source that a stage waits on may
+    /// be asked again, it wakes the seats, which start the stage.
     pub fn ring(&self) -> Vec<PlaceId> {
         let (mut memory, now) = self.reckoned();
+        memory.seats |= self.unread_contexts.rings(now);
         let mut rung: Vec<(Seconds, PlaceId)> = vec![];
         for entry in memory.places.values_mut() {
             if let Some(at) = entry.at().filter(|at| *at <= now) {

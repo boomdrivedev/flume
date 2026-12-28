@@ -1,7 +1,7 @@
 use crate::{lock, FakeGit, Gate, Log};
 use flume_seams::{
-    BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
-    ReadyStep, Removed, Revision, TakenUp,
+    Answered, BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef,
+    Readiness, ReadyStep, Removed, Revision, TakenUp,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -44,6 +44,8 @@ pub struct FakePlace {
     remove_gate: Mutex<Option<Gate>>,
     /// The gate each make of a worktree waits at.
     make_gate: Mutex<Option<Gate>>,
+    /// The gate each answer of a command waits at.
+    answer_gate: Mutex<Option<Gate>>,
     pub log: Log,
 }
 
@@ -67,6 +69,15 @@ struct PlaceState {
     in_the_way: BTreeMap<String, String>,
     /// Each repository whose checkout is refused, with why.
     refused_checkouts: BTreeMap<String, String>,
+    /// What a command answers, by its last word.
+    answers: BTreeMap<String, Answered>,
+    /// What a command prints whose input holds the first of each two, before
+    /// what its last word answers.
+    answers_to: Vec<(String, String)>,
+    /// The variables that each command was given, in the order run.
+    answer_envs: Vec<BTreeMap<String, String>>,
+    /// What each command of a repository read on its standard input.
+    answer_inputs: Vec<String>,
 }
 
 /// The fake's word for a checkout's branch, which is none: git's own.
@@ -80,6 +91,7 @@ impl FakePlace {
             ready_gate: Mutex::default(),
             remove_gate: Mutex::default(),
             make_gate: Mutex::default(),
+            answer_gate: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -99,6 +111,49 @@ impl FakePlace {
         let gate = Gate::default();
         *lock(&self.make_gate) = Some(gate.clone());
         gate
+    }
+
+    /// A command of a repository whose input holds `asked` prints `text`.
+    pub fn set_answer_to(&self, asked: &str, text: &str) {
+        let mut state = lock(&self.state);
+        state.answers_to.retain(|(held, _)| held != asked);
+        state.answers_to.push((asked.into(), text.into()));
+    }
+
+    /// Each command of a repository from now on waits at a gate until the
+    /// test opens it, once it is logged; it answers the gate.
+    pub fn hold_answers(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.answer_gate) = Some(gate.clone());
+        gate
+    }
+
+    /// A command whose last word is `word` prints `text`.
+    pub fn set_answer(&self, word: &str, text: &str) {
+        let text = text.into();
+        lock(&self.state)
+            .answers
+            .insert(word.into(), Answered::Printed { text });
+    }
+
+    /// A command whose last word is `word` gives no text, for `why`.
+    pub fn fail_answer(&self, word: &str, why: &str) {
+        let why = why.into();
+        lock(&self.state)
+            .answers
+            .insert(word.into(), Answered::Not { why });
+    }
+
+    /// What each command of a repository read on its standard input, in the
+    /// order run.
+    pub fn answer_inputs(&self) -> Vec<String> {
+        lock(&self.state).answer_inputs.clone()
+    }
+
+    /// The variables that each command of a repository was given, in the
+    /// order run.
+    pub fn answer_envs(&self) -> Vec<BTreeMap<String, String>> {
+        lock(&self.state).answer_envs.clone()
     }
 
     /// Each removal of a place from now on waits at a gate until the test
@@ -345,6 +400,41 @@ impl Place for FakePlace {
             }
         }
         Readiness { steps }
+    }
+
+    /// The command logged by the place's location and its words, answered as
+    /// scripted for what it is asked, else for its last word, and failing where nothing is.
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.log
+            .push(format!("answer {} {}", place.location, words.join(" ")));
+        lock(&self.state).answer_envs.push(env.clone());
+        lock(&self.state).answer_inputs.push(input.into());
+        let gate = lock(&self.answer_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
+        let last = words.last().cloned().unwrap_or_default();
+        let state = lock(&self.state);
+        let to = state
+            .answers_to
+            .iter()
+            .find(|(asked, _)| input.contains(asked.as_str()));
+        if let Some((_, text)) = to {
+            return Answered::Printed { text: text.clone() };
+        }
+        state
+            .answers
+            .get(&last)
+            .cloned()
+            .unwrap_or_else(|| Answered::Not {
+                why: format!("nothing is scripted for {last}"),
+            })
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {

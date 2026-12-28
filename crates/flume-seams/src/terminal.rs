@@ -908,6 +908,19 @@ pub trait Terminal: Send + Sync {
         Ok(())
     }
 
+    /// The command that a program of `kind` runs at its session's start to
+    /// tell the terminal its state, under the login environment with `env`
+    /// over it, none by default for a terminal that needs none; or why
+    /// there is none where the terminal needs one, so the start is refused
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn session_hook(
+        &self,
+        _kind: &str,
+        _env: &BTreeMap<String, String>,
+    ) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
     /// One watch on the exit of the agent or run under `agent`, armed by
     /// one read within the terminal's bound, so an agent already gone, or
     /// one the terminal never opened, is heard exited at its first answer;

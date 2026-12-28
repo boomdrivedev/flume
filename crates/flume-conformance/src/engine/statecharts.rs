@@ -542,6 +542,7 @@ fn a_rule_flume_does_not_bind(_: &()) -> Outcome {
     let rule = ChartAgents::Rule {
         rule: "every-persona-definition".into(),
         pattern: Some("personas/*.md".into()),
+        names: Box::default(),
     };
     let reason = refused_whole(&world, one(&one_stage(false, "stage", ON_PASSED), rule))?;
     ensure!(
@@ -678,6 +679,7 @@ pub fn persona() -> Kind {
                 ChartAgents::Rule {
                     rule: "every-file".into(),
                     pattern: Some("personas/*.md".into()),
+                    names: Box::default(),
                 },
                 Deliverable::CommittedReport {
                     path: "results/{{file}}".into(),

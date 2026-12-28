@@ -2,6 +2,7 @@
 //! opens came to, their prompts, and the stages that start afresh or resume.
 
 use super::on_start;
+use crate::context::ContextUnread;
 use crate::joined::known;
 use crate::live::LiveRead;
 use crate::machine::decide::{Decides, Step};
@@ -122,6 +123,8 @@ pub(crate) struct PromptRead {
     pub head: Revision,
     /// The task group that a repetition is given.
     pub group: Option<GroupHeld>,
+    /// The start's standing prompt; none where no part of it is there.
+    pub standing: Option<String>,
     /// The prompt's text and the words that the start keeps as its own, or
     /// the part that nothing fills
     /// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
@@ -148,6 +151,8 @@ pub(crate) struct AgentOpening {
     /// The stage's move from the account that its last start ran under.
     pub moved: Option<AccountMove>,
     pub start_record: StartRecord,
+    /// What its session is started with, as its profile found it.
+    pub holds: Option<Held>,
     pub may_name: Vec<String>,
     pub conversation: Option<Conversation>,
     pub session: Option<SessionHeld>,
@@ -189,6 +194,12 @@ pub(crate) struct StageClaimed {
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     pub made_from: usize,
     pub boom: Option<BoomEntry>,
+    /// Whether a command gives part of the start's context, and its session
+    /// does not hold it from its own start.
+    pub wants_context: bool,
+    /// Whether that context was read for this start, or why not; none where
+    /// no read was made yet.
+    pub context: Option<Result<(), ContextUnread>>,
     pub prompt: Option<PromptRead>,
     pub opening: Option<AgentOpening>,
 }
@@ -199,6 +210,9 @@ pub(crate) enum Claimed {
     /// Nothing is written: the claim wants the prompt read for the state as
     /// it stands now.
     ReadPrompt,
+    /// Nothing is written: nothing else refuses the start or has it wait,
+    /// and the claim wants its stage's context read.
+    ReadContext,
     /// Nothing is written: the claim wants what the start opens with read.
     ReadOpening,
     /// The start is not made, for this.
@@ -317,9 +331,13 @@ impl Decides for StageClaimed {
             }
         };
         let (identity, head) = (&prompt.identity, &prompt.head);
+        // No agent starts short of what a source of its context gives: the
+        // stage waits, as one with no usable account does
+        // (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+        let short = self.no_account || matches!(self.context, Some(Err(_)));
         match self.order {
-            None if self.no_account => return waits(),
-            Some(order) if self.no_account || prompt.waits => {
+            None if short => return waits(),
+            Some(order) if short || prompt.waits => {
                 let stage = &mut held.stages[index];
                 self.wait(stage, order);
                 if self.resumes.is_none() {
@@ -334,6 +352,9 @@ impl Decides for StageClaimed {
                 return waits();
             }
             _ => {}
+        }
+        if self.wants_context && self.context.is_none() {
+            return Step::Keep(Claimed::ReadContext);
         }
         let Some(opening) = &self.opening else {
             return Step::Keep(Claimed::ReadOpening);
@@ -418,6 +439,10 @@ impl Decides for StageClaimed {
             from: opening.from.clone(),
             account: opening.account.clone(),
             start_record: opening.start_record.clone(),
+            holds: opening.holds.clone(),
+            standing: Some(StandingHeld {
+                text: prompt.standing.clone(),
+            }),
             record: None,
             prompt: Prompt {
                 text,
@@ -597,6 +622,8 @@ impl Decides for RunClaimed {
             from: BTreeMap::new(),
             account: None,
             start_record: opening.start_record.clone(),
+            holds: None,
+            standing: None,
             record: None,
             prompt: Prompt::default(),
             begun_at: None,
