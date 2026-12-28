@@ -15,7 +15,7 @@
 # an old key
 2 | kinds.chore.stream | a place's stream is given by the host's selectors, as [[selectors]] match = { kind = "chore" } stream = "work"
 # a secret in a value
-4 | plugins.queue | <set> is not the absolute path of its folder
+4 | plugins.queue | "<set>" is not the absolute path of its folder
 # a secret on a line of its own
 2 | - | the file is not TOML
 # a secret in a value left open
