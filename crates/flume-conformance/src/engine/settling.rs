@@ -458,12 +458,17 @@ fn the_record_read_in_the_places_folder(_: &()) -> Outcome {
         Some(StageState::Begun),
         "code, its record read in the place's folder"
     );
+    // Building the start's command and asking what its session holds, before
+    // anything opens, read no record
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    let reads_none = ["command", "holds"];
     let elsewhere: Vec<String> = world
         .agent
         .log
         .calls()
         .into_iter()
-        .filter(|call| !call.starts_with("command") && !call.ends_with(&format!(" in {folder}")))
+        .filter(|call| !reads_none.contains(&call.split(' ').next().unwrap_or_default()))
+        .filter(|call| !call.ends_with(&format!(" in {folder}")))
         .collect();
     ensure_eq!(
         elsewhere,

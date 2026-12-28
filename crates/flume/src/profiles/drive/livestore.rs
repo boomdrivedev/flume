@@ -2353,7 +2353,11 @@ mod tests {
                 .map_err(|unfit| unfit.to_string())
             };
             assert_eq!(said(value), Ok(()), "{event} {at}");
-            let secret = format!("holds a secret in its field `{at}`");
+            // The refusal names the field, the line and the form, never the
+            // token (no-tool-repeats-a-secret-or-a-private-name).
+            let secret = format!(
+                "holds a secret in its field `{at}`, on line 1: a token with a known opening"
+            );
             assert_eq!(said(&token), Err(secret), "{event} {at}");
             if at != "/record_path" {
                 let path = format!("holds a path of the computer in its field `{at}`");

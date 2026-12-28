@@ -1513,9 +1513,12 @@ fn nothing_submitted_asks_nothing(_: &()) -> Outcome {
     world.engine().settle(None);
     ensure_eq!(
         world.queue.asks(),
-        vec![format!(
-            "read_submission {REPOSITORY} fix/one fix/three fix/two"
-        )],
+        vec![
+            format!("read_submission {REPOSITORY} fix/one fix/three fix/two"),
+            // The landed fix is removed, and flume host releases its claim of
+            // the worktree before that (a-worktree-names-its-one-submitter).
+            format!("release_worktree {}", landed.0),
+        ],
         "asked by a settle that names no place"
     );
     ensure!(world.held(&landed).is_none(), "the landed fix is kept");

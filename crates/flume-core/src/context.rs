@@ -535,13 +535,19 @@ impl Engine {
     }
 
     /// The context that `wanted` asks for, each command run in the place, or
-    /// the first source that could not be asked. It is called under no lock
-    /// of the host's room, since a command may take its whole bound.
+    /// the first source that could not be asked. A stage that lists no entry
+    /// asks no source, so it waits on none, whatever could not be read
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    /// It is called under no lock of the host's room, since a command may
+    /// take its whole bound.
     pub(crate) fn read_context(
         &self,
         wanted: &ContextWanted,
     ) -> Result<StartContext, ContextUnread> {
         let place = &wanted.place;
+        if entries(&wanted.stage).is_empty() {
+            return Ok(StartContext::default());
+        }
         let sources = wanted.sources.as_ref().map_err(|why| ContextUnread {
             source: SOURCES.into(),
             why: why.clone(),

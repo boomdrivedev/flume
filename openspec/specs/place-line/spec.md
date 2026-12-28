@@ -78,12 +78,14 @@ A place's line in status SHALL be the line asked alone at the same state, so the
 Where a place's stage waits for room while a process runs the
 conversation its start would carry, or flume cannot read whether one
 does, the line's state SHALL be `waiting on its session` in the place
-of `waiting for room` (49, 139, 207).
+of `waiting for room` (49, 139, 207). It SHALL be so as flume last read
+the session, which it reads again only once the host has room for the
+stage (`a-settle-reads-only-the-places-where-something-is-pending`).
 
 #### Scenario: A lost talk retried while its session runs
 
 - **WHEN** a lost talk is retried while its session is scripted live
-- **THEN** its line's state is `waiting on its session`, and `waiting for room` once the session ends while the host has no room (49, 70, 207)
+- **THEN** its line's state is `waiting on its session`, still so once the session ends while the host has no room, and talk starts once the host has room (49, 70, 207)
 
 ### Requirement: The line reads asking from the held state where the profile reads none
 

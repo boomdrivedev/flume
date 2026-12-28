@@ -1433,7 +1433,7 @@ A settle of a place that has nothing submitted SHALL ask the merge queue nothing
 #### Scenario: A settle that names no place
 
 - **WHEN** the same scenario holds three such fixes of one repository, one landed by a hand, and settles naming no place
-- **THEN** the fake merge queue is read once, and the landed fix is over and tidied
+- **THEN** the fake merge queue is read once, and the landed fix is over and tidied, the claim of its worktree released (`a-worktree-names-its-one-submitter`)
 
 ### Requirement: A submitted place's state comes from what was heard
 
