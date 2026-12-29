@@ -1748,7 +1748,7 @@ fn an_agent_lost_after_it_came_to_its_end(_: &()) -> Outcome {
     carrying(&world);
     let id = drafting(&world, false)?;
     delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     world.host.advance(60);
     world.message(&id, "ops", "add the term too")?;
     let resumed = draft_resumed(1, 1);
@@ -1772,11 +1772,11 @@ fn an_agent_lost_after_it_came_to_its_end(_: &()) -> Outcome {
 
 /// The paper place `cache` whose draft, its session carried, was lost in its
 /// turn with a@1 proposed, and which ada's accept of a@1 then resumed, the
-/// resumed agent coming up working: the place.
+/// resumed agent at work on its prompt: the place.
 fn resumed_by_an_accept(world: &World) -> Result<PlaceId, String> {
     carrying(world);
     let id = standing_still(world, Still::Lost)?;
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     accepted_now(world, &id, PAPER);
     let draft = stage_of(world, &id, "draft")?;
     let start = draft.start.ok_or("draft holds no start")?;
@@ -2030,7 +2030,7 @@ fn a_statecharts_session_that_was_cut_off(_: &()) -> Outcome {
     world.host.advance(60);
     statecharts::settles(&world, &id, 2);
     sessions_are(&world, &id, [StageState::Lost, StageState::Hibernating])?;
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     accepted_now(&world, &id, CHARTED);
     world.settle(&id);
     let resumed = Identity { resume: 1, ..first };
@@ -2479,10 +2479,10 @@ fn a_drop_drops_a_place_that_stands_still(_: &()) -> Outcome {
     Ok(())
 }
 
-/// ada sends a@1 back in entry 14 with two notes, a resumed agent coming up
-/// working, and the place settles.
+/// ada sends a@1 back in entry 14 with two notes, a resumed agent working from
+/// its prompt on, and the place settles.
 fn sent_back_now(world: &World, id: &PlaceId) {
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     world.host.advance(60);
     world.claim_store.answer(
         PAPER,
