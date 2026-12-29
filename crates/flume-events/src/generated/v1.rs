@@ -1,5 +1,40 @@
 // Written by `weir schema gen` from version 1 of the store's schema. Do not edit it by hand.
 #![allow(clippy::all, clippy::pedantic, clippy::nursery, missing_docs)]
+///What the person gave for one part: options, a number or words, and words beside either.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub struct Answer {
+    ///The number that they set. Left out where they set none.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub number: ::std::option::Option<f64>,
+    ///Each option that they picked, by its `id`.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub options: ::std::vec::Vec<PartId>,
+    ///Their own words, at most 8,000 characters. A member or a team that they mention stands as `<@`, its id and `>`.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub words: ::std::option::Option<::std::string::String>,
+}
+///A person's answer to a set, whole: what they gave for each part, by the part's `id`. A part with no `id` answers under its place in the set, from 1, so a question with its text alone answers under `1`. A part that they left empty has no entry.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct Answers(pub ::std::collections::BTreeMap<::std::string::String, Answer>);
+impl ::std::ops::Deref for Answers {
+    type Target = ::std::collections::BTreeMap<::std::string::String, Answer>;
+    fn deref(&self) -> &::std::collections::BTreeMap<::std::string::String, Answer> {
+        &self.0
+    }
+}
+impl ::std::convert::From<Answers>
+for ::std::collections::BTreeMap<::std::string::String, Answer> {
+    fn from(value: Answers) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::collections::BTreeMap<::std::string::String, Answer>>
+for Answers {
+    fn from(value: ::std::collections::BTreeMap<::std::string::String, Answer>) -> Self {
+        Self(value)
+    }
+}
 ///A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(tag = "act")]
@@ -178,7 +213,7 @@ pub struct MoveAnswered {
     pub id: MoveId,
     pub lease: Lease,
     pub place: PlaceId,
-    ///What flume says of the move: why it did not do it, or, for a move done, what the act refused after it took the move; or null.
+    ///What flume says of the move: why it did not do it, as where its `answers` do not fit the question's set, or, for a move done, what the act refused after it took the move; or null.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
 }
@@ -212,6 +247,9 @@ impl ::std::convert::From<::std::string::String> for MoveId {
 )]
 #[event(name = "v1.MoveMade")]
 pub struct MoveMade {
+    ///The answer to a question that was asked as a set, the `question_set` of its `v10.QuestionAsked`, whole, by each part. Left out for each other move, for a question with its text alone, and where the member answered in one text, which `words` then holds. All of it fits the claim that the member signs, whose payload `v9.MoveSigned` limits. Flume holds it to the question's set: each part and each option is there; each part that is asked and is not `optional` has an answer; a part whose `only_if` is not picked has none; a number is within `least` and `most`, and so is the count of the options picked of `several`; `one` takes one option; no option stands twice; and an entry holds an option, a number or words. Own words alone answer any part. Where one of these fails, `v1.MoveAnswered` has `done` false and says why in its words.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub answers: ::std::option::Option<Answers>,
     ///The member's id.
     pub by: ::std::string::String,
     pub id: MoveId,
@@ -221,7 +259,7 @@ pub struct MoveMade {
     pub move_: Move,
     pub place: PlaceId,
     pub question: QuestionId,
-    ///The answer's or the hold's words; null for a retry and a drop.
+    ///The answer's or the hold's words; null for a retry, for a drop and for an answer that gives `answers`, so that the answer is said once. Flume then writes the one text of the answer itself, from the question's set and `answers`, and so does the page where it shows the answer.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
 }
@@ -238,6 +276,26 @@ pub enum Outcome {
     Lost,
     #[serde(rename = "never-begun")]
     NeverBegun,
+}
+///A part's or an option's name: lowercase letters `a` to `z` and digits, in words joined by one hyphen, 64 characters at most.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct PartId(pub ::std::string::String);
+impl ::std::ops::Deref for PartId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<PartId> for ::std::string::String {
+    fn from(value: PartId) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for PartId {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
 }
 ///A place's work ended: landed, dropped, done or refused, with the commit that landed, and when flume read or took the end. A place ends once.
 #[derive(
@@ -417,7 +475,7 @@ pub struct QuestionMovesChanged {
     pub place: PlaceId,
     pub question: QuestionId,
 }
-///A change of the words of a question that the place still waits on, by the question's id: its words now, and when flume read them. A wait keeps its question while it is the same move, and its own words can change, as a failed readiness that fails again at another step.
+///A change of the words of a question that the place still waits on, by the question's id: its words now, and when flume read them. A wait keeps its question while it is the same move, and its own words can change, as a failed readiness that fails again at another step. It is for a question with its text alone: a set never changes under its question's id, and a changed set is a new question.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -512,6 +570,34 @@ impl ::std::convert::From<::std::string::String> for Time {
         Self(value)
     }
 }
+impl ::livestore_schema::SchemaType for Answer {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "number",
+                <::std::option::Option<f64> as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "options",
+                <::std::vec::Vec<PartId> as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "words",
+                <::std::option::Option<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for Answers {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::collections::BTreeMap<
+            ::std::string::String,
+            Answer,
+        > as ::livestore_schema::SchemaType>::schema()
+    }
+}
 impl ::livestore_schema::SchemaType for ControlAct {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::union([
@@ -601,6 +687,11 @@ impl ::livestore_schema::SchemaType for Outcome {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for PartId {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
 impl ::livestore_schema::SchemaType for PlaceId {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
@@ -626,7 +717,7 @@ impl ::livestore_schema::SchemaType for Time {
 pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
     number: 1,
     shared: ::std::option::Option::Some(
-        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$comment\": \"The definitions that version 1's events share.\",\n  \"$defs\": {\n    \"place_id\": {\n      \"description\": \"A place's id in flume's store: the 32 hexadecimal digits of its launch's trace.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"launch_id\": {\n      \"description\": \"A launch's id, as planning gives it.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 64,\n      \"pattern\": \"^[A-Za-z0-9_-]+$\"\n    },\n    \"time\": {\n      \"description\": \"A moment, in RFC 3339 in UTC.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"lease\": {\n      \"description\": \"The launch and the number of the lease that a place runs under, or null for a place that no lease gave.\",\n      \"type\": [\"object\", \"null\"],\n      \"additionalProperties\": false,\n      \"required\": [\"launch\", \"number\"],\n      \"properties\": {\n        \"launch\": { \"$ref\": \"#/$defs/launch_id\" },\n        \"number\": { \"type\": \"integer\", \"minimum\": 1, \"maximum\": 9007199254740991 }\n      }\n    },\n    \"run_id\": {\n      \"description\": \"A run's id: a UUID version 7, hyphenated and in lower case, which the start makes before flume opens the run's agent.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"question_id\": {\n      \"description\": \"A question's id: a UUID version 7, hyphenated and in lower case, of the time flume first read the question, which flume makes when it first asks the question and keeps for it.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"move_id\": {\n      \"description\": \"A member's move's id: a UUID version 7, hyphenated and in lower case, which the member's page makes when it makes the move.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"move\": {\n      \"description\": \"A move on a place's question: answer it, retry the stage or the submission it waits on, hold the move it waits on, or drop the place.\",\n      \"type\": \"string\",\n      \"enum\": [\"answer\", \"retry\", \"hold\", \"drop\"]\n    },\n    \"outcome\": {\n      \"description\": \"How a run ended, in status's word for it: it delivered, it ended short, it finished, its agent was lost, or its prompt was never begun.\",\n      \"type\": \"string\",\n      \"enum\": [\"delivered\", \"ended-short\", \"finished\", \"lost\", \"never-begun\"]\n    },\n    \"ended\": {\n      \"description\": \"Why a place's work ended: its submission landed, it was dropped, it was done, or its launch made no place.\",\n      \"type\": \"string\",\n      \"enum\": [\"landed\", \"dropped\", \"done\", \"refused\"]\n    },\n    \"control_act\": {\n      \"description\": \"A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.\",\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"stream\"],\n          \"properties\": {\n            \"act\": { \"const\": \"pause\" },\n            \"stream\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"stream\"],\n          \"properties\": {\n            \"act\": { \"const\": \"resume\" },\n            \"stream\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"stream\"],\n          \"properties\": {\n            \"act\": { \"const\": \"drain\" },\n            \"stream\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"place\", \"priority\"],\n          \"properties\": {\n            \"act\": { \"const\": \"reprioritise\" },\n            \"place\": { \"$ref\": \"#/$defs/place_id\" },\n            \"priority\": { \"type\": \"integer\", \"maximum\": 9007199254740991 }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"place\", \"stream\"],\n          \"properties\": {\n            \"act\": { \"const\": \"move\" },\n            \"place\": { \"$ref\": \"#/$defs/place_id\" },\n            \"stream\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 }\n          }\n        }\n      ]\n    }\n  }\n}\n",
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$comment\": \"The definitions that version 1's events share. A question's answers are as version 1 of `formats/questions` held them when they came here, and are stable here.\",\n  \"$defs\": {\n    \"place_id\": {\n      \"description\": \"A place's id in flume's store: the 32 hexadecimal digits of its launch's trace.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"launch_id\": {\n      \"description\": \"A launch's id, as planning gives it.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 64,\n      \"pattern\": \"^[A-Za-z0-9_-]+$\"\n    },\n    \"time\": {\n      \"description\": \"A moment, in RFC 3339 in UTC.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"lease\": {\n      \"description\": \"The launch and the number of the lease that a place runs under, or null for a place that no lease gave.\",\n      \"type\": [\"object\", \"null\"],\n      \"additionalProperties\": false,\n      \"required\": [\"launch\", \"number\"],\n      \"properties\": {\n        \"launch\": { \"$ref\": \"#/$defs/launch_id\" },\n        \"number\": { \"type\": \"integer\", \"minimum\": 1, \"maximum\": 9007199254740991 }\n      }\n    },\n    \"run_id\": {\n      \"description\": \"A run's id: a UUID version 7, hyphenated and in lower case, which the start makes before flume opens the run's agent.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"question_id\": {\n      \"description\": \"A question's id: a UUID version 7, hyphenated and in lower case, of the time flume first read the question, which flume makes when it first asks the question and keeps for it.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"move_id\": {\n      \"description\": \"A member's move's id: a UUID version 7, hyphenated and in lower case, which the member's page makes when it makes the move.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"move\": {\n      \"description\": \"A move on a place's question: answer it, retry the stage or the submission it waits on, hold the move it waits on, or drop the place.\",\n      \"type\": \"string\",\n      \"enum\": [\"answer\", \"retry\", \"hold\", \"drop\"]\n    },\n    \"outcome\": {\n      \"description\": \"How a run ended, in status's word for it: it delivered, it ended short, it finished, its agent was lost, or its prompt was never begun.\",\n      \"type\": \"string\",\n      \"enum\": [\"delivered\", \"ended-short\", \"finished\", \"lost\", \"never-begun\"]\n    },\n    \"ended\": {\n      \"description\": \"Why a place's work ended: its submission landed, it was dropped, it was done, or its launch made no place.\",\n      \"type\": \"string\",\n      \"enum\": [\"landed\", \"dropped\", \"done\", \"refused\"]\n    },\n    \"control_act\": {\n      \"description\": \"A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.\",\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"stream\"],\n          \"properties\": {\n            \"act\": { \"const\": \"pause\" },\n            \"stream\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"stream\"],\n          \"properties\": {\n            \"act\": { \"const\": \"resume\" },\n            \"stream\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"stream\"],\n          \"properties\": {\n            \"act\": { \"const\": \"drain\" },\n            \"stream\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"place\", \"priority\"],\n          \"properties\": {\n            \"act\": { \"const\": \"reprioritise\" },\n            \"place\": { \"$ref\": \"#/$defs/place_id\" },\n            \"priority\": { \"type\": \"integer\", \"maximum\": 9007199254740991 }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"act\", \"place\", \"stream\"],\n          \"properties\": {\n            \"act\": { \"const\": \"move\" },\n            \"place\": { \"$ref\": \"#/$defs/place_id\" },\n            \"stream\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 }\n          }\n        }\n      ]\n    },\n    \"part_id\": {\n      \"description\": \"A part's or an option's name: lowercase letters `a` to `z` and digits, in words joined by one hyphen, 64 characters at most.\",\n      \"type\": \"string\",\n      \"maxLength\": 64,\n      \"pattern\": \"^[a-z0-9]+(-[a-z0-9]+)*$\"\n    },\n    \"answers\": {\n      \"description\": \"A person's answer to a set, whole: what they gave for each part, by the part's `id`. A part with no `id` answers under its place in the set, from 1, so a question with its text alone answers under `1`. A part that they left empty has no entry.\",\n      \"type\": \"object\",\n      \"additionalProperties\": {\n        \"$ref\": \"#/$defs/answer\"\n      },\n      \"examples\": [\n        {\n          \"who\": {\n            \"options\": [\n              \"second\"\n            ]\n          }\n        },\n        {\n          \"days\": {\n            \"options\": [\n              \"late\",\n              \"high\"\n            ],\n            \"words\": \"And each one to another card.\"\n          }\n        },\n        {\n          \"limit\": {\n            \"number\": 300\n          }\n        },\n        {\n          \"told\": {\n            \"options\": [\n              \"yes\"\n            ]\n          },\n          \"from\": {\n            \"words\": \"help@example.com\"\n          }\n        },\n        {\n          \"1\": {\n            \"words\": \"12 Mill Lane\"\n          }\n        }\n      ]\n    },\n    \"answer\": {\n      \"description\": \"What the person gave for one part: options, a number or words, and words beside either.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"properties\": {\n        \"options\": {\n          \"description\": \"Each option that they picked, by its `id`.\",\n          \"type\": \"array\",\n          \"minItems\": 1,\n          \"items\": {\n            \"$ref\": \"#/$defs/part_id\"\n          }\n        },\n        \"number\": {\n          \"description\": \"The number that they set. Left out where they set none.\",\n          \"type\": \"number\"\n        },\n        \"words\": {\n          \"description\": \"Their own words, at most 8,000 characters. A member or a team that they mention stands as `<@`, its id and `>`.\",\n          \"type\": \"string\",\n          \"minLength\": 1,\n          \"maxLength\": 8000\n        }\n      }\n    }\n  }\n}\n",
     ),
     files: &[
         (
@@ -647,11 +738,11 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
         ),
         (
             "MoveAnswered",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"flume's answer to a member's move, by the move's id: done or not, what flume says of the move, the host, and when.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"id\", \"place\", \"lease\", \"done\", \"words\", \"host\", \"at\"],\n  \"properties\": {\n    \"id\": {\n      \"$ref\": \"shared.schema.json#/$defs/move_id\"\n    },\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"done\": {\n      \"type\": \"boolean\"\n    },\n    \"words\": {\n      \"description\": \"What flume says of the move: why it did not do it, or, for a move done, what the act refused after it took the move; or null.\",\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 8000\n    },\n    \"host\": {\n      \"description\": \"The host's own id for the store's drive, as the attachment of the account that holds the drive names it, or null where no attachment holds the drive.\",\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 200\n    },\n    \"at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"id\": \"019ad3b0-1a00-7b11-8c22-3d44e55f6071\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"done\": true,\n      \"words\": null,\n      \"host\": null,\n      \"at\": \"2026-11-30T09:30:02Z\"\n    },\n    {\n      \"id\": \"019ad3b1-0460-7c22-9d33-4e55f6607182\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"done\": false,\n      \"words\": \"the question takes no move now, so it takes no retry\",\n      \"host\": \"deneb\",\n      \"at\": \"2026-11-30T09:31:02Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"flume's answer to a member's move, by the move's id: done or not, what flume says of the move, the host, and when.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"id\", \"place\", \"lease\", \"done\", \"words\", \"host\", \"at\"],\n  \"properties\": {\n    \"id\": {\n      \"$ref\": \"shared.schema.json#/$defs/move_id\"\n    },\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"done\": {\n      \"type\": \"boolean\"\n    },\n    \"words\": {\n      \"description\": \"What flume says of the move: why it did not do it, as where its `answers` do not fit the question's set, or, for a move done, what the act refused after it took the move; or null.\",\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 8000\n    },\n    \"host\": {\n      \"description\": \"The host's own id for the store's drive, as the attachment of the account that holds the drive names it, or null where no attachment holds the drive.\",\n      \"type\": [\"string\", \"null\"],\n      \"maxLength\": 200\n    },\n    \"at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"id\": \"019ad3b0-1a00-7b11-8c22-3d44e55f6071\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"done\": true,\n      \"words\": null,\n      \"host\": null,\n      \"at\": \"2026-11-30T09:30:02Z\"\n    },\n    {\n      \"id\": \"019ad3b1-0460-7c22-9d33-4e55f6607182\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"done\": false,\n      \"words\": \"the question takes no move now, so it takes no retry\",\n      \"host\": \"build-host\",\n      \"at\": \"2026-11-30T09:31:02Z\"\n    }\n  ]\n}\n",
         ),
         (
             "MoveMade",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A member's move on a place's question, by the question's id: the move, its words, the member who made it, and when.\",\n  \"x-permission\": \"boomdrive.rail.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"id\", \"place\", \"lease\", \"question\", \"move\", \"words\", \"by\", \"made_at\"],\n  \"properties\": {\n    \"id\": {\n      \"$ref\": \"shared.schema.json#/$defs/move_id\"\n    },\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"question\": {\n      \"$ref\": \"shared.schema.json#/$defs/question_id\"\n    },\n    \"move\": {\n      \"$ref\": \"shared.schema.json#/$defs/move\"\n    },\n    \"words\": {\n      \"description\": \"The answer's or the hold's words; null for a retry and a drop.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 8000\n    },\n    \"by\": {\n      \"description\": \"The member's id.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"made_at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"id\": \"019ad3b0-1a00-7b11-8c22-3d44e55f6071\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"question\": \"019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91\",\n      \"move\": \"answer\",\n      \"words\": \"main, as the brief names it.\",\n      \"by\": \"member-7f3a\",\n      \"made_at\": \"2026-11-30T09:30:00Z\"\n    },\n    {\n      \"id\": \"019ad3b1-0460-7c22-9d33-4e55f6607182\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"question\": \"019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081\",\n      \"move\": \"retry\",\n      \"words\": null,\n      \"by\": \"member-7f3a\",\n      \"made_at\": \"2026-11-30T09:31:00Z\"\n    },\n    {\n      \"id\": \"019ad3b1-eec0-7d33-ae44-5f6607718293\",\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"question\": \"019ad3a6-ec80-7f02-8b5d-2c4e6a8b0d13\",\n      \"move\": \"hold\",\n      \"words\": \"on the person's desk\",\n      \"by\": \"member-2b9c\",\n      \"made_at\": \"2026-11-30T09:32:00Z\"\n    },\n    {\n      \"id\": \"019ad3b2-d920-7e44-bf55-6077182930a4\",\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"question\": \"019ad3a6-ec80-7f02-8b5d-2c4e6a8b0d13\",\n      \"move\": \"drop\",\n      \"words\": null,\n      \"by\": \"member-2b9c\",\n      \"made_at\": \"2026-11-30T09:33:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A member's move on a place's question, by the question's id: the move, its words, the member who made it, and when.\",\n  \"x-permission\": \"boomdrive.rail.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"id\", \"place\", \"lease\", \"question\", \"move\", \"words\", \"by\", \"made_at\"],\n  \"properties\": {\n    \"id\": {\n      \"$ref\": \"shared.schema.json#/$defs/move_id\"\n    },\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"question\": {\n      \"$ref\": \"shared.schema.json#/$defs/question_id\"\n    },\n    \"move\": {\n      \"$ref\": \"shared.schema.json#/$defs/move\"\n    },\n    \"words\": {\n      \"description\": \"The answer's or the hold's words; null for a retry, for a drop and for an answer that gives `answers`, so that the answer is said once. Flume then writes the one text of the answer itself, from the question's set and `answers`, and so does the page where it shows the answer.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 8000\n    },\n    \"answers\": {\n      \"$ref\": \"shared.schema.json#/$defs/answers\",\n      \"description\": \"The answer to a question that was asked as a set, the `question_set` of its `v10.QuestionAsked`, whole, by each part. Left out for each other move, for a question with its text alone, and where the member answered in one text, which `words` then holds. All of it fits the claim that the member signs, whose payload `v9.MoveSigned` limits. Flume holds it to the question's set: each part and each option is there; each part that is asked and is not `optional` has an answer; a part whose `only_if` is not picked has none; a number is within `least` and `most`, and so is the count of the options picked of `several`; `one` takes one option; no option stands twice; and an entry holds an option, a number or words. Own words alone answer any part. Where one of these fails, `v1.MoveAnswered` has `done` false and says why in its words.\"\n    },\n    \"by\": {\n      \"description\": \"The member's id.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"made_at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"id\": \"019ad3b0-1a00-7b11-8c22-3d44e55f6071\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"question\": \"019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91\",\n      \"move\": \"answer\",\n      \"words\": \"main, as the brief names it.\",\n      \"by\": \"member-7f3a\",\n      \"made_at\": \"2026-11-30T09:30:00Z\"\n    },\n    {\n      \"id\": \"019ad3b1-0460-7c22-9d33-4e55f6607182\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"question\": \"019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081\",\n      \"move\": \"retry\",\n      \"words\": null,\n      \"by\": \"member-7f3a\",\n      \"made_at\": \"2026-11-30T09:31:00Z\"\n    },\n    {\n      \"id\": \"019ad3b1-eec0-7d33-ae44-5f6607718293\",\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"question\": \"019ad3a6-ec80-7f02-8b5d-2c4e6a8b0d13\",\n      \"move\": \"hold\",\n      \"words\": \"on the person's desk\",\n      \"by\": \"member-2b9c\",\n      \"made_at\": \"2026-11-30T09:32:00Z\"\n    },\n    {\n      \"id\": \"019ad3b2-d920-7e44-bf55-6077182930a4\",\n      \"place\": \"4bf92f3577b34da6a3ce929d0e0e4736\",\n      \"lease\": {\n        \"launch\": \"c0ffee00-1234-4abc-9def-0123456789ab\",\n        \"number\": 1\n      },\n      \"question\": \"019ad3a6-ec80-7f02-8b5d-2c4e6a8b0d13\",\n      \"move\": \"drop\",\n      \"words\": null,\n      \"by\": \"member-2b9c\",\n      \"made_at\": \"2026-11-30T09:33:00Z\"\n    },\n    {\n      \"id\": \"019b5406-0010-7a3c-9e21-4f0d6b7c8a91\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"question\": \"019b5404-0011-7a3c-9e21-4f0d6b7c8a91\",\n      \"move\": \"answer\",\n      \"words\": null,\n      \"answers\": {\n        \"who\": {\n          \"options\": [\"second\"],\n          \"words\": \"On a weekend, the lead.\"\n        }\n      },\n      \"by\": \"member-7f3a\",\n      \"made_at\": \"2026-12-25T09:29:58Z\"\n    }\n  ]\n}\n",
         ),
         (
             "PlaceEnded",
@@ -683,7 +774,7 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
         ),
         (
             "QuestionWordsChanged",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A change of the words of a question that the place still waits on, by the question's id: its words now, and when flume read them. A wait keeps its question while it is the same move, and its own words can change, as a failed readiness that fails again at another step.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"place\", \"lease\", \"question\", \"words\", \"at\"],\n  \"properties\": {\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"question\": {\n      \"$ref\": \"shared.schema.json#/$defs/question_id\"\n    },\n    \"words\": {\n      \"description\": \"What the question waits on now.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 8000\n    },\n    \"at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"question\": \"019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081\",\n      \"words\": \"not ready: build: exit 2\",\n      \"at\": \"2026-11-30T09:26:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"A change of the words of a question that the place still waits on, by the question's id: its words now, and when flume read them. A wait keeps its question while it is the same move, and its own words can change, as a failed readiness that fails again at another step. It is for a question with its text alone: a set never changes under its question's id, and a changed set is a new question.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"place\", \"lease\", \"question\", \"words\", \"at\"],\n  \"properties\": {\n    \"place\": {\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"lease\": {\n      \"$ref\": \"shared.schema.json#/$defs/lease\"\n    },\n    \"question\": {\n      \"$ref\": \"shared.schema.json#/$defs/question_id\"\n    },\n    \"words\": {\n      \"description\": \"What the question waits on now.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 8000\n    },\n    \"at\": {\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"lease\": null,\n      \"question\": \"019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081\",\n      \"words\": \"not ready: build: exit 2\",\n      \"at\": \"2026-11-30T09:26:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "StageEnded",

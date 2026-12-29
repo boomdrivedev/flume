@@ -5667,7 +5667,7 @@ fn relay_types_each_of_flumes_key_names_into_a_pane() {
     });
     assert_eq!(&fs::read(&cat).expect("what cat read")[before..], b"ab");
     assert!(
-        matches!(relay.screen(), RelayScreen::Shows { .. }),
+        matches!(relay.screen(), RelayScreen::Shows(_)),
         "the pane reads gone once every key was typed"
     );
 }

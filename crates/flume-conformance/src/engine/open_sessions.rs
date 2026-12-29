@@ -18,7 +18,7 @@ use super::repeating_stages::{branch, code_begun, GROUPS};
 use super::settling::{change_at_verify, construct_begun, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Act, Retry, WaitFor, Waits, ANSWER_RECORDED_WITHIN, KEEP_OPEN, POLL};
+use flume_core::{Act, Retry, WaitFor, Waits, KEEP_OPEN, POLL};
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
@@ -161,7 +161,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_message_once_the_agent_is_let_go,
         },
         Scenario {
-            name: "answer: a second stop-short from code's asking agent kept open while code still reads ended short, no act having handed it an answer, waits ten seconds for one to be recorded and is refused, code still waiting on its first answer",
+            name: "answer: a second stop-short from code's asking agent kept open, no answer to its first being taken, takes the place of the first under a key of its own, and code waits on its answer since then",
             cites: &["41", "42", "53", "198"],
             run: a_second_stop_short_with_no_answer_handed,
         },
@@ -316,6 +316,8 @@ fn answered_in_session(
             }),
             by: None,
             key: None,
+            answers: None,
+            typed: None,
         }),
         "the answer the stop-short's end holds"
     );
@@ -1266,6 +1268,8 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
             }),
             by: None,
             key: None,
+            answers: None,
+            typed: None,
         }),
         "the answer the stop-short's end holds"
     );
@@ -1440,27 +1444,27 @@ fn a_message_once_the_agent_is_let_go(_: &()) -> Outcome {
 
 fn a_second_stop_short_with_no_answer_handed(_: &()) -> Outcome {
     let world = World::new();
-    let (id, at) = asking(&world, "one")?;
-    let before = world.host.now();
-    let answer = world.engine().needs(
-        &code("one", 1).to_string(),
-        &secret(&world, &id, 0)?,
-        "And its text?",
-        StopKind::NeedsAnswer,
-    );
-    let reason = refused(&answer)?;
-    ensure!(
-        reason.contains("is not running"),
-        "the refusal's words: {reason}"
-    );
+    let (id, _) = asking(&world, "one")?;
+    world.host.advance(60);
+    let who = code("one", 1);
+    let at = stops_short(&world, &id, 0, &who, "And its text?", StopKind::NeedsAnswer)?;
+    world.settle(&id);
+    ensure_eq!(world.host.now(), at, "how long the stop-short waited");
+    let ends: Vec<(Option<String>, bool)> = short_ends(&world, &id, "code", 1)?
+        .iter()
+        .map(|end| (words_of(end), end.answer.is_some()))
+        .collect();
     ensure_eq!(
-        world.host.now() - before,
-        ANSWER_RECORDED_WITHIN,
-        "how long the stop-short waited for an answer to be recorded"
+        ends,
+        [
+            (Some(QUESTION.to_string()), false),
+            (Some("And its text?".to_string()), false),
+        ],
+        "the questions of code's first start, and whether each holds an answer"
     );
     ensure_eq!(
         end_of(&world, &id, "code")?.words,
-        Some(QUESTION.to_string()),
+        Some("And its text?".to_string()),
         "code's end's words"
     );
     waits_on_answer(&world, &id, "code", at)

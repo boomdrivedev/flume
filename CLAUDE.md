@@ -87,6 +87,10 @@ be running by hand. They need to be part of the merge sluice gate and
 then they could run by hand using `sluice exec`". `check-tools`
 runs before each landing on main, so nobody has to think of it, and again
 only where a file it reads changed; `check-live` stays out of every gate.
+The tasks placed on GitHub alone, here `site:release`, are off in main's
+gate and a bolt's since 28 December 2026, since GitHub's jobs can't fetch
+moon's plugins at their old address, until a Sluice that gives the new
+address runs in those jobs.
 Every test's git reads the fence of `tests/git-fence.gitconfig` as its global
 configuration, so it reaches only the remotes the tests make. Each check
 is tagged with its layer too:

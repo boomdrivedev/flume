@@ -26,7 +26,7 @@ The boom profile SHALL name a place's origin `elaboration:<repository>/<place>`.
 
 ### Requirement: The round is boom wait's answer
 
-The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s --json` on the place's drive, named with `--drive`. It SHALL read the exit with its `boom-wait/1` answer: 0 accepted, 3 sent back and 4 dropped, each with its acts and their notes, and 5 waiting with the versions that wait. Any other exit or answer, `boom-not-run/1` among them, SHALL be a read that could not run, with boom's words.
+The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s --json` on the place's drive, named with `--drive`. It SHALL read the exit with its `boom-wait/1` answer: 0 accepted, 3 sent back and 4 dropped, each with its acts and their notes, and 5 waiting with the versions that wait. Any other exit or answer, `boom-not-run/1` among them, SHALL be a read that could not run, with boom's words. It SHALL read the entry that proposed a version as the `proposed_in` of `boom show`.
 
 #### Scenario: Accepted
 
@@ -48,10 +48,47 @@ The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s
 - **WHEN** the stand-in boom exits 5 with a `boom-wait/1` answer whose `waiting` names `a@1`
 - **THEN** the round reads waiting on `a@1`
 
+#### Scenario: The entry of a version
+
+- **WHEN** the stand-in boom answers `boom show --json -- a@1` on the place's drive with a `boom-show` object whose `proposed_in` is 3711, or refuses
+- **THEN** the profile gives entry 3711 for `a@1`, or boom's words
+
 #### Scenario: Boom could not run
 
 - **WHEN** the stand-in boom exits 3 with a `boom-not-run/1` answer, and then boom is on no folder of `PATH`
 - **THEN** each read is one that could not run, the first with boom's words and the second naming boom
+
+### Requirement: The round on one version is boom wait's answer too
+
+The boom profile SHALL read the round on one version by `boom wait --timeout 0s --json -- <version>` on the place's drive, as it reads the round on an origin. The tools layer SHALL hold that read to the pinned boom too, on a version sent back while another of its origin waits.
+
+#### Scenario: The round on one version
+
+- **WHEN** the round on `a@1` alone is read on the drive `dev`, and the stand-in boom exits 5 with a `boom-wait/1` answer whose `waiting` names `a@1`
+- **THEN** the round reads waiting on `a@1`, and the stand-in recorded `--drive dev wait --timeout 0s --json -- a@1`
+
+### Requirement: A version is withdrawn by boom withdraw
+
+The boom profile SHALL read a version by `boom show --json` on the drive, named with `--drive`, before it withdraws it. It SHALL withdraw one whose `status` is `proposed` and whose `proposer` is an agent, by `boom withdraw` with the reason and that agent's `provenance` (`the-author-of-a-proposal-withdraws-it`). It SHALL ask boom no withdrawal of any other, which is closed or a person's.
+
+#### Scenario: A version withdrawn
+
+- **WHEN** the stand-in boom shows `a@1` proposed by an agent of the provenance `place study--cache, session 7`, and exits 0 at `boom withdraw`
+- **THEN** the version is withdrawn, and the stand-in recorded `withdraw` with `--drive`, the reason, that provenance and `a@1`
+
+#### Scenario: A version that is answered, or a person's
+
+- **WHEN** the stand-in boom shows `a@1` accepted, and then proposed by ada
+- **THEN** the first is closed and the second a person's, and the stand-in recorded no `withdraw` for either
+
+### Requirement: A withdrawal that boom does not take is read again
+
+Where `boom withdraw` does not exit 0, the boom profile SHALL read the version once more. One closed by then SHALL be closed, and any other SHALL be a withdrawal that could not run, with boom's words.
+
+#### Scenario: A withdrawal that boom refuses
+
+- **WHEN** the stand-in boom shows `a@1` proposed by an agent and refuses its withdrawal, and then exits 3 at `boom show` with a `boom-not-run/1` answer
+- **THEN** each could not run, with boom's words, and the first read the version once more after the refusal
 
 ### Requirement: The files that move with the store are its log's
 
@@ -102,7 +139,7 @@ The boom profile SHALL give the kinds of claims Boom keeps: invariant, decision,
 
 ### Requirement: The profile is held to the pinned boom by the claim store scenarios
 
-The tree SHALL pin boom 0.51.0, and the tools layer SHALL hold the boom profile to the claim store's scenarios against it, over a scratch store of a scratch drive: an origin named, a round that waits, and rounds that end accepted, sent back with a note, and withdrawn, and the notes a person sent on an accepted version, read after a position, and an intent read with the claims accepted under it.
+The tree SHALL pin boom 0.51.0, and the tools layer SHALL hold the boom profile to the claim store's scenarios against it, over a scratch store of a scratch drive: an origin named, a round that waits, and rounds that end accepted, sent back with a note, and withdrawn, a version withdrawn for the agent that proposed it, and the notes a person sent on an accepted version, read after a position, and an intent read with the claims accepted under it.
 
 #### Scenario: The claim store scenarios against boom
 

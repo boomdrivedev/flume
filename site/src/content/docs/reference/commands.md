@@ -17,9 +17,9 @@ sidebar:
 | `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
 | `flume stop <place>` | End the place's agent and nothing else. |
-| `flume finish <place>` | End a conversation's agent; the conversation counts as delivered. |
+| `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. |
 | `flume drop <place>` | Give up the place's work, and tidy it. |
-| `flume done <place>` | Declare complete the work of a place whose kind does not land, and tidy it. |
+| `flume done <place>` | Declare complete the work of a place whose kind does not land, and tidy it, where its last stage is `manual` or before its end. |
 | `flume priority <place> <n>` | Set the place's priority in the host's queue. |
 | `flume tidy [<place>]` | Remove what is over, for one place or every place. |
 | `flume settle [<place>]` | Move a place, or every place, on; with `--every <time>`, the places where something is pending, as a watch over the host. |
@@ -34,7 +34,8 @@ sidebar:
 | `flume relay <place>` | Relay the place's live agent's terminal to a program that carries a person's screen and keys: the screen out and the person's input in, as JSON lines. |
 | `flume host attach --cloud <address> <code>` | Attach this host to an account of a cloud by the attach code its page shows, and write that account's `host.toml` beside flume's configuration. |
 | `flume mcp` | Serve flume's status, and its `message`, `launch`, `wake`, `hibernate` and `resume`, over MCP on standard input and output. |
-| `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for. |
+| `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for, and `--set` asks a set of questions whose answers can be picked. |
+| `flume answered <question> --prompt <key>` | From an agent flume started, whose question is open: record what a person typed in its terminal as the answer. |
 | `flume ack started`, `flume ack received` | From an agent flume started: it started, or it received a prompt. |
 | `flume ack launched`, `flume ack exited` | From a command stage's run flume started: check its start and become its command, or record its command's exit. `flume ack launched` is also how a terminal starts a program with no profile of its own, in the program's place: it checks the agent's start and becomes the program. |
 | `flume ack given` | From a terminal that writes a start's environment to a file: give the program the variables of its account's settings, which go into no file, and become the program. |
@@ -773,7 +774,7 @@ answer is refused.
 
 ```sh
 flume stop <place> [--force]
-flume finish <place> [--force]
+flume finish <place> [--owes-nothing] [--force]
 flume drop <place> [--force]
 flume done <place> [--force]
 ```
@@ -781,9 +782,16 @@ flume done <place> [--force]
 | Command | Ends the agent, then |
 |---|---|
 | `stop` | nothing more: the stage waits for a retry or a drop |
-| `finish` | the conversation counts as delivered |
+| `finish` | the conversation, or the stage that waits on its question, counts as delivered |
 | `drop` | starts nothing more and tidies the place |
 | `done` | declares the work complete and tidies the place; refused for a kind that lands |
+
+`drop` also withdraws each claim that the place proposed and nobody
+answered yet, in the name that proposed it. Where Boom cannot be read,
+the drop still stands: flume keeps the place, `flume status` says that
+the withdrawal is still owed and why, and each settle asks it again. A
+place that a newer try of its launch replaces keeps its drafts for the
+next agent.
 
 Each ends an agent only once it is quiet, unless `--force` is given.
 A place runs the agents of one stage entry at a time, since a retry and
@@ -799,6 +807,27 @@ hibernation and the stage reads stopped, or, where it waits on its
 answer, leaves it waiting with its close read stopped, so nothing
 resumes it. `finish` counts a hibernating conversation delivered, and
 `drop` and `done` end its work.
+
+`finish` also takes a stage that stopped short on a question, when you
+want nothing more of it. Its agent is asked nothing and ended, and the
+stage counts as delivered with what it made since it was entered, before
+or after an answer. `finish` is refused, and `--force` does not change it:
+
+- where the stage's deliverable does not exist, unless you say
+  `--owes-nothing`: the refusal names what is missing, and the option
+- where a file that git tracks holds an uncommitted change, with
+  `--owes-nothing` or without: the refusal names the file
+- while an answer to the question is being taken
+- for a stage that delivers claims, and where versions of the place wait
+  on the person
+
+`--owes-nothing` says that nothing is left for the stage to do. The stage
+then ends `finished` with no deliverable made, never `delivered`, and its
+end names who said so. The place goes on from its head as it stands: the
+next stage starts, or the place is submitted. Where its branch holds
+nothing that its base lacks, the place is over as `done` and nothing is
+submitted. A stage whose deliverable exists counts as delivered all the
+same.
 
 `drop` first withdraws what the merge queue holds of the place
 ([A dropped place leaves the queue](/guides/merge-queue/#a-dropped-place-leaves-the-queue)).
@@ -1371,6 +1400,25 @@ so in one line. Version 9 carries at most 256 kinds, each source and name
 of at most 64 characters, and labels of at most 64, and flume host says in
 one line what it leaves out. On a connection where the cloud does not name
 version 9, flume host sends no frame of version 9.
+
+Version 10 carries an agent's terminal to a page of the cloud's, so that a
+member sees the agent at work and types to it. The page asks with one touch
+of the member's passkey, good for 8 hours. flume host checks the touch
+itself, by a key that stands for the member in the computer's own copy of
+the account's ledger, and answers with a key made for that relay, signed by
+the computer's own. Each screen and each key is then sealed between the
+page and the computer, so the cloud passes on what it cannot read, and
+flume host keeps nothing of it. A computer carries 8 such relays at once.
+The page can ask that a sleeping agent wakes first, which gives the agent
+none of the member's words and leaves its question open.
+A relay ends when its page leaves or its connection drops, when the
+agent's terminal goes, when the 8 hours pass, when the member's key no
+longer stands, or when flume host stops. Where the cloud names version 10,
+flume host says once on each connection that this computer relays
+terminals, as `{"id": …, "name": "v10.Terminals", "args": {"relays": true}}`.
+It reads the computer's key from its credential store again for each ask.
+While the store is locked it refuses the ask and says why in one line, and
+once the store is open the next ask is answered.
 
 The cloud also sends each drive's follows of other drives' releases
 that stand, one drive at a time and whole, as
@@ -2126,7 +2174,7 @@ on standard output:
 
 | Line | |
 |---|---|
-| `{"screen": "<text>"}` | What the terminal shows of the agent, as a person's view of it shows it, colours as the terminal gives them. The first comes at once, then one each time it differs from the last. |
+| `{"screen": "<text>", "columns": …, "rows": …, "cursor": {"column": …, "row": …}}` | What the terminal shows of the agent, as a person's view of it shows it, colours as the terminal gives them. The first comes at once, then one each time it differs from the last. `columns` and `rows` are the terminal's own size, and `cursor` is where its cursor stands, each from 0. Each of the three is left out where the terminal does not give it: herdr 0.9.5 gives `rows` alone, and Rex 1.0.1 `columns` and `rows`. |
 | `{"unread": "<why>"}` | A read the terminal did not answer, in its words, given once until a read answers again. |
 | `{"untyped": "<why>"}` | An input not typed: a line of neither form below, a key flume does not name, or the terminal's refusal, in its words. |
 | `{"relayed": {"place": …, "agent": …, "ended": …}}` | The last line, its answer: the place, the agent by its identity, and `caller` or `gone` for what ended it. |
@@ -2142,7 +2190,7 @@ In, on standard input, one object a line, an empty line passed over:
 `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`,
 `space`, `f1` to `f12`, and any one printable character, each led by
 any of `ctrl+`, `alt+` and `shift+` in that order: `ctrl+c`,
-`shift+tab`, `ctrl+alt+x`. `escape` is read as `esc`. herdr 0.9.5
+`shift+tab`, `ctrl+alt+x`. herdr 0.9.5
 cannot type `delete`, `insert`, `home`, `end`, `pageup` or `pagedown`:
 under it each is given back as untyped, named, and the keys around it
 still go in. Rex 1.0.1 types as typed only some keys. Under
@@ -2167,7 +2215,7 @@ refusal's JSON is the only line, and it exits `1`.
 
 **Nothing kept.** The relay settles nothing, writes nothing and keeps
 nothing it carried, and status and the list name no relay. Under herdr
-and Rex alike, the screen is read again at most every 250 milliseconds,
+and Rex alike, the screen is read again at most every 100 milliseconds,
 each read and each input bounded at a second, and a screen is the
 agent's visible screen, never its scrollback.
 
@@ -2232,7 +2280,8 @@ collects for the session
 
 | Command | |
 |---|---|
-| `flume needs [--found] [--to <role or address>] <words>` | The stage ends short with the words: it needs an answer. `--found` says it found work a stage before its own must do again instead. `--to` names the role the words are for, one the stage's prompt lists: a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's. The end goes to that role alone, in place of the place's recipients; a name the prompt did not list is refused, naming those it did, and the stage goes on ([asking a role](/guides/callers-and-waits/#asking-a-role)). Where its multiplexer can type into a running agent, the agent is kept open for the answer, but for found work that starts the kind's fix round ([the agent kept open](/guides/callers-and-waits/#the-agent-kept-open)). |
+| `flume needs [--found] [--to <role or address>] <words>`, `flume needs --set <file> [--to <role or address>]` | The stage ends short with the words: it needs an answer. `--set` asks a set of questions in place of the words, from a file of JSON or, with `-`, from standard input. A set that nobody could answer is refused, naming what to mend, and the stage goes on ([asking a set](/guides/callers-and-waits/#asking-a-set)). `--found` says it found work a stage before its own must do again instead. `--to` names the role the words are for, one the stage's prompt lists: a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's. The end goes to that role alone, in place of the place's recipients; a name the prompt did not list is refused, naming those it did, and the stage goes on ([asking a role](/guides/callers-and-waits/#asking-a-role)). Where its multiplexer can type into a running agent, the agent is kept open for the answer, but for found work that starts the kind's fix round ([the agent kept open](/guides/callers-and-waits/#the-agent-kept-open)). |
+| `flume answered <question> --prompt <key>… [--answers <file>]` | The question is answered with what a person typed in the agent's terminal, and the stage goes on. The question's key and each prompt's come to the agent with the prompt. flume reads the prompts' words from the session itself. For a set, `--answers` gives the picks, numbers and words by each part, from a file of JSON or, with `-`, from standard input. It is refused, and the question stays open, where the answer does not fit the set, its words are not in the prompts, or a prompt is no person's or came before the question ([typing to the agent](/guides/callers-and-waits/#typing-to-the-agent)). |
 | `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. It reads the start's record from the file `FLUME_RECORD` names, is refused where the variable is unset, and leaves the ack as a message in the place's own folder, so it needs no answer from flume host. |
 | `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. It reads the start's record where `flume ack started` does. |
 | `flume ack launched -- <program> [<argument>…]` | flume's launcher, of a command stage's run and of an agent whose program has no profile of its own, which a terminal runs in the program's place under the start's `FLUME_AGENT` and `FLUME_SECRET`. It finds the program as a command does, a path as given or the first file of that name on `PATH` that is not flume itself, and compares the start with its environment, each variable of the start's record and the program, found the same way. It writes its word once, in `ran/<identity>/launched.json` of the place's own folder: when, whether the start matched, each variable that differed, by its name alone, whether the program differed, and `pid`, its own process. Where the start matched, it becomes the program in that same process, its arguments whole: a command with `FLUME_AGENT` and `FLUME_SECRET` unset, so it runs as its own process and cannot speak as its start; an agent with both kept, so it can stop short through flume, its start taken once the terminal reads its program running in that process and waiting. Otherwise it runs nothing, an agent's place is settled through flume host, and it exits `125`, saying how the start began otherwise. A second launcher under one start, as one a person runs by hand in the pane, writes nothing, runs nothing and exits `125`, naming the process the first became; with no live start under its identity and secret, it writes nothing and runs nothing. |

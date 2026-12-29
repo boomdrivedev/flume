@@ -94,6 +94,8 @@ type DuringSend = Box<dyn FnOnce() + Send>;
 struct TerminalState {
     agents: BTreeMap<String, Running>,
     comes_up: AgentState,
+    /// Whether an agent opened from now on works once it was sent a text.
+    works_once_sent: bool,
     sends: bool,
     /// Whether it holds what it opened at all.
     holds: bool,
@@ -427,6 +429,8 @@ struct Running {
     schedule: Vec<(Seconds, AgentState)>,
     /// The state it reads once its state was asked once more.
     after_next: Option<AgentState>,
+    /// Whether it works once it is sent its first text.
+    works_once_sent: bool,
     carried: bool,
     command: AgentCommand,
     at: OpenIn,
@@ -448,6 +452,7 @@ impl Running {
             state,
             schedule: vec![],
             after_next: None,
+            works_once_sent: false,
             carried: false,
             command,
             at: OpenIn::Own,
@@ -479,6 +484,7 @@ impl FakeTerminal {
             state: Arc::new(Mutex::new(TerminalState {
                 agents: BTreeMap::new(),
                 comes_up: AgentState::Waiting,
+                works_once_sent: false,
                 sends: true,
                 holds: true,
                 send_refused: None,
@@ -538,6 +544,14 @@ impl FakeTerminal {
     /// The state an agent reads in once opened, until set otherwise.
     pub fn comes_up(&self, state: AgentState) {
         lock(&self.state).comes_up = state;
+    }
+
+    /// Each agent opened from now on comes up waiting and works from the first
+    /// text that it is sent, as one does that takes its prompt.
+    pub fn works_once_sent(&self) {
+        let mut state = lock(&self.state);
+        state.comes_up = AgentState::Waiting;
+        state.works_once_sent = true;
     }
 
     pub fn set_state(&self, agent: &Identity, state: AgentState) {
@@ -1053,9 +1067,7 @@ impl FakeTerminal {
     pub fn relay_screens(&self, screens: &[&str]) {
         lock(&self.state)
             .relay_reads
-            .extend(screens.iter().map(|screen| RelayScreen::Shows {
-                screen: screen.to_string(),
-            }));
+            .extend(screens.iter().map(|screen| RelayScreen::shows(*screen)));
     }
 
     /// The next read of a relay, after those scripted before it, is
@@ -1104,6 +1116,7 @@ impl FakeTerminal {
                 reason: format!("no agent runs under {key}"),
             };
         }
+        let mut works = false;
         if let Some(running) = state.agents.get_mut(&key) {
             if !running.typed.is_empty() {
                 running.typed.clear();
@@ -1112,8 +1125,13 @@ impl FakeTerminal {
             if std::mem::take(&mut running.leaves_typed) {
                 running.typed.push_str(text);
             }
+            works = std::mem::take(&mut running.works_once_sent);
         }
         state.sent.push((key, text.into()));
+        drop(state);
+        if works {
+            self.set_state(agent, AgentState::Working);
+        }
         Sent::Sent
     }
 
@@ -1177,7 +1195,7 @@ impl Relay for FakeRelay<'_> {
         state
             .relay_reads
             .pop_front()
-            .unwrap_or(RelayScreen::Shows { screen })
+            .unwrap_or(RelayScreen::shows(screen))
     }
 
     fn typed(&mut self, input: &Typed) -> Result<(), String> {
@@ -1309,6 +1327,7 @@ impl FakeTerminal {
         running.run = state.run_count;
         running.ran = ran;
         running.carried = carried;
+        running.works_once_sent = state.works_once_sent && !ran;
         running.at = at.clone();
         running.folder = Some(folder.to_string());
         if let Opened::Held { screen } = &answer {

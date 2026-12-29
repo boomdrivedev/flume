@@ -2,7 +2,8 @@
 //! caller that carries a person's screen and keys, in JSON lines both ways
 //! whatever `--json` says
 //! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing). Out, each
-//! line the core gives, `{"screen": …}`, `{"unread": …}` or
+//! line the core gives, `{"screen": …}` with `columns`, `rows` and `cursor`
+//! beside it where the terminal gives them, `{"unread": …}` or
 //! `{"untyped": …}`, and last the core's answer as `--json` gives it; in,
 //! one input a line, `{"text": …}` or `{"keys": [ … ]}` by flume's key
 //! names, read on a thread of the command's own and ended with it. The
@@ -118,7 +119,7 @@ impl<W: Write> RelayLink for CommandLink<W> {
 /// A line of input read as the person's input, or why it is none: no
 /// object of either form, or a key flume does not name, naming it and
 /// flume's names.
-fn typed(line: &str) -> Result<Typed, String> {
+pub(crate) fn typed(line: &str) -> Result<Typed, String> {
     let read: Value = serde_json::from_str(line).map_err(|_| NO_INPUT.to_string())?;
     let Some(object) = read.as_object().filter(|object| object.len() == 1) else {
         return Err(NO_INPUT.into());

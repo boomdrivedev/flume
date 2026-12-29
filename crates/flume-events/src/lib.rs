@@ -127,6 +127,7 @@ mod event;
 mod merges;
 mod offers;
 mod places;
+mod questions;
 
 pub use merges::{
     merge_cancel_requested_event, merge_requested_event, MergeRequestFacts, MergeRequests,
@@ -143,3 +144,5 @@ pub use places::{
     EndedFacts, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, PlaceFacts, Places,
     QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts,
 };
+
+pub use questions::{Answers, QuestionSet};

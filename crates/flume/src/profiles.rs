@@ -1201,13 +1201,14 @@ pub fn hook_reads_input(event: &str) -> bool {
 /// agent that this process's environment names, and why flume host did not
 /// answer the hook, where it did not. What the hook has to say it leaves as
 /// a message in the place's own folder ([`crate::messages`]). What it needs
-/// of the core `asks` gives, as [`hook_answered`] does. Outside an agent
+/// of the core `asks` gives, as [`hook_answered`] does, for the input that
+/// it is handed: a submitted prompt's key, never its words. Outside an agent
 /// that flume started, only SessionStart's hook answers, with what waits on
 /// the session that the terminal names.
 pub fn hook(
     event: &str,
     input: &str,
-    asks: &dyn Fn() -> Result<String, String>,
+    asks: &dyn Fn(&str) -> Result<String, String>,
 ) -> (String, Option<String>) {
     let start = agent::claude::hook::Start::of_process();
     let text = agent::claude::hook::hook_asking(event, input, &start, asks);
@@ -1216,7 +1217,8 @@ pub fn hook(
 
 /// What the hook for `event` with `input` needs of the core that `build`
 /// gives, for the caller whose command runs on this thread
-/// ([`crate::commands::asked::var`]). It writes nothing.
+/// ([`crate::commands::asked::var`]). Only a submitted prompt's hook writes,
+/// where a question of its agent is open ([`Engine::prompt_typed`]).
 pub fn hook_answered(
     event: &str,
     input: &str,

@@ -2,6 +2,7 @@
 //! each is written, and reads back from the events alone.
 
 use crate::telemetry::tests::{held, start, World, REPOSITORY};
+use flume_fakes::not_begun;
 use flume_seams::*;
 
 /// The place that `before` is, with what `change` makes of it, as a restart
@@ -54,7 +55,7 @@ fn a_rounds_claims_of_long_names_read_back() {
     let since = world.host.now();
     let read = reads_back(&world, &at_work(&world), |next| {
         next.stages[0].round = Some(RoundHeld {
-            began: 40,
+            began: since,
             since,
             waiting: claims.clone(),
             unread: None,
@@ -71,6 +72,45 @@ fn a_rounds_claims_of_long_names_read_back() {
     let changed = changed.expect("the wait's change");
     assert_eq!(changed.unanswered_claim_count.0, Some(602));
     assert!(changed.queue_entries.is_empty(), "{changed:?}");
+}
+
+/// A wait on a person's round says the entry of Boom's log that it began at,
+/// and no time, and why flume waits where the stage's agent was cut off. The
+/// time of its start reads back from the stage's own.
+#[test]
+fn a_round_begins_at_an_entry_of_booms_log() {
+    for was_cut_off in [false, true] {
+        let world = World::new();
+        let mut before = at_work(&world);
+        let start = before.stages[0].start.as_mut().expect("the start");
+        start.boom = Some(BoomEntry::Read { entry: 40 });
+        let began = match was_cut_off {
+            true => crate::round::CUT_OFF,
+            false => start.started_at,
+        };
+        // The start's event has the time at which the store takes it.
+        let id = &before.place.id;
+        world.store.put(id, before.clone());
+        world.host.advance(60);
+        let since = world.host.now();
+        let turned = world.engine().turned(id, |next| {
+            next.stages[0].round = Some(RoundHeld {
+                began,
+                since,
+                ..RoundHeld::default()
+            });
+        });
+        turned.expect("each fact has its event");
+        world.store.restart();
+        let read = world.store.held(id).expect("the place after a restart");
+        let round = read.stages[0].round.as_ref().expect("the round");
+        assert_eq!((round.began, round.since), (began, since));
+        let (entry, why) = the_one(&world, |event| match event {
+            Event::WaitBegan(of) => Some((of.round_start_boom_entry.0, of.reason.is_some())),
+            _ => None,
+        });
+        assert_eq!((entry, why), (Some(40), was_cut_off));
+    }
 }
 
 /// A stage that proposes waits for room, and then starts, while Boom's log
@@ -104,7 +144,7 @@ fn a_log_of_booms_that_could_not_be_read_reads_back() {
         next.current = Some(0);
         let stage = &mut next.stages[0];
         let mut start = start(2, now);
-        start.begun_at = None;
+        not_begun(&mut start);
         start.stream = Some(DEFAULT_STREAM.into());
         start.session = Some(SessionHeld {
             name: None,
@@ -407,7 +447,7 @@ fn a_head_that_was_not_read_is_named_by_no_event() {
         next.current = Some(0);
         let stage = &mut next.stages[0];
         let mut start = start(2, now);
-        start.begun_at = None;
+        not_begun(&mut start);
         start.stream = Some(DEFAULT_STREAM.into());
         start.session = Some(SessionHeld {
             name: None,
@@ -665,6 +705,8 @@ fn an_end_whose_head_was_not_read_names_none() {
             state: StageState::Delivered,
             head: Revision::unread(),
             report: None,
+            last_words: None,
+            words: None,
             lines: vec![],
             round: None,
         };
@@ -682,6 +724,81 @@ fn an_end_whose_head_was_not_read_names_none() {
     assert!(!events
         .iter()
         .any(|event| matches!(event, Event::BranchHeadMoved(_))));
+}
+
+/// The one `StageEnded` of a place whose stage ended well as `state`, `said`
+/// its agent's last words, and that stage read from the events after a
+/// restart.
+fn ended_well(
+    world: &World,
+    state: StageState,
+    said: Option<&str>,
+) -> (flume_events::v10::StageEnded, StageHeld) {
+    let held = at_work(world);
+    let id = &held.place.id;
+    let identity = start(1, 0).identity;
+    world.store.put(id, held.clone());
+    if let Some(said) = said {
+        world.agent.set_last_words(&identity, said);
+    }
+    let head = flume_fakes::commit(7);
+    assert!(world.engine().ended(id, &identity, state, head, None));
+    world.store.restart();
+    let read = world.store.held(id).expect("the place");
+    let ended = the_one(world, |event| match event {
+        Event::V10StageEnded(of) => Some(of),
+        _ => None,
+    });
+    (ended, read.stages[0].clone())
+}
+
+/// A stage that ended well closes with its agent's last words, a repetition
+/// among them. The place's state, which its recipients and status read,
+/// holds none of them.
+#[test]
+fn a_good_end_closes_with_the_agents_last_words() {
+    let said = "1 sentence is left: it names no place";
+    for state in [
+        StageState::Delivered,
+        StageState::Finished,
+        StageState::Repeating,
+    ] {
+        let world = World::new();
+        let (ended, stage) = ended_well(&world, state, Some(said));
+        let closing = ended.closing_message.as_ref().expect("the last words");
+        assert_eq!(closing.text.to_string(), said, "{state:?}");
+        assert_eq!(closing.full_text_file.0, None, "{state:?}");
+        let end = stage.end.unwrap_or_default();
+        assert_eq!((end.words, end.last_words), (None, None), "{state:?}");
+    }
+}
+
+/// An agent that said nothing, or whose last words its profile reads from
+/// its terminal, leaves the closing message of a good end empty.
+#[test]
+fn a_good_end_with_no_last_words_leaves_them_empty() {
+    for said in [None, Some(" \n")] {
+        let world = World::new();
+        let (ended, _) = ended_well(&world, StageState::Delivered, said);
+        assert!(ended.closing_message.is_none(), "{said:?}");
+    }
+    let world = World::new();
+    world.agent.reads_from_its_terminal(&[Part::LastWords]);
+    let (ended, _) = ended_well(&world, StageState::Delivered, Some("of the record"));
+    assert!(ended.closing_message.is_none());
+}
+
+/// Last words over the most that an event holds are cut, say so, and name
+/// the file of the whole.
+#[test]
+fn a_good_ends_long_last_words_are_cut_and_say_so() {
+    let world = World::new();
+    let said = "é".repeat(8001);
+    let (ended, _) = ended_well(&world, StageState::Delivered, Some(&said));
+    let closing = ended.closing_message.as_ref().expect("the last words");
+    assert!(closing.text.chars().count() <= 8000);
+    assert!(closing.text.ends_with(" characters left out]"));
+    assert!(closing.full_text_file.is_some());
 }
 
 /// What a settle reads of a place with no branch is no head, and never its
@@ -740,7 +857,7 @@ fn a_key_left_out_of_a_programs_settings_is_no_refusal() {
     reads_back(&world, &held(), |next| {
         next.current = Some(0);
         let mut start = start(1, now);
-        start.begun_at = None;
+        not_begun(&mut start);
         start.own = Some(OwnHeld {
             files: vec![OwnFile {
                 layer: Layer::Host,

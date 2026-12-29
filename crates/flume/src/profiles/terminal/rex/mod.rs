@@ -90,10 +90,11 @@
 //! relay finds the agent's block from its record, making no call, and is
 //! refused with `no agent runs under <agent>` where no record names a
 //! block; the block keeps its id when it moves between windows, so the
-//! handle never finds it again. Its handle states 250 milliseconds and
+//! handle never finds it again. Its handle states 100 milliseconds and
 //! reads what a person's view of the block shows by `capture -s <session>
 //! -b <block> --format vt --trim` and `block call size`, giving the
-//! capture's last `rows` lines as Rex wrote them, their colours and `\r\n`
+//! capture's last `rows` lines as Rex wrote them with the size's `cols` and
+//! `rows`, Rex 1.0.1 giving no cursor, their colours and `\r\n`
 //! kept and never read as JSON, the block's screen and never its
 //! scrollback. It types a person's input as typed, text by `send -s
 //! <session> -b <block> -- <text>` in pieces of at most 60,000 bytes, and
@@ -158,9 +159,9 @@ use super::unanswered::{Left, NoAnswer, Silence};
 use crate::host::process::{listed, program_path};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
-    Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Sent,
-    SessionRuns, Shown, ShownAt, Terminal, TerminalRecords, TerminalTidy, ToSession, TrustAnswer,
-    Typed, View, Wake, Watch,
+    Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, ScreenShown,
+    Sent, SessionRuns, Shown, ShownAt, Terminal, TerminalRecords, TerminalTidy, ToSession,
+    TrustAnswer, Typed, View, Wake, Watch,
 };
 use serde_json::{json, Value};
 #[cfg(test)]
@@ -184,7 +185,7 @@ pub const BOUND: Duration = Duration::from_secs(10);
 
 /// The bound within which a relay gives a change of what the block shows
 /// again, the least time between two of its reads.
-pub const RELAY_EVERY: Duration = Duration::from_millis(250);
+pub const RELAY_EVERY: Duration = Duration::from_millis(100);
 
 /// The bound on each call of a relay, which Rex answers in milliseconds
 /// on the host: a read that waits holds the person's screen.
@@ -471,6 +472,7 @@ pub struct Rex {
     folder: PathBuf,
     records: Records,
     bound: Duration,
+    relay_bound: Duration,
     start_timeout: Duration,
     caller: Option<Block>,
     login: Arc<OnceLock<BTreeMap<String, String>>>,
@@ -490,6 +492,7 @@ impl Rex {
             folder: folder.into(),
             records: Records(records),
             bound: BOUND,
+            relay_bound: RELAY_BOUND,
             start_timeout: START_TIMEOUT,
             caller: None,
             login: Arc::default(),
@@ -525,6 +528,13 @@ impl Rex {
     /// The bound on each call that states none, in place of ten seconds.
     pub fn with_bound(mut self, bound: Duration) -> Rex {
         self.bound = bound;
+        self
+    }
+
+    /// The bound on each call of a relay, in place of one second; for a
+    /// test that reads what a key types, not how fast a busy host types it.
+    pub fn with_relay_bound(mut self, bound: Duration) -> Rex {
+        self.relay_bound = bound;
         self
     }
 
@@ -1925,7 +1935,7 @@ impl RexRelay<'_> {
         args.extend(["-b", self.located.block.id.as_str()]);
         args.extend_from_slice(rest);
         self.rex
-            .printed(&self.located.block.socket, &args, RELAY_BOUND)
+            .printed(&self.located.block.socket, &args, self.rex.relay_bound)
     }
 
     /// The read Rex's refusal or silence `call` comes to: gone where Rex
@@ -1966,23 +1976,26 @@ impl Relay for RexRelay<'_> {
 
     /// `capture --format vt --trim`, then `block call size`, and the
     /// capture's last `rows` lines as Rex wrote them, 24 where Rex gives
-    /// none; gone where Rex holds no such block or no server runs at its
+    /// none, with the block's own `cols` and `rows` where it gives them;
+    /// gone where Rex holds no such block or no server runs at its
     /// socket.
     fn screen(&mut self) -> RelayScreen {
         let captured = match self.printed(&["capture"], &["--format", "vt", "--trim"]) {
             Ok(captured) => captured,
             Err(call) => return self.unread(call),
         };
-        let rows = match self.printed(&["block", "call"], &["size"]) {
-            Ok(size) => serde_json::from_str::<Value>(size.trim())
-                .ok()
-                .and_then(|size| size.get("rows").and_then(Value::as_u64))
-                .unwrap_or(ROWS),
+        let size = match self.printed(&["block", "call"], &["size"]) {
+            Ok(size) => serde_json::from_str::<Value>(size.trim()).unwrap_or_default(),
             Err(call) => return self.unread(call),
         };
-        RelayScreen::Shows {
-            screen: screen_rows(&captured, usize::try_from(rows).unwrap_or(usize::MAX)),
-        }
+        let given = |side: &str| size.get(side).and_then(Value::as_u64);
+        let shown = |side: &str| given(side).and_then(|cells| u32::try_from(cells).ok());
+        let rows = usize::try_from(given("rows").unwrap_or(ROWS)).unwrap_or(usize::MAX);
+        RelayScreen::Shows(ScreenShown {
+            columns: shown("cols"),
+            rows: shown("rows"),
+            ..ScreenShown::from(screen_rows(&captured, rows))
+        })
     }
 
     /// Text by `send -- <text>` in pieces; keys in order as runs, each run
@@ -3638,6 +3651,16 @@ mod tests {
         }
     }
 
+    /// `screen` as a relay gives it of a block of 80 columns and `rows`
+    /// rows, as [`relay_reads`] answers its size.
+    fn sized(screen: &str, rows: u32) -> RelayScreen {
+        RelayScreen::Shows(ScreenShown {
+            columns: Some(80),
+            rows: Some(rows),
+            ..ScreenShown::from(screen)
+        })
+    }
+
     #[test]
     fn relay_reads_the_blocks_last_rows_as_rex_writes_them() {
         // The relay reads over a stand-in rex, a screen that reads as JSON
@@ -3648,15 +3671,10 @@ mod tests {
         answers.mark("capture", &captured);
         let mut relay = rex.relay(&identity()).expect("the block is recorded");
         assert!(answers.none(), "the ask called rex");
-        assert_eq!(relay.every(), Duration::from_millis(250));
+        assert_eq!(relay.every(), Duration::from_millis(100));
         let screen: String = (3..=5).map(line).collect();
         for _ in 0..2 {
-            assert_eq!(
-                relay.screen(),
-                RelayScreen::Shows {
-                    screen: screen.clone()
-                }
-            );
+            assert_eq!(relay.screen(), sized(&screen, 3));
         }
         let capture = "capture -s s1 -b block:b1 --format vt --trim".to_string();
         let size = "block call -s s1 -b block:b1 size".to_string();
@@ -3672,12 +3690,7 @@ mod tests {
         );
         answers.mark("capture", "{\"a\": 1}\n");
         let mut relay = rex.relay(&identity()).expect("the block is recorded");
-        assert_eq!(
-            relay.screen(),
-            RelayScreen::Shows {
-                screen: "{\"a\": 1}\n".into()
-            }
-        );
+        assert_eq!(relay.screen(), sized("{\"a\": 1}\n", 3));
         let _ = fs::remove_dir_all(scratch);
         let (rex, scratch, answers, _) = over_relay("rows", |call, marks| {
             if call.args.contains(&"capture") {
@@ -3691,9 +3704,7 @@ mod tests {
         let mut relay = rex.relay(&identity()).expect("the block is recorded");
         assert_eq!(
             relay.screen(),
-            RelayScreen::Shows {
-                screen: (7..=30).map(line).collect()
-            },
+            RelayScreen::shows((7..=30).map(line).collect::<String>()),
             "24 rows where Rex gives none"
         );
         let _ = fs::remove_dir_all(scratch);
@@ -3948,12 +3959,7 @@ mod tests {
         let mut relay = rex.relay(&identity()).expect("the block is recorded");
         let read = relay.screen();
         let typed = relay.typed(&Typed::Text("yes".into()));
-        assert_eq!(
-            read,
-            RelayScreen::Shows {
-                screen: "a screen\r\n".into()
-            }
-        );
+        assert_eq!(read, sized("a screen\r\n", 24));
         assert_eq!(typed, Ok(()));
         assert_eq!(
             answers.calls(&socket).len(),

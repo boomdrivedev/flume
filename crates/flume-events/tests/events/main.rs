@@ -15,4 +15,5 @@ mod events;
 mod examples;
 mod generated;
 mod places;
+mod questions;
 mod schema;

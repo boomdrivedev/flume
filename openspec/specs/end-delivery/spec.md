@@ -212,7 +212,7 @@ A recipient that no pane holds SHALL be sent no notice, and each end pending for
 
 ### Requirement: A drop or a done is an end no notice carries
 
-A drop, and a done of a place whose kind does not land, SHALL record an end of the place, keyed `over/dropped` or `over/done`, in the write that makes its work over. No notice of it SHALL be sent and no role SHALL be woken for it: its delivery's recipients SHALL be the place's that are no role's address, and it SHALL have no delivery where every recipient is one (43, 52, 114, 132).
+A drop, and a done of a place whose kind does not land, its caller's or flume's own at its kind's end, SHALL record an end of the place, keyed `over/dropped` or `over/done`, in the write that makes its work over. No notice of it SHALL be sent and no role SHALL be woken for it: its delivery's recipients SHALL be the place's that are no role's address, and it SHALL have no delivery where every recipient is one (43, 52, 114, 132).
 
 #### Scenario: A drop for a role and a reader
 

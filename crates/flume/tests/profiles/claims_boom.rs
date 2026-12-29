@@ -50,9 +50,12 @@ case "$*" in
   "--version") cat "$answers/version"; exit 0 ;;
   "--drive "*" query --json") name=query ;;
   "--drive "*" wait --origin "*" --timeout 0s --json") name=wait ;;
+  "--drive "*" wait --timeout 0s --json -- "*) name=wait ;;
   "--drive "*" sends --after "*" --json") name=sends ;;
+  "--drive "*" withdraw --reason="*" --provenance="*" --json -- "*) name=withdraw ;;
   "--drive "*" intents --json") name=intents ;;
   "--drive "*" intent show --json -- "*) name=intent ;;
+  "--drive "*" show --json -- "*) name=show ;;
   *) name= ;;
 esac
 if [ -n "$name" ] && [ -f "$answers/$name.json" ]; then
@@ -260,8 +263,74 @@ fn read(stand_in: &StandIn, fixture: &str, code: i32) -> RoundRead {
     stand_in.seam.round("elaboration:acme/study--cache", "dev")
 }
 
+/// The claims-profile spec's "The entry of a version".
+#[test]
+fn the_boom_profile_reads_the_entry_that_proposed_a_version() {
+    let stand_in = StandIn::new("boom 0.38.0");
+    let why = stand_in
+        .seam
+        .proposed_in("a@1", "dev")
+        .expect_err("a refusal gives no entry");
+    assert!(why.contains("the stand-in answers no"), "{why}");
+    stand_in.answer("show", "show-version.json", 0);
+    assert_eq!(stand_in.seam.proposed_in("a@1", "dev"), Ok(3711));
+    assert_eq!(
+        stand_in.args().last().map(String::as_str),
+        Some("--drive dev show --json -- a@1")
+    );
+}
+
+/// The claims-profile spec's "A version withdrawn", "A version that is
+/// answered, or a person's" and "A withdrawal that boom refuses".
+#[test]
+fn the_boom_profile_withdraws_a_version_in_the_name_that_proposed_it() {
+    let stand_in = StandIn::new("boom 0.51.0");
+    let withdraw = || {
+        stand_in
+            .seam
+            .withdraw("a@1", "dev", "its place was dropped")
+    };
+    let show = "--drive dev show --json -- a@1";
+    let asked = "--drive dev withdraw --reason=its place was dropped --provenance=place study--cache, session 7 --json -- a@1";
+
+    stand_in.answer("show", "show-version.json", 0);
+    stand_in.answer("withdraw", "withdrawn.json", 0);
+    assert_eq!(withdraw(), VersionWithdrawal::Withdrawn);
+    assert_eq!(stand_in.args(), [show, asked]);
+
+    stand_in.answer("withdraw", "query-refused.json", 2);
+    let VersionWithdrawal::CouldNot { reason } = withdraw() else {
+        panic!("a refused withdrawal of a version that waits");
+    };
+    assert!(reason.contains("boom query answers"), "{reason}");
+    assert_eq!(
+        stand_in.args()[2..],
+        [show, asked, show],
+        "read once more after the refusal"
+    );
+
+    for (fixture, left) in [
+        ("show-accepted.json", VersionWithdrawal::Closed),
+        ("show-persons.json", VersionWithdrawal::APersons),
+    ] {
+        stand_in.answer("show", fixture, 0);
+        assert_eq!(withdraw(), left, "{fixture}");
+        assert_eq!(
+            stand_in.args().last().map(String::as_str),
+            Some(show),
+            "{fixture}: boom was asked a withdrawal"
+        );
+    }
+
+    stand_in.answer("show", "wait-not-run.json", 3);
+    assert!(
+        matches!(withdraw(), VersionWithdrawal::CouldNot { reason } if reason.contains("no store at")),
+        "a boom that cannot run"
+    );
+}
+
 /// The claims-profile spec's "Accepted", "Sent back with notes", "Dropped
-/// by a withdrawal", "Still waiting" and "Boom could not run".
+/// by a withdrawal", "Still waiting", "The round on one version" and "Boom could not run".
 #[test]
 fn the_boom_profile_reads_boom_waits_answer() {
     let stand_in = StandIn::new("boom 0.38.0");
@@ -350,6 +419,19 @@ fn the_boom_profile_reads_boom_waits_answer() {
         RoundRead::Waiting {
             versions: vec!["a@1".into()]
         }
+    );
+
+    // The round on one version is asked for by the version, and read the same.
+    stand_in.answer("wait", "wait-waiting.json", 5);
+    assert_eq!(
+        stand_in.seam.round_on("a@1", "dev"),
+        RoundRead::Waiting {
+            versions: vec!["a@1".into()]
+        }
+    );
+    assert_eq!(
+        stand_in.args().last().map(String::as_str),
+        Some("--drive dev wait --timeout 0s --json -- a@1")
     );
 
     assert_eq!(

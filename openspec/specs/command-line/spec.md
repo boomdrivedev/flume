@@ -45,6 +45,48 @@ missing or not the current start's (41, C.4).
 - **WHEN** `flume needs "which design?"` runs with no `FLUME_AGENT`
 - **THEN** it is refused and nothing changes
 
+### Requirement: answered records what a person typed
+
+`flume answered <question> --prompt <key>` SHALL record a typed answer to an open question, with the identity and the secret from `FLUME_AGENT` and `FLUME_SECRET`, refused when either is missing or not the current start's. `--prompt` SHALL be taken once for each prompt, one at least, and `--answers <file>` SHALL give the answers to a set by its parts, `-` reading standard input (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: The forms of answered
+
+- **WHEN** the test `a_typed_answer_names_its_prompts` reads `flume answered` with one prompt, with two and a file, and with none
+- **THEN** the first two are taken, and the last is a usage error
+
+### Requirement: answered's help gives the form of the answers
+
+`flume answered --help` SHALL give the form of the answers to a set, with answers that flume takes, and SHALL say that an accept, a send back, a drop, a plan's yes and a start are never taken there (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: The help's answers
+
+- **WHEN** the test `answered_help_gives_answers_that_flume_takes` reads the answers that `flume answered --help` shows
+- **THEN** the set that `flume needs --help` shows takes them
+
+### Requirement: needs takes a question as a set
+
+`flume needs --set <file>` SHALL ask a set of questions in place of the
+words, the file its JSON in the form that each tool's store has, and
+`--set -` SHALL read it from standard input. It SHALL be refused with
+words, and with `--found`. `flume needs --help` SHALL give the form, with
+a set that flume takes
+(`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: A set in place of the words
+
+- **WHEN** the test `a_set_is_asked_in_place_of_words` reads `flume needs` with a set's file, with `-`, with a set and words, with a set and `--found`, and with neither
+- **THEN** the first two are taken, and the others are usage errors
+
+#### Scenario: The help's set
+
+- **WHEN** the test `needs_help_gives_a_set_that_flume_takes` reads the set that `flume needs --help` shows
+- **THEN** flume takes it as a set to ask
+
+#### Scenario: A set from standard input
+
+- **WHEN** the end-to-end test `a_set_asked_from_a_file_or_standard_input_takes_picks` has the agents of two fixes ask a set, one from a file of its folder and one from standard input, and a member answers each by picks
+- **THEN** each question holds the set, `flume status` gives its parts in plain words, and the store's answer holds the picks and their text
+
 ### Requirement: A launch naming no base is cut from the default branch
 
 `flume launch` with no `--base` SHALL take the repository's default
@@ -468,6 +510,17 @@ core.14).
 
 - **WHEN** `flume relay` names a place whose first stage waits for room
 - **THEN** the only line written is the refusal's JSON, naming the place, and the exit is 1 (4, 221)
+
+### Requirement: relay's screen lines give the terminal's size and cursor
+
+A `{"screen": …}` line SHALL hold `columns`, `rows` and `cursor`, its
+`column` and its `row` each from 0, beside `screen`, each of the three only
+where the terminal gives it.
+
+#### Scenario: A terminal that gives them all
+
+- **WHEN** a screen of `> ` in 120 columns and 40 rows, its cursor at column 2 of row 0, is written as a line
+- **THEN** the line is `{"screen":"> ","columns":120,"rows":40,"cursor":{"column":2,"row":0}}`, and a screen alone is `{"screen":…}`
 
 ### Requirement: relay reads JSON lines
 

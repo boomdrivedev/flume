@@ -883,6 +883,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
             moves: vec!["retry".into()],
             hold: None,
             answer: None,
+            set: None,
         };
         let made = MoveFacts {
             id: "019ad3b0-1a00-7b11-8c22-3d44e55f6071".into(),
@@ -893,6 +894,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
             by: "member-7f3a".into(),
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
+            answers: None,
         };
         let committing = drive.clone();
         let (asked, refused, unanswered) = kit
@@ -1415,8 +1417,16 @@ fn the_tables_give_what_the_events_mean() {
                 .iter()
                 .map(|place| (place.questions.len(), place.moves.len()))
                 .collect::<Vec<_>>(),
-            vec![(2, 2), (1, 2), (0, 0), (0, 0)],
+            vec![(2, 3), (1, 2), (0, 0), (0, 0)],
             "each place's questions and moves"
+        );
+        // One of them answers a set, by its parts and in no words.
+        let set = folded[0].moves.iter().filter(|made| made.answers.is_some());
+        assert_eq!(
+            set.map(|made| (made.r#move.as_str(), made.words.as_deref()))
+                .collect::<Vec<_>>(),
+            [("answer", None)],
+            "the moves that hold the answers of a set"
         );
         assert_eq!(
             folded
@@ -2088,6 +2098,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
             by: "member-7f3a".into(),
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
+            answers: None,
         };
         let answer = |done: bool, words: Option<&str>| flume_seams::MoveAnswerFacts {
             done,
@@ -2163,6 +2174,7 @@ fn a_move_committed_wakes_the_wait_on_the_moves() {
             by: "member-7f3a".into(),
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
+            answers: None,
         };
         let commit = |events: Vec<Event>| {
             let asked = drive.clone();

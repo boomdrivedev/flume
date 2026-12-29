@@ -1199,6 +1199,7 @@ fn answer(world: &World, id: &PlaceId) -> Outcome {
             key: Some(asking_key()),
             by: Some("design".into()),
             made: None,
+            answers: None,
         },
     );
     match answered.refusal() {

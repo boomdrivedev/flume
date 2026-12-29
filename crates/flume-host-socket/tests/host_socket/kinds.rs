@@ -1,26 +1,11 @@
-//! Version 9 of the socket, which the cloud has defined and the pinned copy
-//! does not hold yet: its message, its forms, and the end of the folder that
-//! holds it apart.
+//! Version 9 of the socket, the host's kinds: its one message and its form.
 
-use crate::pinned;
 use flume_host_socket::{check, v9};
 use serde_json::{json, Value};
 
 /// A kind as version 9 carries it, at a hash of 64 hex digits.
 fn kind(identity: &str, label: Value) -> Value {
     json!({ "kind": identity, "hash": format!("sha256:{}", "0a".repeat(32)), "label": label })
-}
-
-/// `src/unpublished/` stands only while the pinned copy lacks version 9.
-/// Once the pin holds it, weir writes `v9.rs` into `src/generated/`, and the
-/// folder goes (a-tool-builds-each-schema-only-from-its-pinned-set).
-#[test]
-fn version_nine_stands_apart_only_while_the_pinned_copy_lacks_it() {
-    let schema = pinned::pinned().unwrap_or_else(|why| panic!("{why}"));
-    assert!(
-        !schema.join("v9").exists(),
-        "the pinned copy holds version 9: write src/generated/ again, give v9 from it, and remove src/unpublished/"
-    );
 }
 
 /// Version 9 holds `Kinds` alone, which flume host sends under

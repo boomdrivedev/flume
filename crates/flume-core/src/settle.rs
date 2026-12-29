@@ -25,8 +25,9 @@
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 
 use crate::base::{base_place, on_branch_in};
+use crate::chart::first_at;
 use crate::hibernate::hibernation_claimed;
-use crate::machine::asks::runs::{role_run_over, CluesShown, NextStage, RoleRunOver, StallRead};
+use crate::machine::asks::runs::{at_its_end, run_over, CluesShown, NextStage, RunOver, StallRead};
 use crate::machine::words::{clean, Known};
 use crate::pending::{pending, waits_on_a_wake, BaseRead};
 use crate::start::Starts;
@@ -636,6 +637,9 @@ impl Engine {
         // host, or that lapsed, is settled before any step, so an answer
         // it recorded carries its stage on in this settle.
         self.settle_takes(id);
+        // Before any step, so a talk with a send back to read is not
+        // hibernated in this settle.
+        self.read_talks_rounds(id);
         for _ in 0..STEPS {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;
@@ -838,7 +842,7 @@ impl Engine {
             return changed;
         }
         if held.chart.is_some() {
-            return self.chart_step(id, &held, ticked);
+            return (at_its_end(&held) && self.run_over(id)) || self.chart_step(id, &held, ticked);
         }
         let Some(index) = held.current else {
             return self.start_again(id, &held, 0);
@@ -846,12 +850,12 @@ impl Engine {
         // A hibernation claimed on the current start, its agent not yet
         // recorded ended, is carried on before anything else reads the
         // agent.
-        if hibernation_claimed(&held) {
-            return self.carry_hibernation_on(id);
+        if hibernation_claimed(&held, index) {
+            return self.carry_hibernation_on(id, index);
         }
-        match held.stages[index].state {
+        let stepped = match held.stages[index].state {
             StageState::Delivered | StageState::Finished | StageState::Repeating => {
-                self.run_over(id) || self.advance(id)
+                self.end_finished(id, &held, index) || self.run_over(id) || self.advance(id)
             }
             StageState::EndedShort => {
                 self.found_work(id, held.current) || self.close_step(id, &held, index)
@@ -864,7 +868,10 @@ impl Engine {
             StageState::Hibernating => self.read_round(id, index),
             StageState::NotReached => self.start_again(id, &held, index),
             _ => self.close_step(id, &held, index),
-        }
+        };
+        // A stage that stands still takes no step of its own, and the
+        // person's round on it may have ended all the same.
+        stepped || self.round_of_a_still_stage(id, &held, index)
     }
 
     /// The step by its state of the stage at `index` whose agent ran, the
@@ -877,8 +884,9 @@ impl Engine {
     /// `brought_back`, which ends what stands in its pane once quiet, or
     /// leaves it for a person in a conversation's; `read_end`
     /// for a begun, stuck or lost one, which closes it delivered or lost,
-    /// or ends what stands in a lost stage's pane once quiet; and
-    /// `close_session` for one ended short, which lets its agent go. It
+    /// or ends what stands in a lost stage's pane once quiet;
+    /// `close_session` for one ended short, which lets its agent go; and
+    /// `end_finished` for one its caller finished on its question. It
     /// reads the agent and the place's deliverable, and never the merge
     /// queue (every-step-of-a-start-reads-whether-its-agent-lives-first,
     /// places-are-independent). True when it changed something.
@@ -921,8 +929,29 @@ impl Engine {
             }
             StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),
             StageState::EndedShort => self.close_session(id, at),
+            StageState::Delivered | StageState::Finished => self.end_finished(id, held, index),
             _ => false,
         }
+    }
+
+    /// Ends, once quiet, the agent of the stage at `index` that its caller
+    /// finished while it waited on an answer, where the finish ended the
+    /// stage and not its agent. Until then the place starts and submits
+    /// nothing. True once its exit is heard
+    /// (a-conversation-ends-only-on-its-callers-finish,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    fn end_finished(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+        let Some(start) = left_by_finish(held, index) else {
+            return false;
+        };
+        if self.observe(id, start, crate::Look::Life).exited()
+            || !self.read_agent(id, start).quiet()
+            || self.close_agent(id, start).is_err()
+        {
+            return false;
+        }
+        self.record_of(id, Some(&start.identity));
+        self.observe(id, start, crate::Look::Life).exited()
     }
 
     /// Closes each start of the place `id` under `exited`, which flume
@@ -952,8 +981,8 @@ impl Engine {
             if held.phase != Phase::Live {
                 break;
             }
-            let stepped = if held.chart.is_none() && hibernation_claimed(&held) {
-                self.carry_hibernation_on(id)
+            let stepped = if let Some(index) = first_at(&held, hibernation_claimed) {
+                self.carry_hibernation_on(id, index)
             } else {
                 exited
                     .iter()
@@ -1015,8 +1044,9 @@ impl Engine {
     }
 
     /// After a stage delivered and its agent ended, starts the next stage,
-    /// unless the ended one is manual, and the place waits on its caller's
-    /// word before it goes on (a-stages-end-takes-the-policy-auto-or-manual)
+    /// unless the ended one is manual and its caller did not finish it, and
+    /// the place waits on its caller's word before it goes on
+    /// (a-stages-end-takes-the-policy-auto-or-manual)
     /// (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
     /// After a repetition delivered its group with a task still unticked,
     /// starts the same stage again, waiting for room like any start
@@ -1042,25 +1072,27 @@ impl Engine {
         }
     }
 
-    /// A role's run whose last stage delivered or finished, its agent
+    /// A place whose kind lands nothing, at its kind's end with its agent
     /// ended, declared done with no caller's word, as its caller's done
-    /// would declare it, so the steps after tidy it and the next end
-    /// pending for its address wakes another run. A role's run whose kind
-    /// lands is submitted as any place's. The ask reads the place
-    /// again, so a settle beside this one that moved it on is not undone.
+    /// would declare it, so the steps after tidy it, and the next end
+    /// pending for a role's address wakes another run
+    /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+    /// One that waited there under an earlier version of flume is over at its
+    /// first settle. A place whose kind lands is submitted. The ask reads the
+    /// place again, so a settle beside this one that moved it on is not undone.
+    /// A place that its caller drops or declares done now is left to that act.
     fn run_over(&self, id: &PlaceId) -> bool {
+        if crate::lock(&self.ending).contains(id) {
+            return false;
+        }
         self.record(id);
-        let Some(read) = self
-            .store
-            .read(id)
-            .filter(|read| role_run_over(&read.state))
-        else {
+        let Some(read) = self.store.read(id).filter(|read| run_over(&read.state)) else {
             return false;
         };
         let head = self.kept_head(&read.state.place);
         // Where the store refuses the write, the run stays live, and the
         // next settle reads it again.
-        self.ask(id, RoleRunOver { head }).unwrap_or(false)
+        self.ask(id, RunOver { head }).unwrap_or(false)
     }
 
     /// Whether the launch of the place ended as refused.
@@ -1192,6 +1224,27 @@ impl Engine {
     }
 }
 
+/// The start of the stage at `index` that its caller finished while it waited
+/// on an answer, where its record holds no exit of its agent: the finish ended
+/// the stage and not the agent (a-conversation-ends-only-on-its-callers-finish).
+pub(crate) fn left_by_finish(held: &HeldState, index: usize) -> Option<&StartHeld> {
+    let stage = &held.stages[index];
+    let ended = matches!(stage.state, StageState::Delivered | StageState::Finished);
+    let start = stage
+        .start
+        .as_ref()
+        .filter(|start| ended && !start.exited() && !start.command)?;
+    let asked = EndKey::Stage {
+        stage: stage.name.clone(),
+        start: start.n,
+        state: StageState::EndedShort,
+        answered: start.answered,
+    };
+    let mut ends = held.ends.iter();
+    ends.any(|end| end.answer.is_none() && end.of.end_key() == asked)
+        .then_some(start)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::machine::asks::runs::StageIdled;
@@ -1259,13 +1312,8 @@ mod tests {
             held.stages[0].state = StageState::Starting;
             if let Some(start) = held.stages[0].start.as_mut() {
                 start.named = false;
-                start.observed = None;
+                flume_fakes::not_begun(start);
                 start.opening = Some("a command that ended".into());
-                start.prompt = Prompt {
-                    text: start.prompt.text.clone(),
-                    ..Prompt::default()
-                };
-                start.begun_at = None;
             }
         });
         world.engine().settle(Some(&id));

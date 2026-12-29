@@ -3428,6 +3428,14 @@ pub async fn serves<Q: Subscribes>(
         // (a-tool-reads-its-version-from-the-package-that-installed-it).
         let versions =
             crate::host::socket::HostVersions::of(crate::version::own().map(str::to_string));
+        // The relays of agents' terminals to members' pages.
+        let relays = crate::host::relays::Relays::new(
+            cores.clone(),
+            Arc::new(crate::host::relays::member::Ledgers::of(
+                folders.clone(),
+                tasks.clone(),
+            )),
+        );
         tasks.spawn(move |_| async move {
             crate::host::socket::carry(
                 cores,
@@ -3435,6 +3443,7 @@ pub async fn serves<Q: Subscribes>(
                 accounts,
                 repositories,
                 follows,
+                relays,
                 following,
                 carrying,
                 lines,
@@ -5119,6 +5128,7 @@ mod tests {
             by: "member-7f3a".into(),
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
+            answers: None,
         }
     }
 
@@ -6539,39 +6549,44 @@ mod tests {
                     .expect("the store's document")
             };
             read().await;
-            open.seen();
             let request = flume_seams::merge_requested_event(
                 "lch-none",
                 1,
                 "056c3fe5cfcbc85096f914c1e68d74ea88856225",
                 "2026-12-27T10:00:00Z",
             );
-            let committing = drive.clone();
+            let synced = {
+                let drives = keeps.drives.lock().await;
+                drives[flume_core::drive::LOCAL_DRIVE].store.clone()
+            };
+            open.seen();
             let before = tokio::time::Instant::now();
             kit.tasks()
-                .core(move |_| committing.commit(&[request]))
+                .core(move |_| synced.brought(&[request]))
                 .await
-                .expect("the store takes the request");
-            let mut stood = false;
-            open.until(&stop, |requests| {
-                stood |= !requests.is_empty();
-                (stood && requests.is_empty()).then_some(())
-            })
-            .await
-            .expect("the lead did the request");
-            assert!(
-                tokio::time::Instant::now() - before < Duration::from_secs(60),
-                "the lead woke at the wait's minute"
-            );
-            // The lead answers a read only between its runs, so the log holds
-            // the status that its run committed.
-            read().await;
-            let requests = kit
-                .tasks()
-                .core(move |_| drive.merge_requests())
-                .await
-                .expect("the store's requests");
-            let status = requests[0].status().expect("its status");
+                .expect("the store takes the request that its sync brings");
+            // The wait keeps its newest rows alone, and the lead can have done
+            // the request before the test looks at them. So the test never
+            // waits to see the request open: at each move of the wait it reads
+            // the request's status. The lead answers a read only between its
+            // runs, so the log then holds the status that its run committed.
+            let status = loop {
+                open.changed(&stop).await.expect("the wait on the requests");
+                assert!(
+                    tokio::time::Instant::now() - before < Duration::from_secs(60),
+                    "the lead did not do the request before the wait's minute"
+                );
+                read().await;
+                let reading = drive.clone();
+                let requests = kit
+                    .tasks()
+                    .core(move |_| reading.merge_requests())
+                    .await
+                    .expect("the store's requests");
+                if let Some(status) = requests[0].status() {
+                    break status.clone();
+                }
+            };
             assert_eq!(status.status, flume_seams::MergeStatusWord::Rejected);
             assert_eq!(status.place, None);
             stop.cancel();

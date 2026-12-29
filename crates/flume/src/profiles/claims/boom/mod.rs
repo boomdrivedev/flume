@@ -32,6 +32,18 @@
 //!   with its acts and their notes; exit 5 with `boom-wait/1` waits, on the
 //!   versions it gives; any other exit or answer, `boom-not-run/1` with
 //!   exit 3 among them, is a read that could not run, in boom's words.
+//! - The round on one version is `boom --drive <drive> wait --timeout 0s
+//!   --json -- <version>`, read as the round on an origin is. It gives the act
+//!   that decided the version also while others of its origin wait.
+//! - A version is withdrawn by two calls run in no folder
+//!   (the-author-of-a-proposal-withdraws-it). `boom --drive <drive> show
+//!   --json -- <version>` gives its `status` and its `proposer`. One whose
+//!   status is not `proposed` is closed, and one that a person proposed is
+//!   theirs, so neither is withdrawn. `boom --drive <drive> withdraw
+//!   --reason=<reason> --provenance=<provenance> --json -- <version>` then
+//!   withdraws it under the provenance that proposed it. Where boom does
+//!   not exit 0, the version is read once more, since a person can answer
+//!   it in between.
 //! - The sends are `boom --drive <drive> sends --after <after> --json`,
 //!   run in no folder, which reads the store once and writes nothing
 //!   (a-reader-keeps-its-own-position): exit 0 with a `boom-sends/1`
@@ -66,7 +78,7 @@ use crate::version::Version;
 use flume_seams::doors;
 use flume_seams::{
     ClaimStore, IntentRead, IntentWords, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote,
-    RoundRead, SelectedWords, SendsRead, SentNote,
+    RoundRead, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
 };
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -557,6 +569,31 @@ impl From<IntentAnswer> for IntentRead {
     }
 }
 
+/// `boom-show/3`, the one field the profile reads of a version: the entry
+/// that proposed it.
+#[derive(Deserialize)]
+struct ShowAnswer {
+    format: String,
+    proposed_in: u64,
+}
+
+/// `boom-show/3`, the fields the profile reads of a version that it
+/// withdraws: its status and who proposed it.
+#[derive(Deserialize)]
+struct Proposed {
+    format: String,
+    status: String,
+    proposer: Proposer,
+}
+
+/// Who proposed a version: an agent, by its provenance, or a person.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Proposer {
+    Agent { provenance: String },
+    Person(serde::de::IgnoredAny),
+}
+
 /// The answer of `boom <what>` that exited `code`: `stdout` as `T` where
 /// it exited 0 and `reads` takes it, and else why the read could not run,
 /// in boom's words.
@@ -651,6 +688,33 @@ impl Boom {
         };
         value.filter(|value| !value.is_empty())
     }
+
+    /// The round that the `boom wait` of `args` gives.
+    fn waited(&self, args: &[&str]) -> RoundRead {
+        match self.run(None, args) {
+            Err(why) => RoundRead::CouldNotRead { reason: why },
+            Ok((code, stdout, stderr)) => doors::round(round_of(code, &stdout, &stderr)),
+        }
+    }
+
+    /// The provenance of the agent that proposed `version`, which waits on
+    /// `drive`; or what keeps the version from being withdrawn.
+    fn agent_of(&self, version: &str, drive: &str) -> Result<String, VersionWithdrawal> {
+        let args = ["--drive", drive, "show", "--json", "--", version];
+        let shown = self.run(None, &args).and_then(|ran| {
+            answer_of("show", ran, |answer: &Proposed| {
+                answer.format.starts_with("boom-show/")
+            })
+        });
+        match shown {
+            Err(reason) => Err(VersionWithdrawal::CouldNot { reason }),
+            Ok(shown) if shown.status != "proposed" => Err(VersionWithdrawal::Closed),
+            Ok(shown) => match shown.proposer {
+                Proposer::Agent { provenance } => Ok(provenance),
+                Proposer::Person(_) => Err(VersionWithdrawal::APersons),
+            },
+        }
+    }
 }
 
 impl ClaimStore for Boom {
@@ -707,9 +771,60 @@ impl ClaimStore for Boom {
             "0s",
             "--json",
         ];
-        match self.run(None, &args) {
-            Err(why) => RoundRead::CouldNotRead { reason: why },
-            Ok((code, stdout, stderr)) => doors::round(round_of(code, &stdout, &stderr)),
+        self.waited(&args)
+    }
+
+    fn round_on(&self, version: &str, drive: &str) -> RoundRead {
+        self.waited(&[
+            "--drive",
+            drive,
+            "wait",
+            "--timeout",
+            "0s",
+            "--json",
+            "--",
+            version,
+        ])
+    }
+
+    fn proposed_in(&self, version: &str, drive: &str) -> Result<u64, String> {
+        let args = ["--drive", drive, "show", "--json", "--", version];
+        let shown = answer_of("show", self.run(None, &args)?, |answer: &ShowAnswer| {
+            answer.format.starts_with("boom-show/")
+        })?;
+        Ok(shown.proposed_in)
+    }
+
+    fn withdraw(&self, version: &str, drive: &str, reason: &str) -> VersionWithdrawal {
+        let provenance = match self.agent_of(version, drive) {
+            Ok(provenance) => format!("--provenance={provenance}"),
+            Err(kept) => return kept,
+        };
+        let reason = format!("--reason={reason}");
+        let args = [
+            "--drive",
+            drive,
+            "withdraw",
+            &reason,
+            &provenance,
+            "--json",
+            "--",
+            version,
+        ];
+        let why = match self.run(None, &args) {
+            Ok((Some(0), ..)) => return VersionWithdrawal::Withdrawn,
+            Ok((code, stdout, stderr)) => reason_of(&stdout).unwrap_or_else(|| {
+                format!(
+                    "boom withdraw {}: {}",
+                    exited(code),
+                    words_of(&stdout, &stderr)
+                )
+            }),
+            Err(why) => why,
+        };
+        match self.agent_of(version, drive) {
+            Err(VersionWithdrawal::Closed) => VersionWithdrawal::Closed,
+            _ => VersionWithdrawal::CouldNot { reason: why },
         }
     }
 

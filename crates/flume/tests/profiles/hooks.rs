@@ -11,7 +11,7 @@ use super::agent_claude::fixture;
 use crate::common::*;
 use flume::commands::launch as launch_words;
 use flume::profiles::agent::claude::hook::{self, Start, EVENTS};
-use flume::profiles::agent::claude::Claude;
+use flume::profiles::agent::claude::{digest, Claude};
 use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::printed::Printed;
 use flume_conformance::engine::account_pools::{account, pool};
@@ -2855,4 +2855,88 @@ fn a_sessions_start_is_given_what_waits_on_it() {
         ),),
         ""
     );
+}
+
+#[test]
+fn a_prompt_while_a_question_is_open_comes_with_the_ways_to_take_it() {
+    // A prompt that a person typed while the agent's question is open comes
+    // to it with the question's key and the prompt's own, and flume host is
+    // asked by that key alone, so nothing it hears holds a word that was
+    // typed
+    // (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    let host = Host::new("typed");
+    let agent = host.launch("fix");
+    host.hold_lease(&agent);
+    host.hook(&agent, "session-start", json!({ "source": "startup" }));
+    let prompt = |words: &str| json!({ "prompt": words });
+    host.hook(&agent, "user-prompt-submit", prompt(&agent.prompt));
+    host.settle(&agent.place);
+    let env: BTreeMap<String, String> = agent.env().iter().cloned().collect();
+    let start = Start::of(env, Some(host.path("bin/claude")));
+    let asked = std::cell::RefCell::new(vec![]);
+    let typed = |words: &str| {
+        let input = whole(&agent, "user-prompt-submit", prompt(words));
+        hook::hook_asking("user-prompt-submit", &input, &start, &|given| {
+            asked.borrow_mut().push(given.to_string());
+            hook::answered("user-prompt-submit", given, &start, &|| Ok(host.engine()))
+        })
+    };
+    // Before it asked anything, a prompt waits on nothing.
+    assert_eq!(typed("Use zebra.md."), "");
+    assert!(asked.borrow().is_empty(), "{asked:?}");
+
+    // It asks under a terminal that hands a running agent words, which the
+    // printed command does not, so its agent is kept open. Its agent works
+    // in that terminal, since the ask first settles the place, which ends
+    // the start of an agent that its terminal does not hold.
+    let resolver = &host.world.resolver;
+    let terminal = &host.world.terminal;
+    let who = World::identity("fix", "one", "code", 1);
+    assert_eq!(who.to_string(), agent.identity);
+    let place = PlaceRef {
+        location: agent.place.clone(),
+        repository: REPOSITORY.into(),
+        branch: agent.branch.clone().unwrap_or_default(),
+        base: "main".into(),
+        drive: LOCAL_DRIVE.into(),
+    };
+    let folder = host.folder(&agent.place);
+    let command = AgentCommand::default();
+    terminal.comes_up(AgentState::Working);
+    let opened = terminal.open(&place, &folder, &command, &who, &OpenIn::Own, None);
+    assert!(matches!(opened, Opened::Opened { .. }), "{opened:?}");
+    resolver.with_terminal("printed", terminal.clone());
+    let needs = host.engine().needs(
+        &agent.identity,
+        &agent.secret,
+        "Which file holds the log?",
+        StopKind::NeedsAnswer,
+    );
+    assert_eq!(needs.refusal(), None);
+    resolver.with_terminal("printed", host.printed.clone());
+    let ran = typed("Use  zebra.md,\nplease.");
+    let key = digest("Use zebra.md, please.");
+    assert_eq!(asked.borrow().as_slice(), std::slice::from_ref(&key));
+    let answer = decision(&ran).expect("the prompt's context");
+    let given = &answer["hookSpecificOutput"];
+    assert_eq!(given["hookEventName"], "UserPromptSubmit");
+    let words = given["additionalContext"].as_str().unwrap_or_default();
+    for said in ["stage/code/1/ended-short", &key[..12], "flume answered"] {
+        assert!(words.contains(said), "no {said:?} in {words}");
+    }
+    assert!(!words.contains("zebra"), "{words}");
+
+    // A line of the session's inbox and a task's end are no person's.
+    for sent in [
+        "<cross-session-message from=\"flume\">\nlook\n</cross-session-message>",
+        "<task-notification><task-id>b1</task-id></task-notification>",
+    ] {
+        assert_eq!(typed(sent), "");
+    }
+    assert_eq!(asked.borrow().len(), 1, "{asked:?}");
+    // Neither the place's folder nor its store keeps the words.
+    for (path, text) in host.state() {
+        let text = String::from_utf8_lossy(&text);
+        assert!(!text.contains("zebra"), "{path:?}");
+    }
 }

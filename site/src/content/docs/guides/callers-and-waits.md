@@ -71,7 +71,8 @@ happens:
 | End | What it says |
 |---|---|
 | `<stage> delivered` | the stage's deliverable exists and its agent is quiet |
-| `<stage> finished` | a conversation ended by `flume finish` |
+| `<stage> finished` | a conversation, or a `manual` stage that waited on its question, ended by `flume finish` |
+| `<stage> finished with no deliverable made` | a stage that waited on its question, ended by `flume finish --owes-nothing`; its words name who said that it owes nothing |
 | `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer |
 | `<stage> found work` | the agent stopped short with work a stage before its own must do again, in its words; where it waits on an answer, until when its agent is kept open for the answer |
 | `<stage> never begun` | the agent never said it started, or never took its prompt; one that says so later goes on, its stage begun |
@@ -383,6 +384,60 @@ stop short says so: the agent writes no card and no message to a person
 itself, since whoever answers the question decides whether it is a
 person's ([prompt parts](/reference/prompt-parts/#what-flume-adds)).
 
+### Asking a set
+
+Where the answers can be picked, or there is more than one thing to
+settle, the agent asks a set of questions in place of the words, from a
+file or, with `-`, from standard input:
+
+```sh
+flume needs --set asked.json
+```
+
+```json
+{
+  "questions": [
+    {
+      "id": "who", "text": "Who may give a refund over £500?", "answer": "one",
+      "options": [
+        { "id": "second", "label": "A second person", "detail": "Anyone else on support says yes first." },
+        { "id": "lead", "label": "The team's lead", "detail": "The lead of support says yes first." }
+      ],
+      "advice": { "option": "second", "why": "A second person is there on each shift." }
+    },
+    {
+      "id": "days", "text": "Within how many days?", "answer": "number",
+      "least": 1, "most": 90, "unit": "days",
+      "only_if": { "question": "who", "option": "second" }
+    }
+  ]
+}
+```
+
+A question is answered by `one` or `several` of its options, by a
+`number`, or in `words`, as where it does not say. `flume needs --help`
+gives every field. flume refuses a set that nobody could answer, such as
+one whose `only_if` names no option, and says what to mend. The stage
+goes on, and the agent asks again.
+
+`flume status` and the inbox show the parts in plain words, and an
+answer in words is taken as for any question. A member can also answer by
+picks. flume holds them to the set first: each question that must be
+answered is, a question behind an option has an answer only with that
+option, and a number and a count lie within their limits. A person can
+always answer in their own words. Picks that do not fit are answered not
+done, with why, and change nothing. The agent gets the answer as one
+text:
+
+```text
+Who may give a refund over £500? A second person. On a weekend, the lead.
+Within how many days? 14 days.
+```
+
+The text names each question of the set. One that the person left empty
+reads `Left empty.` after its words, and one that was never shown, since
+its option was not picked, reads `Not asked.`
+
 ### Asking a role
 
 An agent's question may be another role's than the place's recipients':
@@ -462,9 +517,12 @@ as before.
 
 While the agent is kept open, a retry with `--words` naming its stage,
 or a message to the place, is the stage's answer. flume hands it to the
-agent that asked, typed at its prompt once the agent waits, read back
-as received, or sent once more. The agent reads the question and the
-answer:
+agent that asked. Under Claude Code it goes through the session's own
+inbox, also while the agent works, so a line that you typed there and
+did not send stays as it is. Where the agent's program has no inbox,
+flume clears the prompt and types the answer once the agent waits, reads
+it back as received, or sends it once more. The agent reads the question
+and the answer:
 
 ```text
 The question: Which README, the root's or the parser's?
@@ -501,6 +559,44 @@ A retry with no words is no answer: it ends the agent once quiet, or
 with `--force`, and starts a fresh one with the question alone. To have
 a fresh agent take your answer while the agent is kept open,
 `flume stop <place>` it first, then retry with your words.
+
+### Typing to the agent
+
+You can also type to the agent in its own terminal, under Claude Code.
+Nothing that you type closes its question by itself. With each prompt
+flume tells the agent that its question is open, and the agent says what
+your words are:
+
+- **An answer.** The agent records it with `flume answered`, and the
+  question closes everywhere, as with an answer from elsewhere. What it
+  made since your prompt counts for its stage.
+- **A part of one.** The agent says what is still open.
+- **No answer**, such as a question back. The agent replies, and its
+  question stays open.
+
+flume reads your words from the session itself, and refuses a record
+that rests on a prompt that no person typed or that came before the
+question. The first answer that flume takes counts, wherever it came
+from. Status says that it was typed in the agent's terminal, and on
+which computer; it names nobody, since flume cannot tell who sat there.
+
+An answer from elsewhere goes to the inbox of the agent's session, where
+its program gives one. flume refuses it where the session does not read
+it within a minute, but it still lies there. If the session reads it
+later while the question is open, flume records it as the answer then,
+with who gave it and when it was sent. Once the question is closed, it
+changes nothing.
+
+Nothing that takes your signature is done from the terminal: to accept,
+send back or drop work, approve a plan or start work, use its button.
+
+Each prompt starts the time that the agent is kept open anew. An agent
+that commits, or proposes a version, while its question is open is sent
+back once, to record your answer or to ask again. A new question takes
+the place of the open one.
+
+To talk to an agent that hibernated on its question, wake it with
+`flume resume <place>`. Its question stays open.
 
 ### Let go
 
@@ -891,10 +987,14 @@ for room on the host is never stalled.
 |---|---|
 | `flume stop <place>` | ends the place's agent and nothing else; the stage waits for a retry or a drop |
 | `flume drop <place>` | gives the work up: ends its agent, starts nothing more, and tidies the place, keeping a branch with commits not landed |
-| `flume done <place>` | declares the work of a kind that does not land complete, and tidies the place |
-| `flume finish <place>` | ends a conversation's agent; the conversation counts as delivered |
+| `flume done <place>` | declares the work of a kind that does not land complete, and tidies the place; such a place needs it only where its last stage is `manual`, or to end it early |
+| `flume finish <place>` | ends the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made |
 | `flume priority <place> <n>` | sets the place's priority in the host's queue |
 | `flume message <target> <words>` | leaves your words at the address of a place's agent or at a role's, where a notice tells the agent and it reads them by `flume inbox` ([a message to an agent](#a-message-to-an-agent)); to a stage whose agent is kept open, they are its answer, `--answers <key>` naming the stop-short they answer; `flume tell` runs it too |
+
+Where a stage asks and nothing is left for it to do, finish it with
+`--owes-nothing` in place of an answer: after an answer a stage owes new
+work, and its agent is sent back until it makes some or asks again.
 
 `stop`, `drop`, `done` and `finish` end an agent only once it is
 quiet, unless you pass `--force`. Under the printed command flume

@@ -2,9 +2,9 @@
 
 use crate::atoms;
 use crate::chart::{commands_delivered, conflict_told, passed};
-use crate::machine::asks::runs::run_ended;
+use crate::machine::asks::runs::{at_its_end, end_run};
 use crate::machine::decide::{family, Decides, Step};
-use crate::round::waits_on_round;
+use crate::round::{goes_on_alone, waits_on_round};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -55,9 +55,12 @@ pub(crate) struct ChartTicked {
     pub planned: Vec<(String, u32, Vec<ChartSession>)>,
     /// The head that the evidence was served at.
     pub head: Revision,
-    /// The head of the branch that flume keeps of a role's run that this
-    /// tick ends.
+    /// The head of the branch that flume keeps of a run that this tick
+    /// ends.
     pub kept: Option<Revision>,
+    /// Whether an act of the caller's ends the place now, so this tick
+    /// leaves its end to that act.
+    pub ending: bool,
 }
 
 impl Decides for ChartTicked {
@@ -104,16 +107,6 @@ impl Decides for ChartTicked {
             held.submission.due = true;
             held.submission.cut_off = false;
             held.submission.waiting = None;
-        } else if turned && held.role.is_some() {
-            // A role's run is done at its run's end, with no caller's word,
-            // its end committed with this write; where the store refuses
-            // it, nothing of the tick is written, and the next settle ticks
-            // again.
-            held.ends.push(run_ended(self.kept.clone(), now));
-            held.phase = Phase::Over {
-                over: Over::Done,
-                kept: None,
-            };
         }
         if let Some(words) = &self.untaken {
             held.submission.waiting = Some(words.clone());
@@ -227,6 +220,13 @@ impl Decides for ChartTicked {
             }
         }
         crate::chart::stop_unstarted(held);
+        // A run whose kind lands nothing is done at its kind's end, with no
+        // caller's word, its end committed with this write; where the store
+        // refuses it, nothing of the tick is written, and the next settle
+        // ticks again.
+        if at_its_end(held) && !self.ending {
+            end_run(held, self.kept.clone(), now);
+        }
         Step::Write(Some(started))
     }
 }
@@ -249,8 +249,9 @@ impl Decides for ChartFailed {
     }
 }
 
-/// The stage at `index` waits on a round and read none of its own: it ends
-/// short as `end` says, while it still waits on it
+/// The stage at `index` waits on a round and read none of its own, or its
+/// agent was cut off and its session does not go on: it ends short as `end`
+/// says, while it still waits on its round, or for room to go on after it
 /// (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
 /// every-act-of-flume-is-safe-to-repeat).
 #[derive(Clone, Debug)]
@@ -264,10 +265,13 @@ impl Decides for NoRoundOfItsOwn {
     type Told = bool;
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
-        if waits_on_round(held) != Some(self.index) {
+        let waits = waits_on_round(held, self.index);
+        let stage = &mut held.stages[self.index];
+        if !waits && goes_on_alone(stage).is_none() {
             return Step::Keep(false);
         }
-        let stage = &mut held.stages[self.index];
+        stage.room = None;
+        stage.wait_recorded = None;
         stage.state = StageState::EndedShort;
         stage.end = Some(self.end.clone());
         Step::Write(true)
@@ -296,7 +300,7 @@ impl Decides for RoundNoted {
     type Told = ();
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
-        if waits_on_round(held) != Some(self.index) {
+        if !waits_on_round(held, self.index) {
             return Step::Keep(());
         }
         let Some(round) = held.stages[self.index].round.as_mut() else {

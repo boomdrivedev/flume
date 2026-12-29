@@ -647,6 +647,7 @@ fn a_stage_whose_kind_does_not_hibernate_it(_: &()) -> Outcome {
         (Some(StageState::Begun), 0, true, None),
         "talk a day on"
     );
+    world.keeps(&id);
     taken(&world.engine().finish(&id, false))?;
     ensure_eq!(
         world.stage_state(&id, "talk"),
@@ -1408,6 +1409,7 @@ fn the_answer_three_hours_later(_: &()) -> Outcome {
         key: Some(code_key()),
         by: Some("ops".into()),
         made: None,
+        answers: None,
     };
     taken(
         &world
@@ -1491,6 +1493,7 @@ fn an_answer_that_resumes_counts_from_the_answer(_: &()) -> Outcome {
         key: Some(code_key()),
         by: Some("ops".into()),
         made: None,
+        answers: None,
     };
     taken(
         &world

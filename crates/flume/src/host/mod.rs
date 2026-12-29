@@ -15,7 +15,8 @@
 //! (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 //! Its attachments to the cloud are [`attach`]'s, and flume host's socket
 //! to the cloud of each of them, which carries the host's capacity and the
-//! repositories of each drive the attachment names, is [`socket`]'s. The
+//! repositories of each drive the attachment names, is [`socket`]'s, and the
+//! relays of agents' terminals to members' pages over it [`relays`]'s. The
 //! repositories that a client gives flume host for each drive are
 //! [`repositories`]'s. The keeper of each drive's follows, which records
 //! them as the drive's sources through the host's inbox on the host whose
@@ -42,6 +43,7 @@ pub mod hold;
 mod locks;
 pub mod mark;
 pub mod process;
+pub mod relays;
 pub mod repositories;
 pub mod roles;
 pub mod socket;

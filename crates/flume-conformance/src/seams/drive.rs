@@ -144,6 +144,7 @@ fn question(key: &str, id: &str, moves: &[&str]) -> QuestionFacts {
         moves: moves.iter().map(|word| (*word).into()).collect(),
         hold: None,
         answer: None,
+        set: None,
     }
 }
 
@@ -158,6 +159,7 @@ fn answer_move(id: &str) -> MoveFacts {
         by: "member-7f3a".into(),
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
+        answers: None,
     }
 }
 
@@ -527,6 +529,7 @@ fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
         moves: vec![],
         hold: None,
         answer: None,
+        set: None,
     });
     let refused = store
         .commit(&[launch_of(&launched), asked])

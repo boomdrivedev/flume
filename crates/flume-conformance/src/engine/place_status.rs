@@ -1790,6 +1790,8 @@ fn two_answers_in_one_session(_: &()) -> Outcome {
                     session: handed(first),
                     by: None,
                     key: None,
+                    answers: None,
+                    typed: None,
                 },
             },
             SessionAnswer {
@@ -1801,6 +1803,8 @@ fn two_answers_in_one_session(_: &()) -> Outcome {
                     session: handed(second),
                     by: None,
                     key: None,
+                    answers: None,
+                    typed: None,
                 },
             },
         ],

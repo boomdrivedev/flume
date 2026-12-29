@@ -357,12 +357,13 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// release that holds it, change@9 as the release that holds it,
 /// change@10 as the release that holds it, change@11 as the release that
 /// holds it, change@12 as the release that holds it, change@13 as the
-/// release that holds it, change@14 as the release that holds it, and
-/// chore@3 and fix@3 as the release that holds them. A version keeps its
+/// release that holds it, change@14 as the release that holds it,
+/// chore@3 and fix@3 as the release that holds them, and change@15, chore@4
+/// and fix@4 as the release that holds them. A version keeps its
 /// content in every later release, so a change to what one holds is a
-/// version of its own, as change@14 is of change@13
+/// version of its own, as change@15 is of change@14
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN_HASHES: [(&str, &str); 20] = [
+const OWN_HASHES: [(&str, &str); 23] = [
     (
         "flume/change@1",
         "sha256:2dbf6a11e877872619f56a51c192292b306dc7a8f1b7c2728cccdb8992e7d883",
@@ -420,6 +421,10 @@ const OWN_HASHES: [(&str, &str); 20] = [
         "sha256:71061150efcdf1c50b210ce3cd65def44d59ff26a6494d64689f168bdf802a09",
     ),
     (
+        "flume/change@15",
+        "sha256:63b1f6950d4bea9e93ff0d81afdb31356707bc1978c88c8ce416e56e3402c17c",
+    ),
+    (
         "flume/chore@1",
         "sha256:49c9a204c18d27348d6ed0c1bb6dbb894bc8816a9ae05c1de3ce7d65e4b61fda",
     ),
@@ -432,6 +437,10 @@ const OWN_HASHES: [(&str, &str); 20] = [
         "sha256:750fa25f1ac10ea393b2f32d2e6391dc391366167060c69d7d40880664d6d309",
     ),
     (
+        "flume/chore@4",
+        "sha256:b38bcd3400943ec0b9b78c913b3a52728370a1a53b7b951facdebc70ac48104b",
+    ),
+    (
         "flume/fix@1",
         "sha256:59dee7a3e1c11f8f0f20abe807812e31cb2398cce047c2a2066636d0e8bfdcf8",
     ),
@@ -442,6 +451,10 @@ const OWN_HASHES: [(&str, &str); 20] = [
     (
         "flume/fix@3",
         "sha256:2d314f0482ea4d93a1d5ffb1cff715862a67c02222cfd2ecba29cb7aff5c9db1",
+    ),
+    (
+        "flume/fix@4",
+        "sha256:a0e3e16a0c766a990e928941a82f32ed372e2deac309eea52981f6b9d523588c",
     ),
 ];
 
@@ -506,8 +519,8 @@ fn flumes_own_kinds_declare_no_label() {
     // declares one, in the seam's kind or in its declaration
     // (a-label-is-a-share-of-its-streams-agents-and-nothing-more). The
     // declaration is read as TOML, so a label the seam never carries is
-    // found too. And no stage of change@4, chore@2, chore@3, fix@2 or
-    // fix@3 names standing instructions, which flume does not yet read.
+    // found too. And no stage of change@4, chore@2 to chore@4 or fix@2
+    // to fix@4 names standing instructions, which flume does not yet read.
     use flume::profiles::kinds::weir::Weir;
     let own = Weir.flumes_own();
     assert!(!own.is_empty(), "flume holds no kind of its own");
@@ -533,7 +546,10 @@ fn flumes_own_kinds_declare_no_label() {
             .expect("a version's name")
             .to_string_lossy()
             .into_owned();
-        let newest = ["change@4", "chore@2", "chore@3", "fix@2", "fix@3"].contains(&named.as_str());
+        let newest = [
+            "change@4", "chore@2", "chore@3", "chore@4", "fix@2", "fix@3", "fix@4",
+        ]
+        .contains(&named.as_str());
         let kinds = declaration
             .get("kinds")
             .and_then(toml::Value::as_table)
@@ -569,7 +585,8 @@ fn flumes_own_kinds_declare_no_label() {
 
 #[test]
 fn flumes_own_change_lands_as_feat_and_its_fix_as_fix() {
-    // change@14 and fix@3 give the type their landing's subject takes,
+    // change@14 and fix@3, and change@15 and fix@4 after them, give the type
+    // their landing's subject takes,
     // `feat` and `fix`, beside `lands = true`, and no other version of flume's own gives one, since
     // what a version holds never changes
     // (flume-lands-a-place-under-its-title-and-its-kinds-type,
@@ -611,7 +628,13 @@ fn flumes_own_change_lands_as_feat_and_its_fix_as_fix() {
                 Some("feat".to_string()),
                 Some(true)
             ),
+            (
+                "change@15".to_string(),
+                Some("feat".to_string()),
+                Some(true)
+            ),
             ("fix@3".to_string(), Some("fix".to_string()), Some(true)),
+            ("fix@4".to_string(), Some("fix".to_string()), Some(true)),
         ],
         "the versions that name their landing's type"
     );
@@ -624,7 +647,9 @@ fn flumes_own_change_lands_as_feat_and_its_fix_as_fix() {
         given,
         [
             ("flume/change@14".to_string(), "feat".to_string()),
+            ("flume/change@15".to_string(), "feat".to_string()),
             ("flume/fix@3".to_string(), "fix".to_string()),
+            ("flume/fix@4".to_string(), "fix".to_string()),
         ],
         "the types that the kinds profile gives"
     );

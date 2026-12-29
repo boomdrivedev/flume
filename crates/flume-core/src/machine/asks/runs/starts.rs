@@ -1,7 +1,9 @@
 //! A place's making, and the starts of its stages: their claims, what their
 //! opens came to, their prompts, and the stages that start afresh or resume.
 
+use super::ends::owes_word;
 use super::on_start;
+use crate::chart::is_at;
 use crate::context::ContextUnread;
 use crate::joined::known;
 use crate::live::LiveRead;
@@ -449,6 +451,7 @@ impl Decides for StageClaimed {
                 ..Prompt::default()
             },
             begun_at: None,
+            inbox: None,
             first_quiet: None,
             last_head: head.clone(),
             last_head_move: now,
@@ -627,6 +630,7 @@ impl Decides for RunClaimed {
             record: None,
             prompt: Prompt::default(),
             begun_at: None,
+            inbox: None,
             first_quiet: None,
             last_head: head.clone(),
             last_head_move: now,
@@ -695,6 +699,11 @@ fn live(
     stage.refused_setting = None;
     stage.room = None;
     stage.end = None;
+    // A resume goes on with its start, and so with the round that it waited
+    // on. A fresh start holds none.
+    if start.identity.resume == 0 {
+        stage.round = None;
+    }
     stage.start = Some(start);
     if !held
         .terminals
@@ -819,7 +828,7 @@ impl Decides for NextStage {
         if next >= held.stages.len() || held.stages[next].state != StageState::NotReached {
             return Step::Keep(None);
         }
-        if held.declared(index).waits_for_word() {
+        if owes_word(held, index) {
             held.stages[next].state = StageState::WaitingOnCaller;
             return Step::Write(None);
         }
@@ -1025,28 +1034,46 @@ impl Decides for AgentStarted {
 pub(crate) struct PromptReceived {
     pub identity: Identity,
     pub record: Option<String>,
+    /// Whether its session has an inbox.
+    pub inbox: bool,
 }
 
 impl Decides for PromptReceived {
     type Told = ();
 
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
-        on_start(held, &self.identity, |start, state| {
+        let step = on_start(held, &self.identity, |start, state| {
             if !start.exited() && matches!(*state, StageState::Starting | StageState::Started) {
-                received(start, self.record.as_deref(), now);
+                received(start, self.record.as_deref(), self.inbox, now);
                 *state = StageState::Begun;
             }
-        })
+        });
+        begun_asking(held, &self.identity, now);
+        step
+    }
+}
+
+/// Where the start under `identity` has begun with its question still open,
+/// it waits on its answer again.
+fn begun_asking(held: &mut HeldState, identity: &Identity, now: Seconds) {
+    let index = held.index_of(identity);
+    if let Some(index) = index.filter(|&at| held.stages[at].state == StageState::Begun) {
+        crate::open_sessions::asks_still(held, index, now);
     }
 }
 
 /// The start's prompt read received at `now`, in the agent's `record`
-/// where its profile names one, and the start begun then, any dialog it
-/// showed gone.
-pub(crate) fn received(start: &mut StartHeld, record: Option<&str>, now: Seconds) {
+/// where its profile names one, and the start begun then, its session with
+/// an `inbox` or none, any dialog it showed gone.
+pub(crate) fn received(start: &mut StartHeld, record: Option<&str>, inbox: bool, now: Seconds) {
     start.prompt.received_at = Some(now);
     if let Some(record) = record {
         start.record = Some(record.to_string());
+    }
+    // The event that the agent started says it, and one that began before
+    // has no second.
+    if start.begun_at.is_none() {
+        start.inbox = Some(inbox);
     }
     start.begun_at = Some(now);
     start.dialog = None;
@@ -1061,6 +1088,8 @@ pub(crate) struct BegunAfter {
     /// Whether its prompt was received, with the record that its agent
     /// keeps where its profile names one.
     pub received: Option<Option<String>>,
+    /// Whether its session has an inbox.
+    pub inbox: bool,
 }
 
 impl Decides for BegunAfter {
@@ -1081,11 +1110,12 @@ impl Decides for BegunAfter {
         stage.end = None;
         match &self.received {
             Some(record) => {
-                received(start, record.as_deref(), now);
+                received(start, record.as_deref(), self.inbox, now);
                 stage.begun();
             }
             None => stage.state = StageState::Started,
         }
+        begun_asking(held, &self.identity, now);
         Step::Write(true)
     }
 }
@@ -1300,6 +1330,10 @@ pub(crate) enum Resuming {
     /// The person's round that sent the stage back, taken at `entry`, its
     /// newest act's.
     Round { entry: u64 },
+    /// The person's round that accepted what the stage's agent had `proposed`
+    /// before it was cut off, taken at `entry`, its newest act's. The stage
+    /// goes on in its own session alone.
+    CutOff { entry: u64, proposed: String },
 }
 
 /// The answer to the stop-short under `key`, whose agent hibernated.
@@ -1322,7 +1356,18 @@ impl Resuming {
             Resuming::Any => true,
             Resuming::Hibernating => held.stages[index].state == StageState::Hibernating,
             Resuming::Answered(answered) => answered.record(held, index),
-            Resuming::Round { entry } => crate::round::take(held, index, *entry),
+            Resuming::Round { entry } | Resuming::CutOff { entry, .. } => {
+                crate::round::take(held, index, *entry)
+            }
+        }
+    }
+
+    /// What the agent had proposed, for a stage that goes on in its own
+    /// session alone.
+    fn alone(&self) -> Option<String> {
+        match self {
+            Resuming::CutOff { proposed, .. } => Some(proposed.clone()),
+            _ => None,
         }
     }
 }
@@ -1370,7 +1415,7 @@ impl Decides for ResumeWaits {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
         let index = self.index;
         if held.phase != Phase::Live
-            || held.current != Some(index)
+            || !is_at(held, index)
             || !matches!(
                 held.stages[index].state,
                 StageState::Hibernating | StageState::EndedShort
@@ -1389,7 +1434,7 @@ impl Decides for ResumeWaits {
             start: start.identity.clone(),
             cause: CarryCause::Hibernated,
             carry: true,
-            why: None,
+            why: self.with.alone(),
             resumed_by: Some(self.by),
         };
         stage.state = StageState::WaitingForRoom;

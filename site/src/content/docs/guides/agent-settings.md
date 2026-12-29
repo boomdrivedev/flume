@@ -705,8 +705,8 @@ refused where it is read, naming it: give it under its program's name.
 
 ### flume's own kinds
 
-The newest versions of flume's own kinds, `change@4` to `change@14`,
-`chore@2`, `chore@3`, `fix@2` and `fix@3`, give each stage's agent `full`
+The newest versions of flume's own kinds, `change@4` to `change@15`,
+`chore@2` to `chore@4` and `fix@2` to `fix@4`, give each stage's agent `full`
 in the kind's layer, the last of the eight. So an agent of a bare
 `change`, `chore` or `fix` acts without asking wherever no other layer gives a mode, passed to Claude Code as
 `--permission-mode bypassPermissions`. A host that wants their agents to
@@ -1982,8 +1982,8 @@ afresh. The fresh agent's prompt says, in flume's own words, that the
 earlier agent stopped at its account's usage limit and that what it
 committed and left is in the place. The agent reads only that.
 
-A retry of a conversation reported lost carries it too. A stage a
-kind declares a `conversation` ([kinds](/guides/kinds/)) is lost
+A retry of a conversation reported lost carries it too. A conversation, a
+`manual` stage with no deliverable ([kinds](/guides/kinds/)), is lost
 when its agent stops with nothing delivered: its pane was closed, or
 the host or the terminal restarted. `flume retry <place> --stage
 <stage>` then goes on with the lost agent's own session. Its start takes the

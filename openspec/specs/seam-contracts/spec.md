@@ -908,6 +908,17 @@ SHALL end nothing in the terminal (107, 221, 222).
 - **WHEN** the terminal seam's scenarios run against a terminal that offers no relay
 - **THEN** its relay of an open agent is refused with words (222)
 
+### Requirement: A relay's screen gives the terminal's own size and cursor
+
+A relay's screen SHALL give the terminal's own columns and rows and where
+its cursor stands, each only where the terminal gives it, and SHALL change
+no terminal's size.
+
+#### Scenario: A screen with its size and cursor
+
+- **WHEN** `round_trip.rs` writes a screen alone, and one with its columns, its rows and its cursor, and reads each back
+- **THEN** each reads as written, the first naming none of the three
+
 ### Requirement: A relay refuses a key its terminal cannot type
 
 A relay's handle SHALL refuse a key its terminal cannot type, naming
@@ -945,13 +956,13 @@ The seams SHALL carry a key as `Key`, read from and written as flume's
 name for it: `enter`, `tab`, `esc`, `backspace`, `delete`, `insert`,
 `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`,
 `space`, `f1` to `f12`, or one printable character, each led by any of
-`ctrl+`, `alt+` and `shift+` in that order, `escape` read as `esc`; any
-other name SHALL be refused, naming it and flume's names (222).
+`ctrl+`, `alt+` and `shift+` in that order; any other name SHALL be
+refused, naming it and flume's names (222).
 
 #### Scenario: Key names
 
-- **WHEN** `ctrl+c`, `shift+tab`, `escape`, `f12`, `ctrl+alt+x`, `é` and `space` are read as keys, and then `alt+ctrl+x`, `f13` and `hyper+x`
-- **THEN** the first seven are read and written back as `ctrl+c`, `shift+tab`, `esc`, `f12`, `ctrl+alt+x`, `é` and `space`, and each of the last three is refused naming it and flume's names (222)
+- **WHEN** `ctrl+c`, `shift+tab`, `esc`, `f12`, `ctrl+alt+x`, `é` and `space` are read as keys, and then `escape`, `alt+ctrl+x`, `f13` and `hyper+x`
+- **THEN** the first seven are read and written back as `ctrl+c`, `shift+tab`, `esc`, `f12`, `ctrl+alt+x`, `é` and `space`, and each of the last four is refused naming it and flume's names (222)
 
 ### Requirement: A held submission is neither decided nor moved
 
@@ -1393,6 +1404,38 @@ The claim store SHALL be one interface beside the nine of Part B, apart from the
 
 - **WHEN** the claim store scenario `the kinds of claims` runs
 - **THEN** the seam gives the kinds its harness's store keeps, each once
+
+### Requirement: The claim store reads the round on one version
+
+The claim store SHALL read the person's round on one version once, on a drive, waiting for nothing. It SHALL give the act that closed the version also while others of its origin wait. Where a newer draft took the version's place, it SHALL give the round on that draft.
+
+#### Scenario: The round on one version
+
+- **WHEN** the claim store scenario `the round on one version` reads a version sent back while another of its origin waits, the one that waits, and then a version where the store cannot be read
+- **THEN** the first reads ended sent back with its act, the second reads waiting, and the third gives words
+
+### Requirement: The claim store gives the entry that proposed a version
+
+The claim store SHALL give the entry of its log on a drive that proposed a version, or the words of a read that could not run (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
+
+#### Scenario: The entry of a version
+
+- **WHEN** the claim store scenario `the entry that proposed a version` runs
+- **THEN** the seam gives an entry past the log's last before the version was proposed, and words where the read cannot run
+
+### Requirement: The claim store withdraws a version for its author
+
+The claim store SHALL withdraw a version on a drive, with a reason, in the name of the agent that proposed it (`the-author-of-a-proposal-withdraws-it`). It SHALL answer that it withdrew it; that the version was closed already; that a person proposed it; or, in words, why it could not. It SHALL change nothing but in the first case.
+
+#### Scenario: A version withdrawn
+
+- **WHEN** the claim store scenario `a version withdrawn for its author` withdraws a version that waits, withdraws it again, and then withdraws where the store cannot be read
+- **THEN** the round reads ended dropped by one act `withdrawn` of no person with the reason, the second answers that it was closed and adds no act, and the third gives words
+
+#### Scenario: A version that no agent withdraws
+
+- **WHEN** the claim store scenario `a version that is no agent's to withdraw` withdraws a version that ada proposed, and one that ada accepted
+- **THEN** the first answers that a person proposed it and it waits still, and the second that it was closed, its accept as it was
 
 ### Requirement: The claim store names the files that move with it
 
@@ -2103,6 +2146,24 @@ The seams SHALL pass one type each for a reading, with when flume took it, the a
 
 - **WHEN** a stage's move with `why` `threshold`, `window` `5-hour` and `until` 17:00 is written and read, and a move of another `why` with neither
 - **THEN** the first reads back unchanged and the second with no window and no end (147, 185)
+
+### Requirement: The agent seam reads a session's prompts and what its channel took
+
+The agent seam SHALL say whether a start's session has a channel, whether the agent took a line given to it, the key of a text as a prompt, and each prompt that the session took, with its key, words and time and whether a person typed it. A profile that says nothing of them SHALL answer no channel, unknown, no key and no prompts. A prompt written out for a log SHALL show none of its words (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: Claude Code's
+
+- **WHEN** the profile tests `the_prompts_of_a_session_say_who_sent_each_and_when` and `a_session_posts_once_it_reported_an_inbox` ask the Claude Code profile
+- **THEN** it answers each from the session's transcript and its reported inbox
+
+### Requirement: The types of a typed answer
+
+The held state SHALL hold with an answer that a person typed in the agent's terminal the computer, left out where it has no name, and each prompt that it was taken from, with its words and its time (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A typed answer is read back
+
+- **WHEN** held state with an ended-short end whose answer was typed is written and read back
+- **THEN** it reads back equal, each prompt as written
 
 ### Requirement: The types of an answer that a session took
 

@@ -28,6 +28,7 @@ mod context;
 mod deliver;
 pub mod deliveries;
 pub mod doors;
+mod drafts;
 pub mod drive;
 mod end;
 mod ends;
@@ -78,10 +79,12 @@ mod status;
 mod subject;
 mod submit;
 mod take;
+mod talk_round;
 mod telemetry;
 mod terminals;
 mod tidy;
 mod turned;
+mod typed;
 mod uncarried;
 mod unread;
 mod unsettled;
@@ -117,7 +120,7 @@ pub use prompt::{
 };
 pub use question_moves::{MemberMove, MovesDone};
 pub use refresh::Refresh;
-pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
+pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands};
 pub use repository::{KindLands, MergeQueueBound, RepositoryPart, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use settle::WatchBegun;
@@ -127,6 +130,7 @@ pub use start_record::{
     STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
 };
 pub use turned::TAKE_GONE;
+pub use typed::question_notes;
 pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
 pub use wakes::{ClaimsAt, QueueChanges};
 pub use worktree_claims::WorktreeClaims;
@@ -225,7 +229,7 @@ pub struct Engine {
     /// (flume-host-decides-each-places-events-in-turn).
     settling: Mutex<BTreeSet<PlaceId>>,
     /// The places that this engine is dropping, or ending as done, whose
-    /// work the settle before the act submits no more
+    /// work the settle before the act neither submits nor ends by itself
     /// (a-drop-or-a-done-makes-the-work-over).
     ending: Mutex<BTreeSet<PlaceId>>,
     /// Where flume host runs a launch's readiness beside the task of its

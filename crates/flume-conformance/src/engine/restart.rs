@@ -8,7 +8,7 @@ use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
-use flume_fakes::Plan;
+use flume_fakes::{not_begun, Plan};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -452,12 +452,7 @@ pub fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
         };
         stage.state = StageState::Starting;
         if let Some(start) = stage.start.as_mut() {
-            start.observed = None;
-            start.prompt = Prompt {
-                text: start.prompt.text.clone(),
-                ..Prompt::default()
-            };
-            start.begun_at = None;
+            not_begun(start);
         }
     });
     world.agent.set_started(code, Reading::No);

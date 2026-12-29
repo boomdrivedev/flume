@@ -112,7 +112,7 @@ a caller's command runs it (46, 176).
 
 #### Scenario: A stage's end carries the place into the next entry in one settle
 
-- **WHEN** change@14's apply session stops short with found work, its verify session does, or its propose session delivers, and its agent's going quiet settles the place once
+- **WHEN** change@15's apply session stops short with found work, its verify session does, or its propose session delivers, and its agent's going quiet settles the place once
 - **THEN** that settle ends the stage, moves the region `main` to the stage the kind enters next and starts that stage's next entry's sessions, a found work's words in their prompt (22, 46, 176)
 
 #### Scenario: A statechart that fires at every tick
@@ -213,8 +213,8 @@ Once every top region of a statechart holds a final state and no
 session of its place is live, a place whose kind lands SHALL be
 submitted as after a last stage's delivery, or end where it holds no
 change against its base, and one whose kind does not
-land SHALL wait on its caller, or end done for a role's run (111, 114,
-130, 176).
+land SHALL end done with no caller's word, or wait for that word where
+the stage that a top region ran last is manual (111, 114, 130, 176).
 
 #### Scenario: Persona passes and is submitted
 
@@ -223,8 +223,18 @@ land SHALL wait on its caller, or end done for a role's run (111, 114,
 
 #### Scenario: A run that does not land
 
-- **WHEN** a statechart kind that does not land reaches a final state in each top region
+- **WHEN** a statechart kind that does not land, its last stage auto, reaches a final state in each top region
+- **THEN** the place's work is over as `done` with no caller's word, and the merge queue is asked for no submission (114, 130)
+
+#### Scenario: A run that does not land and ends in a manual stage
+
+- **WHEN** a statechart kind that does not land, its last stage manual, reaches a final state in each top region
 - **THEN** the place waits on its caller, whose done makes its work over (114, 130)
+
+#### Scenario: A run that asks or fails
+
+- **WHEN** a session of a statechart kind that does not land asks its caller, is lost, fails with an exit that no transition takes, or leaves a decision standing
+- **THEN** the place stands and waits on its caller for that (114, 130)
 
 #### Scenario: Nothing changed
 

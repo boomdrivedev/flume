@@ -850,6 +850,7 @@ pub(crate) mod tests {
                 ..Prompt::default()
             },
             begun_at: Some(at),
+            inbox: None,
             first_quiet: None,
             last_head: flume_fakes::commit(1),
             last_head_move: at,

@@ -228,7 +228,7 @@ impl Agent for Common {
     fn stop_short(&self, _agent: &Identity) -> String {
         let flume = quote(&self.binary.to_string_lossy());
         format!(
-            "run `{flume} needs \"<words>\"` when you cannot go on without an answer, saying what you need, or `{flume} needs --found \"<words>\"` when you found work a stage before this one must do again, saying what you found; then stop."
+            "run `{flume} needs \"<words>\"` when you cannot go on without an answer, saying what you need, or `{flume} needs --found \"<words>\"` when you found work a stage before this one must do again, saying what you found; then stop. Where the answers to your question can be picked, or it has more than one part, ask it as a set in place of the words: `{flume} needs --set <file>`, or `--set -` for standard input, in the form that `{flume} needs --help` gives."
         )
     }
 

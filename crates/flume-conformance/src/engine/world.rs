@@ -3,6 +3,7 @@
 
 use crate::fake_harness::flumes_own;
 use crate::kept::Kept;
+use flume_core::machine::changes::{differences, unsaid};
 use flume_core::{Defaults, Engine, Watches, WorktreeClaims};
 use flume_fakes::*;
 use flume_seams::*;
@@ -104,7 +105,7 @@ impl Default for World {
 
 impl World {
     /// A repository on `main` binding the fake place, change and merge
-    /// queue, flume's own kinds but change@4 to change@14 and chore and fix
+    /// queue, flume's own kinds but change@4 to change@15 and chore and fix
     /// from version 2, agents run by the fake agent, and the engine's own
     /// terminal and the fake window by the names the fake host's display
     /// gives where nothing names one.
@@ -231,7 +232,7 @@ impl World {
     }
 
     /// A world as `new` makes it holding every version of flume's own
-    /// kinds, change@4 to change@14, chore@3 and fix@3 among them, its fake
+    /// kinds, change@4 to change@15, chore@4 and fix@4 among them, its fake
     /// agent mapping `full`, which those give each stage's agent, to `full`
     /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     pub fn with_every_own_version() -> World {
@@ -332,6 +333,27 @@ impl World {
             host.events().len(),
             host.records().len(),
         )
+    }
+
+    /// flume host starts again, and the place reads from its events as it
+    /// stood, but for what no event says and flume reads again from
+    /// elsewhere, as [`unsaid`] lists it: the last look at an agent, or
+    /// whether an end's delivery is recorded
+    /// (each-event-of-a-place-holds-its-own-facts).
+    pub fn restarts_as_it_stood(&self, place: &PlaceId) -> Result<(), String> {
+        let before = self.held(place).ok_or("no held state")?;
+        self.restart();
+        let mut after = self
+            .held(place)
+            .ok_or("the place's held state was lost in a restart")?;
+        unsaid(&before, &mut after);
+        match differences(&after, &before) {
+            differ if differ.is_empty() => Ok(()),
+            differ => Err(format!(
+                "after a restart the place's events alone say {}",
+                differ.join(", ")
+            )),
+        }
     }
 
     /// flume host starts again after a stop that ended a call at a gate of
@@ -700,7 +722,7 @@ impl World {
 fn newest(kind: &Kind) -> bool {
     matches!(
         (kind.name.as_str(), kind.version),
-        ("change", 4..=14) | ("chore" | "fix", 2..=3)
+        ("change", 4..=15) | ("chore" | "fix", 2..=4)
     )
 }
 
@@ -726,8 +748,15 @@ pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stag
     }
 }
 
-/// A kind of a repository's or a launch's, at version 1.
-pub fn kind(name: &str, lands: bool, stages: Vec<Stage>) -> Kind {
+/// A kind of a repository's or a launch's, at version 1. One that lands
+/// nothing ends in a manual stage where that stage delivers something, so its
+/// place stands for its caller's word at its end and a scenario reads it there;
+/// [`ends_by_itself`] gives the kind that asks for no word
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub fn kind(name: &str, lands: bool, mut stages: Vec<Stage>) -> Kind {
+    if let Some(last) = stages.last_mut().filter(|_| !lands) {
+        last.policy = Policy::Manual;
+    }
     Kind {
         name: name.into(),
         version: 1,
@@ -748,14 +777,20 @@ pub fn kind(name: &str, lands: bool, stages: Vec<Stage>) -> Kind {
 /// kinds profile gives it: `text` its table spelled alone, which the fake
 /// kinds reads back through weir's crate, landing where `text` says
 /// `lands = true`, and `stages` each stage-template state's parameters by
-/// its path.
+/// its path. Each stage of one that lands nothing is manual, as [`kind`]'s
+/// last is.
 pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Kind {
+    let lands = text.contains("lands = true");
+    let policy = match lands {
+        true => Policy::Auto,
+        false => Policy::Manual,
+    };
     Kind {
         name: name.into(),
         version: 1,
         branch_prefix: name.into(),
         starts_unready: false,
-        lands: text.contains("lands = true"),
+        lands,
         agents: KindSettings::default(),
         label: None,
         stages: vec![],
@@ -767,16 +802,36 @@ pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Ki
             text: text.into(),
             stages: stages
                 .into_iter()
-                .map(|(path, stage)| (path.to_string(), stage))
+                .map(|(path, stage)| (path.to_string(), ChartStage { policy, ..stage }))
                 .collect(),
         }),
     }
+}
+
+/// `kind` with each stage that delivers something auto, so a place of one that
+/// lands nothing is over at its end with no caller's word
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+pub fn ends_by_itself(mut kind: Kind) -> Kind {
+    for stage in &mut kind.stages {
+        if !stage.deliverables.is_empty() && !stage.proposes() {
+            stage.policy = Policy::Auto;
+        }
+    }
+    for stage in kind
+        .statechart
+        .iter_mut()
+        .flat_map(|of| of.stages.values_mut())
+    {
+        stage.policy = Policy::Auto;
+    }
+    kind
 }
 
 /// A stage template's parameters: `agents`, joined by all, delivering
 /// `deliverable`, its sessions' prompt `prompt`.
 pub fn chart_stage(agents: ChartAgents, deliverable: Deliverable, prompt: &str) -> ChartStage {
     ChartStage {
+        policy: Policy::Auto,
         command: None,
         standing: None,
         context: None,
@@ -921,6 +976,16 @@ impl World {
             .iter()
             .find(|held| held.name == stage)
             .map(|held| held.state)
+    }
+
+    /// Has the place `id` kept once its work is over, by a file that nobody
+    /// committed, so its held state is read after its end.
+    pub fn keeps(&self, id: &PlaceId) {
+        let holds = Holds {
+            untracked: vec!["kept.txt".into()],
+            ..Holds::default()
+        };
+        self.place.set_holds(&id.0, holds);
     }
 
     /// The prompt the start under `identity` was opened with.

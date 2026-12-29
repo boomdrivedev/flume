@@ -132,6 +132,7 @@ fn an_event_of_the_clouds_before_a_sync_repeats_no_act(_: &()) -> Outcome {
         by: "member-7f3a".into(),
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
+        answers: None,
     });
     world.drive.commit_as_another_host(&[made]);
     world.drive.settle();

@@ -503,9 +503,27 @@ StopFailure hook recorded, leaving the agent's last words (146, 151).
 - **WHEN** the StopFailure hook recorded a usage limit, and the agent then takes a prompt that the UserPromptSubmit hook acks received
 - **THEN** the agent's record holds no failure, its last words stay, and `spent` reads no (146, 151)
 
+### Requirement: A prompt typed while a question is open comes with the ways to take it
+
+Where the agent's question is open and flume sent no such prompt, the UserPromptSubmit hook SHALL give the agent, as the prompt's context, the question's key, the prompt's key and the three things that the prompt can be: an answer, which it records by `flume answered` before any other work, a part of one, or none. The context SHALL say that no act that needs a person's signature is taken there (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A prompt while the question is open
+
+- **WHEN** the hooks test `a_prompt_while_a_question_is_open_comes_with_the_ways_to_take_it` runs the hook before the agent asked, after it asked, and for a line of its inbox and a task's end
+- **THEN** only the second asks flume host, by the key, its context names both keys, and no file of flume's holds a word of the prompt
+
+### Requirement: A prompt's hook asks by its key alone
+
+The UserPromptSubmit hook SHALL ask flume host by the prompt's key alone, the digest that its received ack has, never with its words, and only once the agent's run asked a question. It SHALL not ask for a line of the session's inbox or the end of a task (`a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing`).
+
+#### Scenario: What flume host hears
+
+- **WHEN** the same hooks test reads each ask of the hook
+- **THEN** it is the prompt's digest, and none comes before the agent asked its question
+
 ### Requirement: The acks need no answer from flume host
 
-Where `FLUME_RECORD` names a start's record, the SessionStart and UserPromptSubmit hooks, `flume ack started` and `flume ack received` SHALL compare the agent with that file and leave their ack as a message in the place's `messages/` folder, asking flume host nothing where the agent matches (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`, `each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
+Where `FLUME_RECORD` names a start's record, the SessionStart and UserPromptSubmit hooks, `flume ack started` and `flume ack received` SHALL compare the agent with that file and leave their ack as a message in the place's `messages/` folder, asking flume host nothing for the ack where the agent matches (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`, `each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
 
 #### Scenario: flume host is silent
 

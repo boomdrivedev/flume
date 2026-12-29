@@ -23,6 +23,7 @@ mod log;
 mod merge_queue;
 mod place;
 mod resolver;
+mod starts;
 mod store;
 mod submitter;
 mod telemetry;
@@ -52,6 +53,7 @@ pub use merge_queue::{
 };
 pub use place::{place_location, FakePlace};
 pub use resolver::FakeResolver;
+pub use starts::not_begun;
 pub use store::FakeStore;
 pub use submitter::FakeSubmitter;
 pub use telemetry::FakeTelemetry;

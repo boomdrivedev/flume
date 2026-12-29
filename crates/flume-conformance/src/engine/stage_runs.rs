@@ -947,6 +947,7 @@ fn s23_a_conversation_over_an_hour(_: &()) -> Outcome {
     }
     ensure_eq!(closes(&world.terminal.log), 0, "agents ended");
     world.terminal.set_state(&work, AgentState::Waiting);
+    world.keeps(&id);
     let finished = world.engine.finish(&id, false);
     ensure!(
         finished.refusal().is_none(),
