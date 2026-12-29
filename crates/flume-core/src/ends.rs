@@ -210,6 +210,14 @@ pub fn carried_item(delivery: &EndDelivery, recipient: &str, now: Seconds) -> St
         recorded_at,
         ..
     } = delivery;
+    let confirm = confirm_command(recipient, &[key]);
+    // An amendment stands once in a prompt, whole at its end.
+    if let Some(of) = crate::amendments::of_message(key) {
+        let id = of.amendment;
+        return format!(
+            "The message {key} gives the amendment {id}, which stands at the end of these words; confirm: {confirm}"
+        );
+    }
     let message = message
         .strip_suffix(&format!("; confirm: flume confirm {key}"))
         .unwrap_or(message);
@@ -218,7 +226,7 @@ pub fn carried_item(delivery: &EndDelivery, recipient: &str, now: Seconds) -> St
         "{message}\nRecorded {}, {}; confirm: {}",
         crate::deliveries::time(*recorded_at),
         ago_words(now.saturating_sub(*recorded_at)),
-        confirm_command(recipient, &[key])
+        confirm
     )
 }
 

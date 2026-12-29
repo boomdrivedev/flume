@@ -892,12 +892,13 @@ pub(crate) fn finders(held: &HeldState, next: &ObjectHeld) -> Vec<String> {
 
 /// Whether the session at `index` belongs to a stage that works: its
 /// stage's template region live and `working`, at the entry it was
-/// recorded for. A simple kind's stage always works.
+/// recorded for. A simple kind's stage always works, and so does the session
+/// that a retry took up again after the run's end.
 pub(crate) fn works(held: &HeldState, index: usize) -> bool {
     let (Some(session), Some(chart)) = (&held.stages[index].session, &held.chart) else {
         return true;
     };
-    works_in(&chart.state, session)
+    works_in(&chart.state, session) || crate::amendments::works_again(held, index)
 }
 
 /// Whether the place is at the stage at `index`, so what becomes of that
@@ -969,13 +970,18 @@ pub(crate) fn passed(delivered: &[ChartSession], next: &ObjectHeld) -> bool {
 /// the stage's later entry or the stages after it. The words name the
 /// sessions of the stage's entry that works, if one does, and the retry
 /// that runs each; else each decision standing, whose answer is the retry
-/// of the entry it offers. None for a session whose stage works, and for
-/// a simple kind's stage
+/// of the entry it offers; else, after the run's end, the retry that gives an
+/// amendment to an agent. None for a session whose stage works, for the one
+/// that this retry names, and for a simple kind's stage
 /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
 /// a-retry-runs-the-stage-it-names-afresh-with-its-words).
 pub(crate) fn over(held: &HeldState, index: usize) -> Option<String> {
     let session = held.stages[index].session.as_ref()?;
-    if works(held, index) {
+    // After the run's end no entry works, so one retry of the newest session
+    // that ran an agent stands beside nothing: it gives an amendment to an
+    // agent.
+    let owed = crate::amendments::owed(held).and_then(|owed| owed.stage);
+    if works(held, index) || owed.as_ref() == Some(&held.stages[index].name) {
         return None;
     }
     let working: Vec<&str> = held
@@ -1015,6 +1021,10 @@ pub(crate) fn over(held: &HeldState, index: usize) -> Option<String> {
         format!(
             "; the answer to the decision standing runs the entry it offers, as {}",
             decisions.join(" or ")
+        )
+    } else if let Some(newest) = owed {
+        format!(
+            "; an amendment that no agent has is given by the retry of the newest session, as flume retry {place} --stage {newest}"
         )
     } else {
         String::new()

@@ -15,6 +15,7 @@ mod acts;
 pub mod address;
 mod again;
 mod agent_acts;
+pub mod amendments;
 mod answer;
 mod answer_takes;
 pub mod atoms;
@@ -115,8 +116,8 @@ pub use offers::{LeaseLapses, OffersDecided};
 pub use own::shaped_as_credential;
 pub use parts::{Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts};
 pub use prompt::{
-    group_name, standing_prompt, way_to_stop_short, INTENT_AGAIN, KINDS_WORDS, LAYERS_APART,
-    ONE_WAY_TO_ASK, WORDS_GIVEN,
+    group_name, standing_prompt, way_to_stop_short, AMENDED, INTENT_AGAIN, KINDS_WORDS,
+    LAYERS_APART, ONE_WAY_TO_ASK, WORDS_GIVEN,
 };
 pub use question_moves::{MemberMove, MovesDone};
 pub use refresh::Refresh;

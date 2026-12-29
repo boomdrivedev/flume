@@ -175,6 +175,7 @@ impl Engine {
             act,
             handed: false,
             asks: true,
+            amendments: vec![],
         };
         let claimed = match self.claim_answer(place, &key, answering, ANSWER_BOUND, &taking) {
             Ok(claimed) => claimed,
@@ -283,6 +284,9 @@ impl Engine {
     /// hibernated while it was kept open waits on its answer alone, whose
     /// resume carries what is unread after it.
     pub(crate) fn resume_by_delivery(&self, address: &str) -> Option<PlaceId> {
+        // A message of an amendment resumes nothing: it goes with the resume
+        // that comes for another reason
+        // (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
         if !self.batch_pending(address) {
             return None;
         }

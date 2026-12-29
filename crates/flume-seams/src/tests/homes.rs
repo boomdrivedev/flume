@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 /// The fields of a place's state that hold other types' facts, or a list of
 /// them, and are no fact of their own; and what callers asked in the change
 /// that is being decided, which no state that is read holds.
-const HOLDING: [&str; 18] = [
+const HOLDING: [&str; 20] = [
+    "HeldState.amendments",
     "HeldState.asks",
     "HeldState.chart",
     "HeldState.ends",
@@ -18,6 +19,7 @@ const HOLDING: [&str; 18] = [
     "HeldState.trace",
     "HeldState.waits",
     "PlaceRecord.checkouts",
+    "AmendmentHeld.receipts",
     "ChartHeld.answers",
     "ChartHeld.stages",
     "ChartHeld.state",
@@ -96,7 +98,7 @@ fn each_fact_of_a_place_has_one_home() {
     }
     let to_come: BTreeSet<String> = TO_COME.map(String::from).into();
     let of_today: BTreeSet<String> = named.difference(&to_come).cloned().collect();
-    assert_eq!(of_today.len(), 331);
+    assert_eq!(of_today.len(), 341);
     let rowless: Vec<_> = fields.difference(&of_today).collect();
     let fieldless: Vec<_> = of_today.difference(&fields).collect();
     assert!(

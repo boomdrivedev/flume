@@ -761,6 +761,7 @@ pub(crate) mod tests {
             moves: vec![],
             unsettled: vec![],
             uncarried: vec![],
+            amendments: vec![],
             terminals: vec![],
             forecast: None,
             fixes: vec![],
@@ -867,6 +868,8 @@ pub(crate) mod tests {
             stream: None,
             own: None,
             answered: 0,
+            amendments: vec![],
+            carries: vec![],
             hibernated: None,
             resumes: vec![],
             handing: None,
@@ -1029,6 +1032,7 @@ pub(crate) mod tests {
             (Waits::Delivered, "delivered"),
             (Waits::Unsubmitted, "unsubmitted"),
             (Waits::ForgeRefused, "forge_refused"),
+            (Waits::Amendment, "amendment"),
         ] {
             assert_eq!(
                 waits_of(&waiting(held(), why, 10)),

@@ -88,7 +88,7 @@ A *session* here is one agent's conversation: a start and the starts that resume
 
 ### 5. A running agent gets one message for each amendment
 
-A settle's step, which `Engine::amend` also runs, records what the live agent lacks. It records only where the start has received its prompt, the place waits on no answer, no answer is being handed over and no hibernation began. The key is `message/<address>/amendment-<id>-<run>`, so a repeat records nothing. The sender is flume.
+A settle's step, which `Engine::amend` also runs, records what the live agent lacks. It records only where the start has received its prompt, the place waits on no answer, no answer is being handed over and no hibernation began. The key is `message/<address>/amendment-<id>-<stage>-<start>`, the stage by its place in the kind and the start by its number, so a repeat records nothing. The sender is flume.
 
 An amendment can hold 16000 characters beside its claims, and a delivery 12000. So the delivery's words name the amendment by its id, and flume's inbox gives it whole from the place's state, by the key: the new words, each claim with the version that it replaces, what to change, and that it answers no question.
 
@@ -126,7 +126,7 @@ It departs from `a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-sta
 
 `SubmissionClaimed` answers with a new refusal where an amendment has no receipt, for a due submission and for a retried one. That is the one write from which work is in the queue, so an amendment is either before it, and is checked, or after it, and is answered as queued. The two writes by which flume itself ends work as done, `NothingLeft` and `RunOver`, make the same check: work with nothing to land can still owe the change that an amendment asks for. A caller's own `done` or `drop` ends the work as today.
 
-Where a live agent still lacks it, the submission stays due and the place waits for that agent. Otherwise the submission is not due any more, and `waiting` says why. A new field beside `waiting` tells this wait from the others, so that status, the stall and `waits_unheld` and `waits_after_refusal` of `base.rs` read it as what it is. The event is `SubmissionBlocked`; the fold works the field out from the amendments and that event.
+The submission stays due while an amendment holds it, and no field beside `waiting` says so: one function works the wait out from the receipts, as decision 4 works out who lacks an amendment. Where the kind's stages are done, no agent runs and the merge queue does not have the work, the place waits on its caller. The fold reads the same function, so no event is needed for this wait but the published one of a wait on a caller. A settle asks the merge queue for nothing while the wait stands.
 
 Status then gives `Act::Retry` with the stage and a new `Waits::Amendment`. The stage is the newest that ran an agent, by its last start. An amendment that comes while a place waits on the retry of its submission changes that wait to this one.
 

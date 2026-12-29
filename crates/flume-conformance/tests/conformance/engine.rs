@@ -101,6 +101,80 @@ fn standing_prompts_hold_their_layers() {
     );
 }
 
+/// What a place keeps of an amendment, run alone as the drive store's
+/// scenarios are
+/// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+#[test]
+fn each_amendment_is_kept_with_its_place() {
+    pass_all("amendments", &engine::amendments::kept(), || ());
+}
+
+/// What a running agent gets of an amendment, run alone.
+#[test]
+fn a_running_agent_gets_each_amendment() {
+    pass_all("amendments", &engine::amendments::running(), || ());
+}
+
+/// When an agent has an amendment, run alone.
+#[test]
+fn an_agent_has_an_amendment_once_it_confirmed() {
+    pass_all("amendments", &engine::amendments::confirmed(), || ());
+}
+
+/// What each agent of a place of several gets, run alone.
+#[test]
+fn each_session_gets_its_own_amendment() {
+    pass_all("amendments", &engine::amendments::sessions(), || ());
+}
+
+/// How long a delivered stage waits for a confirm, run alone.
+#[test]
+fn a_delivered_stage_waits_for_an_amendments_confirm() {
+    pass_all("amendments", &engine::amendments::delivered_waits(), || ());
+}
+
+/// What each agent that starts later gets, run alone.
+#[test]
+fn each_later_agent_starts_with_the_amendments() {
+    pass_all("amendments", &engine::amendments::later(), || ());
+}
+
+/// What a session that goes on gets, run alone.
+#[test]
+fn a_resume_carries_what_its_session_lacks() {
+    pass_all("amendments", &engine::amendments::resumed(), || ());
+}
+
+/// What an amendment neither answers nor resumes, run alone.
+#[test]
+fn an_amendment_answers_and_resumes_nothing() {
+    pass_all("amendments", &engine::amendments::resumes_nothing(), || ());
+}
+
+/// What keeps work from the merge queue, run alone.
+#[test]
+fn work_waits_for_an_agent_to_have_each_amendment() {
+    pass_all("amendments", &engine::amendments::submission(), || ());
+}
+
+/// What becomes of an amendment of queued work, run alone.
+#[test]
+fn queued_work_keeps_an_amendment() {
+    pass_all("amendments", &engine::amendments::queue(), || ());
+}
+
+/// The one retry of a statechart's run that ended, run alone.
+#[test]
+fn a_run_that_ended_takes_one_retry_for_an_amendment() {
+    pass_all("amendments", &engine::amendments::run_over(), || ());
+}
+
+/// What status gives of the amendments, run alone.
+#[test]
+fn status_gives_each_amendment() {
+    pass_all("amendments", &engine::amendments::status_of(), || ());
+}
+
 /// A stage that proposes, run alone as the drive store's scenarios are
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[test]

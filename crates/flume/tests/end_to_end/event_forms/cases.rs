@@ -430,6 +430,7 @@ fn charted(held: &mut HeldState) {
         words: None,
         over: false,
         decisions: vec![],
+        again: None,
     });
 }
 

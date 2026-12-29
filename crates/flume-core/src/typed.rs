@@ -30,7 +30,7 @@ use crate::acts::asked;
 use crate::agent_acts::keep_open;
 use crate::answer_takes::take_words;
 use crate::machine::asks::requests::{being_taken, AnswerFound, PromptTyped};
-use crate::open_sessions::{open_question, Kept};
+use crate::open_sessions::{handed_words, open_question, Kept};
 use crate::start::Starts;
 use crate::{Answer, Engine};
 use flume_seams::*;
@@ -306,7 +306,7 @@ impl Engine {
         };
         let (take, sent_at) = notes.posted.iter().find_map(|take| {
             let sent = take.sent?;
-            let line = asked(question, take.words.as_deref()?);
+            let line = handed_words(held, question, take.words.as_deref()?, &take.amendments);
             let took = agent.took(&folder, &start.identity, &line, sent);
             matches!(took, Received::Received { .. }).then_some((take, sent))
         })?;
@@ -331,6 +331,7 @@ impl Engine {
                 .ask
                 .clone()
                 .unwrap_or_else(|| self.ask_now(held, index)),
+            amendments: take.amendments.clone(),
         })
     }
 
@@ -605,6 +606,7 @@ impl Engine {
             key,
             answer,
             ask,
+            amendments: vec![],
         })
     }
 
