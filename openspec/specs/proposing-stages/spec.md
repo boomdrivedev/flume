@@ -330,7 +330,7 @@ The drop SHALL not wait for the claim store. Where the store cannot be read or d
 
 ### Requirement: A stage takes only a round of its own, once
 
-The stage SHALL take only a round whose newest act came after the stage's entry, and SHALL take each round's end once, in one write that records its newest act; an accept that resumed an agent that was cut off SHALL also end its stage, once. Where a stage that waits finds that the store holds no version of the origin, or only a round taken already or ended before the stage's entry, it SHALL end short in flume's words naming the origin, as a stuck stage does. A fresh start of the stage SHALL hold no round that a start before it waited on, and that wait SHALL end as the fresh start is made; a resume SHALL keep its start's round.
+The stage SHALL take only a round whose newest act came after the stage's entry, and SHALL take each round's end once, in one write that records its newest act; an accept that resumed an agent that was cut off SHALL also end its stage, once. Where a stage that waits finds that the store holds no version of the origin, or only a round taken already or ended before the stage's entry, it SHALL end short in flume's words naming the origin, as a stuck stage does.
 
 #### Scenario: Nothing proposed
 
@@ -342,11 +342,6 @@ The stage SHALL take only a round whose newest act came after the stage's entry,
 - **WHEN** draft was sent back, and its resumed agent goes quiet having proposed nothing, the fake claim store answering the same send back again
 - **THEN** draft is not resumed a second time, and it ends short in flume's words naming the origin
 
-#### Scenario: A retry after a round
-
-- **WHEN** draft waited on its round and ended short with no round of its own, and its caller retries it
-- **THEN** draft starts with a fresh agent and no round, and the wait of the start before it is over; and once draft proposes `a@1` it waits on a round of its own, whose accept ends it delivered
-
 #### Scenario: A round of an earlier place of the same name
 
 - **WHEN** a place is launched after an earlier place of the same kind and name was tidied, whose round on the same origin ended accepted before the new place's stage began, and the new stage goes quiet having proposed nothing
@@ -356,6 +351,15 @@ The stage SHALL take only a round whose newest act came after the stage's entry,
 
 - **WHEN** two settles at once read the round on draft's origin ended accepted
 - **THEN** draft ends once, and the kind's next stage starts once
+
+### Requirement: A fresh start holds no round
+
+A fresh start of the stage SHALL hold no round that a start before it waited on, and that wait SHALL end as the fresh start is made; a resume SHALL keep its start's round.
+
+#### Scenario: A retry after a round
+
+- **WHEN** draft waited on its round and ended short with no round of its own, and its caller retries it
+- **THEN** draft starts with a fresh agent and no round, and the wait of the start before it is over; and once draft proposes `a@1` it waits on a round of its own, whose accept ends it delivered
 
 ### Requirement: A round counts from the stage's entry
 
