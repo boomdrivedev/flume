@@ -574,8 +574,9 @@ async fn a_ninth_relay_is_refused_as_busy() {
     );
 }
 
-/// flume host's stop, a line that does not open and a member whose key
-/// stands no more each end a relay for its own reason.
+/// flume host's stop, a line that does not open, a ledger that can't be
+/// read any more and a member whose key stands no more each end a relay for
+/// its own reason.
 #[tokio::test]
 async fn a_relay_ends_for_its_own_reason() {
     let computer = Computer::new();
@@ -609,16 +610,28 @@ async fn a_relay_ends_for_its_own_reason() {
         ("v10.RelayEnded", &json!("seal"))
     );
 
-    let mut page = Page::new(&relay(3), &place);
-    desk.asked(page.asked.clone());
-    let (_, offered) = frame(&mut desk).await;
-    page.open(&offered).line(&mut desk).await;
-    *computer.members.0.lock().unwrap() = Err(Unstanding::Touch);
-    tokio::time::pause();
-    tokio::time::advance(CHECKED_EVERY * 2).await;
-    let (name, args) = frame(&mut desk).await;
-    assert_eq!(
-        (name.as_str(), &args["reason"]),
-        ("v10.RelayEnded", &json!("permission"))
+    for (at, why, reason) in [
+        (3, Unstanding::Ledger("no head".into()), "ledger"),
+        (4, Unstanding::Touch, "permission"),
+    ] {
+        *computer.members.0.lock().unwrap() = Ok(());
+        let mut page = Page::new(&relay(at), &place);
+        desk.asked(page.asked.clone());
+        let (_, offered) = frame(&mut desk).await;
+        page.open(&offered).line(&mut desk).await;
+        *computer.members.0.lock().unwrap() = Err(why);
+        tokio::time::pause();
+        tokio::time::advance(CHECKED_EVERY * 2).await;
+        let (name, args) = frame(&mut desk).await;
+        tokio::time::resume();
+        assert_eq!(
+            (name.as_str(), &args["reason"]),
+            ("v10.RelayEnded", &json!(reason))
+        );
+    }
+    let said = computer.said.lock().unwrap().clone();
+    assert!(
+        matches!(said.as_slice(), [line] if line.contains("no head")),
+        "{said:?}"
     );
 }

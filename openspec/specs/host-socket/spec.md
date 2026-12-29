@@ -680,7 +680,7 @@ Where the host's lock cannot be read, `flume host` SHALL send no `v9.Kinds` for 
 
 ### Requirement: The computer checks the member of each ask itself
 
-Before any word of the place, `flume host` SHALL check that the touch was made no more than 8 hours ago and no more than 5 minutes ahead, by a key that stands for the member in its own copy of the account's ledger, over that ask, its person present, and SHALL else refuse as `touch`, or as `ledger` where it cannot read the copy. It SHALL believe no key that the cloud alone names. The cloud alone SHALL check the member's role until weir's reader of the ledger reads roles.
+Before any word of the place, `flume host` SHALL check that the touch was made less than 8 hours ago and no more than 5 minutes ahead, by a key that stands for the member in its own copy of the account's ledger, over that ask, its person present, and SHALL else refuse as `touch`, or as `ledger` where it cannot read the copy. It SHALL believe no key that the cloud alone names. The cloud alone SHALL check the member's role until weir's reader of the ledger reads roles.
 
 #### Scenario: Asks of a member who does not stand
 
@@ -728,6 +728,16 @@ Before any word of the place, `flume host` SHALL check that the touch was made n
 - **WHEN** the vector that the cloud made of one whole relay is read
 - **THEN** the offer's signed bytes, the touch's message and each sealed line of the computer's are the vector's, and each of the page's lines opens to the vector's
 
+#### Scenario: A line that is no UTF-8
+
+- **WHEN** a line of the page's opens to bytes that are no UTF-8
+- **THEN** the page is told that it was not typed, the agent gets nothing of it, and the relay goes on
+
+#### Scenario: The spelling of a key
+
+- **WHEN** 64 keys are made for relays
+- **THEN** version 10's schema takes each
+
 ### Requirement: A relay to a page keeps nothing it carried
 
 No screen, no key pressed and no typed word of a relay to a page SHALL stand in a store, a line of flume host's, a trace or an error (`a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing`).
@@ -748,12 +758,12 @@ No screen, no key pressed and no typed word of a relay to a page SHALL stand in 
 
 ### Requirement: A relay to a page says why it ended
 
-A relay to a page SHALL end with a `v10.RelayEnded`: `gone` where the agent's terminal goes or the page sends lines faster than the terminal takes them, `time` 8 hours after the touch, `permission` where the member's key stands no more in the computer's copy of the ledger, read again each minute, `seal` where a line does not open or its number is not the next, and `stopped`, before the close, as `flume host` stops.
+A relay to a page SHALL end with a `v10.RelayEnded`: `gone` where the agent's terminal goes or the page sends lines faster than the terminal takes them, `time` 8 hours after the touch, `permission` where the member's key stands no more in the computer's copy of the ledger, read again each minute, `ledger` where the computer cannot read that copy then, `seal` where a line does not open or its number is not the next, and `stopped`, before the close, as `flume host` stops.
 
 #### Scenario: Each end
 
-- **WHEN** a relay's agent is killed, its time comes, its member's key stands no more, a line comes out of its turn, and `flume host` stops
-- **THEN** it ends for `gone`, `time`, `permission`, `seal` and `stopped`
+- **WHEN** a relay's agent is killed, its time comes, its member's key stands no more, the ledger cannot be read any more, a line comes out of its turn, and `flume host` stops
+- **THEN** it ends for `gone`, `time`, `permission`, `ledger`, `seal` and `stopped`
 
 ### Requirement: A relay ends soon after its page or its connection goes
 

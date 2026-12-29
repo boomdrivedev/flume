@@ -434,8 +434,13 @@ Version 10 SHALL hold eight messages: `RelayAsked`, `RelayKeys` and `RelayLeft`,
 
 #### Scenario: Parts out of their form
 
-- **WHEN** the test `version_tens_messages_take_their_forms` checks messages each with one part out of its form, a short key, nonce or signature, a place that is no id of the store, a reason the form does not name, a number below 0 and a sealed line past its limit among them
+- **WHEN** the test `version_tens_messages_take_their_forms` checks messages each with one part out of its form, a short key, nonce or signature, a place that is no id of the store, a key of another spelling, a reason that is no lowercase words joined by `_` or is over 64 characters, a number below 0 and a sealed line past its limit among them
 - **THEN** the check refuses each, naming the message and the part
+
+#### Scenario: A reason that no list names yet
+
+- **WHEN** the test `a_relays_reasons_can_grow` checks a `RelayRefused` and a `RelayEnded` whose reason is a word that the form does not name
+- **THEN** the check takes each
 
 ### Requirement: Version 10's Rust stands apart until the pinned copy holds it
 

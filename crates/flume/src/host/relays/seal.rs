@@ -326,6 +326,18 @@ pub(super) mod tests {
         assert!(opening.open(0, first).is_none(), "a line opened twice");
     }
 
+    /// Every key that the computer makes is written in the one spelling that
+    /// version 10 takes.
+    #[test]
+    fn each_key_made_fits_the_form() {
+        let mut offered = vector()["offered"].clone();
+        for _ in 0..64 {
+            offered["key"] = written(&RelayKey::make().unwrap().public()).into();
+            flume_host_socket::check("v10.RelayOffered", &offered)
+                .unwrap_or_else(|refused| panic!("{refused}"));
+        }
+    }
+
     /// Two keys made apart agree on nothing alike, and bytes that are no
     /// point of the curve agree on nothing.
     #[test]

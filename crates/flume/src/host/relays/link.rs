@@ -7,7 +7,7 @@
 //! carries stands in a `Debug` or in an error.
 
 use super::seal::{Opening, Sealing};
-use super::{relay_frame, Now, Verdict};
+use super::{relay_frame, End, Now, Verdict};
 use flume_core::{RelayLine, RelayLink, RelayNext};
 use flume_host_socket::v10;
 use livestore_schema::Event as _;
@@ -196,7 +196,7 @@ impl RelayLink for PageLink {
         self.pace.read.get_or_insert_with(Instant::now);
         loop {
             if (self.now)() >= self.ends_at {
-                self.verdict.give(v10::RelayEndedReason::Time);
+                self.verdict.give(End::Time);
             }
             if self.verdict.given() {
                 return RelayNext::Closed;
@@ -225,15 +225,17 @@ impl RelayLink for PageLink {
                 Err(RecvTimeoutError::Disconnected) => return RelayNext::Closed,
             };
             let Some(opened) = self.opening.open(line.number, &line.sealed) else {
-                self.verdict.give(v10::RelayEndedReason::Seal);
+                self.verdict.give(End::Seal);
                 return RelayNext::Closed;
             };
-            let opened = String::from_utf8_lossy(&opened);
-            if let Some(seen) = seen(&opened) {
+            // A line that is no UTF-8 is read as an empty one, which is no
+            // input, so nothing that the person did not type is typed.
+            let opened = std::str::from_utf8(&opened).unwrap_or_default();
+            if let Some(seen) = seen(opened) {
                 self.pace.drew(seen, self.sealing.next());
                 continue;
             }
-            match crate::commands::relay::typed(&opened) {
+            match crate::commands::relay::typed(opened) {
                 Ok(input) => {
                     self.pace.keyed = Some(Instant::now());
                     return RelayNext::Typed(input);
@@ -424,6 +426,25 @@ mod tests {
         );
     }
 
+    /// A line that is no UTF-8 is said back as not typed, with nothing in
+    /// its place, and the relay goes on.
+    #[test]
+    fn a_line_that_is_no_utf_8_is_not_typed() {
+        let (mut link, mut page) = linked(1000);
+        let (number, sealed) = page.keys.seal(b"{\"text\":\"\xff\"}").unwrap();
+        let number = number as i64;
+        page.lines.send(Line { number, sealed }).unwrap();
+        page.say(r#"{"text":"main"}"#);
+        let typed = loop {
+            match link.next(Duration::from_secs(1)) {
+                RelayNext::Tick => {}
+                next => break next,
+            }
+        };
+        assert_eq!(typed, RelayNext::Typed(Typed::Text("main".into())));
+        assert!(page.line().unwrap()["untyped"].is_string());
+    }
+
     /// Each end of a relay gives its own reason, and a page that left gives
     /// none.
     #[test]
@@ -440,17 +461,11 @@ mod tests {
             }
         };
         assert_eq!(end, RelayNext::Closed);
-        assert!(matches!(
-            link.verdict.reason(),
-            Some(v10::RelayEndedReason::Seal)
-        ));
+        assert_eq!(link.verdict.reason(), Some(End::Seal));
 
         let (mut link, _page) = linked(100);
         assert_eq!(link.next(EVERY), RelayNext::Closed);
-        assert!(matches!(
-            link.verdict.reason(),
-            Some(v10::RelayEndedReason::Time)
-        ));
+        assert_eq!(link.verdict.reason(), Some(End::Time));
 
         let (mut link, page) = linked(1000);
         drop(page);

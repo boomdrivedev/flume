@@ -73,14 +73,26 @@ fn version_ten_holds_the_messages_of_a_relay() {
 #[test]
 fn version_tens_messages_take_their_forms() {
     let example = |name: &str| tenth(name)["examples"][0].clone();
+    // The example's key with one character changed: its first byte is no 4,
+    // or its last character holds bits past its 65 bytes.
+    let spelled = |at: usize, with: &str| {
+        let mut key = example("RelayAsked")["key"].as_str().unwrap().to_string();
+        assert_eq!(key.len(), 87);
+        key.replace_range(at..=at, with);
+        key
+    };
     for (name, part, value) in [
         ("RelayAsked", "key", json!("AAAA")),
+        ("RelayAsked", "key", json!(spelled(0, "C"))),
+        ("RelayAsked", "key", json!(spelled(86, "9"))),
         ("RelayAsked", "nonce", json!("AAAA")),
         ("RelayAsked", "place", json!("fix--one")),
         ("RelayAsked", "wake", json!("yes")),
         ("RelayOffered", "signature", json!("AAAA")),
-        ("RelayRefused", "reason", json!("because")),
-        ("RelayEnded", "reason", json!("because")),
+        ("RelayRefused", "reason", json!("not now")),
+        ("RelayRefused", "reason", json!("a".repeat(65))),
+        ("RelayEnded", "reason", json!("Gone")),
+        ("RelayEnded", "reason", json!("")),
         ("RelayScreen", "number", json!(-1)),
         ("RelayKeys", "sealed", json!("A".repeat(21_868))),
         ("RelayScreen", "sealed", json!("A".repeat(349_548))),
@@ -96,5 +108,18 @@ fn version_tens_messages_take_their_forms() {
             words.contains(&name) && words.contains(part),
             "{name}: {words}"
         );
+    }
+}
+
+/// The reasons of a refused and of an ended relay can grow: the check takes
+/// a word that no list names yet, of 64 characters among them.
+#[test]
+fn a_relays_reasons_can_grow() {
+    for name in ["RelayRefused", "RelayEnded"] {
+        for word in ["no_more_paper".to_string(), "a".repeat(64)] {
+            let mut args = tenth(name)["examples"][0].clone();
+            args["reason"] = word.into();
+            check(&format!("v10.{name}"), &args).unwrap_or_else(|refused| panic!("{refused}"));
+        }
     }
 }

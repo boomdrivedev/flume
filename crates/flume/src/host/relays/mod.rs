@@ -11,8 +11,8 @@
 //! A computer carries [`AT_ONCE`] relays at most, over every account. A
 //! relay ends where its page leaves, its connection drops, the agent's
 //! terminal goes, the touch's 8 hours pass, the member's key stops standing
-//! in the computer's copy of the ledger, a line does not open, or flume host
-//! stops. A connection that is gone unseen drops at the socket's ping
+//! in the computer's copy of the ledger or that copy can't be read, a line
+//! does not open, or flume host stops. A connection that is gone unseen drops at the socket's ping
 //! ([`super::socket::PING_EVERY`]), and its relays with it, each within a
 //! second of it.
 
@@ -37,7 +37,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::{CancellationToken, DropGuard};
-use v10::{RelayEndedReason, RelayRefusedReason as Refused};
 use weir_attach::Origin;
 use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::tasks::{Clock, Tasks};
@@ -195,22 +194,97 @@ pub(super) fn relay_frame<T: serde::Serialize>(name: &str, args: &T) -> String {
     .to_string()
 }
 
+/// Why the computer refuses an ask, each by its word in `v10.RelayRefused`,
+/// whose list can grow. `permission` joins them once the role is checked
+/// here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refused {
+    Touch,
+    Ledger,
+    Place,
+    Asleep,
+    Wake,
+    Ended,
+    Terminal,
+    Busy,
+}
+
+impl Refused {
+    fn word(self) -> &'static str {
+        match self {
+            Refused::Touch => "touch",
+            Refused::Ledger => "ledger",
+            Refused::Place => "place",
+            Refused::Asleep => "asleep",
+            Refused::Wake => "wake",
+            Refused::Ended => "ended",
+            Refused::Terminal => "terminal",
+            Refused::Busy => "busy",
+        }
+    }
+}
+
+impl From<Unstanding> for Refused {
+    fn from(why: Unstanding) -> Refused {
+        match why {
+            Unstanding::Touch => Refused::Touch,
+            Unstanding::Ledger(_) => Refused::Ledger,
+        }
+    }
+}
+
+/// Why the computer ends a relay, each by its word in `v10.RelayEnded`,
+/// whose list can grow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum End {
+    Gone,
+    Time,
+    Permission,
+    Ledger,
+    Seal,
+    Stopped,
+}
+
+impl End {
+    fn word(self) -> &'static str {
+        match self {
+            End::Gone => "gone",
+            End::Time => "time",
+            End::Permission => "permission",
+            End::Ledger => "ledger",
+            End::Seal => "seal",
+            End::Stopped => "stopped",
+        }
+    }
+}
+
+/// Why a relay ends whose member stood at its ask: their key stands no
+/// more, or the computer can't tell, which says nothing of the key.
+impl From<Unstanding> for End {
+    fn from(why: Unstanding) -> End {
+        match why {
+            Unstanding::Touch => End::Permission,
+            Unstanding::Ledger(_) => End::Ledger,
+        }
+    }
+}
+
 fn refused_frame(relay: &str, reason: Refused) -> String {
     relay_frame(
         v10::RelayRefused::NAME,
         &v10::RelayRefused {
             relay: v10::Relay(relay.into()),
-            reason,
+            reason: reason.word().into(),
         },
     )
 }
 
-fn ended_frame(relay: &str, reason: RelayEndedReason) -> String {
+fn ended_frame(relay: &str, reason: End) -> String {
     relay_frame(
         v10::RelayEnded::NAME,
         &v10::RelayEnded {
             relay: v10::Relay(relay.into()),
-            reason,
+            reason: reason.word().into(),
         },
     )
 }
@@ -218,11 +292,11 @@ fn ended_frame(relay: &str, reason: RelayEndedReason) -> String {
 /// Why a relay is to end, given once, by whichever of the relay, its check
 /// of its member and its connection finds it first.
 #[derive(Clone, Default)]
-pub(super) struct Verdict(Arc<OnceLock<RelayEndedReason>>);
+pub(super) struct Verdict(Arc<OnceLock<End>>);
 
 impl Verdict {
     /// Ends the relay for `reason`, where nothing has.
-    fn give(&self, reason: RelayEndedReason) {
+    fn give(&self, reason: End) {
         let _ = self.0.set(reason);
     }
 
@@ -230,8 +304,8 @@ impl Verdict {
         self.0.get().is_some()
     }
 
-    fn reason(&self) -> Option<RelayEndedReason> {
-        self.0.get().cloned()
+    fn reason(&self) -> Option<End> {
+        self.0.get().copied()
     }
 }
 
@@ -346,7 +420,7 @@ impl Desk {
         if let Err(std::sync::mpsc::TrySendError::Full(_)) =
             held.lines.try_send(Line { number, sealed })
         {
-            held.verdict.give(RelayEndedReason::Gone);
+            held.verdict.give(End::Gone);
         }
     }
 
@@ -363,7 +437,7 @@ impl Desk {
         self.held
             .iter()
             .filter(|(_, held)| !held.task.is_finished())
-            .map(|(relay, _)| ended_frame(relay, RelayEndedReason::Stopped))
+            .map(|(relay, _)| ended_frame(relay, End::Stopped))
             .collect()
     }
 }
@@ -418,8 +492,8 @@ impl Asking {
     }
 
     /// Whether the member of the ask stands now, by the computer's own copy
-    /// of the ledger; else why not in the form's words.
-    async fn stands(&self) -> Result<(), Refused> {
+    /// of the ledger; else why not, a ledger that is not read said once.
+    async fn stands(&self) -> Result<(), Unstanding> {
         let stands = timeout(
             CHECKED_WITHIN,
             self.relays.members.stand(&self.attached, &self.asked),
@@ -431,22 +505,17 @@ impl Asking {
                 CHECKED_WITHIN.as_secs()
             )))
         });
-        match stands {
-            // The role is checked here, `owner` or `operator` on the ask's
-            // drive, once weir-ledger reads roles, and anything else is
-            // refused as `permission`. Until then the cloud's own check of
-            // the role stands alone
-            // (a-launchs-terminal-opens-only-by-its-own-permission).
-            Ok(()) => Ok(()),
-            Err(Unstanding::Touch) => Err(Refused::Touch),
-            Err(Unstanding::Ledger(why)) => {
-                self.once(&format!(
-                    "the ledger of the account {} is not read, so no terminal is relayed: {why}",
-                    self.attached.account
-                ));
-                Err(Refused::Ledger)
-            }
+        // The role is checked here, `owner` or `operator` on the ask's
+        // drive, once weir-ledger reads roles, and anything else is refused
+        // as `permission`. Until then the cloud's own check of the role
+        // stands alone (a-launchs-terminal-opens-only-by-its-own-permission).
+        if let Err(Unstanding::Ledger(why)) = &stands {
+            self.once(&format!(
+                "the ledger of the account {} is not read, so no terminal is relayed: {why}",
+                self.attached.account
+            ));
         }
+        stands
     }
 
     /// How the ask's place stands, read by a core.
@@ -590,8 +659,8 @@ impl Asking {
         let standing = async {
             loop {
                 sleep(CHECKED_EVERY).await;
-                if self.stands().await.is_err() {
-                    self.verdict.give(RelayEndedReason::Permission);
+                if let Err(why) = self.stands().await {
+                    self.verdict.give(why.into());
                     return std::future::pending().await;
                 }
             }
@@ -618,7 +687,7 @@ impl Asking {
                     ..
                 }),
             ) => return None,
-            (None, _) => RelayEndedReason::Gone,
+            (None, _) => End::Gone,
         };
         Some(ended_frame(relay, reason))
     }
