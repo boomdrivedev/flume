@@ -1,0 +1,114 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: flume host keeps each amendment that the cloud sends
+
+`flume host` SHALL take each `v10.Amendment` for a place that it holds, by its id in the store of the drive that the message names, where the account's attachment names that drive, and SHALL keep it as `flume amend` does, whole. It SHALL take the amendments of one connection in the order that they came.
+
+#### Scenario: Two amendments from the cloud
+
+- **WHEN** the test `amendments_from_the_cloud_are_kept_in_order` has a stand-in cloud send two amendments of a place that waits for room
+- **THEN** the place holds both in that order, each equal to what was sent, and each is answered `kept`
+
+#### Scenario: A drive of another account
+
+- **WHEN** the test `an_amendment_of_a_drive_not_attached_is_left` has the cloud of one account send an amendment that names a drive of another account
+- **THEN** nothing is kept, one line names the account and the place, and no answer is sent
+
+### Requirement: flume host answers each amendment by its id
+
+`flume host` SHALL answer an amendment with `v10.AmendmentAnswered`, by its `amendment_id`, on the connection that it came by, with the answer of `flume amend`: `kept` with `queued`, or `refused` as `landed` or `ended`. It SHALL send `kept` only once the store holds the amendment, and SHALL answer one sent again in the same way. For a place that it holds no more it SHALL answer what the drive's store says of the place, and `ended` where the store has none.
+
+#### Scenario: Each answer
+
+- **WHEN** the test `each_answer_to_an_amendment_goes_to_the_cloud` sends an amendment of a running place, of a submitted place, of a landed place, of a dropped place and of a place that the store does not have
+- **THEN** the answers are `kept` not queued, `kept` queued, `refused` `landed`, `refused` `ended` and `refused` `ended`, each with the amendment's id
+
+#### Scenario: Sent again on the next connection
+
+- **WHEN** the test `an_amendment_sent_again_is_answered_again` drops the connection before the answer is read, and the cloud sends the amendment again on the next one, and once more after the place landed and the host let go of it
+- **THEN** each is answered `kept`, and the place holds it once
+
+### Requirement: An amendment that can be neither kept nor refused gets no answer
+
+Where flume host cannot keep an amendment for a reason that `v10.AmendmentAnswered` does not name, or the cloud did not name version 10 in `v4.Spoken`, it SHALL send no answer and SHALL say one line with the place, the id and why, and no words of the amendment. The socket SHALL stay open, and an amendment sent again on a later connection SHALL be taken anew.
+
+#### Scenario: A store that refuses the commit
+
+- **WHEN** the test `an_amendment_the_store_refuses_gets_no_answer` has the drive's store refuse the commit, and later take it when the amendment is sent again
+- **THEN** no answer is sent the first time and one line names the place and the id, and the second time the answer is `kept`
+
+### Requirement: The host's version says that it takes amendments
+
+`flume host` SHALL say that it takes amendments by the version of `flume` in `v5.Versions`, and SHALL send no other message for it. On each connection whose first `v4.Spoken` names 5 and 10, it SHALL send that version before it answers any amendment (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
+
+#### Scenario: An amendment right after the spoken versions
+
+- **WHEN** the test `a_host_that_answers_an_amendment_has_said_its_version` has a stand-in cloud send `v4.Spoken` naming 1 to 10 and, with no wait, a `v10.Amendment`
+- **THEN** it reads `v5.Versions` with `flume` at the version that runs before it reads `v10.AmendmentAnswered`, and reads the same on the next connection
+
+## MODIFIED Requirements
+
+### Requirement: A frame of the cloud's that flume host does not take is left unread
+
+`flume host` SHALL leave unread a frame of the cloud's that is not text holding one JSON object with exactly `id`, `name` and `args`, whose `args` its schema refuses, or that names a message other than `v2.Drives`, `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows`, `v8.Drives`, `v10.RelayAsked`, `v10.RelayKeys`, `v10.RelayLeft` and `v10.Amendment`. It SHALL say one line naming the account and the check, once on a connection for each name it does not take. The socket SHALL stay open.
+
+#### Scenario: Frames left unread, then one read
+
+- **WHEN** an account's socket reads a binary frame, a frame naming `v3.Drives`, a `v2.Drives` whose drive has an empty id, and then a `v2.Drives` naming `atlas`
+- **THEN** three lines name the account and the check of each, the socket stays open, and the account's `host.toml` names `atlas` alone
+
+#### Scenario: A drive's repositories that do not read
+
+- **WHEN** an account's `host.toml` names `atlas`, and its socket reads `v3.DriveRepositories` naming `atlas` with `flume`, and then `v3.DriveRepositories` naming `atlas` with `madswan/tools`
+- **THEN** one line names the account and the check of the first, the socket stays open, and the file gives `atlas` `madswan/tools` alone
+
+#### Scenario: Spoken versions that do not read
+
+- **WHEN** an account's socket reads `v4.Spoken` naming a version of 0, and then `v4.Spoken` naming 1, 2, 3 and 4
+- **THEN** one line names the account and the check of the first, the socket stays open, and after the second the connection sends `v4.Capacity`
+
+#### Scenario: Follows that do not read, and follows of version 6
+
+- **WHEN** the test `follows_that_do_not_read_are_left_unread` has an account's socket, on a host whose `[host] sources` names `atlas`, read `v7.DriveFollows` naming `atlas` with a follow whose id is `FOLLOW-1`, then `v6.DriveFollows` naming `atlas`, then `v7.DriveFollows` naming `atlas` with one follow that reads
+- **THEN** two lines name the account and the check of the first two frames, the socket stays open, and the fake inbox logs one ask, naming the third frame's follow
+
+#### Scenario: Drives with stores that do not read, and a drive's phases
+
+- **WHEN** an account's `host.toml` gives `atlas` stores, and its socket reads `v8.Drives` naming `atlas` with a store `No Store`, then `v8.DrivePhases` naming `atlas` three times, then `v8.Drives` naming `atlas` with `flume` and `timber`
+- **THEN** one line names the account and the check of the first frame, one line those of the three `v8.DrivePhases`, the socket stays open, and the file gives `atlas` `flume` and `timber`
+
+### Requirement: Each frame is one message of a version flume host speaks
+
+Each frame that `flume host` sends on the socket SHALL be text holding one JSON object with exactly `id`, a string of 1 to 128 characters, `name`, the message's full name, `v1.Capacity`, `v2.Repositories`, `v4.Capacity`, `v5.Versions`, `v9.Kinds`, `v10.Terminals`, `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen`, `v10.RelayEnded` or `v10.AmendmentAnswered`, and `args`, which that message's JSON Schema takes. `flume host` SHALL send no other frame but pings, pongs and a close.
+
+#### Scenario: A frame read by its schema
+
+- **WHEN** a stand-in cloud reads the first frame of a socket
+- **THEN** it is text, its object holds `id`, `name` and `args` alone, `name` is `v1.Capacity`, and `args` passes version 1's `Capacity.schema.json`
+
+#### Scenario: A frame of version 2 read by its schema
+
+- **WHEN** a stand-in cloud that sent `v2.Drives` reads a `v2.Repositories` frame of the socket
+- **THEN** it is text, its object holds `id`, `name` and `args` alone, and `args` passes version 2's `Repositories.schema.json`
+
+#### Scenario: A frame of version 4 read by its schema
+
+- **WHEN** a stand-in cloud that sent `v4.Spoken` naming 4 reads a `v4.Capacity` frame of the socket
+- **THEN** it is text, its object holds `id`, `name` and `args` alone, and `args` passes version 4's `Capacity.schema.json`
+
+#### Scenario: A frame of version 5 read by its schema
+
+- **WHEN** a stand-in cloud that sent `v4.Spoken` naming 5 reads a `v5.Versions` frame of the socket
+- **THEN** it is text, its object holds `id`, `name` and `args` alone, and `args` passes version 5's `Versions.schema.json`
+
+#### Scenario: A frame of version 9 read by its schema
+
+- **WHEN** a stand-in cloud that sent `v4.Spoken` naming 9 reads a `v9.Kinds` frame of the socket
+- **THEN** it is text, its object holds `id`, `name` and `args` alone, and `args` passes version 9's `Kinds.schema.json`
+
+#### Scenario: An answer to an amendment read by its schema
+
+- **WHEN** the test `each_answer_to_an_amendment_goes_to_the_cloud` has a stand-in cloud that sent `v4.Spoken` naming 10 send a `v10.Amendment` and read the answer
+- **THEN** it is text, its object holds `id`, `name` and `args` alone, and `args` passes version 10's `AmendmentAnswered.schema.json`
