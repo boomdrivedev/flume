@@ -136,12 +136,16 @@ end of its own, keyed apart from the one answered (41, 42, 43, 131,
 
 ### Requirement: A stop-short while a question is open takes its place
 
-A stop-short of an agent whose question is open, no answer to it being taken, SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then, also where it had stalled on the earlier question; it stalls again its bound after the new one (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`). An answer that names the earlier question SHALL be refused, naming the one that the place waits on (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+A stop-short of an agent whose question is open, no answer to it being taken, SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then. An answer that names the earlier question SHALL be refused, naming the one that the place waits on (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
 
 #### Scenario: A second question before an answer
 
 - **WHEN** a code agent kept open stops short again, nobody having answered its first question
 - **THEN** the first end holds no answer, the second stands under a key of its own, and code waits on its answer since the second
+
+### Requirement: A question asked again stalls by its own time
+
+A place that stalled on a question SHALL take its agent's next one in its place, SHALL not be stalled then, and SHALL stall again its bound after the new question (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
 
 #### Scenario: A second question after the place stalled
 
