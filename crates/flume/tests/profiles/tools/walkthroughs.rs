@@ -1197,7 +1197,10 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
     // (the-answerer-behind-a-stream-gets-each-stall-of-its-places). Its
     // construct stops short naming `ops`, so the end goes to `east/ops`
     // alone, whose run is woken in east. The run collects the question with
-    // its key and retries naming the key, which reaches construct's stand-in, kept open for its answer, in its session.
+    // its key and retries naming the key, which reaches construct's stand-in,
+    // kept open for its answer, in its session by its inbox, with nothing
+    // typed into its terminal
+    // (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
     // A second retry naming the key is refused. No run of `east/operator` is
     // launched, and the run of `east/ops` delivers and is tidied with no
     // caller's word.
@@ -1269,7 +1272,7 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
 
     let run = location(&host, "ops--east-ops");
     settled_until(&host, "the run of east/ops answered and tidied", || {
-        host.prompts("construct", 1).len() == 2 && host.status(&run).is_null()
+        host.notices("construct", 1).len() == 1 && host.status(&run).is_null()
     });
 
     // The run's inbox gives the place waiting on it with the question by
@@ -1349,10 +1352,10 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
             && handed_with_one_notice(&deliveries, "east/ops"),
         "the stop-short's deliveries: {retry}"
     );
-    let prompts = host.prompts("construct", 1);
+    let answer = format!("The question: {ASKED_OPS}\n\nThe answer: {OPS_READ}");
     assert_eq!(
-        prompts[1],
-        format!("The question: {ASKED_OPS}\n\nThe answer: {OPS_READ}"),
+        host.notices("construct", 1),
+        [answer.as_str()],
         "the answer construct's session took"
     );
     assert_eq!(host.log("construct", 2), "", "a second start of construct");
@@ -1375,7 +1378,13 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
             && words.contains("taken once"),
         "a second retry naming the key: {again}"
     );
-    assert_eq!(host.prompts("construct", 1).len(), 2, "{prompts:?}");
+    assert_eq!(
+        host.notices("construct", 1),
+        [answer.as_str()],
+        "the second answer reached construct's session"
+    );
+    let prompts = host.prompts("construct", 1);
+    assert_eq!(prompts.len(), 1, "an answer typed: {prompts:?}");
 
     assert_eq!(host.log("door", 1), "", "a run of east/operator started");
     let everything = host.everything();
