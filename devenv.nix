@@ -436,9 +436,6 @@ in
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
-  # moon's maker is titon now, and ghcr.io/moonrepo gives its plugins to nobody; goes once .prototools pins a moon that asks titon by itself.
-  env.MOON_BUILTIN_REGISTRY_NAMESPACE = "titon";
-
   # A drive's store is its stores/flume/, the computer's own its
   # stores/flume-host-store/ and flume host's socket its
   # sockets/flume-host/, which events:schema-generated and

@@ -5,4 +5,6 @@ proto:
   version: '0.63.1'
 
 rust:
+  # moon's maker is titon now, and ghcr.io/moonrepo gives its plugins to nobody; the version is the pinned moon's own, and the line goes once .prototools pins a moon that asks titon by itself.
+  plugin: 'registry://ghcr.io/titon/rust_toolchain:1.0.11'
   versionFromPrototools: true
