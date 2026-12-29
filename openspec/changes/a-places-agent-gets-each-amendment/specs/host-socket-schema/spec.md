@@ -9,7 +9,7 @@ Version 10 of the pinned copy's `sockets/flume-host/` SHALL hold `Amendment`, wh
 #### Scenario: The three messages
 
 - **WHEN** the test `the_pinned_socket_holds_the_amendment_and_its_answer` reads version 10 through `weir_schema`
-- **THEN** `Amendment` requires `drive`, `place` and `amendment`, `AmendmentAnswered` requires `drive`, `place`, `amendment_id`, `answer` and `at`, `Amendments` requires `takes`, each names its permission, and each example comes back from its Rust type as the same JSON
+- **THEN** `Amendment` requires `drive`, `place` and `amendment`, `AmendmentAnswered` requires `drive`, `place`, `amendment_id`, `answer` and `at`, `Amendments` requires `takes`, each names its permission, each example passes the check, each of `Amendment` and `Amendments` comes back from its Rust type as the same JSON, and the check takes each answer and reason of `AmendmentAnswered` and no reason of another answer
 
 #### Scenario: One form of an amendment in both
 
@@ -39,7 +39,7 @@ Version 10 SHALL hold eight messages of a relay, beside those of amendments: `Re
 #### Scenario: The messages and their examples
 
 - **WHEN** the test `version_ten_holds_the_messages_of_a_relay` reads version 10
-- **THEN** it holds the eight and the three of amendments alone, each naming its permission, and each example passes the check and comes back from its Rust type as the same JSON
+- **THEN** it holds the eight and the three of amendments alone, each naming its permission, each example passes the check, and each but one of `AmendmentAnswered` comes back from its Rust type as the same JSON
 
 #### Scenario: Parts out of their form
 

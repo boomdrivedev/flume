@@ -43,6 +43,8 @@ impl Event {
             Event::ActStarted(event) => Some(&event.place_id),
             Event::AgentDialogClosed(event) => Some(&event.place_id),
             Event::AgentDialogOpened(event) => Some(&event.place_id),
+            Event::AmendmentKept(event) => Some(&event.place_id),
+            Event::AmendmentReceived(event) => Some(&event.place_id),
             Event::BranchHeadMoved(event) => Some(&event.place_id),
             Event::AgentOpened(event) => Some(&event.place_id),
             Event::AgentStarted(event) => Some(&event.place_id),
