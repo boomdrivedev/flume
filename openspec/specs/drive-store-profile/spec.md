@@ -167,7 +167,7 @@ The profile SHALL give a wait through weir-resident on the controls of its store
 
 #### Scenario: An ask that the tables show before the log
 
-- **WHEN** the unit test `an_ask_the_log_takes_after_the_tables_wakes_its_wait` writes a control, a move and a request to merge to the store's session, marks each wait seen and reads the controls before the store's leader writes the log, and then polls each wait once after the leader wrote it
+- **WHEN** the unit test `an_ask_the_log_takes_after_the_tables_wakes_its_wait` writes the launch of a place, a control, a move of that place and a request to merge to the store's session, marks each wait seen and reads the controls before the store's leader writes the log, and then polls each wait once after the leader wrote it
 - **THEN** the read gives no control, each wait is awake at that one poll, and the next read gives the control
 
 #### Scenario: A control that the cloud confirms later

@@ -2650,12 +2650,17 @@ mod tests {
             let mut moves = drive.follow_moves().expect("the wait");
             let mut merges = drive.follow_merge_requests().expect("the wait");
             let head = "056c3fe5cfcbc85096f914c1e68d74ea88856225";
+            // The tables take a move of a launched place alone.
+            let place = numbered(1);
+            let mut made = examples_of(MADE).remove(0);
+            made["place"] = Value::from(place.id.as_str());
             let asks = [
+                launch_of(&place),
                 event(ASKED, examples_of(ASKED).remove(0)),
-                event(MADE, examples_of(MADE).remove(0)),
+                event(MADE, made),
                 flume_seams::merge_requested_event("lch-1", 1, head, "2026-12-27T10:00:00Z"),
             ];
-            let upto = head_of(&drive) + 3;
+            let upto = head_of(&drive) + asks.len() as i64;
             write_to_the_session(&drive, &asks);
 
             // The tables woke a run: it marks the asks seen, and its read
