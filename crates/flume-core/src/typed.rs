@@ -589,7 +589,7 @@ impl Engine {
             by: None,
             key: Some(key.clone()),
             typed: Some(TypedHeld {
-                host: (!machine.is_empty()).then_some(machine),
+                host: (!machine.is_empty()).then(|| limits::Name::told(&machine).to_string()),
                 prompts: took
                     .iter()
                     .zip(said)
@@ -610,7 +610,8 @@ impl Engine {
 
     /// The prompts of the session of `start` that `named` name, whole, in the
     /// order in which they were typed, one at least; or why one of them is no
-    /// person's words that came after the question, asked at `asked_at`.
+    /// person's words that came after the question, asked at `asked_at`, or
+    /// that they are more than one answer holds.
     fn named_prompts(
         &self,
         held: &HeldState,
@@ -668,7 +669,7 @@ impl Engine {
             }
         }
         took.sort_by_key(|prompt| prompt.at);
-        Ok(took)
+        limits::List::whole("--prompt", took).map(limits::List::into_vec)
     }
 
     /// What the stop check says to an agent that committed, or proposed a

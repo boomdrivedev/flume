@@ -470,7 +470,7 @@ Where the line of a refused answer turns up in the session after its question to
 
 ### Requirement: A typed answer names its prompts and no person
 
-The end SHALL hold with a typed answer its prompts with their times and the computer, and no name of who typed them. The stage SHALL go on under the same start, its last ask the first prompt named, with the head, the time and the claim store's entry that the core noted at that prompt (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+The end SHALL hold with a typed answer its prompts with their times and the computer, its name shortened where an event cannot hold it, and no name of who typed them. The stage SHALL go on under the same start, its last ask the first prompt named, with the head, the time and the claim store's entry that the core noted at that prompt (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
 
 #### Scenario: What was made before the record
 
@@ -479,11 +479,11 @@ The end SHALL hold with a typed answer its prompts with their times and the comp
 
 ### Requirement: A record that rests on no person's words is refused
 
-The core SHALL refuse a recorded answer, say why and leave the question open, where the question is not the stage's open one; where the answer does not fit the question's form; where words given for a part are not in the prompts named; and where a prompt named is not in the session, came before the question, or was sent by flume, another agent or a task (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+The core SHALL refuse a recorded answer, say why and leave the question open, where the question is not the stage's open one; where the answer does not fit the question's form; where words given for a part are not in the prompts named; where more than 500 prompts are named; and where a prompt named is not in the session, came before the question, or was sent by flume, another agent or a task (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
 
 #### Scenario: Prompts that are no answer
 
-- **WHEN** the conformance scenario of `prompts_that_are_no_answer` names a prompt that flume sent, one of another agent, one from before the question, one that the session does not hold, and none
+- **WHEN** the conformance scenario of `prompts_that_are_no_answer` names a prompt that flume sent, one of another agent, one from before the question, one that the session does not hold, none, and 501
 - **THEN** each is refused with its reason, and the question stays open
 
 ### Requirement: One answer counts, the first that flume took

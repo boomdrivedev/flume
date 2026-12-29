@@ -118,6 +118,8 @@ pub const NEVER: &[Never] = &[
         ],
     ),
     never("ActEnded", "/outcome", &["timed_out", "not_started"]),
+    // typed.rs, `named_prompts`: an answer names one prompt at least.
+    never("AnswerReceived", "/typed/prompts", &["empty"]),
     // An end's key has a stage's name, at most 300 characters, and 30 more.
     never("AnswerReceived", "/end_key", &["largest"]),
     never("QuestionAsked", "/question_key", &["largest"]),
@@ -3213,6 +3215,26 @@ fn asks(t: &mut Table) {
         answer.answers = Some(serde_json::from_value(picks).expect("the answers"));
     })
     .what = " with the answer of each part";
+    let typed = move |h: &mut HeldState, host: Option<String>, prompts: Vec<String>| {
+        answers(h, "this".into(), None, true, None);
+        let prompt = |words| TypedPrompt { words, at: now() };
+        h.ends[0].answer.as_mut().expect("the answer").typed = Some(TypedHeld {
+            host,
+            prompts: prompts.into_iter().map(prompt).collect(),
+        });
+    };
+    t.turn("/typed/host", Empty, SHORT, move |h| {
+        typed(h, None, vec!["this".into()])
+    });
+    t.text("/typed/host", SHORT, move |h, s| {
+        typed(h, Some(s), vec!["this".into()])
+    });
+    t.list("/typed/prompts", SHORT, move |h, count| {
+        typed(h, some("a-computer"), vec!["this".into(); count])
+    });
+    t.text("/typed/prompts/*/text", SHORT, move |h, s| {
+        typed(h, some("a-computer"), vec!["this".into(), s])
+    });
 
     t.event = "QuestionAnswered";
     t.text("/answered_by", CHART, |h, by| {

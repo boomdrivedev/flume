@@ -344,6 +344,13 @@ fn prompts_that_are_no_answer(_: &()) -> Outcome {
         );
         open(&world, &id, &key(0))?;
     }
+    let many: Vec<String> = (0..=500)
+        .map(|n| holds(PromptBy::Keyboard, &format!("notes.md, part {n}"), now))
+        .collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let why = refused(&records(&world, &id, &who, &key(0), &many, None)?)?;
+    ensure!(why.contains("at most 500"), "of too many prompts: {why}");
+    open(&world, &id, &key(0))?;
     let why = refused(&records(&world, &id, &who, &key(3), &[&good], None)?)?;
     ensure!(why.contains("no question"), "of another question: {why}");
     let why = refused(&records(&world, &id, &who, &key(0), &[&good], Some("{}"))?)?;
@@ -357,7 +364,13 @@ fn prompts_that_are_no_answer(_: &()) -> Outcome {
     );
     ensure!(refused(&stranger)?.contains("secret"), "{stranger:?}");
     open(&world, &id, &key(0))?;
-    taken(&records(&world, &id, &who, &key(0), &[&good], None)?)
+    // A computer's name that no event holds is shortened, and costs no answer.
+    world.host.set_machine(&"n".repeat(201));
+    taken(&records(&world, &id, &who, &key(0), &[&good], None)?)?;
+    let typed = answer_to(&world, &id, &key(0))?.and_then(|answer| answer.typed);
+    let host = typed.and_then(|typed| typed.host).ok_or("no computer")?;
+    ensure!(host.chars().count() <= 200, "the computer's name: {host}");
+    Ok(())
 }
 
 fn a_set_answered(_: &()) -> Outcome {
