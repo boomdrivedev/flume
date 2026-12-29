@@ -352,7 +352,7 @@ pub(crate) fn state_words(
     // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     // One that hibernates by the person's round says so
     // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-    if crate::round::waits_on_round(held).is_some() {
+    if crate::chart::first_at(held, crate::round::waits_on_round).is_some() {
         return "waits on the person's round".into();
     }
     if held
@@ -360,6 +360,17 @@ pub(crate) fn state_words(
         .is_some_and(|index| held.stages[index].state == StageState::Hibernating)
     {
         return "hibernating".into();
+    }
+    // An agent that was cut off left its work undone, whatever of it was
+    // accepted
+    // (flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
+    let left = |held: &HeldState, index: usize| {
+        let stage = &held.stages[index];
+        let end = stage.end.as_ref();
+        stage.state == StageState::EndedShort && end.is_some_and(crate::round::cut_off)
+    };
+    if crate::chart::first_at(held, left).is_some() {
+        return "cut off".into();
     }
     if let Some(waiting) = &waiting {
         return wait_word(waiting.on.why).into();

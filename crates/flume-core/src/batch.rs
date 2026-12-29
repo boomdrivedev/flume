@@ -462,7 +462,7 @@ impl Engine {
         last: Option<&NoticeTimes>,
         passed: bool,
     ) {
-        let Some((_, start)) = held.live_start() else {
+        let Some((index, start)) = held.live_start() else {
             return;
         };
         // What came after a prompt was filled waits for its receipt, since
@@ -472,7 +472,7 @@ impl Engine {
         let ready = held.phase == Phase::Live
             && start.prompt.received_at.is_some()
             && waits_on_answer(held).is_none()
-            && !hibernation_claimed(held)
+            && !hibernation_claimed(held, index)
             && start.handing.is_none_or(|until| now >= until);
         let known = last.is_some_and(|last| last.turn_ended.is_some());
         if !ready || (!passed && known) {

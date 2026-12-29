@@ -2600,7 +2600,8 @@ pub struct Untaken {
 }
 
 /// The person's round a stage that proposes waits on: when the start that
-/// proposed began, the resume's start for a resumed session; since when
+/// proposed began, the resume's start for a resumed session, or 0 where its
+/// agent was lost before it came to the stage's end; since when
 /// the stage waits; the versions the last read gave waiting; the words of
 /// the last read that could not run, none once a read runs; and the entry
 /// of the newest act of the last round the stage took, none before it
@@ -2740,7 +2741,10 @@ pub struct CarryFrom {
     pub cause: CarryCause,
     /// Whether the next start may carry its conversation.
     pub carry: bool,
-    /// Why it does not, where it may not.
+    /// Why it does not, where it may not. Where it may, the stage goes on in
+    /// that conversation alone, and this is what its agent had proposed
+    /// before it was cut off; none for any other
+    /// (flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// What resumed a hibernated start: its caller's resume, a message

@@ -1688,7 +1688,7 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
 /// none where it waits on none
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 fn round_status(held: &HeldState, index: usize) -> Option<crate::RoundStatus> {
-    (crate::round::waits_on_round(held) == Some(index)).then_some(())?;
+    crate::round::waits_on_round(held, index).then_some(())?;
     let round = held.stages[index].round.as_ref()?;
     Some(crate::RoundStatus {
         origin: held.place.claims_origin.clone().unwrap_or_default(),

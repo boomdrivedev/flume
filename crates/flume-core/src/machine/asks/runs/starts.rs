@@ -3,6 +3,7 @@
 
 use super::ends::owes_word;
 use super::on_start;
+use crate::chart::is_at;
 use crate::context::ContextUnread;
 use crate::joined::known;
 use crate::live::LiveRead;
@@ -1324,6 +1325,10 @@ pub(crate) enum Resuming {
     /// The person's round that sent the stage back, taken at `entry`, its
     /// newest act's.
     Round { entry: u64 },
+    /// The person's round that accepted what the stage's agent had `proposed`
+    /// before it was cut off, taken at `entry`, its newest act's. The stage
+    /// goes on in its own session alone.
+    CutOff { entry: u64, proposed: String },
 }
 
 /// The answer to the stop-short under `key`, whose agent hibernated.
@@ -1346,7 +1351,18 @@ impl Resuming {
             Resuming::Any => true,
             Resuming::Hibernating => held.stages[index].state == StageState::Hibernating,
             Resuming::Answered(answered) => answered.record(held, index),
-            Resuming::Round { entry } => crate::round::take(held, index, *entry),
+            Resuming::Round { entry } | Resuming::CutOff { entry, .. } => {
+                crate::round::take(held, index, *entry)
+            }
+        }
+    }
+
+    /// What the agent had proposed, for a stage that goes on in its own
+    /// session alone.
+    fn alone(&self) -> Option<String> {
+        match self {
+            Resuming::CutOff { proposed, .. } => Some(proposed.clone()),
+            _ => None,
         }
     }
 }
@@ -1394,7 +1410,7 @@ impl Decides for ResumeWaits {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
         let index = self.index;
         if held.phase != Phase::Live
-            || held.current != Some(index)
+            || !is_at(held, index)
             || !matches!(
                 held.stages[index].state,
                 StageState::Hibernating | StageState::EndedShort
@@ -1413,7 +1429,7 @@ impl Decides for ResumeWaits {
             start: start.identity.clone(),
             cause: CarryCause::Hibernated,
             carry: true,
-            why: None,
+            why: self.with.alone(),
             resumed_by: Some(self.by),
         };
         stage.state = StageState::WaitingForRoom;

@@ -7,8 +7,9 @@
 //! delivered, or a conversation at its caller's finish, its agent
 //! hibernates and its session is kept, and it waits on the person's round,
 //! never stuck, lost or past its limit. Each settle reads its round once;
-//! an accept ends it as it would have ended, and a send back resumes its
-//! own session with the person's notes, and a drop or a withdrawal drops
+//! an accept ends it as it would have ended where its agent came to the
+//! stage's end, and resumes an agent that was cut off before, and a send
+//! back resumes its own session with the person's notes, and a drop or a withdrawal drops
 //! the place. A stage that finds no round of its own ends short in
 //! flume's words, as a stuck stage does, and each round's end is taken
 //! once. A caller's message, resume and drop take a hibernating stage's
@@ -19,6 +20,7 @@
 //! short, 52 for a drop, 56 for status.
 
 use super::account_pools::{account, account_of, on, pool};
+use super::statecharts;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Answer;
@@ -175,9 +177,54 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_round_of_an_earlier_place_of_the_same_name,
         },
         Scenario {
-            name: "proposing stages: An accept ends a stage that stands still: draft ended short by flume, its agent kept open; its agent lost in its turn; its caller stopped it; or its caller hibernated it; and ada then accepts a@1, and the next settle ends draft delivered once, its agent ended and never started again, and review starts",
+            name: "proposing stages: An accept ends a stage that stands still: draft ended short by flume, its agent kept open; its caller stopped it once its turn ended; or its caller hibernated it; and ada then accepts a@1, and the next settle ends draft delivered once, its agent ended and never started again, and review starts",
             cites: &["24", "46", "212"],
             run: an_accept_ends_a_stage_that_stands_still,
+        },
+        Scenario {
+            name: "proposing stages: An accept ends a stage whose agent came to its end and was lost after: draft waits on its round, a message resumes it, its agent is lost in the middle of that turn, and ada accepts a@1, and draft ends delivered with no agent started again",
+            cites: &["24", "46", "212"],
+            run: an_agent_lost_after_it_came_to_its_end,
+        },
+        Scenario {
+            name: "proposing stages: An accept of a part resumes an agent that was cut off: draft's agent was lost in its turn with a@1 proposed, and ada accepts a@1, and draft:1.1 starts carrying draft's session, told of the accept and to propose what is left, draft not delivered; it ends its turn with nothing left, and the same accept ends draft delivered",
+            cites: &["24", "46", "213"],
+            run: an_accept_of_a_part_resumes_the_agent,
+        },
+        Scenario {
+            name: "proposing stages: What was left is proposed: draft, cut off and resumed by the accept of a@1, proposes b@1 and goes quiet, and waits on its next round, whose accept ends it delivered",
+            cites: &["212", "213"],
+            run: what_was_left_is_proposed,
+        },
+        Scenario {
+            name: "proposing stages: An agent that was cut off and cannot be resumed: draft's agent was lost in its turn with a@1 proposed, its profile carries no session, and ada accepts a@1, and draft ends short in flume's words naming a@1 and flume retry, with one notice, no agent of it starts, the place's line says cut off, and a later settle changes nothing",
+            cites: &["42", "56", "213"],
+            run: a_cut_off_agent_that_cannot_be_resumed,
+        },
+        Scenario {
+            name: "proposing stages: An agent that is cut off again: draft, resumed by the accept of a@1, is lost in its turn again, and is resumed no second time on that accept and ends short, cut off",
+            cites: &["42", "213"],
+            run: an_agent_that_is_cut_off_again,
+        },
+        Scenario {
+            name: "proposing stages: An accept starts no stage that its caller stopped: draft's caller stopped its agent in the middle of its turn, and ada accepts a@1, and draft stays stopped",
+            cites: &["212", "213"],
+            run: an_accept_starts_no_stopped_stage,
+        },
+        Scenario {
+            name: "proposing stages: Each session of a statechart kind's stage waits on the round: the two sessions of main.work, which deliver claims, go quiet with versions waiting, and both hibernate by the round and the stage goes on, and an accept ends both delivered and the stage passes",
+            cites: &["24", "175", "212"],
+            run: a_statecharts_sessions_wait_on_the_round,
+        },
+        Scenario {
+            name: "proposing stages: A session of a statechart kind's stage that was cut off: the first session of main.work is lost in its turn and the second waits on the round, and an accept ends the second delivered and resumes the first, the stage going on, until the first ends its turn and the stage passes",
+            cites: &["175", "212", "213"],
+            run: a_statecharts_session_that_was_cut_off,
+        },
+        Scenario {
+            name: "proposing stages: A statechart kind that proposes with no claims profile: the launch of a statechart kind whose stage main.work delivers claims is refused naming the kind and main.work, and nothing is made",
+            cites: &["4"],
+            run: a_statechart_that_proposes_with_no_profile,
         },
         Scenario {
             name: "proposing stages: A place that stalled before the update ends by itself: draft ended short with no round of its own and its place reads stalled, flume host starts again, ada having accepted a@1, and the first settle of its watch ends draft delivered, and the next adds no end",
@@ -1607,12 +1654,7 @@ fn ended_by_its_round(world: &World, id: &PlaceId) -> Outcome {
 }
 
 fn an_accept_ends_a_stage_that_stands_still(_: &()) -> Outcome {
-    for still in [
-        Still::EndedShort,
-        Still::Lost,
-        Still::Stopped,
-        Still::Hibernated,
-    ] {
+    for still in [Still::EndedShort, Still::Stopped, Still::Hibernated] {
         let world = World::new();
         let id = standing_still(&world, still).map_err(|why| format!("{still:?}: {why}"))?;
         accepted_now(&world, &id, PAPER);
@@ -1626,6 +1668,337 @@ fn an_accept_ends_a_stage_that_stands_still(_: &()) -> Outcome {
         );
     }
     Ok(())
+}
+
+fn an_agent_lost_after_it_came_to_its_end(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = drafting(&world, false)?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    world.terminal.comes_up(AgentState::Working);
+    world.host.advance(60);
+    world.message(&id, "ops", "add the term too")?;
+    let resumed = draft_resumed(1, 1);
+    world.settle(&id);
+    world.agent.set_turn(&resumed, TurnRead::UnderWay);
+    world.terminal.kill(&resumed);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Lost),
+        "draft, its resumed agent lost in its turn"
+    );
+    accepted_now(&world, &id, PAPER);
+    ended_by_its_round(&world, &id)?;
+    ensure!(
+        world.terminal.opened(&draft_resumed(1, 2)).is_none(),
+        "draft was resumed after the accept"
+    );
+    Ok(())
+}
+
+/// The paper place `cache` whose draft, its session carried, was lost in its
+/// turn with a@1 proposed, and which ada's accept of a@1 then resumed, the
+/// resumed agent coming up working: the place.
+fn resumed_by_an_accept(world: &World) -> Result<PlaceId, String> {
+    carrying(world);
+    let id = standing_still(world, Still::Lost)?;
+    world.terminal.comes_up(AgentState::Working);
+    accepted_now(world, &id, PAPER);
+    let draft = stage_of(world, &id, "draft")?;
+    let start = draft.start.ok_or("draft holds no start")?;
+    let resume = start
+        .resumes
+        .last()
+        .map(|of| (of.by, of.conversation.carried));
+    ensure_eq!(
+        (
+            draft.state.running(),
+            draft.starts,
+            start.identity,
+            resume,
+            draft.round.and_then(|round| round.taken),
+            delivered_ends(world, &id)?,
+        ),
+        (
+            true,
+            1,
+            draft_resumed(1, 1),
+            Some((ResumedBy::Round, true)),
+            Some(12),
+            0,
+        ),
+        "whether draft runs, its starts, its start, its resume, the round it took and its ends delivered"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "review"),
+        Some(StageState::NotReached),
+        "review"
+    );
+    Ok(id)
+}
+
+fn an_accept_of_a_part_resumes_the_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let id = resumed_by_an_accept(&world)?;
+    let resumed = draft_resumed(1, 1);
+    let prompt = world.prompt(&id, &resumed).ok_or("the resume's prompt")?;
+    let way = flume_core::way_to_stop_short(world.agent.as_ref(), &resumed);
+    super::kept_words::in_order(
+        &prompt,
+        &[
+            "You were cut off",
+            "accepted by ada in entry 12: a@1",
+            "Propose what is left",
+            &way,
+        ],
+    )?;
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    ended_by_its_round(&world, &id)
+}
+
+fn what_was_left_is_proposed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = resumed_by_an_accept(&world)?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["b@1"]));
+    world
+        .terminal
+        .set_state(&draft_resumed(1, 1), AgentState::Waiting);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 1)?;
+    world.host.advance(60);
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::accepted("ada", 20, world.host.now(), &["b@1"]),
+    );
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.round.and_then(|round| round.taken),
+            delivered_ends(&world, &id)?
+        ),
+        (StageState::Delivered, Some(20), 1),
+        "draft's state, the round it took and its ends delivered"
+    );
+    Ok(())
+}
+
+/// draft ended short cut off, its start's resumes `resumes`: its end names
+/// a@1, no end delivered stands, and the place's line says so.
+fn ended_short_cut_off(world: &World, id: &PlaceId, resumes: usize) -> Outcome {
+    ended_short_naming_the_origin(world, id, resumes)?;
+    let end = stage_of(world, id, "draft")?.end;
+    let words = end.and_then(|end| end.words).unwrap_or_default();
+    ensure!(
+        words.contains("cut off") && words.contains("a@1"),
+        "draft's end's words say not that it was cut off, and what it had proposed: {words}"
+    );
+    ensure_eq!(delivered_ends(world, id)?, 0, "draft's ends delivered");
+    let line = world.status(id)?.line.full;
+    ensure!(line.contains("cut off"), "the place's line: {line}");
+    ensure_eq!(
+        world.stage_state(id, "review"),
+        Some(StageState::NotReached),
+        "review"
+    );
+    Ok(())
+}
+
+fn a_cut_off_agent_that_cannot_be_resumed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = standing_still(&world, Still::Lost)?;
+    accepted_now(&world, &id, PAPER);
+    ended_short_cut_off(&world, &id, 0)?;
+    for agent in [draft_resumed(1, 1), draft_of(2)] {
+        ensure!(
+            world.terminal.opened(&agent).is_none(),
+            "the agent {agent} started"
+        );
+    }
+    ensure_eq!(
+        world.noticed(CALLER, "draft cut off, ended short by flume"),
+        1,
+        "the notices of draft's end"
+    );
+    let before = world.held(&id);
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(world.held(&id), before, "the place a settle later");
+    Ok(())
+}
+
+fn an_agent_that_is_cut_off_again(_: &()) -> Outcome {
+    let world = World::new();
+    let id = resumed_by_an_accept(&world)?;
+    let resumed = draft_resumed(1, 1);
+    world.settle(&id);
+    world.agent.set_turn(&resumed, TurnRead::UnderWay);
+    world.terminal.kill(&resumed);
+    world.host.advance(60);
+    world.settle(&id);
+    ended_short_cut_off(&world, &id, 1)?;
+    ensure!(
+        world.terminal.opened(&draft_resumed(1, 2)).is_none(),
+        "draft was resumed a second time on one accept"
+    );
+    Ok(())
+}
+
+fn an_accept_starts_no_stopped_stage(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = drafting(&world, false)?;
+    world.agent.set_turn(&draft_of(1), TurnRead::UnderWay);
+    taken(&world.engine().stop(&id, true))?;
+    accepted_now(&world, &id, PAPER);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "draft"),
+            world.terminal.opened(&draft_resumed(1, 1)).is_none()
+        ),
+        (Some(StageState::Stopped), true),
+        "draft, stopped by its caller, and whether no agent of it was resumed"
+    );
+    Ok(())
+}
+
+/// The origin that the fake claim store names for the place `one--a`.
+const CHARTED: &str = "elaboration:acme/one--a";
+
+/// The statechart kind `one`, landing, its stage `main.work` two sessions
+/// that deliver claims.
+fn charted() -> Kind {
+    chart_kind(
+        "one",
+        &statecharts::one_stage(true, "stage", statecharts::ON_PASSED),
+        vec![(
+            "main.work",
+            chart_stage(listed(2), Deliverable::Claims, "Work on {{brief}}."),
+        )],
+    )
+}
+
+/// The session `n` of `main.work`, by its name.
+fn worker(n: u32) -> String {
+    format!("main.work#1/{n}")
+}
+
+/// The place `a` of the kind `one`, both its sessions begun and a commit
+/// made in it.
+fn charted_begun(world: &World) -> Result<PlaceId, String> {
+    world.bind_claims();
+    declaring(world, vec![charted()]);
+    launched(&world.engine.launch(&launch("one", "a", Some("weigh it"))))?;
+    let id = World::id("one", "a");
+    statecharts::settles(world, &id, 2);
+    sessions_are(world, &id, [StageState::Begun; 2])?;
+    world.commit("one/a", &["work.md"]);
+    Ok(id)
+}
+
+/// The states of the two sessions of `main.work`.
+fn sessions_are(world: &World, id: &PlaceId, states: [StageState; 2]) -> Outcome {
+    let of = |n: u32| stage_of(world, id, &worker(n)).map(|stage| stage.state);
+    ensure_eq!([of(1)?, of(2)?], states, "the two sessions");
+    Ok(())
+}
+
+fn a_statecharts_sessions_wait_on_the_round(_: &()) -> Outcome {
+    let world = World::new();
+    let id = charted_begun(&world)?;
+    world
+        .claim_store
+        .answer(CHARTED, FakeClaimStore::waiting(&["a@1", "b@1"]));
+    world.host.advance(60);
+    statecharts::settles(&world, &id, 2);
+    sessions_are(&world, &id, [StageState::Hibernating; 2])?;
+    ensure_eq!(
+        statecharts::at(&world, &id, "main"),
+        Some("work".to_string()),
+        "the region main while the round goes on"
+    );
+    accepted_now(&world, &id, CHARTED);
+    world.settle(&id);
+    sessions_are(&world, &id, [StageState::Delivered; 2])?;
+    ensure_eq!(
+        statecharts::at(&world, &id, "main"),
+        Some("done".to_string()),
+        "the region main once the round was accepted"
+    );
+    Ok(())
+}
+
+fn a_statecharts_session_that_was_cut_off(_: &()) -> Outcome {
+    let world = World::new();
+    let id = charted_begun(&world)?;
+    let first = World::identity("one", "a", &worker(1), 1);
+    world.agent.set_session(&first, "s-1");
+    world.agent.carry_to(
+        FakeAgent::LOGIN,
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+    world.agent.set_turn(&first, TurnRead::UnderWay);
+    world.terminal.kill(&first);
+    world
+        .claim_store
+        .answer(CHARTED, FakeClaimStore::waiting(&["a@1", "b@1"]));
+    world.host.advance(60);
+    statecharts::settles(&world, &id, 2);
+    sessions_are(&world, &id, [StageState::Lost, StageState::Hibernating])?;
+    world.terminal.comes_up(AgentState::Working);
+    accepted_now(&world, &id, CHARTED);
+    world.settle(&id);
+    let resumed = Identity { resume: 1, ..first };
+    let held = stage_of(&world, &id, &worker(1))?;
+    ensure_eq!(
+        (
+            held.state.running(),
+            held.start.map(|start| start.identity),
+            stage_of(&world, &id, &worker(2))?.state,
+            statecharts::at(&world, &id, "main"),
+        ),
+        (
+            true,
+            Some(resumed.clone()),
+            StageState::Delivered,
+            Some("work".to_string()),
+        ),
+        "whether the first session runs, its start, the second session and the region main"
+    );
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    statecharts::settles(&world, &id, 2);
+    sessions_are(&world, &id, [StageState::Delivered; 2])?;
+    ensure_eq!(
+        statecharts::at(&world, &id, "main"),
+        Some("done".to_string()),
+        "the region main once the first session ended its turn"
+    );
+    Ok(())
+}
+
+fn a_statechart_that_proposes_with_no_profile(_: &()) -> Outcome {
+    let world = World::new();
+    declaring(&world, vec![charted()]);
+    let reason = refused_whole(&world, "one", "a")?;
+    names_each(
+        &reason,
+        &[
+            "one",
+            "main.work",
+            "binds no claims profile for it to propose through",
+        ],
+    )
 }
 
 fn a_stalled_place_ends_at_the_first_look(_: &()) -> Outcome {

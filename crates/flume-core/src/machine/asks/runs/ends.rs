@@ -2,6 +2,7 @@
 //! holds and their hibernation, and what the place's caller is shown.
 
 use super::on_start;
+use crate::chart::is_at;
 use crate::held::read_stall;
 use crate::hibernate::hibernation_ending;
 use crate::live::LiveRead;
@@ -638,7 +639,7 @@ impl Decides for StageEnded {
             return Step::Keep(false);
         };
         if let Some(entry) = self.round {
-            if !crate::round::take(held, index, entry) {
+            if !crate::round::take_at_the_end(held, index, entry) {
                 return Step::Keep(false);
             }
         }
@@ -984,14 +985,14 @@ impl Decides for HoldsEnded {
     }
 }
 
-/// The current stage at `index` and its start under `identity`, as a
-/// decision takes it: none where the place moved on.
+/// The start under `identity` of the stage at `index`, which the place is
+/// at, as a decision takes it: none where the place moved on.
 fn current_start<'a>(
     held: &'a mut HeldState,
     index: usize,
     identity: &Identity,
 ) -> Option<&'a mut StartHeld> {
-    if held.phase != Phase::Live || held.current != Some(index) {
+    if held.phase != Phase::Live || !is_at(held, index) {
         return None;
     }
     held.stages[index]
@@ -1162,7 +1163,9 @@ pub(crate) struct RoundWaited {
     pub index: usize,
     pub identity: Identity,
     pub observation: Observation,
-    /// When the start that proposed began, or its last resume did.
+    /// When the start that proposed began, or its last resume did;
+    /// [`crate::round::CUT_OFF`] where its agent was lost before it came to
+    /// the stage's end.
     pub began: Seconds,
 }
 

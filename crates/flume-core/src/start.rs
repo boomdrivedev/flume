@@ -159,8 +159,9 @@ pub(crate) enum Start {
     /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
     Holds(String),
     /// The session's stage no longer works at the entry it was recorded
-    /// for, with the words that say so: nothing is written and nothing
-    /// opened
+    /// for, or the stage goes on in the session of an agent that was cut
+    /// off alone and that is not carried, which ended it short, with the
+    /// words that say so: no start is written and nothing opened
     /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
     Over(String),
     /// The terminal refused to open the agent.
@@ -985,10 +986,24 @@ impl Engine {
         let conversation = after
             .as_ref()
             .map(|after| conversation(after, carry.as_ref()));
+        let asked = carry.is_some();
         let resume = match carry {
             Some(Carry::Yes { session }) => Some(session),
             _ => None,
         };
+        // A stage whose agent was cut off goes on in that agent's session
+        // alone, once the person accepted what it had proposed: a fresh agent
+        // knows nothing of what is left. Where the session is not carried,
+        // the stage ends short, naming what was proposed
+        // (flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
+        let alone = crate::round::goes_on_alone(&read.state.stages[index]);
+        if let Some(proposed) = alone.filter(|_| asked && resume.is_none()) {
+            let not = conversation.as_ref().and_then(|of| of.why.as_deref());
+            let why = not.unwrap_or(CARRIES_NONE);
+            self.end_cut_off(id, &read.state, index, proposed, why);
+            let words = format!("the session of {stage_name} does not go on: {why}");
+            return Err(Start::Over(words).into());
+        }
         // A start that carries a conversation, and a lost conversation's
         // fresh start, opens only while no process runs that conversation:
         // live is asked of every home the host declares for the program,

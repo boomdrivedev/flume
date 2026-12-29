@@ -33,6 +33,7 @@
 //! afresh otherwise.
 
 use crate::acts::{asked, waited_key, Answering, Taking};
+use crate::chart::{first_at, is_at};
 use crate::deliveries::{read_by, unconfirmed};
 use crate::machine::asks::runs::{
     HibernatedAnswer, HibernationClaimed, HibernationEnded, HibernationLetGo, ResumeWaits,
@@ -110,7 +111,7 @@ impl Engine {
                 "nothing of the place {place} hibernates, so there is nothing to resume (213)"
             ))
         };
-        let index = held.current.unwrap_or(0);
+        let index = hibernating(&held).or(held.current).unwrap_or(0);
         // A base place has no stage.
         let Some(stage) = held.stages.get(index) else {
             return nothing();
@@ -430,13 +431,26 @@ impl Engine {
         start: &StartHeld,
         close: bool,
     ) -> Result<bool, String> {
+        self.wait_on_round_from(id, index, start, close, crate::round::began(start))
+    }
+
+    /// [`Engine::wait_on_round`], the round's `began` as given:
+    /// [`crate::round::CUT_OFF`] where the stage's agent was lost before it
+    /// came to the stage's end.
+    pub(crate) fn wait_on_round_from(
+        &self,
+        id: &PlaceId,
+        index: usize,
+        start: &StartHeld,
+        close: bool,
+        began: Seconds,
+    ) -> Result<bool, String> {
         let identity = start.identity.clone();
         let observation = self.observe(id, start, crate::Look::Life);
         let live = !observation.exited();
         if live && close && !self.agent_on(start).still_ends() {
             return Err(format!("the agent {identity} is not quiet now"));
         }
-        let began = crate::round::began(start);
         let claimed = self
             .ask_or_why(
                 id,
@@ -507,17 +521,15 @@ impl Engine {
         Ok(recorded)
     }
 
-    /// A settle's step for a start whose hibernation was claimed and
-    /// whose agent's exit is not yet recorded: carried on once the agent is
-    /// quiet or exited, never forced; true when it changed something.
-    pub(crate) fn carry_hibernation_on(&self, id: &PlaceId) -> bool {
+    /// A settle's step for the start of the stage at `index` whose
+    /// hibernation was claimed and whose agent's exit is not yet recorded:
+    /// carried on once the agent is quiet or exited, never forced; true when
+    /// it changed something.
+    pub(crate) fn carry_hibernation_on(&self, id: &PlaceId, index: usize) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
         };
-        let Some(index) = read.state.current else {
-            return false;
-        };
-        if !hibernation_claimed(&read.state) {
+        if !hibernation_claimed(&read.state, index) {
             return false;
         }
         let Some(start) = read.state.stages[index].start.clone() else {
@@ -540,11 +552,11 @@ fn woken_asking(question: &str) -> String {
     )
 }
 
-/// The index of the place's current stage where it hibernates.
+/// The index of the stage that the place is at which hibernates.
 pub(crate) fn hibernating(held: &HeldState) -> Option<usize> {
-    let index = held.current?;
-    (held.phase == Phase::Live && held.stages[index].state == StageState::Hibernating)
-        .then_some(index)
+    let hibernates =
+        |held: &HeldState, index: usize| held.stages[index].state == StageState::Hibernating;
+    first_at(held, hibernates).filter(|_| held.phase == Phase::Live)
 }
 
 /// The index of the place's current stage where it waits on its answer
@@ -559,18 +571,16 @@ pub(crate) fn hibernated_waiting(held: &HeldState) -> Option<usize> {
     (closed.by == ClosedBy::Hibernated && closed.ended_at.is_some() && ended).then_some(index)
 }
 
-/// Whether the place's current start's hibernation is claimed and its
-/// end not yet recorded, which a settle carries on: its stage not yet
-/// hibernating, or, kept open for its answer, its close not yet ended.
-pub(crate) fn hibernation_claimed(held: &HeldState) -> bool {
-    held.current.is_some_and(|index| {
-        let stage = &held.stages[index];
-        stage
-            .start
-            .as_ref()
-            .is_some_and(|start| start.hibernated.is_some())
-            && hibernation_ending(stage)
-    })
+/// Whether the place is at the stage at `index`, and its start's
+/// hibernation is claimed and its end not yet recorded, which a settle
+/// carries on: its stage not yet hibernating, or, kept open for its answer,
+/// its close not yet ended.
+pub(crate) fn hibernation_claimed(held: &HeldState, index: usize) -> bool {
+    let claimed = |stage: &StageHeld| {
+        let start = stage.start.as_ref();
+        start.is_some_and(|start| start.hibernated.is_some()) && hibernation_ending(stage)
+    };
+    is_at(held, index) && claimed(&held.stages[index])
 }
 
 /// Whether the stage's hibernation, claimed, is still to be recorded

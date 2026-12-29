@@ -572,7 +572,9 @@ impl Engine {
     /// in an entry after the ask's and after the last round that the stage
     /// took, `taken`. Where the ask is an answer whose read of Boom's last
     /// entry did not run, or a version's entry cannot be read, what waits is
-    /// not known to be made since, and does not count
+    /// not known to be made since, and does not count. A round that ended
+    /// accepted counts though the stage took it, since it can have resumed an
+    /// agent that was cut off and has nothing left to propose
     /// (a-stages-end-takes-the-policy-auto-or-manual,
     /// a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     fn proposed_since(
@@ -595,8 +597,8 @@ impl Engine {
                 }
                 _ => start.asked.is_none() && !versions.is_empty(),
             },
-            RoundRead::Ended { acts, .. } => acts.iter().any(|act| {
-                taken.is_none_or(|taken| act.entry > taken)
+            RoundRead::Ended { end, acts } => acts.iter().any(|act| {
+                (end == RoundEnd::Accepted || taken.is_none_or(|taken| act.entry > taken))
                     && match &asked.boom {
                         Some(BoomEntry::Read { entry }) => act.entry > *entry,
                         _ => act.at >= asked.at,

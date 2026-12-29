@@ -433,6 +433,12 @@ the profile names no origin for the place, or where the stage repeats.
   it cannot watch it. `flume status` gives the versions that wait.
 - **Accept** ends the stage as it would have ended, and the place goes
   on as its kind says.
+- **An agent that was cut off**, lost before it ended its turn with its
+  work proposed, can have proposed a part of it. An accept then holds,
+  and resumes the stage's own session to propose what is left or to end
+  its turn, which ends the stage. Where that session cannot go on, the
+  stage ends short in flume's words naming what it had proposed, and
+  `flume retry` starts it again.
 - **Send back** resumes the stage's own session with the person's
   notes, each with its claim, its paragraph and its words. The agent
   answers each note with a new version under the same origin, and once

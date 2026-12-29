@@ -3393,7 +3393,8 @@ impl Engine {
 /// The origin each claim of the place `place` names, named by the claims
 /// profile its repository binds, for each kind, since any agent of the
 /// place can propose; none where the repository binds none. A launch of a
-/// kind with a stage that delivers claims is refused before anything is
+/// kind with a stage that delivers claims, a statechart kind's among them,
+/// is refused before anything is
 /// made, naming the kind and the stage, where that stage repeats, where the
 /// repository binds no claims profile, and where the profile names no
 /// origin for the place; a kind that delivers none launches without one
@@ -3409,12 +3410,14 @@ fn claims_origin(
     drive: &str,
     place: &str,
 ) -> Result<Option<String>, String> {
-    let proposing: Vec<&Stage> = kind
-        .stages
-        .iter()
-        .filter(|stage| stage.proposes())
-        .collect();
-    let Some(first) = proposing.first() else {
+    let simple = kind.stages.iter().filter(|stage| stage.proposes());
+    let charted = kind.statechart.iter().flat_map(|chart| &chart.stages);
+    let mut proposing = simple.map(|stage| stage.name.as_str()).chain(
+        charted
+            .filter(|(_, stage)| stage.deliverables.contains(&Deliverable::Claims))
+            .map(|(path, _)| path.as_str()),
+    );
+    let Some(first) = proposing.next() else {
         return Ok(
             claims.and_then(|claims| match claims.origin(repository, drive, place) {
                 OriginNamed::Named(origin) => Some(origin),
@@ -3422,7 +3425,8 @@ fn claims_origin(
             }),
         );
     };
-    if let Some(stage) = proposing.iter().find(|stage| stage.repeats) {
+    let mut repeating = kind.stages.iter().filter(|stage| stage.repeats);
+    if let Some(stage) = repeating.find(|stage| stage.proposes()) {
         return Err(format!(
             "{named}'s stage {} repeats per task group and proposes claims, and flume runs no repeating stage that proposes: a round of each repetition has no ruling (4)",
             stage.name,
@@ -3431,14 +3435,14 @@ fn claims_origin(
     let (Some(claims), Some(profile)) = (claims, binding.claims.as_deref()) else {
         return Err(format!(
             "{named}'s stage {} proposes claims, and {repository} binds no claims profile for it to propose through (4)",
-            first.name,
+            first,
         ));
     };
     match claims.origin(repository, drive, place) {
         OriginNamed::Named(origin) => Ok(Some(origin)),
         OriginNamed::Refused { reason } => Err(format!(
             "{named}'s stage {} proposes through the claims profile {profile}, which names no origin for the place {place}: {reason} (4)",
-            first.name
+            first
         )),
     }
 }

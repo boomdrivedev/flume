@@ -4,7 +4,7 @@ use crate::atoms;
 use crate::chart::{commands_delivered, conflict_told, passed};
 use crate::machine::asks::runs::{at_its_end, end_run};
 use crate::machine::decide::{family, Decides, Step};
-use crate::round::waits_on_round;
+use crate::round::{goes_on_alone, waits_on_round};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -249,8 +249,9 @@ impl Decides for ChartFailed {
     }
 }
 
-/// The stage at `index` waits on a round and read none of its own: it ends
-/// short as `end` says, while it still waits on it
+/// The stage at `index` waits on a round and read none of its own, or its
+/// agent was cut off and its session does not go on: it ends short as `end`
+/// says, while it still waits on its round, or for room to go on after it
 /// (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
 /// every-act-of-flume-is-safe-to-repeat).
 #[derive(Clone, Debug)]
@@ -264,10 +265,13 @@ impl Decides for NoRoundOfItsOwn {
     type Told = bool;
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
-        if waits_on_round(held) != Some(self.index) {
+        let waits = waits_on_round(held, self.index);
+        let stage = &mut held.stages[self.index];
+        if !waits && goes_on_alone(stage).is_none() {
             return Step::Keep(false);
         }
-        let stage = &mut held.stages[self.index];
+        stage.room = None;
+        stage.wait_recorded = None;
         stage.state = StageState::EndedShort;
         stage.end = Some(self.end.clone());
         Step::Write(true)
@@ -296,7 +300,7 @@ impl Decides for RoundNoted {
     type Told = ();
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
-        if waits_on_round(held) != Some(self.index) {
+        if !waits_on_round(held, self.index) {
             return Step::Keep(());
         }
         let Some(round) = held.stages[self.index].round.as_mut() else {

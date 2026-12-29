@@ -16,6 +16,7 @@
 //! holds is planned no more, so a settle repeated performs nothing twice
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
+use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::charts::{ChartFailed, ChartTicked};
 use crate::machine::asks::runs::StartEnds;
 use crate::{atoms, Engine};
@@ -78,8 +79,9 @@ impl Engine {
     /// that no longer works ended once quiet instead. A session, an agent's
     /// or a command's, whose start flume's store refused with nothing
     /// written of it starts again, and so does
-    /// a session waiting on readiness a retry has since passed. True when
-    /// it changed something.
+    /// a session waiting on readiness a retry has since passed. The person's
+    /// round is read for one that waits on it or stands still. True when it
+    /// changed something.
     fn step_session(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         let stage = &held.stages[index];
         let goes_on = stage.session.is_none() || works(held, index);
@@ -102,7 +104,16 @@ impl Engine {
         {
             return true;
         }
-        self.close_step(id, held, index)
+        // A session that proposes waits on the person's round as a simple
+        // kind's stage does, by the same functions
+        // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+        if hibernation_claimed(held, index) {
+            return self.carry_hibernation_on(id, index);
+        }
+        if goes_on && stage.state == StageState::Hibernating {
+            return self.read_round(id, index);
+        }
+        self.close_step(id, held, index) || self.round_of_a_still_stage(id, held, index)
     }
 
     /// Ends the session at `index`, whose stage no longer works: its live
@@ -887,6 +898,29 @@ pub(crate) fn works(held: &HeldState, index: usize) -> bool {
         return true;
     };
     works_in(&chart.state, session)
+}
+
+/// Whether the place is at the stage at `index`, so what becomes of that
+/// stage moves the place: a simple kind's current stage, and each session of
+/// a statechart kind's stage that works.
+pub(crate) fn is_at(held: &HeldState, index: usize) -> bool {
+    match held.chart {
+        None => held.current == Some(index),
+        Some(_) => {
+            held.stages
+                .get(index)
+                .is_some_and(|stage| stage.session.is_some())
+                && works(held, index)
+        }
+    }
+}
+
+/// The first stage that the place is at, [`is_at`], for which `holds` is true.
+pub(crate) fn first_at(
+    held: &HeldState,
+    holds: impl Fn(&HeldState, usize) -> bool,
+) -> Option<usize> {
+    (0..held.stages.len()).find(|&index| is_at(held, index) && holds(held, index))
 }
 
 /// Whether `session`'s stage works in `state` at the entry it was recorded

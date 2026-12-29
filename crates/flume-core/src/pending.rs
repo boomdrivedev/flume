@@ -103,7 +103,7 @@ pub(crate) enum Pending {
     /// It waits on nothing: a live place whose move, read again, waits on
     /// no caller and no room, so a step is the settle's to take.
     Nothing,
-    /// Its current stage hibernates by the person's round, which each
+    /// A stage of it hibernates by the person's round, which each
     /// settle reads once, or it proposes and stands still, and its round may
     /// have ended all the same
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).

@@ -25,6 +25,7 @@
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 
 use crate::base::{base_place, on_branch_in};
+use crate::chart::first_at;
 use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::runs::{at_its_end, run_over, CluesShown, NextStage, RunOver, StallRead};
 use crate::machine::words::{clean, Known};
@@ -846,8 +847,8 @@ impl Engine {
         // A hibernation claimed on the current start, its agent not yet
         // recorded ended, is carried on before anything else reads the
         // agent.
-        if hibernation_claimed(&held) {
-            return self.carry_hibernation_on(id);
+        if hibernation_claimed(&held, index) {
+            return self.carry_hibernation_on(id, index);
         }
         let stepped = match held.stages[index].state {
             StageState::Delivered | StageState::Finished | StageState::Repeating => {
@@ -977,8 +978,8 @@ impl Engine {
             if held.phase != Phase::Live {
                 break;
             }
-            let stepped = if held.chart.is_none() && hibernation_claimed(&held) {
-                self.carry_hibernation_on(id)
+            let stepped = if let Some(index) = first_at(&held, hibernation_claimed) {
+                self.carry_hibernation_on(id, index)
             } else {
                 exited
                     .iter()

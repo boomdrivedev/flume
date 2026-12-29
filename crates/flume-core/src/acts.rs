@@ -1391,7 +1391,7 @@ impl Engine {
             Err(why) => return Answer::refused(why),
         }
         // An agent that is closed to hibernate goes on closing first.
-        if hibernation_claimed(&held) {
+        if hibernation_claimed(&held, index) {
             return Answer::refused(format!(
                 "the agent {} is being ended to hibernate; ask again once it ended",
                 start.identity

@@ -387,8 +387,8 @@ once for a key, in the commit that begins the wait, and
 `QuestionAnswered`, with the answer and who gave it, once flume took one.
 
 An agent's own stop-short that the place waits on takes all three moves.
-A stage that flume ended short itself, for its quiet agent or for finding
-no round of its own, asked nothing, so its question takes `retry` and
+A stage that flume ended short itself, for its quiet agent, for finding
+no round of its own or for an agent that was cut off, asked nothing, so its question takes `retry` and
 `drop`. A decision takes
 `answer` and `drop`. Any other wait, a lost agent or a stage its kind has
 wait among them, takes `retry` and `drop`. A question that is answered, whose wait moved on, or whose

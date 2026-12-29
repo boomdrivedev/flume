@@ -98,3 +98,17 @@ fn the_words_of_two_send_backs_each_name_the_versions_they_are_on() {
         "{words}"
     );
 }
+
+#[test]
+fn the_words_of_an_accept_that_resumes_a_cut_off_agent_name_each_act_and_what_to_do() {
+    let accepted = RoundAct {
+        act: "accepted".into(),
+        ..sent_back(12, "a@1", None, vec![])
+    };
+    assert_eq!(
+        accepted_words(ORIGIN, &[accepted]),
+        "You were cut off before you came to the end of your work. The person's round on elaboration:acme/paper--cache ended since, and what you had proposed was accepted:\n\n\
+         - accepted by ada in entry 12: a@1\n\n\
+         Those versions stand: do not propose them again. Propose what is left of your work under the origin elaboration:acme/paper--cache, and then stop. Where nothing is left, end your turn, and your stage is done."
+    );
+}

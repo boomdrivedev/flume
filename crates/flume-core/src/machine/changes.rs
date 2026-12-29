@@ -1540,15 +1540,22 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
         let Some(was) = turn.stages.get(index).map(|stage| stage.round.clone()) else {
             continue;
         };
-        if was == stage.round {
-            continue;
-        }
         let name = stage.name.clone();
         let id = turn
             .waits
             .iter()
             .find(|wait| wait.on == "round" && wait.stage.as_deref() == Some(&name))
             .map(|wait| wait.id.clone());
+        if was == stage.round {
+            // The accept that resumed an agent cut off ends its stage too, and
+            // the wait that began since.
+            let ends = matches!(stage.state, StageState::Delivered | StageState::Finished);
+            let taken = was.and_then(|was| was.taken).filter(|_| ends);
+            if let (Some(id), Some(taken)) = (id, taken) {
+                turn.wait_ended(&id, Some(taken));
+            }
+            continue;
+        }
         let Some(round) = &stage.round else {
             if let Some(id) = id {
                 turn.wait_ended(&id, None);
@@ -1568,7 +1575,7 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
                 on: "round",
                 stage: Some(name),
                 since: round.since,
-                round_from: Some(round.began),
+                round_from: Some(round.began).filter(|began| *began != crate::round::CUT_OFF),
                 origin: next.place.claims_origin.clone(),
                 ..Wait::default()
             }),
