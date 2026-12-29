@@ -29,7 +29,7 @@ fn differences(rust: &Path) -> Vec<String> {
 }
 
 /// host-socket-schema's "weir reads the schema", "Alike", "A file changed
-/// by hand" and "Alike with version 7", version 8's among them.
+/// by hand" and "Alike with version 7", versions 8's and 9's among them.
 #[test]
 fn the_generated_rust_is_what_weir_writes() {
     let generated = check::generated();
@@ -48,14 +48,17 @@ fn the_generated_rust_is_what_weir_writes() {
     files.sort();
     assert_eq!(
         files,
-        ["mod.rs", "v1.rs", "v2.rs", "v3.rs", "v4.rs", "v5.rs", "v6.rs", "v7.rs", "v8.rs"],
+        [
+            "mod.rs", "v1.rs", "v2.rs", "v3.rs", "v4.rs", "v5.rs", "v6.rs", "v7.rs", "v8.rs",
+            "v9.rs"
+        ],
         "the generated files"
     );
 
     // A copy with one byte of a version's file changed is named, by that
     // file alone.
     for changed in [
-        "v1.rs", "v2.rs", "v3.rs", "v4.rs", "v5.rs", "v6.rs", "v7.rs", "v8.rs",
+        "v1.rs", "v2.rs", "v3.rs", "v4.rs", "v5.rs", "v6.rs", "v7.rs", "v8.rs", "v9.rs",
     ] {
         let copy = scratch(&format!("host-socket-generated-changed-{changed}"));
         for name in &files {

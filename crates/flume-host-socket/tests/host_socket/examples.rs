@@ -6,7 +6,7 @@
 //! fetched (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 
 use crate::pinned;
-use flume_host_socket::{check, v1, v2, v3, v4, v5, v6, v7, v8, Failure, Refused};
+use flume_host_socket::{check, v1, v2, v3, v4, v5, v6, v7, v8, v9, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ fn schema() -> PathBuf {
     pinned::pinned().unwrap_or_else(|why| panic!("{why}"))
 }
 
-/// The file `file` of the version `version`, `v1` to `v8`, as JSON.
+/// The file `file` of the version `version`, `v1` to `v9`, as JSON.
 fn read(version: &str, file: &str) -> Value {
     let path = schema().join(version).join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -138,6 +138,7 @@ fn each_example_reads_through_its_type_and_its_schema() {
             holds::<v8::DrivePhases>("v8", "DrivePhases"),
         ),
         ("v8.Drives", holds::<v8::Drives>("v8", "Drives")),
+        ("v9.Kinds", holds::<v9::Kinds>("v9", "Kinds")),
     ];
     for (name, count) in held {
         assert!(count >= 1, "{name} gives no example");

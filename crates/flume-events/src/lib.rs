@@ -25,6 +25,11 @@
 //! - Version 10: every fact of a place, each event naming its place, its
 //!   lease, its cause and its time.
 //!
+//! `inbox` of version 10's `AgentStarted` is in no published file yet: it
+//! stands in `src/generated/v10.rs` as weir writes it from the cloud's own
+//! schema, and waits for the second publish. Until the pin holds it,
+//! `events:schema-generated` fails naming that file alone.
+//!
 //! flume makes no event of versions 6 and 7, and does nothing of one. Of
 //! version 9 it makes and does the three events of a merge that a caller
 //! asks for, and no other.

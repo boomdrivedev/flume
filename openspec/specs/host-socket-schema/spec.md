@@ -166,7 +166,7 @@ A drive's `id`, in `Drives` and in `Repositories`, SHALL be a string of 1 to 128
 #### Scenario: The socket's versions and names
 
 - **WHEN** the test `the_sockets_versions_and_names_are_weirs` reads the versions and the names that flume-host-socket gives
-- **THEN** the versions are 1 to 8, and the names are `v1.Capacity`, `v2.Drives`, `v2.Repositories`, `v3.DriveRepositories`, `v4.Capacity`, `v4.Spoken`, `v5.Versions`, `v6.DriveFollows`, `v7.DriveFollows`, `v8.DrivePhases` and `v8.Drives`
+- **THEN** the versions are 1 to 9, and the names are `v1.Capacity`, `v2.Drives`, `v2.Repositories`, `v3.DriveRepositories`, `v4.Capacity`, `v4.Spoken`, `v5.Versions`, `v6.DriveFollows`, `v7.DriveFollows`, `v8.DrivePhases`, `v8.Drives` and `v9.Kinds`
 
 ### Requirement: Version 3 holds one drive's registered repositories
 
@@ -402,7 +402,7 @@ The schema of flume host's socket SHALL be `sockets/flume-host/` of the copy of 
 #### Scenario: weir reads the schema
 
 - **WHEN** the test `the_generated_rust_is_what_weir_writes` reads the pinned copy's `sockets/flume-host/` through `weir_schema` in a store's form
-- **THEN** weir refuses nothing, and reads versions 1 to 8
+- **THEN** weir refuses nothing, and reads versions 1 to 9
 
 #### Scenario: No schema folder of flume's own
 
@@ -422,15 +422,6 @@ Version 9 SHALL hold one message, `Kinds`, which names `boomdrive.host.report` a
 
 - **WHEN** the test `version_nines_kinds_take_their_forms` checks no kind, a kind with no label, a label of 64 characters, names of 64 characters and 256 kinds, then 257 kinds, a kind with no version or version 0, a name or a label of 65 characters, an empty label, a kind with no `label`, a short hash, and a field `drive` beside `kinds`
 - **THEN** the check takes the first five and refuses each of the rest, naming `v9.Kinds` and the place
-
-### Requirement: Version 9's Rust stands apart until the pinned copy holds it
-
-While the pinned copy lacks version 9, `crates/flume-host-socket/src/unpublished/v9.rs` SHALL hold what weir's generator writes from the cloud's own version 9, and `flume_host_socket::check` SHALL hold a `v9.Kinds` to it. Once the pinned copy holds version 9, that file SHALL be gone.
-
-#### Scenario: The pin moves to a copy that holds version 9
-
-- **WHEN** the test `version_nine_stands_apart_only_while_the_pinned_copy_lacks_it` runs with a pinned copy that holds `sockets/flume-host/v9/`
-- **THEN** it fails, naming what to remove
 
 ### Requirement: Version 10 holds the messages of a terminal's relay
 

@@ -12,7 +12,7 @@ The schema of flume's store SHALL be `stores/flume/` of the copy of `boomdrivede
 #### Scenario: weir reads the schema
 
 - **WHEN** the test `the_generated_rust_is_what_weir_writes` reads the pinned copy's `stores/flume/` through `weir_schema`
-- **THEN** weir refuses nothing, and reads versions 1 to 9
+- **THEN** weir refuses nothing, and reads versions 1 to 10
 
 #### Scenario: No schema folder of flume's own
 
@@ -208,7 +208,7 @@ Each integer of each version SHALL give `maximum` 9007199254740991, the greatest
 #### Scenario: The versions and the names
 
 - **WHEN** the test `the_schemas_versions_and_names_are_weirs` reads the versions and the names that flume-events gives, and the files of the pinned copy's `stores/flume/`
-- **THEN** the versions are 1 to 9, and the names are `v<N>.<Name>` of each file `<Name>.schema.json` of `stores/flume/v<N>/` but `shared.schema.json`, by version and then by name
+- **THEN** the versions are 1 to 10, and the names are `v<N>.<Name>` of each file `<Name>.schema.json` of `stores/flume/v<N>/` but `shared.schema.json`, by version and then by name
 
 #### Scenario: Each example passes the check, and a value past its file is refused
 
@@ -440,6 +440,15 @@ Version 10 of flume's store's schema SHALL hold each event that the design lists
 
 - **WHEN** the test `an_agents_start_says_whether_its_session_has_an_inbox` reads an `AgentStarted` with true, with false and without the field
 - **THEN** each reads back as written
+
+### Requirement: `inbox` waits for the second publish
+
+While the pinned copy's `v10/AgentStarted.schema.json` lacks `inbox`, `crates/flume-events/src/generated/v10.rs` SHALL hold that event as weir's generator writes it from the cloud's own schema. Once the pinned copy holds it, the file SHALL be what weir writes from the pinned copy alone.
+
+#### Scenario: The check until then
+
+- **WHEN** `events:schema-generated` runs with a pinned copy whose `AgentStarted` lacks `inbox`
+- **THEN** it fails, naming `v10.rs` alone
 
 ### Requirement: Version 10's events say what a reader may pass over
 

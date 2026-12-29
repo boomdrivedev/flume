@@ -14,5 +14,6 @@ mod pinned;
 mod check;
 mod examples;
 mod generated;
+mod kinds;
 mod schema;
 mod unpublished;
