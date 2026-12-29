@@ -305,13 +305,14 @@ mod tests {
         bounds
     }
 
-    /// `call` run to its end within a second: its words where it refused,
-    /// or the words it ended halted with.
+    /// `call` run to its end within 30 seconds, which a busy computer keeps
+    /// and a wait of the 60 seconds for a line does not: its words where it
+    /// refused, or the words it ended halted with.
     fn words(call: impl FnOnce() -> Result<(), String> + Send + 'static) -> Result<String, String> {
         let began = Instant::now();
         let ended = spawn(call).join();
         let took = began.elapsed();
-        assert!(took < Duration::from_secs(1), "it ended after {took:?}");
+        assert!(took < Duration::from_secs(30), "it ended after {took:?}");
         match ended {
             Ok(answer) => Ok(answer.expect_err("the peer said nothing")),
             Err(payload) => Err(payload

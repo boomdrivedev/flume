@@ -6392,10 +6392,11 @@ mod tests {
     }
 
     /// live-controls' "A control the store brings": a reprioritise of a
-    /// live place to 5, committed to the open store as its sync would bring
-    /// it, with no settle asked, wakes the lead through the wait on the
-    /// controls before the wait's minute; the store holds it answered done,
-    /// and the place stands at priority 5.
+    /// live place to 5 is committed to the open store between the end of the
+    /// lead's run and its next wait, with no settle asked. The wait on the
+    /// controls wakes the lead, whose run answers it done, and the place
+    /// stands at priority 5. The test takes the lead's steps itself and polls
+    /// its wait once, so no timer can wake it.
     #[test]
     fn a_control_the_store_holds_wakes_the_lead() {
         use weir_resident::kit::{self, Setup};
@@ -6423,61 +6424,22 @@ mod tests {
                 .expect("the store takes the place's events");
             let say: Say = Arc::new(|_| {});
             run_once(&keeps, &mut BTreeSet::new(), &say).await;
-            // The lead waits. No change moves, and no read is asked.
-            let mut answered = keeps
-                .follow_controls(flume_core::drive::LOCAL_DRIVE)
-                .await
-                .expect("a wait on the controls");
-            let (_changed, changes) = watch::channel(0u64);
-            let (asks, asked) = mpsc::unbounded_channel();
-            let stop = kit.tasks().token().child_token();
-            let keeps = Arc::new(keeps);
-            let leading = {
-                let keeps = keeps.clone();
-                let stop = stop.clone();
-                tokio::spawn(async move { lead(&*keeps, changes, asked, stop, say).await })
-            };
-            // The first run of the lead ends before the control is asked,
-            // and a read does no control, so only the wait on the controls
-            // can answer it.
-            let (reply, read_back) = oneshot::channel();
-            asks.send(LeadAsk::Read(reply))
-                .expect("the lead takes a read");
-            read_back
-                .await
-                .expect("the lead answers the read")
-                .expect("the store's document");
             let control = a_reprioritise("ctl-priority", &place, 5);
             let event = control.asked_event();
             let committing = drive.clone();
-            let before = tokio::time::Instant::now();
             kit.tasks()
                 .core(move |_| committing.commit(&[event]))
                 .await
                 .expect("the store takes the control");
-            answered
-                .until(&stop, |unanswered| {
-                    (!unanswered.contains(&control.id)).then_some(())
-                })
-                .await
-                .expect("the lead answered the control");
-            assert!(
-                tokio::time::Instant::now() - before < Duration::from_secs(60),
-                "the lead woke at the wait's minute"
-            );
-            // The wait moves once the store's session takes the answer,
-            // before the store's leader holds it in the log that the
-            // store's controls read. The lead answers a read only between
-            // its runs, and its run's commit of the answer returns only once
-            // the leader holds it. So once the read is answered, the log
-            // holds the answer.
-            let (reply, read_back) = oneshot::channel();
-            asks.send(LeadAsk::Read(reply))
-                .expect("the lead takes a read");
-            read_back
-                .await
-                .expect("the lead answers the read")
-                .expect("the store's document");
+            let stop = kit.tasks().token().child_token();
+            loop {
+                let woke = futures::FutureExt::now_or_never(keeps.moved(&stop));
+                let woke = woke.expect("the control wakes the lead");
+                run_for(&keeps, &woke, &say).await;
+                if matches!(woke, Woke::Controls(_)) {
+                    break;
+                }
+            }
             let reading = drive.clone();
             let controls = kit
                 .tasks()
@@ -6493,8 +6455,6 @@ mod tests {
                 .await
                 .expect("the place");
             assert_eq!(held.state.priority, 5);
-            stop.cancel();
-            leading.await.expect("the lead ends at its stop");
         });
     }
 

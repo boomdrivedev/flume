@@ -524,6 +524,7 @@ impl Walk {
                 command.arg("daemon").env(USER_SCRATCH, &scratch);
                 command
             },
+            key.join("host"),
             &socket,
         );
         *self.sluice.borrow_mut() = Some(started);
