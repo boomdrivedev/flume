@@ -94,7 +94,7 @@ The profile SHALL hold a commit's launches, ends, runs, runs' ends, questions, t
 
 ### Requirement: The profile gives the moves with no answer, and a wait on them
 
-The profile SHALL give each move that its store holds with no answer, in order of its id, and a wait through weir-resident on those moves, which a commit that changes them wakes, whether flume committed it or the store's sync brought it (`a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute`).
+The profile SHALL give each move that its store holds with no answer, in order of its id, and a wait through weir-resident on those moves, which a commit that changes them wakes, whether flume committed it or the store's sync brought it, and which wakes again once the store's log holds a move that its tables showed before (`a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute`).
 
 #### Scenario: A move committed and answered
 
@@ -158,12 +158,22 @@ The profile SHALL give each live control that its store holds, each with every h
 
 ### Requirement: The profile gives a wait on the live controls
 
-The profile SHALL give a wait through weir-resident on the controls of its store that a host has not answered, which a commit that changes them wakes, whether flume committed it or the store's sync brought it (`a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute`).
+The profile SHALL give a wait through weir-resident on the controls of its store that a host has not answered, which a commit that changes them wakes, whether flume committed it or the store's sync brought it, and which wakes again once the order that the profile reads them in holds an ask that the store's tables showed before: at the log's write, or at the cloud's word where the store has a backend (`a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute`).
 
 #### Scenario: A control committed and answered
 
 - **WHEN** the test `a_control_committed_wakes_the_wait_on_the_controls` opens flume's store through the profile in weir-resident's kit, takes the wait on the controls that no host named `hst-a` answered, and commits a `pause` to the open store, then its answer naming `hst-b`, then its answer naming `hst-a`
 - **THEN** the wait wakes after the control and gives it, gives it still after the answer of `hst-b`, and gives none after the answer of `hst-a`
+
+#### Scenario: An ask that the tables show before the log
+
+- **WHEN** the unit test `an_ask_the_log_takes_after_the_tables_wakes_its_wait` writes a control, a move and a request to merge to the store's session, marks each wait seen and reads the controls before the store's leader writes the log, and then polls each wait once after the leader wrote it
+- **THEN** the read gives no control, each wait is awake at that one poll, and the next read gives the control
+
+#### Scenario: A control that the cloud confirms later
+
+- **WHEN** the unit test `a_control_the_cloud_confirms_later_wakes_the_wait` asks a control in an attached drive's store while the fake cloud holds its push, marks the wait seen, and lets the push go
+- **THEN** the profile gives no control before the cloud confirms it, and the wait is awake at one poll after it does
 
 ### Requirement: The profile's commit holds a control's answer against the store
 
@@ -341,7 +351,7 @@ The profile SHALL read each `v9.MergeRequested` and `v9.MergeCancelRequested` fr
 
 ### Requirement: The profile gives a wait on the open requests to merge
 
-The profile SHALL give a wait through weir-resident on the requests of its store that are open, which a commit that changes them wakes, whether flume committed it or the store's sync brought it (`a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute`).
+The profile SHALL give a wait through weir-resident on the requests of its store that are open, which a commit that changes them wakes, whether flume committed it or the store's sync brought it, and which wakes again once the order that the profile reads them in holds an ask that the store's tables showed before: at the log's write, or at the cloud's word where the store has a backend (`a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute`).
 
 #### Scenario: A request asked, answered and canceled
 
