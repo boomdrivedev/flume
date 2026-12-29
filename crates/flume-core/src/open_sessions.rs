@@ -385,23 +385,32 @@ pub(crate) fn answer_index(held: &HeldState) -> Option<usize> {
 /// none, or its found work sends the place back
 /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
 pub(crate) fn open_question(held: &HeldState, index: usize) -> Option<&EndHeld> {
-    let stage = held.stages.get(index)?;
-    let start = stage.start.as_ref()?;
-    let works = held.chart.is_none() || crate::chart::works(held, index);
-    let stands = stage.state == StageState::EndedShort || stage.state.running();
-    if held.phase != Phase::Live || !works || !stands {
-        return None;
-    }
+    let end = replaced_by_an_ask(held, index)?;
     // A person's send back took the stage on after flume ended it short, so
     // what flume asked for then is asked no more.
+    let start = held.stages[index].start.as_ref()?;
     let sent_back = start
         .resumes
         .iter()
         .rev()
         .find(|resume| resume.by == ResumedBy::Round)
         .map(|resume| resume.at);
+    (!flumes_own(end) || sent_back.is_none_or(|at| end.read_at > at)).then_some(end)
+}
+
+/// The stop-short whose place the next ask of the stage at `index` takes, so
+/// that ask counts one more and has a key of its own: the open question, or
+/// what flume asked for as it ended the stage short, also where a person's
+/// send back took the stage on since; none where no such end stands
+/// unanswered.
+pub(crate) fn replaced_by_an_ask(held: &HeldState, index: usize) -> Option<&EndHeld> {
+    let stage = held.stages.get(index)?;
+    let works = held.chart.is_none() || crate::chart::works(held, index);
+    let stands = stage.state == StageState::EndedShort || stage.state.running();
+    if held.phase != Phase::Live || !works || !stands {
+        return None;
+    }
     unanswered(held, index)
-        .filter(|end| !flumes_own(end) || sent_back.is_none_or(|at| end.read_at > at))
 }
 
 /// Whether `end` is a stage that flume ended short itself, its agent having

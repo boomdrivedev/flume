@@ -127,6 +127,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_question_that_owes_nothing,
         },
         Scenario {
+            name: "finish: a fix whose place stalled on code's first question, code having asked anew, ends finished as one that owes nothing, its open wait ended and its place over as done",
+            cites: &["109", "42", "130"],
+            run: a_question_asked_again_that_owes_nothing,
+        },
+        Scenario {
             name: "finish: a stage that owes nothing goes on to the next from the head as it stands, after an answer too, and one whose deliverable exists ends delivered all the same",
             cites: &["109", "25", "40"],
             run: a_stage_that_owes_nothing_goes_on,
@@ -2445,6 +2450,51 @@ fn a_question_that_owes_nothing(_: &()) -> Outcome {
         (sent, 0, Some("done".to_string())),
         "the words sent to the agent, the submits and the place's end"
     );
+    Ok(())
+}
+
+fn a_question_asked_again_that_owes_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    asks(&world, &id, 0, &code)?;
+    world.host.advance(STALL_AFTER);
+    world.settle(&id);
+    ensure!(world.status(&id)?.stalled, "the place is not stalled");
+    world.host.advance(60);
+    asks(&world, &id, 0, &code)?;
+    ensure!(
+        !world.status(&id)?.stalled,
+        "the place is stalled on code's second question"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    taken(&world.engine.finish_owing_nothing(&id, false))?;
+    world.settle(&id);
+    ensure_eq!(
+        world.ended(&held),
+        Some("done".to_string()),
+        "the place's end"
+    );
+    let events = world.drive.events();
+    let outcomes: Vec<_> = events
+        .iter()
+        .filter(|event| matches!(event, Event::V10StageEnded(_)))
+        .map(|event| event.args()["outcome"].clone())
+        .collect();
+    ensure_eq!(
+        outcomes.last().and_then(|outcome| outcome.as_str()),
+        Some("finished"),
+        "code's last end in the store"
+    );
+    let open: Vec<String> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::WaitBegan(began) => Some(began.wait_id.to_string()),
+            _ => None,
+        })
+        .filter(|wait| super::drive_store::wait_ended_at(&events, wait).is_none())
+        .collect();
+    ensure_eq!(open, Vec::<String>::new(), "the waits that stand open");
     Ok(())
 }
 

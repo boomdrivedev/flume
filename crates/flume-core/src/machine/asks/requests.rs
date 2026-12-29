@@ -11,7 +11,7 @@ use crate::machine::asks::runs::StageEnded;
 use crate::machine::decide::{family, Decides, Step};
 use crate::machine::state::{priority_set, stream_set};
 use crate::machine::words::of_host;
-use crate::open_sessions::open_question;
+use crate::open_sessions::replaced_by_an_ask;
 use crate::question_moves::{answer_move, claim, record_move, take_move, MemberMove};
 use crate::start::Starts;
 use flume_seams::*;
@@ -669,7 +669,7 @@ impl Decides for StoppedShort {
         // A new ask of the stage takes the place of its open one, under a key
         // of its own
         // (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
-        let again = open_question(held, index).is_some();
+        let again = replaced_by_an_ask(held, index).is_some();
         if again && !asks_again(held, index, now) {
             return Step::Keep(false);
         }
@@ -699,12 +699,13 @@ impl Decides for StoppedShort {
     }
 }
 
-/// Makes the open question of the stage at `index` one that its next ask
-/// replaces: the ask's key counts one more. False, nothing changed, while an
+/// Makes the stop-short that [`replaced_by_an_ask`] gives for the stage at
+/// `index` one that its next ask replaces: the ask's key counts one more. False, nothing changed, while an
 /// answer's take on it holds or its agent is being put to sleep.
 fn asks_again(held: &mut HeldState, index: usize, now: Seconds) -> bool {
     let place = &held.place.id;
-    let taken = open_question(held, index).is_none_or(|end| being_taken(end, place, now).is_some());
+    let taken =
+        replaced_by_an_ask(held, index).is_none_or(|end| being_taken(end, place, now).is_some());
     let start = held.stages[index].start.as_mut();
     let Some(start) = start.filter(|start| !taken && start.hibernated.is_none()) else {
         return false;

@@ -173,6 +173,16 @@ A question that the stage's agent asked and nobody answered SHALL keep the stage
 - **WHEN** draft stopped short with a question that nobody answered, and ada accepts `a@1`
 - **THEN** draft still waits on its answer, with its agent kept open
 
+#### Scenario: A question asked again after the place stalled
+
+- **WHEN** draft stopped short, its place stalled on that question, draft asked anew, and ada accepts `a@1`
+- **THEN** draft waits on the new question since it was asked, and its place is not stalled, also once flume host starts again
+
+#### Scenario: A question after a send back
+
+- **WHEN** flume ended draft short, ada sent `a@1` back, the resumed agent stops short with a question, and ada accepts `a@1`
+- **THEN** the question stands under a key of its own, and draft still waits on its answer
+
 #### Scenario: A conversation that its caller has not finished
 
 - **WHEN** the round on the origin of the talk `conclude` ends accepted while conclude goes on, and in another run once conclude was lost

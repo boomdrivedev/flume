@@ -226,6 +226,11 @@ A finish with `--owes-nothing` of a stage that waits on its question and whose d
 - **WHEN** a fix's code agent asks with no commit made, and its caller `ops` finishes the place with `--owes-nothing`
 - **THEN** code's end in the store is `finished`, its closing message says that no deliverable was made and that `ops` said that the stage owes nothing, no end of code reads delivered, nothing is submitted, and the place is over as `done`
 
+#### Scenario: A place that had stalled
+
+- **WHEN** a fix's place stalled on its code agent's first question, the agent asked anew with nothing made, and the caller finishes the place with `--owes-nothing`
+- **THEN** code ends finished, no wait of the place stands open, and the place is over as `done`
+
 #### Scenario: A stage after it
 
 - **WHEN** a stage asks, takes an answer, asks again with nothing made, another stage after it, and its caller finishes the place with `--owes-nothing`
