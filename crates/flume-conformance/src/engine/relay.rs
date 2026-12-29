@@ -198,9 +198,13 @@ fn how_a_place_stands(_: &()) -> Outcome {
     }
     let answer = world.engine().drop_place(&id, true);
     ensure!(answer.refusal().is_none(), "the drop: {answer:?}");
+    // The dropped place is kept for its end, which its caller has yet to
+    // confirm, under an id of its own, and it is the same place of the store.
+    let kept = super::end_delivery::tidied(&world);
+    ensure_eq!(kept.len(), 1, "the places kept for their ends");
     ensure_eq!(
-        stands(&world, &id)?,
-        RelayStands::Ended(id),
+        world.engine().relay_stands(&held.place.drive, &store),
+        RelayStands::Ended(kept[0].place.id.clone()),
         "a dropped fix"
     );
 
