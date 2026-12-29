@@ -710,7 +710,9 @@ fn asks_again(held: &mut HeldState, index: usize, now: Seconds) -> bool {
         return false;
     };
     start.answered += 1;
-    // The place waits on its caller for the new question from now on.
+    // The stage stands ended short on the new question from now on, though
+    // its state is the same, and so the place waits on its caller for it.
+    held.stages[index].since = Some(now);
     held.waiting = None;
     true
 }

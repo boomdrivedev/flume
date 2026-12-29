@@ -2424,9 +2424,15 @@ impl PlaceState {
         let set = stage.end.take().filter(|end| end.words == words);
         let set = set.and_then(|end| end.set).or(asked);
         let answered = count(*of.answer_count);
-        if let Some(start) = &mut stage.start {
-            // A question asked in place of an open one counts one more.
-            start.answered = start.answered.max(answered);
+        if let Some(start) = stage
+            .start
+            .as_mut()
+            .filter(|start| answered > start.answered)
+        {
+            // A question asked in place of an open one counts one more, and
+            // the stage stands on it from its own time.
+            start.answered = answered;
+            stage.since = None;
         }
         stage.end = Some(StageEnd {
             set,
