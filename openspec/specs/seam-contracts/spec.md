@@ -1405,6 +1405,15 @@ The claim store SHALL be one interface beside the nine of Part B, apart from the
 - **WHEN** the claim store scenario `the kinds of claims` runs
 - **THEN** the seam gives the kinds its harness's store keeps, each once
 
+### Requirement: The claim store reads the round on one version
+
+The claim store SHALL read the person's round on one version once, on a drive, waiting for nothing. It SHALL give the act that closed the version also while others of its origin wait. Where a newer draft took the version's place, it SHALL give the round on that draft.
+
+#### Scenario: The round on one version
+
+- **WHEN** the claim store scenario `the round on one version` reads a version sent back while another of its origin waits, the one that waits, and then a version where the store cannot be read
+- **THEN** the first reads ended sent back with its act, the second reads waiting, and the third gives words
+
 ### Requirement: The claim store gives the entry that proposed a version
 
 The claim store SHALL give the entry of its log on a drive that proposed a version, or the words of a read that could not run (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`).

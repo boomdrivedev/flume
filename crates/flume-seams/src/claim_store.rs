@@ -42,6 +42,12 @@ pub trait ClaimStore: Send + Sync {
     /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
     fn round(&self, origin: &str, drive: &str) -> RoundRead;
 
+    /// The person's round on `version` alone, a `<name>@<version>` as a round
+    /// names it, or on the newer draft that took its place, read once on the drive
+    /// `drive` with no wait on its end. It gives the act that closed a version
+    /// also while others of the version's origin wait.
+    fn round_on(&self, version: &str, drive: &str) -> RoundRead;
+
     /// The entry of the store's log on the drive `drive` that proposed
     /// `version`, a `<name>@<version>` as a round names it, or the words of
     /// a read that could not run

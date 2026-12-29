@@ -635,7 +635,7 @@ impl Engine {
     /// Records the message `words` to `address` from `from` under `key`, as
     /// [`Engine::record_message`] does under a key it draws; a key the
     /// store holds records nothing again.
-    fn record_under(
+    pub(crate) fn record_under(
         &self,
         key: String,
         address: &str,

@@ -1971,6 +1971,17 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
         )
     }
 
+    fn sent_back_behind(&self) -> (String, Made, String) {
+        let round = FakeClaimStore::sent_back("ada", 14, 200, &["a@1"], vec![]);
+        self.claims.answer_on("a@1", round.clone());
+        let waits = FakeClaimStore::waiting(&["b@1"]);
+        let made = Made {
+            round,
+            ..self.made("study--behind", waits, (200, 200))
+        };
+        ("a@1".into(), made, "b@1".into())
+    }
+
     fn withdrawn(&self) -> Made {
         self.made(
             "study--withdrawn",

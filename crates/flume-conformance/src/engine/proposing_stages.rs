@@ -334,6 +334,41 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56"],
             run: the_origin_kept,
         },
+        Scenario {
+            name: "proposing stages: An open talk is told of a send back: conclude, a talk at work, proposed a@1, and ada sends it back with two notes; the next settle records one message at conclude's address, which gives both notes word for word, each with a@1, and says that the talk goes on; conclude goes on in its session, and no later settle, nor one after flume host starts again, records another",
+            cites: &["24", "213"],
+            run: an_open_talk_is_told_of_a_send_back,
+        },
+        Scenario {
+            name: "proposing stages: A send back wakes a talk that is asleep: conclude hibernates at its caller's word, and ada sends a@1 back; the next settle resumes its own session as conclude:1.1 with the message, conclude's starts still 1",
+            cites: &["213"],
+            run: a_send_back_wakes_a_talk_that_is_asleep,
+        },
+        Scenario {
+            name: "proposing stages: Rounds one after another: a@1 is sent back, conclude proposes a@2 at once, so no settle reads the first round as the origin's last, and a@2 is sent back too; conclude is told of each round by one message of its own",
+            cites: &["213"],
+            run: rounds_one_after_another,
+        },
+        Scenario {
+            name: "proposing stages: An accept or a drop tells an open talk nothing: ada accepts, and in another run drops, what conclude proposed while it is asleep; no message is recorded, conclude hibernates still and its place goes on",
+            cites: &["24", "52"],
+            run: an_accept_or_a_drop_tells_an_open_talk_nothing,
+        },
+        Scenario {
+            name: "proposing stages: A send back answers no question of the talk: conclude stopped short with a question that nobody answered, and ada sends a@1 back; the message waits at conclude's address, and the question stands with its agent kept open",
+            cites: &["42", "213"],
+            run: a_send_back_answers_no_question_of_the_talk,
+        },
+        Scenario {
+            name: "proposing stages: A send back from before the talk: the round on the origin ended sent back before conclude's place was launched, and conclude is told nothing",
+            cites: &["213"],
+            run: a_send_back_from_before_the_talk,
+        },
+        Scenario {
+            name: "proposing stages: A read that could not run tells no talk anything: the fake claim store cannot read at the settle after ada's send back, which records no message, and the next settle that reads it records one",
+            cites: &["213"],
+            run: a_talks_round_that_could_not_be_read,
+        },
     ]
 }
 
@@ -459,6 +494,7 @@ fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
     let order = [
         at("Conclude cache.")?,
         at(ORIGIN)?,
+        at("reaches you as a message")?,
         at("flume waits on the person's round")?,
         at(&way)?,
     ];
@@ -2790,6 +2826,279 @@ fn the_origin_kept(_: &()) -> Outcome {
         world.claim_store.log.of("round"),
         vec![format!("round {ORIGIN} local"); 3],
         "the reads of the round"
+    );
+    Ok(())
+}
+
+/// The study place `cache` with conclude begun, its session `s-1` carried by a
+/// resume, and conclude hibernated by its kind where `sleeps`.
+fn talking(world: &World, sleeps: bool) -> Result<PlaceId, String> {
+    world.bind_claims();
+    let mut kind = study();
+    kind.stages[1].hibernates = sleeps;
+    declaring(world, vec![kind]);
+    world.agent.set_session(&conclude_of(1), "s-1");
+    world.agent.carry_to(
+        FakeAgent::LOGIN,
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+    launched(
+        &world
+            .engine
+            .launch(&launch("study", "cache", Some("weigh it"))),
+    )?;
+    let id = World::id("study", "cache");
+    world.settle(&id);
+    world.commit("study/cache", &["gather.md"]);
+    world.settle(&id);
+    match world.stage_state(&id, "conclude") {
+        Some(StageState::Begun) => Ok(id),
+        other => Err(format!("conclude did not begin: {other:?}")),
+    }
+}
+
+/// The round on the origin of the talk ends as `end` makes it of the time a
+/// minute on, and the place settles.
+fn round_ends(world: &World, id: &PlaceId, end: impl Fn(Seconds) -> RoundRead) {
+    world.host.advance(60);
+    world.claim_store.answer(ORIGIN, end(world.host.now()));
+    world.settle(id);
+}
+
+/// ada's send back of a@1 in entry 14 with her two notes.
+fn noted(at: Seconds) -> RoundRead {
+    FakeClaimStore::sent_back("ada", 14, at, &["a@1"], two_notes())
+}
+
+/// The key of the message of the round that the act in `entry` ended.
+fn round_key(world: &World, id: &PlaceId, entry: u64) -> Result<String, String> {
+    Ok(format!("message/{}/round-{entry}", world.address(id)?))
+}
+
+/// The keys of the messages recorded at the address of the place's agent.
+fn messages_at(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
+    let at = format!("message/{}/", world.address(id)?);
+    let owing = world.owing();
+    let keys = owing.deliveries.keys();
+    Ok(keys.filter(|key| key.starts_with(&at)).cloned().collect())
+}
+
+fn an_open_talk_is_told_of_a_send_back(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    world
+        .terminal
+        .set_state(&conclude_of(1), AgentState::Working);
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        Vec::<String>::new(),
+        "the messages while a@1 waits"
+    );
+    round_ends(&world, &id, noted);
+    let key = round_key(&world, &id, 14)?;
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![key.clone()],
+        "the messages once a@1 was sent back"
+    );
+    let told = world.carried(&key, &world.address(&id)?)?;
+    for words in [
+        "by ada in entry 14",
+        "a@1, paragraph 2: say why it is read once",
+        "a@1, paragraph 3, on the words \"a drive\"",
+        "say what a drive is",
+        "This talk goes on.",
+    ] {
+        ensure!(
+            told.contains(words),
+            "the message gives not {words:?}: {told}"
+        );
+    }
+    world.host.advance(60);
+    world.settle(&id);
+    world.confirm_every(&world.address(&id)?);
+    world.restarts_as_it_stood(&id)?;
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![key],
+        "the messages after two more settles and a restart"
+    );
+    let conclude = stage_of(&world, &id, "conclude")?;
+    ensure_eq!(
+        (
+            conclude.state,
+            conclude.starts,
+            conclude.start.map(|start| start.identity)
+        ),
+        (StageState::Begun, 1, Some(conclude_of(1))),
+        "conclude's state, its starts and its start"
+    );
+    Ok(())
+}
+
+/// [`talking`], and conclude hibernated at its caller's word.
+fn asleep(world: &World) -> Result<PlaceId, String> {
+    let id = talking(world, true)?;
+    round_ends(world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    taken(&world.engine().hibernate(&id, false))?;
+    match world.stage_state(&id, "conclude") {
+        Some(StageState::Hibernating) => Ok(id),
+        other => Err(format!("conclude does not hibernate: {other:?}")),
+    }
+}
+
+fn a_send_back_wakes_a_talk_that_is_asleep(_: &()) -> Outcome {
+    let world = World::new();
+    let id = asleep(&world)?;
+    ensure!(
+        watched(&world)?.contains(&id),
+        "the watch settles not the place whose talk is asleep"
+    );
+    world.terminal.comes_up(AgentState::Working);
+    round_ends(&world, &id, noted);
+    let resumed = Identity {
+        resume: 1,
+        ..conclude_of(1)
+    };
+    let prompt = world.prompt(&id, &resumed).ok_or("the resume's prompt")?;
+    ensure!(
+        prompt.contains("a@1, paragraph 2: say why it is read once"),
+        "the resume's prompt gives not the note: {prompt}"
+    );
+    let conclude = stage_of(&world, &id, "conclude")?;
+    let start = conclude.start.ok_or("conclude holds no start")?;
+    ensure_eq!(
+        (start.identity, conclude.starts),
+        (resumed, 1),
+        "conclude's start and its starts"
+    );
+    Ok(())
+}
+
+fn rounds_one_after_another(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    world
+        .claim_store
+        .answer_on("a@1", noted(world.host.now() + 60));
+    world.claim_store.propose_in("a@2", 15);
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@2"]));
+    let first = round_key(&world, &id, 14)?;
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![first.clone()],
+        "the messages once a@2 waits"
+    );
+    round_ends(&world, &id, |at| {
+        FakeClaimStore::sent_back("ada", 17, at, &["a@2"], vec![])
+    });
+    let second = round_key(&world, &id, 17)?;
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![first, second.clone()],
+        "the messages once a@2 was sent back"
+    );
+    let told = world.carried(&second, &world.address(&id)?)?;
+    ensure!(
+        told.contains("in entry 17: a@2") && !told.contains("a@1"),
+        "the second message: {told}"
+    );
+    Ok(())
+}
+
+fn an_accept_or_a_drop_tells_an_open_talk_nothing(_: &()) -> Outcome {
+    let accepted = |at| FakeClaimStore::accepted("ada", 14, at, &["a@1"]);
+    let dropped = |at| FakeClaimStore::dropped("ada", 14, at, &["a@1"]);
+    let ends: [fn(Seconds) -> RoundRead; 2] = [accepted, dropped];
+    for end in ends {
+        let world = World::new();
+        let id = asleep(&world)?;
+        round_ends(&world, &id, end);
+        ensure_eq!(
+            (
+                messages_at(&world, &id)?,
+                world.stage_state(&id, "conclude"),
+                world.held(&id).map(|held| held.phase),
+            ),
+            (vec![], Some(StageState::Hibernating), Some(Phase::Live)),
+            format!("the messages, conclude and its place after {:?}", end(0))
+        );
+    }
+    Ok(())
+}
+
+fn a_send_back_answers_no_question_of_the_talk(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    let who = conclude_of(1);
+    super::open_sessions::stops_short(
+        &world,
+        &id,
+        1,
+        &who,
+        "Which store holds the log?",
+        StopKind::NeedsAnswer,
+    )?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.settle(&id);
+    round_ends(&world, &id, noted);
+    let conclude = stage_of(&world, &id, "conclude")?;
+    ensure_eq!(
+        (
+            messages_at(&world, &id)?,
+            conclude.state,
+            conclude.start.map(|start| start.exited()),
+            conclude.end.and_then(|end| end.words),
+        ),
+        (
+            vec![round_key(&world, &id, 14)?],
+            StageState::EndedShort,
+            Some(false),
+            Some("Which store holds the log?".to_string()),
+        ),
+        "the messages, conclude's state, whether its agent ended, and its question"
+    );
+    Ok(())
+}
+
+fn a_send_back_from_before_the_talk(_: &()) -> Outcome {
+    let world = World::new();
+    world.claim_store.answer(ORIGIN, noted(world.host.now()));
+    world.host.advance(60 * 60);
+    let id = talking(&world, false)?;
+    world.settle(&id);
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        Vec::<String>::new(),
+        "the messages of a talk that began after the send back"
+    );
+    Ok(())
+}
+
+fn a_talks_round_that_could_not_be_read(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    world
+        .claim_store
+        .cannot_read(Some("the store cannot be opened"));
+    round_ends(&world, &id, noted);
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        Vec::<String>::new(),
+        "the messages of a read that could not run"
+    );
+    world.claim_store.cannot_read(None);
+    world.settle(&id);
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![round_key(&world, &id, 14)?],
+        "the messages once a read ran"
     );
     Ok(())
 }

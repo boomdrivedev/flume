@@ -637,6 +637,9 @@ impl Engine {
         // host, or that lapsed, is settled before any step, so an answer
         // it recorded carries its stage on in this settle.
         self.settle_takes(id);
+        // Before any step, so a talk with a send back to read is not
+        // hibernated in this settle.
+        self.read_talks_rounds(id);
         for _ in 0..STEPS {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;

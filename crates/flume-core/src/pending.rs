@@ -109,7 +109,8 @@ pub(crate) enum Pending {
     StallOver,
     /// A stage of it hibernates by the person's round, which each
     /// settle reads once, or it proposes and stands still, and its round may
-    /// have ended all the same
+    /// have ended all the same, or it is a talk that goes on, whose agent a
+    /// send back is to reach
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     Round,
     /// An answer is being taken for a stop-short of it, whose command may
@@ -169,7 +170,7 @@ pub(crate) fn pending(
     }
     // A stage that hibernates by the person's round has its round read at
     // each settle of its place, and so has one that proposes and stands
-    // still.
+    // still, and a talk that goes on.
     if crate::round::reads_round(held) {
         return Some(Pending::Round);
     }

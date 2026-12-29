@@ -665,6 +665,15 @@ The fake host SHALL give, where a test scripts a scope, the hold words `/host/bi
 - **WHEN** the unit test `the_fake_host_scripts_a_hold_and_its_end` asks the fake host for a hold of `s1`, scripts `no user manager` for why it makes no scope and asks for a hold of `s1` again, scripts a scope and asks for a hold of `s2`, scripts `41 sleep` and what runs during the next end, then ends the hold of `s2` twice
 - **THEN** the first hold has no words, no scope and no why, the second has none of the first two and `no user manager`, the third has `/host/bin/hold s2 --` and `hold-s2` and no why, the first end left `41 sleep` and ran what was given during it, the second answered ended and ran nothing, and the log holds the three holds and both ends in order
 
+### Requirement: The fake claim store scripts the round on one version
+
+The fake claim store SHALL answer the round on one version with the round a test gives it, else with what its origin's scripted round says of it. It SHALL give words for a version that nothing names, and while told that it cannot read. It SHALL record each read with its version and drive.
+
+#### Scenario: The reads pass the seam's scenario
+
+- **WHEN** the claim store scenario `the round on one version` runs against the fake claim store
+- **THEN** it passes
+
 ### Requirement: The fake claim store withdraws what a round waits on
 
 The fake claim store SHALL withdraw a version that a scripted round waits on, and a round left with none SHALL end withdrawn by its author. It SHALL withdraw no other version, none that a test says a person proposed, and none while told that it cannot read.

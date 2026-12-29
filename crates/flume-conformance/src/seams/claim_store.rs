@@ -77,6 +77,11 @@ pub trait ClaimStoreHarness {
     /// the selected words "a drive".
     fn sent_back(&self) -> Made;
 
+    /// One version proposed under an origin and sent back by ada, and then
+    /// another that waits under the same origin: the version sent back, its
+    /// round alone, and the version that waits.
+    fn sent_back_behind(&self) -> (String, Made, String);
+
     /// One version proposed under an origin and withdrawn by its author
     /// with a reason.
     fn withdrawn(&self) -> Made;
@@ -203,6 +208,11 @@ pub fn scenarios<H: ClaimStoreHarness>() -> Vec<Scenario<H>> {
             name: "claims: a version that is no agent's to withdraw",
             cites: &["105", "106"],
             run: a_version_that_is_no_agents_to_withdraw::<H>,
+        },
+        Scenario {
+            name: "claims: the round on one version",
+            cites: &["105", "106"],
+            run: the_round_on_one_version::<H>,
         },
     ]
 }
@@ -395,11 +405,15 @@ fn an_origin_is_refused<H: ClaimStoreHarness>(harness: &H) -> Outcome {
     }
 }
 
-/// The read of the round `made` once, held to what the harness made: the
+/// The read of the round `made` once, held to what the harness made.
+fn read_as_made(seam: &(impl ClaimStore + ?Sized), made: Made) -> Outcome {
+    as_made(seam.round(&made.origin, &made.drive), made)
+}
+
+/// `read`, a read of the round `made`, held to what the harness made: the
 /// versions that wait, or the end and each act, its time between the
 /// harness's two readings of its clock.
-fn read_as_made(seam: &(impl ClaimStore + ?Sized), made: Made) -> Outcome {
-    let read = seam.round(&made.origin, &made.drive);
+fn as_made(read: RoundRead, made: Made) -> Outcome {
     match (&read, &made.round) {
         (RoundRead::Waiting { versions }, RoundRead::Waiting { versions: due }) => {
             ensure_eq!(versions, due, "the versions that wait");
@@ -437,6 +451,33 @@ fn read_as_made(seam: &(impl ClaimStore + ?Sized), made: Made) -> Outcome {
             "the round read {read:?} where {:?} was due",
             made.round
         )),
+    }
+}
+
+/// The round on a version that waits, that on one sent back while another of
+/// its origin waits, and a read that cannot run.
+fn the_round_on_one_version<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let seam = harness.seam();
+    let (version, made, waits) = harness.sent_back_behind();
+    let drive = made.drive.clone();
+    let waiting = RoundRead::Waiting {
+        versions: vec![waits.clone()],
+    };
+    ensure_eq!(
+        seam.round(&made.origin, &drive),
+        waiting,
+        "the round on the origin"
+    );
+    ensure_eq!(
+        seam.round_on(&waits, &drive),
+        waiting,
+        "the round on the version that waits"
+    );
+    as_made(seam.round_on(&version, &drive), made)?;
+    let (_, unreadable) = harness.unreadable();
+    match seam.round_on(&version, &unreadable) {
+        RoundRead::CouldNotRead { reason } if !reason.trim().is_empty() => Ok(()),
+        read => Err(format!("a read that cannot run read {read:?}")),
     }
 }
 

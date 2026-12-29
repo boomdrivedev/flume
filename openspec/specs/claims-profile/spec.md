@@ -58,6 +58,15 @@ The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s
 - **WHEN** the stand-in boom exits 3 with a `boom-not-run/1` answer, and then boom is on no folder of `PATH`
 - **THEN** each read is one that could not run, the first with boom's words and the second naming boom
 
+### Requirement: The round on one version is boom wait's answer too
+
+The boom profile SHALL read the round on one version by `boom wait --timeout 0s --json -- <version>` on the place's drive, as it reads the round on an origin. The tools layer SHALL hold that read to the pinned boom too, on a version sent back while another of its origin waits.
+
+#### Scenario: The round on one version
+
+- **WHEN** the round on `a@1` alone is read on the drive `dev`, and the stand-in boom exits 5 with a `boom-wait/1` answer whose `waiting` names `a@1`
+- **THEN** the round reads waiting on `a@1`, and the stand-in recorded `--drive dev wait --timeout 0s --json -- a@1`
+
 ### Requirement: A version is withdrawn by boom withdraw
 
 The boom profile SHALL read a version by `boom show --json` on the drive, named with `--drive`, before it withdraws it. It SHALL withdraw one whose `status` is `proposed` and whose `proposer` is an agent, by `boom withdraw` with the reason and that agent's `provenance` (`the-author-of-a-proposal-withdraws-it`). It SHALL ask boom no withdrawal of any other, which is closed or a person's.

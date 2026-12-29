@@ -79,6 +79,7 @@ mod status;
 mod subject;
 mod submit;
 mod take;
+mod talk_round;
 mod telemetry;
 mod terminals;
 mod tidy;

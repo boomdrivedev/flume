@@ -50,6 +50,7 @@ case "$*" in
   "--version") cat "$answers/version"; exit 0 ;;
   "--drive "*" query --json") name=query ;;
   "--drive "*" wait --origin "*" --timeout 0s --json") name=wait ;;
+  "--drive "*" wait --timeout 0s --json -- "*) name=wait ;;
   "--drive "*" sends --after "*" --json") name=sends ;;
   "--drive "*" withdraw --reason="*" --provenance="*" --json -- "*) name=withdraw ;;
   "--drive "*" intents --json") name=intents ;;
@@ -329,7 +330,7 @@ fn the_boom_profile_withdraws_a_version_in_the_name_that_proposed_it() {
 }
 
 /// The claims-profile spec's "Accepted", "Sent back with notes", "Dropped
-/// by a withdrawal", "Still waiting" and "Boom could not run".
+/// by a withdrawal", "Still waiting", "The round on one version" and "Boom could not run".
 #[test]
 fn the_boom_profile_reads_boom_waits_answer() {
     let stand_in = StandIn::new("boom 0.38.0");
@@ -418,6 +419,19 @@ fn the_boom_profile_reads_boom_waits_answer() {
         RoundRead::Waiting {
             versions: vec!["a@1".into()]
         }
+    );
+
+    // The round on one version is asked for by the version, and read the same.
+    stand_in.answer("wait", "wait-waiting.json", 5);
+    assert_eq!(
+        stand_in.seam.round_on("a@1", "dev"),
+        RoundRead::Waiting {
+            versions: vec!["a@1".into()]
+        }
+    );
+    assert_eq!(
+        stand_in.args().last().map(String::as_str),
+        Some("--drive dev wait --timeout 0s --json -- a@1")
     );
 
     assert_eq!(

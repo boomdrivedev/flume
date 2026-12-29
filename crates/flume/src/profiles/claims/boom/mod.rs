@@ -32,6 +32,9 @@
 //!   with its acts and their notes; exit 5 with `boom-wait/1` waits, on the
 //!   versions it gives; any other exit or answer, `boom-not-run/1` with
 //!   exit 3 among them, is a read that could not run, in boom's words.
+//! - The round on one version is `boom --drive <drive> wait --timeout 0s
+//!   --json -- <version>`, read as the round on an origin is. It gives the act
+//!   that decided the version also while others of its origin wait.
 //! - A version is withdrawn by two calls run in no folder
 //!   (the-author-of-a-proposal-withdraws-it). `boom --drive <drive> show
 //!   --json -- <version>` gives its `status` and its `proposer`. One whose
@@ -686,6 +689,14 @@ impl Boom {
         value.filter(|value| !value.is_empty())
     }
 
+    /// The round that the `boom wait` of `args` gives.
+    fn waited(&self, args: &[&str]) -> RoundRead {
+        match self.run(None, args) {
+            Err(why) => RoundRead::CouldNotRead { reason: why },
+            Ok((code, stdout, stderr)) => doors::round(round_of(code, &stdout, &stderr)),
+        }
+    }
+
     /// The provenance of the agent that proposed `version`, which waits on
     /// `drive`; or what keeps the version from being withdrawn.
     fn agent_of(&self, version: &str, drive: &str) -> Result<String, VersionWithdrawal> {
@@ -760,10 +771,20 @@ impl ClaimStore for Boom {
             "0s",
             "--json",
         ];
-        match self.run(None, &args) {
-            Err(why) => RoundRead::CouldNotRead { reason: why },
-            Ok((code, stdout, stderr)) => doors::round(round_of(code, &stdout, &stderr)),
-        }
+        self.waited(&args)
+    }
+
+    fn round_on(&self, version: &str, drive: &str) -> RoundRead {
+        self.waited(&[
+            "--drive",
+            drive,
+            "wait",
+            "--timeout",
+            "0s",
+            "--json",
+            "--",
+            version,
+        ])
     }
 
     fn proposed_in(&self, version: &str, drive: &str) -> Result<u64, String> {

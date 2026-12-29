@@ -18,6 +18,8 @@
 //! ends the stage. Where the session cannot be resumed, or was cut off again
 //! on the same accept, the stage ends short in flume's words naming what it
 //! had proposed, and reads cut off, never done.
+//! A talk that its caller has not finished waits on no round: a send back
+//! reaches it as a message ([`crate::talk_round`]).
 //! A session of a statechart kind's stage waits on its round by the same
 //! functions, each by its index.
 //! A place whose stage hibernates by its round is settled as an
@@ -88,7 +90,7 @@ pub(crate) fn waits_on_round(held: &HeldState, index: usize) -> bool {
 /// stage that waits for room starts, and goes on by itself. A talk stands
 /// here only once it waited on its round, which its caller's finish began
 /// (a-conversation-ends-only-on-its-callers-finish).
-fn stands_still(held: &HeldState, index: usize) -> bool {
+pub(crate) fn stands_still(held: &HeldState, index: usize) -> bool {
     if held.phase != Phase::Live || held.place.claims_origin.is_none() || !is_at(held, index) {
         return false;
     }
@@ -110,12 +112,14 @@ fn stands_still(held: &HeldState, index: usize) -> bool {
 }
 
 /// Whether a settle of the place reads the person's round for a stage that
-/// it is at: one that waits on it, or that proposes and stands still.
+/// it is at: one that waits on it, or that proposes and stands still, or a
+/// talk that goes on ([`crate::talk_round`]).
 pub(crate) fn reads_round(held: &HeldState) -> bool {
     first_at(held, |held, index| {
         waits_on_round(held, index) || stands_still(held, index)
     })
     .is_some()
+        || crate::talk_round::open_talk(held).is_some()
 }
 
 /// Whether `end` is that of a stage whose agent was cut off, and which flume
@@ -222,7 +226,7 @@ fn own_round<'a>(
 
 /// Whether `stage` took a round whose newest act is in `entry`, or a later
 /// one.
-fn took(stage: &StageHeld, entry: u64) -> bool {
+pub(crate) fn took(stage: &StageHeld, entry: u64) -> bool {
     let taken = stage.round.as_ref().and_then(|round| round.taken);
     taken.is_some_and(|taken| entry <= taken)
 }
@@ -566,6 +570,25 @@ pub(crate) fn take_at_the_end(held: &mut HeldState, index: usize, entry: u64) ->
 /// round has more than one act, the versions that a person's words are on
 /// stand before them.
 pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
+    format!(
+        "{}\n\nPropose new versions under the origin {origin} that do what the person asks, answer each note there is with one of them, and then stop.",
+        round_words(origin, acts)
+    )
+}
+
+/// The words of the message by which a send back reaches the agent of a talk
+/// that goes on: [`sent_back_words`], but that the talk goes on
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub(crate) fn talk_sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
+    format!(
+        "{}\n\nPropose new versions under the origin {origin} that do what the person asks, and answer each note there is with one of them. This talk goes on.",
+        round_words(origin, acts)
+    )
+}
+
+/// What the person did in a round that sent something back: each act, their
+/// own words and each note.
+fn round_words(origin: &str, acts: &[RoundAct]) -> String {
     let mut words = format!("The person's round on {origin} ended: your proposal was sent back.\n");
     for act in acts {
         let said = match persons_words(act) {
@@ -608,9 +631,6 @@ pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
             ));
         }
     }
-    words.push_str(&format!(
-        "\n\nPropose new versions under the origin {origin} that do what the person asks, answer each note there is with one of them, and then stop."
-    ));
     words
 }
 

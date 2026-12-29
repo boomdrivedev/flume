@@ -112,3 +112,16 @@ fn the_words_of_an_accept_that_resumes_a_cut_off_agent_name_each_act_and_what_to
          Those versions stand: do not propose them again. Propose what is left of your work under the origin elaboration:acme/paper--cache, and then stop. Where nothing is left, end your turn, and your stage is done."
     );
 }
+
+#[test]
+fn the_words_of_a_send_back_in_a_talk_say_that_the_talk_goes_on() {
+    let acts = [sent_back(14, "a@1", None, vec![a_note()])];
+    let words = talk_sent_back_words(ORIGIN, &acts);
+    assert!(
+        words.ends_with(
+            "- a@1, paragraph 2: say why it is read once\n\n\
+             Propose new versions under the origin elaboration:acme/paper--cache that do what the person asks, and answer each note there is with one of them. This talk goes on."
+        ),
+        "{words}"
+    );
+}

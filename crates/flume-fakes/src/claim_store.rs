@@ -28,7 +28,10 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// with the words it is given. It answers each origin's reads in turn
 /// with the rounds a test scripts, the last answered again, and an origin
 /// with none scripted as waiting on no version, as a store that holds no
-/// version of it answers; while told it cannot read, each read could not
+/// version of it answers. It answers a read of the round on one version with
+/// the round a test gives it, else with what the round that its origin's next
+/// read answers says of the version, and it cannot read a version that none
+/// names; while told it cannot read, each read could not
 /// run, with its words. It keeps the sends a test gives for each drive,
 /// with the drive's last entry, and answers a read with each send after
 /// its position, the oldest first, a drive with none given reading no
@@ -37,7 +40,8 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// kinds of claims a test gives, else [`KEPT_KINDS`]. It holds each intent a
 /// test gives, and no other. While told it cannot read, a read of an
 /// intent could not run either. Each call is logged in order: `origin
-/// <repository> <drive> <place>`, `round <origin> <drive>`, `sends <drive>
+/// <repository> <drive> <place>`, `round <origin> <drive>`, `round_on
+/// <version> <drive>`, `sends <drive>
 /// <after>`, `proposed_in <version> <drive>`, `withdraw <version> <drive>
 /// <reason>`, `intent <name> <drive>` and `kinds`. A version was proposed in the entry a test gives it, else past
 /// every entry. It withdraws a version that a scripted round waits on, and
@@ -57,6 +61,7 @@ struct ClaimsState {
     origins: BTreeMap<String, OriginNamed>,
     refused: Option<String>,
     rounds: BTreeMap<String, VecDeque<RoundRead>>,
+    versions: BTreeMap<String, RoundRead>,
     unreadable: Option<String>,
     sends: BTreeMap<String, (Vec<NotesSent>, u64)>,
     unsendable: BTreeMap<String, String>,
@@ -140,6 +145,12 @@ impl FakeClaimStore {
     /// The reads of `origin` answer `round` from now, again and again.
     pub fn answer(&self, origin: &str, round: RoundRead) {
         self.script(origin, vec![round]);
+    }
+
+    /// The round on `version` alone reads `round` from now, whatever the round
+    /// on its origin reads.
+    pub fn answer_on(&self, version: &str, round: RoundRead) {
+        lock(&self.state).versions.insert(version.into(), round);
     }
 
     /// `version` was proposed in `entry` of the store's log.
@@ -382,6 +393,38 @@ impl ClaimStore for FakeClaimStore {
                 .front()
                 .cloned()
                 .unwrap_or(RoundRead::Waiting { versions: vec![] })
+        }
+    }
+
+    fn round_on(&self, version: &str, drive: &str) -> RoundRead {
+        self.log.push(format!("round_on {version} {drive}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return RoundRead::CouldNotRead {
+                reason: reason.clone(),
+            };
+        }
+        if let Some(round) = state.versions.get(version) {
+            return round.clone();
+        }
+        let named = |versions: &[String]| versions.iter().any(|one| one == version);
+        for round in state.rounds.values().filter_map(VecDeque::front) {
+            match round {
+                RoundRead::Waiting { versions } if named(versions) => {
+                    return FakeClaimStore::waiting(&[version]);
+                }
+                RoundRead::Ended { end, acts } => {
+                    if let Some(act) = acts.iter().find(|act| named(&act.versions)) {
+                        let mut act = act.clone();
+                        act.versions = vec![version.into()];
+                        return FakeClaimStore::ended(*end, vec![act]);
+                    }
+                }
+                _ => {}
+            }
+        }
+        RoundRead::CouldNotRead {
+            reason: format!("no claim has the version {version}"),
         }
     }
 

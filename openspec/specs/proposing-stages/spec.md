@@ -1,7 +1,7 @@
 # proposing-stages Specification
 
 ## Purpose
-A stage whose kind says it proposes claims waits, where it would end, on the person's round on its place's origin, its agent asleep and its session kept. Accept ends the stage whose agent came to its end, send back resumes its own session with the notes, and drop drops its place (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+A stage whose kind says it proposes claims waits, where it would end, on the person's round on its place's origin, its agent asleep and its session kept. Accept ends the stage whose agent came to its end, send back resumes its own session with the notes, and drop drops its place (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`). A talk that goes on is told of each send back by a message, and no answer ends it (`a-stages-end-takes-the-policy-auto-or-manual`).
 
 ## Requirements
 
@@ -206,6 +206,53 @@ A question that the stage's agent asked and nobody answered SHALL keep the stage
 
 - **WHEN** the unit test `an_answer_in_the_claim_store_wakes_the_stage_that_waits_on_it` has draft wait three minutes on a store that is heard, and ada then accepts, which writes the store's log
 - **THEN** no minute settles the place or reads its round, and the write ends draft delivered with no look and no ring of the clock
+
+### Requirement: A send back reaches a talk that goes on as a message
+
+A talk goes on from its start to its caller's finish, whatever its agent does. A round on its place's origin that then ends with a send back in it SHALL be recorded once, as one message at the address of the talk's agent, also once flume host starts again. Its words SHALL be those of a send back, but that the talk goes on (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A send back of an open talk
+
+- **WHEN** ada sends back `a@1`, which the talk `conclude` proposed, with two notes while conclude's agent works, and flume host then starts again
+- **THEN** one message at conclude's address gives both notes word for word, each with `a@1`, no later settle records another, and conclude goes on under its first start
+
+#### Scenario: A talk that is asleep
+
+- **WHEN** conclude hibernates, and ada sends back `a@1`
+- **THEN** the place is among those the watch settles, and `conclude:1.1` starts carrying conclude's session, its prompt giving the message
+
+#### Scenario: A send back while a question is open
+
+- **WHEN** conclude stopped short with a question that nobody answered, and ada sends back `a@1`
+- **THEN** the message waits at conclude's address, and the question stands with its agent kept open
+
+### Requirement: The rounds of a talk that goes on are read one after another
+
+While a talk goes on, each settle of its place SHALL read the rounds on the place's origin, a round among them that ended while a newer one waits. A round from before the talk, and one that the stage took after a finish, SHALL record no message. A read that could not run SHALL record none, and the next settle SHALL read again.
+
+#### Scenario: Rounds one after another
+
+- **WHEN** ada sends back `a@1`, conclude proposes `a@2` before a settle reads the round, and ada sends back `a@2` too
+- **THEN** conclude is told of each round by one message of its own, the first while `a@2` waits
+
+#### Scenario: A send back from before the talk
+
+- **WHEN** the round on the origin ended sent back before the place of conclude was launched
+- **THEN** no message is recorded
+
+#### Scenario: A read of a talk's round that could not run
+
+- **WHEN** ada sends back `a@1`, and the fake claim store cannot read at one settle and reads at the next
+- **THEN** the first records no message, and the second records one
+
+### Requirement: An accept or a drop tells a talk that goes on nothing
+
+A round of a talk that goes on that ended with no send back in it SHALL change nothing of the place. It SHALL record no message and wake nobody (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: An accept and a drop
+
+- **WHEN** conclude hibernates, and ada accepts `a@1`, or in another run drops it
+- **THEN** no message is recorded, conclude hibernates still, and the place goes on
 
 ### Requirement: The begin of a wait on the round names an entry of Boom's log
 

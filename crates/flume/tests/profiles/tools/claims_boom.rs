@@ -366,6 +366,12 @@ cat "$d/sig.$n"
     /// The narrative `claim` proposed by an agent under the intent `name`:
     /// its version, `<claim>@<version>`.
     fn claim_under(&self, name: &str, claim: &str) -> String {
+        self.narrative(claim, ["--intent", name])
+    }
+
+    /// The narrative `claim` proposed by an agent with the flag and value of
+    /// `under`: its version, `<claim>@<version>`.
+    fn narrative(&self, claim: &str, under: [&str; 2]) -> String {
         let body = self.folder.join("under.md");
         fs::write(&body, BODY).expect("the narrative's body");
         let answer = self.boom(&[
@@ -375,8 +381,8 @@ cat "$d/sig.$n"
             claim,
             "--body",
             &body.to_string_lossy(),
-            "--intent",
-            name,
+            under[0],
+            under[1],
             "--provenance",
             "run-1",
         ]);
@@ -585,6 +591,27 @@ impl ClaimStoreHarness for Harness {
         let mut act = act("sent_back", Some("ada"), &answer, &target);
         act.notes = vec![note];
         Harness::ended("study--sent-back", RoundEnd::SentBack, act, from)
+    }
+
+    fn sent_back_behind(&self) -> (String, Made, String) {
+        let (_, target) = self.proposed("study--behind");
+        let from = now();
+        let words = "say it in one page";
+        let answer = self.boom(&[
+            "reject",
+            &target,
+            "--send-back",
+            "--reason",
+            words,
+            "--key",
+            &self.key_arg(),
+        ]);
+        let mut act = act("sent_back", Some("ada"), &answer, &target);
+        act.reason = Some(words.into());
+        let made = Harness::ended("study--behind", RoundEnd::SentBack, act, from);
+        let origin = Harness::origin("study--behind");
+        let waits = self.narrative("another", ["--origin", &origin]);
+        (target, made, waits)
     }
 
     fn withdrawn(&self) -> Made {
