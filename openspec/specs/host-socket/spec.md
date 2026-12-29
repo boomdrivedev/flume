@@ -680,12 +680,26 @@ Where the host's lock cannot be read, `flume host` SHALL send no `v9.Kinds` for 
 
 ### Requirement: The computer checks the member of each ask itself
 
-Before any word of the place, `flume host` SHALL check that the touch was made less than 8 hours ago and no more than 5 minutes ahead, by a key that stands for the member in its own copy of the account's ledger, over that ask, its person present, and SHALL else refuse as `touch`, or as `ledger` where it cannot read the copy. It SHALL believe no key that the cloud alone names. The cloud alone SHALL check the member's role until weir's reader of the ledger reads roles.
+Before any word of the place, `flume host` SHALL check that the touch was made less than 8 hours ago and no more than 5 minutes ahead, by a key that stands for the member in its own copy of the account's ledger, over that ask, its person present, and SHALL else refuse as `touch`, or as `ledger` where it cannot read the copy. It SHALL believe no key that the cloud alone names. The cloud alone SHALL check the member's role until weir's reader of the ledger answers a member's role.
 
 #### Scenario: Asks of a member who does not stand
 
 - **WHEN** asks come whose touch is 8 hours old, whose touch is more than 5 minutes ahead, of a member no key stands for, and with a ledger that cannot be read
 - **THEN** they are refused for `touch`, `touch`, `touch` and `ledger`, and one line names the account and why its ledger is not read
+
+### Requirement: The ledger is read in its one form
+
+`flume host` SHALL read its copy of the account's ledger in the ledger's one form, the newest, and SHALL refuse an ask as `ledger` where the copy holds an entry of an older one (`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`).
+
+#### Scenario: An ask over a ledger of the one form
+
+- **WHEN** the account's ledger holds a member's first key and role, a machine's key and a team, and asks come with a touch by the member's key and with one by another key
+- **THEN** the first is offered, and the second is refused for `touch`
+
+#### Scenario: An ask over a ledger of an older form
+
+- **WHEN** the account's ledger holds a member's first key in the form before, and an ask comes with a touch by that key
+- **THEN** it is refused for `ledger`, and one line names the account and the entry that is not read
 
 ### Requirement: The place and its terminal are checked in the form's words
 

@@ -15,5 +15,5 @@ mod check;
 mod examples;
 mod generated;
 mod kinds;
+mod relays;
 mod schema;
-mod unpublished;

@@ -8,7 +8,11 @@
 //! One limit is the ledger's own: the cloud writes the entry of a member's
 //! first key at their first sign-in, and no other member signs it. So a
 //! cloud that lies can add a member of its own with a key of its own. Only
-//! the check of the role, once weir's reader reads roles, holds that off.
+//! the check of the role, once weir's reader answers one, holds that off.
+//!
+//! The ledger has one form, its newest. A copy that holds an entry of an
+//! older one is not read
+//! (until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format).
 
 use super::{Asked, AHEAD, GOOD_FOR};
 use crate::host::socket::Attached;
@@ -20,7 +24,7 @@ use weir_attach::HeadWords;
 use weir_ledger::{At, Ledger, Principal, StandingKey, Words};
 use weir_resident::health::SyncHealth;
 use weir_resident::ledger_head::HeadError;
-use weir_resident::store::{Build, Folders, OpenStore};
+use weir_resident::store::{Build, Folders, OpenStore, Opening};
 use weir_resident::sync::AttachedTokens;
 use weir_resident::tasks::Tasks;
 use weir_sign::Touch;
@@ -30,7 +34,7 @@ use weir_sign::Touch;
 const HEADS: (&str, &str) = ("boomdrive.dev", "boomdrive");
 
 /// The namespace of the touch's signature.
-const NAMESPACE: &str = "boomdrive";
+pub(super) const NAMESPACE: &str = "boomdrive";
 
 /// How long a take of the ledger's newest head waits for the copy to hold
 /// it.
@@ -59,7 +63,7 @@ pub trait Members: Send + Sync {
 
 /// The bytes that a member's key signs for `asked` in the account whose
 /// ledger's domain is `domain`.
-fn message(domain: &str, asked: &Asked) -> String {
+pub(super) fn message(domain: &str, asked: &Asked) -> String {
     [
         "boomdrive/1",
         "terminal-opened",
@@ -106,7 +110,7 @@ pub struct Ledgers {
 
 /// The open copy of one account's ledger. One take and its read run at a
 /// time.
-struct Copy {
+pub(super) struct Copy {
     store: OpenStore,
     words: Words,
     taking: tokio::sync::Mutex<()>,
@@ -143,24 +147,39 @@ impl Ledgers {
                 attached.labels.clone(),
             )),
         });
-        let store = weir_resident::store::open(
-            opening,
-            self.tasks.tracker(),
-            self.tasks.token().child_token(),
-        )
-        .await
-        .map_err(|error| error.to_string())?;
-        let copy = Arc::new(Copy {
-            store,
-            words: Words::new(heads, attached.labels.clone()),
-            taking: tokio::sync::Mutex::default(),
-        });
+        let words = Words::new(heads, attached.labels.clone());
+        let copy = Arc::new(Copy::open(opening, words, &self.tasks).await?);
         copies.insert(attached.account.clone(), copy.clone());
         Ok(copy)
     }
 }
 
 impl Copy {
+    /// The copy that `opening` opens, its heads and calls in `words`, whose
+    /// end runs on `tasks`.
+    pub(super) async fn open(
+        opening: Opening,
+        words: Words,
+        tasks: &Tasks,
+    ) -> Result<Copy, String> {
+        let store =
+            weir_resident::store::open(opening, tasks.tracker(), tasks.token().child_token())
+                .await
+                .map_err(|error| error.to_string())?;
+        Ok(Copy {
+            store,
+            words,
+            taking: tokio::sync::Mutex::default(),
+        })
+    }
+
+    /// Whether the touch of `asked` is by a key that stands for its member
+    /// in the ledger, read anew.
+    pub(super) async fn stand(&self, asked: &Asked) -> Result<(), Unstanding> {
+        let ledger = self.read().await.map_err(Unstanding::Ledger)?;
+        stands_in(&ledger, asked)
+    }
+
     /// The ledger under the newest head that the copy took. A take that
     /// does not reach the cloud leaves the last head in use; a head that
     /// weir refused, now or before, leaves the ledger unread.
@@ -209,8 +228,7 @@ impl Members for Ledgers {
     ) -> BoxFuture<'a, Result<(), Unstanding>> {
         Box::pin(async move {
             let copy = self.copy(attached).await.map_err(Unstanding::Ledger)?;
-            let ledger = copy.read().await.map_err(Unstanding::Ledger)?;
-            stands_in(&ledger, asked)
+            copy.stand(asked).await
         })
     }
 }
@@ -234,6 +252,7 @@ pub(super) mod tests {
             key: key.public_key(),
             registered: 1,
             credential: None,
+            forbidden: false,
         }
     }
 

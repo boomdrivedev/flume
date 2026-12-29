@@ -1,22 +1,8 @@
-//! Version 10 of the socket, which the cloud has defined and the pinned copy
-//! does not hold yet: its messages, their forms, and the end of the folder
-//! that holds it apart.
+//! Version 10 of the socket, the relays of agents' terminals: its messages
+//! and their forms.
 
-use crate::pinned;
 use flume_host_socket::{check, v10};
 use serde_json::{json, Value};
-
-/// `src/unpublished/v10.rs` stands only while the pinned copy lacks version
-/// 10. Once the pin holds it, weir writes `v10.rs` into `src/generated/`, and
-/// the one apart goes (a-tool-builds-each-schema-only-from-its-pinned-set).
-#[test]
-fn version_ten_stands_apart_only_while_the_pinned_copy_lacks_it() {
-    let schema = pinned::pinned().unwrap_or_else(|why| panic!("{why}"));
-    assert!(
-        !schema.join("v10").exists(),
-        "the pinned copy holds version 10: write src/generated/ again, give v10 from it, and remove src/unpublished/v10.rs"
-    );
-}
 
 /// The file of version 10's message `name`.
 fn tenth(name: &str) -> Value {
