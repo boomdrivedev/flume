@@ -191,8 +191,20 @@ build, frozen, with the pool's network, build the site, and pack
 
 #### Scenario: A candidate of main or of a bolt that changes the site
 
-- **WHEN** main's gate or a bolt's tests a candidate whose change touches `site/`
+- **WHEN** main's gate or a bolt's, requiring `site:release`, tests a candidate whose change touches `site/`
 - **THEN** sluice dispatches `site:release` to the pool's `linux-x64`, the build checks every internal link, the checks job's timber push step sends the archive's cache entry to timber's store, and the pool's signed verdict of it counts for the landing
+
+### Requirement: No gate asks for a build on GitHub while its jobs can't start
+
+From 28 December 2026, while GitHub's jobs can't fetch moon's plugins at
+their old address, the `required` lists of `main` and of `bolt/*` SHALL
+hold `site:release` as a comment alone, until a sluice that gives the new
+address runs in those jobs.
+
+#### Scenario: A candidate that changes the site while GitHub's jobs can't start
+
+- **WHEN** main's gate or a bolt's tests a candidate whose change touches `site/`
+- **THEN** sluice dispatches nothing to the pool `forge`, and the checks that the hosts run decide the landing
 
 ### Requirement: Cheap checks run on the hosts and the pool's on proto
 
@@ -206,7 +218,7 @@ Linux and heavy tests on GitHub's pool"
 #### Scenario: Where a candidate's checks run
 
 - **WHEN** main's gate or a bolt's tests a candidate
-- **THEN** the hosts run `#check-static`, `#check-openspec` and, for main, `#check-fast` and `#check-tools`, and the pool `forge`, set up by proto, runs `site:release`
+- **THEN** the hosts run `#check-static`, `#check-openspec` and, for main, `#check-fast` and `#check-tools`, and the pool `forge`, set up by proto, runs `site:release` where the gate requires it
 
 ### Requirement: The gate checks the commits' messages with git-cliff
 
