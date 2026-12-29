@@ -206,8 +206,19 @@ enum Command {
     /// End the place's agent and nothing else.
     Stop(Forced),
     /// End a conversation, or a stage that stopped short on a question and
-    /// owes nothing more; either then counts as delivered.
-    Finish(Forced),
+    /// owes nothing more; either then counts as delivered. A stage whose
+    /// deliverable does not exist is refused without `--owes-nothing`.
+    Finish {
+        #[command(flatten)]
+        forced: Forced,
+        /// Say that this stage owes nothing: where its deliverable does not
+        /// exist, it ends with none made, never as delivered, its end
+        /// naming who said so, and the place goes on from the head as it
+        /// stands. A file that git tracks with an uncommitted change still
+        /// refuses the finish.
+        #[arg(long)]
+        owes_nothing: bool,
+    },
     /// Give up the place's work.
     Drop(Forced),
     /// Declare complete the work of a place whose kind does not land.
@@ -1236,7 +1247,7 @@ impl Command {
             | Command::Message { .. }
             | Command::Answer { .. }
             | Command::Stop(_)
-            | Command::Finish(_)
+            | Command::Finish { .. }
             | Command::Drop(_)
             | Command::Done(_)
             | Command::Hibernate(_)
@@ -1280,7 +1291,7 @@ impl Command {
             | Command::Message { .. }
             | Command::Answer { .. }
             | Command::Stop(_)
-            | Command::Finish(_)
+            | Command::Finish { .. }
             | Command::Drop(_)
             | Command::Done(_)
             | Command::Hibernate(_)
@@ -1798,7 +1809,16 @@ fn act(
             let core = build()?;
             core.stop_by(&place, forced.force, core.giver(here(env).as_ref()))
         }
-        Command::Finish(forced) => build_for(forced, &named, build, Engine::finish)?,
+        Command::Finish {
+            forced,
+            owes_nothing,
+        } => {
+            let act = match owes_nothing {
+                true => Engine::finish_owing_nothing,
+                false => Engine::finish,
+            };
+            build_for(forced, &named, build, act)?
+        }
         Command::Drop(forced) => build_for(forced, &named, build, Engine::drop_place)?,
         Command::Done(forced) => build_for(forced, &named, build, Engine::done)?,
         Command::Hibernate(forced) => build_for(forced, &named, build, Engine::hibernate)?,
@@ -2546,6 +2566,32 @@ mod tests {
         let given = bin.join("amp").display().to_string();
         assert_eq!(found_past(&given, "", &launcher), Some(found));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// caller-acts' "The option on the command line": a finish says that its
+    /// stage owes nothing only where it is told so.
+    #[test]
+    fn finish_reads_that_a_stage_owes_nothing() {
+        use clap::Parser;
+        let read = |words: &[&str]| {
+            let cli = Cli::try_parse_from(words).expect("the words parse");
+            let Command::Finish {
+                forced,
+                owes_nothing,
+            } = cli.command
+            else {
+                panic!("not a finish: {words:?}");
+            };
+            (forced.place, forced.force, owes_nothing)
+        };
+        assert_eq!(
+            read(&["flume", "finish", "fix--one", "--owes-nothing"]),
+            ("fix--one".to_string(), false, true)
+        );
+        assert_eq!(
+            read(&["flume", "finish", "fix--one", "--force"]),
+            ("fix--one".to_string(), true, false)
+        );
     }
 
     /// command-line's "A drive named on the command line": the launch the

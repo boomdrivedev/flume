@@ -17,7 +17,7 @@ sidebar:
 | `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
 | `flume stop <place>` | End the place's agent and nothing else. |
-| `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered. |
+| `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. |
 | `flume drop <place>` | Give up the place's work, and tidy it. |
 | `flume done <place>` | Declare complete the work of a place whose kind does not land, and tidy it, where its last stage is `manual` or before its end. |
 | `flume priority <place> <n>` | Set the place's priority in the host's queue. |
@@ -774,7 +774,7 @@ answer is refused.
 
 ```sh
 flume stop <place> [--force]
-flume finish <place> [--force]
+flume finish <place> [--owes-nothing] [--force]
 flume drop <place> [--force]
 flume done <place> [--force]
 ```
@@ -813,11 +813,21 @@ want nothing more of it. Its agent is asked nothing and ended, and the
 stage counts as delivered with what it made since it was entered, before
 or after an answer. `finish` is refused, and `--force` does not change it:
 
-- where the stage's deliverable does not exist, or a file that git tracks
-  holds an uncommitted change: the refusal names what is missing
+- where the stage's deliverable does not exist, unless you say
+  `--owes-nothing`: the refusal names what is missing, and the option
+- where a file that git tracks holds an uncommitted change, with
+  `--owes-nothing` or without: the refusal names the file
 - while an answer to the question is being taken
 - for a stage that delivers claims, and where versions of the place wait
   on the person
+
+`--owes-nothing` says that nothing is left for the stage to do. The stage
+then ends `finished` with no deliverable made, never `delivered`, and its
+end names who said so. The place goes on from its head as it stands: the
+next stage starts, or the place is submitted. Where its branch holds
+nothing that its base lacks, the place is over as `done` and nothing is
+submitted. A stage whose deliverable exists counts as delivered all the
+same.
 
 `drop` first withdraws what the merge queue holds of the place
 ([A dropped place leaves the queue](/guides/merge-queue/#a-dropped-place-leaves-the-queue)).

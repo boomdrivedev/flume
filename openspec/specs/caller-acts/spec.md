@@ -156,7 +156,8 @@ to end (109, 212).
 
 A finish SHALL take a stage that stopped short needing an answer: its
 agent SHALL be asked nothing and ended, once quiet or when forced, and
-the stage SHALL end delivered, or finished where it is manual. No next
+the stage SHALL end delivered, or finished where it is manual or its
+caller says that it owes nothing. No next
 stage SHALL start, nothing SHALL be submitted and no place SHALL be over
 while that agent lives, and a settle SHALL end one that the finish did
 not. The finish SHALL be recorded as one, never as an answer (109, 24,
@@ -201,8 +202,10 @@ A finish of a manual stage that waits on its question SHALL be the word that the
 A finish of a stage that waits on its question SHALL count its
 deliverable from the stage's entry, whatever answers it took since. It
 SHALL be refused, naming what is missing, where the deliverable does not
-exist or a file that git tracks holds an uncommitted change, forced or
-not (24, 25, 109).
+exist, unless its caller says that the stage owes nothing, or where a file
+that git tracks holds an uncommitted change, forced or not. A refusal for
+a missing deliverable SHALL name the option by which the caller says that
+the stage owes nothing (24, 25, 109).
 
 #### Scenario: Committed before its last answer
 
@@ -212,7 +215,45 @@ not (24, 25, 109).
 #### Scenario: Something is missing
 
 - **WHEN** a caller finishes a stage that asked with a task open, with a tracked file changed, or with nothing made
-- **THEN** the finish is refused naming the task, the file or the commits that are missing, the agent is not ended, and the question stands (24, 109)
+- **THEN** the finish is refused naming the task, the file or the commits that are missing, and `--owes-nothing` where the deliverable is, the agent is not ended, and the question stands (24, 109)
+
+### Requirement: A caller says that a stage owes nothing
+
+A finish with `--owes-nothing` of a stage that waits on its question and whose deliverable does not exist SHALL end the stage finished and never delivered, auto or manual, its words saying that no deliverable was made and who said that it owes nothing. The place SHALL go on from the head as it stands; one whose branch holds no change against its base SHALL be over as `done`, nothing submitted.
+
+#### Scenario: A fix with nothing to do
+
+- **WHEN** a fix's code agent asks with no commit made, and its caller `ops` finishes the place with `--owes-nothing`
+- **THEN** code's end in the store is `finished`, its closing message says that no deliverable was made and that `ops` said that the stage owes nothing, no end of code reads delivered, nothing is submitted, and the place is over as `done`
+
+#### Scenario: A stage after it
+
+- **WHEN** a stage asks, takes an answer, asks again with nothing made, another stage after it, and its caller finishes the place with `--owes-nothing`
+- **THEN** the next stage starts, the branch's head unmoved
+
+### Requirement: What saying that a stage owes nothing leaves as it is
+
+A stage whose deliverable exists SHALL end at a finish with `--owes-nothing` as at one without. A file that git tracks with an uncommitted change SHALL refuse that finish, forced or not. The stop check SHALL send back no agent of a stage so finished, also while that agent lives.
+
+#### Scenario: A stage that did deliver
+
+- **WHEN** a fix's code agent commits and asks, and its caller finishes the place with `--owes-nothing`
+- **THEN** code reads delivered and the fix is submitted
+
+#### Scenario: A tracked file is changed
+
+- **WHEN** a caller finishes with `--owes-nothing`, forced or not, a stage that asked while a tracked file holds an uncommitted change
+- **THEN** the finish is refused naming the file, and the question stands
+
+#### Scenario: The agent lives after the finish
+
+- **WHEN** the terminal does not end the agent at such a finish, and the agent would go quiet
+- **THEN** the stop check gives it no words
+
+#### Scenario: The option on the command line
+
+- **WHEN** the unit test `finish_reads_that_a_stage_owes_nothing` reads `flume finish fix--one` with `--owes-nothing` and with `--force`
+- **THEN** the finish says that the stage owes nothing only with the first
 
 ### Requirement: A finish of a question that is refused
 

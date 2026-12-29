@@ -71,7 +71,7 @@ pub(super) fn tools() -> Value {
         },
         {
             "name": "message",
-            "description": "`flume message`: words to a place's agent or to a role's address, `<stream>/<role>`, the address's run woken where none stands. A message waits at its agent's address, a notice of one line tells the agent, and `flume inbox` reads it whole. Answers as `flume message --json` does.",
+            "description": "`flume message`: words to a place's agent or to a role's address, `<stream>/<role>`, the address's run woken where none stands. A message waits at its agent's address, a notice of one line tells the agent, and `flume inbox` reads it whole. An answer to a stage's question leaves the stage owing new work: where nothing is left for it to do, end it with `flume finish <place> --owes-nothing` in place of an answer. Answers as `flume message --json` does.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

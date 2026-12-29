@@ -381,6 +381,9 @@ pub fn what_ended(of: &EndOf) -> String {
                     end.no_round_on.as_deref().unwrap_or_default()
                 ),
                 StageState::EndedShort => format!("{stage} needs an answer"),
+                StageState::Finished if end.words.is_some() => {
+                    format!("{stage} finished with no deliverable made")
+                }
                 StageState::Finished => format!("{stage} finished"),
                 StageState::Lost if end.left_in_pane => format!(
                     "{stage} lost, and flume left the agent the terminal brought back in its pane"

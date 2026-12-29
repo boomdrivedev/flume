@@ -122,6 +122,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_question_with_something_missing,
         },
         Scenario {
+            name: "finish: a fix's code that asked with nothing made, its caller saying that it owes nothing, ends finished and never delivered, its end naming who said so, and the place is over with nothing submitted",
+            cites: &["109", "24", "42"],
+            run: a_question_that_owes_nothing,
+        },
+        Scenario {
+            name: "finish: a stage that owes nothing goes on to the next from the head as it stands, after an answer too, and one whose deliverable exists ends delivered all the same",
+            cites: &["109", "25", "40"],
+            run: a_stage_that_owes_nothing_goes_on,
+        },
+        Scenario {
+            name: "finish: a tracked file changed refuses the finish of a stage that owes nothing, forced or not",
+            cites: &["109", "24"],
+            run: owing_nothing_with_a_file_changed,
+        },
+        Scenario {
+            name: "finish: an agent left alive by the finish of its stage that owes nothing is not sent back",
+            cites: &["109", "31", "40"],
+            run: owing_nothing_is_not_sent_back,
+        },
+        Scenario {
             name: "finish: refused while an answer is being taken, and the answer is recorded; an answer after a finish is refused with nothing typed",
             cites: &["109", "42", "53"],
             run: a_finish_and_an_answer_at_once,
@@ -2364,7 +2384,179 @@ fn a_question_with_something_missing(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_begun(&world, "one")?;
     asks(&world, &id, 0, &World::identity("fix", "one", "code", 1))?;
-    finish_refused(&world, &id, &["code", "commits", "fix/one"])
+    finish_refused(
+        &world,
+        &id,
+        &["code", "commits", "fix/one", "--owes-nothing"],
+    )
+}
+
+/// The words of the end of a stage that `ops` said owes nothing.
+const OWED_NOTHING: &str = "no deliverable was made: ops said that this stage owes nothing";
+
+fn a_question_that_owes_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_recipient(Some("ops"));
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    asks(&world, &id, 0, &code)?;
+    let sent = world.terminal.sent_to(&code).len();
+    let held = world.held(&id).ok_or("no held state")?;
+    taken(&world.engine.finish_owing_nothing(&id, false))?;
+    let events = world.drive.events();
+    let ended: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::V10StageEnded(of) => Some((
+                event.args()["outcome"].clone(),
+                of.closing_message
+                    .as_ref()
+                    .map(|words| words.text.to_string()),
+            )),
+            _ => None,
+        })
+        .collect();
+    let (outcome, words) = ended.last().ok_or("no end of code in the store")?;
+    ensure_eq!(outcome, "finished", "code's outcome in the store");
+    ensure_eq!(
+        words.as_deref(),
+        Some(OWED_NOTHING),
+        "the words that code's end closes with"
+    );
+    let by: Vec<_> = events
+        .iter()
+        .filter(|event| matches!(event, Event::FinishRequested(_)))
+        .map(|event| event.args()["requested_by"].clone())
+        .collect();
+    ensure_eq!(by, ["ops"], "who asked for each finish in the store");
+    ensure!(
+        world
+            .delivery_key("fix--one", "stage/code/1/delivered")
+            .is_none(),
+        "code's end is recorded as delivered"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.terminal.sent_to(&code).len(),
+            world.queue.log.count("submit"),
+            world.ended(&held),
+        ),
+        (sent, 0, Some("done".to_string())),
+        "the words sent to the agent, the submits and the place's end"
+    );
+    Ok(())
+}
+
+fn a_stage_that_owes_nothing_goes_on(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_recipient(Some("ops"));
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "round",
+            false,
+            vec![
+                stage("build", Some(Deliverable::Commits), "{{brief}}"),
+                stage("check", Some(Deliverable::Commits), "{{brief}}"),
+            ],
+        )],
+    );
+    launched(&world.engine.launch(&launch("round", "one", Some("x"))))?;
+    let id = World::id("round", "one");
+    world.settle(&id);
+    let build = World::identity("round", "one", "build", 1);
+    asks(&world, &id, 0, &build)?;
+    taken(
+        &world
+            .engine
+            .retry(&id, Retry::Stage("build".into()), Some(READ.into()), false),
+    )?;
+    asks(&world, &id, 0, &build)?;
+    let head = world.git.branch_head(REPOSITORY, "round/one");
+    taken(&world.engine.finish_owing_nothing(&id, false))?;
+    let held = world.held(&id).ok_or("no held state")?;
+    let end = held.stages[0].end.as_ref().ok_or("build has no end")?;
+    ensure_eq!(
+        (
+            held.stages[0].state,
+            end.words.as_deref(),
+            held.stages[1].state.running(),
+            world.git.branch_head(REPOSITORY, "round/one"),
+        ),
+        (StageState::Finished, Some(OWED_NOTHING), true, head),
+        "build, its end's words, whether check runs, and the branch's head"
+    );
+
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let (id, _) = committed_and_asking(&world)?;
+    taken(&world.engine.finish_owing_nothing(&id, false))?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.queue.log.count("submit")
+        ),
+        (Some(StageState::Delivered), 1),
+        "code that committed, and the submits"
+    );
+    Ok(())
+}
+
+fn owing_nothing_with_a_file_changed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    asks(&world, &id, 0, &World::identity("fix", "one", "code", 1))?;
+    let location = world.held(&id).ok_or("no held state")?.place.location;
+    world.place.set_holds(
+        &location,
+        Holds {
+            uncommitted: vec!["notes.md".into()],
+            untracked: vec![],
+            lock: None,
+        },
+    );
+    for force in [false, true] {
+        let reason = refused(&world.engine.finish_owing_nothing(&id, force))?;
+        ensure!(
+            reason.contains("uncommitted") && reason.contains("notes.md"),
+            "the refusal names not the file: {reason}"
+        );
+    }
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.log.count("close"),
+            finishes(&world),
+        ),
+        (Some(StageState::EndedShort), 0, 0),
+        "code, the closes and the finishes in the store after the refusals"
+    );
+    Ok(())
+}
+
+fn owing_nothing_is_not_sent_back(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    asks(&world, &id, 0, &code)?;
+    world.terminal.refuse_close(&code);
+    let reason = refused(&world.engine.finish_owing_nothing(&id, false))?;
+    ensure!(
+        reason.contains("is finished") && reason.contains("did not end"),
+        "the refusal says not what stands: {reason}"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Finished),
+        "code while its agent lives"
+    );
+    let check = world.engine.stop_check(&code.to_string());
+    ensure!(
+        matches!(&check, Answer::StopCheck { words: None }),
+        "the agent is sent back: {check:?}"
+    );
+    Ok(())
 }
 
 fn a_finish_and_an_answer_at_once(_: &()) -> Outcome {

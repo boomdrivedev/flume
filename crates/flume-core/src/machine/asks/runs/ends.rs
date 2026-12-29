@@ -621,6 +621,9 @@ pub(crate) struct StageEnded {
     /// The last words of its agent, as the agent's own record holds them;
     /// none where it holds none.
     pub last_words: Option<String>,
+    /// The end's own words, which its event closes with in place of its
+    /// agent's: those of [`owes_nothing_words`], or none.
+    pub words: Option<String>,
     /// The lines that `made.jsonl` holds.
     pub lines: Vec<String>,
     /// The entry of the newest act of the person's round that ended it,
@@ -690,6 +693,7 @@ impl Decides for StageEnded {
         stage.end = Some(StageEnd {
             head: Some(self.head.clone()).filter(|head| !head.is_unread()),
             report: self.report.clone(),
+            words: self.words.clone(),
             made,
             ..StageEnd::default()
         });
@@ -707,6 +711,29 @@ impl Decides for StageEnded {
         }
         Step::Write(true)
     }
+}
+
+/// What the words of [`owes_nothing_words`] start with.
+const NO_DELIVERABLE: &str = "no deliverable was made: ";
+
+/// What they end with, after who said it.
+const OWES_NOTHING: &str = " said that this stage owes nothing";
+
+/// The words of the end of a stage that its caller finished with no
+/// deliverable made, `by` who said that it owes nothing, where that is known
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+pub(crate) fn owes_nothing_words(by: Option<&str>) -> String {
+    format!(
+        "{NO_DELIVERABLE}{}{OWES_NOTHING}",
+        by.unwrap_or("its caller")
+    )
+}
+
+/// Whether `words`, which the event of a finished stage closes with, are
+/// those of [`owes_nothing_words`] and not its agent's last. flume's store
+/// holds such an end as any finished one, so its words alone say it.
+pub(crate) fn says_it_owes_nothing(words: &str) -> bool {
+    words.starts_with(NO_DELIVERABLE) && words.ends_with(OWES_NOTHING)
 }
 
 /// The stage of the start under `identity`, stuck with its agent quiet
