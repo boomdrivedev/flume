@@ -11,8 +11,8 @@ flume host's lead SHALL do, one at a time in the store's settled order, each liv
 
 #### Scenario: A control the store brings
 
-- **WHEN** the unit test `a_control_the_store_holds_wakes_the_lead` starts flume host's lead in weir-resident's kit over an open store holding a live place at priority 0, and commits a `LiveControlAsked` that reprioritises it to 5 to the open store as its sync would bring it, with no settle asked
-- **THEN** the unit waits on the control's answer with weir-resident's `Watch::until` on the kit's paused clock, before the wait's minute, and the store holds the control answered done, and the place at priority 5
+- **WHEN** the unit test `a_control_the_store_holds_wakes_the_lead` runs flume host's lead once in weir-resident's kit over an open store holding a live place at priority 0, commits a `LiveControlAsked` that reprioritises it to 5 before the lead waits again, with no settle asked, and polls the lead's wait once
+- **THEN** the wait is awake at that poll, with no timer passed, and the run that it wakes leaves the control answered done, and the place at priority 5
 
 #### Scenario: Two controls of one stream in their order
 

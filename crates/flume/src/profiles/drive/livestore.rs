@@ -150,49 +150,18 @@ impl LiveStoreDrive {
                 .collect())
         });
         let rows = query_db(QueryInput::new(OFFERS_AND_TAKES, vec![], decode));
-        let watch = self
-            .open
-            .watch(rows)
-            .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))?;
-        let confirmed = match (self.open.backend(), self.open.log()) {
-            (weir_resident::sync::Backend::Cloud { .. }, Some(log)) => {
-                let heads = log.sync_state();
-                let seen = heads.borrow().upstream_head;
-                let offered = move |since: livestore_core::SeqNum,
-                                    until: livestore_core::SeqNum| {
-                    let query = livestore_sqlite::EventQuery {
-                        since: Some(since),
-                        until: Some(until),
-                        filter: Some(
-                            OFFER_EVENTS
-                                .iter()
-                                .chain(&ENDS)
-                                .map(|name| (*name).to_string())
-                                .collect(),
-                        ),
-                        client_ids: None,
-                        session_ids: None,
-                        batch_size: Some(1),
-                        include_client_only: false,
-                    };
-                    // A log that cannot be read wakes the lead, whose run
-                    // reads it again and says why.
-                    log.events(&query).map_or(true, |events| !events.is_empty())
-                };
-                Some(Confirmed {
-                    heads,
-                    seen,
-                    offered: Box::new(offered),
-                })
-            }
+        let names = OFFER_EVENTS.iter().chain(&ENDS).copied();
+        let log = match self.open.backend() {
+            weir_resident::sync::Backend::Cloud { .. } => self.in_log(names, true),
             _ => None,
         };
-        Ok(OffersWait { watch, confirmed })
+        self.following(rows, log).map(OffersWait)
     }
 
     /// A wait on the moves with no answer. A commit that changes those moves
     /// wakes the wait, whether flume made the commit or the store's sync
-    /// brought it. Where no commit wakes the wait, the minute does. Where
+    /// brought it, and so does the log once it holds a move that the tables
+    /// showed before. Where no commit wakes the wait, the minute does. Where
     /// the store is shut, the call gives words that say so
     /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
     pub fn follow_moves(&self) -> Result<MovesWait, String> {
@@ -203,10 +172,45 @@ impl LiveStoreDrive {
                 .collect())
         });
         let moves = query_db(QueryInput::new(UNANSWERED, vec![], decode));
+        self.following(moves, self.in_log([MADE], false))
+            .map(MovesWait)
+    }
+
+    /// A wait on what `rows` reads of the store's tables and on `log`, the
+    /// events of the store's log that a run over those rows reads, or on the
+    /// tables alone where that is none. Where the store is shut, the call
+    /// gives words that say so.
+    fn following(
+        &self,
+        rows: DbQueryDef<Vec<String>>,
+        log: Option<InLog>,
+    ) -> Result<Following, String> {
         self.open
-            .watch(moves)
-            .map(|watch| MovesWait { watch })
+            .watch(rows)
+            .map(|watch| Following { watch, log })
             .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
+    }
+
+    /// The events named `names` of the store's log, followed from its head
+    /// now, or none where the store is shut. Where `settled`, they are those
+    /// up to the border, as [`Kept::drives`] gives them, and otherwise those
+    /// of the whole log.
+    fn in_log(
+        &self,
+        names: impl IntoIterator<Item = &'static str>,
+        settled: bool,
+    ) -> Option<InLog> {
+        let backend = self.open.backend();
+        let to_border = settled && !matches!(backend, weir_resident::sync::Backend::None);
+        let mut log = InLog {
+            heads: self.open.log()?.sync_state(),
+            to_border,
+            seen: livestore_core::SeqNum::ROOT,
+            store: Arc::downgrade(&self.open),
+            names: names.into_iter().map(str::to_string).collect(),
+        };
+        log.mark();
+        Some(log)
     }
 
     /// A wait on no row, which only the minute and the store's shut wake.
@@ -227,7 +231,9 @@ impl LiveStoreDrive {
     /// store holds no answer of under the host's id, and a place's control
     /// that the store holds no answer of at all. A commit that changes those
     /// controls wakes the wait, whether flume made the commit or the
-    /// store's sync brought it. Where no commit wakes the wait, the minute
+    /// store's sync brought it, and so does the store's settled order once
+    /// it holds a control that the tables showed before: the log's write of
+    /// it, or the cloud's word. Where no commit wakes the wait, the minute
     /// does. Where the store is shut, the call gives words that say so
     /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute,
     /// flume-host-does-each-live-control-and-each-host-answers-it).
@@ -246,15 +252,15 @@ impl LiveStoreDrive {
             )
             .queried_tables(&["controls", "control_answers"]),
         );
-        self.open
-            .watch(controls)
-            .map(|watch| ControlsWait { watch })
-            .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
+        self.following(controls, self.in_log([ASKED], true))
+            .map(ControlsWait)
     }
 
     /// A wait on the requests to merge that wait for a host to do them, open
     /// by the store's tables. A commit that changes those requests wakes the
-    /// wait, whether flume made the commit or the store's sync brought it.
+    /// wait, whether flume made the commit or the store's sync brought it,
+    /// and so does the store's settled order once it holds a request or a
+    /// cancel that the tables showed before.
     /// Where no commit wakes the wait, the minute does. Where the store is
     /// shut, the call gives words that say so
     /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
@@ -266,10 +272,8 @@ impl LiveStoreDrive {
                 .collect())
         });
         let open = query_db(QueryInput::new(OPEN_MERGE_REQUESTS, vec![], decode));
-        self.open
-            .watch(open)
-            .map(|watch| MergeRequestsWait { watch })
-            .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
+        self.following(open, self.in_log(MERGE_ASKS, true))
+            .map(MergeRequestsWait)
     }
 
     /// The store's backend, as weir-resident gave it when it opened the
@@ -435,23 +439,117 @@ impl LiveStoreDrive {
     }
 }
 
+/// A wait on rows of the store's tables, and on the events of its log that a
+/// run over those rows reads. The two part for a moment: the tables show a
+/// commit of this computer before the store's leader writes it to the log,
+/// and before the cloud confirms it. A run that the tables woke in that moment
+/// reads a log without the event, so the log wakes the wait again once it
+/// holds it.
+struct Following {
+    watch: Watch<DbQueryDef<Vec<String>>>,
+    log: Option<InLog>,
+}
+
+impl Following {
+    /// Marks the log and the rows as they stand now as seen, and gives the
+    /// rows.
+    fn seen(&mut self) -> Vec<String> {
+        if let Some(log) = &mut self.log {
+            log.mark();
+        }
+        self.watch.seen()
+    }
+
+    /// Returns at the first change of the rows or of the log's events since
+    /// they were last seen, or at the minute, and otherwise says why the
+    /// wait ended.
+    async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
+        let log = &mut self.log;
+        let came = async {
+            match log {
+                Some(log) => log.came().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            woke = self.watch.changed(stop) => woke.map_err(|ended| ended.to_string()),
+            () = came => Ok(()),
+        }
+    }
+
+    async fn until<A>(
+        &mut self,
+        stop: &CancellationToken,
+        fact: impl FnMut(&Vec<String>) -> Option<A>,
+    ) -> Result<A, String> {
+        self.watch
+            .until(stop, fact)
+            .await
+            .map_err(|ended| ended.to_string())
+    }
+}
+
+/// The events of some names in the store's log, followed from the position
+/// up to which a run may have read them. It holds no part of the store open.
+struct InLog {
+    heads: tokio::sync::watch::Receiver<livestore_core::SyncState>,
+    /// Whether a run reads the events up to the border alone.
+    to_border: bool,
+    seen: livestore_core::SeqNum,
+    store: std::sync::Weak<OpenStore>,
+    names: Vec<String>,
+}
+
+impl InLog {
+    /// Marks the log as seen up to where a run reads it now.
+    fn mark(&mut self) {
+        let state = self.heads.borrow_and_update();
+        self.seen = if self.to_border {
+            state.upstream_head
+        } else {
+            state.local_head
+        };
+    }
+
+    /// Returns once a run would read an event of the names past the position
+    /// last seen. Where the store's leader ended, it never returns, and the
+    /// wait on the tables says why.
+    async fn came(&mut self) {
+        while self.heads.changed().await.is_ok() {
+            let since = self.seen;
+            self.mark();
+            if self.seen.is_greater_than(&since) && self.holds(since) {
+                return;
+            }
+        }
+        std::future::pending().await
+    }
+
+    /// Whether the log holds an event of the names after `since`, up to the
+    /// position last seen. A log that cannot be read counts as one that does,
+    /// so that the run reads it again and says why.
+    fn holds(&self, since: livestore_core::SeqNum) -> bool {
+        let Some(log) = self.store.upgrade().and_then(|store| store.log()) else {
+            return false;
+        };
+        let query = livestore_sqlite::EventQuery {
+            since: Some(since),
+            until: Some(self.seen),
+            filter: Some(self.names.clone()),
+            client_ids: None,
+            session_ids: None,
+            batch_size: Some(1),
+            include_client_only: false,
+        };
+        log.events(&query).map_or(true, |events| !events.is_empty())
+    }
+}
+
 /// weir-resident's wait on the offers and the takes that flume's store's
 /// tables hold, with what the cloud confirms of the store's offers, takes
 /// and declines where the store has a backend
 /// ([`LiveStoreDrive::follow_offers`]).
-pub struct OffersWait {
-    watch: Watch<DbQueryDef<Vec<String>>>,
-    confirmed: Option<Confirmed>,
-}
-
-/// The upstream head of a store with a backend, as the wait last saw it,
-/// and whether the cloud confirmed an offer, a take or a decline after one
-/// head up to another.
-struct Confirmed {
-    heads: tokio::sync::watch::Receiver<livestore_core::SyncState>,
-    seen: livestore_core::SeqNum,
-    offered: Box<dyn Fn(livestore_core::SeqNum, livestore_core::SeqNum) -> bool + Send + Sync>,
-}
+pub struct OffersWait(Following);
 
 impl OffersWait {
     /// Marks the offers and takes as they stand now, and what the cloud
@@ -459,10 +557,7 @@ impl OffersWait {
     /// takes. So a commit or a confirmation during the read that follows
     /// still wakes the next [`OffersWait::changed`].
     pub fn seen(&mut self) -> Vec<String> {
-        if let Some(confirmed) = &mut self.confirmed {
-            confirmed.seen = confirmed.heads.borrow_and_update().upstream_head;
-        }
-        self.watch.seen()
+        self.0.seen()
     }
 
     /// Returns at the first commit that changed the offers or the takes
@@ -470,33 +565,7 @@ impl OffersWait {
     /// take or a decline since then, or at the minute. At `stop`, or where
     /// the store shut, the call gives words that say why the wait ended.
     pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
-        loop {
-            let Some(confirmed) = &mut self.confirmed else {
-                return self
-                    .watch
-                    .changed(stop)
-                    .await
-                    .map_err(|ended| ended.to_string());
-            };
-            tokio::select! {
-                woke = self.watch.changed(stop) => {
-                    return woke.map_err(|ended| ended.to_string());
-                }
-                moved = confirmed.heads.changed() => {
-                    if moved.is_err() {
-                        // The store's leader ended: the watch alone says
-                        // why at its next wake.
-                        self.confirmed = None;
-                        continue;
-                    }
-                    let head = confirmed.heads.borrow_and_update().upstream_head;
-                    let since = std::mem::replace(&mut confirmed.seen, head);
-                    if head.is_greater_than(&since) && (confirmed.offered)(since, head) {
-                        return Ok(());
-                    }
-                }
-            }
-        }
+        self.0.changed(stop).await
     }
 
     /// Runs `fact` on the rows of the offers and takes, at the start and
@@ -508,36 +577,28 @@ impl OffersWait {
         stop: &CancellationToken,
         fact: impl FnMut(&Vec<String>) -> Option<A>,
     ) -> Result<A, String> {
-        self.watch
-            .until(stop, fact)
-            .await
-            .map_err(|ended| ended.to_string())
+        self.0.until(stop, fact).await
     }
 }
 
 /// weir-resident's wait on the moves with no answer in flume's store. The
 /// wait follows the ids of those moves, as the query that `unanswered`
 /// reads gives them.
-pub struct MovesWait {
-    watch: Watch<DbQueryDef<Vec<String>>>,
-}
+pub struct MovesWait(Following);
 
 impl MovesWait {
     /// Marks the moves with no answer, as they stand now, as seen, and gives
     /// their ids. So a commit during the read that follows still wakes the
     /// next [`MovesWait::changed`].
     pub fn seen(&mut self) -> Vec<String> {
-        self.watch.seen()
+        self.0.seen()
     }
 
     /// Returns at the first commit that changed the moves with no answer
     /// since they were last seen, or at the minute. At `stop`, or where the
     /// store shut, the call gives words that say why the wait ended.
     pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
-        self.watch
-            .changed(stop)
-            .await
-            .map_err(|ended| ended.to_string())
+        self.0.changed(stop).await
     }
 
     /// Runs `fact` on the ids of the moves with no answer, at the start and
@@ -549,10 +610,7 @@ impl MovesWait {
         stop: &CancellationToken,
         fact: impl FnMut(&Vec<String>) -> Option<A>,
     ) -> Result<A, String> {
-        self.watch
-            .until(stop, fact)
-            .await
-            .map_err(|ended| ended.to_string())
+        self.0.until(stop, fact).await
     }
 }
 
@@ -575,16 +633,14 @@ impl ShutWait {
 /// weir-resident's wait on the live controls that a host has not answered
 /// in flume's store. The wait follows the ids of those controls, as
 /// [`UNANSWERED_CONTROLS`] gives them.
-pub struct ControlsWait {
-    watch: Watch<DbQueryDef<Vec<String>>>,
-}
+pub struct ControlsWait(Following);
 
 impl ControlsWait {
     /// Marks the controls the host has not answered, as they stand now, as
     /// seen, and gives their ids. So a commit during the read that follows
     /// still wakes the next [`ControlsWait::changed`].
     pub fn seen(&mut self) -> Vec<String> {
-        self.watch.seen()
+        self.0.seen()
     }
 
     /// Returns at the first commit that changed the controls the host has
@@ -592,10 +648,7 @@ impl ControlsWait {
     /// or where the store shut, the call gives words that say why the wait
     /// ended.
     pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
-        self.watch
-            .changed(stop)
-            .await
-            .map_err(|ended| ended.to_string())
+        self.0.changed(stop).await
     }
 
     /// Runs `fact` on the ids of the controls the host has not answered, at
@@ -607,36 +660,28 @@ impl ControlsWait {
         stop: &CancellationToken,
         fact: impl FnMut(&Vec<String>) -> Option<A>,
     ) -> Result<A, String> {
-        self.watch
-            .until(stop, fact)
-            .await
-            .map_err(|ended| ended.to_string())
+        self.0.until(stop, fact).await
     }
 }
 
 /// weir-resident's wait on the open requests to merge of flume's store. The
 /// wait follows each one's launch and number, `<launch> <number>`, as
 /// [`OPEN_MERGE_REQUESTS`] gives them.
-pub struct MergeRequestsWait {
-    watch: Watch<DbQueryDef<Vec<String>>>,
-}
+pub struct MergeRequestsWait(Following);
 
 impl MergeRequestsWait {
     /// Marks the open requests, as they stand now, as seen, and gives them.
     /// So a commit during the read that follows still wakes the next
     /// [`MergeRequestsWait::changed`].
     pub fn seen(&mut self) -> Vec<String> {
-        self.watch.seen()
+        self.0.seen()
     }
 
     /// Returns at the first commit that changed the open requests since they
     /// were last seen, or at the minute. At `stop`, or where the store shut,
     /// the call gives words that say why the wait ended.
     pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
-        self.watch
-            .changed(stop)
-            .await
-            .map_err(|ended| ended.to_string())
+        self.0.changed(stop).await
     }
 
     /// Runs `fact` on the open requests, at the start and at each wake.
@@ -647,10 +692,7 @@ impl MergeRequestsWait {
         stop: &CancellationToken,
         fact: impl FnMut(&Vec<String>) -> Option<A>,
     ) -> Result<A, String> {
-        self.watch
-            .until(stop, fact)
-            .await
-            .map_err(|ended| ended.to_string())
+        self.0.until(stop, fact).await
     }
 }
 
@@ -1579,6 +1621,10 @@ const LAUNCHES: [&str; 3] = [
     name_of::<flume_events::v10::PlaceLaunched>(),
 ];
 
+/// The name of a member's move, which the profile reads from the store's
+/// whole log.
+const MADE: &str = name_of::<flume_events::v1::MoveMade>();
+
 /// The name of a live control's ask, which the profile reads from the
 /// store's log in its settled order.
 const ASKED: &str = name_of::<flume_events::v1::LiveControlAsked>();
@@ -2005,6 +2051,7 @@ mod tests {
     use super::*;
     use flume_conformance::seams::drive::{launch_of, run, runs_of};
     use flume_seams::LaunchFacts;
+    use futures::FutureExt as _;
     use std::path::Path;
     use std::time::Duration;
     use weir_resident::health;
@@ -2020,6 +2067,7 @@ mod tests {
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
     fn the_profiles_selections_are_held_to_the_definition() {
+        assert_eq!(MADE, "v1.MoveMade");
         assert_eq!(ASKED, "v1.LiveControlAsked");
         assert_eq!(ANSWERED, "v1.LiveControlAnswered");
         assert_eq!(MERGE_ASKS, ["v9.MergeRequested", "v9.MergeCancelRequested"]);
@@ -2587,6 +2635,118 @@ mod tests {
             drive.launches(0).expect("the launches and the ends"),
             drive.deliveries(0).expect("the deliveries"),
         )
+    }
+
+    /// drive-store-profile's "An ask that the tables show before the log":
+    /// the test does not yield between the write to the store's session and
+    /// the run's read, so the leader, a task of the same runtime, has not
+    /// written the log. It polls each wait once, so no timer can wake one.
+    #[test]
+    fn an_ask_the_log_takes_after_the_tables_wakes_its_wait() {
+        kit::run(Setup::default(), |kit| async move {
+            let drive = local(kit.state(), kit.tasks()).await;
+            let stop = CancellationToken::new();
+            let mut controls = drive.follow_controls(Some("hst-a")).expect("the wait");
+            let mut moves = drive.follow_moves().expect("the wait");
+            let mut merges = drive.follow_merge_requests().expect("the wait");
+            let head = "056c3fe5cfcbc85096f914c1e68d74ea88856225";
+            // The tables take a move of a launched place alone.
+            let place = numbered(1);
+            let mut made = examples_of(MADE).remove(0);
+            made["place"] = Value::from(place.id.as_str());
+            let asks = [
+                launch_of(&place),
+                event(ASKED, examples_of(ASKED).remove(0)),
+                event(MADE, made),
+                flume_seams::merge_requested_event("lch-1", 1, head, "2026-12-27T10:00:00Z"),
+            ];
+            let upto = head_of(&drive) + asks.len() as i64;
+            write_to_the_session(&drive, &asks);
+
+            // The tables woke a run: it marks the asks seen, and its read
+            // gives none of them.
+            assert_eq!(controls.seen().len(), 1);
+            assert_eq!(moves.seen().len(), 1);
+            assert_eq!(merges.seen().len(), 1);
+            assert_eq!(drive.controls(), Ok(vec![]));
+
+            let mut states = drive.open.log().expect("the log").sync_state();
+            let held = states.wait_for(|state| state.local_head.global >= upto);
+            held.await.expect("the leader writes them");
+            assert_eq!(controls.changed(&stop).now_or_never(), Some(Ok(())));
+            assert_eq!(moves.changed(&stop).now_or_never(), Some(Ok(())));
+            assert_eq!(merges.changed(&stop).now_or_never(), Some(Ok(())));
+            assert_eq!(drive.controls().expect("the controls").len(), 1);
+
+            // Seen where the log holds them, they wake nothing again.
+            controls.seen();
+            assert_eq!(controls.changed(&stop).now_or_never(), None);
+        });
+    }
+
+    /// drive-store-profile's "A control that the cloud confirms later": the
+    /// fake cloud answers over a real socket, so the test runs on the
+    /// system's clock, and polls the wait once, so no timer can wake it.
+    #[test]
+    fn a_control_the_cloud_confirms_later_wakes_the_wait() {
+        const DRIVE_ID: &str = "drv-a";
+        let scratch = tempfile::tempdir().expect("a folder");
+        let folders = folders(scratch.path());
+        std::fs::create_dir_all(&folders.data).expect("the data folder");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let cloud = kit::Cloud::serve().await;
+            let token = kit::cloud::TOKEN;
+            let stores = &["flume"];
+            let attached =
+                cloud.attached_drive(scratch.path(), kit::cloud::HOST, DRIVE_ID, stores, token);
+            cloud.hold_pushes_of(token);
+            let tasks = Tasks::new();
+            let attached = Some(attached);
+            let drive =
+                crate::profiles::drive_store(&folders, DRIVE_ID, attached, &tasks, Arc::default());
+            let drive = Arc::new(drive.await.expect("the store opens"));
+            let controls = || {
+                let reading = drive.clone();
+                tasks.core(move |_| reading.controls().expect("the controls").len())
+            };
+            let stop = CancellationToken::new();
+            let mut wait = drive.follow_controls(Some("hst-a")).expect("the wait");
+            let upto = head_of(&drive) + 1;
+            write_to_the_session(&drive, &[event(ASKED, examples_of(ASKED).remove(0))]);
+            let mut states = drive.open.log().expect("the log").sync_state();
+            let held = states.wait_for(|state| state.local_head.global >= upto);
+            held.await.expect("the leader writes it");
+            assert_eq!(wait.seen().len(), 1);
+            assert_eq!(controls().await, 0, "the cloud has not confirmed it");
+
+            cloud.let_pushes_go(token);
+            let confirmed = states.wait_for(|state| state.upstream_head.global >= upto);
+            confirmed.await.expect("the cloud confirms it");
+            assert_eq!(wait.changed(&stop).now_or_never(), Some(Ok(())));
+            assert_eq!(controls().await, 1);
+            drop(states);
+            drive.shut().await.expect("the store shuts");
+        });
+    }
+
+    /// The number of the last event of the store's log.
+    fn head_of(drive: &LiveStoreDrive) -> i64 {
+        let log = drive.open.log().expect("the log");
+        let head = log.sync_state().borrow().local_head;
+        head.global
+    }
+
+    /// Writes `events` to the store's session, whose tables show them at
+    /// once, and waits for no write to the log.
+    fn write_to_the_session(drive: &LiveStoreDrive, events: &[Event]) {
+        let input = |event: &Event| event.input_by(drive.open.checkers()).expect("its input");
+        let inputs = events.iter().map(input).collect();
+        kit::brought(&drive.open, inputs).expect("the session takes them");
     }
 
     /// drive-store-profile's count of what a read costs: the rows of the log,
