@@ -77,7 +77,7 @@ never as empty (20, C.2).
 flume's own kinds SHALL be built into the binary one declaration per
 version, each with its prompts beside it, and each read like any other:
 fix@1, fix@2, chore@1, chore@2 and change@1 to change@5 as C.2 and
-records 0064 and 0077 give them, fix@3, fix@4, chore@3 and chore@4 beside them,
+records 0064 and 0077 give them, the later versions beside them,
 change@2's code stage repeating per task group and every other change's not, each prompt naming its
 deliverable and the way to stop short, and none asking for a submit, a
 push or a rebase (22, 28, 71, 140, 157, C.2).
@@ -1228,7 +1228,7 @@ The weir profile SHALL read a stage's `context` from a statechart state's `param
 
 ### Requirement: The lists of flume's own kinds
 
-Each stage of the two newest versions of each of flume's own kinds SHALL list its context, no earlier version any (`a-kinds-content-matches-its-locks-hash-at-each-launch`), no prompt beside a list SHALL ask for the brief. Propose and verify of change@14 and change@15 SHALL list the goals, the repository's rules, the intent, the brief and the work's rules, the code of fix and chore from version 3 the same without the repository's, and apply nothing (`a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan`).
+Each stage of change@14, fix@3, chore@3 and the versions after them SHALL list its context, no earlier one any (`a-kinds-content-matches-its-locks-hash-at-each-launch`). No prompt beside a list SHALL ask for the brief. Propose and verify list the goals, the repository's rules, the intent, the brief and the work's rules, a fix's and a chore's code the same without the repository's, and apply nothing (`a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan`).
 
 #### Scenario: The lists of flume's own kinds
 
