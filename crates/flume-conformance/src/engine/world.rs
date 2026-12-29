@@ -105,7 +105,7 @@ impl Default for World {
 
 impl World {
     /// A repository on `main` binding the fake place, change and merge
-    /// queue, flume's own kinds but change@4 to change@14 and chore and fix
+    /// queue, flume's own kinds but change@4 to change@15 and chore and fix
     /// from version 2, agents run by the fake agent, and the engine's own
     /// terminal and the fake window by the names the fake host's display
     /// gives where nothing names one.
@@ -232,7 +232,7 @@ impl World {
     }
 
     /// A world as `new` makes it holding every version of flume's own
-    /// kinds, change@4 to change@14, chore@3 and fix@3 among them, its fake
+    /// kinds, change@4 to change@15, chore@4 and fix@4 among them, its fake
     /// agent mapping `full`, which those give each stage's agent, to `full`
     /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     pub fn with_every_own_version() -> World {
@@ -722,7 +722,7 @@ impl World {
 fn newest(kind: &Kind) -> bool {
     matches!(
         (kind.name.as_str(), kind.version),
-        ("change", 4..=14) | ("chore" | "fix", 2..=3)
+        ("change", 4..=15) | ("chore" | "fix", 2..=4)
     )
 }
 

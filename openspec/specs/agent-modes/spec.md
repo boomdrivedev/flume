@@ -154,8 +154,8 @@ record 0064).
 
 #### Scenario: A bare fix in full
 
-- **WHEN** a fix is launched by its bare name, flume holding fix@1 to fix@3, on a host whose configuration, repository and launch give no mode, and the agent's profile maps `full`
-- **THEN** the place runs fix@3, its agent's command carries the value the profile maps `full` to, its start's record names that value, and status gives the mode `full` from `kind` (22, 154, 162)
+- **WHEN** a fix is launched by its bare name, flume holding fix@1 to fix@4, on a host whose configuration, repository and launch give no mode, and the agent's profile maps `full`
+- **THEN** the place runs fix@4, its agent's command carries the value the profile maps `full` to, its start's record names that value, and status gives the mode `full` from `kind` (22, 154, 162)
 
 #### Scenario: The host's mode over the kind's
 

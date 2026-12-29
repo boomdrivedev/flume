@@ -35,8 +35,8 @@
 //! A prompt is a path relative to its declaration's file, read beside it:
 //! at the same revision for a repository's, on disk for a launch's, and
 //! from the binary for flume's own, whose versions are each a declaration
-//! of its own with its prompts beside it, change@1 to change@14, chore@1
-//! to chore@3, and fix@1 to fix@3 side by side, change@6 to change@14
+//! of its own with its prompts beside it, change@1 to change@15, chore@1
+//! to chore@4, and fix@1 to fix@4 side by side, change@6 to change@15
 //! statechart kinds.
 //!
 //! A statechart kind, a table holding `regions`, is read by weir-kinds into
@@ -157,13 +157,13 @@ const KIND_TOML: &str = "kind.toml";
 
 /// flume's own kinds, one declaration per version, each in a directory of
 /// its own under `own/`, `<name>@<version>/kind.toml` with its prompts
-/// beside it under `prompts/`: change@1 to change@14 side by side, then
-/// chore@1 to chore@3, then fix@1 to fix@3, each name's versions in
-/// ascending order so its last is its newest. change@4 to change@14, chore@2,
-/// chore@3, fix@2 and fix@3 give each stage's agent `full` and say in each prompt that
+/// beside it under `prompts/`: change@1 to change@15 side by side, then
+/// chore@1 to chore@4, then fix@1 to fix@4, each name's versions in
+/// ascending order so its last is its newest. change@4 to change@15, chore@2 to
+/// chore@4 and fix@2 to fix@4 give each stage's agent `full` and say in each prompt that
 /// stopping short is its one way to ask
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5
-/// to change@14 work each change through OpenSpec's own commands,
+/// to change@15 work each change through OpenSpec's own commands,
 /// change@6 is change@5 as a statechart kind, its stages propose, apply and
 /// verify
 /// (each-next-version-of-a-family-kind-is-a-statechart-kind), change@7
@@ -217,6 +217,9 @@ const KIND_TOML: &str = "kind.toml";
 /// open each artifact that the brief names
 /// (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan,
 /// an-agents-start-links-each-file-that-its-rules-came-from).
+/// change@15, chore@4 and fix@4 are change@14, chore@3 and fix@3, each of
+/// whose prompts says in one line more, after its standing lines, that its
+/// agent writes about a person only what was said, a pronoun too.
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[
@@ -473,6 +476,24 @@ const OWN: &[Own] = &[
         ],
     },
     Own {
+        identity: "flume/change@15",
+        declaration: include_str!("own/change@15/kind.toml"),
+        prompts: &[
+            (
+                "prompts/propose.md",
+                include_str!("own/change@15/prompts/propose.md"),
+            ),
+            (
+                "prompts/apply.md",
+                include_str!("own/change@15/prompts/apply.md"),
+            ),
+            (
+                "prompts/verify.md",
+                include_str!("own/change@15/prompts/verify.md"),
+            ),
+        ],
+    },
+    Own {
         identity: "flume/chore@1",
         declaration: include_str!("own/chore@1/kind.toml"),
         prompts: &[(
@@ -497,6 +518,14 @@ const OWN: &[Own] = &[
         )],
     },
     Own {
+        identity: "flume/chore@4",
+        declaration: include_str!("own/chore@4/kind.toml"),
+        prompts: &[(
+            "prompts/code.md",
+            include_str!("own/chore@4/prompts/code.md"),
+        )],
+    },
+    Own {
         identity: "flume/fix@1",
         declaration: include_str!("own/fix@1/kind.toml"),
         prompts: &[("prompts/code.md", include_str!("own/fix@1/prompts/code.md"))],
@@ -510,6 +539,11 @@ const OWN: &[Own] = &[
         identity: "flume/fix@3",
         declaration: include_str!("own/fix@3/kind.toml"),
         prompts: &[("prompts/code.md", include_str!("own/fix@3/prompts/code.md"))],
+    },
+    Own {
+        identity: "flume/fix@4",
+        declaration: include_str!("own/fix@4/kind.toml"),
+        prompts: &[("prompts/code.md", include_str!("own/fix@4/prompts/code.md"))],
     },
 ];
 

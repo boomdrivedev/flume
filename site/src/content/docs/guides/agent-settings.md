@@ -705,8 +705,8 @@ refused where it is read, naming it: give it under its program's name.
 
 ### flume's own kinds
 
-The newest versions of flume's own kinds, `change@4` to `change@14`,
-`chore@2`, `chore@3`, `fix@2` and `fix@3`, give each stage's agent `full`
+The newest versions of flume's own kinds, `change@4` to `change@15`,
+`chore@2` to `chore@4` and `fix@2` to `fix@4`, give each stage's agent `full`
 in the kind's layer, the last of the eight. So an agent of a bare
 `change`, `chore` or `fix` acts without asking wherever no other layer gives a mode, passed to Claude Code as
 `--permission-mode bypassPermissions`. A host that wants their agents to

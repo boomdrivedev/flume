@@ -57,7 +57,9 @@ const REPOSITORY: &str = "/repository";
 /// commit with its tick
 /// (flumes-kinds-make-one-commit-for-each-task-with-its-tick); then chore@3 and
 /// fix@3, each the version before it at version 3 whose prompt leaves to
-/// the merge queue what it checks
+/// the merge queue what it checks; then change@15, chore@4 and fix@4, each the
+/// version before it at the next version, whose prompts each add one line on
+/// what may be written about a person
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
@@ -371,6 +373,29 @@ pub fn flumes_own() -> Vec<Kind> {
             .prompt
             .push_str("\n\nRun nothing that the merge queue runs on your work anyway.");
         own.push(leaving);
+    }
+    for (name, version) in [("change", 14), ("chore", 3), ("fix", 3)] {
+        let mut telling = own
+            .iter()
+            .find(|kind| kind.name == name && kind.version == version)
+            .cloned()
+            .unwrap_or_else(|| panic!("the fake's own kinds hold {name}@{version}"));
+        telling.version = version + 1;
+        let line = "\n\nWrite about a person only what was said.";
+        for stage in &mut telling.stages {
+            stage.prompt.push_str(line);
+        }
+        if let Some(chart) = telling.statechart.as_mut() {
+            chart.text = CHANGE_6.replacen("version = 6", "version = 15", 1);
+            for prompt in chart
+                .stages
+                .values_mut()
+                .filter_map(|stage| stage.prompt.as_mut())
+            {
+                prompt.push_str(line);
+            }
+        }
+        own.push(telling);
     }
     own
 }

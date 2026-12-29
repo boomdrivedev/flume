@@ -29,7 +29,7 @@ flume carries three kinds in its binary:
 All three land: once the last stage delivers, flume submits the place
 to the merge queue. A failed or conflicting submission goes back to
 `code`, the stage each kind names for a failure, with the merge queue's
-words in its prompt. The newest `change`, `change@14`, runs the same
+words in its prompt. The newest `change`, `change@15`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
 ([the versions of `change`](#where-kinds-come-from)). Its `propose` and
@@ -114,9 +114,9 @@ flume's for a bare `fix`, and `flume/fix` still names flume's. A name
 that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
-flume's own kinds are `flume/fix@1` to `flume/fix@3`, `flume/chore@1`
-to `flume/chore@3` and `flume/change@1` to `flume/change@14`. A bare name
-takes the newest, `change@14`, `chore@3` or `fix@3`, unless a lock
+flume's own kinds are `flume/fix@1` to `flume/fix@4`, `flume/chore@1`
+to `flume/chore@4` and `flume/change@1` to `flume/change@15`. A bare name
+takes the newest, `change@15`, `chore@4` or `fix@4`, unless a lock
 records another. `change@1` to `change@5` share their stages,
 `construct`, `code` and `verify`, and differ in how they code a change:
 
@@ -231,11 +231,11 @@ The three stages start with different things
   goes back to `propose`: `apply` starts with it, builds nothing and hands
   it on.
 
-A `change@14` place's landing is a `feat`, the type its declaration gives as `lands_as =
-"feat"`.
+A `change@14` or `change@15` place's landing is a `feat`, the type its
+declaration gives as `lands_as = "feat"`.
 
 A repository that wants to stay on an earlier version locks it:
-`flume/change@13` keeps `change@13`, as `flume/change@5` keeps
+`flume/change@14` keeps `change@14`, as `flume/change@5` keeps
 `change@5`
 ([the version a launch takes](#the-version-a-launch-takes)).
 
@@ -243,7 +243,7 @@ A repository that wants to stay on an earlier version locks it:
 that they give their agents `full`
 ([flume's own kinds](/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
-ask. `change@5` to `change@14` do both too.
+ask. `change@5` to `change@15` do both too.
 
 `chore@3` and `fix@3` are `chore@2` and `fix@2` whose agent leaves to
 the merge queue what the merge queue checks. It formats what it changed,
@@ -253,15 +253,20 @@ agents ask for one. What the merge queue finds comes back to `code` in
 its prompt, whose last part is then what was found, so the agent reads
 last what it was sent back for. The agent also reads what the brief names
 before it writes, and searches the repository's rules where the brief
-names none. A `fix@3` place's landing on the default branch is a `fix`, the type its
+names none. A `fix@3` or `fix@4` place's landing on the default branch is a `fix`, the type its
 declaration gives as `lands_as = "fix"`; on any other base it is a
 `chore` ([the line a place lands
 under](/guides/merge-queue/#the-line-a-place-lands-under)).
 
-Each prompt of `change@14`, `chore@3` and `fix@3` holds four standing
+Each prompt of `change@14`, `chore@3`, `fix@3` and the versions after them holds four standing
 lines: end a process only by its ID, take the base in with a merge, ask
 no git remote for anything, and write to a file any text that names a
 command that lands work.
+
+`change@15`, `chore@4` and `fix@4` are `change@14`, `chore@3` and `fix@3`
+with one line more in each prompt: the agent writes about a person only
+what they, a member or the repository says. That holds for a pronoun too.
+Where nobody gave one, the agent uses the person's name, or `they`.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`
@@ -771,9 +776,9 @@ names:
 
 | Stage | Its list |
 |---|---|
-| `propose` and `verify` of `change@14` | the goals, the repository's rules from `boom`, the intent, the brief, the work's rules from `boom` |
-| `apply` of `change@14` | nothing |
-| `code` of `fix@3` and `chore@3` | the goals, the intent, the brief, the work's rules from `boom` |
+| `propose` and `verify` of `change@15` | the goals, the repository's rules from `boom`, the intent, the brief, the work's rules from `boom` |
+| `apply` of `change@15` | nothing |
+| `code` of `fix@4` and `chore@4` | the goals, the intent, the brief, the work's rules from `boom` |
 
 ## Statechart kinds
 
