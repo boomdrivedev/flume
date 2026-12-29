@@ -18,6 +18,7 @@ use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::machine::materials;
 use flume_core::{Answer, Retry};
 use flume_fakes::{FakeDriveStore, Plan};
+use flume_seams::host_store::Event as HostEvent;
 use flume_seams::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -69,6 +70,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "lands nothing: a place of either format that waited at its kind's end under an earlier version of flume is over as done at the first settle over the host",
             cites: &["114", "130"],
             run: a_place_that_waited_before,
+        },
+        Scenario {
+            name: "lands nothing: a place of either format, and one whose last stage is a command, that stalled at its kind's end under an earlier version of flume is over as done once flume host's clock rings for it at the first look, also where no store holds the exit of its agent",
+            cites: &["114", "130"],
+            run: a_stalled_place_that_the_clock_rings_for,
         },
         Scenario {
             name: "lands nothing: a place of either format whose stage's end an earlier version of flume wrote, and no wait after it, is over as done at the first settle over the host",
@@ -236,6 +242,11 @@ fn asks(manual: bool) -> Outcome {
 
 /// update@1 landing nothing, its move taking `transitions` alone.
 fn moving(transitions: &str) -> Kind {
+    ends_by_itself(moving_for_a_word(transitions))
+}
+
+/// [`moving`], each stage of it manual.
+fn moving_for_a_word(transitions: &str) -> Kind {
     let text = UPDATE.replace("lands = true", "lands = false").replacen(
         r#"  { when = { final = "passed" }, to = "passed" },
   { when = { final = "failed" }, to = "fix" },
@@ -244,7 +255,7 @@ fn moving(transitions: &str) -> Kind {
         1,
     );
     let program = CommandProgram::Repository(MOVE.into());
-    ends_by_itself(update_of(&text, command_stage(program, &[], None)))
+    update_of(&text, command_stage(program, &[], None))
 }
 
 /// The place `a` of `kind`, an update, launched for `ops`, its move exiting
@@ -269,12 +280,14 @@ fn a_failure_that_nothing_takes(_: &()) -> Outcome {
     waits(&world, &id, Waits::Failed)
 }
 
-fn a_command_that_makes_no_commit(_: &()) -> Outcome {
-    let world = World::new();
-    let exit_0 = r#"  { when = { final = "passed" }, to = "passed" },
+/// The transitions that take a move's exit 0 to the final state.
+const EXIT_0: &str = r#"  { when = { final = "passed" }, to = "passed" },
   { when = { ev = "stage.exit", is = 0 }, to = "passed" },
 "#;
-    let id = moved(&world, moving(exit_0), 0)?;
+
+fn a_command_that_makes_no_commit(_: &()) -> Outcome {
+    let world = World::new();
+    let id = moved(&world, moving(EXIT_0), 0)?;
     over_by_itself(&world, &id)?;
     let ended = end_keyed(&world, &id, "stage/main.move#1/1/1/delivered")?;
     ensure_eq!(
@@ -457,6 +470,53 @@ fn a_place_that_waited_before(_: &()) -> Outcome {
 
             told.extend(["v10.WaitEnded", "v10.PlaceEnded"]);
             over_at_the_first_settle(&world, &id, &told)?;
+        }
+    }
+    Ok(())
+}
+
+/// flume host settles no place that its clock does not ring for, where a
+/// caller's settle over the host reads every place.
+fn a_stalled_place_that_the_clock_rings_for(_: &()) -> Outcome {
+    let [(simple, _), (chart, _)] = kinds(false, true);
+    for exit_known in [true, false] {
+        for kind in [Some(&simple), Some(&chart), None] {
+            let world = World::new();
+            let id = match kind {
+                Some(kind) => {
+                    let id = begun(&world, kind)?;
+                    delivers(&world, &id, kind);
+                    id
+                }
+                None => moved(&world, moving_for_a_word(EXIT_0), 0)?,
+            };
+            waits(&world, &id, Waits::Delivered)?;
+            world.host.advance(STALL_AFTER);
+            world.settle(&id);
+            if !exit_known {
+                let host = world.drives.host();
+                let before = host.records().len();
+                host.lose_records(|event| matches!(event, HostEvent::AgentRead(_)));
+                ensure!(host.records().len() < before, "no store held an exit");
+            }
+            kept_by_an_earlier_flume(&world)?;
+            let stalled = world.held(&id).and_then(|held| held.waiting);
+            ensure_eq!(
+                stalled.map(|waiting| (waiting.on.why, waiting.stalled)),
+                Some((Waits::Delivered, true)),
+                format!("what {id} waits for as the earlier flume left it")
+            );
+            world.host.advance(3 * 60 * 60);
+            let engine = world.engine();
+            let look = engine.look(60)?;
+            let rung = engine.ring();
+            engine.end_look(&look);
+            ensure!(
+                rung.contains(&id),
+                "the clock rang for {rung:?}, and not for {id}, its exit known {exit_known}"
+            );
+            engine.settle_beside(&id);
+            over_by_itself(&world, &id)?;
         }
     }
     Ok(())

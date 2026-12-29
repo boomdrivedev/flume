@@ -471,6 +471,11 @@ A place can hold a stall of a move that it waits on no more, as one does that an
 - **WHEN** the person accepted the claim of the one stage of a kind that lands nothing, an earlier version of flume left the place stalled waiting for its caller's done, and flume host starts again
 - **THEN** its clock rings for the place, and that settle makes the place's work over as `done`; the stage's delivered end and the accept that ended its round stand as they were, and nothing is withdrawn
 
+#### Scenario: Any other place that stalled there
+
+- **WHEN** a place of a simple kind, one of a statechart kind and one whose last stage is a command, each `auto` and landing nothing, were left stalled so, and in another run no store holds the exit of the last stage's agent
+- **THEN** the clock rings for each at the first look, and that settle makes its work over as `done`
+
 ### Requirement: A place that nothing tells of is settled each minute
 
 The clock SHALL ring for a place a minute after its last settle began while
