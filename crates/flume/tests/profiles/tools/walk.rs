@@ -1842,7 +1842,8 @@ impl UnderHerdr {
 impl Walk {
     /// The script the stand-in acts at the start `start` of the stage
     /// `stage`: its runs, each a list of acts, the first taking the start's
-    /// prompt and each later one the next prompt typed into its session.
+    /// prompt and each later one the next prompt typed into its session or
+    /// the next notice its inbox takes.
     pub fn script(&self, stage: &str, start: u32, runs: Value) {
         let file = self.scripts().join(format!("{stage}-{start}.json"));
         // A statechart's stage has a slash in its name.
@@ -1851,12 +1852,26 @@ impl Walk {
     }
 
     /// The prompts the stand-in took at the start `start` of `stage`, in
-    /// order, as its log keeps them.
+    /// order, as its log keeps them: its first, and each typed after it.
     pub fn prompts(&self, stage: &str, start: u32) -> Vec<String> {
+        self.took("prompt", stage, start)
+    }
+
+    /// What the stand-in took by its session's inbox at the start `start`
+    /// of `stage`, in order, as its log keeps it: each notice, and each
+    /// answer to a question it was kept open for
+    /// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+    pub fn notices(&self, stage: &str, start: u32) -> Vec<String> {
+        self.took("notice", stage, start)
+    }
+
+    /// What the stand-in's log says it took as a `what`, in order.
+    fn took(&self, what: &str, stage: &str, start: u32) -> Vec<String> {
+        let took = format!("stand-in: took the {what}: ");
         self.log(stage, start)
             .lines()
-            .filter_map(|line| line.strip_prefix("stand-in: took the prompt: "))
-            .map(|prompt| serde_json::from_str(prompt).expect("a prompt as JSON"))
+            .filter_map(|line| line.strip_prefix(&took))
+            .map(|words| serde_json::from_str(words).expect("the words as JSON"))
             .collect()
     }
 
