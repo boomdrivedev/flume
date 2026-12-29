@@ -190,6 +190,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_accept_before_the_newest_start,
         },
         Scenario {
+            name: "proposing stages: An accept by a clock that is behind: ada accepts a@1 within the minute of draft's start, in an entry after draft's own, at a time a minute before that start, and draft ends delivered and not short",
+            cites: &["24", "212"],
+            run: an_accept_by_a_clock_that_is_behind,
+        },
+        Scenario {
             name: "proposing stages: An accept before an answer: draft proposes a@1, stops short, ada accepts a@1 and then draft takes its answer; it goes quiet with nothing new, and past its quiet limit it ends delivered",
             cites: &["24", "198", "212"],
             run: an_accept_before_an_answer,
@@ -1683,6 +1688,22 @@ fn an_accept_before_the_newest_start(_: &()) -> Outcome {
     world.terminal.set_state(&resumed, AgentState::Waiting);
     world.host.advance(60);
     world.settle(&id);
+    ended_by_its_round(&world, &id)
+}
+
+fn an_accept_by_a_clock_that_is_behind(_: &()) -> Outcome {
+    let world = World::new();
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 10);
+    let id = drafting(&world, false)?;
+    let start = stage_of(&world, &id, "draft")?
+        .start
+        .ok_or("draft holds no start")?;
+    let behind = start.started_at - 60;
+    delivered_draft(
+        &world,
+        &id,
+        FakeClaimStore::accepted("ada", 12, behind, &["a@1"]),
+    )?;
     ended_by_its_round(&world, &id)
 }
 

@@ -272,6 +272,11 @@ An act SHALL count as after the stage's entry where its entry in Boom's log come
 - **WHEN** draft waits on its round, a message resumes it, ada accepted `a@1` a moment before that, and the resumed agent goes quiet
 - **THEN** draft ends delivered, and not short
 
+#### Scenario: An accept by a clock that is behind
+
+- **WHEN** ada accepts `a@1` in an entry after the one that draft's entry holds, by a clock that gives a time a minute before draft's start
+- **THEN** draft ends delivered, and not short
+
 #### Scenario: An accept before an answer
 
 - **WHEN** draft proposes `a@1` and stops short, ada accepts `a@1`, and draft then takes its answer and goes quiet with nothing new
