@@ -956,13 +956,13 @@ The seams SHALL carry a key as `Key`, read from and written as flume's
 name for it: `enter`, `tab`, `esc`, `backspace`, `delete`, `insert`,
 `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`,
 `space`, `f1` to `f12`, or one printable character, each led by any of
-`ctrl+`, `alt+` and `shift+` in that order, `escape` read as `esc`; any
-other name SHALL be refused, naming it and flume's names (222).
+`ctrl+`, `alt+` and `shift+` in that order; any other name SHALL be
+refused, naming it and flume's names (222).
 
 #### Scenario: Key names
 
-- **WHEN** `ctrl+c`, `shift+tab`, `escape`, `f12`, `ctrl+alt+x`, `é` and `space` are read as keys, and then `alt+ctrl+x`, `f13` and `hyper+x`
-- **THEN** the first seven are read and written back as `ctrl+c`, `shift+tab`, `esc`, `f12`, `ctrl+alt+x`, `é` and `space`, and each of the last three is refused naming it and flume's names (222)
+- **WHEN** `ctrl+c`, `shift+tab`, `esc`, `f12`, `ctrl+alt+x`, `é` and `space` are read as keys, and then `escape`, `alt+ctrl+x`, `f13` and `hyper+x`
+- **THEN** the first seven are read and written back as `ctrl+c`, `shift+tab`, `esc`, `f12`, `ctrl+alt+x`, `é` and `space`, and each of the last four is refused naming it and flume's names (222)
 
 ### Requirement: A held submission is neither decided nor moved
 

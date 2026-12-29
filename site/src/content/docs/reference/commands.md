@@ -2180,7 +2180,7 @@ In, on standard input, one object a line, an empty line passed over:
 `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`,
 `space`, `f1` to `f12`, and any one printable character, each led by
 any of `ctrl+`, `alt+` and `shift+` in that order: `ctrl+c`,
-`shift+tab`, `ctrl+alt+x`. `escape` is read as `esc`. herdr 0.9.5
+`shift+tab`, `ctrl+alt+x`. herdr 0.9.5
 cannot type `delete`, `insert`, `home`, `end`, `pageup` or `pagedown`:
 under it each is given back as untyped, named, and the keys around it
 still go in. Rex 1.0.1 types as typed only some keys. Under

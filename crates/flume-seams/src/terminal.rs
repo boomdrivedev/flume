@@ -500,9 +500,6 @@ impl KeyName {
     }
 
     fn read(given: &str) -> Option<KeyName> {
-        if given == "escape" {
-            return Some(KeyName::Esc);
-        }
         if let Some((name, _)) = Self::NAMED.iter().find(|(_, word)| *word == given) {
             return Some(*name);
         }
@@ -570,8 +567,8 @@ impl std::fmt::Display for Key {
 impl std::str::FromStr for Key {
     type Err = String;
 
-    /// Reads a key from flume's name for it, `escape` read as `esc`, and
-    /// refuses any other name, naming it and flume's names.
+    /// Reads a key from flume's name for it, and refuses any other
+    /// name, naming it and flume's names.
     fn from_str(given: &str) -> Result<Key, String> {
         let mut rest = given;
         let mut lead = |word: &str| match rest.strip_prefix(word) {
@@ -995,7 +992,7 @@ mod tests {
         for (given, written) in [
             ("ctrl+c", "ctrl+c"),
             ("shift+tab", "shift+tab"),
-            ("escape", "esc"),
+            ("esc", "esc"),
             ("f12", "f12"),
             ("ctrl+alt+x", "ctrl+alt+x"),
             ("é", "é"),
@@ -1011,7 +1008,7 @@ mod tests {
             let read: Key = serde_json::from_str(&format!("\"{given}\"")).unwrap();
             assert_eq!(read, key, "serde reads {given} as FromStr does");
         }
-        for given in ["alt+ctrl+x", "f13", "hyper+x"] {
+        for given in ["escape", "alt+ctrl+x", "f13", "hyper+x"] {
             let refused = given.parse::<Key>().expect_err(given);
             assert!(refused.starts_with(given), "{refused}");
             for name in [
