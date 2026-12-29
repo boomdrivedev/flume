@@ -18,7 +18,7 @@
 
 ### Requirement: flume host answers each amendment by its id
 
-`flume host` SHALL answer an amendment with `v10.AmendmentAnswered`, by its `amendment_id`, on the connection that it came by, with the answer of `flume amend`: `kept` with `queued`, or `refused` as `landed` or `ended`. It SHALL send `kept` only once the store holds the amendment, and SHALL answer one sent again in the same way. For a place that it holds no more it SHALL answer what the drive's store says of the place, and `ended` where the store has none.
+`flume host` SHALL answer an amendment by its id with `v10.AmendmentAnswered`, on the connection that it came by, as `flume amend` answers it. It SHALL send `kept` only once the store holds the amendment, and SHALL answer one sent again in the same way. The amendments after one that is not kept SHALL be taken. For a place that it holds no more it SHALL answer what the drive's store says of the place, and `ended` where the store has none.
 
 #### Scenario: Each answer
 
@@ -30,23 +30,42 @@
 - **WHEN** the test `an_amendment_sent_again_is_answered_again` drops the connection before the answer is read, and the cloud sends the amendment again on the next one, and once more after the place landed and the host let go of it
 - **THEN** each is answered `kept`, and the place holds it once
 
-### Requirement: An amendment that can be neither kept nor refused gets no answer
+#### Scenario: One that is not kept, and the next
 
-Where flume host cannot keep an amendment for a reason that `v10.AmendmentAnswered` does not name, or the cloud did not name version 10 in `v4.Spoken`, it SHALL send no answer and SHALL say one line with the place, the id and why, and no words of the amendment. The socket SHALL stay open, and an amendment sent again on a later connection SHALL be taken anew.
+- **WHEN** the test `an_amendment_not_kept_is_answered_and_the_next_is_kept` has the cloud send an amendment with a token in its words, one that follows it, and one that follows none
+- **THEN** the answers are `not_kept` for `secret_in_words`, `not_kept` for `follows`, and `kept`, and no frame and no line holds the token
+
+### Requirement: A fault of the computer gets no answer
+
+Where a fault of the computer and not of the amendment keeps flume host from taking it, as a store that refuses the commit or a full disk, or the cloud did not name version 10 in `v4.Spoken`, it SHALL send no answer and SHALL say one line with the place, the id and why, and no words of the amendment. The socket SHALL stay open, and an amendment sent again on a later connection SHALL be taken anew.
 
 #### Scenario: A store that refuses the commit
 
 - **WHEN** the test `an_amendment_the_store_refuses_gets_no_answer` has the drive's store refuse the commit, and later take it when the amendment is sent again
 - **THEN** no answer is sent the first time and one line names the place and the id, and the second time the answer is `kept`
 
-### Requirement: The host's version says that it takes amendments
+### Requirement: The host says that it takes amendments
 
-`flume host` SHALL say that it takes amendments by the version of `flume` in `v5.Versions`, and SHALL send no other message for it. On each connection whose first `v4.Spoken` names 5 and 10, it SHALL send that version before it answers any amendment (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
+`flume host` SHALL send `v10.Amendments` with `takes` true once on each connection, under a new id, at the first `v4.Spoken` there that names 10, after the `v10.Terminals` due there and before it answers any amendment. To a cloud that does not name 10 it SHALL send none (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
 
 #### Scenario: An amendment right after the spoken versions
 
-- **WHEN** the test `a_host_that_answers_an_amendment_has_said_its_version` has a stand-in cloud send `v4.Spoken` naming 1 to 10 and, with no wait, a `v10.Amendment`
-- **THEN** it reads `v5.Versions` with `flume` at the version that runs before it reads `v10.AmendmentAnswered`, and reads the same on the next connection
+- **WHEN** the test `a_host_that_answers_an_amendment_has_said_that_it_takes_them` has a stand-in cloud send `v4.Spoken` naming 1 to 10 two times and, with no wait, a `v10.Amendment`
+- **THEN** it reads one `v10.Amendments`, whose `takes` is true, before it reads `v10.AmendmentAnswered`, and reads one more under another id on the next connection
+
+#### Scenario: A cloud that does not name version 10
+
+- **WHEN** the same test's cloud sends `v4.Spoken` naming 1 to 9
+- **THEN** it reads no `v10.Amendments`
+
+### Requirement: A cloud that does not know the message closes the socket until a restart
+
+Where a cloud names version 10 and closes the socket with `1008` at `v10.Amendments`, `flume host` SHALL do as at each such close: say one line with the account and why, and open no socket for the account until its `host.toml` is written again or `flume host` starts again. The places on the computer SHALL go on.
+
+#### Scenario: An older cloud, then a newer one
+
+- **WHEN** the test `an_older_cloud_closes_at_the_message_and_a_restart_mends_it` has a stand-in cloud close with `1008` at `v10.Amendments`, and later has flume host start again with a cloud that reads it
+- **THEN** one line names the account and the close, no connection comes until the restart, and after it the socket stays open
 
 ## MODIFIED Requirements
 
@@ -81,7 +100,7 @@ Where flume host cannot keep an amendment for a reason that `v10.AmendmentAnswer
 
 ### Requirement: Each frame is one message of a version flume host speaks
 
-Each frame that `flume host` sends on the socket SHALL be text holding one JSON object with exactly `id`, a string of 1 to 128 characters, `name`, the message's full name, `v1.Capacity`, `v2.Repositories`, `v4.Capacity`, `v5.Versions`, `v9.Kinds`, `v10.Terminals`, `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen`, `v10.RelayEnded` or `v10.AmendmentAnswered`, and `args`, which that message's JSON Schema takes. `flume host` SHALL send no other frame but pings, pongs and a close.
+Each frame that `flume host` sends SHALL be text holding one JSON object with exactly `id`, a string of 1 to 128 characters, `name`, the full name of a message that the schema has the host send, and `args`, which that message's JSON Schema takes. The messages of version 10 that it sends SHALL be `Terminals`, `RelayOffered`, `RelayRefused`, `RelayScreen`, `RelayEnded`, `Amendments` and `AmendmentAnswered`. `flume host` SHALL send no other frame but pings, pongs and a close.
 
 #### Scenario: A frame read by its schema
 

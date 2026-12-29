@@ -52,27 +52,36 @@ Flume SHALL refuse an amendment of a place whose work is over, and SHALL write n
 - **WHEN** the engine scenario `amendments: a place that landed or ended refuses one` amends a place that landed and a place that was dropped
 - **THEN** the first is refused naming that it landed, the second naming that it ended, and no store holds a new event
 
-### Requirement: A place that runs no unit's agent refuses an amendment
+### Requirement: A place that runs no unit's agent keeps no amendment
 
-Flume SHALL refuse an amendment of a base place, of a role's place and of a place whose kind has no stage that runs an agent, saying which of the three it is, and SHALL write nothing. Flume SHALL refuse no other place that has not ended because no agent runs.
+Flume SHALL answer `not_kept`, with the reason `no_agent`, to an amendment of a base place, of a role's place and of a place whose kind has no stage that runs an agent, SHALL say in its longer explanation which of the three it is, and SHALL write nothing. Flume SHALL turn away no other place that has not ended because no agent runs.
 
 #### Scenario: A base place, a role's place and a kind of commands alone
 
 - **WHEN** the engine scenario `amendments: a place that runs no agent of a unit refuses one` amends one place of each
-- **THEN** each is refused with its own reason, and no store holds a new event
+- **THEN** each is answered not kept for `no_agent`, each with its own explanation, and no store holds a new event
 
-### Requirement: An amendment with a secret or a path of the computer is refused
+### Requirement: An amendment with a secret or a path of the computer is not kept
 
-Flume SHALL refuse an amendment that holds the secret of a start, a value shaped as a credential or a path of the computer, before it writes anything. The refusal SHALL name the field and SHALL NOT repeat the value (`no-tool-repeats-a-secret-or-a-private-name`).
+Flume SHALL NOT keep an amendment that holds the secret of a start, a value shaped as a credential or a path of the computer, and SHALL write nothing for it. It SHALL answer `not_kept` with `secret_in_words`, `secret_in_change`, `path_in_words` or `path_in_change`, and with `other` for another field. Neither the answer nor its explanation SHALL repeat the value (`no-tool-repeats-a-secret-or-a-private-name`).
 
 #### Scenario: A token and a path
 
 - **WHEN** the unit test `an_amendment_with_a_secret_or_a_path_is_refused_and_nothing_is_written` amends a place with a token of a known form in its words, and then with a path of the computer in what to change
-- **THEN** each is refused naming its field, neither refusal holds the value, and no store changed
+- **THEN** the first is not kept for `secret_in_words` and the second for `path_in_change`, neither answer holds the value, and no store changed
+
+### Requirement: An amendment that follows one the place never kept is not kept
+
+Flume SHALL answer `not_kept`, with the reason `follows`, to an amendment whose `follows` names an amendment that its place does not keep, and SHALL write nothing for it. Flume SHALL compare `follows` with nothing else.
+
+#### Scenario: One that follows an unknown amendment
+
+- **WHEN** the engine scenario `amendments: one that follows an amendment never kept is not kept` amends a place with one that follows an id the place does not keep, and then with one that follows none
+- **THEN** the first is answered not kept for `follows`, the second is kept, and the store holds one `v10.AmendmentKept`
 
 ### Requirement: A drive's store that does not take the events refuses the amendment
 
-Where the drive's store does not take the version that holds `AmendmentKept`, Flume SHALL refuse the amendment, naming the drive and the version, and SHALL keep nothing of it. The place SHALL go on as before.
+Where the drive's store does not take the version that holds `AmendmentKept`, Flume SHALL keep nothing of the amendment and SHALL refuse the ask in its own words, naming the drive and the version. It SHALL give none of the published answers, since the fault is the computer's. The place SHALL go on as before.
 
 #### Scenario: A store that is behind
 

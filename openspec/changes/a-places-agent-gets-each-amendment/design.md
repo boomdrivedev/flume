@@ -9,8 +9,8 @@
 - Every place has one address. A stage of a statechart kind can run several agents, and a notice goes to the first live one alone (`tell_place`, `live_start`).
 - A place is submitted by `Engine::submit`, whose claim is one decision, `SubmissionClaimed` (`machine/asks/merges.rs`). `SubmissionHeld.waiting` holds the words of a submission that waits on its caller, and `SubmissionBlocked` records them.
 - In a statechart kind, as `change` is, a session whose stage's entry is over is never retried (`chart::over`, `chart::works`). After the run's end no entry works, so no retry reaches an agent.
-- flume host sends `v5.Versions`, flume's own version in it, where the cloud named version 5 in `v4.Spoken`. The cloud closes a socket at a message whose name it does not know.
-- Nothing of an amendment exists. The pinned schemas have a version 10 of both the store and the socket, without the four forms.
+- flume host sends `v10.Terminals` once on a connection where the cloud named version 10 in `v4.Spoken`. The cloud closes a socket with `1008` at a message whose name it does not know, and flume host then opens none for that account until its `host.toml` is written again or flume host starts again.
+- Nothing of an amendment exists. The published forms are in version 10 of the store and of the socket at `71788b416dba`.
 
 The claims that this rests on:
 
@@ -38,7 +38,7 @@ The claims that this rests on:
 
 **Non-Goals:**
 
-- To judge an amendment. The drive's broker, or Rollway where a drive has no cloud, checks its claims, `follows`, `made_by` and its attempt. Flume compares none of them.
+- To judge an amendment. The drive's broker, or Rollway where a drive has no cloud, checks its claims, `made_by`, its attempt, and that it follows the newest one. Flume checks only that the place keeps the one that it follows.
 - To prove that an agent did what an amendment says. Flume knows who has it; the stage's deliverable and the checks judge the work.
 - A new tool of the MCP server, or a control of the herdr plugin. Both show what status gives.
 
@@ -52,25 +52,31 @@ The claims that this rests on:
 
 ### 2. One request, `Amend`, for the command and for the cloud
 
-`Engine::amend(place, amendment)` checks the published form, a secret and a path, then asks `Amend`, of the family of requests. In this order:
+`Engine::amend(place, amendment)` checks the published form, looks for a secret and a path, then asks `Amend`, of the family of requests, with what it found. In this order:
 
 1. The id is held: give the answer that it got, and write nothing. The first record of an id stands, whatever comes with it later.
 2. The work is over: refuse, `landed` or `ended`.
-3. A base place, a role's place, or a kind with no agent stage: refuse with its reason.
-4. Otherwise keep it, in the phase `Making` and in `Live`.
+3. A base place, a role's place, or a kind with no agent stage: not kept, `no_agent`.
+4. Its words or its change hold a secret or a path: not kept, `secret_in_words`, `secret_in_change`, `path_in_words` or `path_in_change`. A secret in another field is `other`.
+5. It follows an amendment that the place does not keep: not kept, `follows`.
+6. Otherwise keep it, in the phase `Making` and in `Live`.
 
 `queued` is true where a submission is being made or is open. An id asked again gets the `queued` of its keeping, since the answer to one id is one answer; status says where the work is now.
 
 The claim says that no place that has not ended refuses an amendment because no agent runs. The three kinds of place in step 3 have no unit, or can never run an agent, so nothing there could take one.
 
-A path of the computer is refused, since the drive's store refuses such an event, and cleaned words would not be the unit's words.
+`not_kept` is for a fault of the amendment itself, and is final for its id to who sent it. Flume writes nothing for one, and works its answer out anew each time. The answer is one word. The longer explanation, which names the field and never the value, goes to the log and to a person at the terminal.
+
+A fault of the computer, such as a store that is behind or a full disk, is no answer of an amendment: `Engine::amend` gives its words apart.
+
+A path of the computer is not kept, since the drive's store refuses such an event, and cleaned words would not be the unit's words.
 
 ### 3. The command has two forms
 
 - `flume amend <place> --amendment <file>` reads one whole `unit_amendment`, from a file or, for `-`, from standard input, and keeps it unchanged, `made_by` and `follows` included. It takes none of the person's arguments beside it.
 - `flume amend <place> --claim <claim> --replaces <claim> --change <words> <words>` is a person's own. `--claim` and `--replaces` repeat, in pairs by their order. Flume draws the id, unless `--id` gives it, writes `made_by` null, and has `follows` name the place's newest amendment, or null where it has none.
 
-With `--json`, either prints the published `amendment_answer` alone, `{"answer":"kept","queued":…}` with exit 0 or `{"answer":"refused","reason":"landed"|"ended"}` with exit 1, as every refusal of flume exits. A refusal that this form has no reason for, such as a place that flume does not hold, a base place, a secret or a store that is behind, is flume's own `refused` answer with exit 1. The two differ in their top key, `answer` or `refused`, so a caller never reads one as the other.
+With `--json`, either prints the published `amendment_answer` alone, `{"answer":"kept","queued":…}` with exit 0, or `{"answer":"refused","reason":"landed"|"ended"}` or `{"answer":"not_kept","reason":…}` with exit 1, as every refusal of flume exits. What this form has no answer for, a place that flume does not hold or a store that is behind, is flume's own `refused` answer with exit 1. The two differ in their top key, `answer` or `refused`, so a caller never reads one as the other.
 
 This departs from `each-surface-answers-from-one-core-in-one-form-that-only-gains-fields` in one point: the object is the published form, which is closed, and not a form of flume's that gains fields. The reason is that Rollway reads one answer, whether the broker or the command gave it. Every other fact of an amendment is in status, which gains fields as the claim says.
 
@@ -132,7 +138,7 @@ For a simple kind the retry of a delivered stage works today. For a statechart k
 
 No region moves, so Flume decides no transition. Where the session stops short, is lost or fails, the place waits on its caller by that session's own wait, and nothing is submitted.
 
-This departs from `each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one@9896b265f6f0`, which has a session of an ended entry start no agent. Its reason is that such an agent would work beside a later entry, and after the run's end there is none. The version `@a4de26740450` says so and is proposed to Boom; it holds once the person accepts it. The task that builds this retry reads that it is accepted first, and stops short where it is not.
+`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one@de93cc00a47b` allows this one retry: a session of an ended entry starts no agent since it would work beside a later entry, and after the run's end there is none.
 
 *Not taken:*
 
@@ -144,13 +150,17 @@ This departs from `each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-mo
 
 `told_of` takes `v10.Amendment` and gives it to flume host's core, by the drive and the place's id in that drive's store. The answer, `v10.AmendmentAnswered`, goes back on the same connection. For a place that the host holds no more, the core reads that place in the drive's store: `kept` where the store has the id, `landed` where it landed, and `ended` otherwise, a place that the store does not have among them.
 
-Any other failure has no form in the published answer: a secret, a path, a place with no unit, a store that refuses the commit, or an account whose attachment does not name the drive. So Flume sends no answer and logs the place, the id and why, and the cloud sends the amendment again on a later connection.
+A fault of the amendment itself is answered `not_kept` with its reason, and logged with the place, the id and the longer explanation. The amendments after it go on.
 
-### 12. flume host says by its version that it takes amendments
+A fault of the computer gets no answer: a store that refuses the commit or cannot be read, a full disk, or an account whose attachment does not name the drive. Flume logs the place, the id and why, and the cloud sends the amendment again on a later connection.
 
-The published socket has no message by which a host says that it takes amendments, and a new one that the cloud does not know would close the socket. `v5.Versions` already gives flume's own version, before any amendment can come, and again after each reconnect. So this release is the first that takes amendments, and the broker sends one only to a host whose `flume` is at that version or later. Flume adds no frame; a test holds that a host that answers amendments has said its version on that connection.
+### 12. flume host says by a message that it takes amendments
 
-*Not taken:* a new message as `v10.Terminals` is one. It says the same without a compared version, but needs a new published form, and production's cloud has to know it before the first flume host sends it.
+flume host sends `v10.Amendments` with `takes` true once on each connection, at the first `v4.Spoken` there that names 10, after `v10.Terminals` and under a new id, and before it answers any amendment there. The cloud sends `v10.Amendment` only to a host that sent it. It holds for every drive of the computer. This Flume always takes amendments, so `takes` never changes on a connection.
+
+A cloud that names version 10 and does not know the message closes the socket with `1008`. flume host then does what it does at each such close: it says one line, and opens no socket for the account until its `host.toml` is written again or flume host starts again. Flume cannot tell such a cloud from a newer one before it sends, since both name the same versions. So the order of the deploys keeps it from happening, and a restart mends it.
+
+*Not taken:* to say it by flume's version in `v5.Versions`. The broker would hold the number of the first version, and a Flume that no package names has none.
 
 ### 13. Status
 
@@ -159,7 +169,7 @@ Status of a place gains two lists, each in the order kept:
 - `amendments`: each one the published `unit_amendment` whole and nothing else, so a reader of the published form reads it as it stands.
 - `amendments_held`: for each, `amendment_id`, `kept_at`, `queued`, `agents` (stage, run, by, at) and, where that list is empty and the work is not over, `waits_for`.
 
-Both stand for a place that landed or ended for as long as the host holds it. A person's status prints one line for each amendment, with the first line of its words.
+Both stand for a place that landed or ended for as long as the host holds it. `flume store` gives the same `amendments` for each place, read from its events, so also for a place that was removed, for as long as its events are kept. Rollway tells by it a refused amendment from one that was taken there. A person's status prints one line for each amendment, with the first line of its words.
 
 ## Risks / Trade-offs
 
@@ -167,13 +177,12 @@ Both stand for a place that landed or ended for as long as the host holds it. A 
 - [A long list of amendments makes a prompt long, up to 16000 characters each] → Each is needed whole for the claim. The text says that the newest words stand.
 - [The verify stage is the one retried after a change's run ended, and it may find work for the apply stage] → It stops short, and the place waits on its caller with its words. Flume moves no region.
 - [Work is submitted since one agent has the amendment, and not the agent of the last stage] → Each agent that starts after it has it in its prompt, so the last one has it unless it was running, and then it got the message.
-- [An amendment from the cloud that Flume can neither keep nor refuse is sent again on each connection, and the cloud holds the place's later ones behind it] → The log names it each time. A published reason for it is the forms' owner's to add.
-- [The broker compares a version, which a build from a branch can carry before its release] → Such a build takes amendments too, once this change is in it; only a released version counts for the broker.
-- [The person rejects the proposed claim] → The retry of decision 10 goes, and status can name no retry for a statechart kind's ended run. That comes back to the design.
+- [An amendment that a fault of the computer keeps out is sent again on each connection, and the cloud holds the place's later ones behind it] → The log names it each time, and it is taken once the fault is mended.
+- [This Flume runs on a computer that serves a drive whose cloud names version 10 and does not read `v10.Amendments`] → That cloud closes the socket with `1008`, and the account has no socket. The log says so. The landing is held until each cloud reads it, and a restart of flume host mends it once the cloud is new.
 
 ## Migration Plan
 
-1. The person publishes the forms, and `boomdrive/planner` names the commit.
-2. This change moves the pin and lands. Places that run go on: a place with no amendment folds, prompts and submits as before.
-3. The cloud's broker sends amendments to hosts from this version on, and Rollway writes them. Who reads comes before who writes.
+1. The cloud of each drive is replaced by one that reads `v10.Amendments`. Ops hold this order, and the landing waits for it.
+2. This change lands. Places that run go on: a place with no amendment folds, prompts and submits as before.
+3. The cloud's broker sends amendments to the hosts that said that they take them, and Rollway writes them. Who reads comes before who writes.
 4. To go back to a Flume without this change, no place may hold an amendment, since that Flume does not know the two events.

@@ -4,7 +4,7 @@
 
 ### Requirement: flume amend takes a whole amendment from a file
 
-`flume amend <place> --amendment <file> --json` SHALL ask flume host to keep the `unit_amendment` that the file holds, or standard input for `-`, whole and unchanged, `made_by` and `follows` included. It SHALL print the published answer alone: `{"answer":"kept","queued":<bool>}` with exit 0, or `{"answer":"refused","reason":"landed"}` or `"ended"` with exit 1. The same id again SHALL get the same answer. The argument SHALL stand with none of a person's own words, claims or id.
+`flume amend <place> --amendment <file> --json` SHALL have flume host keep the `unit_amendment` of the file, or of standard input for `-`, whole and unchanged. It SHALL print the published answer alone: `{"answer":"kept","queued":<bool>}` with exit 0, or `"refused"` or `"not_kept"` with its published `reason` and exit 1. The same id again SHALL get the same answer. The argument SHALL stand with none of a person's own words, claims or id.
 
 #### Scenario: Kept, and asked again
 
@@ -15,6 +15,11 @@
 
 - **WHEN** the same test amends a place that was dropped and is still held
 - **THEN** it prints `{"answer":"refused","reason":"ended"}` and exits 1
+
+#### Scenario: A place with no unit
+
+- **WHEN** the same test amends a base place
+- **THEN** it prints `{"answer":"not_kept","reason":"no_agent"}` and exits 1, and without `--json` says that a base place runs no agent of a unit
 
 ### Requirement: A person gives an amendment of their own by flume amend
 
@@ -41,9 +46,18 @@ The command SHALL refuse, before it asks flume host, an amendment that the publi
 
 ### Requirement: A refusal of flume amend that the published answer cannot give is flume's own
 
-Where flume refuses an amendment for a reason other than `landed` and `ended`, `flume amend --json` SHALL print flume's own `refused` answer, with its reason, and exit 1. It SHALL never print such a refusal as `landed`, `ended` or kept.
+Where flume cannot take an amendment for a reason that is no fault of the amendment, such as a place that it does not hold or a store that is behind, `flume amend --json` SHALL print flume's own `refused` answer, with its reason, and exit 1. It SHALL never print such a refusal as one of the published answers.
 
-#### Scenario: A place with no unit
+#### Scenario: A place that flume does not hold
 
-- **WHEN** the end-to-end test `a_refusal_with_no_published_reason_is_flumes_own_answer` amends a base place, and then a place that flume does not hold
-- **THEN** each prints an object whose one key is `refused` with the reason, and exits 1
+- **WHEN** the end-to-end test `a_refusal_with_no_published_reason_is_flumes_own_answer` amends a place that flume does not hold
+- **THEN** it prints an object whose one key is `refused` with the reason, and exits 1
+
+### Requirement: flume store gives each place's amendments
+
+flume host's answer to a `read` ask, which `flume store` prints, SHALL give under `amendments`, for each place of each open store, each amendment that the store keeps for it, whole and in the order kept, as status gives them. It SHALL give them also for a place that was removed, for as long as the store keeps its events.
+
+#### Scenario: A place that was removed
+
+- **WHEN** the end-to-end test `store_gives_the_amendments_of_a_removed_place` amends a place two times, drops it and has flume remove it, and asks `flume store --json`
+- **THEN** the place's `amendments` holds the two objects in their order, each equal to the object that came in
