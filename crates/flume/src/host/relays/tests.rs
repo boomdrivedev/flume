@@ -5,6 +5,7 @@
 //! the host's signature is weir's, by the key made up for the worked
 //! example.
 
+use super::member::{message, Copy, NAMESPACE};
 use super::seal::tests::{hex, offer, text, vector};
 use super::seal::{Opening, Sealing};
 use super::*;
@@ -24,7 +25,10 @@ use std::os::unix::process::ExitStatusExt as _;
 use std::pin::Pin;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, Ordering};
-use weir_attach::{write_attachment, Attachment, Keychain, Runs, StoreEnd, StoreRun};
+use weir_attach::{write_attachment, Attachment, HeadWords, Keychain, Runs, StoreEnd, StoreRun};
+use weir_resident::kit::{cloud, Cloud};
+use weir_resident::store::Folders;
+use weir_sign::soft::{Made, SoftKey};
 
 const ORIGIN: &str = "https://boomdrive.example";
 const DRIVE: &str = "atlas";
@@ -82,6 +86,183 @@ impl Members for Says {
         let says = self.0.lock().unwrap().clone();
         Box::pin(async move { says })
     }
+}
+
+/// The member of the ledgers' asks.
+const MEMBER: &str = "mbr-00000000-0000-4000-9000-000000000001";
+
+/// The member's passkey.
+fn passkey() -> SoftKey {
+    SoftKey::new(Made::Passkey, 1)
+}
+
+/// `key`'s OpenSSH line.
+fn key_line(key: &SoftKey) -> String {
+    key.public_key().to_openssh().expect("the key's line")
+}
+
+/// An account's ledger at a cloud on this computer, and the computer's own
+/// copy of it, which checks each member.
+struct Account {
+    cloud: Cloud,
+    copy: Copy,
+    tasks: Tasks,
+    _folder: tempfile::TempDir,
+}
+
+impl Account {
+    /// The account whose ledger holds what `written` writes.
+    async fn new(written: impl FnOnce(&Cloud)) -> Account {
+        let cloud = Cloud::serve().await;
+        written(&cloud);
+        let folder = tempfile::tempdir().expect("a folder");
+        let folders = Folders {
+            data: folder.path().join("data"),
+            state: folder.path().join("state"),
+        };
+        let build = weir_resident::store::Build::new("a1", "b1");
+        let mut opening = weir_ledger::opening(&folders, "acct-1", build);
+        opening.attached = Some(cloud.attached(folder.path(), "acct-1"));
+        let words = weir_ledger::Words::new(
+            HeadWords::new(cloud::DOMAIN, "example").expect("the heads' words"),
+            crate::host::attach::labels().expect("the calls' labels"),
+        );
+        let tasks = Tasks::new();
+        let copy = Copy::open(opening, words, &tasks).await.expect("the copy");
+        Account {
+            cloud,
+            copy,
+            tasks,
+            _folder: folder,
+        }
+    }
+
+    /// The ask of `page` as [`MEMBER`], touched by `key` in this ledger.
+    fn touched(&self, page: &mut Page, key: &SoftKey) {
+        page.asked.member = MEMBER.into();
+        let message = message(&domain(&self.cloud), &page.asked);
+        page.asked.touch = key.sign(NAMESPACE, message.as_bytes());
+    }
+
+    /// Shuts the copy, and ends the account.
+    async fn end(&self) {
+        let within = Duration::from_secs(10);
+        self.tasks.stop(within).await.expect("the copy is shut");
+    }
+}
+
+impl Members for Account {
+    fn stand<'a>(
+        &'a self,
+        _: &'a Attached,
+        asked: &'a Asked,
+    ) -> BoxFuture<'a, Result<(), Unstanding>> {
+        Box::pin(self.copy.stand(asked))
+    }
+}
+
+/// The domain of the ledger that `cloud` holds: the digest of its first
+/// entry, which is the root of the tree over that entry alone.
+fn domain(cloud: &Cloud) -> String {
+    let root = cloud.root_at(1).0;
+    let digits: String = root.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{digits}")
+}
+
+/// The time `hh:mm` on the day of the ledgers' entries.
+fn at(hhmm: &str) -> String {
+    format!("2026-12-14T{hhmm}:00Z")
+}
+
+/// Writes a ledger of the one form, as the cloud and its owner write one:
+/// the owner's first key and role, a machine's key that they signed at the
+/// head of the first entry, and a team that they made.
+fn one_form(cloud: &Cloud) {
+    let (owner, machine) = (passkey(), key_line(&SoftKey::new(Made::Plain, 2)));
+    let signed = |namespace: &str, lines: &[&str]| {
+        let message: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        owner.sign(namespace, message.as_bytes())
+    };
+    cloud.write(
+        "v1.FirstKeyRegistered",
+        json!({
+            "member": MEMBER,
+            "credential": "credential-1",
+            "key": key_line(&owner),
+            "vouchedBy": { "is": "sign_in", "signedIn": at("08:55") },
+            "at": at("09:00"),
+        }),
+    );
+    let domain = domain(cloud);
+    cloud.write(
+        "v1.RoleGranted",
+        json!({
+            "member": MEMBER,
+            "role": "owner",
+            "givenBy": { "is": "membership", "signedIn": at("08:55") },
+            "at": at("09:00"),
+        }),
+    );
+    let registered = [
+        "timber-key/1",
+        "machine-registered",
+        &domain,
+        "deneb",
+        &machine,
+        "",
+        "",
+        "1",
+        &domain,
+        MEMBER,
+    ];
+    cloud.write(
+        "v1.MachineKeyRegistered",
+        json!({
+            "machine": "deneb",
+            "key": machine,
+            "size": 1,
+            "head": domain,
+            "by": MEMBER,
+            "signature": signed("timber-key", &registered),
+            "at": at("09:10"),
+        }),
+    );
+    let team = "team-00000000-0000-4000-8000-000000000001";
+    let made = [
+        "timber-grant/1",
+        "team-made",
+        &domain,
+        team,
+        "release",
+        "",
+        MEMBER,
+    ];
+    cloud.write(
+        "v1.TeamMade",
+        json!({
+            "team": team,
+            "name": "release",
+            "description": "",
+            "by": MEMBER,
+            "signature": signed("timber-grant", &made),
+            "at": at("09:20"),
+        }),
+    );
+}
+
+/// Writes the same member's first key in the ledger's form before, whose
+/// sign-in stood beside the key and not in what vouches for it.
+fn form_before(cloud: &Cloud) {
+    cloud.write(
+        "v1.FirstKeyRegistered",
+        json!({
+            "member": MEMBER,
+            "credential": "credential-1",
+            "key": key_line(&passkey()),
+            "signedIn": at("08:55"),
+            "at": at("09:00"),
+        }),
+    );
 }
 
 /// A computer attached to the drive `atlas`, its places over the fakes.
@@ -157,6 +338,12 @@ impl Computer {
             said: Arc::default(),
             _folder: folder,
         }
+    }
+
+    /// The computer, which checks each member by `account`'s ledger.
+    fn checking_by(mut self, account: &Arc<Account>) -> Computer {
+        self.relays.members = account.clone();
+        self
     }
 
     /// A desk of one connection of the computer.
@@ -367,6 +554,50 @@ async fn a_refusal_says_which_check_refused() {
         matches!(said.as_slice(), [line] if line.contains("acct-1") && line.contains("no head")),
         "{said:?}"
     );
+}
+
+/// A member whose key stands in the account's ledger, among a machine's key
+/// and a team, is offered the terminal, by the computer's own read of that
+/// ledger; a touch by any other key is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_member_of_the_ledger_is_let_in() {
+    let account = Arc::new(Account::new(one_form).await);
+    let computer = Computer::new().checking_by(&account);
+    let (place, _) = computer.fix("one");
+    let mut other = Page::new(&relay(1), &place);
+    account.touched(&mut other, &SoftKey::new(Made::Passkey, 3));
+    assert_eq!(refusal(&computer, other.asked).await, "touch");
+
+    let mut page = Page::new(&relay(2), &place);
+    account.touched(&mut page, &passkey());
+    let mut desk = computer.desk();
+    desk.asked(page.asked.clone());
+    let (name, offered) = frame(&mut desk).await;
+    let said = computer.said.lock().unwrap().clone();
+    assert_eq!(name, "v10.RelayOffered", "{offered} {said:?}");
+    assert!(said.is_empty(), "{said:?}");
+    page.open(&offered).line(&mut desk).await;
+    drop(desk);
+    account.end().await;
+}
+
+/// A ledger of the form before is not read, so no key of it stands: the ask
+/// is refused as `ledger`, and the line said names the entry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ledger_of_the_form_before_is_refused() {
+    let account = Arc::new(Account::new(form_before).await);
+    let computer = Computer::new().checking_by(&account);
+    let (place, _) = computer.fix("one");
+    let mut page = Page::new(&relay(1), &place);
+    account.touched(&mut page, &passkey());
+    assert_eq!(refusal(&computer, page.asked).await, "ledger");
+    let said = computer.said.lock().unwrap().clone();
+    assert!(
+        matches!(said.as_slice(), [line] if line.contains("acct-1")
+            && line.contains("entry `1`, `v1.FirstKeyRegistered`")),
+        "{said:?}"
+    );
+    account.end().await;
 }
 
 /// weir signs an offer over the bytes that flume salts the relay's keys
