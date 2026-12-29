@@ -1,0 +1,1044 @@
+--- stdout ---
+
+running 199 tests
+test codex_memories::the_pinned_codex_takes_both_keys ... ok
+test claims_boom::an_entry_moves_the_files_of_the_store_and_a_read_does_not ... ok
+test claude_words::the_pinned_release_asks_its_folder_trust_as_the_terminal_answers_it ... ok
+test claude_words::the_pinned_release_escapes_a_prompt_by_the_classes_flume_holds ... ok
+test claude_words::the_pinned_release_resumes_as_the_carry_reads_it ... ok
+test claude_words::the_pinned_release_takes_the_command_the_profile_builds ... ok
+test claude_words::the_pinned_release_holds_the_escape_of_a_prompts_text ... ok
+test claude_words::the_pinned_release_takes_the_efforts_the_profile_passes ... ok
+test claude_words::the_pinned_release_names_its_running_sessions_as_live_reads_them ... ok
+test claude_words::the_pinned_release_holds_the_modes_the_map_rests_on ... ok
+test claude_words::the_pinned_release_holds_the_usage_limit_words ... ok
+test claude_words::the_pinned_release_keeps_its_credentials_from_its_hooks ... ok
+test claude_words::the_pinned_release_holds_the_inbox_a_notice_is_posted_to ... ok
+test claude_words::the_pinned_release_hands_its_hooks_the_inputs_they_read ... ok
+test claude_words::the_pinned_release_takes_own_settings_as_the_profile_passes_them ... ok
+test claude_words::a_listed_starts_options_stand_in_the_release ... ok
+test claims_boom::the_boom_profile_passes_the_claim_store_scenarios ... ok
+test merge_queue_sluice::a_base_places_branch_forecast_over_a_scratch_repository has been running for over 60 seconds
+test merge_queue_sluice::a_base_places_branch_over_a_scratch_repository has been running for over 60 seconds
+test merge_queue_sluice::a_base_taken_into_a_base_places_branch_over_a_scratch_repository has been running for over 60 seconds
+test merge_queue_sluice::a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_collected has been running for over 60 seconds
+test merge_queue_sluice::a_close_sluice_refuses_keeps_the_branch_in_its_words has been running for over 60 seconds
+test merge_queue_sluice::a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal has been running for over 60 seconds
+test merge_queue_sluice::a_conflicts_base_revision_and_words_are_sluices has been running for over 60 seconds
+test merge_queue_sluice::a_failed_entry_is_given_with_sluices_notice_until_it_is_confirmed has been running for over 60 seconds
+test merge_queue_sluice::a_close_sluice_refuses_keeps_the_branch_in_its_words ... FAILED
+test merge_queue_sluice::a_landing_names_its_places_subject has been running for over 60 seconds
+test merge_queue_sluice::a_place_is_submitted_only_by_flume_host has been running for over 60 seconds
+test merge_queue_sluice::a_conflicts_base_revision_and_words_are_sluices ... FAILED
+test merge_queue_sluice::a_pull_request_with_no_entry_is_held_and_the_entry_taken_in_from_it_is_read_to_its_landing has been running for over 60 seconds
+test merge_queue_sluice::a_queue_the_settles_never_step_is_decided_by_sluices_host_process has been running for over 60 seconds
+test merge_queue_sluice::a_refresh_that_fails_is_answered_with_its_words has been running for over 60 seconds
+test merge_queue_sluice::a_settle_beside_the_stand_ins_submit_collects_at_most_the_outcome_its_answer_gives has been running for over 60 seconds
+test merge_queue_sluice::a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session has been running for over 60 seconds
+test merge_queue_sluice::a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal ... FAILED
+test merge_queue_sluice::a_landing_names_its_places_subject ... FAILED
+test merge_queue_sluice::a_failed_entry_is_given_with_sluices_notice_until_it_is_confirmed ... FAILED
+test merge_queue_sluice::a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session ... FAILED
+test merge_queue_sluice::a_queue_the_settles_never_step_is_decided_by_sluices_host_process ... FAILED
+test merge_queue_sluice::a_pull_request_with_no_entry_is_held_and_the_entry_taken_in_from_it_is_read_to_its_landing ... FAILED
+test merge_queue_sluice::a_settle_beside_the_stand_ins_submit_collects_at_most_the_outcome_its_answer_gives ... FAILED
+test merge_queue_sluice::a_base_taken_into_a_base_places_branch_over_a_scratch_repository ... FAILED
+test merge_queue_sluice::a_base_places_branch_over_a_scratch_repository ... FAILED
+test merge_queue_sluice::a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_collected ... FAILED
+test merge_queue_sluice::a_base_places_branch_forecast_over_a_scratch_repository ... FAILED
+test merge_queue_sluice::a_submission_from_a_rex_block_names_no_session has been running for over 60 seconds
+test merge_queue_sluice::a_submission_from_a_rex_block_names_no_session ... FAILED
+test merge_queue_sluice::a_take_in_conflict_over_a_scratch_repository has been running for over 60 seconds
+test merge_queue_sluice::an_open_of_a_branch_the_policy_names_no_table_for_is_refused_in_sluices_words has been running for over 60 seconds
+test merge_queue_sluice::an_open_of_a_branch_the_policy_names_no_table_for_is_refused_in_sluices_words ... FAILED
+test merge_queue_sluice::a_take_in_conflict_over_a_scratch_repository ... FAILED
+test merge_queue_sluice::a_refresh_that_fails_is_answered_with_its_words ... FAILED
+test place_git_worktree::a_fresh_clones_pins_are_installed_by_the_pinned_sluice ... ok
+test place_git_worktree::without_the_install_moon_is_not_there_to_answer_its_version ... ok
+test merge_queue_sluice::a_place_is_submitted_only_by_flume_host ... FAILED
+test merge_queue_sluice::every_branch_asked_at_once_is_read_from_sluice_hosts_socket_with_no_sluice_command has been running for over 60 seconds
+test merge_queue_sluice::s109_a_host_process_ended_with_work_in_play_lands_once_its_service_manager_starts_it_again has been running for over 60 seconds
+test merge_queue_sluice::every_branch_asked_at_once_is_read_from_sluice_hosts_socket_with_no_sluice_command ... FAILED
+test merge_queue_sluice::s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone has been running for over 60 seconds
+test merge_queue_sluice::the_sluice_fetchers_head_is_sluice_hosts_refresh has been running for over 60 seconds
+test merge_queue_sluice::the_sluice_profile_passes_the_base_place_scenarios has been running for over 60 seconds
+test merge_queue_sluice::the_sluice_profile_passes_the_claim_scenarios has been running for over 60 seconds
+test merge_queue_sluice::the_sluice_profile_passes_the_claim_scenarios ... FAILED
+test merge_queue_sluice::the_sluice_fetchers_head_is_sluice_hosts_refresh ... FAILED
+test merge_queue_sluice::the_sluice_profile_passes_the_merge_queue_scenarios has been running for over 60 seconds
+test merge_queue_sluice::what_the_policy_says_of_a_place has been running for over 60 seconds
+test open::s107_a_design_session_through_the_binary has been running for over 60 seconds
+test merge_queue_sluice::what_the_policy_says_of_a_place ... FAILED
+test open::s107_a_design_session_through_the_binary ... FAILED
+test open::s90_a_streams_view_through_the_binary has been running for over 60 seconds
+test open::s90_the_printed_window_through_the_binary has been running for over 60 seconds
+test open::s91_a_stream_under_the_printed_command_beside_one_under_herdr has been running for over 60 seconds
+test open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one has been running for over 60 seconds
+test open::s90_a_streams_view_through_the_binary ... FAILED
+test open::s90_the_printed_window_through_the_binary ... FAILED
+test open::s91_a_stream_under_the_printed_command_beside_one_under_herdr ... FAILED
+test open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one ... FAILED
+test terminal_herdr::a_command_run_in_a_herdr_pane_names_its_pane ... ok
+test terminal_herdr::a_command_runs_in_a_herdr_pane ... ok
+test terminal_herdr::a_client_the_command_runs_attaches_to_its_session ... ok
+test open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers has been running for over 60 seconds
+test open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers ... FAILED
+test terminal_herdr::a_name_herdr_refuses_refuses_attach_in_its_words ... ok
+test open_sessions::s105_the_agents_session_ended_within_the_hour_and_a_retry_answers has been running for over 60 seconds
+test stand_in::the_stand_in_under_herdr_takes_its_later_prompt_and_reports_its_state ... ok
+test terminal_herdr::a_dialog_before_the_prompt_waits_on_a_person_with_its_words ... ok
+test terminal_herdr::a_command_in_a_herdr_sessions_pane_is_named_as_its_agents_are_given ... ok
+test open_sessions::s105_the_agents_session_ended_within_the_hour_and_a_retry_answers ... FAILED
+test terminal_herdr::a_herdr_name_taken_refuses_the_open ... ok
+test terminal_herdr::a_herdr_call_that_never_answers_is_refused_within_its_bound ... ok
+test terminal_herdr::a_nix_wrapped_claude_starts_under_herdr_from_the_agent_profile ... ok
+test terminal_herdr::a_program_that_runs_another_in_its_place_is_refused_naming_it ... ok
+test terminal_herdr::a_pane_herdr_could_not_bring_back_reads_stopped ... ok
+test terminal_herdr::a_quiet_pane_with_nothing_delivered_is_not_ended ... ok
+test terminal_herdr::a_session_name_herdr_refuses_refuses_the_open_in_its_words ... ok
+test terminal_herdr::a_conversation_opens_beside_a_named_pane ... ok
+test terminal_herdr::a_launch_and_a_retry_each_send_their_agents_prompt_with_no_settle ... ok
+test open_sessions::s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_session has been running for over 60 seconds
+test open_sessions::s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_session ... FAILED
+test terminal_herdr::a_recipient_at_work_is_typed_nothing ... ok
+test terminal_herdr::a_shell_never_at_its_prompt_is_not_come_up_and_never_refused ... ok
+test terminal_herdr::a_session_that_does_not_run_holds_no_agent_and_is_not_started ... ok
+test terminal_herdr::a_recipient_on_another_server_is_sent_to_through_its_own_socket ... ok
+test terminal_herdr::a_role_runs_pane_moved_to_another_workspace_is_reached_by_its_address ... ok
+test terminal_herdr::a_streams_session_not_yet_running_is_started_for_attach ... ok
+test terminal_herdr::a_place_tidied_in_two_sessions_closes_its_tab_and_workspace_in_each ... ok
+test terminal_herdr::a_standing_agent_gone_is_not_given ... ok
+test terminal_herdr::a_shell_herdr_chose_is_refused_with_nothing_typed ... ok
+test terminal_herdr::a_standing_agent_is_found_by_its_name_and_reached ... ok
+test terminal_herdr::herdr_starts_omp_once_its_integration_is_installed ... ok
+test terminal_herdr::agents_in_of_a_herdr_that_refuses_or_does_not_answer_is_unread_in_its_words ... ok
+test terminal_herdr::herdrs_app_is_refused_and_starts_no_server ... ok
+test terminal_herdr::a_start_the_terminal_cannot_yet_take_is_asked_again_until_it_can ... ok
+test terminal_herdr::herdr_reads_the_process_its_program_runs_in ... ok
+test terminal_herdr::herdr_runs_the_launcher_in_the_programs_place ... ok
+test terminal_herdr::herdr_finds_what_an_unanswered_open_left ... ok
+test terminal_herdr::an_agent_herdr_lists_with_no_name_is_not_given ... ok
+test terminal_herdr::herdr_starts_a_program_in_its_hold ... ok
+test terminal_herdr::herdrs_open_keeps_its_agents_process ... ok
+test terminal_herdr::herdrs_watch_hears_its_agents_exit ... ok
+test stand_in::each_start_reads_its_own_script_from_the_scripts_folder has been running for over 60 seconds
+test terminal_herdr::an_agent_that_began_after_its_start_read_never_begun_is_begun_and_a_retry_leaves_it ... ok
+test stand_in::each_start_reads_its_own_script_from_the_scripts_folder ... FAILED
+test terminal_herdr::runs_of_a_herdr_that_does_not_answer_is_unread_within_two_seconds ... ok
+test terminal_herdr::runs_of_a_session_not_listed_reads_not_running_and_leaves_it_so ... ok
+test terminal_herdr::herdrs_watch_hears_its_pane_where_it_reads_no_process ... ok
+test terminal_herdr::herdrs_watch_never_takes_a_process_its_open_did_not_keep ... ok
+test terminal_herdr::runs_of_an_own_server_held_by_its_socket_reads_the_session_listed_there ... ok
+test terminal_herdr::herdrs_watched_send_sees_the_turn ... ok
+test terminal_herdr::instructions_of_many_lines_start_under_herdr_by_the_agent_profiles_file ... ok
+test terminal_herdr::instructions_of_twenty_thousand_characters_reach_the_agent_whole ... ok
+test terminal_herdr::a_startups_setup_is_given_by_status_while_its_server_runs ... ok
+test terminal_herdr::s39_a_folder_trust_question_drawn_late_is_answered_from_the_screen ... ok
+test terminal_herdr::s39_the_folder_trust_question_is_answered_and_the_agent_comes_up ... ok
+test terminal_herdr::s39_the_repositorys_form_of_the_question_is_answered ... ok
+test terminal_herdr::s39_a_folder_trust_question_drawn_after_herdr_reads_ready_is_answered ... ok
+test terminal_herdr::relay_types_each_of_flumes_key_names_into_a_pane ... ok
+test terminal_herdr::s39_a_folder_trust_question_herdr_does_not_see_is_answered_from_the_screen ... ok
+test terminal_herdr::places_on_two_bases_open_in_two_workspaces ... ok
+test stand_in::the_stand_in_begins_at_the_effort_passed_and_at_its_default_for_a_word_it_does_not_know has been running for over 60 seconds
+test merge_queue_sluice::s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone ... FAILED
+test stand_in::the_stand_in_begins_at_the_effort_passed_and_at_its_default_for_a_word_it_does_not_know ... FAILED
+test terminal_herdr::s40_the_bypass_warning_holds_the_start_with_its_lines ... ok
+test terminal_herdr::runs_of_several_sessions_reads_them_in_one_listing ... ok
+test terminal_herdr::runs_reads_a_running_session_and_the_own_session_by_its_name ... ok
+test terminal_herdr::s43_a_prompt_left_typed_is_cleared_before_each_sending ... ok
+test terminal_herdr::session_child ... ok
+test terminal_herdr::s45_a_program_that_never_comes_up_is_not_come_up_with_the_screen ... ok
+test terminal_herdr::system_startup_files_that_set_the_environment_again_leave_the_program_the_account_names ... ok
+test terminal_herdr::herdrs_watched_send_reads_no_turn ... ok
+test terminal_herdr::s40_a_wider_question_or_another_path_is_sent_no_key ... ok
+test terminal_herdr::the_own_session_is_attached_by_its_name_or_refused_by_its_socket ... ok
+test terminal_herdr::s46_a_pane_moved_to_another_workspace_is_found_by_its_agents_name ... ok
+test terminal_herdr::the_pinned_herdr_keeps_its_named_sessions_under_the_session_home ... ok
+test terminal_herdr::s48_a_persons_pane_in_the_places_tab_keeps_the_tab_named ... ok
+test terminal_herdr::s42_a_finished_turn_nobody_looked_at_delivers_and_the_next_stage_starts ... ok
+test terminal_herdr::unattended_by_the_hosts_watch_alone ... ok
+test terminal_herdr::s39_a_folder_trust_question_drawn_after_the_open_is_answered_at_a_settle ... ok
+test terminal_herdr::s48_a_persons_pane_keeps_the_workspace_named ... ok
+test terminal_rex::a_command_in_a_labelled_block_is_named_as_its_agent_is_given ... ok
+test terminal_rex::a_call_from_inside_another_servers_block_reaches_its_own_server_alone ... ok
+test terminal_rex::a_command_runs_in_a_rex_block ... ok
+test terminal_rex::a_program_that_exits_as_it_starts_is_never_begun_at_once ... ok
+test terminal_herdr::s47_the_last_place_on_a_base_closes_its_tab_and_workspace ... ok
+test terminal_herdr::the_program_a_nix_wrapper_of_the_settings_program_runs_opens ... ok
+test terminal_rex::a_done_agent_with_nothing_delivered_waits_and_no_settle_ends_it ... ok
+test terminal_rex::a_program_that_runs_another_in_its_place_is_refused_naming_it ... ok
+test terminal_rex::a_prompt_past_one_read_reaches_an_agent_that_takes_pastes_as_one_paste ... ok
+test terminal_herdr::s49_titles_follow_the_stage_and_a_clue_that_fails_fails_nothing ... ok
+test terminal_rex::a_prompt_past_sixty_thousand_bytes_reaches_an_agent_that_takes_pastes_as_one_paste ... ok
+test terminal_rex::a_recipient_block_at_work_is_typed_nothing ... ok
+test terminal_herdr::s82_two_streams_sessions_under_herdr ... ok
+test terminal_herdr::the_environment_is_set_on_the_pane_and_nothing_is_typed ... ok
+test terminal_rex::a_program_that_never_reports_is_never_begun_with_the_screen ... ok
+test terminal_rex::a_role_runs_address_reaches_its_block ... ok
+test terminal_rex::a_close_rex_cannot_make_is_refused ... ok
+test terminal_rex::a_sessions_server_is_started_where_none_answers ... ok
+test terminal_rex::a_second_agent_of_a_place_splits_its_window ... ok
+test terminal_rex::a_standing_agent_is_given_by_its_label ... ok
+test terminal_rex::attach_for_the_app_names_the_socket_to_add_where_no_app_is_a_client ... ok
+test terminal_herdr::the_pane_keeps_flumes_path_under_herdrs_default_and_login_shell_modes ... ok
+test terminal_herdr::the_row_follows_the_line ... ok
+test terminal_rex::a_server_started_again_restores_nothing ... ok
+test terminal_rex::an_agent_opens_beside_a_named_block ... ok
+test terminal_rex::rex_session_child ... ok
+test terminal_rex::no_variable_of_the_agent_stands_in_any_processs_arguments ... ok
+test terminal_rex::flumes_paste_writes_each_control_as_rexs_own_paste_writes_it ... ok
+test terminal_rex::relay_gives_the_blocks_screen_and_not_its_scrollback ... ok
+test terminal_rex::places_on_two_bases_open_in_two_rex_sessions ... ok
+test terminal_rex::rexs_watch_hears_its_blocks_exit_code ... ok
+test terminal_rex::rexs_readings_as_the_profile_reads_them ... ok
+test terminal_rex::rexs_watch_on_an_exited_block_hears_its_code_at_once ... ok
+test terminal_herdr::startup_files_that_put_another_claude_first_leave_the_program_the_settings_name ... ok
+test terminal_rex::a_text_past_sixty_thousand_bytes_arrives_whole ... ok
+test terminal_rex::runs_reads_three_parts_at_once_and_starts_none ... ok
+test terminal_rex::a_working_agent_is_sent_a_tell_with_no_ctrl_c ... ok
+test terminal_rex::a_rex_call_that_never_answers_is_refused_within_its_bound ... ok
+test terminal_rex::s47_the_last_place_on_a_base_closes_its_window_and_rex_session ... ok
+test terminal_rex::s39_the_repositorys_form_of_the_question_is_answered_under_rex ... ok
+test terminal_rex::s39_the_folder_trust_question_is_answered_and_the_agent_comes_up_under_rex ... ok
+test terminal_rex::the_pinned_rex_runs_at_api_revision_twelve_or_later ... ok
+test terminal_rex::rexs_watch_is_out_of_reach_while_its_server_does_not_answer ... ok
+test terminal_rex::a_recipient_block_is_sent_to_and_read_by_its_name ... ok
+test terminal_rex::s43_a_prompt_left_typed_is_cleared_before_each_sending_under_rex ... ok
+test terminal_herdr::s40_an_unknown_first_question_is_named_within_a_minute ... ok
+test terminal_rex::show_labels_the_places_window_and_its_bases_rex_session ... ok
+test terminal_rex::s48_a_persons_block_keeps_the_rex_session_named ... ok
+test terminal_rex::the_screen_is_the_blocks_last_rows ... ok
+test terminal_rex::the_stand_in_reports_its_state_to_rex ... ok
+test terminal_rex::two_opens_of_one_identity_leave_one_block ... ok
+test stand_in::the_stand_in_drives_one_stage has been running for over 60 seconds
+test terminal_rex::show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_answer ... ok
+test stand_in::the_stand_in_refuses_a_session_it_finds_no_transcript_of has been running for over 60 seconds
+test stand_in::the_stand_in_refuses_a_session_it_finds_no_transcript_of ... FAILED
+test terminal_rex::s39_a_folder_trust_question_drawn_after_the_open_is_answered_at_a_settle_under_rex ... ok
+test terminal_rex::the_rex_profile_passes_the_terminal_scenarios ... ok
+test terminal_herdr::the_herdr_profile_passes_the_terminal_scenarios ... ok
+test terminal_rex::s40_a_question_flume_does_not_answer_holds_the_start_under_rex ... ok
+test terminal_rex::relay_types_each_of_flumes_key_names_into_a_block ... ok
+test stand_in::the_stand_in_drives_one_stage ... FAILED
+test merge_queue_sluice::s109_a_host_process_ended_with_work_in_play_lands_once_its_service_manager_starts_it_again ... ok
+test walkthroughs::a_bare_change_runs_propose_apply_and_verify has been running for over 60 seconds
+test walkthroughs::a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr has been running for over 60 seconds
+test walkthroughs::a_change_runs_construct_code_and_verify has been running for over 60 seconds
+test walkthroughs::a_change_runs_with_what_its_stages_name has been running for over 60 seconds
+test walkthroughs::a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr ... FAILED
+test walkthroughs::a_failed_submission_goes_back_to_code_and_lands_on_the_second has been running for over 60 seconds
+test walkthroughs::a_change_runs_with_what_its_stages_name ... FAILED
+test walkthroughs::a_fix_lands_through_flumes_own_submission has been running for over 60 seconds
+test walkthroughs::a_fix_on_a_stream_under_rex_lands_through_the_binary has been running for over 60 seconds
+test walkthroughs::a_fix_on_a_stream_under_rex_lands_through_the_binary ... FAILED
+test walkthroughs::a_fix_runs_through_on_amp has been running for over 60 seconds
+test walkthroughs::a_fix_runs_through_on_amp ... FAILED
+test walkthroughs::a_fixs_store_agrees_with_status_as_it_lands has been running for over 60 seconds
+test walkthroughs::a_notice_reaches_a_fixs_agent_at_work has been running for over 60 seconds
+test walkthroughs::a_notice_reaches_a_session_with_its_draft_kept has been running for over 60 seconds
+test walkthroughs::a_notice_reaches_a_session_with_its_draft_kept ... FAILED
+test walkthroughs::a_person_reaches_a_fixs_agent_through_a_relay has been running for over 60 seconds
+test walkthroughs::a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary has been running for over 60 seconds
+test walkthroughs::a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary ... FAILED
+test walkthroughs::s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run has been running for over 60 seconds
+test walkthroughs::s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run ... FAILED
+test walkthroughs::a_fix_lands_through_flumes_own_submission ... FAILED
+test walkthroughs::a_fixs_store_agrees_with_status_as_it_lands ... FAILED
+test walkthroughs::a_person_reaches_a_fixs_agent_through_a_relay ... FAILED
+test walkthroughs::a_change_runs_construct_code_and_verify ... FAILED
+test walkthroughs::a_failed_submission_goes_back_to_code_and_lands_on_the_second ... FAILED
+test walkthroughs::a_bare_change_runs_propose_apply_and_verify ... FAILED
+test walkthroughs::a_notice_reaches_a_fixs_agent_at_work ... ok
+test merge_queue_sluice::the_sluice_profile_passes_the_base_place_scenarios ... FAILED
+test merge_queue_sluice::the_sluice_profile_passes_the_merge_queue_scenarios ... FAILED
+
+failures:
+
+---- merge_queue_sluice::a_close_sluice_refuses_keeps_the_branch_in_its_words stdout ----
+
+thread 'merge_queue_sluice::a_close_sluice_refuses_keeps_the_branch_in_its_words' (523668380) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- merge_queue_sluice::a_conflicts_base_revision_and_words_are_sluices stdout ----
+
+thread 'merge_queue_sluice::a_conflicts_base_revision_and_words_are_sluices' (523669457) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal stdout ----
+
+thread 'merge_queue_sluice::a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal' (523668673) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_landing_names_its_places_subject stdout ----
+
+thread 'merge_queue_sluice::a_landing_names_its_places_subject' (523670768) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_failed_entry_is_given_with_sluices_notice_until_it_is_confirmed stdout ----
+
+thread 'merge_queue_sluice::a_failed_entry_is_given_with_sluices_notice_until_it_is_confirmed' (523670466) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session stdout ----
+
+thread 'merge_queue_sluice::a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session' (523677230) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_queue_the_settles_never_step_is_decided_by_sluices_host_process stdout ----
+
+thread 'merge_queue_sluice::a_queue_the_settles_never_step_is_decided_by_sluices_host_process' (523673342) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_pull_request_with_no_entry_is_held_and_the_entry_taken_in_from_it_is_read_to_its_landing stdout ----
+
+thread 'merge_queue_sluice::a_pull_request_with_no_entry_is_held_and_the_entry_taken_in_from_it_is_read_to_its_landing' (523673325) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_settle_beside_the_stand_ins_submit_collects_at_most_the_outcome_its_answer_gives stdout ----
+
+thread 'merge_queue_sluice::a_settle_beside_the_stand_ins_submit_collects_at_most_the_outcome_its_answer_gives' (523674171) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_base_taken_into_a_base_places_branch_over_a_scratch_repository stdout ----
+
+thread 'merge_queue_sluice::a_base_taken_into_a_base_places_branch_over_a_scratch_repository' (523665401) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_base_places_branch_over_a_scratch_repository stdout ----
+
+thread 'merge_queue_sluice::a_base_places_branch_over_a_scratch_repository' (523664476) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_collected stdout ----
+
+thread 'merge_queue_sluice::a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_collected' (523667153) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_base_places_branch_forecast_over_a_scratch_repository stdout ----
+
+thread 'merge_queue_sluice::a_base_places_branch_forecast_over_a_scratch_repository' (523663436) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_submission_from_a_rex_block_names_no_session stdout ----
+
+thread 'merge_queue_sluice::a_submission_from_a_rex_block_names_no_session' (523685256) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::an_open_of_a_branch_the_policy_names_no_table_for_is_refused_in_sluices_words stdout ----
+
+thread 'merge_queue_sluice::an_open_of_a_branch_the_policy_names_no_table_for_is_refused_in_sluices_words' (523687774) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_take_in_conflict_over_a_scratch_repository stdout ----
+
+thread 'merge_queue_sluice::a_take_in_conflict_over_a_scratch_repository' (523686309) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_refresh_that_fails_is_answered_with_its_words stdout ----
+
+thread 'merge_queue_sluice::a_refresh_that_fails_is_answered_with_its_words' (523674166) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::a_place_is_submitted_only_by_flume_host stdout ----
+
+thread 'merge_queue_sluice::a_place_is_submitted_only_by_flume_host' (523671459) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::every_branch_asked_at_once_is_read_from_sluice_hosts_socket_with_no_sluice_command stdout ----
+
+thread 'merge_queue_sluice::every_branch_asked_at_once_is_read_from_sluice_hosts_socket_with_no_sluice_command' (523721859) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::the_sluice_profile_passes_the_claim_scenarios stdout ----
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_claim_scenarios' (523727399) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_claim_scenarios' (523727399) panicked at crates/flume-conformance/src/scenario.rs:75:5:
+1 of 1 merge queue's claims scenarios failed:
+  merge queue: a claim stands until its release: it panicked: the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::the_sluice_fetchers_head_is_sluice_hosts_refresh stdout ----
+
+thread 'merge_queue_sluice::the_sluice_fetchers_head_is_sluice_hosts_refresh' (523727074) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::what_the_policy_says_of_a_place stdout ----
+
+thread 'merge_queue_sluice::what_the_policy_says_of_a_place' (523730245) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- open::s107_a_design_session_through_the_binary stdout ----
+
+thread 'open::s107_a_design_session_through_the_binary' (523731058) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- open::s90_a_streams_view_through_the_binary stdout ----
+
+thread 'open::s90_a_streams_view_through_the_binary' (523732041) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- open::s90_the_printed_window_through_the_binary stdout ----
+
+thread 'open::s90_the_printed_window_through_the_binary' (523732280) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- open::s91_a_stream_under_the_printed_command_beside_one_under_herdr stdout ----
+
+thread 'open::s91_a_stream_under_the_printed_command_beside_one_under_herdr' (523732397) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one stdout ----
+
+thread 'open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one' (523732559) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers stdout ----
+
+thread 'open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers' (523735270) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- open_sessions::s105_the_agents_session_ended_within_the_hour_and_a_retry_answers stdout ----
+
+thread 'open_sessions::s105_the_agents_session_ended_within_the_hour_and_a_retry_answers' (523736906) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- open_sessions::s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_session stdout ----
+
+thread 'open_sessions::s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_session' (523746621) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- stand_in::each_start_reads_its_own_script_from_the_scripts_folder stdout ----
+
+thread 'stand_in::each_start_reads_its_own_script_from_the_scripts_folder' (523759682) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone stdout ----
+
+thread 'merge_queue_sluice::s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone' (523726408) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- stand_in::the_stand_in_begins_at_the_effort_passed_and_at_its_default_for_a_word_it_does_not_know stdout ----
+
+thread 'stand_in::the_stand_in_begins_at_the_effort_passed_and_at_its_default_for_a_word_it_does_not_know' (523766974) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- stand_in::the_stand_in_refuses_a_session_it_finds_no_transcript_of stdout ----
+
+thread 'stand_in::the_stand_in_refuses_a_session_it_finds_no_transcript_of' (523784958) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- stand_in::the_stand_in_drives_one_stage stdout ----
+
+thread 'stand_in::the_stand_in_drives_one_stage' (523782720) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr stdout ----
+
+thread 'walkthroughs::a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr' (523952524) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_change_runs_with_what_its_stages_name stdout ----
+
+thread 'walkthroughs::a_change_runs_with_what_its_stages_name' (523954303) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_fix_on_a_stream_under_rex_lands_through_the_binary stdout ----
+
+thread 'walkthroughs::a_fix_on_a_stream_under_rex_lands_through_the_binary' (523959529) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_fix_runs_through_on_amp stdout ----
+
+thread 'walkthroughs::a_fix_runs_through_on_amp' (523981629) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_notice_reaches_a_session_with_its_draft_kept stdout ----
+
+thread 'walkthroughs::a_notice_reaches_a_session_with_its_draft_kept' (523999215) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary stdout ----
+
+thread 'walkthroughs::a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary' (524006392) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run stdout ----
+
+thread 'walkthroughs::s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run' (524017296) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_fix_lands_through_flumes_own_submission stdout ----
+
+thread 'walkthroughs::a_fix_lands_through_flumes_own_submission' (523957767) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_fixs_store_agrees_with_status_as_it_lands stdout ----
+
+thread 'walkthroughs::a_fixs_store_agrees_with_status_as_it_lands' (523987648) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_person_reaches_a_fixs_agent_through_a_relay stdout ----
+
+thread 'walkthroughs::a_person_reaches_a_fixs_agent_through_a_relay' (524002315) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_change_runs_construct_code_and_verify stdout ----
+
+thread 'walkthroughs::a_change_runs_construct_code_and_verify' (523954149) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_failed_submission_goes_back_to_code_and_lands_on_the_second stdout ----
+
+thread 'walkthroughs::a_failed_submission_goes_back_to_code_and_lands_on_the_second' (523956870) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- walkthroughs::a_bare_change_runs_propose_apply_and_verify stdout ----
+
+thread 'walkthroughs::a_bare_change_runs_propose_apply_and_verify' (523951789) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::the_sluice_profile_passes_the_base_place_scenarios stdout ----
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_base_place_scenarios' (523727287) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_base_place_scenarios' (523727287) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_base_place_scenarios' (523727287) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_base_place_scenarios' (523727287) panicked at crates/flume-conformance/src/scenario.rs:75:5:
+3 of 7 merge queue's base place scenarios failed:
+  merge queue: open makes a branch at its base's current revision, close removes it into the base, and a second close answers it gone: it panicked: the resident did not end within a minute of its SIGTERM
+  merge queue: open of a branch already present is refused in the merge queue's words, the branch as it was: it panicked: the resident did not end within a minute of its SIGTERM
+  merge queue: a branch submitted by name at its revision, from the repository, is held with no wait and read-submission of it gives it: it panicked: the resident did not end within a minute of its SIGTERM
+
+---- merge_queue_sluice::the_sluice_profile_passes_the_merge_queue_scenarios stdout ----
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_merge_queue_scenarios' (523729917) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_merge_queue_scenarios' (523729917) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_merge_queue_scenarios' (523729917) panicked at crates/flume/tests/profiles/tools/../../common/resident.rs:127:13:
+the resident did not end within a minute of its SIGTERM
+
+thread 'merge_queue_sluice::the_sluice_profile_passes_the_merge_queue_scenarios' (523729917) panicked at crates/flume-conformance/src/scenario.rs:75:5:
+3 of 20 merge queue scenarios failed:
+  merge queue: submit holds no wait, answering once the merge queue holds the submission: it panicked: the resident did not end within a minute of its SIGTERM
+  merge queue: submit carries its priority, and the record gives it with the head: it panicked: the resident did not end within a minute of its SIGTERM
+  merge queue: the inbox gives a landing, with the commit it landed as and the submission it decides, again until the place confirms it and never after: it panicked: the resident did not end within a minute of its SIGTERM
+
+
+failures:
+    merge_queue_sluice::a_base_places_branch_forecast_over_a_scratch_repository
+    merge_queue_sluice::a_base_places_branch_over_a_scratch_repository
+    merge_queue_sluice::a_base_taken_into_a_base_places_branch_over_a_scratch_repository
+    merge_queue_sluice::a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_collected
+    merge_queue_sluice::a_close_sluice_refuses_keeps_the_branch_in_its_words
+    merge_queue_sluice::a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal
+    merge_queue_sluice::a_conflicts_base_revision_and_words_are_sluices
+    merge_queue_sluice::a_failed_entry_is_given_with_sluices_notice_until_it_is_confirmed
+    merge_queue_sluice::a_landing_names_its_places_subject
+    merge_queue_sluice::a_place_is_submitted_only_by_flume_host
+    merge_queue_sluice::a_pull_request_with_no_entry_is_held_and_the_entry_taken_in_from_it_is_read_to_its_landing
+    merge_queue_sluice::a_queue_the_settles_never_step_is_decided_by_sluices_host_process
+    merge_queue_sluice::a_refresh_that_fails_is_answered_with_its_words
+    merge_queue_sluice::a_settle_beside_the_stand_ins_submit_collects_at_most_the_outcome_its_answer_gives
+    merge_queue_sluice::a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session
+    merge_queue_sluice::a_submission_from_a_rex_block_names_no_session
+    merge_queue_sluice::a_take_in_conflict_over_a_scratch_repository
+    merge_queue_sluice::an_open_of_a_branch_the_policy_names_no_table_for_is_refused_in_sluices_words
+    merge_queue_sluice::every_branch_asked_at_once_is_read_from_sluice_hosts_socket_with_no_sluice_command
+    merge_queue_sluice::s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone
+    merge_queue_sluice::the_sluice_fetchers_head_is_sluice_hosts_refresh
+    merge_queue_sluice::the_sluice_profile_passes_the_base_place_scenarios
+    merge_queue_sluice::the_sluice_profile_passes_the_claim_scenarios
+    merge_queue_sluice::the_sluice_profile_passes_the_merge_queue_scenarios
+    merge_queue_sluice::what_the_policy_says_of_a_place
+    open::s107_a_design_session_through_the_binary
+    open::s90_a_streams_view_through_the_binary
+    open::s90_the_printed_window_through_the_binary
+    open::s91_a_stream_under_the_printed_command_beside_one_under_herdr
+    open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one
+    open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers
+    open_sessions::s105_the_agents_session_ended_within_the_hour_and_a_retry_answers
+    open_sessions::s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_session
+    stand_in::each_start_reads_its_own_script_from_the_scripts_folder
+    stand_in::the_stand_in_begins_at_the_effort_passed_and_at_its_default_for_a_word_it_does_not_know
+    stand_in::the_stand_in_drives_one_stage
+    stand_in::the_stand_in_refuses_a_session_it_finds_no_transcript_of
+    walkthroughs::a_bare_change_runs_propose_apply_and_verify
+    walkthroughs::a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr
+    walkthroughs::a_change_runs_construct_code_and_verify
+    walkthroughs::a_change_runs_with_what_its_stages_name
+    walkthroughs::a_failed_submission_goes_back_to_code_and_lands_on_the_second
+    walkthroughs::a_fix_lands_through_flumes_own_submission
+    walkthroughs::a_fix_on_a_stream_under_rex_lands_through_the_binary
+    walkthroughs::a_fix_runs_through_on_amp
+    walkthroughs::a_fixs_store_agrees_with_status_as_it_lands
+    walkthroughs::a_notice_reaches_a_session_with_its_draft_kept
+    walkthroughs::a_person_reaches_a_fixs_agent_through_a_relay
+    walkthroughs::a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary
+    walkthroughs::s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run
+
+test result: FAILED. 149 passed; 50 failed; 0 ignored; 0 measured; 0 filtered out; finished in 393.45s
+
+--- stderr ---
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling memchr v2.8.3
+   Compiling smallvec v1.16.4
+   Compiling regex-syntax v0.8.11
+   Compiling aho-corasick v1.1.5
+   Compiling zeroize v1.9.2
+   Compiling regex-automata v0.4.18
+   Compiling once_cell v1.21.4
+   Compiling version_check v0.9.5
+   Compiling itoa v1.0.18
+   Compiling typenum v1.20.1
+   Compiling scopeguard v1.2.0
+   Compiling syn v3.0.10
+   Compiling rand_core v0.10.1
+   Compiling autocfg v1.5.1
+   Compiling getrandom v0.4.3
+   Compiling parking_lot_core v0.9.12
+   Compiling allocator-api2 v0.2.21
+   Compiling subtle v2.6.1
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.3
+   Compiling lock_api v0.4.14
+   Compiling generic-array v0.14.7
+   Compiling bitflags v2.13.2
+   Compiling parking_lot v0.12.5
+   Compiling hashbrown v0.17.1
+   Compiling syn v2.0.119
+   Compiling errno v0.3.15
+   Compiling stable_deref_trait v1.2.1
+   Compiling bstr v1.14.0
+   Compiling crypto-common v0.1.7
+   Compiling fastrand v2.5.0
+   Compiling const-oid v0.9.6
+   Compiling serde_core v1.0.229
+   Compiling gix-error v0.5.3
+   Compiling block-buffer v0.10.4
+   Compiling getrandom v0.2.17
+   Compiling pin-project-lite v0.2.17
+   Compiling digest v0.10.7
+   Compiling tinyvec v1.13.3
+   Compiling unicode-normalization v0.1.26
+   Compiling prodash v31.0.1
+   Compiling serde v1.0.229
+   Compiling percent-encoding v2.3.2
+   Compiling gix-utils v0.5.3
+   Compiling serde_derive v1.0.229
+   Compiling cpufeatures v0.2.17
+   Compiling indexmap v2.14.2
+   Compiling crossbeam-utils v0.8.23
+   Compiling zmij v1.0.23
+   Compiling gix-trace v0.3.2
+   Compiling gix-validate v0.13.2
+   Compiling jiff-core v0.1.8
+   Compiling serde_json v1.0.154
+   Compiling jiff v0.2.46
+   Compiling gix-path v0.14.2
+   Compiling bytes v1.12.1
+   Compiling rustix v1.1.6
+   Compiling sha2 v0.10.9
+   Compiling num-traits v0.2.19
+   Compiling lock_api v0.5.0
+   Compiling parking_lot_core v0.10.0
+   Compiling same-file v1.0.6
+   Compiling parking_lot v0.13.0
+   Compiling walkdir v2.5.1
+   Compiling crossbeam-channel v0.5.17
+   Compiling rand_core v0.6.4
+   Compiling synstructure v0.14.0
+   Compiling gix-parallel v0.50.2
+   Compiling tempfile v3.27.0
+   Compiling futures-core v0.3.34
+   Compiling getrandom v0.3.4
+   Compiling zerocopy v0.8.63
+   Compiling heapless v0.8.0
+   Compiling find-msvc-tools v0.1.16
+   Compiling byteorder v1.5.1
+   Compiling shlex v2.0.1
+   Compiling cc v1.12.0
+   Compiling hash32 v0.3.1
+   Compiling gix-fs v0.24.1
+   Compiling faster-hex v0.10.1
+   Compiling fnv v1.0.7
+   Compiling zerofrom-derive v0.1.8
+   Compiling heck v0.5.0
+   Compiling thiserror v2.0.21
+   Compiling yoke-derive v0.8.4
+   Compiling thiserror-impl v2.0.21
+   Compiling zerofrom v0.1.8
+   Compiling tokio-macros v2.7.2
+   Compiling signal-hook-registry v1.4.8
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.5
+   Compiling futures-sink v0.3.34
+   Compiling sha1dc v0.1.5
+   Compiling yoke v0.8.4
+   Compiling tokio v1.54.1
+   Compiling gix-quote v0.10.2
+   Compiling hybrid-array v0.4.15
+   Compiling gix-hash v0.28.1
+   Compiling hashbrown v0.14.5
+   Compiling futures-channel v0.3.34
+   Compiling num-integer v0.1.47
+   Compiling zerovec-derive v0.11.7
+   Compiling futures-macro v0.3.34
+   Compiling dashmap v6.2.1
+   Compiling futures-task v0.3.34
+   Compiling slab v0.4.12
+   Compiling semver v1.0.28
+   Compiling futures-io v0.3.34
+   Compiling base64 v0.22.1
+   Compiling rustc_version v0.4.1
+   Compiling futures-util v0.3.34
+   Compiling zerovec v0.11.9
+   Compiling gix-tempfile v26.0.1
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling signature v2.2.0
+   Compiling tracing-attributes v0.1.31
+   Compiling hmac v0.12.1
+   Compiling displaydoc v0.2.7
+   Compiling der v0.7.10
+   Compiling regex v1.13.1
+   Compiling tracing-core v0.1.36
+   Compiling const-oid v0.10.2
+   Compiling digest v0.11.3
+   Compiling tracing v0.1.44
+   Compiling curve25519-dalek v4.1.3
+   Compiling num-bigint v0.4.8
+   Compiling gix-command v0.12.2
+   Compiling ff v0.13.1
+   Compiling gix-date v0.18.1
+   Compiling inout v0.1.4
+   Compiling ahash v0.8.12
+   Compiling cpufeatures v0.3.1
+   Compiling ref-cast v1.0.27
+   Compiling base16ct v0.2.0
+   Compiling strsim v0.11.1
+   Compiling sec1 v0.7.3
+   Compiling num-rational v0.4.2
+   Compiling gix-actor v0.44.1
+   Compiling cipher v0.4.4
+   Compiling group v0.13.0
+   Compiling hkdf v0.12.4
+   Compiling num-iter v0.1.46
+   Compiling gix-hashtable v0.18.1
+   Compiling num-complex v0.4.6
+   Compiling crypto-bigint v0.5.5
+   Compiling ref-cast-impl v1.0.27
+   Compiling data-encoding v2.11.1
+   Compiling core-foundation-sys v0.8.7
+   Compiling num v0.4.3
+   Compiling gix-object v0.66.1
+   Compiling elliptic-curve v0.13.8
+   Compiling tinystr v0.8.5
+   Compiling ed25519 v2.2.3
+   Compiling ring v0.17.14
+   Compiling http v1.5.0
+   Compiling memmap2 v0.9.12
+   Compiling jsonschema-value v0.60.2
+   Compiling unicode-general-category v1.1.0
+   Compiling base64ct v1.8.3
+   Compiling writeable v0.6.4
+   Compiling ident_case v1.0.1
+   Compiling utf_types v1.0.0
+   Compiling either v1.19.0
+   Compiling litemap v0.8.3
+   Compiling borrow-or-share v0.2.4
+   Compiling bit-vec v0.8.0
+   Compiling fluent-uri v0.4.1
+   Compiling utf8_iter v1.1.0
+   Compiling icu_locale_core v2.4.0
+   Compiling bit-set v0.8.0
+   Compiling darling_core v0.20.11
+   Compiling pem-rfc7468 v0.7.0
+   Compiling ed25519-dalek v2.2.0
+   Compiling fraction v0.17.0
+   Compiling spki v0.7.3
+   Compiling zerotrie v0.2.5
+   Compiling rfc6979 v0.4.0
+   Compiling potential_utf v0.1.6
+   Compiling strum_macros v0.28.0
+   Compiling rustls-pki-types v1.16.0
+   Compiling micromap v0.3.0
+   Compiling outref v0.5.2
+   Compiling icu_properties_data v2.4.0
+   Compiling httparse v1.10.1
+   Compiling vsimd v0.8.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling num-cmp v0.1.0
+   Compiling winnow v1.0.4
+   Compiling bytecount v0.6.9
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling uuid-simd v0.8.0
+   Compiling strum v0.28.0
+   Compiling referencing v0.60.2
+   Compiling icu_collections v2.4.0
+   Compiling icu_provider v2.4.0
+   Compiling ecdsa v0.16.9
+   Compiling darling_macro v0.20.11
+   Compiling ssh-encoding v0.2.0
+   Compiling fancy-regex v0.19.2
+   Compiling primeorder v0.13.6
+   Compiling email_address v0.2.9
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling jsonschema-regex v0.60.2
+   Compiling glob v0.3.4
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling untrusted v0.9.0
+   Compiling clang-sys v1.9.1
+   Compiling p256 v0.13.2
+   Compiling jsonschema v0.60.2
+   Compiling ssh-cipher v0.2.0
+   Compiling darling v0.20.11
+   Compiling sha2 v0.11.1
+   Compiling serde_spanned v1.1.2
+   Compiling num-conv v0.2.2
+   Compiling powerfmt v0.2.1
+   Compiling rustls v0.23.46
+   Compiling deranged v0.5.9
+   Compiling time-core v0.1.9
+   Compiling rustls-webpki v0.103.17
+   Compiling toml v1.1.8+spec-1.1.0
+   Compiling time v0.3.55
+   Compiling icu_normalizer v2.4.0
+   Compiling derive_builder_core v0.20.2
+   Compiling icu_properties v2.4.0
+   Compiling ssh-key v0.6.7
+   Compiling livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling log v0.4.35
+   Compiling minimal-lexical v0.2.1
+   Compiling sha1_smol v1.0.1
+   Compiling nom v7.1.3
+   Compiling uuid v1.29.3
+   Compiling livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling idna_adapter v1.2.2
+   Compiling derive_builder_macro v0.20.2
+   Compiling http-body v1.1.0
+   Compiling gix-lock v26.0.1
+   Compiling strum_macros v0.27.2
+   Compiling gix-chunk v0.10.2
+   Compiling libloading v0.8.9
+   Compiling bindgen v0.72.1
+   Compiling nonempty v0.12.0
+   Compiling strum v0.27.2
+   Compiling derive_builder v0.20.2
+   Compiling weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling idna v1.1.0
+   Compiling cexpr v0.6.0
+   Compiling itertools v0.13.0
+   Compiling gix-glob v0.29.1
+   Compiling form_urlencoded v1.2.2
+   Compiling rustversion v1.0.23
+   Compiling tower-service v0.3.3
+   Compiling rustc-hash v2.1.3
+   Compiling unicode-bom v2.0.3
+   Compiling shlex v1.3.0
+   Compiling base64 v0.23.1
+   Compiling try-lock v0.2.5
+   Compiling want v0.3.2
+   Compiling url v2.5.8
+   Compiling croner v4.0.3
+   Compiling futures-executor v0.3.34
+   Compiling atomic-waker v1.1.2
+   Compiling cfg_aliases v0.2.2
+   Compiling vcpkg v0.2.15
+   Compiling weir-words v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling pkg-config v0.3.34
+   Compiling weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling hyper v1.12.0
+   Compiling weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling tokio-rustls v0.26.6
+   Compiling gix-commitgraph v0.41.0
+   Compiling core-foundation v0.10.1
+   Compiling security-framework-sys v2.17.0
+   Compiling sync_wrapper v1.0.2
+   Compiling ipnet v2.12.2
+   Compiling tower-layer v0.3.3
+   Compiling weir-duration v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling foldhash v0.1.5
+   Compiling tower v0.5.3
+   Compiling hashbrown v0.15.5
+   Compiling weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling hyper-util v0.1.21
+   Compiling gix-revwalk v0.37.0
+   Compiling security-framework v3.7.0
+   Compiling gix-attributes v0.37.1
+   Compiling gix-sec v0.16.1
+   Compiling libsqlite3-sys v0.35.0
+   Compiling filetime v0.2.30
+   Compiling thiserror v1.0.69
+   Compiling hyper-rustls v0.27.10
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling tower-http v0.6.11
+   Compiling hashlink v0.10.0
+   Compiling gix-ref v0.69.1
+   Compiling http-body-util v0.1.5
+   Compiling gix-config-value v0.21.2
+   Compiling thiserror-impl v1.0.69
+   Compiling chacha20 v0.10.2
+   Compiling fallible-iterator v0.3.0
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling faster-hex v2.1.0
+   Compiling rand v0.10.4
+   Compiling gix-packetline v0.24.2
+   Compiling reqwest v0.13.5
+   Compiling rusqlite v0.37.0
+   Compiling gix-traverse v0.63.0
+   Compiling encoding_rs v0.8.44
+   Compiling futures v0.3.34
+   Compiling weir-engine v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling webpki-roots v1.0.12
+   Compiling iana-time-zone v0.1.65
+   Compiling gix-bitmap v0.6.2
+   Compiling memoffset v0.9.1
+   Compiling base64 v0.21.7
+   Compiling crossbeam-epoch v0.9.21
+   Compiling anyhow v1.0.104
+   Compiling gix-index v0.57.0
+   Compiling chrono v0.4.45
+   Compiling livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling gix-pathspec v0.22.1
+   Compiling weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling nix v0.31.4
+   Compiling nix v0.32.0
+   Compiling gix-ignore v0.24.1
+   Compiling sha1 v0.11.0
+   Compiling tokio-util v0.7.20
+   Compiling ppv-lite86 v0.2.21
+   Compiling rand_core v0.9.5
+   Compiling crossbeam-deque v0.8.8
+   Compiling simdutf8 v0.1.5
+   Compiling crc32fast v1.5.6
+   Compiling ryu-js v1.0.4
+   Compiling multiversion_no_op v1.0.0
+   Compiling serde_json_canonicalizer v0.4.1
+   Compiling livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling rand_chacha v0.9.0
+   Compiling tungstenite v0.30.0
+   Compiling gix-worktree v0.58.0
+   Compiling signed_note v0.2.0
+   Compiling tlog_tiles v0.2.0
+   Compiling webpki-roots v0.26.11
+   Compiling flume-events v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F274/crates/flume-events)
+   Compiling itertools v0.15.0
+   Compiling opentelemetry v0.33.1
+   Compiling gix-url v0.40.1
+   Compiling hashbrown v0.16.1
+   Compiling utf8parse v0.2.2
+   Compiling zlib-rs v0.6.9
+   Compiling weir-decide v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling arrayvec v0.7.9
+   Compiling uluru v3.1.0
+   Compiling prost-derive v0.14.6
+   Compiling anstyle-parse v1.0.0
+   Compiling clru v0.6.3
+   Compiling gix-filter v0.36.1
+   Compiling weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling tokio-tungstenite v0.30.0
+   Compiling rand v0.9.5
+   Compiling gix-zlib v0.3.0
+   Compiling weir-kinds v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling gix-discover v0.57.1
+   Compiling backon v1.7.0
+   Compiling weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling gix-imara-diff v0.3.4
+   Compiling universal-hash v0.5.1
+   Compiling colorchoice v1.0.5
+   Compiling siphasher v1.0.4
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling opaque-debug v0.3.1
+   Compiling anstyle v1.0.14
+   Compiling anstyle-query v1.1.5
+   Compiling gix-diff v0.69.0
+   Compiling polyval v0.6.2
+   Compiling anstream v1.0.0
+   Compiling phf_shared v0.12.1
+   Compiling weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling gix-dir v0.31.0
+   Compiling gix-pack v0.76.0
+   Compiling opentelemetry_sdk v0.33.1
+   Compiling process-wrap v11.0.0
+   Compiling livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling prost v0.14.6
+   Compiling gix-transport v0.61.0
+   Compiling livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling gix-config v0.62.2
+   Compiling flume-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F274/crates/flume-seams)
+   Compiling arc-swap v1.9.5
+   Compiling gix-shallow v0.15.1
+   Compiling gix-refspec v0.47.1
+   Compiling gix-macros v0.2.2
+   Compiling async-trait v0.1.92
+   Compiling objc2-core-foundation v0.3.2
+   Compiling clap_lex v1.1.1
+   Compiling chrono-tz v0.10.4
+   Compiling notify v9.0.0
+   Compiling rlimit v0.11.0
+   Compiling objc2-core-services v0.3.2
+   Compiling weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling clap_builder v4.6.7
+   Compiling opentelemetry-http v0.33.1
+   Compiling gix-protocol v0.67.0
+   Compiling gix-submodule v0.36.1
+   Compiling gix-odb v0.86.0
+   Compiling opentelemetry-proto v0.33.1
+   Compiling gix-status v0.36.0
+   Compiling phf v0.12.1
+   Compiling ghash v0.5.1
+   Compiling gix-revision v0.51.0
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling clap_derive v4.6.7
+   Compiling aead v0.5.2
+   Compiling notify-types v2.3.1
+   Compiling httpdate v1.0.3
+   Compiling xxhash-rust v0.8.21
+   Compiling flume v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F274/crates/flume)
+   Compiling weir-ledger v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling clap v4.6.7
+   Compiling opentelemetry-otlp v0.33.1
+   Compiling aes-gcm v0.10.3
+   Compiling gix v0.89.0
+   Compiling flume-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F274/crates/flume-core)
+   Compiling flume-host-socket v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F274/crates/flume-host-socket)
+   Compiling toml_edit v0.25.18+spec-1.1.0
+   Compiling sha1 v0.10.7
+   Compiling weir-pack v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+   Compiling wait-timeout v0.2.1
+   Compiling quick-error v1.2.3
+   Compiling bit-vec v0.10.2
+   Compiling rusty-fork v0.3.1
+   Compiling bit-set v0.11.1
+   Compiling flume-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F274/crates/flume-fakes)
+   Compiling ureq-proto v0.7.1
+   Compiling rand_xorshift v0.5.0
+   Compiling unarray v0.1.4
+   Compiling utf8-zero v0.8.1
+   Compiling core_detect v1.0.0
+   Compiling proptest v1.12.0
+   Compiling ureq v3.5.2
+   Compiling command-fds v0.3.3
+   Compiling flume-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F274/crates/flume-conformance)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 37s
+     Running tests/profiles/tools/main.rs (target/tools/debug/deps/tools-bcd318547bcdc841)
+error: test failed, to rerun pass `-p flume --test tools`
