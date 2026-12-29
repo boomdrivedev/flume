@@ -183,7 +183,10 @@ of the host user's
 `.config/sluice.toml` SHALL require `site:release` of `main` and of
 `bolt/*` on `linux-x64` alone, which the pool `forge` runs by
 `.github/workflows/sluice.yml`
-(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`). From
+28 December 2026, while GitHub's jobs can't fetch moon's plugins at their
+old address, both `required` lists SHALL hold `site:release` as a comment
+alone, until a sluice that gives the new address runs in those jobs.
 `site:release` SHALL install the packages `site/bun.lock` locks for the
 build, frozen, with the pool's network, build the site, and pack
 `dist/` as `site/flume-site.tar.gz`, the output of timber's component `site`
@@ -191,7 +194,7 @@ build, frozen, with the pool's network, build the site, and pack
 
 #### Scenario: A candidate of main or of a bolt that changes the site
 
-- **WHEN** main's gate or a bolt's tests a candidate whose change touches `site/`
+- **WHEN** main's gate or a bolt's, requiring `site:release`, tests a candidate whose change touches `site/`
 - **THEN** sluice dispatches `site:release` to the pool's `linux-x64`, the build checks every internal link, the checks job's timber push step sends the archive's cache entry to timber's store, and the pool's signed verdict of it counts for the landing
 
 ### Requirement: Cheap checks run on the hosts and the pool's on proto
@@ -206,7 +209,7 @@ Linux and heavy tests on GitHub's pool"
 #### Scenario: Where a candidate's checks run
 
 - **WHEN** main's gate or a bolt's tests a candidate
-- **THEN** the hosts run `#check-static`, `#check-openspec` and, for main, `#check-fast` and `#check-tools`, and the pool `forge`, set up by proto, runs `site:release`
+- **THEN** the hosts run `#check-static`, `#check-openspec` and, for main, `#check-fast` and `#check-tools`, and the pool `forge`, set up by proto, runs `site:release` where the gate requires it
 
 ### Requirement: The gate checks the commits' messages with git-cliff
 
