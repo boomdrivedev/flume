@@ -33,13 +33,22 @@ pub fn user_scratch() -> PathBuf {
 /// manager runs beside flume host.
 pub struct Resident {
     child: std::sync::Mutex<Child>,
+    program: String,
     log: PathBuf,
+    keeps: PathBuf,
 }
 
 impl Resident {
     /// Starts `command`, its errors logged to `log`, and waits until
-    /// `ready`.
-    pub fn until(mut command: Command, log: PathBuf, ready: impl Fn() -> bool) -> Resident {
+    /// `ready`. `keeps` is the folder it keeps its own `log` in, and its
+    /// `version`, the record of its version and its program.
+    pub fn until(
+        mut command: Command,
+        log: PathBuf,
+        keeps: PathBuf,
+        ready: impl Fn() -> bool,
+    ) -> Resident {
+        let program = command.get_program().to_string_lossy().into_owned();
         let child = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -48,7 +57,9 @@ impl Resident {
             .expect("the resident starts");
         let resident = Resident {
             child: std::sync::Mutex::new(child),
+            program,
             log: log.clone(),
+            keeps,
         };
         let dir = log.parent().unwrap_or(Path::new("/")).to_path_buf();
         let until = Instant::now() + Duration::from_secs(60);
@@ -97,6 +108,19 @@ impl Resident {
     }
 }
 
+/// The last 40 lines of the file at `path`, or why it could not be read.
+fn end_of(path: &Path) -> String {
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes);
+            let lines: Vec<&str> = text.lines().collect();
+            let end = lines[lines.len().saturating_sub(40)..].join("\n");
+            format!("{} ends:\n{end}", path.display())
+        }
+        Err(error) => format!("{} could not be read: {error}", path.display()),
+    }
+}
+
 impl Drop for Resident {
     fn drop(&mut self) {
         let child = self
@@ -119,12 +143,26 @@ impl Drop for Resident {
                 _ => break false,
             }
         };
-        if !ended {
-            let _ = child.kill();
-            let _ = child.wait();
+        if ended {
+            return;
         }
-        if !ended && !std::thread::panicking() {
-            panic!("the resident did not end within a minute of its SIGTERM");
+        let _ = child.kill();
+        let _ = child.wait();
+        let why = format!(
+            "the resident `{}`, pid {}, did not end within a minute of its SIGTERM\n\
+             its record of its version and program, {}\n\
+             its log, {}\n\
+             its errors, {}",
+            self.program,
+            child.id(),
+            end_of(&self.keeps.join("version")),
+            end_of(&self.keeps.join("log")),
+            end_of(&self.log),
+        );
+        if std::thread::panicking() {
+            eprintln!("{why}");
+        } else {
+            panic!("{why}");
         }
     }
 }
@@ -152,10 +190,12 @@ pub fn user_scratch_of(state_home: &Path) -> PathBuf {
 /// The merge queue's resident keyed by `key`, shared by each test of this
 /// process that shares its host: the one running, else one started by
 /// `command` and ready once a connection to `socket` is taken, its log
-/// beside `key`. It ends once the last test holding it lets it go.
+/// beside `key` and its own files in `keeps`, as [`Resident::until`]
+/// takes them. It ends once the last test holding it lets it go.
 pub fn shared_until(
     key: &Path,
     command: impl FnOnce() -> Command,
+    keeps: PathBuf,
     socket: &Path,
 ) -> std::sync::Arc<Resident> {
     let dir = key;
@@ -171,7 +211,7 @@ pub fn shared_until(
     }
     let socket = socket.to_path_buf();
     let log = PathBuf::from(format!("{}.log", dir.display()));
-    let resident = Arc::new(Resident::until(command(), log, move || {
+    let resident = Arc::new(Resident::until(command(), log, keeps, move || {
         std::os::unix::net::UnixStream::connect(&socket).is_ok()
     }));
     running.insert(dir.to_path_buf(), Arc::downgrade(&resident));
