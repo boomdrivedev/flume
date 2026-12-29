@@ -1174,6 +1174,31 @@ fn files_under(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
+/// Every file under `dir` and its bytes, once a running flume host is done
+/// with the work it had: no file changed for a second. Panics, naming what
+/// still changed, where that takes more than 30 seconds.
+fn files_once_quiet(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    let mut found = files_under(dir);
+    let mut since = std::time::Instant::now();
+    while since.elapsed() < Duration::from_secs(1) {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = files_under(dir);
+        if now == found {
+            continue;
+        }
+        let moved = now.iter().filter(|file| !found.contains(file));
+        let moved: Vec<&PathBuf> = moved.map(|(path, _)| path).collect();
+        assert!(
+            std::time::Instant::now() < until,
+            "flume host still writes after 30 seconds: {moved:?}"
+        );
+        found = now;
+        since = std::time::Instant::now();
+    }
+    found
+}
+
 #[test]
 fn status_over_mcp() {
     // A scripted MCP session initializes `flume mcp`, lists its tools and
@@ -1196,9 +1221,10 @@ fn status_over_mcp() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
+    // flume host goes on with the launch's work for a moment after its answer.
+    let before = files_once_quiet(&host.state());
     let status = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
     let every = host.flume(&repository.dir, &["status", "--json"], &[]);
-    let before = files_under(&host.state());
 
     let requests = [
         serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}),

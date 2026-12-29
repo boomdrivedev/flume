@@ -699,6 +699,11 @@ fn live(
     stage.refused_setting = None;
     stage.room = None;
     stage.end = None;
+    // A resume goes on with its start, and so with the round that it waited
+    // on. A fresh start holds none.
+    if start.identity.resume == 0 {
+        stage.round = None;
+    }
     stage.start = Some(start);
     if !held
         .terminals

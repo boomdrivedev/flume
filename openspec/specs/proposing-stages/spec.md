@@ -399,6 +399,15 @@ The stage SHALL take only a round whose newest act came after the stage's entry,
 - **WHEN** two settles at once read the round on draft's origin ended accepted
 - **THEN** draft ends once, and the kind's next stage starts once
 
+### Requirement: A fresh start holds no round
+
+A fresh start of the stage SHALL hold no round that a start before it waited on, and that wait SHALL end as the fresh start is made; a resume SHALL keep its start's round.
+
+#### Scenario: A retry after a round
+
+- **WHEN** draft waited on its round and ended short with no round of its own, and its caller retries it
+- **THEN** draft starts with a fresh agent and no round, and the wait of the start before it is over; and once draft proposes `a@1` it waits on a round of its own, whose accept ends it delivered
+
 ### Requirement: A round counts from the stage's entry
 
 An act SHALL count as after the stage's entry where its entry in Boom's log comes after the one that the stage's entry holds, or, where that holds none, where its time is at or after the entry's. An act that came before the stage's newest start or its last answer SHALL count. A fresh start SHALL take no send back that came before it, since an earlier start can have taken it.

@@ -500,7 +500,9 @@ fn a_stalled_place_that_the_clock_rings_for(_: &()) -> Outcome {
                 ensure!(host.records().len() < before, "no store held an exit");
             }
             kept_by_an_earlier_flume(&world)?;
-            let stalled = world.held(&id).and_then(|held| held.waiting);
+            // The engine reads that a statechart's run is over. The store of
+            // the tests reads no statechart, and what it read would be kept.
+            let stalled = world.engine().held(&id).and_then(|held| held.state.waiting);
             ensure_eq!(
                 stalled.map(|waiting| (waiting.on.why, waiting.stalled)),
                 Some((Waits::Delivered, true)),

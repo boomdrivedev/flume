@@ -88,15 +88,21 @@ fn a_round_begins_at_an_entry_of_booms_log() {
             true => crate::round::CUT_OFF,
             false => start.started_at,
         };
+        // The start's event has the time at which the store takes it.
+        let id = &before.place.id;
+        world.store.put(id, before.clone());
         world.host.advance(60);
         let since = world.host.now();
-        let read = reads_back(&world, &before, |next| {
+        let turned = world.engine().turned(id, |next| {
             next.stages[0].round = Some(RoundHeld {
                 began,
                 since,
                 ..RoundHeld::default()
             });
         });
+        turned.expect("each fact has its event");
+        world.store.restart();
+        let read = world.store.held(id).expect("the place after a restart");
         let round = read.stages[0].round.as_ref().expect("the round");
         assert_eq!((round.began, round.since), (began, since));
         let (entry, why) = the_one(&world, |event| match event {

@@ -1548,11 +1548,13 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
             .map(|wait| wait.id.clone());
         if was == stage.round {
             // The accept that resumed an agent cut off ends its stage too, and
-            // the wait that began since.
+            // the wait that began since. A fresh start holds no round, so the
+            // wait of the start before it is over.
             let ends = matches!(stage.state, StageState::Delivered | StageState::Finished);
+            let fresh = was.is_none();
             let taken = was.and_then(|was| was.taken).filter(|_| ends);
-            if let (Some(id), Some(taken)) = (id, taken) {
-                turn.wait_ended(&id, Some(taken));
+            if let Some(id) = id.filter(|_| fresh || taken.is_some()) {
+                turn.wait_ended(&id, taken);
             }
             continue;
         }

@@ -25,7 +25,7 @@ use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::machine::materials;
 use flume_core::Answer;
-use flume_fakes::{FakeAgent, FakeClaimStore};
+use flume_fakes::{FakeAgent, FakeClaimStore, Plan};
 use flume_seams::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -168,6 +168,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: A round that waits on nothing: draft waits on its round, and the fake claim store then answers its origin waiting on no version, and draft ends short in flume's words naming the origin, its recipients sent the end short's one notice, whose end names flume retry",
             cites: &["42", "213"],
             run: a_round_that_waits_on_nothing,
+        },
+        Scenario {
+            name: "proposing stages: A retry after a round starts afresh: draft waited on its round and ended short with no round of its own, and its caller's retry starts it with a fresh agent that holds no round, the wait of the start before it over; and it proposes a@1 and waits on a round of its own, whose accept ends it delivered",
+            cites: &["42", "212"],
+            run: a_retry_after_a_round_starts_afresh,
         },
         Scenario {
             name: "proposing stages: A resumed agent that proposes nothing: draft was sent back, and its resumed agent goes quiet having proposed nothing while the fake claim store answers the same send back again, and draft is not resumed a second time and ends short as a stuck stage past its quiet limit",
@@ -1597,6 +1602,50 @@ fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
     Ok(())
 }
 
+/// How many waits on a round the drive's store holds begun, and how many of
+/// them stand open.
+fn round_waits(world: &World) -> (usize, usize) {
+    let events = world.drive.events();
+    let ids = |name: &str, of: fn(&Value) -> bool| -> Vec<String> {
+        let named = events.iter().filter(|event| event.name() == name);
+        let args = named.map(|event| event.args()).filter(of);
+        args.map(|args| args["wait_id"].to_string()).collect()
+    };
+    let begun = ids("v10.WaitBegan", |args| args["waiting_on"] == "round");
+    let ended = ids("v10.WaitEnded", |_| true);
+    let open = begun.iter().filter(|id| !ended.contains(id)).count();
+    (begun.len(), open)
+}
+
+fn a_retry_after_a_round_starts_afresh(_: &()) -> Outcome {
+    let world = World::new();
+    let id = draft_with_no_round(&world)?;
+    world.host.advance(60);
+    let retry = flume_core::Retry::Stage("draft".into());
+    taken(&world.engine.retry(&id, retry, None, false))?;
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (draft.state, draft.starts, draft.round, round_waits(&world)),
+        (StageState::Begun, 2, None, (1, 0)),
+        "draft's state, its starts, its round, and the waits on a round begun and open"
+    );
+    let at = delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    waits_on_its_round(&world, &id, at, 2)?;
+    ensure_eq!(round_waits(&world), (2, 1), "the waits on a round");
+    accepted_now(&world, &id, PAPER);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "draft"),
+            delivered_ends(&world, &id)?,
+            round_waits(&world)
+        ),
+        (Some(StageState::Delivered), 1, (2, 0)),
+        "draft once ada accepted, its ends delivered, and the waits on a round"
+    );
+    Ok(())
+}
+
 fn a_resumed_agent_that_proposes_nothing(_: &()) -> Outcome {
     let world = World::new();
     let id = sent_back_twice_noted(&world)?;
@@ -1735,7 +1784,7 @@ fn an_agent_lost_after_it_came_to_its_end(_: &()) -> Outcome {
     carrying(&world);
     let id = drafting(&world, false)?;
     delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     world.host.advance(60);
     world.message(&id, "ops", "add the term too")?;
     let resumed = draft_resumed(1, 1);
@@ -1759,11 +1808,11 @@ fn an_agent_lost_after_it_came_to_its_end(_: &()) -> Outcome {
 
 /// The paper place `cache` whose draft, its session carried, was lost in its
 /// turn with a@1 proposed, and which ada's accept of a@1 then resumed, the
-/// resumed agent coming up working: the place.
+/// resumed agent at work on its prompt: the place.
 fn resumed_by_an_accept(world: &World) -> Result<PlaceId, String> {
     carrying(world);
     let id = standing_still(world, Still::Lost)?;
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     accepted_now(world, &id, PAPER);
     let draft = stage_of(world, &id, "draft")?;
     let start = draft.start.ok_or("draft holds no start")?;
@@ -1952,8 +2001,10 @@ fn worker(n: u32) -> String {
 }
 
 /// The place `a` of the kind `one`, both its sessions begun and a commit
-/// made in it.
+/// made in it. The merge queue holds its submission, so the place stands to be
+/// read once its stage passed.
 fn charted_begun(world: &World) -> Result<PlaceId, String> {
+    world.queue.plan_submits(vec![Plan::Hold]);
     world.bind_claims();
     declaring(world, vec![charted()]);
     launched(&world.engine.launch(&launch("one", "a", Some("weigh it"))))?;
@@ -2015,7 +2066,7 @@ fn a_statecharts_session_that_was_cut_off(_: &()) -> Outcome {
     world.host.advance(60);
     statecharts::settles(&world, &id, 2);
     sessions_are(&world, &id, [StageState::Lost, StageState::Hibernating])?;
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     accepted_now(&world, &id, CHARTED);
     world.settle(&id);
     let resumed = Identity { resume: 1, ..first };
@@ -2464,10 +2515,10 @@ fn a_drop_drops_a_place_that_stands_still(_: &()) -> Outcome {
     Ok(())
 }
 
-/// ada sends a@1 back in entry 14 with two notes, a resumed agent coming up
-/// working, and the place settles.
+/// ada sends a@1 back in entry 14 with two notes, a resumed agent working from
+/// its prompt on, and the place settles.
 fn sent_back_now(world: &World, id: &PlaceId) {
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     world.host.advance(60);
     world.claim_store.answer(
         PAPER,
