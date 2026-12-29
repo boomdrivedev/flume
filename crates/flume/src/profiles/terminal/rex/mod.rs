@@ -472,6 +472,7 @@ pub struct Rex {
     folder: PathBuf,
     records: Records,
     bound: Duration,
+    relay_bound: Duration,
     start_timeout: Duration,
     caller: Option<Block>,
     login: Arc<OnceLock<BTreeMap<String, String>>>,
@@ -491,6 +492,7 @@ impl Rex {
             folder: folder.into(),
             records: Records(records),
             bound: BOUND,
+            relay_bound: RELAY_BOUND,
             start_timeout: START_TIMEOUT,
             caller: None,
             login: Arc::default(),
@@ -526,6 +528,13 @@ impl Rex {
     /// The bound on each call that states none, in place of ten seconds.
     pub fn with_bound(mut self, bound: Duration) -> Rex {
         self.bound = bound;
+        self
+    }
+
+    /// The bound on each call of a relay, in place of one second; for a
+    /// test that reads what a key types, not how fast a busy host types it.
+    pub fn with_relay_bound(mut self, bound: Duration) -> Rex {
+        self.relay_bound = bound;
         self
     }
 
@@ -1926,7 +1935,7 @@ impl RexRelay<'_> {
         args.extend(["-b", self.located.block.id.as_str()]);
         args.extend_from_slice(rest);
         self.rex
-            .printed(&self.located.block.socket, &args, RELAY_BOUND)
+            .printed(&self.located.block.socket, &args, self.rex.relay_bound)
     }
 
     /// The read Rex's refusal or silence `call` comes to: gone where Rex

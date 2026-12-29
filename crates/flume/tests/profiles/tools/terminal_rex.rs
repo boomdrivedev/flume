@@ -2155,7 +2155,12 @@ fn relay_types_each_of_flumes_key_names_into_a_block() {
     // (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing,
     // rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
     let fixture = Fixture::new();
-    let profile = fixture.profile();
+    // What a key types is read here, not how fast: each call of the relay
+    // waits as long as the product's other calls of Rex, so that a busy host
+    // refuses no key.
+    let profile = fixture
+        .profile()
+        .with_relay_bound(flume::profiles::terminal::rex::BOUND);
     let handed = |full: &str| {
         full.parse::<Key>()
             .is_ok_and(|key| matches!(rex_key(&key), RexKey::Key(_)))
