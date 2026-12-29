@@ -1213,12 +1213,7 @@ mod tests {
         world.store.again(&one, |held| {
             held.stages[0].state = StageState::Starting;
             if let Some(start) = held.stages[0].start.as_mut() {
-                start.observed = None;
-                start.prompt = Prompt {
-                    text: start.prompt.text.clone(),
-                    ..Prompt::default()
-                };
-                start.begun_at = None;
+                flume_fakes::not_begun(start);
             }
         });
         world.agent.set_started(&first.identity, Reading::No);

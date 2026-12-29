@@ -889,26 +889,23 @@ fn table() -> Vec<Row> {
         row(
             "needs",
             EVERY,
-            &[Quiet, Working],
+            &[Quiet, Working, Short],
             &[],
-            &[
-                (
-                    "no live agent of a place's current stage",
-                    &[
-                        Creating,
-                        Waiting,
-                        Lost,
-                        OnWork,
-                        Queued,
-                        ShortHibernated,
-                        Hibernating,
-                        Submitted,
-                        Over,
-                        Tidied,
-                    ],
-                ),
-                ("is not running", &[Short]),
-            ],
+            &[(
+                "no live agent of a place's current stage",
+                &[
+                    Creating,
+                    Waiting,
+                    Lost,
+                    OnWork,
+                    Queued,
+                    ShortHibernated,
+                    Hibernating,
+                    Submitted,
+                    Over,
+                    Tidied,
+                ],
+            )],
         ),
         row(
             "priority",
@@ -996,7 +993,7 @@ fn table() -> Vec<Row> {
         row(
             "resume",
             EVERY,
-            &[Hibernating],
+            &[ShortHibernated, Hibernating],
             &[],
             &[
                 (
@@ -1006,7 +1003,6 @@ fn table() -> Vec<Row> {
                         Over,
                     ],
                 ),
-                ("hibernated waiting on its answer", &[ShortHibernated]),
                 (NONE_STANDS, &[Tidied]),
             ],
         ),

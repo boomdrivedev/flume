@@ -11,7 +11,7 @@ use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{AgentStatus, Answer};
-use flume_fakes::{Plan, FAKE_LOST};
+use flume_fakes::{not_begun, Plan, FAKE_LOST};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -285,13 +285,8 @@ fn an_opening_that_ends_with_no_agent_named(_: &()) -> Outcome {
         held.stages[0].state = StageState::Starting;
         if let Some(start) = held.stages[0].start.as_mut() {
             start.named = false;
-            start.observed = None;
+            not_begun(start);
             start.opening = Some(opener.clone());
-            start.prompt = Prompt {
-                text: start.prompt.text.clone(),
-                ..Prompt::default()
-            };
-            start.begun_at = None;
         }
     });
     let code = World::identity("fix", "one", "code", 1);

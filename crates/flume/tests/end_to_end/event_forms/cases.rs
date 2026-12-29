@@ -9,7 +9,7 @@ use crate::real_stores::RealStores;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::machine::words::Known;
 use flume_core::{Joined, Writes};
-use flume_fakes::commit;
+use flume_fakes::{commit, not_begun};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
@@ -401,10 +401,7 @@ fn unopened(held: &mut HeldState) {
     let start = start(held);
     start.named = false;
     start.opening = None;
-    start.begun_at = None;
-    start.record = None;
-    start.prompt.received_at = None;
-    start.prompt.sendings.clear();
+    not_begun(start);
     stage(held).state = StageState::Starting;
 }
 
@@ -3055,17 +3052,14 @@ fn sessions(t: &mut Table) {
         start.started_at = time;
         start.last_head_move = time;
         start.secret = Secret("another secret".into());
-        start.record = None;
+        not_begun(start);
         start.prompt = Prompt {
             text: "go on".into(),
             ..Prompt::default()
         };
-        start.begun_at = None;
         start.hibernated = None;
         start.printed = None;
-        start.dialog = None;
         start.handing = None;
-        start.observed = None;
         start.waiting_read = None;
         start.named = false;
         start.opening = some("a command");
