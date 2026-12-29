@@ -441,15 +441,6 @@ Version 10 of flume's store's schema SHALL hold each event that the design lists
 - **WHEN** the test `an_agents_start_says_whether_its_session_has_an_inbox` reads an `AgentStarted` with true, with false and without the field
 - **THEN** each reads back as written
 
-### Requirement: `inbox` waits for the second publish
-
-While the pinned copy's `v10/AgentStarted.schema.json` lacks `inbox`, `crates/flume-events/src/generated/v10.rs` SHALL hold that event as weir's generator writes it from the cloud's own schema. Once the pinned copy holds it, the file SHALL be what weir writes from the pinned copy alone.
-
-#### Scenario: The check until then
-
-- **WHEN** `events:schema-generated` runs with a pinned copy whose `AgentStarted` lacks `inbox`
-- **THEN** it fails, naming `v10.rs` alone
-
 ### Requirement: Version 10's events say what a reader may pass over
 
 An event of version 10 SHALL be marked skippable only where a reader that passes over it gets no state wrong that Flume decides on (`each-event-is-critical-unless-its-schema-marks-it-skippable`).

@@ -61,7 +61,13 @@ impl ::std::convert::From<::std::string::String> for Relay {
     }
 }
 ///A member's page asks for a relay of the terminal of a place's agent. The cloud sends it only after it read from the account's ledger that a role of the member's on the drive opens a terminal: `owner` and `operator` do, and no other role does. `flume host` checks the touch in its own copy of the ledger at every ask, and takes no word of the cloud's for it. The touch covers the drive, the member, `key` and `touched_at`. It serves each place of the drive, on each of its computers, until it ends. It does not cover `relay`, `place`, `nonce` or `wake`. The computer's signature in `v10.RelayOffered` covers the first three, and nothing covers `wake`. That the member's role opens a terminal is the cloud's word, unless the computer refuses with `permission`. The computer answers once, with `v10.RelayOffered` or `v10.RelayRefused`, or with `v10.RelayEnded` where it stops before that. An ask that its copy of this file refuses, or that the page left, gets no answer.
-#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
 #[event(name = "v10.RelayAsked")]
 pub struct RelayAsked {
     ///The drive's id, as version 3 gives it.
@@ -84,7 +90,13 @@ pub struct RelayAsked {
     pub wake: bool,
 }
 ///The computer ended the relay. Nothing of it can go on. The page can ask for a new one.
-#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
 #[event(name = "v10.RelayEnded")]
 pub struct RelayEnded {
     ///Why, in lowercase words joined by `_`: `gone`, where the agent's terminal went, or the page sent lines faster than the terminal took them; `time`, where `ends_at` came; `permission`, where the member's key or role stands no more in the computer's copy of the ledger; `ledger`, where the computer can't read that copy; `seal`, where a line did not open or its number was not the next; `stopped`, where `flume host` stops, also before it answered the ask. The list can grow. A reader that does not know the word takes the relay as ended.
@@ -93,7 +105,13 @@ pub struct RelayEnded {
     pub relay: Relay,
 }
 ///One line from the page to the computer, sealed. Within it is one JSON object in UTF-8, at most 16,384 bytes, with exactly one property. `text` is a string, typed as it stands. `keys` is a list of keys by name, pressed in order: `enter`, `tab`, `esc`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, `space`, `f1` to `f12`, or one printable character, each with any of `ctrl+`, `alt+` and `shift+` before it, in that order. `seen` is the `number` of the last `v10.RelayScreen` that the page drew. The page says it for a line of `unread` too, which the computer does not wait for. The computer answers any other object, or a key of another name, with a line of `untyped`, and the relay goes on. The cloud passes the line on and keeps none of it.
-#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
 #[event(name = "v10.RelayKeys")]
 pub struct RelayKeys {
     ///The line's number in its direction, 0 for the first and one more for each. The nonce of the line's seal is 4 zero bytes and this number in 8 bytes, big-endian. A number that is not one more than the last ends the relay.
@@ -104,14 +122,26 @@ pub struct RelayKeys {
     pub sealed: ::std::string::String,
 }
 ///The page left the relay, or its connection was lost. The computer ends the relay and answers nothing. The computer takes no notice of a relay that it does not hold.
-#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
 #[event(name = "v10.RelayLeft")]
 pub struct RelayLeft {
     ///The relay, by its id.
     pub relay: Relay,
 }
 ///The computer takes the ask. It gives a key that it made for this relay alone, signed by the key that the account's ledger holds for the computer. Before the page reads or sends a line, it checks three things: the id of the place's computer, which it knew before it asked, is `hst-` and the first 32 hexadecimal digits of the SHA-256 of the key's 32 bytes; the account's ledger, as the cloud gives it to the page, holds the key for that computer, and no later entry revokes it; and the signature verifies under it. The two sides then make the same two keys. ECDH on P-256, of one side's private key and the other side's public key, gives 32 bytes. HKDF with SHA-256 takes them, with the SHA-256 of the bytes that `signature` signs as its salt, and gives 32 bytes for each direction: under the info `boomdrive.v1 terminal relay screen` for the computer's lines, and `boomdrive.v1 terminal relay keys` for the page's. Screens follow at once.
-#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
 #[event(name = "v10.RelayOffered")]
 pub struct RelayOffered {
     ///When the relay ends at the latest: 8 hours after the ask's `touched_at`.
@@ -120,20 +150,32 @@ pub struct RelayOffered {
     pub key: AgreementKey,
     ///The relay, by its id.
     pub relay: Relay,
-    ///Ed25519 by the computer's key, 64 bytes in base64url with no padding, over the context `boomdrive.v1 terminal relay` and then, each after a NUL byte: the cloud's origin, as version 3 of `stores/ledger` gives one, such as `https://cloud.example`, the relay, the drive, the place, the member, the 65 bytes of the ask's `key`, the 16 bytes of its `nonce`, the 32 bytes of the computer's own key, the 65 bytes of `key` and `ends_at`.
+    ///Ed25519 by the computer's key, 64 bytes in base64url with no padding, over the context `boomdrive.v1 terminal relay` and then, each after a NUL byte: the cloud's origin, as version 1 of `stores/ledger` gives one, such as `https://cloud.example`, the relay, the drive, the place, the member, the 65 bytes of the ask's `key`, the 16 bytes of its `nonce`, the 32 bytes of the computer's own key, the 65 bytes of `key` and `ends_at`.
     pub signature: ::std::string::String,
 }
 ///The computer refuses the ask. It holds no words, since a terminal's own words could stand in them. The page says each reason in its own words.
-#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
 #[event(name = "v10.RelayRefused")]
 pub struct RelayRefused {
-    ///Why, in lowercase words joined by `_`: `touch`, where the signature does not verify, its key does not stand for the member, its time is out of bounds, or `key` is no point of P-256; `permission`, where no role of the member on the drive opens a terminal; `ledger`, where the computer can't read its copy of the ledger; `place`, where it holds no such place of that drive; `asleep`, where the agent sleeps and `wake` is false; `wake`, where the session did not wake, or waits for room; `ended`, where the agent has ended and its session cannot go on; `terminal`, where the agent's terminal offers no relay, or the computer can't make its key or sign an offer; `busy`, where the computer already carries 8 relays. The list can grow. A reader that does not know the word takes the relay as refused.
+    ///Why, in lowercase words joined by `_`: `touch`, where the signature does not verify, its key does not stand for the member, its time is out of bounds, or `key` is no point of P-256; `permission`, where no role of the member on the drive opens a terminal; `ledger`, where the computer can't read its copy of the ledger; `place`, where it holds no such place of that drive, or can't read the place or its own attachment to the drive; `asleep`, where the agent sleeps and `wake` is false; `wake`, where the session did not wake, or waits for room; `ended`, where the agent has ended and its session cannot go on, or its terminal went before its first screen; `terminal`, where the agent's terminal offers no relay, or the computer can't make its key or sign an offer; `busy`, where the computer already carries 8 relays, each ask that it still checks counted among them. The list can grow. A reader that does not know the word takes the relay as refused.
     pub reason: ::std::string::String,
     ///The relay, by its id.
     pub relay: Relay,
 }
-///One line from the computer to the page, sealed. Within it is one JSON object in UTF-8, at most 262,144 bytes, of one of three kinds. `screen` is the terminal's text, with its colours as ANSI escapes. Beside it stand, each only where the terminal gives it, `columns` and `rows`, the terminal's size in characters, and `cursor`, `{"column": …, "row": …}`, both counted from 0. `unread` is a string that says why no screen is given now, also where the screen is larger than a line. `untyped` is a string that says why the page's last input was not typed, and goes at once. The page takes no notice of a property that it does not know beside these, and leaves the relay at a line that holds none of the three. The computer sends a screen only once the page has seen the last, and then the newest alone. The first screen that changes after a line of `text` or `keys` goes at once, and any other at most ten in a second. No one asks the terminal to change its size. The cloud passes the line on and keeps none of it.
-#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+///One line from the computer to the page, sealed. Within it is one JSON object in UTF-8, at most 262,144 bytes, of one of three kinds. `screen` is the terminal's text, with its colours as ANSI escapes. Beside it stand, each only where the terminal gives it, `columns` and `rows`, the terminal's size in characters, and `cursor`, `{"column": …, "row": …}`, both counted from 0. `unread` is a string that says why no screen is given now, also where the screen is larger than a line. `untyped` is a string that says why the page's last input was not typed, or not all of it, and goes at once. Where the terminal can't type one key of a list, the keys around it are typed. The page takes no notice of a property that it does not know beside these, and leaves the relay at a line that holds none of the three. The computer sends a screen only once the page has seen the last, and then the newest alone. The first screen that changes after a line of `text` or `keys` goes at once, and any other at most ten in a second. No one asks the terminal to change its size. The cloud passes the line on and keeps none of it.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
 #[event(name = "v10.RelayScreen")]
 pub struct RelayScreen {
     ///The line's number in its direction, 0 for the first and one more for each. The nonce of the line's seal is 4 zero bytes and this number in 8 bytes, big-endian. A number that is not one more than the last ends the relay.
@@ -144,7 +186,13 @@ pub struct RelayScreen {
     pub sealed: ::std::string::String,
 }
 ///Whether the computer relays an agent's terminal to a member's page. `flume host` sends it only where a `v4.Spoken` of its connection named 10: once at each such connection, and again at each change, each time under a new id. The cloud asks a relay only of a computer whose connection sent true, so a computer that sends none shows no terminal.
-#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
 #[event(name = "v10.Terminals")]
 pub struct Terminals {
     ///Whether the computer answers `v10.RelayAsked`.
@@ -216,15 +264,15 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
         ),
         (
             "RelayOffered",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"The computer takes the ask. It gives a key that it made for this relay alone, signed by the key that the account's ledger holds for the computer. Before the page reads or sends a line, it checks three things: the id of the place's computer, which it knew before it asked, is `hst-` and the first 32 hexadecimal digits of the SHA-256 of the key's 32 bytes; the account's ledger, as the cloud gives it to the page, holds the key for that computer, and no later entry revokes it; and the signature verifies under it. The two sides then make the same two keys. ECDH on P-256, of one side's private key and the other side's public key, gives 32 bytes. HKDF with SHA-256 takes them, with the SHA-256 of the bytes that `signature` signs as its salt, and gives 32 bytes for each direction: under the info `boomdrive.v1 terminal relay screen` for the computer's lines, and `boomdrive.v1 terminal relay keys` for the page's. Screens follow at once.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"relay\",\n    \"key\",\n    \"ends_at\",\n    \"signature\"\n  ],\n  \"properties\": {\n    \"relay\": {\n      \"description\": \"The relay, by its id.\",\n      \"$ref\": \"shared.schema.json#/$defs/relay\"\n    },\n    \"key\": {\n      \"description\": \"The computer's public key for this relay.\",\n      \"$ref\": \"shared.schema.json#/$defs/agreement_key\"\n    },\n    \"ends_at\": {\n      \"description\": \"When the relay ends at the latest: 8 hours after the ask's `touched_at`.\",\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    },\n    \"signature\": {\n      \"description\": \"Ed25519 by the computer's key, 64 bytes in base64url with no padding, over the context `boomdrive.v1 terminal relay` and then, each after a NUL byte: the cloud's origin, as version 3 of `stores/ledger` gives one, such as `https://cloud.example`, the relay, the drive, the place, the member, the 65 bytes of the ask's `key`, the 16 bytes of its `nonce`, the 32 bytes of the computer's own key, the 65 bytes of `key` and `ends_at`.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[A-Za-z0-9_-]{85}[AQgw]$\"\n    }\n  },\n  \"examples\": [\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"key\": \"BA8L69sDpjOobs820ZniOGfyDRhvYyAI8uXo0JpSsv1EmJ6b-jQSCwMTSzcmzY-NRmwtejLIWtEtP9eHPHkT7Bo\",\n      \"ends_at\": \"2026-12-29T04:15:00Z\",\n      \"signature\": \"1ZC_WcD1fZ8xi8m3XLN-g3mq0gURVfG9UzdykPuGqijvHvoaLz24NQ_27U8urRPOucA1gec5L7Ke9H_2jZkjCg\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"The computer takes the ask. It gives a key that it made for this relay alone, signed by the key that the account's ledger holds for the computer. Before the page reads or sends a line, it checks three things: the id of the place's computer, which it knew before it asked, is `hst-` and the first 32 hexadecimal digits of the SHA-256 of the key's 32 bytes; the account's ledger, as the cloud gives it to the page, holds the key for that computer, and no later entry revokes it; and the signature verifies under it. The two sides then make the same two keys. ECDH on P-256, of one side's private key and the other side's public key, gives 32 bytes. HKDF with SHA-256 takes them, with the SHA-256 of the bytes that `signature` signs as its salt, and gives 32 bytes for each direction: under the info `boomdrive.v1 terminal relay screen` for the computer's lines, and `boomdrive.v1 terminal relay keys` for the page's. Screens follow at once.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"relay\",\n    \"key\",\n    \"ends_at\",\n    \"signature\"\n  ],\n  \"properties\": {\n    \"relay\": {\n      \"description\": \"The relay, by its id.\",\n      \"$ref\": \"shared.schema.json#/$defs/relay\"\n    },\n    \"key\": {\n      \"description\": \"The computer's public key for this relay.\",\n      \"$ref\": \"shared.schema.json#/$defs/agreement_key\"\n    },\n    \"ends_at\": {\n      \"description\": \"When the relay ends at the latest: 8 hours after the ask's `touched_at`.\",\n      \"$ref\": \"shared.schema.json#/$defs/time\"\n    },\n    \"signature\": {\n      \"description\": \"Ed25519 by the computer's key, 64 bytes in base64url with no padding, over the context `boomdrive.v1 terminal relay` and then, each after a NUL byte: the cloud's origin, as version 1 of `stores/ledger` gives one, such as `https://cloud.example`, the relay, the drive, the place, the member, the 65 bytes of the ask's `key`, the 16 bytes of its `nonce`, the 32 bytes of the computer's own key, the 65 bytes of `key` and `ends_at`.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[A-Za-z0-9_-]{85}[AQgw]$\"\n    }\n  },\n  \"examples\": [\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"key\": \"BA8L69sDpjOobs820ZniOGfyDRhvYyAI8uXo0JpSsv1EmJ6b-jQSCwMTSzcmzY-NRmwtejLIWtEtP9eHPHkT7Bo\",\n      \"ends_at\": \"2026-12-29T04:15:00Z\",\n      \"signature\": \"1ZC_WcD1fZ8xi8m3XLN-g3mq0gURVfG9UzdykPuGqijvHvoaLz24NQ_27U8urRPOucA1gec5L7Ke9H_2jZkjCg\"\n    }\n  ]\n}\n",
         ),
         (
             "RelayRefused",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"The computer refuses the ask. It holds no words, since a terminal's own words could stand in them. The page says each reason in its own words.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"relay\",\n    \"reason\"\n  ],\n  \"properties\": {\n    \"relay\": {\n      \"description\": \"The relay, by its id.\",\n      \"$ref\": \"shared.schema.json#/$defs/relay\"\n    },\n    \"reason\": {\n      \"description\": \"Why, in lowercase words joined by `_`: `touch`, where the signature does not verify, its key does not stand for the member, its time is out of bounds, or `key` is no point of P-256; `permission`, where no role of the member on the drive opens a terminal; `ledger`, where the computer can't read its copy of the ledger; `place`, where it holds no such place of that drive; `asleep`, where the agent sleeps and `wake` is false; `wake`, where the session did not wake, or waits for room; `ended`, where the agent has ended and its session cannot go on; `terminal`, where the agent's terminal offers no relay, or the computer can't make its key or sign an offer; `busy`, where the computer already carries 8 relays. The list can grow. A reader that does not know the word takes the relay as refused.\",\n      \"type\": \"string\",\n      \"maxLength\": 64,\n      \"pattern\": \"^[a-z0-9]+(_[a-z0-9]+)*$\"\n    }\n  },\n  \"examples\": [\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"reason\": \"asleep\"\n    },\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"reason\": \"touch\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"The computer refuses the ask. It holds no words, since a terminal's own words could stand in them. The page says each reason in its own words.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"relay\",\n    \"reason\"\n  ],\n  \"properties\": {\n    \"relay\": {\n      \"description\": \"The relay, by its id.\",\n      \"$ref\": \"shared.schema.json#/$defs/relay\"\n    },\n    \"reason\": {\n      \"description\": \"Why, in lowercase words joined by `_`: `touch`, where the signature does not verify, its key does not stand for the member, its time is out of bounds, or `key` is no point of P-256; `permission`, where no role of the member on the drive opens a terminal; `ledger`, where the computer can't read its copy of the ledger; `place`, where it holds no such place of that drive, or can't read the place or its own attachment to the drive; `asleep`, where the agent sleeps and `wake` is false; `wake`, where the session did not wake, or waits for room; `ended`, where the agent has ended and its session cannot go on, or its terminal went before its first screen; `terminal`, where the agent's terminal offers no relay, or the computer can't make its key or sign an offer; `busy`, where the computer already carries 8 relays, each ask that it still checks counted among them. The list can grow. A reader that does not know the word takes the relay as refused.\",\n      \"type\": \"string\",\n      \"maxLength\": 64,\n      \"pattern\": \"^[a-z0-9]+(_[a-z0-9]+)*$\"\n    }\n  },\n  \"examples\": [\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"reason\": \"asleep\"\n    },\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"reason\": \"touch\"\n    }\n  ]\n}\n",
         ),
         (
             "RelayScreen",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"One line from the computer to the page, sealed. Within it is one JSON object in UTF-8, at most 262,144 bytes, of one of three kinds. `screen` is the terminal's text, with its colours as ANSI escapes. Beside it stand, each only where the terminal gives it, `columns` and `rows`, the terminal's size in characters, and `cursor`, `{\\\"column\\\": …, \\\"row\\\": …}`, both counted from 0. `unread` is a string that says why no screen is given now, also where the screen is larger than a line. `untyped` is a string that says why the page's last input was not typed, and goes at once. The page takes no notice of a property that it does not know beside these, and leaves the relay at a line that holds none of the three. The computer sends a screen only once the page has seen the last, and then the newest alone. The first screen that changes after a line of `text` or `keys` goes at once, and any other at most ten in a second. No one asks the terminal to change its size. The cloud passes the line on and keeps none of it.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"relay\",\n    \"number\",\n    \"sealed\"\n  ],\n  \"properties\": {\n    \"relay\": {\n      \"description\": \"The relay, by its id.\",\n      \"$ref\": \"shared.schema.json#/$defs/relay\"\n    },\n    \"number\": {\n      \"description\": \"The line's number in its direction, 0 for the first and one more for each. The nonce of the line's seal is 4 zero bytes and this number in 8 bytes, big-endian. A number that is not one more than the last ends the relay.\",\n      \"$ref\": \"shared.schema.json#/$defs/number\"\n    },\n    \"sealed\": {\n      \"description\": \"The line sealed by AES-256-GCM with no associated data, under the key that `v10.RelayOffered` gives for the computer's lines, with its 16 bytes of tag after it, in base64url with no padding.\",\n      \"type\": \"string\",\n      \"minLength\": 24,\n      \"maxLength\": 349547,\n      \"pattern\": \"^[A-Za-z0-9_-]+$\"\n    }\n  },\n  \"examples\": [\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"number\": 0,\n      \"sealed\": \"KQ1_lXuPIRzOG6UFCfwKMcRV-STi_MvddTPHbuoxRcseCljv69_dAEgYYOfDOMcq3IYfHIrwf0TepKvgA-Jq-n-3aPci3IUQDAcxid1-UYBoQ3L43PPOmbBqf1j3PqpOG1jJ1zjgiykuSnW79yUUHL_-elzYdQ\"\n    },\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"number\": 1,\n      \"sealed\": \"CM7EMSRmAN3tFwaDncYAVtnLLhCWtyVRi86gGxbek50dANL-iNB9LzlIluQV2HVwnIrn8CydkQ\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"description\": \"One line from the computer to the page, sealed. Within it is one JSON object in UTF-8, at most 262,144 bytes, of one of three kinds. `screen` is the terminal's text, with its colours as ANSI escapes. Beside it stand, each only where the terminal gives it, `columns` and `rows`, the terminal's size in characters, and `cursor`, `{\\\"column\\\": …, \\\"row\\\": …}`, both counted from 0. `unread` is a string that says why no screen is given now, also where the screen is larger than a line. `untyped` is a string that says why the page's last input was not typed, or not all of it, and goes at once. Where the terminal can't type one key of a list, the keys around it are typed. The page takes no notice of a property that it does not know beside these, and leaves the relay at a line that holds none of the three. The computer sends a screen only once the page has seen the last, and then the newest alone. The first screen that changes after a line of `text` or `keys` goes at once, and any other at most ten in a second. No one asks the terminal to change its size. The cloud passes the line on and keeps none of it.\",\n  \"x-permission\": \"boomdrive.host.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"relay\",\n    \"number\",\n    \"sealed\"\n  ],\n  \"properties\": {\n    \"relay\": {\n      \"description\": \"The relay, by its id.\",\n      \"$ref\": \"shared.schema.json#/$defs/relay\"\n    },\n    \"number\": {\n      \"description\": \"The line's number in its direction, 0 for the first and one more for each. The nonce of the line's seal is 4 zero bytes and this number in 8 bytes, big-endian. A number that is not one more than the last ends the relay.\",\n      \"$ref\": \"shared.schema.json#/$defs/number\"\n    },\n    \"sealed\": {\n      \"description\": \"The line sealed by AES-256-GCM with no associated data, under the key that `v10.RelayOffered` gives for the computer's lines, with its 16 bytes of tag after it, in base64url with no padding.\",\n      \"type\": \"string\",\n      \"minLength\": 24,\n      \"maxLength\": 349547,\n      \"pattern\": \"^[A-Za-z0-9_-]+$\"\n    }\n  },\n  \"examples\": [\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"number\": 0,\n      \"sealed\": \"KQ1_lXuPIRzOG6UFCfwKMcRV-STi_MvddTPHbuoxRcseCljv69_dAEgYYOfDOMcq3IYfHIrwf0TepKvgA-Jq-n-3aPci3IUQDAcxid1-UYBoQ3L43PPOmbBqf1j3PqpOG1jJ1zjgiykuSnW79yUUHL_-elzYdQ\"\n    },\n    {\n      \"relay\": \"6b1f0a52-3c7e-4d18-9f24-8a5de0b7c613\",\n      \"number\": 1,\n      \"sealed\": \"CM7EMSRmAN3tFwaDncYAVtnLLhCWtyVRi86gGxbek50dANL-iNB9LzlIluQV2HVwnIrn8CydkQ\"\n    }\n  ]\n}\n",
         ),
         (
             "Terminals",
