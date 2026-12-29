@@ -345,7 +345,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_open_talk_is_told_of_a_send_back,
         },
         Scenario {
-            name: "proposing stages: A send back wakes a talk that is asleep: conclude hibernates at its caller's word, and ada sends a@1 back; the next settle resumes its own session as conclude:1.1 with the message, conclude's starts still 1",
+            name: "proposing stages: A send back wakes a talk that is asleep: conclude hibernates at its caller's word, and ada sends a@1 back; the next settle resumes its own session as conclude:1.1 with the message, conclude's starts still 1; it proposes a@2, goes quiet and hibernates again, and its caller's finish has it wait on the round on a@2, begun at its last resume, with nothing held of its agent's last turn",
             cites: &["213"],
             run: a_send_back_wakes_a_talk_that_is_asleep,
         },
@@ -368,6 +368,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: A send back from before the talk: the round on the origin ended sent back before conclude's place was launched, and conclude is told nothing",
             cites: &["213"],
             run: a_send_back_from_before_the_talk,
+        },
+        Scenario {
+            name: "proposing stages: A fresh start of a talk is told no send back that the start before it took: conclude, finished while a@1 waits, is resumed by ada's send back, lost and retried; its second start holds no round and is told nothing, and ada's send back of a@2 then reaches it as one message",
+            cites: &["42", "213"],
+            run: a_fresh_start_of_a_talk_that_took_a_round,
         },
         Scenario {
             name: "proposing stages: A read that could not run tells no talk anything: the fake claim store cannot read at the settle after ada's send back, which records no message, and the next settle that reads it records one",
@@ -3010,7 +3015,7 @@ fn a_send_back_wakes_a_talk_that_is_asleep(_: &()) -> Outcome {
         watched(&world)?.contains(&id),
         "the watch settles not the place whose talk is asleep"
     );
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     round_ends(&world, &id, noted);
     let resumed = Identity {
         resume: 1,
@@ -3025,8 +3030,101 @@ fn a_send_back_wakes_a_talk_that_is_asleep(_: &()) -> Outcome {
     let start = conclude.start.ok_or("conclude holds no start")?;
     ensure_eq!(
         (start.identity, conclude.starts),
-        (resumed, 1),
+        (resumed.clone(), 1),
         "conclude's start and its starts"
+    );
+    let woken = start.resumes.last().ok_or("conclude holds no resume")?.at;
+    sleeps_again_and_is_finished(&world, &id, &resumed, woken)
+}
+
+/// The talk that the message woke at `woken` as `resumed` proposes a@2, goes
+/// quiet, hibernates again at its caller's word and is then finished: it waits
+/// on a round of its own.
+fn sleeps_again_and_is_finished(
+    world: &World,
+    id: &PlaceId,
+    resumed: &Identity,
+    woken: Seconds,
+) -> Outcome {
+    world.confirm_every(&world.address(id)?);
+    world.terminal.set_state(resumed, AgentState::Waiting);
+    round_ends(world, id, |_| FakeClaimStore::waiting(&["a@2"]));
+    taken(&world.engine().hibernate(id, false))?;
+    let asleep = stage_of(world, id, "conclude")?;
+    ensure_eq!(
+        (asleep.state, asleep.round),
+        (StageState::Hibernating, None),
+        "conclude asleep again, and its round"
+    );
+    let at = finished(world, id)?;
+    let conclude = stage_of(world, id, "conclude")?;
+    let start = conclude.start.ok_or("conclude holds no start")?;
+    ensure_eq!(
+        (
+            conclude.state,
+            start.hibernated.map(|held| (held.since, held.why)),
+            conclude.round.map(|round| (round.began, round.since)),
+            (start.first_quiet, start.past_limit),
+            round_waits(world),
+        ),
+        (
+            StageState::Hibernating,
+            Some((at, HibernatedBy::Round)),
+            Some((woken, at)),
+            (None, false),
+            (1, 1),
+        ),
+        "conclude finished, its hibernation, its round, its last turn, and the waits on a round begun and open"
+    );
+    world.restarts_as_it_stood(id)
+}
+
+fn a_fresh_start_of_a_talk_that_took_a_round(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    finished(&world, &id)?;
+    world.terminal.works_once_sent();
+    round_ends(&world, &id, noted);
+    let resumed = Identity {
+        resume: 1,
+        ..conclude_of(1)
+    };
+    let conclude = stage_of(&world, &id, "conclude")?;
+    ensure_eq!(
+        (
+            conclude.start.map(|start| start.identity),
+            conclude.round.and_then(|round| round.taken),
+        ),
+        (Some(resumed.clone()), Some(14)),
+        "conclude's start and the round it took"
+    );
+    world.host.advance(60);
+    world.settle(&id);
+    world.terminal.kill(&resumed);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "conclude"),
+        Some(StageState::Lost),
+        "conclude once its agent was killed"
+    );
+    let retry = flume_core::Retry::Stage("conclude".into());
+    taken(&world.engine().retry(&id, retry, None, false))?;
+    world.host.advance(60);
+    world.settle(&id);
+    let conclude = stage_of(&world, &id, "conclude")?;
+    ensure_eq!(
+        (conclude.starts, conclude.round, messages_at(&world, &id)?),
+        (2, None, vec![]),
+        "conclude's starts, its round and its messages after the retry"
+    );
+    round_ends(&world, &id, |at| {
+        FakeClaimStore::sent_back("ada", 17, at, &["a@2"], vec![])
+    });
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![round_key(&world, &id, 17)?],
+        "the messages once a@2 was sent back"
     );
     Ok(())
 }

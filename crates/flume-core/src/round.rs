@@ -226,7 +226,7 @@ fn own_round<'a>(
 
 /// Whether `stage` took a round whose newest act is in `entry`, or a later
 /// one.
-pub(crate) fn took(stage: &StageHeld, entry: u64) -> bool {
+fn took(stage: &StageHeld, entry: u64) -> bool {
     let taken = stage.round.as_ref().and_then(|round| round.taken);
     taken.is_some_and(|taken| entry <= taken)
 }

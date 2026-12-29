@@ -16,21 +16,34 @@
 //! The store gives the last round of an origin alone, and none that ended
 //! while a newer one waits. So the versions that wait are kept in a file of the
 //! place's own folder, and one that waits no more and that the last round did
-//! not close is asked for by itself.
+//! not close is asked for by itself. The file keeps the last round that the
+//! stage took after a finish too, since a fresh start of the stage holds no
+//! round.
 //!
 //! Once the caller finished the talk, its place waits on the round as
 //! [`crate::round`] reads it.
 
 use crate::chart::first_at;
 use crate::message::{message_key, FLUME};
-use crate::round::{stands_still, talk_sent_back_words, took, waits_on_round};
+use crate::round::{stands_still, talk_sent_back_words, waits_on_round};
 use crate::Engine;
 use flume_seams::*;
+use serde::{Deserialize, Serialize};
 
-/// The file of a place's own folder that holds the versions of the round that
-/// went on as its talk last read it
+/// The file of a place's own folder that holds its [`TalkRead`]
 /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
-const WAITED: &str = "talk-round.json";
+const TALK_READ: &str = "talk-round.json";
+
+/// What a place's talk last read of the rounds on its origin.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct TalkRead {
+    /// The versions of the round that went on, none where none did.
+    waits: Vec<String>,
+    /// The entry of the newest act of the last round that the stage took
+    /// after a finish, none where it took none.
+    taken: Option<u64>,
+}
 
 /// The index of the talk of `held` that goes on and whose rounds a settle
 /// reads: it has started and its caller has not finished it, whatever its
@@ -145,10 +158,14 @@ fn rounds_ended(
 }
 
 /// The newest send back of `acts`, where it came after the entry of `stage`
-/// and the stage did not take it: an earlier place of the same name has the
-/// same origin, and a round that the stage waited on after a finish resumed it
-/// already.
-fn send_back<'a>(stage: &StageHeld, acts: &'a [RoundAct]) -> Option<&'a RoundAct> {
+/// and after `taken`, the last round that the stage took: an earlier place of
+/// the same name has the same origin, and a round that the stage waited on
+/// after a finish resumed it already.
+fn send_back<'a>(
+    stage: &StageHeld,
+    taken: Option<u64>,
+    acts: &'a [RoundAct],
+) -> Option<&'a RoundAct> {
     let sent_back = RoundEnd::SentBack.word();
     let newest = acts
         .iter()
@@ -159,7 +176,7 @@ fn send_back<'a>(stage: &StageHeld, acts: &'a [RoundAct]) -> Option<&'a RoundAct
         Some(BoomEntry::Read { entry }) => newest.entry > entry,
         _ => newest.at >= entry.at,
     };
-    (since && !took(stage, newest.entry)).then_some(newest)
+    (since && taken.is_none_or(|taken| newest.entry > taken)).then_some(newest)
 }
 
 impl Engine {
@@ -191,50 +208,60 @@ impl Engine {
     /// done again.
     fn tell_talk(&self, held: &HeldState, index: usize, origin: &str) -> Result<(), String> {
         let drive = &held.place.drive;
+        let mut known = self.talk_read(&held.place.id);
+        let round = held.stages[index].round.as_ref();
+        let taken = round.and_then(|round| round.taken).max(known.taken);
+        // Kept before anything is read, since the stage's next fresh start
+        // holds no round.
+        if taken != known.taken {
+            known.taken = taken;
+            self.keep_talk_read(&held.place.id, &known)?;
+        }
         let bound = self.bound(&held.place)?;
         let last = self.round_of(held, &bound);
         let Some(claims) = &bound.claims else {
             return Err("its repository binds no claims profile".into());
         };
-        let known = self.versions_waited(&held.place.id);
-        let read = rounds_ended(claims.as_ref(), drive, &known, last)?;
+        let read = rounds_ended(claims.as_ref(), drive, &known.waits, last)?;
         for acts in &read.ended {
-            self.tell_send_back(held, index, origin, acts)?;
+            self.tell_send_back(held, index, origin, taken, acts)?;
         }
         // Kept only once each message is recorded, so none is lost between.
-        if read.waits != known {
-            self.keep_versions_waited(&held.place.id, &read.waits)?;
+        if read.waits != known.waits {
+            known.waits = read.waits;
+            self.keep_talk_read(&held.place.id, &known)?;
         }
         Ok(())
     }
 
-    /// The versions of the round that went on as the talk of `id` last read
-    /// it, none where no read found one.
-    fn versions_waited(&self, id: &PlaceId) -> Vec<String> {
-        let path = format!("{}/{WAITED}", self.store.folder(id));
+    /// What the talk of `id` last read, nothing where it read nothing yet.
+    fn talk_read(&self, id: &PlaceId) -> TalkRead {
+        let path = format!("{}/{TALK_READ}", self.store.folder(id));
         let text = self.store.read_file(id, &path);
         text.and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default()
     }
 
-    /// Keeps `versions` as [`Engine::versions_waited`] gives them.
-    fn keep_versions_waited(&self, id: &PlaceId, versions: &[String]) -> Result<(), String> {
-        let path = format!("{}/{WAITED}", self.store.folder(id));
-        let text = serde_json::to_string(versions).map_err(|why| why.to_string())?;
+    /// Keeps `read` as [`Engine::talk_read`] gives it.
+    fn keep_talk_read(&self, id: &PlaceId, read: &TalkRead) -> Result<(), String> {
+        let path = format!("{}/{TALK_READ}", self.store.folder(id));
+        let text = serde_json::to_string(read).map_err(|why| why.to_string())?;
         self.store.write_file(id, &path, &text)
     }
 
     /// Records the message of the round on `origin` that `acts` ended, at the
     /// address of the agent of the talk at `index`, where one of them sent
-    /// something back and the message is not recorded yet.
+    /// something back after the round `taken` and the message is not recorded
+    /// yet.
     fn tell_send_back(
         &self,
         held: &HeldState,
         index: usize,
         origin: &str,
+        taken: Option<u64>,
         acts: &[RoundAct],
     ) -> Result<(), String> {
-        let Some(newest) = send_back(&held.stages[index], acts) else {
+        let Some(newest) = send_back(&held.stages[index], taken, acts) else {
             return Ok(());
         };
         let Some(address) = Self::address_of(held) else {

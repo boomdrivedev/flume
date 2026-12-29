@@ -221,6 +221,11 @@ A talk goes on from its start to its caller's finish, whatever its agent does. A
 - **WHEN** conclude hibernates, and ada sends back `a@1`
 - **THEN** the place is among those the watch settles, and `conclude:1.1` starts carrying conclude's session, its prompt giving the message
 
+#### Scenario: A woken talk sleeps again and is finished
+
+- **WHEN** `conclude:1.1`, woken by a send back, proposes `a@2`, goes quiet and hibernates, and its caller then finishes it
+- **THEN** conclude waits on the round on `a@2`, begun at its last resume, with nothing held of its agent's last turn, and its events alone give the same after a restart
+
 #### Scenario: A send back while a question is open
 
 - **WHEN** conclude stopped short with a question that nobody answered, and ada sends back `a@1`
@@ -228,7 +233,7 @@ A talk goes on from its start to its caller's finish, whatever its agent does. A
 
 ### Requirement: The rounds of a talk that goes on are read one after another
 
-While a talk goes on, each settle of its place SHALL read the rounds on the place's origin, a round among them that ended while a newer one waits. A round from before the talk, and one that the stage took after a finish, SHALL record no message. A read that could not run SHALL record none, and the next settle SHALL read again.
+While a talk goes on, each settle of its place SHALL read the rounds on the place's origin, a round among them that ended while a newer one waits. A round from before the talk, and one that the stage took after a finish, SHALL record no message, the latter also once the stage starts afresh. A read that could not run SHALL record none, and the next settle SHALL read again.
 
 #### Scenario: Rounds one after another
 
@@ -239,6 +244,11 @@ While a talk goes on, each settle of its place SHALL read the rounds on the plac
 
 - **WHEN** the round on the origin ended sent back before the place of conclude was launched
 - **THEN** no message is recorded
+
+#### Scenario: A fresh start after a round that the talk took
+
+- **WHEN** conclude is finished while `a@1` waits, a send back of `a@1` resumes it, and it is then lost and retried
+- **THEN** conclude's second start holds no round and is told nothing of that send back, and a later send back of `a@2` reaches it as one message
 
 #### Scenario: A read of a talk's round that could not run
 

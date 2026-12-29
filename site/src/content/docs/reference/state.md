@@ -33,7 +33,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     messages/<id>.json              what a hook or a command's run says to flume host, one file each, until flume host takes it in
     made.jsonl                      what a stage's run made, a JSON line each
     params                          the launch's parameters, where it gave any
-    talk-round.json                 the versions of the person's round that went on as the place's open conversation last read it
+    talk-round.json                 what the place's open conversation last read of the person's rounds: the versions of the round that went on, and the last round that its stage took
     claude/<identity>/              the record of one agent's start, which flume host writes from the messages of its hooks
       own-settings.json             the agent's own settings as the layers resolved them and the key that lets flume's notices in, which --settings names
       started.json                  the started ack: session, transcript, its length at the first ack, the plugin's version, the revision of the binary that wrote it
