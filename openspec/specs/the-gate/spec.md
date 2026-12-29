@@ -183,10 +183,7 @@ of the host user's
 `.config/sluice.toml` SHALL require `site:release` of `main` and of
 `bolt/*` on `linux-x64` alone, which the pool `forge` runs by
 `.github/workflows/sluice.yml`
-(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`). From
-28 December 2026, while GitHub's jobs can't fetch moon's plugins at their
-old address, both `required` lists SHALL hold `site:release` as a comment
-alone, until a sluice that gives the new address runs in those jobs.
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 `site:release` SHALL install the packages `site/bun.lock` locks for the
 build, frozen, with the pool's network, build the site, and pack
 `dist/` as `site/flume-site.tar.gz`, the output of timber's component `site`
@@ -196,6 +193,18 @@ build, frozen, with the pool's network, build the site, and pack
 
 - **WHEN** main's gate or a bolt's, requiring `site:release`, tests a candidate whose change touches `site/`
 - **THEN** sluice dispatches `site:release` to the pool's `linux-x64`, the build checks every internal link, the checks job's timber push step sends the archive's cache entry to timber's store, and the pool's signed verdict of it counts for the landing
+
+### Requirement: No gate asks for a build on GitHub while its jobs can't start
+
+From 28 December 2026, while GitHub's jobs can't fetch moon's plugins at
+their old address, the `required` lists of `main` and of `bolt/*` SHALL
+hold `site:release` as a comment alone, until a sluice that gives the new
+address runs in those jobs.
+
+#### Scenario: A candidate that changes the site while GitHub's jobs can't start
+
+- **WHEN** main's gate or a bolt's tests a candidate whose change touches `site/`
+- **THEN** sluice dispatches nothing to the pool `forge`, and the checks that the hosts run decide the landing
 
 ### Requirement: Cheap checks run on the hosts and the pool's on proto
 
