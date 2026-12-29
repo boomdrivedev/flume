@@ -738,6 +738,17 @@ impl Host {
 
     /// This test binary as flume, with the stand-ins.
     fn stand_in(&self, dir: &Path, words: &[&str], env: &[(&str, &str)]) -> Ran {
+        self.stand_in_reading(dir, words, env, Path::new("/dev/null"))
+    }
+
+    /// [`Host::stand_in`], its standard input the file `input`.
+    fn stand_in_reading(
+        &self,
+        dir: &Path,
+        words: &[&str],
+        env: &[(&str, &str)],
+        input: &Path,
+    ) -> Ran {
         self.flume_host(env);
         let me = std::env::current_exe().expect("the test binary");
         let env = launch_env(words, env);
@@ -751,6 +762,7 @@ impl Host {
                 "--test-threads=1",
                 "-q",
             ])
+            .stdin(std::fs::File::open(input).expect("the standard input"))
             .output()
             .expect("the test binary runs");
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -1162,6 +1174,31 @@ fn files_under(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
+/// Every file under `dir` and its bytes, once a running flume host is done
+/// with the work it had: no file changed for a second. Panics, naming what
+/// still changed, where that takes more than 30 seconds.
+fn files_once_quiet(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    let mut found = files_under(dir);
+    let mut since = std::time::Instant::now();
+    while since.elapsed() < Duration::from_secs(1) {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = files_under(dir);
+        if now == found {
+            continue;
+        }
+        let moved = now.iter().filter(|file| !found.contains(file));
+        let moved: Vec<&PathBuf> = moved.map(|(path, _)| path).collect();
+        assert!(
+            std::time::Instant::now() < until,
+            "flume host still writes after 30 seconds: {moved:?}"
+        );
+        found = now;
+        since = std::time::Instant::now();
+    }
+    found
+}
+
 #[test]
 fn status_over_mcp() {
     // A scripted MCP session initializes `flume mcp`, lists its tools and
@@ -1184,9 +1221,10 @@ fn status_over_mcp() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
+    // flume host goes on with the launch's work for a moment after its answer.
+    let before = files_once_quiet(&host.state());
     let status = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
     let every = host.flume(&repository.dir, &["status", "--json"], &[]);
-    let before = files_under(&host.state());
 
     let requests = [
         serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}),
@@ -3520,6 +3558,18 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
 /// question and whose agent ended: its place, the store as `flume store`
 /// gives it, and the question of the stop-short in it.
 fn a_fix_asking(host: &Host, repository: &Repository) -> (String, Value, Value) {
+    let needs = ["needs", "Which base does this fix land on?", "--json"];
+    a_fix_asking_by(host, repository, &needs, Path::new("/dev/null"))
+}
+
+/// [`a_fix_asking`], its agent's stop-short the words `needs`, whose standard
+/// input is the file `input`.
+fn a_fix_asking_by(
+    host: &Host,
+    repository: &Repository,
+    needs: &[&str],
+    input: &Path,
+) -> (String, Value, Value) {
     let dir = &repository.dir;
     let kinds = kinds_file(host, false);
     let launched = host.stand_in(
@@ -3534,13 +3584,14 @@ fn a_fix_asking(host: &Host, repository: &Repository) -> (String, Value, Value) 
     let held = held_of(host, &place);
     let start: StartHeld =
         serde_json::from_value(held["stages"][0]["start"].clone()).expect("code's start");
-    let needs = host.stand_in(
+    let needs = host.stand_in_reading(
         dir,
-        &["needs", "Which base does this fix land on?", "--json"],
+        needs,
         &[
             ("FLUME_AGENT", &start.identity.to_string()),
             ("FLUME_SECRET", &start.secret.0),
         ],
+        input,
     );
     assert_eq!(needs.code, 0, "{}", needs.text);
     // Its agent ends once it stopped short, so a retry ends no working
@@ -3643,6 +3694,73 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         waiting.is_null() || waiting["why"] != "answer",
         "the place still waits on an answer: {waiting}"
     );
+}
+
+#[test]
+fn a_set_asked_from_a_file_or_standard_input_takes_picks() {
+    // An agent asks a set of questions from a file or from its standard
+    // input, flume shows its parts in plain words, and a member's picks
+    // reach it through flume host
+    // (a-question-has-one-form-in-each-store-and-on-each-page).
+    let set = json!({ "questions": [{
+        "id": "base", "text": "Which base does this fix land on?", "answer": "one",
+        "options": [
+            { "id": "main", "label": "The main branch", "detail": "It ships with the next build." },
+            { "id": "next", "label": "The next branch", "detail": "It waits for the release." }
+        ]
+    }] });
+    for (name, from) in [("set-file", "asked.json"), ("set-input", "-")] {
+        let host = Host::new(name);
+        let repository = repository(name, None);
+        let dir = &repository.dir;
+        let asked = host.scratch.path("asked.json");
+        std::fs::write(&asked, set.to_string()).expect("the set written");
+        let file = asked.to_string_lossy().into_owned();
+        let from = if from == "-" { from } else { file.as_str() };
+        let needs = ["needs", "--set", from, "--json"];
+        let (place, stored, question) =
+            a_fix_asking_by(&host, &repository, &needs, Path::new(&asked));
+        assert_eq!(question["set"], set, "{question}");
+        let status = host.flume(dir, &["status", &place], &[]);
+        for shown in [
+            "Which base does this fix land on? (pick one)",
+            "- The main branch: It ships with the next build.",
+        ] {
+            assert!(status.text.contains(shown), "{}", status.text);
+        }
+        let answers = json!({ "base": { "options": ["main"], "words": "As the brief says." } });
+        let made = Event::read(
+            "v1.MoveMade",
+            json!({
+                "id": "019ad3b0-1a00-7b11-8c22-3d44e55f6073",
+                "place": stored["places"][0]["id"],
+                "lease": null,
+                "question": question["id"],
+                "move": "answer",
+                "words": null,
+                "answers": answers,
+                "by": "member-7f3a",
+                "made_at": "2026-12-28T09:30:00Z",
+            }),
+        )
+        .expect("a member's move");
+        let commit = host.drives().store("local").commit(&[made]);
+        commit.expect("flume host takes the move");
+        let answered = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+        let place = &answered["places"][0];
+        assert_eq!(place["moves"][0]["answer"]["done"], true, "{answered}");
+        let questions = place["questions"].as_array().expect("the questions");
+        let of = questions.iter().find(|of| of["id"] == question["id"]);
+        let answer = &of.expect("the question")["answer"];
+        assert_eq!(
+            (&answer["words"], &answer["answers"]),
+            (
+                &json!("Which base does this fix land on? The main branch. As the brief says."),
+                &answers
+            ),
+            "{answered}"
+        );
+    }
 }
 
 #[test]
@@ -4098,7 +4216,8 @@ fn a_launch_keeps_its_params_file_whole() {
 /// A declaration the launch carries of `moving`, beside its program
 /// `bin/move` holding `script`: its one state `move` runs `bin/move
 /// {{params}}` by the command template, on to `done` once it passes; it
-/// takes no failure and lands nowhere.
+/// takes no failure and lands nowhere, its stage manual, so its place stands at
+/// its end for its caller's word.
 fn moving_kinds(host: &Host, script: &str) -> String {
     let dir = host.scratch.path("moving");
     std::fs::create_dir_all(dir.join("bin")).expect("the programs' folder");
@@ -4120,7 +4239,7 @@ initial = "move"
 
 [kinds.moving.regions.main.states.move]
 machine = "command"
-params = { command = ["bin/move", "{{params}}"] }
+params = { command = ["bin/move", "{{params}}"], policy = "manual" }
 transitions = [{ when = { final = "passed" }, to = "done" }]
 
 [kinds.moving.regions.main.states.done]

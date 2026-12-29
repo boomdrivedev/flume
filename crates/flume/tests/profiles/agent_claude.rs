@@ -1801,7 +1801,7 @@ fn the_words_a_fixs_code_is_told() {
     assert_eq!(seam.stop_short(&verify), way, "the verify agent's words");
     assert_eq!(
         way,
-        "run `flume needs \"<words>\"` when you cannot go on without an answer, saying what you need, or `flume needs --found \"<words>\"` when you found work a stage before this one must do again, saying what you found; then stop."
+        "run `flume needs \"<words>\"` when you cannot go on without an answer, saying what you need, or `flume needs --found \"<words>\"` when you found work a stage before this one must do again, saying what you found; then stop. Where the answers to your question can be picked, or it has more than one part, ask it as a set in place of the words: `flume needs --set <file>`, or `--set -` for standard input, in the form that `flume needs --help` gives."
     );
     assert!(
         way.contains("`flume needs --found \"<words>\"` when you found work a stage before this one must do again"),
@@ -2796,6 +2796,107 @@ fn last_words_before_the_carried_agent_wrote_any() {
     );
 }
 
+/// The agent-profile spec's "A turn ended, broken off and under way".
+#[test]
+fn how_the_latest_turn_stands() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    let turn = || harness.seam.turn(&folder, &who);
+    assert_eq!(turn(), TurnRead::Unknown, "no record yet");
+    // The fixture's session ends with a message that stopped by itself.
+    harness.start(&AgentCommand::default(), &who, &folder);
+    assert_eq!(turn(), TurnRead::Ended);
+    let line = |kind: &str, content: serde_json::Value, stop: Option<&str>| {
+        let line = serde_json::json!({
+            "type": kind,
+            "isSidechain": false,
+            "message": {"role": kind, "content": content, "stop_reason": stop},
+        });
+        append(&harness.transcript(&who), &format!("{line}\n"));
+    };
+    let said = |text: &str| serde_json::json!([{ "type": "text", "text": text }]);
+    // A person leaves the session, which begins no turn.
+    line("user", "<command-name>/exit</command-name>".into(), None);
+    line(
+        "user",
+        "<local-command-stdout>Bye</local-command-stdout>".into(),
+        None,
+    );
+    assert_eq!(turn(), TurnRead::Ended);
+    line("user", "propose the claims".into(), None);
+    assert_eq!(turn(), TurnRead::UnderWay, "a prompt with no answer");
+    line("assistant", said("The first claim."), Some("tool_use"));
+    assert_eq!(turn(), TurnRead::UnderWay, "words before a tool's call");
+    let result = serde_json::json!([{
+        "type": "tool_result", "tool_use_id": "toolu_01", "content": "proposed",
+    }]);
+    line("user", result, None);
+    assert_eq!(turn(), TurnRead::UnderWay, "a tool's result");
+    harness.hit_usage_limit(&who);
+    assert_eq!(turn(), TurnRead::BrokenOff, "the failure the hook recorded");
+    harness
+        .record(&who)
+        .clear_failure()
+        .expect("the next prompt");
+    let error = serde_json::json!({
+        "type": "assistant",
+        "isSidechain": false,
+        "isApiErrorMessage": true,
+        "message": {
+            "role": "assistant", "stop_reason": "stop_sequence", "content": said("API Error"),
+        },
+    });
+    append(&harness.transcript(&who), &format!("{error}\n"));
+    assert_eq!(turn(), TurnRead::BrokenOff, "an API error's message");
+    line("assistant", said("All are proposed."), Some("end_turn"));
+    assert_eq!(turn(), TurnRead::Ended);
+    harness.hide_record(&who);
+    assert_eq!(turn(), TurnRead::Unknown, "a record that cannot be read");
+}
+
+#[test]
+fn last_words_after_a_failed_turn() {
+    // A turn failed, and its reason is the agent's last words while that
+    // turn is its latest, and after another prompt until the agent wrote a
+    // message: what it said before the turn failed never takes the reason's
+    // place. A reason with no word of where the transcript stood, as an
+    // earlier flume recorded it, stands.
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    let words = || harness.seam.last_words(&folder, &who);
+    harness.say_last(&who, "half way through the parser");
+    assert_eq!(words().as_deref(), Some("half way through the parser"));
+    let reason = "You've hit your session limit";
+    let fails = |after: Option<u64>| {
+        harness.hit_usage_limit(&who);
+        harness
+            .record(&who)
+            .set_last_words(reason, after)
+            .expect("the reason");
+    };
+    let length = || Some(transcript::length(&harness.transcript(&who)));
+    fails(length());
+    assert_eq!(words().as_deref(), Some(reason));
+    harness
+        .record(&who)
+        .clear_failure()
+        .expect("the next prompt");
+    assert_eq!(words().as_deref(), Some(reason));
+    harness.say_last(&who, "the parser is done");
+    assert_eq!(words().as_deref(), Some("the parser is done"));
+    fails(length());
+    assert_eq!(words().as_deref(), Some(reason));
+    fails(None);
+    harness
+        .record(&who)
+        .clear_failure()
+        .expect("the next prompt");
+    assert_eq!(words().as_deref(), Some(reason));
+}
+
 #[test]
 fn a_question_and_a_slash_command_of_the_stopped_agent() {
     // The stopped agent's question was answered and its `/compact`
@@ -3123,4 +3224,122 @@ fn a_sessions_folder_that_cannot_be_read() {
             what: live::UNLISTED.into()
         }
     );
+}
+
+/// The record of a prompt as 2.1.322 writes it: its text, what sent it and
+/// when.
+fn prompt_record(text: &str, origin: Value, source: &str, at: &str) -> String {
+    let record = json!({
+        "type": "user",
+        "message": { "role": "user", "content": text },
+        "origin": origin,
+        "promptSource": source,
+        "timestamp": at,
+    });
+    format!("{record}\n")
+}
+
+#[test]
+fn the_prompts_of_a_session_say_who_sent_each_and_when() {
+    // A prompt typed at the terminal, one inside paste tags, one queued and
+    // folded into the running turn, which counts from when it was queued, a
+    // line of the session's inbox and a task's end: each with its key, the
+    // digest its received ack has, and its words whole
+    // (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    let human = json!({ "kind": "human" });
+    let pasted = "Use these:\n<pasted_content id=\"fad0\">a.rs\nb.rs</pasted_content id=\"fad0\">";
+    let peer = "<cross-session-message from=\"flume\">\nThe question: Which?\n\nThe answer: b.rs &amp; c.rs\n</cross-session-message>";
+    let transcript = harness.transcript(&who);
+    std::fs::write(
+        &transcript,
+        [
+            prompt_record("Only a.rs.", human.clone(), "typed", "2026-12-28T10:00:00Z"),
+            prompt_record(pasted, human.clone(), "typed", "2026-12-28T10:01:00Z"),
+            format!(
+                "{}\n{}\n",
+                json!({
+                    "type": "queue-operation", "operation": "enqueue",
+                    "content": "and c.rs", "timestamp": "2026-12-28T10:02:00Z",
+                }),
+                json!({
+                    "type": "attachment", "timestamp": "2026-12-28T10:05:00Z",
+                    "attachment": {
+                        "type": "queued_command", "commandMode": "prompt",
+                        "prompt": "and c.rs", "origin": human,
+                    },
+                })
+            ),
+            prompt_record(
+                peer,
+                json!({ "kind": "peer", "from": "flume" }),
+                "queued",
+                "2026-12-28T10:06:00Z",
+            ),
+            prompt_record(
+                "<task-notification><task-id>b1</task-id></task-notification>",
+                json!({ "kind": "task-notification" }),
+                "queued",
+                "2026-12-28T10:07:00Z",
+            ),
+        ]
+        .concat(),
+    )
+    .expect("the transcript");
+    let at = |time: &str| rfc3339_read(time);
+    let held = harness.seam.prompts(&folder, &who).expect("the prompts");
+    let read: Vec<(PromptBy, Option<Seconds>, &str)> = held
+        .iter()
+        .take(3)
+        .map(|prompt| (prompt.by, prompt.at, prompt.words.as_str()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (PromptBy::Keyboard, at("2026-12-28T10:00:00Z"), "Only a.rs."),
+            (
+                PromptBy::Keyboard,
+                at("2026-12-28T10:01:00Z"),
+                "Use these:\na.rs\nb.rs"
+            ),
+            (PromptBy::Keyboard, at("2026-12-28T10:02:00Z"), "and c.rs"),
+        ]
+    );
+    assert_eq!(held.len(), 5);
+    assert!(held[3..].iter().all(|prompt| prompt.by == PromptBy::Other));
+    assert_eq!(held[1].key, digest(&as_received(pasted)));
+    assert_eq!(
+        harness.seam.prompt_key("Only  a.rs."),
+        Some(held[0].key.clone())
+    );
+    // No word of a prompt is written out with it.
+    assert!(!format!("{held:?}").contains("a.rs"), "{held:?}");
+
+    // The posted line reads taken by its words, from when it was posted.
+    let line = "The question: Which?\n\nThe answer: b.rs & c.rs";
+    let since = at("2026-12-28T10:06:00Z").expect("a time");
+    let took = |line: &str, since| harness.seam.took(&folder, &who, line, since);
+    assert!(matches!(took(line, since), Received::Received { .. }));
+    assert!(matches!(
+        took(line, since + 1),
+        Received::NotReceived { .. }
+    ));
+    assert!(matches!(
+        took("The question: Which?\n\nThe answer: d.rs", since),
+        Received::NotReceived { .. }
+    ));
+}
+
+#[test]
+fn a_session_posts_once_it_reported_an_inbox() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    assert!(!harness.seam.posts(&folder, &who));
+    let inbox = Inbox::open(&harness.inboxes.path("ib"));
+    report(&harness.record(&who), &inbox.path);
+    assert!(harness.seam.posts(&folder, &who));
 }

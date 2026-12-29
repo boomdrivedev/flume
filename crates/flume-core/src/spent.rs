@@ -315,8 +315,9 @@ impl Engine {
             .filter(|start| start.exited() && !start.command && !start.stop_asked)?;
         self.limit_reached(id, &held, &start)?;
         let bound = self.bound(&held.place).ok()?;
-        let delivered =
-            !held.declared(index).talk() && self.facts(&held, &bound, Some(index)).delivered;
+        let delivered = !held.declared(index).talk()
+            && self.facts(&held, &bound, Some(index)).delivered
+            && !self.lost_in_turn(&held, index, &start, true);
         (!delivered).then_some((held, start))
     }
 

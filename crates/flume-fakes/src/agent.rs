@@ -2,9 +2,9 @@ use crate::{lock, FakeTerminal, Log};
 use flume_seams::{
     no_effort, no_model, Agent, AgentCommand, Carry, Contents, FolderTrust, Guarded, Held,
     Identity, Layer, Live, LiveProcess, Memories, MemoriesWay, Missing, Mode, ModeBegan, ModeEntry,
-    Named, OwnTask, Part, Parts, PerProgram, PlaceRef, PluginHeld, Posted, Reading, Received,
-    Reserved, Seconds, Secret, Settings, Spent, TrustForm, Unsettled, UsageWindow, What, Why,
-    Windows, NO_CHANNEL, NO_OWN, READS_NO_SESSION,
+    Named, OwnTask, Part, Parts, PerProgram, PlaceRef, PluginHeld, Posted, PromptBy, PromptHeld,
+    Reading, Received, Reserved, Seconds, Secret, Settings, Spent, TrustForm, TurnRead, Unsettled,
+    UsageWindow, What, Why, Windows, NO_CHANNEL, NO_OWN, READS_NO_SESSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -158,6 +158,7 @@ struct Record {
     started: Option<Reading>,
     last_words: Option<String>,
     spent: Spent,
+    turn: TurnRead,
     started_without: Option<Unsettled>,
     /// The mode the agent's word says it began in, as scripted.
     began_in: Option<String>,
@@ -175,6 +176,10 @@ struct Record {
     not_reached: Option<String>,
     /// Each line posted to it, with the name of the channel that took it.
     posted: Vec<(String, String)>,
+    /// Its session takes no line posted to it, as scripted.
+    posts_untaken: bool,
+    /// Each prompt its session holds, as scripted.
+    prompts: Vec<PromptHeld>,
     /// The windows its program last reported, with when they were taken,
     /// as scripted.
     windows: Option<(Seconds, Vec<UsageWindow>)>,
@@ -197,6 +202,7 @@ impl Default for Record {
             started: None,
             last_words: None,
             spent: Spent::No,
+            turn: TurnRead::Ended,
             started_without: None,
             began_in: None,
             session: None,
@@ -205,6 +211,8 @@ impl Default for Record {
             channel: String::new(),
             not_reached: None,
             posted: vec![],
+            posts_untaken: false,
+            prompts: vec![],
             windows: None,
             conversation: None,
         }
@@ -342,6 +350,32 @@ impl FakeAgent {
         self.with(agent, |record| record.not_reached = why.map(Into::into));
     }
 
+    /// The agent's session holds one more prompt, `words` from `by`, sent
+    /// at `at`: its key.
+    pub fn holds_prompt(&self, agent: &Identity, by: PromptBy, words: &str, at: Seconds) -> String {
+        let key = key_of(words);
+        let prompt = PromptHeld {
+            key: key.clone(),
+            by,
+            at: Some(at),
+            words: words.to_string(),
+        };
+        self.with(agent, |record| record.prompts.push(prompt));
+        key
+    }
+
+    /// Its session takes no line posted to it from now on, as one whose
+    /// policy holds them.
+    pub fn takes_no_post(&self, agent: &Identity) {
+        self.with(agent, |record| record.posts_untaken = true);
+    }
+
+    /// Each line posted to its session turns up there now, also one that it
+    /// did not take when it was posted.
+    pub fn takes_its_posts(&self, agent: &Identity) {
+        self.with(agent, |record| record.posts_untaken = false);
+    }
+
     /// Each line posted to the agent, in order.
     pub fn posted(&self, agent: &Identity) -> Vec<String> {
         let posted = self.record(agent).posted;
@@ -409,6 +443,12 @@ impl FakeAgent {
     /// test writes.
     pub fn set_spent(&self, agent: &Identity, spent: Spent) {
         self.with(agent, |record| record.spent = spent);
+    }
+
+    /// How the agent's record shows its latest turn, ended until a test
+    /// says otherwise; one that a usage limit stopped is broken off.
+    pub fn set_turn(&self, agent: &Identity, turn: TurnRead) {
+        self.with(agent, |record| record.turn = turn);
     }
 
     /// The agent began without the settings its start recorded, as its
@@ -1043,6 +1083,14 @@ impl Agent for FakeAgent {
             .map_or(Spent::Unknown, |record| record.spent)
     }
 
+    fn turn(&self, folder: &str, agent: &Identity) -> TurnRead {
+        match self.read_in("turn", folder, agent) {
+            None => TurnRead::Unknown,
+            Some(record) if matches!(record.spent, Spent::Yes { .. }) => TurnRead::BrokenOff,
+            Some(record) => record.turn,
+        }
+    }
+
     /// The windows scripted for the start, with the session its word
     /// names, read in the folder its record is kept in; none yet where none
     /// is scripted, unknown in another folder or where its profile is
@@ -1339,6 +1387,36 @@ impl Agent for FakeAgent {
         });
         Posted::Posted
     }
+
+    fn posts(&self, folder: &str, agent: &Identity) -> bool {
+        let kept = self.record(agent).folder;
+        lock(&self.state).channel && kept.is_none_or(|kept| kept == folder)
+    }
+
+    fn took(&self, _folder: &str, agent: &Identity, text: &str, _since: Seconds) -> Received {
+        let record = self.record(agent);
+        let held = record.posted.iter().any(|(_, line)| line == text);
+        let named = "the fake's channel".to_string();
+        match held && !record.posts_untaken {
+            true => Received::Received { record: named },
+            false => Received::NotReceived { record: named },
+        }
+    }
+
+    fn prompt_key(&self, text: &str) -> Option<String> {
+        Some(key_of(text))
+    }
+
+    fn prompts(&self, _folder: &str, agent: &Identity) -> Option<Vec<PromptHeld>> {
+        Some(self.record(agent).prompts)
+    }
+}
+
+/// The key of a prompt of `words`: the same for the same words.
+fn key_of(words: &str) -> String {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(words, &mut hasher);
+    format!("{:016x}", std::hash::Hasher::finish(&hasher))
 }
 
 /// Each process's id, joined by commas.

@@ -121,6 +121,26 @@ rlimit = "0.11"
 # A secret's random bytes from the system's own call, which opens no file,
 # at a version the build already holds.
 getrandom = "0.3"
+# The seal of a relay of an agent's terminal, whose primitives version 10 of
+# the socket names: the agreement on P-256 with its HKDF-SHA-256, and
+# AES-256-GCM, by RustCrypto's crates, MIT OR Apache-2.0, `p256` at the
+# version the build already holds; what holds a key is overwritten as it is
+# dropped (a-launchs-terminal-is-relayed-encrypted-end-to-end).
+p256 = { version = "0.13", default-features = false, features = [
+  "ecdh",
+  "std",
+] }
+aes-gcm = { version = "0.10.3", default-features = false, features = [
+  "aes",
+  "alloc",
+  "zeroize",
+] }
+zeroize = "1"
+base64 = "0.22"
+# The member who asks for a relay, checked in the computer's own copy of
+# the account's ledger.
+weir-ledger.workspace = true
+weir-sign.workspace = true
 
 [features]
 # The profiles' tests against the tools the tree pins, the check-tools
@@ -192,7 +212,9 @@ ed25519-dalek = "2"
 # (tests/profiles/tools/merge_queue_sluice.rs), at the version
 # livestore-sqlite takes.
 rusqlite = "0.37.0"
-base64 = "0.22"
+# A member's key held in software, which signs the touch of a relay's ask
+# in a unit test.
+weir-sign = { workspace = true, features = ["soft"] }
 # The main checkouts' tests, as the runner's took them: a property test of
 # every view's facts, and a scratch folder of a test's own.
 proptest.workspace = true

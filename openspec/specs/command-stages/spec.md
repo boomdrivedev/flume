@@ -87,13 +87,22 @@ A run SHALL be begun once its launcher's word that the start matched stands, and
 - **WHEN** update@1's move runs, its launcher's word stands, it commits on the place's branch and its exit 0 is recorded
 - **THEN** the move's session is delivered, `main.move` passes, and the place goes on to its next state
 
+### Requirement: A run that commits nothing delivers where its kind takes its exit 0
+
+A run that exited 0 with nothing committed SHALL be delivered where a transition of its state reads the exit 0 and takes it: its kind says by that transition that the command makes no commit. It SHALL count as no failure taken (`a-command-stage-runs-one-declared-command-in-place-of-an-agent`, `a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
+
+#### Scenario: A command that makes no commit
+
+- **WHEN** the move of a kind that lands nothing reads exit 0 to its final state, and its run exits 0 with nothing committed
+- **THEN** the move's session is delivered, and the place's work is over as `done` with no caller's word
+
 ### Requirement: A run fails on its exit, an empty run, a start that differs or a stop
 
-A run SHALL fail where its recorded exit is not 0, it exited 0 with nothing committed, its launcher's word says it began otherwise than recorded, or the terminal reads it stopped with no exit recorded. A reading the terminal cannot make SHALL fail nothing (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`).
+A run SHALL fail where its recorded exit is not 0, it exited 0 with nothing committed and no transition of its state takes that exit, its launcher's word says it began otherwise than recorded, or the terminal reads it stopped with no exit recorded. A reading the terminal cannot make SHALL fail nothing (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`).
 
 #### Scenario: A move that commits nothing
 
-- **WHEN** update@1's move exits 0 with nothing committed since it started
+- **WHEN** update@1's move, whose state reads no exit, exits 0 with nothing committed since it started
 - **THEN** the move's session is failed, its words saying it exited 0 and committed nothing
 
 #### Scenario: A run that began otherwise, and one that stopped with no exit
@@ -145,7 +154,7 @@ A failed run SHALL be an end, `failed`, recorded once and delivered to the place
 
 ### Requirement: An exit that a kind takes is no failure
 
-A run whose exit a transition of its state reads and takes SHALL be `exited`, never `failed`, in status, its JSON, its end and the words its recipients get: `exited with <code>, went to <the state>`. Its `ran` SHALL give that state as `went_to`. A run that no such transition takes, as one taken by `failed`, SHALL be `failed`, with its words (`a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
+A run whose exit a transition of its state reads and takes SHALL be `exited`, or `delivered` for an exit 0, never `failed`, in status, its JSON, its end and the words its recipients get: `exited with <code>, went to <the state>`. Its `ran` SHALL give that state as `went_to`. A run that no such transition takes, as one taken by `failed`, SHALL be `failed`, with its words (`a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
 
 #### Scenario: An exit that its kind takes
 
@@ -155,7 +164,7 @@ A run whose exit a transition of its state reads and takes SHALL be `exited`, ne
 #### Scenario: An exit 0 that its kind takes
 
 - **WHEN** update@1's `main.move` reads exit 0 to `passed`, and its run exits 0 with nothing committed
-- **THEN** its end says `exited with 0, went to passed`
+- **THEN** its run is `delivered`, and its end says `exited with 0, went to passed`
 
 #### Scenario: In the person's form
 
@@ -164,7 +173,7 @@ A run whose exit a transition of its state reads and takes SHALL be `exited`, ne
 
 ### Requirement: The store holds an exit taken as a failed run's end
 
-flume's store SHALL hold the end of a run whose exit its kind took with the outcome `failed`, as any run that exits so, and the end's words there SHALL say where the exit went (`a-failed-command-run-ends-in-version-two-of-flumes-store`).
+flume's store SHALL hold the end of a run whose exit its kind took with the outcome `failed`, as any run that exits so, or `delivered` for an exit 0, and the end's words there SHALL say where the exit went (`a-failed-command-run-ends-in-version-two-of-flumes-store`).
 
 #### Scenario: The outcome stored
 

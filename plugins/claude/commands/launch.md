@@ -41,5 +41,8 @@ $ARGUMENTS
    stage and whether that stage started or waits, and for what, and,
    where the answer is a refusal, its reason in its own words.
 7. Say how to follow the place: `flume status <kind>--<name>`, and that
-   flume submits the place once its last stage delivers. Do not submit,
-   merge or push the place's branch yourself.
+   flume submits the place once its last stage delivers. Where a stage asks
+   a question and nothing is left for it to do, `flume finish
+   <kind>--<name> --owes-nothing` ends it, and an answer would only leave it
+   owing new work. Do not submit, merge or push the place's branch
+   yourself.

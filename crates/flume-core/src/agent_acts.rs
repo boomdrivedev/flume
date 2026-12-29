@@ -12,10 +12,12 @@
 
 use crate::joined::SharedState;
 use crate::machine::asks::requests::StoppedShort;
+use crate::machine::words::unsayable;
+use crate::open_sessions::open_question;
 use crate::prompt::{addressed, group_text, listed_names};
-use crate::reading::find_group;
+use crate::reading::{find_group, Facts};
 use crate::start::Starts;
-use crate::{Act, Answer, Engine, KEEP_OPEN, POLL};
+use crate::{Act, Answer, Bound, Engine, KEEP_OPEN, POLL};
 use flume_seams::*;
 
 /// How long a stop-short its agent makes in its session after taking an
@@ -52,10 +54,12 @@ impl Engine {
     /// agent open for the answer until now and the start's `keep_open`,
     /// where the terminal its start opened in hands a running agent
     /// words, and records that time on the end; none is kept open
-    /// otherwise. A stop-short from an agent kept open, its stage still
-    /// ended short, first waits for the act that handed it an answer to
-    /// record it, as [`Engine::once_answered`] reads it, and is refused
-    /// where none does.
+    /// otherwise. A stop-short from an agent whose question is open takes
+    /// the place of that question, under a key of its own
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    /// Where an answer to it is being taken, it first waits for the act
+    /// that handed the answer to record it, as [`Engine::once_answered`]
+    /// reads it, and is refused where the take still holds.
     pub fn needs(&self, identity: &str, secret: &str, words: &str, kind: StopKind) -> Answer {
         self.needs_to(identity, secret, words, kind, None)
     }
@@ -78,6 +82,35 @@ impl Engine {
         kind: StopKind,
         to: Option<&str>,
     ) -> Answer {
+        self.stopped_short(identity, secret, words, None, kind, to)
+    }
+
+    /// An agent's stop-short that asks its question as a set, `set` its JSON
+    /// in the form that each store has, to the role `to` where it names one,
+    /// as [`Engine::needs_to`] takes one. Its words are the set as one text,
+    /// for whoever knows only the text. A set that the form refuses, that
+    /// nobody could answer, or that holds a path of the computer or a secret,
+    /// is refused, naming each thing to mend, and the stage goes on
+    /// (a-question-has-one-form-in-each-store-and-on-each-page).
+    pub fn needs_set(&self, identity: &str, secret: &str, set: &str, to: Option<&str>) -> Answer {
+        let set = match QuestionSet::read(set) {
+            Ok(set) => set,
+            Err(why) => return Answer::refused(why),
+        };
+        let words = set.text();
+        let kind = StopKind::NeedsAnswer;
+        self.stopped_short(identity, secret, &words, Some(set), kind, to)
+    }
+
+    fn stopped_short(
+        &self,
+        identity: &str,
+        secret: &str,
+        words: &str,
+        set: Option<QuestionSet>,
+        kind: StopKind,
+        to: Option<&str>,
+    ) -> Answer {
         self.settle_attended();
         let Some((held, index)) = self.current_start(identity) else {
             return Answer::refused(format!(
@@ -90,6 +123,12 @@ impl Engine {
             .is_none_or(|start| start.secret.0 != secret)
         {
             return Answer::refused(format!("the secret is not {identity}'s start's"));
+        }
+        if let Some(why) = set
+            .as_ref()
+            .and_then(|set| unsayable(set, &self.known_words(&held)))
+        {
+            return Answer::refused(why);
         }
         let Some((held, index)) = self.once_answered(identity, held, index) else {
             return Answer::refused(format!(
@@ -149,7 +188,11 @@ impl Engine {
             StoppedShort {
                 identity: start.identity.clone(),
                 receipt,
+                inbox: agent
+                    .as_deref()
+                    .is_some_and(|agent| agent.posts(&folder, &start.identity)),
                 words: words.to_string(),
+                set,
                 kind,
                 addressee,
                 made,
@@ -158,7 +201,10 @@ impl Engine {
             },
         );
         match taken {
-            Ok(Some(true)) => self.acted(Act::Needs, &id),
+            Ok(Some(true)) => {
+                self.note_question(&id, &start.identity);
+                self.acted(Act::Needs, &id)
+            }
             Ok(_) => Answer::refused(format!("the stage of {identity} is not running")),
             Err(why) => {
                 let words = format!("nothing of {identity} was recorded: {why}");
@@ -170,12 +216,13 @@ impl Engine {
 
     /// The place and stage index of the live current start `identity`
     /// names, `held` and `index` as first read, once an answer its agent
-    /// took in its session is recorded: while its stage still reads ended
-    /// short and its agent kept open, the agent stops short again only on
-    /// words handed to it, which the act that handed them records within
+    /// took in its session is recorded: while an answer's take on its open
+    /// question holds, the agent stops short again on the words handed to
+    /// it, which the act that handed them records within
     /// [`POLL`] seconds of reading them received, so the place is read
     /// again each second, for up to [`ANSWER_RECORDED_WITHIN`], until its
-    /// stage runs again or its agent is no longer kept open; none where
+    /// stage runs again or the take is let go. An answer whose posted line
+    /// turned up only after it was refused is then recorded too; none where
     /// the start is no longer the place's live current one.
     fn once_answered(
         &self,
@@ -186,11 +233,14 @@ impl Engine {
         let began = self.host.now();
         let (mut held, mut index) = (held, index);
         while held.stages[index].state == StageState::EndedShort
-            && self.kept_open(&held).is_some()
+            && open_question(&held, index).is_some_and(|end| end.claim.is_some())
             && self.host.now().saturating_sub(began) < ANSWER_RECORDED_WITHIN
         {
             self.host.sleep(1);
             (held, index) = self.current_start(identity)?;
+        }
+        if self.take_late(&held.place.id) {
+            return self.current_start(identity);
         }
         Some((held, index))
     }
@@ -264,8 +314,9 @@ impl Engine {
     /// last ask, its entry or the answer its start took with the head then,
     /// and the way to stop short, for an agent of a stage that is not a
     /// conversation, about to go quiet with its deliverable missing or a
-    /// thing unmade, nothing said, no own work and no question open; none
-    /// otherwise
+    /// thing unmade, nothing said, no own work and no question open; for one
+    /// that made something while its question is open, once, to record the
+    /// answer or to ask again ([`Engine::open_words`]); none otherwise
     /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said,
     /// after-an-answer-a-stage-owes-new-work-traced-to-its-start).
     pub fn stop_check(&self, identity: &str) -> Answer {
@@ -274,7 +325,15 @@ impl Engine {
     }
 
     fn stop_words(&self, identity: &str) -> Option<String> {
-        let (held, index) = self.current_start(identity)?;
+        let (mut held, mut index) = self.current_start(identity)?;
+        if self.take_late(&held.place.id) {
+            (held, index) = self.current_start(identity)?;
+        }
+        // One that waits on its answer owes nothing, and is sent back only
+        // for what it made while its question is open.
+        if open_question(&held, index).is_some() {
+            return self.open_words(&held, index);
+        }
         let place = &held.place;
         let declared = held.declared(index);
         if declared.talk() || !held.stages[index].state.running() {
@@ -317,9 +376,44 @@ impl Engine {
                 unmade?,
             ));
         }
+        let what = self.owed_words(&held, &bound, index, start, &facts)?;
+        let unmade = unmade
+            .map(|unmade| format!(" {unmade}"))
+            .unwrap_or_default();
+        // A commits deliverable never counts while a file git tracks differs
+        // from the head (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+        let tree = match (&facts.tree, facts.changed.as_slice()) {
+            (Some(why), _) => format!(" Its commit does not count while {why}."),
+            (None, []) => String::new(),
+            (None, changed) => format!(
+                " Its commit does not count while a file git tracks differs from the head: commit or restore {}.",
+                changed.join(", ")
+            ),
+        };
+        Some(format!(
+            "The {} stage's deliverable does not exist yet. It is {what}.{tree}{unmade} Deliver it before you stop, or stop short: {stop_short}",
+            declared.name,
+        ))
+    }
+
+    /// What the stage at `index` owes, in the stop check's words: its
+    /// deliverable, made since the last ask of `start`, its start, as `facts`
+    /// read it; none for a stage that delivers nothing or whose deliverable
+    /// does not read.
+    pub(crate) fn owed_words(
+        &self,
+        held: &HeldState,
+        bound: &Bound,
+        index: usize,
+        start: &StartHeld,
+        facts: &Facts,
+    ) -> Option<String> {
+        let place = &held.place;
+        let declared = held.declared(index);
+        let since = since_last_ask(start);
         let change = bound.change.as_ref().map(|change| change.path(&place.name));
         let change = change.as_deref().unwrap_or("the place's change");
-        let what = match declared.deliverables.first()? {
+        Some(match declared.deliverables.first()? {
             Deliverable::Claims => format!(
                 "claims: a version proposed {since} under the origin {}",
                 place.claims_origin.as_deref().unwrap_or("the place keeps")
@@ -349,24 +443,7 @@ impl Engine {
                 "committed report: the file {path} in a commit made {since}"
             ),
             Deliverable::Unreadable { .. } => return None,
-        };
-        let unmade = unmade
-            .map(|unmade| format!(" {unmade}"))
-            .unwrap_or_default();
-        // A commits deliverable never counts while a file git tracks differs
-        // from the head (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
-        let tree = match (&facts.tree, facts.changed.as_slice()) {
-            (Some(why), _) => format!(" Its commit does not count while {why}."),
-            (None, []) => String::new(),
-            (None, changed) => format!(
-                " Its commit does not count while a file git tracks differs from the head: commit or restore {}.",
-                changed.join(", ")
-            ),
-        };
-        Some(format!(
-            "The {} stage's deliverable does not exist yet. It is {what}.{tree}{unmade} Deliver it before you stop, or stop short: {stop_short}",
-            declared.name,
-        ))
+        })
     }
 }
 

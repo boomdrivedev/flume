@@ -479,7 +479,7 @@ fn relay_reads_and_types<H: TerminalHarness>(harness: &H) -> Outcome {
         );
         let first = relay.screen();
         ensure!(
-            matches!(first, RelayScreen::Shows { .. }),
+            matches!(first, RelayScreen::Shows(_)),
             "the first read of an open agent gave {first:?}"
         );
         relay
@@ -488,7 +488,7 @@ fn relay_reads_and_types<H: TerminalHarness>(harness: &H) -> Outcome {
         let deadline = Instant::now() + RELAY_SHOWS_WITHIN;
         loop {
             match relay.screen() {
-                RelayScreen::Shows { screen } if screen.contains("relayed") => break,
+                RelayScreen::Shows(shown) if shown.screen.contains("relayed") => break,
                 read if Instant::now() >= deadline => {
                     return Err(format!(
                     "no screen read within {RELAY_SHOWS_WITHIN:?} showed the typed text: {read:?}"

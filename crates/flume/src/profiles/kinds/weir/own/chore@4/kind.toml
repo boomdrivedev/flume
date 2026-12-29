@@ -1,0 +1,41 @@
+# flume's own chore@4, one version of one kind, built into the binary and read
+# through weir-kinds like any other declaration. It is chore@3 at the next
+# version, its prompt saying in one line more, after its standing lines, what
+# its agent writes about a person: only what they, a member or the repository
+# says, a pronoun too. The rest is chore@3's, whose own file says why it is
+# so. chore@3 keeps the content it was released with, since a version's
+# content never changes
+# (a-kinds-content-matches-its-locks-hash-at-each-launch).
+
+[kinds.chore]
+version = 4
+branch = "chore"
+starts_unready = true
+lands = true
+
+[[kinds.chore.stages]]
+name = "code"
+prompt = "prompts/code.md"
+deliverables = ["commits"]
+agents = [
+  { mode = "full", skills = [
+    "boom:using-boom",
+    "sluice:using-sluice",
+  ], tools = [
+    "shell",
+    "wait",
+    "skill",
+    "read",
+    "edit",
+    "write",
+  ], context = [
+    "goals",
+    "intent",
+    "brief",
+    { from = "boom", of = "work", kinds = [
+      "invariant",
+      "decision",
+    ] },
+  ] },
+]
+on_fail = "code"

@@ -379,15 +379,10 @@ fn the_fake_terminals_relay_echoes_what_is_typed() {
     {
         let mut relay = fake.relay(&agent).expect("the fake relays an open agent");
         assert_eq!(relay.every(), std::time::Duration::from_millis(250));
-        assert_eq!(
-            relay.screen(),
-            RelayScreen::Shows {
-                screen: "ready".into()
-            }
-        );
+        assert_eq!(relay.screen(), RelayScreen::shows("ready"));
         assert_eq!(relay.typed(&Typed::Text("hi".into())), Ok(()));
         match relay.screen() {
-            RelayScreen::Shows { screen } => assert!(screen.contains("hi"), "{screen}"),
+            RelayScreen::Shows(shown) => assert!(shown.screen.contains("hi"), "{shown:?}"),
             other => panic!("the second read gave {other:?}"),
         }
         assert_eq!(
@@ -396,9 +391,7 @@ fn the_fake_terminals_relay_echoes_what_is_typed() {
         );
         assert_eq!(
             relay.screen(),
-            RelayScreen::Shows {
-                screen: "ready".into()
-            },
+            RelayScreen::shows("ready"),
             "what was typed is submitted, so the screen holds it no more"
         );
     }
@@ -473,12 +466,7 @@ fn the_fake_terminal_scripts_its_relay() {
         }
     );
     for screen in ["one", "two"] {
-        assert_eq!(
-            relay.screen(),
-            RelayScreen::Shows {
-                screen: screen.into()
-            }
-        );
+        assert_eq!(relay.screen(), RelayScreen::shows(screen));
     }
     assert_eq!(
         relay.typed(&Typed::Keys(vec![Key::bare(KeyName::F(12))])),
@@ -488,9 +476,7 @@ fn the_fake_terminal_scripts_its_relay() {
     assert_eq!(fake.typed(&agent), Some(("yes".into(), 0)));
     assert_eq!(
         relay.screen(),
-        RelayScreen::Shows {
-            screen: "the agent's screen\nyes".into()
-        },
+        RelayScreen::shows("the agent's screen\nyes"),
         "the agent's own screen once the script is spent"
     );
 }

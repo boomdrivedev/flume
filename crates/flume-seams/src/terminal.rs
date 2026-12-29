@@ -500,9 +500,6 @@ impl KeyName {
     }
 
     fn read(given: &str) -> Option<KeyName> {
-        if given == "escape" {
-            return Some(KeyName::Esc);
-        }
         if let Some((name, _)) = Self::NAMED.iter().find(|(_, word)| *word == given) {
             return Some(*name);
         }
@@ -570,8 +567,8 @@ impl std::fmt::Display for Key {
 impl std::str::FromStr for Key {
     type Err = String;
 
-    /// Reads a key from flume's name for it, `escape` read as `esc`, and
-    /// refuses any other name, naming it and flume's names.
+    /// Reads a key from flume's name for it, and refuses any other
+    /// name, naming it and flume's names.
     fn from_str(given: &str) -> Result<Key, String> {
         let mut rest = given;
         let mut lead = |word: &str| match rest.strip_prefix(word) {
@@ -625,9 +622,53 @@ pub enum Typed {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RelayScreen {
-    Shows { screen: String },
+    Shows(ScreenShown),
     Gone,
     Unread { reason: String },
+}
+
+impl RelayScreen {
+    /// The read that shows `screen` alone, its size and cursor not given.
+    pub fn shows(screen: impl Into<String>) -> RelayScreen {
+        RelayScreen::Shows(ScreenShown::from(screen.into()))
+    }
+}
+
+/// What a terminal shows of an agent: its text with its colours as ANSI
+/// escapes and, each only where the terminal gives it, the terminal's own
+/// columns and rows and where its cursor stands. No relay asks a terminal
+/// to change its size.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenShown {
+    pub screen: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<CursorAt>,
+}
+
+/// Where a terminal's cursor stands, its column and its row each from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CursorAt {
+    pub column: u32,
+    pub row: u32,
+}
+
+impl From<String> for ScreenShown {
+    fn from(screen: String) -> ScreenShown {
+        ScreenShown {
+            screen,
+            ..ScreenShown::default()
+        }
+    }
+}
+
+impl From<&str> for ScreenShown {
+    fn from(screen: &str) -> ScreenShown {
+        screen.to_string().into()
+    }
 }
 
 /// A terminal's relay of one agent, the handle `Terminal::relay` gives.
@@ -951,7 +992,7 @@ mod tests {
         for (given, written) in [
             ("ctrl+c", "ctrl+c"),
             ("shift+tab", "shift+tab"),
-            ("escape", "esc"),
+            ("esc", "esc"),
             ("f12", "f12"),
             ("ctrl+alt+x", "ctrl+alt+x"),
             ("é", "é"),
@@ -967,7 +1008,7 @@ mod tests {
             let read: Key = serde_json::from_str(&format!("\"{given}\"")).unwrap();
             assert_eq!(read, key, "serde reads {given} as FromStr does");
         }
-        for given in ["alt+ctrl+x", "f13", "hyper+x"] {
+        for given in ["escape", "alt+ctrl+x", "f13", "hyper+x"] {
             let refused = given.parse::<Key>().expect_err(given);
             assert!(refused.starts_with(given), "{refused}");
             for name in [

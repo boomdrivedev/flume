@@ -33,6 +33,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     messages/<id>.json              what a hook or a command's run says to flume host, one file each, until flume host takes it in
     made.jsonl                      what a stage's run made, a JSON line each
     params                          the launch's parameters, where it gave any
+    talk-round.json                 what the place's open conversation last read of the person's rounds: the versions of the round that went on, and the last round that its stage took
     claude/<identity>/              the record of one agent's start, which flume host writes from the messages of its hooks
       own-settings.json             the agent's own settings as the layers resolved them and the key that lets flume's notices in, which --settings names
       started.json                  the started ack: session, transcript, its length at the first ack, the plugin's version, the revision of the binary that wrote it
@@ -40,6 +41,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
       asking.json                   the asking mark, while a question is open
       refused                       each act the guard refused
       last-words                    why the agent's last turn failed
+      last-words-after              the length of the transcript when that turn failed
       failure.json                  the failed turn's error, its words and when the hook ran
       unsettled.json                the agent began otherwise than its start recorded: each variable by name, whether the program differed, its session and transcript
       inbox.json                    the address of the inbox the session last named, and when the hook ran, never the token beside it
@@ -184,7 +186,8 @@ A start commits its run, `StageStarted`, before flume opens its agent:
 its `run_id`, a UUID version 7, the stage's name, the run's number
 within its stage, its account and stream, and whether it runs its kind's
 command. `AgentOpened`, `AgentStarted`, `PromptSent` and `PromptReceived`
-follow as each is so. A resume goes on with its run and
+follow as each is so. `AgentStarted` gives `inbox`: whether an answer
+reaches the agent's session with nothing typed in its terminal. A resume goes on with its run and
 commits `StageResumed`. An end of a run is a `StageEnded`: the run's id,
 the end's number within its run, its `outcome`, its words and its head. A
 run kept open for an answer ends once for each stop-short. Where the
@@ -372,7 +375,9 @@ of a statechart place its id, `<region>#<n>`. Any other wait has the key
 it names or `submission`, and when flume first read it, in seconds. So a
 lost agent is `wait/lost/code/1764494400`. A stall is its wait's
 question, and asks none of its own. A question's words are the
-stop-short's or the decision's. For any other wait, they are the word
+stop-short's or the decision's. A stop-short that asked
+[a set](/guides/callers-and-waits/#asking-a-set) has the set beside its
+words, `question_set`, which the words say as one text. For any other wait, they are the word
 the place's line gives its reason, then `: ` and the wait's own words,
 as `not ready: setup: the setup command failed`.
 
@@ -382,14 +387,20 @@ takes, of `answer`, `retry` and `drop`. flume commits `QuestionAsked`
 once for a key, in the commit that begins the wait, and
 `QuestionAnswered`, with the answer and who gave it, once flume took one.
 
-A stop-short the place waits on takes all three moves. A decision takes
+An agent's own stop-short that the place waits on takes all three moves.
+A stage that flume ended short itself, for its quiet agent, for finding
+no round of its own or for an agent that was cut off, asked nothing, so its question takes `retry` and
+`drop`. A decision takes
 `answer` and `drop`. Any other wait, a lost agent or a stage its kind has
 wait among them, takes `retry` and `drop`. A question that is answered, whose wait moved on, or whose
 place's work is over takes none.
 
 A member of the drive moves a question by `MoveMade`: its `id`, its
 place, the question's `id`, the `move`, its `words` and `by`, the
-member. flume host follows the moves with no answer in its store, and
+member. An `answer` to a set can hold `answers` in place of the words,
+what the member picked and wrote for each part by its id. flume holds them
+to the set first, and the answer it records has them beside the text that
+flume writes of them. flume host follows the moves with no answer in its store, and
 does each once, in order of its id. It runs the act that its own command
 runs: an `answer` as `flume retry --answers` for a stop-short or as
 `flume answer` for a decision, each given by the member, a `retry` as

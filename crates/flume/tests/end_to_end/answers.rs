@@ -41,6 +41,7 @@ async fn ask(queued: &Queued, place: &str, n: u8, control: &str) -> Vec<Event> {
             by: "member-7f3a".into(),
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
+            answers: None,
         };
         let control = ControlFacts {
             id: control,

@@ -152,6 +152,7 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.build".into(),
                     ChartStage {
+                        policy: Policy::Auto,
                         command: None,
                         standing: None,
                         context: None,
@@ -166,6 +167,7 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.test".into(),
                     ChartStage {
+                        policy: Policy::Auto,
                         command: None,
                         standing: None,
                         context: None,
@@ -190,6 +192,23 @@ fn statechart_kind() -> Kind {
 
 /// What a run made: a spike by its address, a preview by the branch
 /// and revision that bring it up, and a line that is no object.
+/// A question asked as a set of one part, whose answers can be picked.
+fn asked_set() -> QuestionSet {
+    let set = serde_json::json!({ "questions": [{
+        "id": "who", "text": "Who may give a refund?", "answer": "one",
+        "options": [
+            { "id": "second", "label": "A second person", "detail": "Anyone else on support." }
+        ]
+    }] });
+    serde_json::from_value(set).expect("a set")
+}
+
+/// A pick in that set.
+fn picked() -> Answers {
+    let answers = serde_json::json!({ "who": { "options": ["second"], "words": "Not alone." } });
+    serde_json::from_value(answers).expect("the answers")
+}
+
 fn made() -> Vec<Made> {
     [
         r#"{"name":"spike","what":"spike","address":"https://forge.example/o/r/tree/spike/x?ref=a%2Fb"}"#,
@@ -369,6 +388,7 @@ pub(crate) fn held() -> HeldState {
                 head: Some(Revision::new("c3")),
                 report: Some("/s/conclusion.md".into()),
                 words: Some("which design?".into()),
+                set: Some(asked_set()),
                 needs: Some(StopKind::FoundWork),
                 addressee: Some("east/planner".into()),
                 last_words: Some("I could not sign in".into()),
@@ -482,6 +502,7 @@ pub(crate) fn held() -> HeldState {
                 record: Some("record-1".into()),
                 prompt: prompt(),
                 begun_at: Some(75),
+                inbox: Some(true),
                 first_quiet: Some(100),
                 last_head: Revision::new("c3"),
                 last_head_move: 90,
@@ -1076,6 +1097,7 @@ fn a_held_state_with_a_command_stage() {
     // of each of the three kinds among its words.
     let mut kind = statechart_kind();
     let command = |program: CommandProgram| ChartStage {
+        policy: Policy::Auto,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
@@ -1365,6 +1387,7 @@ fn a_held_state() {
                 made_from: 2,
                 boom: None,
             }),
+            answers: Some(picked()),
         });
     }
     round_trips(taking.clone());
@@ -3532,6 +3555,8 @@ fn two_answers() -> HeldState {
                 }),
                 by: None,
                 key: None,
+                answers: Some(picked()),
+                typed: None,
             },
         ),
         stop_short(
@@ -3547,6 +3572,14 @@ fn two_answers() -> HeldState {
                 }),
                 by: None,
                 key: None,
+                answers: None,
+                typed: Some(TypedHeld {
+                    host: Some("build-host".into()),
+                    prompts: vec![TypedPrompt {
+                        words: "Hello.".into(),
+                        at: 395,
+                    }],
+                }),
             },
         ),
     ];
@@ -3573,6 +3606,7 @@ fn an_answer_being_taken() {
         handed: true,
         sent: Some(510),
         ask: None,
+        answers: None,
     });
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -3605,6 +3639,7 @@ fn an_answer_being_taken() {
         handed: false,
         sent: None,
         ask: None,
+        answers: None,
     };
     assert_eq!(
         serde_json::to_value(&bare).expect("a claim as JSON"),
@@ -3629,12 +3664,17 @@ fn two_answers_in_one_session() {
         json["ends"][0]["answer"],
         serde_json::json!({
             "words": "notes.md",
+            "answers": {"who": {"options": ["second"], "words": "Not alone."}},
             "act": "retry",
             "at": 300,
             "session": {"sent_at": 298, "received_at": 300},
         })
     );
     assert_eq!(json["ends"][1]["answer"]["act"], "message");
+    assert!(
+        json["ends"][1]["answer"].get("answers").is_none(),
+        "no picks"
+    );
     assert!(json["ends"][0].get("claim").is_none(), "none unclaimed");
     assert_ne!(state.ends[0].of.key(), state.ends[1].of.key());
     assert!(!state.ends[0].same(&state.ends[1].of));
@@ -3646,6 +3686,8 @@ fn two_answers_in_one_session() {
         session: None,
         by: None,
         key: None,
+        answers: None,
+        typed: None,
     });
 }
 
@@ -3661,6 +3703,8 @@ fn an_answer_with_who_gave_it_and_its_key() {
         session: None,
         by: Some("east/ops".into()),
         key: Some("stage/construct/1/ended-short".parse().expect("a key")),
+        answers: None,
+        typed: None,
     };
     round_trips(answer.clone());
     let json = serde_json::to_value(&answer).expect("the answer as JSON");
@@ -7697,9 +7741,13 @@ fn a_persons_typed_input() {
         ])
     );
     assert!(serde_json::from_str::<Typed>(r#"{"keys":["hyper+x"]}"#).is_err());
-    round_trips(RelayScreen::Shows {
-        screen: "\u{1b}[1mready\u{1b}[0m".into(),
-    });
+    round_trips(RelayScreen::shows("\u{1b}[1mready\u{1b}[0m"));
+    round_trips(RelayScreen::Shows(ScreenShown {
+        screen: "> ".into(),
+        columns: Some(120),
+        rows: Some(40),
+        cursor: Some(CursorAt { column: 2, row: 0 }),
+    }));
     round_trips(RelayScreen::Gone);
     round_trips(RelayScreen::Unread {
         reason: "slow".into(),

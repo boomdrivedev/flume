@@ -65,6 +65,72 @@ prompt's rendering SHALL settle nothing (119, 121, 122, 190, 208, 225).
 - **WHEN** no caller keeps watch, a chore's code stage delivers and the settle its agent's quiet runs submits the place, ten minutes of the fake clock pass with nothing asked, a caller then drops another place, and later settles with a bound of two minutes
 - **THEN** the fake merge queue logs no step of `main` in the ten minutes, one in the drop, which settles the places where something is pending first, the submitted chore's among them, and one in the caller's settle, after which status gives the watch and its bound (46, 119, 121, 122, 124, 208, 225, S118)
 
+### Requirement: A place whose kind lands nothing is over at its kind's end
+
+Once the last stage of a kind that lands nothing delivered, or was finished by its caller, and its agent has ended, the settle that reads it SHALL make the place's work over as `done`, with no caller's word (`a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done`).
+
+#### Scenario: A good end
+
+- **WHEN** the one stage of a kind that lands nothing delivers its commit, its agent quiet, and the place has the recipient `ops`
+- **THEN** the place's work is over as `done` in words that name no caller, nothing is submitted, the place is removed, its branch is kept, and `ops` still collects the stage's end
+
+#### Scenario: A launch that reaches its kind's end
+
+- **WHEN** a statechart kind lands nothing, and the settle that its launch runs moves its every region to its final state
+- **THEN** each region that reads another's state moved before the place was over, the launch is answered as launched, its place over as `done`, and no place stands
+
+#### Scenario: A bad end and a question
+
+- **WHEN** the agent of such a stage is lost, and in another place asks its caller a question
+- **THEN** each place stands and waits on its caller, for a retry and for the answer
+
+#### Scenario: A place that waited under an earlier version
+
+- **WHEN** a place of such a kind, its last stage auto, stands delivered and waits for its caller's done as an earlier version of flume left it, and a caller's watch settles the host
+- **THEN** that settle ends its wait and then makes its work over as `done`, each once; until it, status gives the wait, and the stall that the earlier version recorded of it, as they stood
+
+#### Scenario: A place that an earlier version left with no wait
+
+- **WHEN** such a place's store holds the end of its last stage, and no wait after it, as an earlier version of flume that stopped there left it, and a caller's watch settles the host
+- **THEN** that settle makes its work over as `done`, once
+
+### Requirement: A stage's last words are in the store before its place is over
+
+The good end of a place's last stage, with its agent's last words, SHALL be committed to the store of the place's drive before the place's end, and the place SHALL not be over while the store refuses that commit. A drive that is out of reach SHALL get both later, in that order, though the place is gone (`an-act-is-done-only-after-its-event-is-committed`).
+
+#### Scenario: A drive out of reach
+
+- **WHEN** the last stage of a kind that lands nothing delivers while the store's commits do not reach the drive, and they reach it once the place is gone
+- **THEN** the drive then has the stage's last words, and after them the place's end
+
+#### Scenario: A store that refuses the stage's end
+
+- **WHEN** the store refuses the stage's end, and takes it at a later settle
+- **THEN** the place is live until then, and the store holds the last words before the place's end
+
+#### Scenario: A drop while the words wait
+
+- **WHEN** such a place, its last stage delivered while the drive is out of reach, is dropped, and the store's commits then reach the drive
+- **THEN** the drive has the stage's last words, and after them the drop
+
+### Requirement: A stage that flume ended is no end of its place
+
+A place whose kind lands nothing SHALL stand where flume ended its last stage short itself, its question taking `retry` and `drop` (`a-stuck-stage-ends-short-in-flumes-words-with-one-notice`).
+
+#### Scenario: A quiet agent
+
+- **WHEN** flume ends the last stage of a kind that lands nothing for its quiet agent, and its caller retries it, and in another place drops it
+- **THEN** each place stands until that act; the first is over as `done` once its stage delivers, and the second as `dropped`
+
+### Requirement: A manual last stage waits for its caller's done
+
+Where the last stage of a kind that lands nothing is manual and delivers something, its place SHALL wait on its caller's done at its kind's end, unless its caller finished that stage (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A manual last stage
+
+- **WHEN** such a kind's last stage is manual and delivers
+- **THEN** the place waits on its caller, whose done makes its work over
+
 ### Requirement: A landing kind's place is submitted at its head
 
 Once a landing kind's last stage has delivered and its agent has ended, a settle SHALL submit the place's own branch at its head to its base through the merge queue seam, holding no wait on the verdict, unless the place holds no change against its base or the place's work is over. A landed place SHALL be tidied by flume, the merge queue removing nothing of it. A kind that does not land SHALL never reach the merge queue (66, 111, 113).
@@ -395,6 +461,20 @@ ring for no place twice within a minute, unless it settled meanwhile
 
 - **WHEN** the unit test `the_clock_rings_at_the_earliest_time_alone` has a place wait for a time, and then one for an earlier time
 - **THEN** the clock rings once, at the earlier time, and flume host takes no look over the host for it
+
+### Requirement: The clock rings for a stall that is over
+
+A place can hold a stall of a move that it waits on no more, as one does that an earlier version of flume left stalled at its kind's end. No event and no time tells of it, so the clock SHALL ring for such a place at flume host's first look, and its settle SHALL take the step that the place then allows (`a-settle-reads-only-the-places-where-something-is-pending`).
+
+#### Scenario: A decided place that stalled for its caller's done
+
+- **WHEN** the person accepted the claim of the one stage of a kind that lands nothing, an earlier version of flume left the place stalled waiting for its caller's done, and flume host starts again
+- **THEN** its clock rings for the place, and that settle makes the place's work over as `done`; the stage's delivered end and the accept that ended its round stand as they were, and nothing is withdrawn
+
+#### Scenario: Any other place that stalled there
+
+- **WHEN** a place of a simple kind, one of a statechart kind and one whose last stage is a command, each `auto` and landing nothing, were left stalled so, and in another run no store holds the exit of the last stage's agent
+- **THEN** the clock rings for each at the first look, and that settle makes its work over as `done`
 
 ### Requirement: A place that nothing tells of is settled each minute
 

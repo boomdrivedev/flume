@@ -138,7 +138,7 @@ Each wait of a place SHALL be a span from the settle that first read it to the o
 
 A wait's span SHALL name whom the place waits on and for which move:
 its caller, for a hold, an answer, a lost stage, a prompt never begun,
-a readiness that failed, a last stage that does not land, a landing the
+a readiness that failed, a manual last stage of a kind that does not land, a landing the
 forge refused, or any other move status gives; the host, for room; the
 merge queue, from the submission to its landing, its refusal or its
 landing held by the forge; or a person, while the agent asks or its

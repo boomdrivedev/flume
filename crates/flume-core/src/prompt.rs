@@ -210,12 +210,13 @@ pub(crate) fn proposing_text(origin: &str) -> String {
 }
 
 /// The words a talk is given at the same place where its place keeps an
-/// origin: what a claim it proposes names, and that the talk, once its
+/// origin: what a claim it proposes names, how it learns of the person's
+/// answers while it goes on, and that the talk, once its
 /// caller finishes it, waits on the person's round while one still waits
 /// (a-stages-end-takes-the-policy-auto-or-manual).
 pub(crate) fn talk_text(origin: &str) -> String {
     format!(
-        "A claim that you propose names the origin {origin}. Where one still waits once this talk is finished, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version under the same origin."
+        "A claim that you propose names the origin {origin}. While this talk goes on, a round that the person ends with a send back reaches you as a message with their notes, and you answer each note with a new version under the same origin; nothing tells you of an accept or a drop, which you read in the store of claims. Where one still waits once this talk is finished, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume then brings the send back to this session in the same way."
     )
 }
 

@@ -11,7 +11,7 @@
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, RelayEnded, RelayLine, RelayLink, RelayNext};
+use flume_core::{Answer, RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands};
 use flume_seams::*;
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -78,6 +78,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["221", "222", "56", "120"],
             run: nothing_written,
         },
+        Scenario {
+            name: "place relay: how a place stands for a relay (221), by its drive and its id in the store: no such place for another drive or an unknown id, live with its agent live, asleep once its talk hibernates and once its code hibernated waiting on its answer, live again once that code is resumed, its question still open, and ended once it is dropped",
+            cites: &["221", "213"],
+            run: how_a_place_stands,
+        },
     ]
 }
 
@@ -120,7 +125,7 @@ impl Script {
         self.given
             .iter()
             .filter_map(|line| match line {
-                RelayLine::Screen(screen) => Some(screen.clone()),
+                RelayLine::Screen(shown) => Some(shown.screen.clone()),
                 _ => None,
             })
             .collect()
@@ -167,6 +172,66 @@ fn a_live_fix(world: &World) -> Result<(PlaceId, Identity), String> {
         "the fix's code stage"
     );
     Ok((id, World::identity("fix", "one", "code", 1)))
+}
+
+fn how_a_place_stands(_: &()) -> Outcome {
+    let world = World::new();
+    let stands = |world: &World, id: &PlaceId| -> Result<RelayStands, String> {
+        let held = world.held(id).ok_or("no held state")?;
+        let store = flume_core::drive::store_id(held.trace.as_ref()).ok_or("no trace")?;
+        Ok(world.engine().relay_stands(&held.place.drive, &store))
+    };
+    let (id, _) = a_live_fix(&world)?;
+    ensure_eq!(
+        stands(&world, &id)?,
+        RelayStands::Live(id.clone()),
+        "a live fix"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    let store = flume_core::drive::store_id(held.trace.as_ref()).ok_or("no trace")?;
+    for (drive, store) in [("another", store.as_str()), (&held.place.drive, "unknown")] {
+        ensure_eq!(
+            world.engine().relay_stands(drive, store),
+            RelayStands::NoPlace,
+            "a place not held"
+        );
+    }
+    let answer = world.engine().drop_place(&id, true);
+    ensure!(answer.refusal().is_none(), "the drop: {answer:?}");
+    // The dropped place is kept for its end, which its caller has yet to
+    // confirm, under an id of its own, and it is the same place of the store.
+    let kept = super::end_delivery::tidied(&world);
+    ensure_eq!(kept.len(), 1, "the places kept for their ends");
+    ensure_eq!(
+        world.engine().relay_stands(&held.place.drive, &store),
+        RelayStands::Ended(kept[0].place.id.clone()),
+        "a dropped fix"
+    );
+
+    let world = World::new();
+    let (id, _) = super::hibernation::hibernated_talk(&world, "one")?;
+    ensure_eq!(stands(&world, &id)?, RelayStands::Asleep(id), "a talk");
+    let world = World::new();
+    let (id, _) = super::hibernation::patch_hibernated(&world, "one")?;
+    ensure_eq!(
+        stands(&world, &id)?,
+        RelayStands::Asleep(id.clone()),
+        "a code stage that waits on its answer"
+    );
+    let answer = world.engine().resume(&id);
+    ensure!(answer.refusal().is_none(), "the resume: {answer:?}");
+    ensure_eq!(
+        stands(&world, &id)?,
+        RelayStands::Live(id.clone()),
+        "the code stage once it is resumed"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        (stands(&world, &id)?, world.stage_state(&id, "code")),
+        (RelayStands::Live(id), Some(StageState::EndedShort)),
+        "the woken code stage, which waits on its answer still"
+    );
+    Ok(())
 }
 
 /// The relay's answer, or what it answered.

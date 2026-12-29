@@ -2,6 +2,7 @@
 //! holds and their hibernation, and what the place's caller is shown.
 
 use super::on_start;
+use crate::chart::is_at;
 use crate::held::read_stall;
 use crate::hibernate::hibernation_ending;
 use crate::live::LiveRead;
@@ -11,7 +12,7 @@ use crate::reading::lines_from;
 use crate::start::Starts;
 use flume_seams::*;
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a settle read of the running stage of the start under `identity`,
 /// whose agent it read at `at`, against the stage's `limit`: since when its
@@ -618,6 +619,12 @@ pub(crate) struct StageEnded {
     pub state: StageState,
     pub head: Revision,
     pub report: Option<String>,
+    /// The last words of its agent, as the agent's own record holds them;
+    /// none where it holds none.
+    pub last_words: Option<String>,
+    /// The end's own words, which its event closes with in place of its
+    /// agent's: those of [`owes_nothing_words`], or none.
+    pub words: Option<String>,
     /// The lines that `made.jsonl` holds.
     pub lines: Vec<String>,
     /// The entry of the newest act of the person's round that ended it,
@@ -635,7 +642,7 @@ impl Decides for StageEnded {
             return Step::Keep(false);
         };
         if let Some(entry) = self.round {
-            if !crate::round::take(held, index, entry) {
+            if !crate::round::take_at_the_end(held, index, entry) {
                 return Step::Keep(false);
             }
         }
@@ -653,6 +660,14 @@ impl Decides for StageEnded {
         start.past_limit = false;
         stage.state = state;
         stage.untaken = None;
+        // They go into the end's event alone: a delivered end gives its
+        // place's recipients and status none of its agent's words.
+        if let Some(words) = &self.last_words {
+            held.asks.push(CallerAsk::LastWords {
+                stage: index,
+                words: words.clone(),
+            });
+        }
         // A repetition that delivered its group with a task still unticked
         // records no end, and keeps its count, so the stage's end carries
         // every repetition's lines in order
@@ -679,6 +694,7 @@ impl Decides for StageEnded {
         stage.end = Some(StageEnd {
             head: Some(self.head.clone()).filter(|head| !head.is_unread()),
             report: self.report.clone(),
+            words: self.words.clone(),
             made,
             ..StageEnd::default()
         });
@@ -696,6 +712,29 @@ impl Decides for StageEnded {
         }
         Step::Write(true)
     }
+}
+
+/// What the words of [`owes_nothing_words`] start with.
+const NO_DELIVERABLE: &str = "no deliverable was made: ";
+
+/// What they end with, after who said it.
+const OWES_NOTHING: &str = " said that this stage owes nothing";
+
+/// The words of the end of a stage that its caller finished with no
+/// deliverable made, `by` who said that it owes nothing, where that is known
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+pub(crate) fn owes_nothing_words(by: Option<&str>) -> String {
+    format!(
+        "{NO_DELIVERABLE}{}{OWES_NOTHING}",
+        by.unwrap_or("its caller")
+    )
+}
+
+/// Whether `words`, which the event of a finished stage closes with, are
+/// those of [`owes_nothing_words`] and not its agent's last. flume's store
+/// holds such an end as any finished one, so its words alone say it.
+pub(crate) fn says_it_owes_nothing(words: &str) -> bool {
+    words.starts_with(NO_DELIVERABLE) && words.ends_with(OWES_NOTHING)
 }
 
 /// The stage of the start under `identity`, stuck with its agent quiet
@@ -805,22 +844,23 @@ impl Decides for EndedQuiet {
     }
 }
 
-/// A role's run whose last stage delivered or finished, its agent ended, is
-/// done with no caller's word. A role's run whose kind lands is submitted as
-/// any place's. It answers whether this ended it.
+/// The run of a place whose kind lands nothing reached its kind's end, its
+/// agent ended, and is done with no caller's word. A place whose kind lands
+/// is submitted instead. It answers whether this ended it
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
 #[derive(Clone, Debug)]
-pub(crate) struct RoleRunOver {
-    /// The head of the branch that flume keeps of the run.
+pub(crate) struct RunOver {
+    /// The head of the branch that flume keeps of the place.
     pub head: Option<Revision>,
 }
 
-/// The words of the end of a role's run that is over by itself.
-pub(crate) const RUN_OVER: &str = "the role's run is over: its last stage ended";
+/// The words of the end of a place that is over by itself at its kind's end.
+pub(crate) const RUN_OVER: &str = "its run reached its kind's end, and its kind lands nothing";
 
-/// The end of a role's run that is over by itself, at `now`, with `head`,
-/// that of the branch that flume keeps of it.
-pub(crate) fn run_ended(head: Option<Revision>, now: Seconds) -> EndHeld {
-    EndHeld {
+/// Makes the work of `held` over by itself, at `now`, with `head`, that of
+/// the branch that flume keeps of it.
+pub(crate) fn end_run(held: &mut HeldState, head: Option<Revision>, now: Seconds) {
+    held.ends.push(EndHeld {
         of: EndOf::Over {
             over: Over::Done,
             words: Some(RUN_OVER.into()),
@@ -830,35 +870,70 @@ pub(crate) fn run_ended(head: Option<Revision>, now: Seconds) -> EndHeld {
         delivery_recorded: false,
         answer: None,
         claim: None,
+    });
+    held.phase = Phase::Over {
+        over: Over::Done,
+        kept: None,
+    };
+}
+
+/// Whether `held` is a live place whose kind lands nothing and stands at its
+/// kind's end, with no word of a person owed there: a final state in each top
+/// region of a statechart kind with no decision standing, or the last stage of
+/// a simple kind delivered or finished. A manual last stage owes the caller's
+/// word, unless its caller finished it
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub(crate) fn at_its_end(held: &HeldState) -> bool {
+    if held.phase != Phase::Live || held.place.kind.lands {
+        return false;
     }
-}
-
-/// Whether `held` is a live role's run whose last stage delivered or
-/// finished, its agent ended, and whose kind does not land.
-pub(crate) fn role_run_over(held: &HeldState) -> bool {
-    let last = held.stages.len().checked_sub(1);
-    let delivered = last
+    if let Some(chart) = &held.chart {
+        return chart.over && chart.decisions.is_empty() && !manual_at_the_end(held);
+    }
+    held.stages
+        .len()
+        .checked_sub(1)
         .filter(|last| held.current == Some(*last))
-        .is_some_and(|last| {
-            let stage = &held.stages[last];
-            matches!(stage.state, StageState::Delivered | StageState::Finished)
-                && !stage.start.as_ref().is_some_and(|start| !start.exited())
-        });
-    delivered && held.role.is_some() && !held.place.kind.lands && held.phase == Phase::Live
+        .is_some_and(|last| match held.stages[last].state {
+            StageState::Delivered | StageState::Finished => !owes_word(held, last),
+            _ => false,
+        })
 }
 
-impl Decides for RoleRunOver {
+/// Whether the place owes its caller's word before it goes on from the stage
+/// at `index`, once that ended: one that its caller finished has it
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub(super) fn owes_word(held: &HeldState, index: usize) -> bool {
+    held.declared(index).waits_for_word() && held.stages[index].state != StageState::Finished
+}
+
+/// Whether the stage that a top region of the statechart of `held` ran last
+/// still owes its caller's word.
+fn manual_at_the_end(held: &HeldState) -> bool {
+    let mut last: BTreeMap<&str, usize> = BTreeMap::new();
+    for (index, stage) in held.stages.iter().enumerate() {
+        if let Some(session) = &stage.session {
+            let region = session.stage.split('.').next().unwrap_or_default();
+            last.insert(region, index);
+        }
+    }
+    last.values().any(|index| owes_word(held, *index))
+}
+
+/// Whether the work of `held` is over by itself now: it stands at its kind's
+/// end ([`at_its_end`]) and no agent of it runs.
+pub(crate) fn run_over(held: &HeldState) -> bool {
+    at_its_end(held) && held.live_start().is_none()
+}
+
+impl Decides for RunOver {
     type Told = bool;
 
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
-        if !role_run_over(held) {
+        if !run_over(held) {
             return Step::Keep(false);
         }
-        held.ends.push(run_ended(self.head.clone(), now));
-        held.phase = Phase::Over {
-            over: Over::Done,
-            kept: None,
-        };
+        end_run(held, self.head.clone(), now);
         Step::Write(true)
     }
 }
@@ -937,14 +1012,14 @@ impl Decides for HoldsEnded {
     }
 }
 
-/// The current stage at `index` and its start under `identity`, as a
-/// decision takes it: none where the place moved on.
+/// The start under `identity` of the stage at `index`, which the place is
+/// at, as a decision takes it: none where the place moved on.
 fn current_start<'a>(
     held: &'a mut HeldState,
     index: usize,
     identity: &Identity,
 ) -> Option<&'a mut StartHeld> {
-    if held.phase != Phase::Live || held.current != Some(index) {
+    if held.phase != Phase::Live || !is_at(held, index) {
         return None;
     }
     held.stages[index]
@@ -1054,8 +1129,9 @@ impl Decides for HibernationLetGo {
 }
 
 /// The exit of the agent under `identity`, whose hibernation is claimed, was
-/// observed: its stage hibernates, or, ended short, its close is over. It
-/// answers whether this recorded it.
+/// observed: its stage hibernates, or, ended short, its close is over. One
+/// ended short that waits on the person's round hibernates too. It answers
+/// whether this recorded it.
 #[derive(Clone, Debug)]
 pub(crate) struct HibernationEnded {
     pub index: usize,
@@ -1085,8 +1161,12 @@ impl Decides for HibernationEnded {
         start.first_quiet = None;
         start.past_limit = false;
         start.handing = None;
+        let by_round = start
+            .hibernated
+            .as_ref()
+            .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round);
         let stage = &mut held.stages[self.index];
-        if stage.state == StageState::EndedShort {
+        if stage.state == StageState::EndedShort && !by_round {
             if let Some(closed) = stage.end.as_mut().and_then(|end| end.closed.as_mut()) {
                 closed.ended_at.get_or_insert(now);
             }
@@ -1099,9 +1179,10 @@ impl Decides for HibernationEnded {
 }
 
 /// The stage at `index`, which proposes, waits on the person's round in
-/// place of its end, and its agent under `identity` hibernates. Where
-/// `observation` reads that agent exited, the stage hibernates at once. It
-/// answers whether this recorded it
+/// place of its end, or of the state it stood still in, and its agent under
+/// `identity` hibernates. Where `observation` reads that agent exited, the
+/// stage hibernates at once. One ended short whose agent is kept open has it
+/// let go of first. It answers whether this recorded it
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 /// a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 #[derive(Clone, Debug)]
@@ -1109,7 +1190,9 @@ pub(crate) struct RoundWaited {
     pub index: usize,
     pub identity: Identity,
     pub observation: Observation,
-    /// When the start that proposed began, or its last resume did.
+    /// When the start that proposed began, or its last resume did;
+    /// [`crate::round::CUT_OFF`] where its agent was lost before it came to
+    /// the stage's end.
     pub began: Seconds,
 }
 
@@ -1118,14 +1201,21 @@ impl Decides for RoundWaited {
 
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
         let live = !self.observation.exited();
+        let ended_short = held
+            .stages
+            .get(self.index)
+            .is_some_and(|stage| stage.state == StageState::EndedShort);
         let Some(start) = current_start(held, self.index, &self.identity) else {
             return Step::Keep(false);
         };
+        // One that found no round of its own ended short, and keeps that it
+        // hibernated by its round.
         let by_round = start
             .hibernated
             .as_ref()
             .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round);
-        if (live && start.exited()) || by_round || (live && start.hibernated.is_some()) {
+        let waits = by_round && !ended_short;
+        if (live && start.exited()) || waits || (live && start.hibernated.is_some()) {
             return Step::Keep(false);
         }
         if !live && !start.exited() {
@@ -1134,22 +1224,40 @@ impl Decides for RoundWaited {
                 at: now,
             });
         }
-        start.hibernated = Some(HibernationHeld {
-            since: now,
-            why: HibernatedBy::Round,
-            account: start.account.as_ref().map(|account| account.name.clone()),
-        });
+        if !by_round {
+            start.hibernated = Some(HibernationHeld {
+                since: now,
+                why: HibernatedBy::Round,
+                account: start.account.as_ref().map(|account| account.name.clone()),
+            });
+        }
+        if !live {
+            start.first_quiet = None;
+            start.past_limit = false;
+            start.handing = None;
+        }
         let stage = &mut held.stages[self.index];
-        let taken = stage.round.as_ref().and_then(|round| round.taken);
-        stage.round = Some(RoundHeld {
-            began: self.began,
-            since: now,
-            taken,
-            ..RoundHeld::default()
-        });
+        // A wait of the same start that no end closed goes on.
+        let goes_on = |round: &RoundHeld| round.began == self.began;
+        if !stage.round.as_ref().is_some_and(goes_on) {
+            let taken = stage.round.as_ref().and_then(|round| round.taken);
+            stage.round = Some(RoundHeld {
+                began: self.began,
+                since: now,
+                taken,
+                ..RoundHeld::default()
+            });
+        }
         if !live {
             stage.state = StageState::Hibernating;
             stage.end = None;
+        } else if let Some(end) = stage.end.as_mut().filter(|_| ended_short) {
+            end.closed.get_or_insert(SessionClosed {
+                at: now,
+                by: ClosedBy::Hibernated,
+                ended_at: None,
+                left_in_pane: false,
+            });
         }
         Step::Write(true)
     }

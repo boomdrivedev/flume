@@ -198,13 +198,14 @@ pub const HOMES: &[Fact] = &[
     row(132, "CarryFrom", "carry", Home::Drive, "RoomWaitBegan.earlier_conversation (its carried)", "2"),
     row(133, "CarryFrom", "why", Home::Drive, "RoomWaitBegan.earlier_conversation (its words)", "2"),
     row(134, "CarryFrom", "resumed_by", Home::Drive, "RoomWaitBegan.earlier_conversation (its resumed_by)", "2"),
-    row(135, "RoundHeld", "began", Home::Drive, "WaitBegan.round_start_boom_entry", "6"),
+    row(135, "RoundHeld", "began", Home::WorkedOut, "the stage's start or its last resume, and that its agent was cut off from WaitBegan.reason", "6"),
     row(136, "RoundHeld", "since", Home::Drive, "WaitBegan.waiting_since_at", "6"),
     row(137, "RoundHeld", "waiting", Home::Drive, "WaitChanged.unanswered_claims", "6"),
     row(138, "RoundHeld", "unread", Home::Drive, "WaitChanged.reason", "6"),
     row(139, "RoundHeld", "taken", Home::Drive, "WaitEnded.round_end_boom_entry", "6"),
     row(140, "StageEnd", "head", Home::Drive, "StageEnded.branch_head", "2"),
     row(141, "StageEnd", "words", Home::Drive, "StageEnded.closing_message", "2"),
+    row(351, "StageEnd", "set", Home::Drive, "QuestionAsked.question_set", ""),
     row(142, "StageEnd", "needs", Home::Drive, "StageEnded.stop_short_reason", "2"),
     row(143, "StageEnd", "addressee", Home::Drive, "StageEnded.addressee", "2"),
     row(144, "StageEnd", "commits", Home::Drive, "StageEnded.undelivered_commits", "2"),
@@ -298,7 +299,7 @@ pub const HOMES: &[Fact] = &[
     row(238, "WaitingOn", "closed", Home::WorkedOut, "the place's stages, submission and questions, once each is an event", "6"),
     row(239, "EndHeld", "read_at", Home::Drive, "the .at of the end's event: StageStuck.at, SubmissionEnded.at, TakeEnded.at, WaitLimitPassed.at, WaitStalled.at, PlaceEnded.at", "6"),
     row(240, "EndHeld", "delivery_recorded", Home::WorkedOut, "the end's key among v4.Delivery", "7"),
-    row(241, "EndHeld", "answer", Home::Drive, "AnswerReceived.delivery_method, .end_key, .answer_text, .answered_by, .sent_at, .at", "2"),
+    row(241, "EndHeld", "answer", Home::Drive, "AnswerReceived.delivery_method, .end_key, .answer_text, .answers, .typed, .answered_by, .sent_at, .at", "2"),
     row(242, "EndHeld", "claim", Home::WorkedOut, "the open ActStarted that hands an answer", "1b"),
     row(243, "EndOf.Stage", "stage", Home::Drive, "StageStarted.stage", ""),
     row(244, "EndOf.Stage", "start", Home::Drive, "StageStarted.run_number", ""),
@@ -400,6 +401,7 @@ pub const HOMES: &[Fact] = &[
     row(344, "StartHeld", "stop_asked", Home::Drive, "StopRequested.run_id", ""),
     row(348, "StartHeld", "holds", Home::Material, "StageStarted.start_file", ""),
     row(349, "StartHeld", "standing", Home::Material, "StageStarted.start_file", ""),
+    row(352, "StartHeld", "inbox", Home::Drive, "AgentStarted.inbox", "2"),
 ];
 
 #[cfg(test)]

@@ -48,9 +48,12 @@ const SLEPT: Seconds = 5;
 /// it, and its drive.
 pub type ClaimsAt = (String, String);
 
-/// The store that the round of `held` waits in, where its stage waits on one.
+/// The store that the round of `held` waits in, where a settle reads one for
+/// its stage.
 fn claims_at(held: &HeldState) -> Option<ClaimsAt> {
-    crate::round::waits_on_round(held)?;
+    if !crate::round::reads_round(held) {
+        return None;
+    }
     let profile = held.place.binding.claims.clone()?;
     Some((profile, held.place.drive.clone()))
 }
@@ -169,12 +172,13 @@ struct Entry {
 /// What is known of the person's round that a place's stage waits on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Round {
-    /// The stage came to wait, and no settle began since.
+    /// The stage came to wait or to stand still, and no settle began since.
     New,
     /// The newest settle read no round that goes on: its read did not run, or
     /// what the round asks was not done.
     Unread,
-    /// The newest settle read that the round goes on.
+    /// The newest settle read that the round goes on, or that the last one to
+    /// end moves no stage that stands still.
     GoesOn,
 }
 
@@ -411,7 +415,7 @@ impl Wakes {
         memory.seats |= freed || !waiting(held).is_subset(&waited);
         memory.freed |= freed;
         let stood = was.as_deref().is_some_and(stands);
-        let on_round = |held: &HeldState| crate::round::waits_on_round(held).is_some();
+        let on_round = crate::round::reads_round;
         let new = on_round(held) && was.as_deref().is_some_and(|was| !on_round(was));
         memory.messages |= stood && !stands(held);
         let entry = memory.places.entry(id.to_string());
@@ -508,7 +512,8 @@ impl Wakes {
         }
     }
 
-    /// The settle of `place` that runs read that its round goes on.
+    /// The settle of `place` that runs read that its round goes on, so the next
+    /// entry of its store is what can move it.
     pub(crate) fn round_goes_on(&self, place: &PlaceId) {
         let mut memory = self.lock();
         let mut of_place = memory.places.values_mut();

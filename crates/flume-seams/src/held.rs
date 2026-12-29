@@ -7,6 +7,7 @@
 //! stage's end keeps only what was reported at that moment.
 
 use crate::{
+    drive::{Answers, QuestionSet},
     is_address, Binding, Contester, ControlAnswerFacts, Declared, Forecast, Given, Holds, Identity,
     Kind, KindFrom, KindIdentity, KindSettings, LabelHeld, MergeStatusFacts, MoveAnswerFacts,
     PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt, Readiness, RepositoryName, Revision,
@@ -170,8 +171,8 @@ pub enum PlaceAct {
 }
 
 /// What a turn says of a place by an event alone: what a caller asked, an act
-/// that begins or ended, the answer of a member's move or a live control, or
-/// the status of a request to merge.
+/// that begins or ended, an agent's last words at a good end, the answer of a
+/// member's move or a live control, or the status of a request to merge.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallerAsk {
     /// The act begins.
@@ -198,6 +199,9 @@ pub enum CallerAsk {
         by: Option<String>,
         forced: bool,
     },
+    /// The run of the stage at its index ended well, and these are its
+    /// agent's last words, which the run's end alone says.
+    LastWords { stage: usize, words: String },
     /// The merge queue holds no record any more of the place's earlier
     /// submission of this number.
     NoRecord(u32),
@@ -1064,6 +1068,10 @@ pub struct AnswerClaim {
     /// The answer's words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// What the answer gives for each part of a set, which its words say as
+    /// one text; none for an answer in one text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Answers>,
     /// The act the words came by.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub act: Option<Act>,
@@ -1093,6 +1101,10 @@ pub struct AnswerClaim {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerHeld {
     pub words: String,
+    /// What it gives for each part of a set, which its words say as one
+    /// text; none for an answer in one text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Answers>,
     pub act: Act,
     pub at: Seconds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1105,6 +1117,45 @@ pub struct AnswerHeld {
     /// place waited on it. None when it named none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<EndKey>,
+    /// Where it was typed, for one that a person typed in the agent's own
+    /// terminal and the agent recorded, `by` then none, since nobody can
+    /// tell who sat at the keys
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<TypedHeld>,
+}
+
+impl AnswerHeld {
+    /// Who gave the answer, in words: its giver's name, the terminal that it
+    /// was typed in, or that it has no name.
+    pub fn giver(&self) -> String {
+        match (&self.typed, &self.by) {
+            (Some(typed), _) => match &typed.host {
+                Some(host) => format!("somebody in the agent's terminal on {host}"),
+                None => "somebody in the agent's terminal".into(),
+            },
+            (None, Some(by)) => by.clone(),
+            (None, None) => UNNAMED.into(),
+        }
+    }
+}
+
+/// The terminal that an answer was typed in, and the prompts it was taken
+/// from: the host by its own name, none where it gives none, and each
+/// prompt, in the order in which they were typed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypedHeld {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    pub prompts: Vec<TypedPrompt>,
+}
+
+/// One prompt that a person typed to an agent: its words, whole, and when
+/// it was sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypedPrompt {
+    pub words: String,
+    pub at: Seconds,
 }
 
 /// An answer handed to the session of an agent kept open: when it was
@@ -2337,7 +2388,8 @@ pub enum StageState {
     /// A command stage's run that failed: its command exited otherwise
     /// than 0, or exited 0 with nothing committed, began otherwise than
     /// its start recorded, or stopped with no exit recorded. An exit that
-    /// a transition of its state takes is [`StageState::Exited`] instead.
+    /// a transition of its state takes is [`StageState::Exited`] instead, and
+    /// an exit 0 taken so is [`StageState::Delivered`].
     Failed,
     /// A command stage's run whose exit its kind took: a transition of its
     /// state that reads the exit moved on by it, to the state that
@@ -2548,7 +2600,8 @@ pub struct Untaken {
 }
 
 /// The person's round a stage that proposes waits on: when the start that
-/// proposed began, the resume's start for a resumed session; since when
+/// proposed began, the resume's start for a resumed session, or 0 where its
+/// agent was lost before it came to the stage's end; since when
 /// the stage waits; the versions the last read gave waiting; the words of
 /// the last read that could not run, none once a read runs; and the entry
 /// of the newest act of the last round the stage took, none before it
@@ -2688,7 +2741,10 @@ pub struct CarryFrom {
     pub cause: CarryCause,
     /// Whether the next start may carry its conversation.
     pub carry: bool,
-    /// Why it does not, where it may not.
+    /// Why it does not, where it may not. Where it may, the stage goes on in
+    /// that conversation alone, and this is what its agent had proposed
+    /// before it was cut off; none for any other
+    /// (flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// What resumed a hibernated start: its caller's resume, a message
@@ -2741,6 +2797,11 @@ pub struct StageEnd {
     pub report: Option<String>,
     /// A stop-short's words, whole.
     pub words: Option<String>,
+    /// For a stop-short that asked its question as a set, the set, which
+    /// `words` say as one text
+    /// (a-question-has-one-form-in-each-store-and-on-each-page).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set: Option<QuestionSet>,
     /// Whether the stop-short needs an answer or found work.
     pub needs: Option<StopKind>,
     /// The role's address, whole, a stop-short named as the one its words
@@ -2805,6 +2866,15 @@ pub struct StageEnd {
     /// of its output. None for an agent's end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ran: Option<Ran>,
+}
+
+impl StageEnd {
+    /// Whether flume ended the stage short itself, its agent having asked
+    /// nothing: for its quiet agent, or for finding no round of its own
+    /// (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
+    pub fn is_flumes_own(&self) -> bool {
+        self.idle_since.is_some() || self.no_round_on.is_some()
+    }
 }
 
 /// What a command stage's run ran to: its command's exit, none when its
@@ -2926,6 +2996,12 @@ pub struct StartHeld {
     pub record: Option<String>,
     pub prompt: Prompt,
     pub begun_at: Option<Seconds>,
+    /// Whether its session had an inbox when it began, by which an answer
+    /// reaches it with nothing typed in its terminal, as its program's
+    /// profile gives it ([`crate::Agent::posts`]). None before it begins,
+    /// for a command's run, and for a start of a flume that kept none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<bool>,
     /// flume's first reading of the agent quiet with nothing delivered.
     pub first_quiet: Option<Seconds>,
     pub last_head: Revision,

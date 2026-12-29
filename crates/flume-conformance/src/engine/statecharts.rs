@@ -34,6 +34,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_sibling_sees_a_move_at_the_next_tick,
         },
         Scenario {
+            name: "statechart: a kind that lands nothing and whose every region reaches its final state in its launch's own settle is launched, its place over as done and gone, a region that read its sibling's final state having moved first",
+            cites: &["114", "176"],
+            run: a_launch_that_reaches_its_kinds_end,
+        },
+        Scenario {
             name: "statechart: a statechart whose transitions fire at every tick is settled again after each tick that fired, and its settle ends within the steps of one settle, the place live and recording no failure",
             cites: &["46", "176"],
             run: a_chart_that_fires_at_every_tick,
@@ -144,7 +149,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: persona_passes_and_is_submitted,
         },
         Scenario {
-            name: "statechart: a kind that does not land, each top region final, waits on its caller, whose done makes its work over",
+            name: "statechart: a kind that does not land, its last stage manual, each top region final, waits on its caller, whose done makes its work over",
             cites: &["114", "130"],
             run: a_run_that_does_not_land,
         },
@@ -405,6 +410,8 @@ fn one_tick_over_one_head(_: &()) -> Outcome {
 
 /// Two regions side by side: `a` moves on at once, and `b` moves once it
 /// reads `a` moved, at the next tick.
+/// Two regions of which `b` goes on once `a` moved, `b` then standing in `z`
+/// as `Z_GOES_ON` or `Z_IS_FINAL` says.
 const SIBLINGS: &str = r#"[kinds.pair]
 title = "Two regions"
 
@@ -424,14 +431,21 @@ initial = "w"
 transitions = [{ when = { region = { name = "a", in = ["y"] } }, to = "z" }]
 
 [kinds.pair.regions.b.states.z]
-final = true
 "#;
+
+/// `a` never stands in `x` again, so `b` stays in `z` and its run is not over.
+const Z_GOES_ON: &str = r#"transitions = [{ when = { region = { name = "a", in = ["x"] } }, to = "w" }]
+"#;
+
+/// `b` is over in `z`, and its run with it.
+const Z_IS_FINAL: &str = "final = true\n";
 
 fn a_sibling_sees_a_move_at_the_next_tick(_: &()) -> Outcome {
     let world = World::new();
+    let text = format!("{SIBLINGS}{Z_GOES_ON}");
     world
         .kinds
-        .set_kinds(REPOSITORY, vec![chart_kind("pair", SIBLINGS, vec![])]);
+        .set_kinds(REPOSITORY, vec![chart_kind("pair", &text, vec![])]);
     launched(&world.engine.launch(&launch("pair", "a", None)))?;
     let id = World::id("pair", "a");
     let regions = |world: &World| -> Result<(String, String), String> {
@@ -452,6 +466,49 @@ fn a_sibling_sees_a_move_at_the_next_tick(_: &()) -> Outcome {
         regions(&world)?,
         ("y".to_string(), "z".to_string()),
         "the regions after the next settle, which fires nothing"
+    );
+    Ok(())
+}
+
+fn a_launch_that_reaches_its_kinds_end(_: &()) -> Outcome {
+    let world = World::new();
+    let text = format!("{SIBLINGS}{Z_IS_FINAL}");
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![chart_kind("pair", &text, vec![])]);
+    let status = launched(&world.engine.launch(&launch("pair", "a", None)))?;
+    ensure!(
+        matches!(
+            status.phase,
+            Phase::Over {
+                over: Over::Done,
+                ..
+            }
+        ),
+        "the phase that the launch answered: {:?}",
+        status.phase
+    );
+    ensure!(
+        world.held(&World::id("pair", "a")).is_none(),
+        "the place stands once its run is over"
+    );
+    let mut told = vec![];
+    for event in world.drive.events() {
+        match event {
+            Event::TransitionApplied(of) => {
+                let at = |of: &v10::RegionState| format!("{} {}", *of.region, *of.state);
+                told.push(of.regions.iter().map(at).collect::<Vec<_>>().join(", "));
+            }
+            Event::V10PlaceEnded(_) => told.push("over".into()),
+            _ => {}
+        }
+    }
+    ensure_eq!(
+        told,
+        ["a x, b w", "a y, b w", "a y, b z", "over"]
+            .map(String::from)
+            .to_vec(),
+        "the regions after each tick, and the place's end"
     );
     Ok(())
 }
@@ -1282,6 +1339,7 @@ fn a_session_asks_and_is_answered(_: &()) -> Outcome {
             key: Some(key),
             by: Some("ops".into()),
             made: None,
+            answers: None,
         },
     );
     ensure!(

@@ -477,8 +477,10 @@ with no call to herdr.
 An agent that stops short needing an answer stays in its pane, kept
 open for the answer for its `keep_open`, an hour by default ([the agent
 kept open](/guides/callers-and-waits/#the-agent-kept-open)). A
-retry with words, or a message, to its place is typed into that pane as
-a prompt is: once the agent waits, its input cleared first, read back as
+retry with words, or a message, to its place goes through the agent's
+own inbox where its program has one, as Claude Code does, and the pane is
+left as it stands. Any other agent gets it typed into that pane as a
+prompt is: once the agent waits, its input cleared first, read back as
 received or typed once more. The agent reads the question and the
 answer and carries its stage on in the same session, with everything
 it had read. Once its time passes, it stops or its account is spent, a

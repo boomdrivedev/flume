@@ -16,8 +16,8 @@
 //! weir-attach-forms-the-address-of-each-socket-at-the-clouds-origin). Each
 //! frame is text holding one message of a version of the socket's schema
 //! that flume host speaks, `v1.Capacity`, `v2.Repositories`, `v4.Capacity`
-//! `v5.Versions` or `v9.Kinds`, each formed through the Rust that weir
-//! writes from the cloud's schema
+//! `v5.Versions`, `v9.Kinds` or one of version 10's, each formed through
+//! the Rust that weir writes from the cloud's schema
 //! (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema,
 //! a-tool-builds-each-schema-only-from-its-pinned-set). The capacity goes
 //! first on each connection, and again only when it changes, under a new
@@ -37,7 +37,7 @@
 //!
 //! Each frame the cloud sends is checked against its version before it is
 //! read (each-stores-schema-is-closed-json-schema-one-folder-per-version),
-//! and flume host takes five messages of it. `v2.Drives` gives the account's
+//! and flume host takes eight messages of it. `v2.Drives` gives the account's
 //! drives whole: flume host keeps them in the account's `host.toml`, where
 //! they differ from the file's, every other key as written, and drops the
 //! registered repositories of each drive they leave out
@@ -141,6 +141,18 @@
 //! said in one line (nothing-starts-on-a-kind-no-host-holds,
 //! each-tool-offers-only-schema-versions-the-cloud-speaks).
 //!
+//! Version 10 carries the relays of agents' terminals to members' pages,
+//! which [`super::relays`] answers
+//! (a-launchs-terminal-is-relayed-encrypted-end-to-end). The cloud sends
+//! `v10.RelayAsked`, `v10.RelayKeys` and `v10.RelayLeft`; flume host sends
+//! `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen` and
+//! `v10.RelayEnded`, and once on each connection, at the first `v4.Spoken`
+//! on it that names 10, after the kinds, `v10.Terminals`, which says that
+//! this computer relays terminals: the key that signs an offer signed the
+//! connection's upgrade. A relay is its connection's: it
+//! ends with it, and as flume host stops each one's end is sent before the
+//! close.
+//!
 //! Its tasks are weir-resident's, its waits tokio's, and the core's calls
 //! run through [`Tasks::core`]
 //! (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate,
@@ -150,12 +162,13 @@
 
 use super::attach::{account_files, Accounts};
 use super::follows::Follows;
+use super::relays::{terminals_frame, Asked, Desk, Relays};
 use super::repositories::{Repositories, Tells};
 use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
 use flume_core::{HeldKind, HostCapacity, KindsHeld, RoomWanted, StreamCapacity};
-use flume_host_socket::{v1, v2, v3, v4, v5, v7, v8, v9};
+use flume_host_socket::{v1, v10, v2, v3, v4, v5, v7, v8, v9};
 use flume_seams::{Follow, FollowedRepository, LockEntry, SetVersions};
 use futures::{SinkExt as _, StreamExt as _};
 use livestore_schema::Event as _;
@@ -590,6 +603,16 @@ pub enum Told {
     /// `v7.DriveFollows`: one drive's follows that stand, whole, in the
     /// cloud's order, each with each repository it reads and its packages.
     Follows { drive: String, follows: Vec<Follow> },
+    /// `v10.RelayAsked`: a member's page asks for an agent's terminal.
+    RelayAsked(Box<Asked>),
+    /// `v10.RelayKeys`: one line of a relay's page, sealed.
+    RelayKeys {
+        relay: String,
+        number: i64,
+        sealed: String,
+    },
+    /// `v10.RelayLeft`: the page left the relay of this id.
+    RelayLeft(String),
     /// A message that flume host does not take, with the words that name it.
     NotTaken(String),
 }
@@ -597,8 +620,8 @@ pub enum Told {
 /// What a frame of the cloud's tells, where flume host takes it: text
 /// holding one JSON object with exactly `id`, `name` and `args`, its id a
 /// string of 1 to 128 characters, its name `v2.Drives`,
-/// `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows` or `v8.Drives`,
-/// and its args passing its version's file; one of any other name is
+/// `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows`, `v8.Drives`,
+/// `v10.RelayAsked`, `v10.RelayKeys` or `v10.RelayLeft`, and its args passing its version's file; one of any other name is
 /// [`Told::NotTaken`]. Else the words of the check it failed, which hold
 /// none of the frame's text but its message's name.
 pub fn told_of(text: &str) -> Result<Told, String> {
@@ -626,11 +649,15 @@ pub fn told_of(text: &str) -> Result<Told, String> {
         v4::Spoken::NAME,
         v7::DriveFollows::NAME,
         v8::Drives::NAME,
+        v10::RelayAsked::NAME,
+        v10::RelayKeys::NAME,
+        v10::RelayLeft::NAME,
     ];
     if !taken.contains(&name) {
+        let (last, others) = taken.split_last().unwrap_or((&"", &[]));
         return Ok(Told::NotTaken(format!(
-            "it names {name}, and flume host takes only {}, {}, {}, {} and {} from the cloud",
-            taken[0], taken[1], taken[2], taken[3], taken[4]
+            "it names {name}, and flume host takes only {} and {last} from the cloud",
+            others.join(", ")
         )));
     }
     flume_host_socket::check(name, &object["args"]).map_err(|refused| refused.to_string())?;
@@ -638,6 +665,25 @@ pub fn told_of(text: &str) -> Result<Told, String> {
     if name == v4::Spoken::NAME {
         let spoken: v4::Spoken = serde_json::from_value(object["args"].clone()).map_err(unread)?;
         return Ok(Told::Spoken(spoken.versions.into_iter().collect()));
+    }
+    if name == v10::RelayAsked::NAME {
+        let asked: v10::RelayAsked =
+            serde_json::from_value(object["args"].clone()).map_err(unread)?;
+        return Ok(Told::RelayAsked(Box::new(Asked::of(asked))));
+    }
+    if name == v10::RelayKeys::NAME {
+        let keys: v10::RelayKeys =
+            serde_json::from_value(object["args"].clone()).map_err(unread)?;
+        return Ok(Told::RelayKeys {
+            relay: keys.relay.0,
+            number: keys.number.0,
+            sealed: keys.sealed,
+        });
+    }
+    if name == v10::RelayLeft::NAME {
+        let left: v10::RelayLeft =
+            serde_json::from_value(object["args"].clone()).map_err(unread)?;
+        return Ok(Told::RelayLeft(left.relay.0));
     }
     if name == v7::DriveFollows::NAME {
         let told: v7::DriveFollows =
@@ -996,6 +1042,12 @@ impl Reported {
         self.spoken.contains(&9)
     }
 
+    /// Whether the cloud named version 10 in a `v4.Spoken` on this
+    /// connection.
+    pub fn speaks_ten(&self) -> bool {
+        self.spoken.contains(&10)
+    }
+
     /// The drives of the account's `host.toml`, as a set.
     fn drives(&self) -> BTreeSet<String> {
         self.drives.iter().cloned().collect()
@@ -1289,11 +1341,13 @@ impl HostKinds {
 }
 
 /// What each socket follows of the host beside its capacity: its versions
-/// ([`HostVersions::follow`]) and its kinds ([`HostKinds::follow`]).
+/// ([`HostVersions::follow`]) and its kinds ([`HostKinds::follow`]), and
+/// the host's relays, whose bound every socket shares.
 #[derive(Clone)]
 pub struct HostReports {
     pub versions: watch::Receiver<Option<SentVersions>>,
     pub kinds: watch::Receiver<Option<Value>>,
+    pub relays: Relays,
 }
 
 /// The modification time of an account's `host.toml` that flume host
@@ -1574,9 +1628,10 @@ impl Talk<'_> {
     /// `host.toml` through the core's calls, the time a write left known as flume host's own; a
     /// `v4.Spoken` kept by the connection alone, writing no file; a
     /// `v7.DriveFollows` handed to the keeper of the drives' follows,
-    /// writing no file; any other frame left unread and said in one line, a
-    /// message that flume host does not take once on a connection.
-    async fn take(&self, reported: &mut Reported, told: Result<Told, String>) {
+    /// writing no file; a relay's ask, keys and end given to `desk`; any
+    /// other frame left unread and said in one line, a message that flume
+    /// host does not take once on a connection.
+    async fn take(&self, reported: &mut Reported, desk: &mut Desk, told: Result<Told, String>) {
         match told {
             Ok(Told::Drives(drives)) => {
                 self.drives(reported, drives, Stores::OfTheFile).await;
@@ -1590,6 +1645,13 @@ impl Talk<'_> {
             }) => self.registered(reported, drive, repositories).await,
             Ok(Told::Spoken(versions)) => reported.speaks(versions),
             Ok(Told::Follows { drive, follows }) => self.follows(reported, drive, follows).await,
+            Ok(Told::RelayAsked(asked)) => desk.asked(*asked),
+            Ok(Told::RelayKeys {
+                relay,
+                number,
+                sealed,
+            }) => desk.keys(&relay, number, sealed),
+            Ok(Told::RelayLeft(relay)) => desk.left(&relay),
             // A cloud sends some of these again for each drive, so each
             // name is said once for the connection.
             Ok(Told::NotTaken(why)) => self.once(reported, &self.left_unread(&why)),
@@ -1880,7 +1942,9 @@ fn kinds_due(
 /// `v4.Capacity`, and at each move of them to versions under an id
 /// it has not sent; once it names version 9, the host's kinds of `reports`
 /// ([`kinds_due`]) at that `v4.Spoken`, after the versions, and at each
-/// change of them; each frame of the cloud's read, a `v2.Drives` with the read after it ([`after_drives`]), which is
+/// change of them; once it names version 10, that the host relays
+/// terminals, at that `v4.Spoken` alone, after the kinds; each frame that a
+/// relay of the connection sends; each frame of the cloud's read, a `v2.Drives` with the read after it ([`after_drives`]), which is
 /// kept in its place where it is a `v8.Drives` that reads and is else
 /// handled next as any other; and once the cloud has sent a `v2.Drives`,
 /// the repositories due ([`Reported::due`]) after each `v2.Drives` or
@@ -1897,7 +1961,14 @@ async fn connection(
     stop: &tokio_util::sync::CancellationToken,
 ) -> Closed {
     let attached = talk.attached;
-    let HostReports { versions, kinds } = reports;
+    let HostReports {
+        versions,
+        kinds,
+        relays,
+    } = reports;
+    let mut desk = Desk::new(relays, attached, talk.tasks, talk.say, talk.clock);
+    // Whether this connection has sent a `v10.Terminals`.
+    let mut told_terminals = false;
     let mut reported = Reported::new();
     talk.named(&mut reported).await;
     let first = capacity.borrow_and_update().clone();
@@ -1937,6 +2008,7 @@ async fn connection(
                     reason: "flume host stops".into(),
                 };
                 let _ = timeout(TRY_FOR, async {
+                    let _ = send_all(socket, desk.stop()).await;
                     let _ = socket.close(Some(close)).await;
                     while let Some(Ok(_)) = socket.next().await {}
                 })
@@ -1977,7 +2049,7 @@ async fn connection(
                             }
                         }
                     }
-                    talk.take(&mut reported, told).await;
+                    talk.take(&mut reported, &mut desk, told).await;
                     // Nothing goes on a socket whose end is read: a send
                     // that fails there would hide the end's own meaning.
                     if ahead.as_ref().is_some_and(ends) {
@@ -1993,6 +2065,10 @@ async fn connection(
                     }
                     due.extend(versions_due(&reported, versions, &mut sent_v5));
                     due.extend(kinds_due(&reported, kinds, &mut sent_v9));
+                    if reported.speaks_ten() && !told_terminals {
+                        told_terminals = true;
+                        due.push(terminals_frame());
+                    }
                     if let Err(why) = send_all(socket, due).await {
                         return Closed::Dropped(why);
                     }
@@ -2054,6 +2130,11 @@ async fn connection(
                 }
                 Err(_) => holding = false,
             },
+            frame = desk.next() => {
+                if let Err(why) = send(socket, Message::text(frame)).await {
+                    return Closed::Dropped(why);
+                }
+            }
             _ = pings.tick() => {
                 if let Err(why) = send(socket, Message::Ping(Default::default())).await {
                     return Closed::Dropped(why);
@@ -2085,7 +2166,8 @@ async fn connection(
 /// each drive's follows to `follows`, and sends the repositories that
 /// `repositories` holds once the cloud has spoken version 2, the host's
 /// versions of `reports` once it has spoken version 5, and the host's kinds
-/// of `reports` once it has spoken version 9. It keeps
+/// of `reports` once it has spoken version 9. It answers each ask of a relay
+/// through the relays of `reports`. It keeps
 /// the account's `v4.Capacity` and each drive's repositories last sent,
 /// each with its id, across its connections, and `reports` keeps the host's versions and its kinds.
 pub async fn hold(
@@ -2234,8 +2316,8 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// leaves out is said in one line. For each `host.toml` there it
 /// holds one socket, [`hold`], in a scope of its own under the stop token
 /// of `tasks`, each carrying the same capacity, versions and kinds,
-/// following the same `repositories` and handing each drive's follows to
-/// the same `follows`. A file that goes stops its socket's scope; a file
+/// following the same `repositories`, handing each drive's follows to
+/// the same `follows` and answering each relay through `relays`. A file that goes stops its socket's scope; a file
 /// written again, by its modification time, starts its socket again where a
 /// refusal stopped it, and flume host's own write of its drives or their
 /// registered repositories, whose time its socket keeps ([`Written`]),
@@ -2252,6 +2334,7 @@ pub async fn carry(
     accounts: Accounts,
     repositories: Arc<Repositories>,
     follows: Follows,
+    relays: Relays,
     mut changed: watch::Receiver<u64>,
     tasks: Tasks,
     say: Say,
@@ -2383,6 +2466,7 @@ pub async fn carry(
                     let reports = HostReports {
                         versions: versions.follow(),
                         kinds: kinds.follow(),
+                        relays: relays.clone(),
                     };
                     let given = repositories.follow();
                     let (on, said, handed) = (scope.clone(), say.clone(), follows.clone());

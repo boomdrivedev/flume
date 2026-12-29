@@ -12,7 +12,7 @@
 //! fold of the asks and their answers, and the guard of a commit's answers
 //! (a-live-control-is-the-clouds-on-every-host).
 
-use crate::{v1, v10, v2, v3, v8, Event};
+use crate::{v1, v10, v2, v3, v8, Answers, Event, QuestionSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -130,12 +130,15 @@ pub struct RunEndFacts {
 }
 
 /// The answer that flume took for a question: its words, who gave it and
-/// when.
+/// when, and for a question asked as a set what was given for each part,
+/// where it was answered so.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerFacts {
     pub words: String,
     pub by: Option<String>,
     pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Answers>,
 }
 
 /// A hold on a question that the place waits on. `QuestionHeld` gives its
@@ -170,6 +173,8 @@ impl HoldFacts {
 /// - `moves`: the moves that the question took as it was asked, or as its
 ///   last event of version 1 on them gives them, in the order `answer`,
 ///   `retry`, `hold`, `drop`. A question with an answer takes none of them.
+/// - `set`: the parts of a question that was asked as a set, which `words`
+///   say as one text.
 /// - `hold`: the last hold put on the question, if any.
 /// - `answer`: the answer that flume took for the question, if any.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +186,8 @@ pub struct QuestionFacts {
     pub addressee: Option<String>,
     pub asked_at: String,
     pub moves: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set: Option<QuestionSet>,
     pub hold: Option<HoldFacts>,
     pub answer: Option<AnswerFacts>,
 }
@@ -213,8 +220,8 @@ impl MoveAnswerFacts {
 
 /// A member's move on a question of a place, as `MoveMade` gives it
 /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store). It
-/// holds the move's id, the place, the question's id, the move, its words,
-/// and the member who made it and when. It holds flume's answer once flume
+/// holds the move's id, the place, the question's id, the move, its words or
+/// the answers that it gives for each part of a set, and the member who made it and when. It holds flume's answer once flume
 /// answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveFacts {
@@ -224,6 +231,8 @@ pub struct MoveFacts {
     /// `answer`, `retry`, `hold` or `drop`.
     pub r#move: String,
     pub words: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Answers>,
     pub by: String,
     pub made_at: String,
     pub answer: Option<MoveAnswerFacts>,
@@ -475,14 +484,18 @@ impl PlaceFacts {
 
     /// `MoveMade` of `made`, a member's move on a question of the place.
     pub fn made_event(&self, made: &MoveFacts) -> Event {
-        self.event::<v1::MoveMade>(json!({
+        let mut fields = json!({
             "id": made.id,
             "question": made.question,
             "move": made.r#move,
             "words": made.words,
             "by": made.by,
             "made_at": made.made_at,
-        }))
+        });
+        if let Some(answers) = &made.answers {
+            fields["answers"] = json!(answers);
+        }
+        self.event::<v1::MoveMade>(fields)
     }
 
     /// `MoveAnswered` of the move `id` of the place, with `answer`.
@@ -1189,6 +1202,7 @@ impl Places {
                             addressee: asked.addressee.clone(),
                             asked_at: asked.asked_at.0.clone(),
                             moves: asked.moves.iter().map(word).collect(),
+                            set: None,
                             hold: None,
                             answer: None,
                         },
@@ -1219,6 +1233,7 @@ impl Places {
                         addressee: asked.addressee.0.clone(),
                         asked_at: asked.at.0.clone(),
                         moves: asked.allowed_moves.iter().map(word).collect(),
+                        set: asked.question_set.as_ref().map(QuestionSet::from),
                         hold: None,
                         answer: None,
                     };
@@ -1233,6 +1248,7 @@ impl Places {
                         words: answered.answer_text.text.to_string(),
                         by: answered.answered_by.0.clone(),
                         at: answered.at.0.clone(),
+                        answers: answered.answers.as_ref().map(Answers::from),
                     });
                 }
             }
@@ -1243,6 +1259,7 @@ impl Places {
                         words: answered.answer_text.text.to_string(),
                         by: answered.answered_by.0.clone(),
                         at: answered.at.0.clone(),
+                        answers: answered.answers.as_ref().map(Answers::from),
                     });
                 }
             }
@@ -1252,6 +1269,7 @@ impl Places {
                         words: answered.words.clone(),
                         by: answered.by.clone(),
                         at: answered.at.0.clone(),
+                        answers: None,
                     });
                 }
             }
@@ -1395,6 +1413,7 @@ impl Places {
                             question: made.question.0.clone(),
                             r#move: word(&made.move_),
                             words: made.words.clone(),
+                            answers: made.answers.as_ref().map(Answers::from),
                             by: made.by.clone(),
                             made_at: made.made_at.0.clone(),
                             answer: None,

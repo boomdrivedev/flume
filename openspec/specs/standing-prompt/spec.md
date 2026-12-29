@@ -19,6 +19,11 @@ An agent's standing prompt SHALL hold the texts of its stage's `context` in the 
 - **WHEN** the same test joins the second and the fourth alone, then one alone, then none
 - **THEN** the first holds one separator, the second is that text and no more, and the third is no standing prompt
 
+#### Scenario: Stages that list both, one and none
+
+- **WHEN** the engine scenario "standing prompt: a stage may leave out the goals and the intent" carries a place with goals and an intent's words through four stages, which list both, the intent, the goals and neither
+- **THEN** the first's agent starts with both, the second's with the intent's words alone, the third's with the goals alone, and the fourth's with no standing prompt
+
 ### Requirement: Agents of one intent and stage get the same bytes
 
 The standing prompts of two agents of one stage and settings, to which each entry of the stage's `context` gives the same text, SHALL be the same, byte for byte, in whatever place, start or account each runs. So a stage that lists the goals and the intent alone starts each agent of one repository and intent alike. Flume SHALL put no name, branch, location, time, number or secret of its own in one (`a-sessions-context-comes-in-layers-from-the-drive-to-the-piece-of-work`).
@@ -90,17 +95,12 @@ A launch SHALL be refused, naming the kind, the stage and the part, where the st
 
 ### Requirement: Each start and each resume gives the standing prompt
 
-Each start of an agent, a retry's and a resumed session's among them, SHALL give the agent its standing prompt by its program's own way. Where the agent profile has no such way, a fresh agent's first prompt SHALL begin with it. Instructions that settings give for such a program SHALL still be refused.
+Each start of an agent, a retry's and a resumed session's among them, SHALL give the agent its standing prompt by its program's own way, or, where the agent profile has no such way, as "A program with no standing prompt gets the texts first" says. Instructions that settings give for such a program SHALL still be refused.
 
 #### Scenario: A resumed session
 
 - **WHEN** the engine scenario "stage context: a resumed session keeps its texts" resumes a hibernated stage in its own session
 - **THEN** the command of the resume carries the same standing prompt as the first start's
-
-#### Scenario: A program with no standing prompt
-
-- **WHEN** the engine scenario "standing prompt: a program with no way to take it gets it first in its prompt" launches a place with goals on a fake agent that passes no instructions
-- **THEN** its prompt begins with the goals and the separator, then the stage's prompt, and its command carries no standing prompt
 
 ### Requirement: An agent can read its intent again
 
@@ -115,15 +115,6 @@ Flume SHALL give, for a place that serves a named intent, the intent's name, the
 
 - **WHEN** the same scenario asks in a repository that binds no claims store, and for a place that serves no named intent
 - **THEN** the first gives the words and says that no claims store is bound, and the second is refused
-
-### Requirement: A stage that lists neither goals nor intent starts with neither
-
-An agent SHALL start with the goals and with its intent's words only where its stage's `context` lists each (`a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name`). The place SHALL keep both texts for its other stages.
-
-#### Scenario: Stages that take both, one and none
-
-- **WHEN** the engine scenario "standing prompt: a stage may leave out the goals and the intent" carries a place with goals and an intent's words through four stages, which list both, the intent, the goals and neither
-- **THEN** the first's agent starts with both, the second's with the intent's words alone, the third's with the goals alone, and the fourth's with no standing prompt
 
 ### Requirement: The prompt says how to read the intent again
 

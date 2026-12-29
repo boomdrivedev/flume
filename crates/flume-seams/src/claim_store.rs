@@ -1,10 +1,12 @@
 //! The claim store seam: the store of claims a stage proposes to. It
 //! names a place's origin, reads the person's round on an origin once,
-//! reads the person's sends of notes after a reader's position, reads an
-//! intent with the claims accepted under it, gives the kinds of claims its
-//! store keeps, and names the files that move with its store
+//! reads the person's sends of notes after a reader's position, withdraws
+//! a version for the agent that proposed it, reads an intent with the claims accepted
+//! under it, gives the kinds of claims its store keeps, and names the files
+//! that move with its store
 //! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 //! a-reader-keeps-its-own-position,
+//! the-author-of-a-proposal-withdraws-it,
 //! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 //! A repository binds it by the `claims` key of its `[profiles]` table, as
 //! it binds its merge queue. A stage that proposes reaches it, and a place
@@ -40,6 +42,25 @@ pub trait ClaimStore: Send + Sync {
     /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
     fn round(&self, origin: &str, drive: &str) -> RoundRead;
 
+    /// The person's round on `version` alone, a `<name>@<version>` as a round
+    /// names it, or on the newer draft that took its place, read once on the drive
+    /// `drive` with no wait on its end. It gives the act that closed a version
+    /// also while others of the version's origin wait.
+    fn round_on(&self, version: &str, drive: &str) -> RoundRead;
+
+    /// The entry of the store's log on the drive `drive` that proposed
+    /// `version`, a `<name>@<version>` as a round names it, or the words of
+    /// a read that could not run
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    fn proposed_in(&self, version: &str, drive: &str) -> Result<u64, String>;
+
+    /// Withdraws `version`, a `<name>@<version>` as a round names it, on
+    /// the drive `drive`, with `reason`, in the name of the agent that
+    /// proposed it. A version that waits on nobody, and one that a person
+    /// proposed, stay as they are, so a repeat withdraws nothing twice
+    /// (the-author-of-a-proposal-withdraws-it).
+    fn withdraw(&self, version: &str, drive: &str, reason: &str) -> VersionWithdrawal;
+
     /// Each send of the person's notes on the drive `drive` after the
     /// entry `after` of the store's log, the oldest first, with the
     /// store's last entry, read once with no wait. The store keeps no
@@ -64,6 +85,20 @@ pub trait ClaimStore: Send + Sync {
     fn files(&self, _drive: &str) -> Vec<PathBuf> {
         vec![]
     }
+}
+
+/// withdrawal: what became of a version whose withdrawal was asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionWithdrawal {
+    /// It is withdrawn now, in the name that proposed it.
+    Withdrawn,
+    /// It was accepted, rejected, superseded or withdrawn already.
+    Closed,
+    /// A person proposed it, so it is theirs to withdraw.
+    APersons,
+    /// It waits still, or its state could not be read, as these words say.
+    CouldNot { reason: String },
 }
 
 /// intent: an intent as one read found it. Read gives its words, none

@@ -157,6 +157,15 @@ nothing else
 - **WHEN** the tools layer runs the pinned release's own code that builds the pattern for its paste tag, under the devenv shell's Bun
 - **THEN** the pattern's shape is the one flume's escape follows, each of its character classes matches the code points flume's does, and the release holds the escape's source fragments byte for byte
 
+### Requirement: The latest turn read from Claude Code's own record
+
+The Claude Code profile's `turn` SHALL read broken off where the StopFailure hook recorded the latest turn's failure, or where the last message is an API error's. It SHALL read ended where the start's own part of the transcript ends with a message that stopped for no tool, and under way where it ends otherwise. What `/exit` and a local command write SHALL count for no turn. It SHALL read unknown where the record or the transcript cannot be read.
+
+#### Scenario: A turn ended, broken off and under way
+
+- **WHEN** the transcript ends in turn with a message that stopped by itself, a prompt, a tool's call, a tool's result and an API error's message
+- **THEN** `turn` reads ended, under way three times, and broken off
+
 ### Requirement: A usage limit read from Claude Code's own words
 
 The Claude Code profile's `spent` SHALL read yes only where the
@@ -331,6 +340,15 @@ neither where the start carries none (88, 179, C.4).
 
 - **WHEN** the profile gives the command for a start resuming the session `s-1`, and for a start resuming none
 - **THEN** the first holds `--resume s-1` beside `--plugin-dir`, and the second holds no `--resume` (88, 179)
+
+### Requirement: A failed turn's reason gives way to a later message
+
+The Claude Code profile SHALL give as an agent's last words the reason that the StopFailure hook recorded until the agent took another prompt and wrote a message after the failed turn, and then the last such message. A message from before the failed turn SHALL never take the reason's place. The hook SHALL say with the reason how long the transcript was when the turn failed; a reason with no such length SHALL stand (43).
+
+#### Scenario: Last words after a failed turn
+
+- **WHEN** an agent said `half way through the parser`, its turn then failed at a usage limit, and it then took another prompt and said `the parser is done`
+- **THEN** its last words are the limit's reason from the failed turn until its second message, and then `the parser is done` (43)
 
 ### Requirement: Each start reads only its own part of its transcript
 
@@ -537,6 +555,18 @@ saying what it found, and then to stop (28, 41, 131; core.31).
 - **WHEN** the profile's way to stop short is asked for the agent of a fix's code stage and for a change's verify stage
 - **THEN** each is the same text, which names `flume needs --found` for work a stage before this one must do again, and holds neither "cannot deliver past" nor anything of either agent's identity (28, 41; core.31)
 
+### Requirement: The way to stop short tells of a set
+
+An agent profile's way to stop short SHALL name `flume needs --set
+<file>`, and `--set -` for standard input, for a question whose answers
+can be picked or that has more than one part, and `flume needs --help`
+for the form (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: The words an agent is told of a set
+
+- **WHEN** Claude Code's way to stop short is asked for
+- **THEN** its text names `flume needs --set <file>`, `--set -` and `flume needs --help`
+
 ### Requirement: The settings' effort passed by --effort
 
 The agent profile SHALL start `claude` with `--effort` and the
@@ -663,8 +693,8 @@ core.22, core.39).
 ### Requirement: The hooks' answers and the plan's tool pinned to the release the tree holds
 
 A `check-tools` test SHALL require the source of how the pinned Claude
-Code reads a SessionStart hook's context and a PreToolUse hook's
-refusal, and of `ExitPlanMode`'s input, its plan and its plan's file,
+Code reads a SessionStart hook's and a UserPromptSubmit hook's context
+and a PreToolUse hook's refusal, and of `ExitPlanMode`'s input, its plan and its plan's file,
 which the asking mark keeps, to stand byte for byte in the pinned
 release (43, 90, 108, C.4; core.22, core.39).
 
@@ -912,6 +942,15 @@ The profile SHALL post a notice as one line of JSON, a user's message from `flum
 - **WHEN** the profile test `claude_code_says_why_its_inbox_is_not_reached` posts with no address reported, to an address whose socket is gone, and to a listener that reads nothing
 - **THEN** each is answered not reached within its bound, with words that name no path
 
+### Requirement: The prompts of a session read from its transcript
+
+The profile SHALL give each prompt of a start's whole transcript with its key, the digest that its received ack has, its words with the paste tags off, when it was sent, a queued one's when it was queued, and whether a person typed it, which only the `human` origin of its record says. It SHALL read a line posted to the session's inbox taken where a record from then on holds its words (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: Prompts of each kind
+
+- **WHEN** the profile test `the_prompts_of_a_session_say_who_sent_each_and_when` reads a transcript with a typed prompt, a pasted one, a queued one, a line of the inbox and the end of a task
+- **THEN** the first three read typed, each at its time and whole, the others read sent by something else, and the posted line reads taken only from its time on
+
 ### Requirement: The inbox is pinned to the release the tree holds
 
 A `check-tools` test SHALL find in the pinned Claude Code, byte for byte, the variable that names a session's inbox, the fields of the line it reads and the `crossSessionInbound` setting as its schema names it with its three values, naming any it does not find (core.22, C.4).
@@ -970,7 +1009,7 @@ For each plugin of a listed start, flume's own among them, the profile SHALL mak
 
 ### Requirement: Each hook that guards the work stands at the start
 
-A listed start SHALL hold Boom's hooks at the session's start and before an edit where the repository uses Boom, Sluice's at the session's start and before a shell command where Sluice is its merge queue, every hook of flume's own plugin, and the terminal's own hook, which goes into flume's settings for the start. One that is missing SHALL refuse the start before anything opens, naming the hook, its plugin and its event.
+A listed start SHALL hold Boom's hooks at the session's start and before an edit where it is given Boom's plugin, Sluice's at the session's start and before a shell command where it is given Sluice's, every hook of flume's own plugin, and the terminal's own hook, which goes into flume's settings for the start. One that is missing SHALL refuse the start before anything opens, naming the hook, its plugin and its event.
 
 #### Scenario: Boom at the session's start
 

@@ -297,6 +297,18 @@ fn a_script_makes_its_change_again_after_a_conflict() {
     );
 }
 
+/// A place whose kind lands nothing, run alone as the drive store's scenarios
+/// are
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+#[test]
+fn a_place_that_lands_nothing_is_over_at_its_end() {
+    pass_all(
+        "a place that lands nothing",
+        &engine::lands_nothing::scenarios(),
+        || (),
+    );
+}
+
 /// A kind that reads its command's exit, run alone as the drive store's
 /// scenarios are
 /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).

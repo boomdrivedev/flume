@@ -20,13 +20,43 @@ use std::time::Duration;
 /// One line a relay gives its caller while it runs: what the terminal
 /// shows of the agent, a read the terminal did not answer in its words,
 /// or an input not typed, in the words of why; written `{"screen": …}`,
-/// `{"unread": …}` and `{"untyped": …}`.
+/// with `columns`, `rows` and `cursor` beside it where the terminal gives
+/// them, `{"unread": …}` and `{"untyped": …}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(from = "Written", into = "Written")]
 pub enum RelayLine {
-    Screen(String),
+    Screen(ScreenShown),
     Unread(String),
     Untyped(String),
+}
+
+/// A [`RelayLine`] as its JSON holds it.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Written {
+    Screen(ScreenShown),
+    Unread { unread: String },
+    Untyped { untyped: String },
+}
+
+impl From<Written> for RelayLine {
+    fn from(written: Written) -> RelayLine {
+        match written {
+            Written::Screen(shown) => RelayLine::Screen(shown),
+            Written::Unread { unread } => RelayLine::Unread(unread),
+            Written::Untyped { untyped } => RelayLine::Untyped(untyped),
+        }
+    }
+}
+
+impl From<RelayLine> for Written {
+    fn from(line: RelayLine) -> Written {
+        match line {
+            RelayLine::Screen(shown) => Written::Screen(shown),
+            RelayLine::Unread(unread) => Written::Unread { unread },
+            RelayLine::Untyped(untyped) => Written::Untyped { untyped },
+        }
+    }
 }
 
 /// What a relay's caller gives it next: the person's input as it comes, a
@@ -51,6 +81,22 @@ pub trait RelayLink {
     fn next(&mut self, every: Duration) -> RelayNext;
 }
 
+/// How the agent of a place stands for a relay, by the place's drive and
+/// its id in flume's store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RelayStands {
+    /// The computer holds no such place of that drive.
+    NoPlace,
+    /// Its agent lives.
+    Live(PlaceId),
+    /// Its agent sleeps, and [`Engine::resume`] brings its session back. A
+    /// question that it waits on stays open through that
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    Asleep(PlaceId),
+    /// No agent of it lives or sleeps.
+    Ended(PlaceId),
+}
+
 /// What ended a relay: its caller's close, or the agent's terminal gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -63,7 +109,7 @@ pub enum RelayEnded {
 /// with, whether an unread read was given since a read last answered,
 /// and the second of the host's clock it last read the agent's state in.
 struct Relaying {
-    last: Option<String>,
+    last: Option<ScreenShown>,
     unread_given: bool,
     state_read_in: Option<Seconds>,
 }
@@ -74,7 +120,52 @@ enum Goes {
     Ends(RelayEnded),
 }
 
+/// The live start whose agent a relay of the place reaches: its current
+/// stage's, none where that start's agent has ended.
+fn relayed(held: &HeldState) -> Option<&StartHeld> {
+    match held.current {
+        Some(index) => held
+            .stages
+            .get(index)
+            .and_then(|stage| stage.start.as_ref())
+            .filter(|start| !start.exited()),
+        None => held.live_start().map(|(_, start)| start),
+    }
+}
+
 impl Engine {
+    /// How the agent of the place whose id in flume's store is `store_id`,
+    /// of the drive `drive`, stands for a relay, read from the held state
+    /// alone.
+    pub fn relay_stands(&self, drive: &str, store_id: &str) -> RelayStands {
+        let every = self.every_held();
+        let Some(held) = every.iter().find(|held| {
+            crate::drive::drive_of(&held.place) == drive
+                && crate::drive::store_id(held.trace.as_ref()).as_deref() == Some(store_id)
+        }) else {
+            return RelayStands::NoPlace;
+        };
+        let place = held.place.id.clone();
+        if held.phase != Phase::Live {
+            return RelayStands::Ended(place);
+        }
+        if relayed(held).is_some() {
+            return RelayStands::Live(place);
+        }
+        let stage = held.current.and_then(|index| held.stages.get(index));
+        let asleep = stage.is_some_and(|stage| {
+            let closed = stage.end.as_ref().and_then(|end| end.closed);
+            stage.state == StageState::Hibernating
+                || (stage.state == StageState::EndedShort
+                    && closed.is_some_and(|closed| closed.by == ClosedBy::Hibernated))
+        });
+        if asleep {
+            RelayStands::Asleep(place)
+        } else {
+            RelayStands::Ended(place)
+        }
+    }
+
     /// The relay of `place`'s live agent through `link`, until the link
     /// closes or takes no more, or the agent's terminal goes; refused,
     /// naming the place, that it has no live agent and its state in its
@@ -87,15 +178,7 @@ impl Engine {
             return Answer::refused(self.no_place(place));
         };
         let held = read.state;
-        let current = match held.current {
-            Some(index) => held
-                .stages
-                .get(index)
-                .and_then(|stage| stage.start.as_ref())
-                .filter(|start| !start.exited()),
-            None => held.live_start().map(|(_, start)| start),
-        };
-        let Some(start) = current else {
+        let Some(start) = relayed(&held) else {
             let state = state_words(&held, stage_at(&held), false, self.on_branch_count(&held));
             return Answer::refused(format!(
                 "the place {place} has no live agent to relay: its line reads {state}"
@@ -170,13 +253,13 @@ impl Relaying {
         link: &mut dyn RelayLink,
     ) -> Goes {
         match relay.screen() {
-            RelayScreen::Shows { screen } => {
+            RelayScreen::Shows(shown) => {
                 self.unread_given = false;
-                if self.last.as_ref() == Some(&screen) {
+                if self.last.as_ref() == Some(&shown) {
                     return Goes::On;
                 }
-                let given = link.give(&RelayLine::Screen(screen.clone()));
-                self.last = Some(screen);
+                let given = link.give(&RelayLine::Screen(shown.clone()));
+                self.last = Some(shown);
                 if given {
                     Goes::On
                 } else {
@@ -213,6 +296,15 @@ mod tests {
             (
                 RelayLine::Screen("\u{1b}[1mready\u{1b}[0m".into()),
                 r#"{"screen":"\u001b[1mready\u001b[0m"}"#,
+            ),
+            (
+                RelayLine::Screen(ScreenShown {
+                    screen: "> ".into(),
+                    columns: Some(120),
+                    rows: Some(40),
+                    cursor: Some(CursorAt { column: 2, row: 0 }),
+                }),
+                r#"{"screen":"> ","columns":120,"rows":40,"cursor":{"column":2,"row":0}}"#,
             ),
             (RelayLine::Unread("slow".into()), r#"{"unread":"slow"}"#),
             (

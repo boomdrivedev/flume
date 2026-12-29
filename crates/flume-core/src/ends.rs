@@ -66,9 +66,7 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
         EndOf::Outlives { stage, .. } if unanswered_in(held).is_none() => {
             format!("; end it by force: {}", force_command(held, stage))
         }
-        EndOf::Stage { stage, end, .. }
-            if end.idle_since.is_some() || end.no_round_on.is_some() =>
-        {
+        EndOf::Stage { stage, end, .. } if end.is_flumes_own() => {
             format!("; clear: {}", clear_command(held, stage))
         }
         _ => String::new(),
@@ -366,19 +364,29 @@ pub fn what_ended(of: &EndOf) -> String {
                 ),
                 None => stage.clone(),
             };
+            let taken = end.ran.as_ref().and_then(Ran::taken);
             match state {
-                StageState::Delivered => format!("{stage} delivered"),
+                StageState::Delivered => match taken {
+                    Some(taken) => format!("{stage} {taken}"),
+                    None => format!("{stage} delivered"),
+                },
                 StageState::EndedShort if end.needs == Some(StopKind::FoundWork) => {
                     format!("{stage} found work")
                 }
                 StageState::EndedShort if end.idle_since.is_some() => {
                     format!("{stage} idle, ended short by flume")
                 }
+                StageState::EndedShort if crate::round::cut_off(end) => {
+                    format!("{stage} cut off, ended short by flume")
+                }
                 StageState::EndedShort if end.no_round_on.is_some() => format!(
                     "{stage} found no round of its own on {}, ended short by flume",
                     end.no_round_on.as_deref().unwrap_or_default()
                 ),
                 StageState::EndedShort => format!("{stage} needs an answer"),
+                StageState::Finished if end.words.is_some() => {
+                    format!("{stage} finished with no deliverable made")
+                }
                 StageState::Finished => format!("{stage} finished"),
                 StageState::Lost if end.left_in_pane => format!(
                     "{stage} lost, and flume left the agent the terminal brought back in its pane"
@@ -392,7 +400,7 @@ pub fn what_ended(of: &EndOf) -> String {
                 },
                 StageState::Stuck => format!("{stage} stuck"),
                 StageState::Failed => format!("{stage} failed"),
-                StageState::Exited => match end.ran.as_ref().and_then(Ran::taken) {
+                StageState::Exited => match taken {
                     Some(taken) => format!("{stage} {taken}"),
                     None => format!("{stage} exited"),
                 },

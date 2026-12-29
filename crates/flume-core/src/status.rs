@@ -34,6 +34,7 @@ use crate::held::waiting_now;
 use crate::joined::SharedState;
 use crate::list::waits_on;
 use crate::live::waits_on_session;
+use crate::machine::asks::runs::at_its_end;
 use crate::reading::{find_group, reads_change};
 use crate::settings::program_name;
 use crate::start::Starts;
@@ -1371,10 +1372,12 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
     let stage = &held.stages[index];
     match stage.state {
         StageState::Delivered | StageState::Finished if index == last => {
-            if place.kind.lands {
+            // A place whose kind lands nothing is over by itself here,
+            // unless its last stage is manual and still owes its word.
+            if place.kind.lands || at_its_end(held) {
                 None
             } else {
-                waits(Act::Done, None, Waits::Delivered, stage.since, None)
+                Some(waits_for_done(stage.since))
             }
         }
         _ => stage_waits(held, index),
@@ -1533,27 +1536,29 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
     if !chart.over {
         return None;
     }
-    // A run over whose kind lands nothing waits on its caller's done; one
+    // A run over whose kind lands nothing is over by itself, unless its last
+    // stage is manual and not finished, whose word is its caller's done; one
     // that lands is submitted, and waits on the merge queue.
-    if held.place.kind.lands {
+    if held.place.kind.lands || at_its_end(held) {
         return None;
     }
-    let (act, why, words) = (Act::Done, Waits::Delivered, None);
-    Some(WaitingOn {
-        act,
+    let entered = chart.state.entered_at.iter();
+    let regions = entered.filter(|(path, _)| !path.contains('.'));
+    Some(waits_for_done(regions.map(|(_, at)| *at).max()))
+}
+
+/// The wait of a place at its kind's end, since `since`, on its caller's
+/// done.
+pub(crate) fn waits_for_done(since: Option<Seconds>) -> WaitingOn {
+    WaitingOn {
+        act: Act::Done,
         stage: None,
-        why,
-        since: chart
-            .state
-            .entered_at
-            .iter()
-            .filter(|(path, _)| !path.contains('.'))
-            .map(|(_, at)| *at)
-            .max(),
-        words,
+        why: Waits::Delivered,
+        since,
+        words: None,
         open_until: None,
         closed: None,
-    })
+    }
 }
 
 /// The move the stage at `index` waits on its caller for from its own
@@ -1683,7 +1688,7 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
 /// none where it waits on none
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 fn round_status(held: &HeldState, index: usize) -> Option<crate::RoundStatus> {
-    (crate::round::waits_on_round(held) == Some(index)).then_some(())?;
+    crate::round::waits_on_round(held, index).then_some(())?;
     let round = held.stages[index].round.as_ref()?;
     Some(crate::RoundStatus {
         origin: held.place.claims_origin.clone().unwrap_or_default(),

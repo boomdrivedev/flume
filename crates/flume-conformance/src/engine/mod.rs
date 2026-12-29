@@ -35,6 +35,7 @@ pub mod kept_branches;
 pub mod kept_words;
 pub mod kind_sources;
 pub mod labels;
+pub mod lands_nothing;
 pub mod late_opens;
 pub mod launch_ends;
 pub mod launch_ids;
@@ -60,6 +61,7 @@ pub mod place_status;
 pub mod places;
 pub mod proposing_stages;
 pub mod question_moves;
+pub mod question_sets;
 pub mod relay;
 pub mod repeating_stages;
 pub mod requests;
@@ -88,6 +90,7 @@ pub mod telemetry;
 pub mod terminal_readings;
 pub mod tidying;
 pub mod titles;
+pub mod typed_answers;
 pub mod world;
 
 use crate::Scenario;
@@ -155,17 +158,20 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(statechart_runs::scenarios());
     every.extend(command_stages::scenarios());
     every.extend(conflict_commands::scenarios());
+    every.extend(lands_nothing::scenarios());
     every.extend(nothing_left::exits_read());
     every.extend(nothing_left::not_submitted());
     every.extend(nothing_left::quick_versions());
     every.extend(nothing_left::told());
     every.extend(nothing_left::kept_after_the_end());
     every.extend(question_moves::scenarios());
+    every.extend(question_sets::scenarios());
     every.extend(cloud_order::scenarios());
     every.extend(decisions::scenarios());
     every.extend(clones::scenarios());
     every.extend(titles::scenarios());
     every.extend(stage_context::scenarios());
     every.extend(piece_rules::scenarios());
+    every.extend(typed_answers::scenarios());
     every
 }

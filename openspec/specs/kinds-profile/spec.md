@@ -77,7 +77,7 @@ never as empty (20, C.2).
 flume's own kinds SHALL be built into the binary one declaration per
 version, each with its prompts beside it, and each read like any other:
 fix@1, fix@2, chore@1, chore@2 and change@1 to change@5 as C.2 and
-records 0064 and 0077 give them, fix@3 and chore@3 beside them,
+records 0064 and 0077 give them, the later versions beside them,
 change@2's code stage repeating per task group and every other change's not, each prompt naming its
 deliverable and the way to stop short, and none asking for a submit, a
 push or a rebase (22, 28, 71, 140, 157, C.2).
@@ -85,12 +85,12 @@ push or a rebase (22, 28, 71, 140, 157, C.2).
 #### Scenario: The kinds built in
 
 - **WHEN** flume's own kinds are read
-- **THEN** they are fix@1 to fix@3 on `fix/`, chore@1 to chore@3 on `chore/`, and change@1 to change@14 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2, chore@3, fix@2 and fix@3 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@14 the statechart kinds of propose, apply and verify
+- **THEN** they are fix@1 to fix@4 on `fix/`, chore@1 to chore@4 on `chore/`, and change@1 to change@15 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 to chore@4 and fix@2 to fix@4 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@15 the statechart kinds of propose, apply and verify
 
 #### Scenario: Each version's prompts are its own
 
 - **WHEN** flume's own declarations are read
-- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, chore@3's and fix@3's are chore@2's and fix@2's with two paragraphs and the standing lines added, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, change@13's three are change@12's, and change@14's three are change@13's with its commits' words and one paragraph added, the standing lines too, its propose with the paragraph on reading what the brief names and the one on what the change must hold, its apply with the paragraph on what its tasks say and no pointer to Boom's proposing-claims skill, and its verify with the line on the brief and the paragraphs on the rules, the artifacts and a demand that no task carried (156, 157)
+- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, chore@3's and fix@3's are chore@2's and fix@2's with two paragraphs and the standing lines added, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, change@13's three are change@12's, and change@14's three are change@13's with its commits' words and one paragraph added, the standing lines too, its propose with the paragraph on reading what the brief names and the one on what the change must hold, its apply with the paragraph on what its tasks say and no pointer to Boom's proposing-claims skill, and its verify with the line on the brief and the paragraphs on the rules, the artifacts and a demand that no task carried, and change@15's, chore@4's and fix@4's are change@14's, chore@3's and fix@3's with one line added (156, 157)
 
 #### Scenario: No prompt asks to submit
 
@@ -124,7 +124,7 @@ commit, first, and never rebase (22, 112, C.2).
 
 #### Scenario: A code prompt sent back with a conflict
 
-- **WHEN** the code prompts of fix@1 to fix@3, chore@1 to chore@3 and change@2 to change@5 are rendered with a conflict's words naming the files contested and the base's revision
+- **WHEN** the code prompts of fix@1 to fix@4, chore@1 to chore@4 and change@2 to change@5 are rendered with a conflict's words naming the files contested and the base's revision
 - **THEN** each tells the agent to `git merge` that revision into the place's branch, resolve those files and commit, before anything else, and never to rebase (112)
 
 ### Requirement: A stage's repeat read through weir's crate
@@ -209,7 +209,7 @@ none (core.4; weir 88 to 93, C.4).
 #### Scenario: Flume's own as packages
 
 - **WHEN** flume's own kinds are read
-- **THEN** each is a package with its identity, `flume/fix@1` to `flume/fix@3`, `flume/chore@1` to `flume/chore@3` and `flume/change@1` to `flume/change@5`, and its hash (156, 157)
+- **THEN** each is a package with its identity, `flume/fix@1` to `flume/fix@4`, `flume/chore@1` to `flume/chore@4` and `flume/change@1` to `flume/change@15`, and its hash (156, 157)
 
 ### Requirement: A declaration's agents tables give own settings
 
@@ -484,18 +484,18 @@ their code prompt holding one paragraph more on the merge queue: the
 agent formats what it changed, tests what it touched alone, runs nothing
 that the merge queue runs on the submission anyway, commits and ends.
 The paragraph SHALL stand over what a repository's own files for agents
-say of a whole gate. The versions before SHALL keep their content, and a
-bare fix or chore SHALL run version 3.
+say of a whole gate. fix@4 and chore@4 SHALL hold it too. The versions
+before SHALL keep their content.
 
 #### Scenario: The one paragraph more
 
 - **WHEN** the code prompts of fix@3 and chore@3 are read
-- **THEN** each is fix@2's with its `{{brief}}` replaced by the sentence "You start with the texts that this work was given, in this order: the goals, the intent, the brief of this work, and each rule that the brief names. A text that nobody gave is not there.", the sentence on reading what the brief names after it, the line on searching the rules and the standing lines after that sentence, the words of a retry moved to the end, and this paragraph added before the line holding `{{needs}}`, and no other prompt of flume's own holds it: "Leave to the merge queue what the merge queue checks. Format what you changed. Where your change has tests, run the tests of what you touched alone, the smallest first. Run nothing that the merge queue runs on your submission anyway, no lint, no types, no archive and no whole gate: the repository's `.config/sluice.toml` names those checks under `required`. What the merge queue does not run, such as a repository's tests, run once for what you touched. A change of text alone runs its formatter and nothing else. Then commit and end: where the merge queue finds something, its words come back to you here. This paragraph stands over what the repository's own files for agents say of a whole gate."
+- **THEN** each is fix@2's with its `{{brief}}` replaced by the sentence "You start with the texts that this work was given, in this order: the goals, the intent, the brief of this work, and each rule that the brief names. A text that nobody gave is not there.", the sentence on reading what the brief names after it, the line on searching the rules and the standing lines after that sentence, the words of a retry moved to the end, and this paragraph added before the line holding `{{needs}}`, and no other prompt of flume's own but fix@4's and chore@4's holds it: "Leave to the merge queue what the merge queue checks. Format what you changed. Where your change has tests, run the tests of what you touched alone, the smallest first. Run nothing that the merge queue runs on your submission anyway, no lint, no types, no archive and no whole gate: the repository's `.config/sluice.toml` names those checks under `required`. What the merge queue does not run, such as a repository's tests, run once for what you touched. A change of text alone runs its formatter and nothing else. Then commit and end: where the merge queue finds something, its words come back to you here. This paragraph stands over what the repository's own files for agents say of a whole gate."
 
-#### Scenario: A bare fix and a bare chore run version 3
+#### Scenario: A bare fix and a bare chore run version 4
 
 - **WHEN** a fix and a chore named with no version are launched in a repository that locks nothing
-- **THEN** status names `flume/fix@3` and `flume/chore@3`, each code agent in `full` from its kind
+- **THEN** status names `flume/fix@4` and `flume/chore@4`, each code agent in `full` from its kind
 
 ### Requirement: change@5's prompts run OpenSpec and ask only by stopping short
 
@@ -924,7 +924,7 @@ it where a lock records it
 
 #### Scenario: A bare change runs change@9
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@9` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@15, in a repository whose lock records `flume/change@9` at the hash flume holds it at
 - **THEN** status names `flume/change@9`, its apply holds no paragraph that delivers all the change names, and change@9 hashes to the hash its release records
 
 ### Requirement: change@10 is change@9 whose apply delivers all its change names or stops short
@@ -954,7 +954,7 @@ no `partial:` line its apply's agent gives
 
 #### Scenario: A bare change runs change@10
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@10` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@15, in a repository whose lock records `flume/change@10` at the hash flume holds it at
 - **THEN** status names `flume/change@10`, its apply holds the paragraph as released, `partial:` line and all, and change@10 hashes to the hash its release records
 
 ### Requirement: change@11 is change@10 whose apply carries no partial line and whose propose covers all its change names
@@ -989,7 +989,7 @@ unambiguous to me"). A bare change SHALL run it where a lock records it.
 
 #### Scenario: A bare change runs change@11
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@11` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@15, in a repository whose lock records `flume/change@11` at the hash flume holds it at
 - **THEN** status names `flume/change@11`, its verify holds no paragraph that writes nothing inside the place while the checks run, and change@11 hashes to the hash its release records
 
 ### Requirement: change@12 is change@11 whose verify writes nothing inside the place while the checks run
@@ -1013,7 +1013,7 @@ flume's own change@12 SHALL be change@11's statechart at version 12, its propose
 
 #### Scenario: A bare change runs change@12
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@12` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@15, in a repository whose lock records `flume/change@12` at the hash flume holds it at
 - **THEN** status names `flume/change@12`, each session of its propose, apply and verify passes `full` from its kind, and change@12 hashes to the hash its release records
 
 ### Requirement: change@13 is change@12 whose stages each give their agent's window
@@ -1038,7 +1038,7 @@ change SHALL run it where a lock records it.
 
 #### Scenario: A bare change runs change@13
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@13` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@15, in a repository whose lock records `flume/change@13` at the hash flume holds it at
 - **THEN** status names `flume/change@13`, each session of its propose, apply and verify passes `full` from its kind, and change@13 hashes to the hash its release records
 
 ### Requirement: What a stage proposes is read through weir's crate
@@ -1068,7 +1068,7 @@ proposal, one for each task and one for the archive
 (`flumes-kinds-make-one-commit-for-each-task-with-its-tick`), what each
 stage starts with, and the standing lines. Each
 prompt SHALL say that a stage hands on what it wrote. A bare change SHALL run
-change@14.
+it where a lock records it.
 
 #### Scenario: change@14 read
 
@@ -1102,8 +1102,28 @@ change@14.
 
 #### Scenario: A bare change runs change@14
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository that locks nothing
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@15, in a repository whose lock records `flume/change@14` at the hash flume holds it at
 - **THEN** status names `flume/change@14`, each session of its propose, apply and verify passes `full` from its kind, and change@14 hashes to the hash its release records
+
+### Requirement: change@15, fix@4 and chore@4 write about a person only what was said
+
+flume's own change@15, fix@4 and chore@4 SHALL be change@14, fix@3 and
+chore@3 at the next version, each prompt holding one line more, directly
+after its standing lines: its agent writes about a person only what they,
+a member or the repository says, a pronoun among it. No earlier version
+SHALL hold it. What this spec says that change@14, fix@3 or chore@3 alone
+holds, the version after it holds too. A launch that names no version
+SHALL run these three where no lock records another.
+
+#### Scenario: The one line more
+
+- **WHEN** flume's own change@15, fix@4 and chore@4 are read
+- **THEN** each is the version before it, every setting, list and stage among it, but for its version and one line in each stage's prompt, directly after the last standing line, which no other version's prompt holds: "Write about a person only what they, a member or the repository says. That holds for a pronoun too: where nobody gave one, use the person's name, or `they`. A name doesn't tell you a pronoun."
+
+#### Scenario: A bare change runs change@15
+
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@15, in a repository that locks nothing
+- **THEN** status names `flume/change@15`, each session of its propose, apply and verify passes `full` from its kind, and change@15 hashes to the hash its release records
 
 ### Requirement: change@14's tasks name the tests that no merge queue runs
 
@@ -1120,7 +1140,7 @@ since apply runs only what its tasks name.
 
 The newest version of each of flume's own kinds SHALL give the launch's
 brief, whole, by the `context` of each stage that plans, or builds with
-no plan before it: change@14's propose, and fix@3's and chore@3's code
+no plan before it: change@15's propose, and fix@4's and chore@4's code
 (`each-stage-gets-the-brief-whole-as-its-caller-wrote-it`). Each
 prompt SHALL say what its agent starts with, and after it, before all
 else that it asks, have the agent read what the brief names before it
@@ -1129,7 +1149,7 @@ writes, naming no tool.
 #### Scenario: The brief and the sentence in each such stage
 
 - **WHEN** the prompts of the newest version of each of flume's own kinds are read
-- **THEN** change@14's propose and both code stages say once what the agent starts with, hold no `{{brief}}`, and hold as the next paragraph, in propose after the one that says "A subagent that you start holds no rule.", "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.", and no other stage holds that sentence
+- **THEN** change@15's propose and both code stages say once what the agent starts with, hold no `{{brief}}`, and hold as the next paragraph, in propose after the one that says "A subagent that you start holds no rule.", "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.", and no other stage holds that sentence
 
 #### Scenario: apply rendered with a brief
 
@@ -1138,8 +1158,8 @@ writes, naming no tool.
 
 ### Requirement: change@14 and fix@3 name their landing's type
 
-flume's own change@14 SHALL give `lands_as = "feat"` in its declaration,
-and its fix@3 `lands_as = "fix"`, the type its landing's subject takes, as
+flume's own change@14 and change@15 SHALL give `lands_as = "feat"` in their
+declarations, and its fix@3 and fix@4 `lands_as = "fix"`, the type its landing's subject takes, as
 weir's format spells it
 (`flume-lands-a-place-under-its-title-and-its-kinds-type`). Every other
 version of flume's own kinds SHALL keep its declaration, which gives
@@ -1148,7 +1168,7 @@ none, so a chore lands as `chore`.
 #### Scenario: The type in the declaration
 
 - **WHEN** each `kind.toml` under flume's own kinds is read as TOML
-- **THEN** change@14's gives `lands_as` as `feat` and fix@3's as `fix`, each beside `lands = true`, and no other gives `lands_as`
+- **THEN** change@14's and change@15's give `lands_as` as `feat` and fix@3's and fix@4's as `fix`, each beside `lands = true`, and no other gives `lands_as`
 
 #### Scenario: A fix onto the default branch
 
@@ -1208,12 +1228,12 @@ The weir profile SHALL read a stage's `context` from a statechart state's `param
 
 ### Requirement: The lists of flume's own kinds
 
-Each stage of the newest of flume's own kinds SHALL list its context, no earlier version any (`a-kinds-content-matches-its-locks-hash-at-each-launch`), no prompt beside a list SHALL ask for the brief. Propose and verify of change@14 SHALL list the goals, the repository's rules, the intent, the brief and the work's rules, the code of fix@3 and chore@3 the same without the repository's, and apply nothing (`a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan`).
+Each stage of change@14, fix@3, chore@3 and the versions after them SHALL list its context, no earlier one any (`a-kinds-content-matches-its-locks-hash-at-each-launch`). No prompt beside a list SHALL ask for the brief. Propose and verify list the goals, the repository's rules, the intent, the brief and the work's rules, a fix's and a chore's code the same without the repository's, and apply nothing (`a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan`).
 
 #### Scenario: The lists of flume's own kinds
 
 - **WHEN** the test `flumes_own_stages_list_their_context` reads every kind that flume holds
-- **THEN** those five stages give those lists, in that order, and no other stage gives one, the repository's rules asked of the source `boom` as its invariants, decisions and assumptions and the work's as its invariants and decisions
+- **THEN** those ten stages give those lists, in that order, and no other stage gives one, the repository's rules asked of the source `boom` as its invariants, decisions and assumptions and the work's as its invariants and decisions
 
 #### Scenario: What each starts with
 
@@ -1236,20 +1256,20 @@ The kinds profile SHALL read a stage's `standing`, the path of a file, as it rea
 
 ### Requirement: Each stage of the newest kinds names its skills and tools
 
-flume's own change@14, fix@3 and chore@3 SHALL name the skills of each stage, and `shell`, `wait`, `skill`, `read`, `edit` and `write` as its tools, and no sub-agent. No earlier version SHALL name any (`booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills`).
+flume's own change@14, fix@3 and chore@3, and the versions after them, SHALL name the skills of each stage, and `shell`, `wait`, `skill`, `read`, `edit` and `write` as its tools, and no sub-agent. No earlier version SHALL name any (`booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills`).
 
 #### Scenario: The skills of each stage
 
-- **WHEN** the three kinds are read
-- **THEN** propose names `boom:using-boom`, `boom:proposing-claims` and `openspec-propose`; apply `openspec-apply-change` and `sluice:using-sluice`; verify `boom:using-boom` and `openspec-verify-change`; and the code stage of fix@3 and chore@3 `boom:using-boom` and `sluice:using-sluice`
+- **WHEN** those kinds are read
+- **THEN** propose names `boom:using-boom`, `boom:proposing-claims` and `openspec-propose`; apply `openspec-apply-change` and `sluice:using-sluice`; verify `boom:using-boom` and `openspec-verify-change`; and the code stage of a fix and a chore `boom:using-boom` and `sluice:using-sluice`
 
 ### Requirement: Each stage of the newest kinds that writes gets the standing lines
 
-Each prompt of change@14, fix@3 and chore@3 SHALL hold four lines, one for each rule: end a process by its ID alone, take the base in by a merge, ask no git remote, and write to a file any text that names a command that lands work (`an-agent-ends-only-the-processes-it-started`, `an-agent-in-a-place-calls-no-git-remote-where-sluice-runs`). No earlier version SHALL hold them.
+Each prompt of change@14, fix@3 and chore@3, and of the versions after them, SHALL hold four lines, one for each rule: end a process by its ID alone, take the base in by a merge, ask no git remote, and write to a file any text that names a command that lands work (`an-agent-ends-only-the-processes-it-started`, `an-agent-in-a-place-calls-no-git-remote-where-sluice-runs`). No earlier version SHALL hold them.
 
 #### Scenario: The four lines
 
-- **WHEN** each prompt of the three kinds is rendered for a place
+- **WHEN** each prompt of those kinds is rendered for a place
 - **THEN** it holds, each on a line of its own: "End a process only by the ID that your shell gave you, never by its name."; "Take the base in with a merge, and never rebase."; "Ask no git remote for anything, since the place shares its clone with every other: where sluice runs, `sluice refresh` brings the newest state."; and "A shell command whose text names a command that lands work is refused, in a heredoc too: write such text to a file with the file tool."
 
 ### Requirement: change@14's propose says what a changed requirement keeps
@@ -1276,7 +1296,7 @@ The code prompts of fix@3 and chore@3, which build with no plan before them, SHA
 
 #### Scenario: The line on searching the rules
 
-- **WHEN** each prompt of the three kinds is rendered for a place
+- **WHEN** each prompt of those kinds is rendered for a place
 - **THEN** both code prompts hold, on a line of its own, "Where the brief names no rule, search the repository's rules for the subject of your work before you write, and say that you did and what you found." and no prompt of change@14 does
 
 ### Requirement: change@14's propose writes all that binds the work into the change

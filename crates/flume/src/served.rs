@@ -4326,6 +4326,7 @@ pub(crate) mod tests {
             by: "member-7f3a".into(),
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
+            answers: None,
         }
     }
 

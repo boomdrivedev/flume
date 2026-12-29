@@ -2600,12 +2600,7 @@ fn hibernation_lines(stage: &StageStatus) -> Vec<String> {
 /// who gave it where it named one, when it was received, and the question
 /// then the answer.
 fn answer_line(answer: &SessionAnswer) -> String {
-    let from = answer
-        .answer
-        .by
-        .as_ref()
-        .map(|by| format!(" from {by}"))
-        .unwrap_or_default();
+    let from = given_by(&answer.answer, "from");
     let received = answer
         .answer
         .session
@@ -2619,15 +2614,21 @@ fn answer_line(answer: &SessionAnswer) -> String {
     )
 }
 
+/// Who gave `answer`, after `word`, where it named one; where it was typed,
+/// for one that the agent recorded; and nothing else.
+fn given_by(answer: &AnswerHeld, word: &str) -> String {
+    match (&answer.typed, &answer.by) {
+        (Some(_), _) => format!(" {word} {}", answer.giver()),
+        (None, Some(by)) => format!(" {word} {by}"),
+        (None, None) => String::new(),
+    }
+}
+
 /// A stop-short's answer on its end's line: when it was taken, who gave
 /// it where it named one, the act it came by, whether it named the key,
 /// and its words.
 fn answered_words(answer: &AnswerHeld) -> String {
-    let by = answer
-        .by
-        .as_ref()
-        .map(|by| format!(" by {by}"))
-        .unwrap_or_default();
+    let by = given_by(answer, "by");
     let keyed = if answer.key.is_some() {
         " naming its key"
     } else {
@@ -3454,7 +3455,8 @@ mod tests {
         DecisionHeld, Declared, EndHeld, EndOf, FixCause, FixKind, FixOf, ForecastHeld, Given,
         Handed, Join, Layer, ModeBegan, MoveOn, MoveWhy, NamedBy, Phase, PlaceId, ProfileHeld,
         Reading, ReadyStep, Reserved, SessionClosed, SessionRuns, StageEnd, StageState,
-        StopShortWaited, Strategy, StreamFrom, StreamHeld, Unsettled, View, ViewHeld,
+        StopShortWaited, Strategy, StreamFrom, StreamHeld, TypedHeld, TypedPrompt, Unsettled, View,
+        ViewHeld,
     };
     use flume_seams::{Binding, Part, Revision};
     use std::collections::BTreeMap;
@@ -7518,6 +7520,8 @@ mod tests {
                 }),
                 by: None,
                 key: None,
+                answers: None,
+                typed: None,
             },
         };
         let stage = StageStatus {
@@ -7559,6 +7563,19 @@ mod tests {
         assert_eq!(
             stage_lines(&from_ops)[2],
             "    answered by message from east/ops, received at 2405: asked Which test covers it?; answered the walkthrough"
+        );
+        // One typed in the agent's terminal names no one.
+        from_ops.answers[1].answer.by = None;
+        from_ops.answers[1].answer.typed = Some(TypedHeld {
+            host: Some("build-host".into()),
+            prompts: vec![TypedPrompt {
+                words: "the walkthrough".into(),
+                at: 2400,
+            }],
+        });
+        assert_eq!(
+            stage_lines(&from_ops)[2],
+            "    answered by message from somebody in the agent's terminal on build-host, received at 2405: asked Which test covers it?; answered the walkthrough"
         );
     }
 
@@ -8361,6 +8378,7 @@ mod tests {
                 handed: true,
                 sent: Some(4001),
                 ask: None,
+                answers: None,
             },
         };
         let stall = EndStatus {
@@ -8450,6 +8468,8 @@ mod tests {
                     session: None,
                     by: Some("east/ops".into()),
                     key: Some("stage/construct/1/ended-short".parse().unwrap()),
+                    answers: None,
+                    typed: None,
                 }),
                 claim: None,
             },

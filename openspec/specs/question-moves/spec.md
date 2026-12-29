@@ -7,7 +7,7 @@ The moves that each question of a place takes, and flume host doing each member'
 
 ### Requirement: A move is done only while its question takes it
 
-A move of a question the store does not hold, of a place whose work is over, whose words do not fit it, words for `answer` and none for `retry` and `drop`, or that its question takes no longer SHALL be answered not done, with the reason, and nothing done. Flume SHALL claim the move only while its question takes it, in the place's own turn, before or with the first event that changes the place.
+A move of a question the store does not hold, of a place whose work is over, whose words do not fit it, words or answers by each part for `answer`, one of the two, and neither for `retry` and `drop`, or that its question takes no longer SHALL be answered not done, with the reason, and nothing done. Flume SHALL claim the move only while its question takes it, in the place's own turn, before or with the first event that changes the place.
 
 #### Scenario: A move its question takes no longer
 
@@ -38,6 +38,90 @@ A move of a question the store does not hold, of a place whose work is over, who
 
 - **WHEN** the test `a_members_hold_is_answered_not_done` brings a `v1.MoveMade` of `hold` on the question of a lost code stage
 - **THEN** the move is answered not done with the words that work has no hold, and the question takes `retry` and `drop` as before
+
+### Requirement: A question asked as a set takes picks that fit it
+
+Flume SHALL hold an `answer`'s `answers` to the question's set before it does anything of the move. Where they do not fit, or the question was asked in one text, the move SHALL be answered not done with each reason, and nothing done. An answer in one text SHALL be taken for a set as for a text, with no picks (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: Picks that fit
+
+- **WHEN** a member's `answer` to a set picks an option with own words beside it and sets the number that the option asks for, and flume host does it over the fakes
+- **THEN** the agent kept open gets once each part's question with the option's label, the member's words as they stand and the number with its unit, the store's question holds the answers as they were given beside that text, and the move is answered done
+
+#### Scenario: Picks that do not fit
+
+- **WHEN** a member's `answer` leaves out a part that must be answered, names an option or a part that the set has not, answers a part whose option is not picked, or gives a number past its `most`
+- **THEN** each is answered not done, its words naming the part and why, the place is as it was, and the question takes a later answer
+
+#### Scenario: One text for a set
+
+- **WHEN** a member's `answer` with words, or `flume retry` with words, answers a set over the fakes
+- **THEN** the store's answer has the words, and no answers by part
+
+#### Scenario: Picks that nothing takes
+
+- **WHEN** a member's `answer` gives answers by part on a question asked in one text, or beside words
+- **THEN** it is answered not done, saying that the question is answered in words, or that an answer is said once
+
+### Requirement: An answer's text names each part of the set
+
+The text that flume writes of `answers` SHALL name every part of the set by its question, in the set's order. A part that was asked and has no answer SHALL read "Left empty." after its question. A part that was never shown, since its `only_if` did not hold, SHALL read "Not asked." and never as left empty. The `answers` that the store holds SHALL stay as they were given, with no entry for either (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: Parts with no answer
+
+- **WHEN** the test `an_answers_text_names_each_part_that_has_none` reads as one text the answers of a set that leave out an optional part, a part whose option is not picked, and every part
+- **THEN** the text names each part once in the set's order, the first as left empty, the second as not asked, and each of the last as left empty
+
+#### Scenario: No answer behind an unknown word
+
+- **WHEN** the test `an_answers_text_names_a_part_behind_an_unknown_word_as_left_empty` reads as one text an answer with none for a part that waits on an option of a part whose `answer` flume does not know
+- **THEN** the text names that part as left empty, since it was shown
+
+### Requirement: What fits a set
+
+Answers fit a set where each part and option that they name is in it, and each part that is asked and not optional has an answer. A part behind an `only_if` SHALL have one only where that option is picked. `one` SHALL take one option, and a number and a count of options SHALL lie within their `least` and `most`. A person's own words alone SHALL answer any part.
+
+#### Scenario: Own words alone
+
+- **WHEN** the test `answers_that_fit_are_taken` holds to a set a part to pick from and a number, each answered in words alone
+- **THEN** the set takes both
+
+#### Scenario: What does not fit
+
+- **WHEN** the test `answers_that_do_not_fit_say_why` holds to a set two options of `one`, an option picked twice, a count past its `most`, and a number for a part in words
+- **THEN** each is refused, naming the part and why
+
+#### Scenario: The shared table of cases
+
+- **WHEN** the tests `each_set_of_the_table_is_asked_or_refused_as_it_says` and `each_answer_of_the_table_is_taken_or_refused_as_it_says` judge each set and each answer of the table that every judge of the form shares
+- **THEN** flume asks, takes and refuses each as the table says, and a refused answer's words name the table's part
+
+### Requirement: An answer that holds nothing is refused
+
+An entry with no pick, no number and no words but white space SHALL be refused, also for an optional part, and so SHALL an answer in one text of only white space.
+
+#### Scenario: An answer that holds nothing
+
+- **WHEN** the test `an_answer_that_holds_nothing_is_refused` holds to a set an empty entry, and one of only white space, for a part that must be answered and for an optional one
+- **THEN** each is refused, naming the part
+
+### Requirement: A set with a word that flume does not know is read
+
+`answer` and `takes` are open words of the form. Flume SHALL read a set that holds one it does not know, and refuse no event for it. A part whose `answer` it does not know SHALL show its text and its options, and take words alone. A `takes` that flume does not know SHALL take any words (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: An unknown word
+
+- **WHEN** the test `a_set_with_a_word_that_flume_does_not_know_is_read_and_answered_in_words` reads a set with an unknown `answer` and an unknown `takes`
+- **THEN** its text shows each part, words answer each, and a pick of the first part's option is refused
+
+### Requirement: A part behind an unknown word is held up the chain
+
+A part that waits on an option of a part whose `answer` flume does not know SHALL be shown and MAY be answered where that part is itself asked, and SHALL have no answer where it is not. What waits on a pick of the part shown SHALL be asked once that option is picked.
+
+#### Scenario: Behind an unknown word
+
+- **WHEN** the test `a_part_behind_a_word_that_flume_does_not_know_is_held_up_the_chain` answers a part behind an unknown `answer` that is not asked, and leaves out a part whose option is picked of a part behind one that is asked
+- **THEN** each is refused, naming the part
 
 ### Requirement: Each move is answered once
 
@@ -168,7 +252,7 @@ flume host SHALL do the moves of each drive's store, and SHALL commit each move'
 
 ### Requirement: A question names the moves that it takes
 
-Each question SHALL take, in the order `answer`, `retry`, `drop`: `answer` where it is a stop-short the place waits on with no answer, or a decision standing with none given; `retry` where it is the move the place waits on and that move is a retry; and `drop` where it is the move the place waits on, or takes another. Every other question SHALL take none.
+Each question SHALL take, in the order `answer`, `retry`, `drop`: `answer` where it is an agent's own stop-short the place waits on with no answer, or a decision standing with none given; `retry` where it is the move the place waits on and that move is a retry; and `drop` where it is the move the place waits on, or takes another. Every other question SHALL take none.
 
 #### Scenario: A stop-short waited on
 
@@ -192,13 +276,32 @@ Each question SHALL take, in the order `answer`, `retry`, `drop`: `answer` where
 
 #### Scenario: A kind that does not land, delivered
 
-- **WHEN** the last stage of a place whose kind does not land delivers over the fakes
+- **WHEN** the last stage, a manual one, of a place whose kind does not land delivers over the fakes
 - **THEN** the question of its wait on done takes `drop`
 
 #### Scenario: Answered
 
 - **WHEN** the stop-short of a fix's code stage is answered by `flume retry` with words
 - **THEN** its question takes no move
+
+### Requirement: A question of flume's own end takes no answer
+
+Where flume ended a stage short itself, for its quiet agent or for finding no round of its own, its question SHALL take `retry` and `drop` and no `answer`, since no agent asked anything. The store's question SHALL keep the moves it was asked with, and what it takes now SHALL be read from the place's end (`a-stuck-stage-ends-short-in-flumes-words-with-one-notice`).
+
+#### Scenario: A stage ended for its quiet agent
+
+- **WHEN** flume ends a fix's code stage short, its agent quiet past the stage's limit, over the fakes
+- **THEN** the end's question takes `retry` and `drop`
+
+#### Scenario: A stage ended for no round of its own
+
+- **WHEN** flume ends a stage that proposes short, the claim store holding no round of its own, over the fakes
+- **THEN** the end's question takes `retry` and `drop`
+
+#### Scenario: A question that an older flume asked
+
+- **WHEN** the question of a stage that flume ended for its quiet agent stands in the store with `answer`, `retry` and `drop`, and a newer flume settles its place and does a member's `answer` and then a member's `retry`
+- **THEN** the question takes `retry` and `drop`, the answer is answered not done naming them, and the retry is answered done
 
 ### Requirement: A member's move runs the act of flume's own command
 

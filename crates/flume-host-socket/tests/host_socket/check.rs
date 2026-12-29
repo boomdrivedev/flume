@@ -54,6 +54,14 @@ fn check_holds_a_message_to_its_schema() {
         names,
         [
             "v1.Capacity",
+            "v10.RelayAsked",
+            "v10.RelayEnded",
+            "v10.RelayKeys",
+            "v10.RelayLeft",
+            "v10.RelayOffered",
+            "v10.RelayRefused",
+            "v10.RelayScreen",
+            "v10.Terminals",
             "v2.Drives",
             "v2.Repositories",
             "v3.DriveRepositories",
@@ -63,7 +71,8 @@ fn check_holds_a_message_to_its_schema() {
             "v6.DriveFollows",
             "v7.DriveFollows",
             "v8.DrivePhases",
-            "v8.Drives"
+            "v8.Drives",
+            "v9.Kinds"
         ]
     );
     for (name, examples) in &messages {

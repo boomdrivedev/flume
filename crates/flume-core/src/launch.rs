@@ -2106,11 +2106,13 @@ impl Engine {
             // the one settle that its launch runs
             // (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
             self.making_written(&id, ReadyAndLive { readiness })?;
+            let live = self.store.read(&id).map(|read| read.state.into_owned());
             self.settle_place(&id);
             return self
                 .store
                 .read(&id)
                 .map(|read| read.state.into_owned())
+                .or_else(|| self.done_and_gone(live?))
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let waits = failed && !kind.starts_unready;
@@ -2124,6 +2126,24 @@ impl Engine {
             .read(&id)
             .map(|read| read.state.into_owned())
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
+    }
+
+    /// The place `live`, as its launch made it live, with its work over: its
+    /// launch's own settle took its run to its kind's end, and nobody waits
+    /// for its ends, so this computer let go of it. None where the store of
+    /// its drive holds no such end
+    /// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+    fn done_and_gone(&self, mut live: HeldState) -> Option<HeldState> {
+        let id = crate::drive::store_id(live.trace.as_ref())?;
+        let ended = self.drive_of(&live.place).place(&id).ok()??.ended?;
+        if ended.outcome != "done" {
+            return None;
+        }
+        live.phase = Phase::Over {
+            over: Over::Done,
+            kept: None,
+        };
+        Some(live)
     }
 
     /// Records that what the place `id` stands on is made, before anything
@@ -3373,7 +3393,8 @@ impl Engine {
 /// The origin each claim of the place `place` names, named by the claims
 /// profile its repository binds, for each kind, since any agent of the
 /// place can propose; none where the repository binds none. A launch of a
-/// kind with a stage that delivers claims is refused before anything is
+/// kind with a stage that delivers claims, a statechart kind's among them,
+/// is refused before anything is
 /// made, naming the kind and the stage, where that stage repeats, where the
 /// repository binds no claims profile, and where the profile names no
 /// origin for the place; a kind that delivers none launches without one
@@ -3389,12 +3410,14 @@ fn claims_origin(
     drive: &str,
     place: &str,
 ) -> Result<Option<String>, String> {
-    let proposing: Vec<&Stage> = kind
-        .stages
-        .iter()
-        .filter(|stage| stage.proposes())
-        .collect();
-    let Some(first) = proposing.first() else {
+    let simple = kind.stages.iter().filter(|stage| stage.proposes());
+    let charted = kind.statechart.iter().flat_map(|chart| &chart.stages);
+    let mut proposing = simple.map(|stage| stage.name.as_str()).chain(
+        charted
+            .filter(|(_, stage)| stage.deliverables.contains(&Deliverable::Claims))
+            .map(|(path, _)| path.as_str()),
+    );
+    let Some(first) = proposing.next() else {
         return Ok(
             claims.and_then(|claims| match claims.origin(repository, drive, place) {
                 OriginNamed::Named(origin) => Some(origin),
@@ -3402,7 +3425,8 @@ fn claims_origin(
             }),
         );
     };
-    if let Some(stage) = proposing.iter().find(|stage| stage.repeats) {
+    let mut repeating = kind.stages.iter().filter(|stage| stage.repeats);
+    if let Some(stage) = repeating.find(|stage| stage.proposes()) {
         return Err(format!(
             "{named}'s stage {} repeats per task group and proposes claims, and flume runs no repeating stage that proposes: a round of each repetition has no ruling (4)",
             stage.name,
@@ -3411,14 +3435,14 @@ fn claims_origin(
     let (Some(claims), Some(profile)) = (claims, binding.claims.as_deref()) else {
         return Err(format!(
             "{named}'s stage {} proposes claims, and {repository} binds no claims profile for it to propose through (4)",
-            first.name,
+            first,
         ));
     };
     match claims.origin(repository, drive, place) {
         OriginNamed::Named(origin) => Ok(Some(origin)),
         OriginNamed::Refused { reason } => Err(format!(
             "{named}'s stage {} proposes through the claims profile {profile}, which names no origin for the place {place}: {reason} (4)",
-            first.name
+            first
         )),
     }
 }

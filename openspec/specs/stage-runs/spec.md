@@ -134,6 +134,24 @@ end of its own, keyed apart from the one answered (41, 42, 43, 131,
 - **WHEN** a code agent answered in its session stops short again with other words
 - **THEN** a second end of code's first start is recorded under its own key and delivered once to each recipient, the first staying delivered, and the agent is kept open for `keep_open` from the second stop-short (43, 74, 198)
 
+### Requirement: A stop-short while a question is open takes its place
+
+A stop-short of an agent whose question is open, no answer to it being taken, SHALL be an end of its own under a key of its own, and the place SHALL wait on its answer from then. An answer that names the earlier question SHALL be refused, naming the one that the place waits on (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A second question before an answer
+
+- **WHEN** a code agent kept open stops short again, nobody having answered its first question
+- **THEN** the first end holds no answer, the second stands under a key of its own, and code waits on its answer since the second
+
+### Requirement: A question asked again stalls by its own time
+
+A place that stalled on a question SHALL take its agent's next one in its place, SHALL not be stalled then, and SHALL stall again its bound after the new question (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: A second question after the place stalled
+
+- **WHEN** the engine scenario of `a_question_after_a_stall` has a code agent ask again once its place stalled on its first question
+- **THEN** the second question is taken, the place waits on it since then and not stalled, its open wait in the drive's store names the second question, and it stalls once more five minutes after
+
 ### Requirement: The stop check
 
 When the agent seam asks whether an agent of a stage that is not a conversation may go quiet with its deliverable missing, nothing said, no own work and no question open, the core SHALL answer with words naming the deliverable as owed since the stage's last ask, the head at it where it is an answer, each file that git tracks and that differs from the head for `commits`, and the way to stop short (110, 115).
@@ -309,6 +327,38 @@ never begun, the terminal's screen (43, 44; record 0016).
 - **WHEN** a code stage's agent stays quiet past its limit after two commits, its last message asking nothing
 - **THEN** the stage's end carries that message and both commits
 
+### Requirement: A good end closes with the agent's last words
+
+The `StageEnded` of a stage that delivered or finished, a repetition's among them, SHALL hold in `closing_message` the last words of its agent as the agent's own record holds them, cleaned and cut as "Outside words are cleaned before they are decided on" says. The end of a stage that its caller finished as one that owes nothing SHALL hold there, in their place, the words that say so, which the place's state holds too.
+
+#### Scenario: Last words at a good end
+
+- **WHEN** the unit test `a_good_end_closes_with_the_agents_last_words` ends a stage delivered, finished and as a repetition, its agent's last words `1 sentence is left: it names no place`
+- **THEN** each event's `closing_message` holds those words whole
+
+#### Scenario: Last words over the most
+
+- **WHEN** the unit test `a_good_ends_long_last_words_are_cut_and_say_so` ends a stage delivered whose agent's last words are 8001 characters
+- **THEN** `closing_message` holds at most 8000 characters, says that some are left out, and names the file of the whole
+
+### Requirement: A good end's last words go into its event alone
+
+The last words that a good end closes with SHALL go into no notice, inbox or status of that end (`each-event-of-a-place-holds-its-own-facts`).
+
+#### Scenario: The place read back
+
+- **WHEN** the unit test `a_good_end_closes_with_the_agents_last_words` reads the place back from its events
+- **THEN** its stage's end holds none of the words
+
+### Requirement: A good end with no last words says none
+
+The `closing_message` of a good end SHALL be null where the agent said nothing, or where its profile reads last words from its terminal, whose bytes no event carries.
+
+#### Scenario: No last words
+
+- **WHEN** the unit test `a_good_end_with_no_last_words_leaves_them_empty` ends a stage delivered whose agent said nothing, and one whose agent's last words are read from its terminal
+- **THEN** each event's `closing_message` is null
+
 ### Requirement: An asking agent is kept open for its answer
 
 Where the terminal of its start hands a running agent words, the core
@@ -342,6 +392,24 @@ core SHALL keep no agent open (32, 42, 53, 95, 198).
 
 - **WHEN** a construct agent stops short having found work, construct not the kind's last stage
 - **THEN** its agent is kept open for an answer, as for a question (131, 198)
+
+### Requirement: Each prompt that a person types starts the time anew
+
+A prompt that a person types to an agent kept open SHALL start the time that it is kept open anew, `keep_open` long. A letting go for the time that passed, its agent not yet ended, SHALL stand no more then (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+
+#### Scenario: A person who types past the hour
+
+- **WHEN** the conformance scenario of `typing_past_the_hour` types a prompt to a code agent kept open each 59 minutes, three times, and then none
+- **THEN** each settle keeps the agent open, and one an hour after the last prompt ends it
+
+### Requirement: An agent that made something while its question is open is sent back once
+
+The stop check SHALL send back, once for each question, an agent that committed, or proposed a version, since it asked and has no answer recorded, with words to record the answer, naming the question's key and each prompt typed since, or to ask again. Otherwise it SHALL let the stop of an agent whose question is open through (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A commit while the question is open
+
+- **WHEN** the conformance scenario of `a_commit_while_it_is_open` has the agent commit after a prompt with nothing recorded, and go quiet twice
+- **THEN** the first stop is blocked with both keys, and the second goes through
 
 ### Requirement: An agent let go is ended
 
@@ -478,6 +546,43 @@ whoever answers the question decides whether it is a person's (28, 41,
 
 - **WHEN** a construct's prompt is rendered, with roles listed or none
 - **THEN** its way to stop short says the agent asks by it alone, and writes no card and no message to a person
+
+### Requirement: A stop-short may ask a set of questions
+
+A stop-short that needs an answer SHALL take its question as a set of
+parts. Its words SHALL be the set as one text, and its
+`v10.QuestionAsked` SHALL hold the set beside them. A set that the form
+refuses, that nobody could answer, or that holds a path of the computer
+or a secret SHALL be refused, naming what to mend, and the stage goes on
+(`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: A set asked
+
+- **WHEN** a fix's code agent stops short asking a set of two parts over the fakes, and flume host starts again
+- **THEN** the stop-short's words are the set as one text, and the store's question and the place's end hold the set
+
+#### Scenario: A set to mend
+
+- **WHEN** the agent asks a set with no questions, one whose `only_if` names no option, and one whose option's detail holds a path of the computer, and then a mended one
+- **THEN** each of the three is refused naming the place in it, the path itself left out, the stage goes on, and the fourth is asked
+
+### Requirement: What nobody could answer
+
+Flume SHALL refuse a set with ids on only some parts, two parts or two
+options of one id, an `answer` or a `takes` that it does not know, a field that the part's `answer` does not take, a part
+to pick from with no options, or limits that nothing fits. It SHALL refuse
+an `only_if` that names no option of another part or waits on itself, and
+an advice that names no option.
+
+#### Scenario: A word that flume does not know
+
+- **WHEN** the test `a_word_that_flume_does_not_know_is_refused_and_named` reads a set whose `answer` is `sigle`, and one whose `takes` is `phone`
+- **THEN** each is refused, naming the word and those that flume knows
+
+#### Scenario: Each fault
+
+- **WHEN** the test `a_set_that_nobody_could_answer_says_what_to_mend` reads a set with each of these faults, and one with two of them
+- **THEN** each is refused naming the part and the fault, and the last names both
 
 ### Requirement: A stop-short may name the role it is for
 

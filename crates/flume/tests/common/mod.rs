@@ -19,12 +19,16 @@ pub mod resident;
 pub mod system_startup;
 pub mod window;
 
+use flume::host::relays::member::{Members, Unstanding};
+use flume::host::relays::{Asked, Relays};
+use flume::host::socket::Attached;
+use futures::future::BoxFuture;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Once;
+use std::sync::{Arc, Once};
 use weir_attach::{HostKey, KeyError};
 use weir_resident::tasks::Tasks;
 
@@ -120,6 +124,26 @@ impl weir_resident::children::Run for OwnState {
 
 /// A read of a host's key, as a test's store of keys gives it to weir.
 pub type KeyRead<'a> = Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>>;
+
+/// A ledger that no test's host can read.
+struct Unread;
+
+impl Members for Unread {
+    fn stand<'a>(&'a self, _: &'a Attached, _: &'a Asked) -> BoxFuture<'a, Result<(), Unstanding>> {
+        Box::pin(std::future::ready(Err(Unstanding::Ledger(
+            "a test's host holds no ledger".into(),
+        ))))
+    }
+}
+
+/// The relays of a test's host that has no place and no ledger: each ask is
+/// refused by the first check that it does not pass.
+pub fn relays_of_no_place() -> Relays {
+    Relays::new(
+        Arc::new(|| Err("a test's host has no place".into())),
+        Arc::new(Unread),
+    )
+}
 
 /// Stops `tasks`, all the tasks of a test's resident and never one scope of
 /// them, and returns once each has ended. It waits with no bound: weir's own
