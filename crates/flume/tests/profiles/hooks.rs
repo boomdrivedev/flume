@@ -2886,9 +2886,26 @@ fn a_prompt_while_a_question_is_open_comes_with_the_ways_to_take_it() {
     assert!(asked.borrow().is_empty(), "{asked:?}");
 
     // It asks under a terminal that hands a running agent words, which the
-    // printed command does not, so its agent is kept open.
+    // printed command does not, so its agent is kept open. Its agent works
+    // in that terminal, since the ask first settles the place, which ends
+    // the start of an agent that its terminal does not hold.
     let resolver = &host.world.resolver;
-    resolver.with_terminal("printed", host.world.terminal.clone());
+    let terminal = &host.world.terminal;
+    let who = World::identity("fix", "one", "code", 1);
+    assert_eq!(who.to_string(), agent.identity);
+    let place = PlaceRef {
+        location: agent.place.clone(),
+        repository: REPOSITORY.into(),
+        branch: agent.branch.clone().unwrap_or_default(),
+        base: "main".into(),
+        drive: LOCAL_DRIVE.into(),
+    };
+    let folder = host.folder(&agent.place);
+    let command = AgentCommand::default();
+    terminal.comes_up(AgentState::Working);
+    let opened = terminal.open(&place, &folder, &command, &who, &OpenIn::Own, None);
+    assert!(matches!(opened, Opened::Opened { .. }), "{opened:?}");
+    resolver.with_terminal("printed", terminal.clone());
     let needs = host.engine().needs(
         &agent.identity,
         &agent.secret,
@@ -2919,7 +2936,7 @@ fn a_prompt_while_a_question_is_open_comes_with_the_ways_to_take_it() {
     assert_eq!(asked.borrow().len(), 1, "{asked:?}");
     // Neither the place's folder nor its store keeps the words.
     for (path, text) in host.state() {
-        let text = format!("{text:?}");
+        let text = String::from_utf8_lossy(&text);
         assert!(!text.contains("zebra"), "{path:?}");
     }
 }
