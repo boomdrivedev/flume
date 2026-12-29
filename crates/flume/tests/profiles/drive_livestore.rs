@@ -1417,8 +1417,16 @@ fn the_tables_give_what_the_events_mean() {
                 .iter()
                 .map(|place| (place.questions.len(), place.moves.len()))
                 .collect::<Vec<_>>(),
-            vec![(2, 2), (1, 2), (0, 0), (0, 0)],
+            vec![(2, 3), (1, 2), (0, 0), (0, 0)],
             "each place's questions and moves"
+        );
+        // One of them answers a set, by its parts and in no words.
+        let set = folded[0].moves.iter().filter(|made| made.answers.is_some());
+        assert_eq!(
+            set.map(|made| (made.r#move.as_str(), made.words.as_deref()))
+                .collect::<Vec<_>>(),
+            [("answer", None)],
+            "the moves that hold the answers of a set"
         );
         assert_eq!(
             folded

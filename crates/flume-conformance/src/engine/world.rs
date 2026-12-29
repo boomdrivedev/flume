@@ -3,6 +3,7 @@
 
 use crate::fake_harness::flumes_own;
 use crate::kept::Kept;
+use flume_core::machine::changes::{differences, unsaid};
 use flume_core::{Defaults, Engine, Watches, WorktreeClaims};
 use flume_fakes::*;
 use flume_seams::*;
@@ -332,6 +333,27 @@ impl World {
             host.events().len(),
             host.records().len(),
         )
+    }
+
+    /// flume host starts again, and the place reads from its events as it
+    /// stood, but for what no event says and flume reads again from
+    /// elsewhere, as [`unsaid`] lists it: the last look at an agent, or
+    /// whether an end's delivery is recorded
+    /// (each-event-of-a-place-holds-its-own-facts).
+    pub fn restarts_as_it_stood(&self, place: &PlaceId) -> Result<(), String> {
+        let before = self.held(place).ok_or("no held state")?;
+        self.restart();
+        let mut after = self
+            .held(place)
+            .ok_or("the place's held state was lost in a restart")?;
+        unsaid(&before, &mut after);
+        match differences(&after, &before) {
+            differ if differ.is_empty() => Ok(()),
+            differ => Err(format!(
+                "after a restart the place's events alone say {}",
+                differ.join(", ")
+            )),
+        }
     }
 
     /// flume host starts again after a stop that ended a call at a gate of

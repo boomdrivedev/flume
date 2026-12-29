@@ -135,7 +135,7 @@ A settle SHALL post and type no notice to an agent while its place waits on an a
 
 #### Scenario: While an answer is handed
 
-- **WHEN** the engine scenario `messages: no notice while an answer is handed to the agent` has a message wait for `east/planner`, whose run's stage ended short needing an answer with its agent kept open and at work, a retry answers it, and the place settles while the retry waits to type the answer, and again once it is received
+- **WHEN** the engine scenario `messages: no notice while an answer is handed to the agent` has a message wait for `east/planner`, whose run's stage ended short needing an answer with its agent kept open and at work, a retry answers it while the agent's channel is not reached, and the place settles while the retry waits to type the answer, the channel reached again, and once more when the answer is received
 - **THEN** nothing is posted while the answer is being handed, and the settle after it posts one notice
 
 #### Scenario: Once its hibernation has begun

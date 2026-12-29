@@ -9,7 +9,7 @@ use crate::real_stores::RealStores;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::machine::words::Known;
 use flume_core::{Joined, Writes};
-use flume_fakes::commit;
+use flume_fakes::{commit, not_begun};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
@@ -118,6 +118,8 @@ pub const NEVER: &[Never] = &[
         ],
     ),
     never("ActEnded", "/outcome", &["timed_out", "not_started"]),
+    // typed.rs, `named_prompts`: an answer names one prompt at least.
+    never("AnswerReceived", "/typed/prompts", &["empty"]),
     // An end's key has a stage's name, at most 300 characters, and 30 more.
     never("AnswerReceived", "/end_key", &["largest"]),
     never("QuestionAsked", "/question_key", &["largest"]),
@@ -408,10 +410,7 @@ fn unopened(held: &mut HeldState) {
     let start = start(held);
     start.named = false;
     start.opening = None;
-    start.begun_at = None;
-    start.record = None;
-    start.prompt.received_at = None;
-    start.prompt.sendings.clear();
+    not_begun(start);
     stage(held).state = StageState::Starting;
 }
 
@@ -3074,17 +3073,14 @@ fn sessions(t: &mut Table) {
         start.started_at = time;
         start.last_head_move = time;
         start.secret = Secret("another secret".into());
-        start.record = None;
+        not_begun(start);
         start.prompt = Prompt {
             text: "go on".into(),
             ..Prompt::default()
         };
-        start.begun_at = None;
         start.hibernated = None;
         start.printed = None;
-        start.dialog = None;
         start.handing = None;
-        start.observed = None;
         start.waiting_read = None;
         start.named = false;
         start.opening = some("a command");
@@ -3238,6 +3234,26 @@ fn asks(t: &mut Table) {
         answer.answers = Some(serde_json::from_value(picks).expect("the answers"));
     })
     .what = " with the answer of each part";
+    let typed = move |h: &mut HeldState, host: Option<String>, prompts: Vec<String>| {
+        answers(h, "this".into(), None, true, None);
+        let prompt = |words| TypedPrompt { words, at: now() };
+        h.ends[0].answer.as_mut().expect("the answer").typed = Some(TypedHeld {
+            host,
+            prompts: prompts.into_iter().map(prompt).collect(),
+        });
+    };
+    t.turn("/typed/host", Empty, SHORT, move |h| {
+        typed(h, None, vec!["this".into()])
+    });
+    t.text("/typed/host", SHORT, move |h, s| {
+        typed(h, Some(s), vec!["this".into()])
+    });
+    t.list("/typed/prompts", SHORT, move |h, count| {
+        typed(h, some("a-computer"), vec!["this".into(); count])
+    });
+    t.text("/typed/prompts/*/text", SHORT, move |h, s| {
+        typed(h, some("a-computer"), vec!["this".into(), s])
+    });
 
     t.event = "QuestionAnswered";
     t.text("/answered_by", CHART, |h, by| {

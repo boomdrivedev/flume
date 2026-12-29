@@ -143,6 +143,15 @@ A stop-short of an agent whose question is open, no answer to it being taken, SH
 - **WHEN** a code agent kept open stops short again, nobody having answered its first question
 - **THEN** the first end holds no answer, the second stands under a key of its own, and code waits on its answer since the second
 
+### Requirement: A question asked again stalls by its own time
+
+A place that stalled on a question SHALL take its agent's next one in its place, SHALL not be stalled then, and SHALL stall again its bound after the new question (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: A second question after the place stalled
+
+- **WHEN** the engine scenario of `a_question_after_a_stall` has a code agent ask again once its place stalled on its first question
+- **THEN** the second question is taken, the place waits on it since then and not stalled, its open wait in the drive's store names the second question, and it stalls once more five minutes after
+
 ### Requirement: The stop check
 
 When the agent seam asks whether an agent of a stage that is not a conversation may go quiet with its deliverable missing, nothing said, no own work and no question open, the core SHALL answer with words naming the deliverable as owed since the stage's last ask, the head at it where it is an answer, each file that git tracks and that differs from the head for `commits`, and the way to stop short (110, 115).

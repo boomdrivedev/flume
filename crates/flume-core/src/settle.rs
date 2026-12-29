@@ -1309,13 +1309,8 @@ mod tests {
             held.stages[0].state = StageState::Starting;
             if let Some(start) = held.stages[0].start.as_mut() {
                 start.named = false;
-                start.observed = None;
+                flume_fakes::not_begun(start);
                 start.opening = Some("a command that ended".into());
-                start.prompt = Prompt {
-                    text: start.prompt.text.clone(),
-                    ..Prompt::default()
-                };
-                start.begun_at = None;
             }
         });
         world.engine().settle(Some(&id));

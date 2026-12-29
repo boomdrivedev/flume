@@ -4,6 +4,7 @@
 //! (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
 //! Each scenario cites the clauses of the waits it holds.
 
+use super::drive_store::wait_ended_at;
 use super::hibernation::{patch_code, patch_hibernated};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
 use super::question_sets::{ask, refund};
@@ -92,6 +93,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["41", "42", "198"],
             run: a_commit_while_it_is_open,
         },
+        Scenario {
+            name: "typed answers: an agent that asks again once its place stalled on its first question is taken, the place waits on the new question since then and not stalled, its open wait names that question, and it stalls once more five minutes after",
+            cites: &["41", "42", "130", "198"],
+            run: a_question_after_a_stall,
+        },
     ]
 }
 
@@ -172,6 +178,9 @@ fn open(world: &World, id: &PlaceId, key: &EndKey) -> Outcome {
 
 fn a_typed_answer(_: &()) -> Outcome {
     let world = World::new();
+    // Its commit is delivered as the answer is recorded, and a landed place
+    // would be gone.
+    world.queue.plan_submits(vec![Plan::Hold]);
     let (id, _) = asking(&world, "one")?;
     let who = code("one", 1);
     let head = world.history.head(REPOSITORY, "fix/one");
@@ -253,12 +262,7 @@ fn a_typed_answer(_: &()) -> Outcome {
         world.status(&id)?.waiting_on.is_none(),
         "the place still waits on its caller"
     );
-    world.restart();
-    ensure_eq!(
-        world.held(&id).map(|held| held.ends),
-        Some(before.ends),
-        "the ends after a restart"
-    );
+    world.restarts_as_it_stood(&id)?;
     world.host.advance(60);
     world.settle(&id);
     ensure_eq!(
@@ -340,6 +344,13 @@ fn prompts_that_are_no_answer(_: &()) -> Outcome {
         );
         open(&world, &id, &key(0))?;
     }
+    let many: Vec<String> = (0..=500)
+        .map(|n| holds(PromptBy::Keyboard, &format!("notes.md, part {n}"), now))
+        .collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let why = refused(&records(&world, &id, &who, &key(0), &many, None)?)?;
+    ensure!(why.contains("at most 500"), "of too many prompts: {why}");
+    open(&world, &id, &key(0))?;
     let why = refused(&records(&world, &id, &who, &key(3), &[&good], None)?)?;
     ensure!(why.contains("no question"), "of another question: {why}");
     let why = refused(&records(&world, &id, &who, &key(0), &[&good], Some("{}"))?)?;
@@ -353,7 +364,13 @@ fn prompts_that_are_no_answer(_: &()) -> Outcome {
     );
     ensure!(refused(&stranger)?.contains("secret"), "{stranger:?}");
     open(&world, &id, &key(0))?;
-    taken(&records(&world, &id, &who, &key(0), &[&good], None)?)
+    // A computer's name that no event holds is shortened, and costs no answer.
+    world.host.set_machine(&"n".repeat(201));
+    taken(&records(&world, &id, &who, &key(0), &[&good], None)?)?;
+    let typed = answer_to(&world, &id, &key(0))?.and_then(|answer| answer.typed);
+    let host = typed.and_then(|typed| typed.host).ok_or("no computer")?;
+    ensure!(host.chars().count() <= 200, "the computer's name: {host}");
+    Ok(())
 }
 
 fn a_set_answered(_: &()) -> Outcome {
@@ -686,12 +703,7 @@ fn a_sleeping_agent(_: &()) -> Outcome {
         prompt.contains(QUESTION) && prompt.contains("nobody has answered"),
         "the resume's prompt: {prompt}"
     );
-    world.restart();
-    ensure_eq!(
-        world.held(&id).map(|held| held.stages),
-        Some(held.stages),
-        "the stages after a restart"
-    );
+    world.restarts_as_it_stood(&id)?;
     world.host.advance(60);
     let (prompt, told) = types(&world, &id, &who, "notes.md")?;
     ensure!(told.is_some(), "the agent was told nothing with the prompt");
@@ -766,11 +778,69 @@ fn a_commit_while_it_is_open(_: &()) -> Outcome {
     ensure_eq!(waits, Some(world.host.now()), "since when the place waits");
     let why = refused(&records(&world, &id, &who, &key(0), &[&prompt], None)?)?;
     ensure!(why.contains(&key(1).to_string()), "the refusal: {why}");
-    let before = world.held(&id);
-    world.restart();
-    ensure_eq!(world.held(&id), before, "the place after a restart");
+    world.restarts_as_it_stood(&id)?;
     world.host.advance(60);
     let (prompt, _) = types(&world, &id, &who, "It is notes.md.")?;
     taken(&records(&world, &id, &who, &key(1), &[&prompt], None)?)?;
     Ok(())
+}
+
+fn a_question_after_a_stall(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first) = asking(&world, "one")?;
+    let stalls = |world: &World| -> Result<Vec<Seconds>, String> {
+        let held = world.held(&id).ok_or("no held state")?;
+        let since = held.ends.iter().filter_map(|end| match &end.of {
+            EndOf::Stall { since, .. } => Some(*since),
+            _ => None,
+        });
+        Ok(since.collect())
+    };
+    world.host.advance(STALL_AFTER);
+    world.settle(&id);
+    ensure!(world.status(&id)?.stalled, "the place is not stalled");
+    ensure_eq!(stalls(&world)?, [first], "the stalls on the first question");
+    world.host.advance(60);
+    let who = code("one", 1);
+    let again = stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
+    world.settle(&id);
+    open(&world, &id, &key(1))?;
+    let status = world.status(&id)?;
+    ensure_eq!(
+        (status.waiting_on.and_then(|on| on.since), status.stalled),
+        (Some(again), false),
+        "since when the place waits, and whether it is stalled"
+    );
+    ensure_eq!(
+        question_waited_on(&world),
+        Some(key(1).to_string()),
+        "the question that the open wait names"
+    );
+    world.restarts_as_it_stood(&id)?;
+    world.host.advance(STALL_AFTER);
+    world.settle(&id);
+    ensure!(
+        world.status(&id)?.stalled,
+        "the place is not stalled on its second question"
+    );
+    ensure_eq!(stalls(&world)?, [first, again], "the stalls on both");
+    Ok(())
+}
+
+/// The key of the question that the one open wait on a person names, as the
+/// drive's store holds it; none where no wait is open or it names none.
+fn question_waited_on(world: &World) -> Option<String> {
+    let events = world.drive.events();
+    let asked = events.iter().rev().find_map(|event| match event {
+        Event::WaitBegan(began) if wait_ended_at(&events, &began.wait_id.to_string()).is_none() => {
+            began.question_id.0.clone()
+        }
+        _ => None,
+    })?;
+    events.iter().find_map(|event| match event {
+        Event::V10QuestionAsked(of) if of.question_id.to_string() == asked => {
+            Some(of.question_key.to_string())
+        }
+        _ => None,
+    })
 }

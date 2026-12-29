@@ -239,6 +239,9 @@ pub fn of(event: &str, field: &str, definition: &str) -> Option<Door> {
             Counts(first)
         }
         ("StageEnded", "/undelivered_commits") => Counts(first),
+        // The prompts that an agent names, and its computer's own name.
+        ("AnswerReceived", "/typed/prompts") => Counts(whole),
+        ("AnswerReceived", "/typed/host") => Fits(told),
         _ if field.ends_with("/missing_variables") || field.ends_with("/differing_variables") => {
             Counts(first)
         }

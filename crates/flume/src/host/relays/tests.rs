@@ -290,7 +290,7 @@ async fn a_page_gets_the_agents_screen_and_types_to_it() {
     let computer = Computer::new();
     let (place, agent) = computer.fix("one");
     let terminal = &computer.world.terminal;
-    terminal.set_screen(&agent, Some("secret-screen"));
+    terminal.set_screen(&agent, Some("relayed-screen"));
     terminal.log.clear();
     let mut page = Page::new(&relay(1), &place);
     let mut desk = computer.desk();
@@ -298,16 +298,16 @@ async fn a_page_gets_the_agents_screen_and_types_to_it() {
     let (name, offered) = frame(&mut desk).await;
     assert_eq!(name, "v10.RelayOffered", "{offered}");
     let mut open = page.open(&offered);
-    assert_eq!(open.line(&mut desk).await["screen"], "secret-screen");
+    assert_eq!(open.line(&mut desk).await["screen"], "relayed-screen");
 
-    open.say(&mut desk, json!({ "text": "secret-typed" }));
+    open.say(&mut desk, json!({ "text": "relayed-typed" }));
     let shown = open.line(&mut desk).await;
-    assert_eq!(shown["screen"], "secret-screen\nsecret-typed");
+    assert_eq!(shown["screen"], "relayed-screen\nrelayed-typed");
     open.say(&mut desk, json!({ "keys": ["enter"] }));
-    assert_eq!(open.line(&mut desk).await["screen"], "secret-screen");
+    assert_eq!(open.line(&mut desk).await["screen"], "relayed-screen");
     assert_eq!(
         terminal.sent_to(&agent).last().map(String::as_str),
-        Some("secret-typed")
+        Some("relayed-typed")
     );
     assert!(terminal.log.of("send").is_empty(), "the relay is no send");
 
@@ -321,7 +321,8 @@ async fn a_page_gets_the_agents_screen_and_types_to_it() {
     assert!(said.is_empty(), "{said:?}");
     let held = computer.world.held(&World::id("fix", "one")).unwrap();
     let held = serde_json::to_string(&held).unwrap();
-    assert!(!held.contains("secret-"), "{held}");
+    // The start's own secret stands there, so what went by has a mark of its own.
+    assert!(!held.contains("relayed-"), "{held}");
 }
 
 /// Each check that refuses an ask is named in the form's words.

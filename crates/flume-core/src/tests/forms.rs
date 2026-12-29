@@ -2,6 +2,7 @@
 //! each is written, and reads back from the events alone.
 
 use crate::telemetry::tests::{held, start, World, REPOSITORY};
+use flume_fakes::not_begun;
 use flume_seams::*;
 
 /// The place that `before` is, with what `change` makes of it, as a restart
@@ -137,7 +138,7 @@ fn a_log_of_booms_that_could_not_be_read_reads_back() {
         next.current = Some(0);
         let stage = &mut next.stages[0];
         let mut start = start(2, now);
-        start.begun_at = None;
+        not_begun(&mut start);
         start.stream = Some(DEFAULT_STREAM.into());
         start.session = Some(SessionHeld {
             name: None,
@@ -440,7 +441,7 @@ fn a_head_that_was_not_read_is_named_by_no_event() {
         next.current = Some(0);
         let stage = &mut next.stages[0];
         let mut start = start(2, now);
-        start.begun_at = None;
+        not_begun(&mut start);
         start.stream = Some(DEFAULT_STREAM.into());
         start.session = Some(SessionHeld {
             name: None,
@@ -849,7 +850,7 @@ fn a_key_left_out_of_a_programs_settings_is_no_refusal() {
     reads_back(&world, &held(), |next| {
         next.current = Some(0);
         let mut start = start(1, now);
-        start.begun_at = None;
+        not_begun(&mut start);
         start.own = Some(OwnHeld {
             files: vec![OwnFile {
                 layer: Layer::Host,
