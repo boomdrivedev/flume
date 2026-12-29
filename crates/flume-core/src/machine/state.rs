@@ -1952,9 +1952,9 @@ impl PlaceState {
                     // A stage that waits again keeps what its last round took.
                     let stage = &mut self.held.stages[index];
                     let taken = stage.round.as_ref().and_then(|round| round.taken);
+                    let began = crate::round::began_as_told(stage, since, words.as_deref());
                     stage.round = Some(RoundHeld {
-                        began: u64::try_from(of.round_start_boom_entry.unwrap_or_default())
-                            .unwrap_or_default(),
+                        began,
                         since,
                         waiting: vec![],
                         unread: None,

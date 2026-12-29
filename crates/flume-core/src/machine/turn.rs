@@ -551,6 +551,7 @@ pub struct Wait {
     pub contest: Option<ContestedHeld>,
     /// The branch that the merge queue holds, its check and its file.
     pub blocked: Option<(String, String, String)>,
+    /// The entry of Boom's log that the person's round began at.
     pub round_from: Option<u64>,
     pub origin: Option<String>,
     pub work: Option<Work>,

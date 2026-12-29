@@ -103,6 +103,10 @@ pub(crate) enum Pending {
     /// It waits on nothing: a live place whose move, read again, waits on
     /// no caller and no room, so a step is the settle's to take.
     Nothing,
+    /// It holds a stall of a move that it waits on no more, as a place does
+    /// that an earlier version of flume left stalled at a kind's end where
+    /// this one ends it.
+    StallOver,
     /// A stage of it hibernates by the person's round, which each
     /// settle reads once, or it proposes and stands still, and its round may
     /// have ended all the same
@@ -158,8 +162,10 @@ pub(crate) fn pending(
         return Some(Pending::Base);
     }
     let on_branch = base.map(|base| base.on_branch);
-    if time_come(held, now, on_branch) {
-        return Some(Pending::Time);
+    match stall_read(held, now, on_branch) {
+        Some(StallNow::Comes) => return Some(Pending::Time),
+        Some(StallNow::Over) => return Some(Pending::StallOver),
+        None => {}
     }
     // A stage that hibernates by the person's round has its round read at
     // each settle of its place, and so has one that proposes and stands
@@ -269,15 +275,29 @@ fn kept_open_unclosed(held: &HeldState) -> bool {
         })
 }
 
-/// Whether a time the place waits on has come at `now`, as the settle's
-/// reading of the stall reads it: the move it waits on its caller for,
-/// read again at the clock, recorded stalled; a base place's move read
-/// with `on_branch` places on its branch. Read on a copy, so nothing is written and no answerer is asked.
-fn time_come(held: &HeldState, now: Seconds, on_branch: Option<usize>) -> bool {
+/// What a settle's reading of the stall would change of a place.
+enum StallNow {
+    /// Its time has come: the move it waits on its caller for is recorded
+    /// stalled.
+    Comes,
+    /// The move that it holds stalled is not the one that it waits on now, if
+    /// it waits on any. No clock tells of it, since its time came long ago.
+    Over,
+}
+
+/// What the settle's reading of the stall at `now` would change: the move
+/// the place waits on its caller for is read again at the clock, a base
+/// place's with `on_branch` places on its branch. Read on a copy, so nothing
+/// is written and no answerer is asked.
+fn stall_read(held: &HeldState, now: Seconds, on_branch: Option<usize>) -> Option<StallNow> {
     let mut next = held.clone();
     read_stall(&mut next, now, on_branch, &|_| None);
     let stalled = |held: &HeldState| held.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
-    next.ends != held.ends || stalled(&next) != stalled(held)
+    match (stalled(held), stalled(&next)) {
+        (true, false) => Some(StallNow::Over),
+        (false, true) => Some(StallNow::Comes),
+        _ => (next.ends != held.ends).then_some(StallNow::Comes),
+    }
 }
 
 /// Whether a change in `held`'s merge queue can move it: a live place

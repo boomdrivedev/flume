@@ -1575,7 +1575,8 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
                 on: "round",
                 stage: Some(name),
                 since: round.since,
-                round_from: Some(round.began).filter(|began| *began != crate::round::CUT_OFF),
+                words: crate::round::why_it_waits(round),
+                round_from: crate::round::began_at_entry(stage, before),
                 origin: next.place.claims_origin.clone(),
                 ..Wait::default()
             }),

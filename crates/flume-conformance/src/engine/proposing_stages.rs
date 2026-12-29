@@ -23,9 +23,12 @@ use super::account_pools::{account, account_of, on, pool};
 use super::statecharts;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::machine::materials;
 use flume_core::Answer;
 use flume_fakes::{FakeAgent, FakeClaimStore};
 use flume_seams::*;
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// The study place `cache`, launched with the repository binding the fake claim store and gather begun.
 pub fn studying(world: &World) -> Result<PlaceId, String> {
@@ -230,6 +233,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: A place that stalled before the update ends by itself: draft ended short with no round of its own and its place reads stalled, flume host starts again, ada having accepted a@1, and the first settle of its watch ends draft delivered, and the next adds no end",
             cites: &["24", "42", "46"],
             run: a_stalled_place_ends_at_the_first_look,
+        },
+        Scenario {
+            name: "proposing stages: A place whose accept an earlier version of flume took, and which it left stalled waiting for its caller's done, is over by itself: flume host starts again, its clock rings for the place at its first look, and the settle makes its work over as done, draft's one delivered end and the accept that ended its round standing as they were, and nothing withdrawn",
+            cites: &["24", "114", "130"],
+            run: a_place_stalled_for_its_done_is_over_at_the_first_look,
         },
         Scenario {
             name: "proposing stages: An accept before the start that went quiet: draft waits on its round, a message resumes it, and ada accepted a@1 a moment before; its agent goes quiet, and draft ends delivered and not short",
@@ -1288,6 +1296,7 @@ fn two_notes_sent_back(_: &()) -> Outcome {
 
 fn the_next_round(_: &()) -> Outcome {
     let world = World::new();
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 10);
     let id = sent_back_twice_noted(&world)?;
     let resumed = draft_resumed(1, 1);
     world.commit("paper/cache", &["draft.md"]);
@@ -1334,6 +1343,11 @@ fn the_next_round(_: &()) -> Outcome {
         world.stage_state(&id, "draft"),
         Some(StageState::Delivered),
         "draft"
+    );
+    ensure_eq!(
+        said_of_rounds(&world, "v10.WaitBegan", "round_start_boom_entry"),
+        vec![Some(10), Some(14)],
+        "the entries of Boom's log that draft's two rounds began at"
     );
     Ok(())
 }
@@ -2032,6 +2046,130 @@ fn a_stalled_place_ends_at_the_first_look(_: &()) -> Outcome {
         1,
         "draft's ends delivered a look later"
     );
+    Ok(())
+}
+
+/// Whole number `field` of each event `name` of a person's round that the
+/// drive holds, in the store's order.
+fn said_of_rounds(world: &World, name: &str, field: &str) -> Vec<Option<u64>> {
+    let mut rounds: Vec<Value> = vec![];
+    let mut said = vec![];
+    for event in world.drive.events() {
+        let args = event.args();
+        if event.name() == "v10.WaitBegan" && args["waiting_on"] == "round" {
+            rounds.push(args["wait_id"].clone());
+        }
+        if event.name() == name && rounds.contains(&args["wait_id"]) {
+            said.push(args[field].as_u64());
+        }
+    }
+    said
+}
+
+/// flume starts again over the events of the drive, the kind that the place
+/// was launched with put as `change` leaves it, and each round's begin with
+/// the time that an earlier version of flume wrote in place of an entry of
+/// Boom's log.
+fn started_again_with(world: &World, change: impl Fn(&mut Kind)) -> Outcome {
+    let mut files: BTreeMap<String, String> = BTreeMap::new();
+    for event in world.drive.events() {
+        let args = event.args();
+        let (Some(file), Some(of)) = (args["kind_file"].as_str(), args["place_id"].as_str()) else {
+            continue;
+        };
+        let of = PlaceId::new(of);
+        let text = materials::read(&*world.store, &of, file)?.ok_or("no file of the kind")?;
+        let mut said: Value = serde_json::from_str(&text).map_err(|why| why.to_string())?;
+        let mut kind: Kind =
+            serde_json::from_value(said["kind"].take()).map_err(|why| why.to_string())?;
+        change(&mut kind);
+        said["kind"] = serde_json::to_value(kind).map_err(|why| why.to_string())?;
+        let written = materials::write(&*world.store, &of, &said.to_string())?;
+        files.insert(file.to_string(), written);
+    }
+    ensure!(!files.is_empty(), "no event names the place's kind");
+    world.drive.write_as_earlier(|event| {
+        let mut args = event.args();
+        let written = args["kind_file"].as_str().and_then(|file| files.get(file));
+        if let Some(written) = written {
+            args["kind_file"] = written.as_str().into();
+        }
+        if event.name() == "v10.WaitBegan" && args["waiting_on"] == "round" {
+            args["round_start_boom_entry"] = 1_798_469_120.into();
+        }
+        Event::read(event.name(), args).expect("the event as the earlier flume wrote it")
+    });
+    world.restart();
+    Ok(())
+}
+
+/// The earlier version had each place of a kind that lands nothing wait at its
+/// kind's end for its caller's done. A stage that delivers commits for a
+/// person's word waits so still, by the same events, so draft's kind says that
+/// while the accept is taken and the place stalls.
+fn a_place_stalled_for_its_done_is_over_at_the_first_look(_: &()) -> Outcome {
+    let world = World::new();
+    let mut ruling = paper(false);
+    ruling.stages.truncate(1);
+    let id = drafting_of(&world, ruling)?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    started_again_with(&world, |kind| {
+        kind.stages[0].deliverables = vec![Deliverable::Commits];
+    })?;
+    world.host.advance(60);
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::accepted("ada", 25, world.host.now(), &["a@1"]),
+    );
+    world.settle(&id);
+    world.host.advance(STALL_AFTER);
+    world.settle(&id);
+    started_again_with(&world, |kind| {
+        kind.stages[0].deliverables = vec![Deliverable::Claims];
+    })?;
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (
+            held.phase.clone(),
+            held.stages[0].state,
+            held.waiting
+                .map(|waiting| (waiting.on.why, waiting.stalled)),
+        ),
+        (
+            Phase::Live,
+            StageState::Delivered,
+            Some((Waits::Delivered, true))
+        ),
+        "the place as the earlier flume left it"
+    );
+
+    // flume host's first look, the places that its clock rings for, and the
+    // settle of this one.
+    world.host.advance(9 * 60 * 60);
+    let engine = world.engine();
+    let look = engine.look(60)?;
+    let rung = engine.ring();
+    engine.end_look(&look);
+    ensure!(rung.contains(&id), "the clock rang for {rung:?} alone");
+    engine.settle_beside(&id);
+    ensure!(world.held(&id).is_none(), "{id} stands");
+    super::end_delivery::end_keyed(&world, &id, "over/done")?;
+    let count = |name: &str| {
+        let events = world.drive.events();
+        events.iter().filter(|event| event.name() == name).count()
+    };
+    ensure_eq!(
+        ["v10.StageEnded", "v10.WaitStalled", "v10.PlaceEnded"].map(count),
+        [1, 1, 1],
+        "the ends of draft, the stalls and the ends of the place"
+    );
+    ensure_eq!(
+        said_of_rounds(&world, "v10.WaitEnded", "round_end_boom_entry"),
+        vec![Some(25)],
+        "the accept that ended the round"
+    );
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "the withdrawals");
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
     Ok(())
 }
 

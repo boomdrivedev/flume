@@ -462,6 +462,15 @@ ring for no place twice within a minute, unless it settled meanwhile
 - **WHEN** the unit test `the_clock_rings_at_the_earliest_time_alone` has a place wait for a time, and then one for an earlier time
 - **THEN** the clock rings once, at the earlier time, and flume host takes no look over the host for it
 
+### Requirement: The clock rings for a stall that is over
+
+A place can hold a stall of a move that it waits on no more, as one does that an earlier version of flume left stalled at its kind's end. No event and no time tells of it, so the clock SHALL ring for such a place at flume host's first look, and its settle SHALL take the step that the place then allows (`a-settle-reads-only-the-places-where-something-is-pending`).
+
+#### Scenario: A decided place that stalled for its caller's done
+
+- **WHEN** the person accepted the claim of the one stage of a kind that lands nothing, an earlier version of flume left the place stalled waiting for its caller's done, and flume host starts again
+- **THEN** its clock rings for the place, and that settle makes the place's work over as `done`; the stage's delivered end and the accept that ended its round stand as they were, and nothing is withdrawn
+
 ### Requirement: A place that nothing tells of is settled each minute
 
 The clock SHALL ring for a place a minute after its last settle began while

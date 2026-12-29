@@ -363,6 +363,13 @@ fn renamed(held: &mut HeldState, name: String) {
 
 fn begun(_: &mut HeldState) {}
 
+/// The first stage's start counts from an entry of Boom's log.
+fn begun_at_an_entry(held: &mut HeldState) {
+    let counts = Some(counted(Some(BoomEntry::Read { entry: 5 })));
+    start(held).counts.clone_from(&counts);
+    stage(held).counts = counts;
+}
+
 /// No stage was reached.
 pub fn fresh(held: &mut HeldState) {
     for stage in &mut held.stages {
@@ -517,9 +524,12 @@ fn waits_for_room(held: &mut HeldState) {
 
 fn waits_on_a_round(held: &mut HeldState) {
     hibernates(held);
-    start(held).hibernated.as_mut().expect("it hibernates").why = HibernatedBy::Round;
+    let start = start(held);
+    start.hibernated.as_mut().expect("it hibernates").why = HibernatedBy::Round;
+    let resumed = start.resumes.last().map(|resume| resume.at);
+    let began = resumed.unwrap_or(start.started_at);
     stage(held).round = Some(RoundHeld {
-        began: 5,
+        began,
         since: now(),
         waiting: vec![],
         unread: None,
@@ -610,6 +620,10 @@ fn at(launch: fn(&mut HeldState)) -> Base {
 
 const BEGUN: Base = Base {
     launch: begun,
+    turns: &[],
+};
+const AT_AN_ENTRY: Base = Base {
+    launch: begun_at_an_entry,
     turns: &[],
 };
 const FRESH: Base = Base {
@@ -2241,7 +2255,12 @@ fn waits(t: &mut Table) {
         blocked(h, "main".into(), "check".into(), s)
     });
     t.turn("/round_start_boom_entry", Empty, BEGUN, asked);
-    t.turn("/round_start_boom_entry", Given, BEGUN, waits_on_a_round);
+    t.turn(
+        "/round_start_boom_entry",
+        Given,
+        AT_AN_ENTRY,
+        waits_on_a_round,
+    );
     t.turn("/claims_origin", Empty, BEGUN, asked);
     t.text_of_launch(
         "/claims_origin",

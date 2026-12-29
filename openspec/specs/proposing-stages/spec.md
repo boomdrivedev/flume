@@ -197,6 +197,15 @@ A question that the stage's agent asked and nobody answered SHALL keep the stage
 - **WHEN** the unit test `an_answer_in_the_claim_store_wakes_the_stage_that_waits_on_it` has draft wait three minutes on a store that is heard, and ada then accepts, which writes the store's log
 - **THEN** no minute settles the place or reads its round, and the write ends draft delivered with no look and no ring of the clock
 
+### Requirement: The begin of a wait on the round names an entry of Boom's log
+
+The `WaitBegan` of a stage's wait on its round SHALL give as `round_start_boom_entry` the newest of the entries that the stage's entry, its agent's last answer and the last round it took hold, and none where none of them was read. It SHALL hold no time. Its reason SHALL say so where the stage's agent was cut off. flume SHALL read a begin that an earlier version wrote with a time in that place, and rewrite none.
+
+#### Scenario: Two rounds of one stage
+
+- **WHEN** draft starts while Boom's log ends at entry 10 and waits on its round, and the person sends it back in entry 14, and it waits on its round again
+- **THEN** the first wait's begin gives entry 10, and the second's entry 14
+
 ### Requirement: A round that nothing tells of is read each minute
 
 Where the claim store names no file, its files cannot be watched, or the last read of the round did not run, the place SHALL settle each minute. `flume host` SHALL compare the sizes and write times of the files that it watches once a minute, for an event that was lost (`residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`).

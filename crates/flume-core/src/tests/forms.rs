@@ -54,7 +54,7 @@ fn a_rounds_claims_of_long_names_read_back() {
     let since = world.host.now();
     let read = reads_back(&world, &at_work(&world), |next| {
         next.stages[0].round = Some(RoundHeld {
-            began: 40,
+            began: since,
             since,
             waiting: claims.clone(),
             unread: None,
@@ -71,6 +71,39 @@ fn a_rounds_claims_of_long_names_read_back() {
     let changed = changed.expect("the wait's change");
     assert_eq!(changed.unanswered_claim_count.0, Some(602));
     assert!(changed.queue_entries.is_empty(), "{changed:?}");
+}
+
+/// A wait on a person's round says the entry of Boom's log that it began at,
+/// and no time, and why flume waits where the stage's agent was cut off. The
+/// time of its start reads back from the stage's own.
+#[test]
+fn a_round_begins_at_an_entry_of_booms_log() {
+    for was_cut_off in [false, true] {
+        let world = World::new();
+        let mut before = at_work(&world);
+        let start = before.stages[0].start.as_mut().expect("the start");
+        start.boom = Some(BoomEntry::Read { entry: 40 });
+        let began = match was_cut_off {
+            true => crate::round::CUT_OFF,
+            false => start.started_at,
+        };
+        world.host.advance(60);
+        let since = world.host.now();
+        let read = reads_back(&world, &before, |next| {
+            next.stages[0].round = Some(RoundHeld {
+                began,
+                since,
+                ..RoundHeld::default()
+            });
+        });
+        let round = read.stages[0].round.as_ref().expect("the round");
+        assert_eq!((round.began, round.since), (began, since));
+        let (entry, why) = the_one(&world, |event| match event {
+            Event::WaitBegan(of) => Some((of.round_start_boom_entry.0, of.reason.is_some())),
+            _ => None,
+        });
+        assert_eq!((entry, why), (Some(40), was_cut_off));
+    }
 }
 
 /// A stage that proposes waits for room, and then starts, while Boom's log

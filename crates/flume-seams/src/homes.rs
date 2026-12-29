@@ -198,7 +198,7 @@ pub const HOMES: &[Fact] = &[
     row(132, "CarryFrom", "carry", Home::Drive, "RoomWaitBegan.earlier_conversation (its carried)", "2"),
     row(133, "CarryFrom", "why", Home::Drive, "RoomWaitBegan.earlier_conversation (its words)", "2"),
     row(134, "CarryFrom", "resumed_by", Home::Drive, "RoomWaitBegan.earlier_conversation (its resumed_by)", "2"),
-    row(135, "RoundHeld", "began", Home::Drive, "WaitBegan.round_start_boom_entry", "6"),
+    row(135, "RoundHeld", "began", Home::WorkedOut, "the stage's start or its last resume, and that its agent was cut off from WaitBegan.reason", "6"),
     row(136, "RoundHeld", "since", Home::Drive, "WaitBegan.waiting_since_at", "6"),
     row(137, "RoundHeld", "waiting", Home::Drive, "WaitChanged.unanswered_claims", "6"),
     row(138, "RoundHeld", "unread", Home::Drive, "WaitChanged.reason", "6"),

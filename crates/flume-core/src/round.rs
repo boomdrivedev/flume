@@ -142,6 +142,40 @@ fn waited_at_its_end(stage: &StageHeld, start: &StartHeld) -> bool {
     round.is_some_and(|round| round.began != CUT_OFF && round.began >= start.counted().at)
 }
 
+/// Why flume waits on `round`, as the begin of its wait says it: that the
+/// stage's agent was cut off, and nothing for any other.
+pub(crate) fn why_it_waits(round: &RoundHeld) -> Option<String> {
+    (round.began == CUT_OFF).then(|| WAS_CUT_OFF.to_string())
+}
+
+/// [`RoundHeld::began`] of a wait that `stage` came to at `since`, whose begin
+/// says `why`. The event holds an entry of Boom's log and no time, so the time
+/// is that of the stage's start, or of its last resume.
+pub(crate) fn began_as_told(stage: &StageHeld, since: Seconds, why: Option<&str>) -> Seconds {
+    if why == Some(WAS_CUT_OFF) {
+        return CUT_OFF;
+    }
+    stage.start.as_ref().map_or(since, began)
+}
+
+/// The entry of Boom's log that the round of `stage` began at, whose own acts
+/// come after it: the last one at the stage's entry, at its agent's last ask
+/// or `taken`, the newest act of the round before, whichever is newest. None
+/// where none of them was read.
+pub(crate) fn began_at_entry(stage: &StageHeld, taken: Option<u64>) -> Option<u64> {
+    let read = |boom| match boom {
+        Some(BoomEntry::Read { entry }) => Some(entry),
+        _ => None,
+    };
+    let start = stage.start.as_ref()?;
+    let entries = [
+        read(start.counted().boom),
+        read(start.last_ask().boom),
+        taken,
+    ];
+    entries.into_iter().flatten().max()
+}
+
 /// When the start that proposed began, the last resume's start for a
 /// resumed session.
 pub(crate) fn began(start: &StartHeld) -> Seconds {
