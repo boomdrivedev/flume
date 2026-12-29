@@ -1231,6 +1231,11 @@ impl Decides for RoundWaited {
                 account: start.account.as_ref().map(|account| account.name.clone()),
             });
         }
+        if !live {
+            start.first_quiet = None;
+            start.past_limit = false;
+            start.handing = None;
+        }
         let stage = &mut held.stages[self.index];
         // A wait of the same start that no end closed goes on.
         let goes_on = |round: &RoundHeld| round.began == self.began;
