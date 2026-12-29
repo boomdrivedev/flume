@@ -1749,10 +1749,10 @@ fn flumes_own_kinds_are_built_in() {
         for stage in &kind.stages {
             let at = format!("{}@{}'s {}", kind.name, kind.version, stage.name);
             assert!(stage.prompt.contains("{{needs}}"), "{at}");
-            let expected = match (newest, kind.version) {
-                (true, 3 | 4) => naming(full.clone(), skills_of("code")),
-                (true, _) => full.clone(),
-                (false, _) => Settings::default(),
+            let expected = match (kind.name.as_str(), kind.version) {
+                ("chore" | "fix", 3 | 4) => naming(full.clone(), skills_of("code")),
+                _ if newest => full.clone(),
+                _ => Settings::default(),
             };
             assert_eq!(stage.agents, vec![expected], "{at}'s agents");
         }
