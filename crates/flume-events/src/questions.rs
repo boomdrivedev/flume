@@ -11,9 +11,10 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use v10::Question;
 
-/// What stands for an answer that gives nothing for any part, where every
-/// part can stay empty.
-const ALL_EMPTY: &str = "Every part was left empty.";
+/// What stands for the answer of a part that was shown and has none, and of
+/// one that was never shown, since its `only_if` did not hold.
+const LEFT_EMPTY: &str = "Left empty.";
+const NOT_ASKED: &str = "Not asked.";
 
 /// The words of a part's `answer` and of its `takes` that flume knows. The
 /// form holds each as an open word, so a later one can come: flume refuses to
@@ -384,23 +385,26 @@ impl QuestionSet {
         Some(false)
     }
 
-    /// `answers` as one text: each part that has an answer, in the set's
-    /// order, its question and then what was picked by its label, the number
-    /// with its unit and the person's own words as they stand.
+    /// `answers` as one text: each part in the set's order, its question and
+    /// then what was picked by its label, the number with its unit and the
+    /// person's own words as they stand. A part with no answer is named too,
+    /// as left empty or as not asked, so that whoever asked never takes it
+    /// for one that was lost.
     pub fn answer_text(&self, answers: &Answers) -> String {
         let lines: Vec<String> = self
             .parts()
             .iter()
             .enumerate()
-            .filter_map(|(at, part)| {
-                let gave = answers.gave(&self.key(at))?;
-                Some(format!("{} {}", part.text, said(part, gave)))
+            .map(|(at, part)| {
+                let said = match answers.gave(&self.key(at)) {
+                    Some(gave) => said(part, gave),
+                    None if self.asks(at, answers) == Some(false) => NOT_ASKED.to_string(),
+                    None => LEFT_EMPTY.to_string(),
+                };
+                format!("{} {said}", part.text)
             })
             .collect();
-        match lines.is_empty() {
-            true => ALL_EMPTY.to_string(),
-            false => lines.join("\n"),
-        }
+        lines.join("\n")
     }
 }
 

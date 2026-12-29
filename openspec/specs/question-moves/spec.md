@@ -63,6 +63,20 @@ Flume SHALL hold an `answer`'s `answers` to the question's set before it does an
 - **WHEN** a member's `answer` gives answers by part on a question asked in one text, or beside words
 - **THEN** it is answered not done, saying that the question is answered in words, or that an answer is said once
 
+### Requirement: An answer's text names each part of the set
+
+The text that flume writes of `answers` SHALL name every part of the set by its question, in the set's order. A part that was asked and has no answer SHALL read "Left empty." after its question. A part that was never shown, since its `only_if` did not hold, SHALL read "Not asked." and never as left empty. The `answers` that the store holds SHALL stay as they were given, with no entry for either (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: Parts with no answer
+
+- **WHEN** the test `an_answers_text_names_each_part_that_has_none` reads as one text the answers of a set that leave out an optional part, a part whose option is not picked, and every part
+- **THEN** the text names each part once in the set's order, the first as left empty, the second as not asked, and each of the last as left empty
+
+#### Scenario: No answer behind an unknown word
+
+- **WHEN** the test `an_answers_text_names_a_part_behind_an_unknown_word_as_left_empty` reads as one text an answer with none for a part that waits on an option of a part whose `answer` flume does not know
+- **THEN** the text names that part as left empty, since it was shown
+
 ### Requirement: What fits a set
 
 Answers fit a set where each part and option that they name is in it, and each part that is asked and not optional has an answer. A part behind an `only_if` SHALL have one only where that option is picked. `one` SHALL take one option, and a number and a count of options SHALL lie within their `least` and `most`. A person's own words alone SHALL answer any part.

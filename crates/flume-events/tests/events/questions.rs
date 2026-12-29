@@ -471,9 +471,67 @@ fn answers_read_as_one_text() {
          Who is told? The buyer, The shop. And the lead.\n\
          What else counts?   Not on   holidays"
     );
-    let empty = asked(&[note()]).expect("a set");
+}
+
+#[test]
+fn an_answers_text_names_each_part_that_has_none() {
+    // A part that is asked and has no answer, between two that have one.
+    let gave = json!({
+        "who": { "options": ["second"] },
+        "days": { "number": 14 },
+        "note": { "words": "Not on holidays." }
+    });
+    assert_eq!(
+        set().answer_text(&answers(gave)),
+        "Who may give a refund over £500? A second person.\n\
+         Within how many days? 14 days.\n\
+         Who is told? Left empty.\n\
+         What else counts? Not on holidays."
+    );
+    // A part whose option is not picked was never shown, also where the part
+    // that it waits on is answered in words alone.
+    for (who, said) in [
+        (json!({ "options": ["lead"] }), "The team's lead."),
+        (json!({ "words": "Nobody." }), "Nobody."),
+    ] {
+        assert_eq!(
+            set().answer_text(&answers(json!({ "who": who }))),
+            format!(
+                "Who may give a refund over £500? {said}\n\
+                 Within how many days? Not asked.\n\
+                 Who is told? Left empty.\n\
+                 What else counts? Left empty."
+            )
+        );
+    }
+    // An optional part behind an option that is picked was shown.
+    let days = but(days(), |part| part["optional"] = json!(true));
+    let optional = asked(&[who(), days]).expect("a set");
+    assert_eq!(
+        optional.answer_text(&answers(json!({ "who": { "options": ["second"] } }))),
+        "Who may give a refund over £500? A second person.\n\
+         Within how many days? Left empty."
+    );
+    // Nothing is answered, of parts with no id.
+    let bare = |text: &str| json!({ "text": text, "optional": true });
+    let empty = asked(&[bare("Why?"), bare("How?")]).expect("a set");
     let text = empty.answer_text(&answers(json!({})));
-    assert_eq!(text, "Every part was left empty.");
+    assert_eq!(text, "Why? Left empty.\nHow? Left empty.");
+}
+
+/// A part behind an option of one whose `answer` flume does not know is
+/// shown, so with no answer it is left empty.
+#[test]
+fn an_answers_text_names_a_part_behind_an_unknown_word_as_left_empty() {
+    let ranked = but(who(), |part| part["answer"] = json!("ranked"));
+    let set = json!({ "questions": [ranked, days()] });
+    let set: QuestionSet = serde_json::from_value(set).expect("the set is read");
+    let gave = json!({ "who": { "words": "The lead first." } });
+    assert_eq!(
+        set.answer_text(&answers(gave)),
+        "Who may give a refund over £500? The lead first.\n\
+         Within how many days? Left empty."
+    );
 }
 
 #[test]

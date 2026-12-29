@@ -323,7 +323,10 @@ fn picks_that_do_not_fit(_: &()) -> Outcome {
     let asked = question(&world, &id, &asking_key().to_string())?;
     ensure_eq!(
         asked.answer.map(|answer| answer.words),
-        Some("Who may give a refund over £500? Nobody.".to_string()),
+        Some(
+            "Who may give a refund over £500? Nobody.\nWithin how many days? Not asked."
+                .to_string()
+        ),
         "the answer"
     );
     Ok(())

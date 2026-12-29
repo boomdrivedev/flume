@@ -434,6 +434,10 @@ Who may give a refund over £500? A second person. On a weekend, the lead.
 Within how many days? 14 days.
 ```
 
+The text names each question of the set. One that the person left empty
+reads `Left empty.` after its words, and one that was never shown, since
+its option was not picked, reads `Not asked.`
+
 ### Asking a role
 
 An agent's question may be another role's than the place's recipients':
