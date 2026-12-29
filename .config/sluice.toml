@@ -40,7 +40,15 @@ setup = "proto"
 # site:release too, so a bolt's version carries the files a version of main
 # does.
 [branches."bolt/*"]
-required = ["#check-static", "#check-fast", "#check-openspec", "site:release"]
+required = [
+  "#check-static",
+  "#check-fast",
+  "#check-openspec",
+  # Off since 28 December 2026: GitHub's jobs can't fetch moon's plugins at
+  # their old address. They come back, all together, once a Sluice that gives
+  # the new address runs in those jobs.
+  # "site:release",
+]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
 parallel = 4
@@ -51,7 +59,15 @@ timeout = "25m"
 remote = "origin"
 
 [branches.main]
-required = ["#check-static", "#check-fast", "#check-openspec", "site:release"]
+required = [
+  "#check-static",
+  "#check-fast",
+  "#check-openspec",
+  # Off since 28 December 2026: GitHub's jobs can't fetch moon's plugins at
+  # their old address. They come back, all together, once a Sluice that gives
+  # the new address runs in those jobs.
+  # "site:release",
+]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
 parallel = 2
