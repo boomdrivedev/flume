@@ -71,10 +71,18 @@ scenarios' order, as the one-at-a-time runner names them; a profile
 whose harnesses share nothing, each on a server and in a scratch of its
 own, SHALL run its scenarios on it (106).
 
+Each runner SHALL name a scenario that panics as one that failed, with the
+panic's words, and SHALL run the scenarios after it (106).
+
 #### Scenario: The herdr profile's terminal scenarios
 
 - **WHEN** the herdr profile's terminal scenarios run in the tools layer
 - **THEN** they run five at a time, each on a herdr server of its own, and a failure is named with its scenario's name in the scenarios' order (106)
+
+#### Scenario: A scenario that panics
+
+- **WHEN** the suite's scenario of `a_panic_hides_no_scenario` runs one that panics, one that passes and one that fails
+- **THEN** the first and the last are named, the first with the panic's words
 
 ### Requirement: A harness waits only for what a scenario awaits
 
