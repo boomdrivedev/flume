@@ -205,6 +205,7 @@ impl Harness {
         *self.daemon.borrow_mut() = Some(crate::common::resident::Resident::until(
             command,
             log,
+            self.home.join("state/sluice/host"),
             move || std::os::unix::net::UnixStream::connect(&socket).is_ok(),
         ));
     }
