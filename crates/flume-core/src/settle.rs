@@ -849,7 +849,7 @@ impl Engine {
         if hibernation_claimed(&held) {
             return self.carry_hibernation_on(id);
         }
-        match held.stages[index].state {
+        let stepped = match held.stages[index].state {
             StageState::Delivered | StageState::Finished | StageState::Repeating => {
                 self.end_finished(id, &held, index) || self.run_over(id) || self.advance(id)
             }
@@ -864,7 +864,10 @@ impl Engine {
             StageState::Hibernating => self.read_round(id, index),
             StageState::NotReached => self.start_again(id, &held, index),
             _ => self.close_step(id, &held, index),
-        }
+        };
+        // A stage that stands still takes no step of its own, and the
+        // person's round on it may have ended all the same.
+        stepped || self.round_of_a_still_stage(id, &held, index)
     }
 
     /// The step by its state of the stage at `index` whose agent ran, the

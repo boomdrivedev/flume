@@ -104,7 +104,8 @@ pub(crate) enum Pending {
     /// no caller and no room, so a step is the settle's to take.
     Nothing,
     /// Its current stage hibernates by the person's round, which each
-    /// settle reads once
+    /// settle reads once, or it proposes and stands still, and its round may
+    /// have ended all the same
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     Round,
     /// An answer is being taken for a stop-short of it, whose command may
@@ -161,8 +162,9 @@ pub(crate) fn pending(
         return Some(Pending::Time);
     }
     // A stage that hibernates by the person's round has its round read at
-    // each settle of its place.
-    if crate::round::waits_on_round(held).is_some() {
+    // each settle of its place, and so has one that proposes and stands
+    // still.
+    if crate::round::reads_round(held) {
         return Some(Pending::Round);
     }
     // Any other hibernating stage takes no step and waits on no move of

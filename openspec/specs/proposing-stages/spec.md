@@ -75,9 +75,52 @@ While a stage waits on its round, each settle of its place SHALL read the round 
 - **WHEN** draft waits, the fake claim store cannot read at one settle with the words "the store cannot be opened", and then answers the round ended accepted
 - **THEN** the first settle changes nothing and status gives "the store cannot be opened", and the next settle ends draft delivered
 
+### Requirement: A round's end moves a stage that stands still
+
+Each settle SHALL read the round of a stage that proposes and stands still: one whose agent was lost, never began, was stopped or hibernates for another reason, or that ended short with no question of its agent's open, its place stalled or not. A round of the stage's own that ended SHALL move it as it moves a stage that waits, an agent kept open ended once quiet. Any other round SHALL change nothing. A stage of a statechart kind waits on no round.
+
+#### Scenario: An accept ends a stage that stands still
+
+- **WHEN** draft was ended short by flume with its agent kept open, or was lost in its turn, or was stopped or hibernated by its caller, and ada then accepts `a@1`
+- **THEN** the next settle ends draft delivered once, no agent of draft is live or starts again, and the kind's next stage starts
+
+#### Scenario: A place that stalled before flume host started
+
+- **WHEN** draft ended short with no round of its own, its place stalled, ada accepted `a@1`, and flume host starts 13 hours later
+- **THEN** the first settle of its watch ends draft delivered, and the next adds no end
+
+#### Scenario: A drop of a place that stands still
+
+- **WHEN** draft was lost in its turn, and ada drops `a@1`
+- **THEN** the place's work is over with the end `over/dropped`, and the end's words name the drop by ada
+
+#### Scenario: A send back of a stage that flume ended short
+
+- **WHEN** draft was ended short by flume, and ada sends back `a@1` with two notes
+- **THEN** draft's own session resumes with the notes and goes on
+
+### Requirement: What keeps a stage that stands still
+
+A question that the stage's agent asked and nobody answered SHALL keep the stage as it stands, and so SHALL a conversation that its caller has not finished (`a-conversation-ends-only-on-its-callers-finish`). A send back SHALL start no stage that its caller stopped. Which stages this binds SHALL follow from what a stage delivers, and from no list of kinds.
+
+#### Scenario: An open question
+
+- **WHEN** draft stopped short with a question that nobody answered, and ada accepts `a@1`
+- **THEN** draft still waits on its answer, with its agent kept open
+
+#### Scenario: A conversation that its caller has not finished
+
+- **WHEN** the round on the origin of the talk `conclude` ends accepted while conclude goes on, and in another run once conclude was lost
+- **THEN** conclude stands as it stood
+
+#### Scenario: A send back of a stage that its caller stopped
+
+- **WHEN** draft's caller stopped it, and ada sends back `a@1`
+- **THEN** draft stays stopped
+
 ### Requirement: An entry of the claim store wakes the stages that wait on it
 
-`flume host` SHALL watch the files that the claim store names for each drive on which a stage waits on its round. As one of them changes, it SHALL settle at once each place whose stage waits on a round in that store, and no other for it. While it hears the store, no minute SHALL settle a place whose round a settle read as going on (`news-from-outside-wakes-a-tool-and-decides-nothing`, `each-wait-names-whom-or-what-it-waits-on`).
+`flume host` SHALL watch the files that the claim store names for each drive on which a settle reads a stage's round. As one of them changes, it SHALL settle at once each place whose stage's round is read in that store, and no other for it. While it hears the store, no minute SHALL settle a place whose round a settle read as going on (`news-from-outside-wakes-a-tool-and-decides-nothing`, `each-wait-names-whom-or-what-it-waits-on`).
 
 #### Scenario: An answer wakes its stage
 
@@ -198,7 +241,7 @@ The drop SHALL not wait for the claim store. Where the store cannot be read or d
 
 ### Requirement: A stage takes only a round of its own, once
 
-The stage SHALL take only a round whose newest act came at or after the start that proposed began, and SHALL take each round's end once, in one write that records its newest act. Where the store holds no version of the origin, or only a round taken already or ended before that start, the stage SHALL end short in flume's words naming the origin, as a stuck stage does.
+The stage SHALL take only a round whose newest act came after the stage's entry, and SHALL take each round's end once, in one write that records its newest act. Where a stage that waits finds that the store holds no version of the origin, or only a round taken already or ended before the stage's entry, it SHALL end short in flume's words naming the origin, as a stuck stage does.
 
 #### Scenario: Nothing proposed
 
@@ -219,6 +262,20 @@ The stage SHALL take only a round whose newest act came at or after the start th
 
 - **WHEN** two settles at once read the round on draft's origin ended accepted
 - **THEN** draft ends once, and the kind's next stage starts once
+
+### Requirement: A round counts from the stage's entry
+
+An act SHALL count as after the stage's entry where its entry in Boom's log comes after the one that the stage's entry holds, or, where that holds none, where its time is at or after the entry's. An act that came before the stage's newest start or its last answer SHALL count. A fresh start SHALL take no send back that came before it, since an earlier start can have taken it.
+
+#### Scenario: An accept before the start that went quiet
+
+- **WHEN** draft waits on its round, a message resumes it, ada accepted `a@1` a moment before that, and the resumed agent goes quiet
+- **THEN** draft ends delivered, and not short
+
+#### Scenario: An accept before an answer
+
+- **WHEN** draft proposes `a@1` and stops short, ada accepts `a@1`, and draft then takes its answer and goes quiet with nothing new
+- **THEN** once past its quiet limit, draft ends delivered
 
 ### Requirement: A caller's acts on a stage that waits on its round
 

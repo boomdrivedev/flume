@@ -1217,6 +1217,9 @@ impl PlaceState {
             StageHibernated(of) => {
                 let why = same(&of.reason).unwrap_or(HibernatedBy::Caller);
                 self.hibernates(&of.run_id, at(&of.at), why);
+                if let Some(stage) = self.running(&of.run_id) {
+                    stage.end = None;
+                }
                 self.stand(&of.run_id, StageState::Hibernating, at(&of.at));
                 at(&of.at)
             }
@@ -2563,11 +2566,14 @@ impl PlaceState {
     fn hibernates(&mut self, run_id: &str, since: Seconds, why: HibernatedBy) {
         if let Some(start) = self.start_of(run_id) {
             let account = start.account.as_ref().map(|account| account.name.clone());
-            start.hibernated.get_or_insert(HibernationHeld {
-                since,
-                why,
-                account,
-            });
+            // One that hibernated for another reason hibernates anew.
+            if start.hibernated.as_ref().is_none_or(|held| held.why != why) {
+                start.hibernated = Some(HibernationHeld {
+                    since,
+                    why,
+                    account,
+                });
+            }
             start.first_quiet = None;
         }
     }

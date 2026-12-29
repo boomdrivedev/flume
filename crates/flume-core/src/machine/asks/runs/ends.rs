@@ -1101,8 +1101,9 @@ impl Decides for HibernationLetGo {
 }
 
 /// The exit of the agent under `identity`, whose hibernation is claimed, was
-/// observed: its stage hibernates, or, ended short, its close is over. It
-/// answers whether this recorded it.
+/// observed: its stage hibernates, or, ended short, its close is over. One
+/// ended short that waits on the person's round hibernates too. It answers
+/// whether this recorded it.
 #[derive(Clone, Debug)]
 pub(crate) struct HibernationEnded {
     pub index: usize,
@@ -1132,8 +1133,12 @@ impl Decides for HibernationEnded {
         start.first_quiet = None;
         start.past_limit = false;
         start.handing = None;
+        let by_round = start
+            .hibernated
+            .as_ref()
+            .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round);
         let stage = &mut held.stages[self.index];
-        if stage.state == StageState::EndedShort {
+        if stage.state == StageState::EndedShort && !by_round {
             if let Some(closed) = stage.end.as_mut().and_then(|end| end.closed.as_mut()) {
                 closed.ended_at.get_or_insert(now);
             }
@@ -1146,9 +1151,10 @@ impl Decides for HibernationEnded {
 }
 
 /// The stage at `index`, which proposes, waits on the person's round in
-/// place of its end, and its agent under `identity` hibernates. Where
-/// `observation` reads that agent exited, the stage hibernates at once. It
-/// answers whether this recorded it
+/// place of its end, or of the state it stood still in, and its agent under
+/// `identity` hibernates. Where `observation` reads that agent exited, the
+/// stage hibernates at once. One ended short whose agent is kept open has it
+/// let go of first. It answers whether this recorded it
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 /// a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 #[derive(Clone, Debug)]
@@ -1165,14 +1171,21 @@ impl Decides for RoundWaited {
 
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
         let live = !self.observation.exited();
+        let ended_short = held
+            .stages
+            .get(self.index)
+            .is_some_and(|stage| stage.state == StageState::EndedShort);
         let Some(start) = current_start(held, self.index, &self.identity) else {
             return Step::Keep(false);
         };
+        // One that found no round of its own ended short, and keeps that it
+        // hibernated by its round.
         let by_round = start
             .hibernated
             .as_ref()
             .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round);
-        if (live && start.exited()) || by_round || (live && start.hibernated.is_some()) {
+        let waits = by_round && !ended_short;
+        if (live && start.exited()) || waits || (live && start.hibernated.is_some()) {
             return Step::Keep(false);
         }
         if !live && !start.exited() {
@@ -1181,22 +1194,35 @@ impl Decides for RoundWaited {
                 at: now,
             });
         }
-        start.hibernated = Some(HibernationHeld {
-            since: now,
-            why: HibernatedBy::Round,
-            account: start.account.as_ref().map(|account| account.name.clone()),
-        });
+        if !by_round {
+            start.hibernated = Some(HibernationHeld {
+                since: now,
+                why: HibernatedBy::Round,
+                account: start.account.as_ref().map(|account| account.name.clone()),
+            });
+        }
         let stage = &mut held.stages[self.index];
-        let taken = stage.round.as_ref().and_then(|round| round.taken);
-        stage.round = Some(RoundHeld {
-            began: self.began,
-            since: now,
-            taken,
-            ..RoundHeld::default()
-        });
+        // A wait of the same start that no end closed goes on.
+        let goes_on = |round: &RoundHeld| round.began == self.began;
+        if !stage.round.as_ref().is_some_and(goes_on) {
+            let taken = stage.round.as_ref().and_then(|round| round.taken);
+            stage.round = Some(RoundHeld {
+                began: self.began,
+                since: now,
+                taken,
+                ..RoundHeld::default()
+            });
+        }
         if !live {
             stage.state = StageState::Hibernating;
             stage.end = None;
+        } else if let Some(end) = stage.end.as_mut().filter(|_| ended_short) {
+            end.closed.get_or_insert(SessionClosed {
+                at: now,
+                by: ClosedBy::Hibernated,
+                ended_at: None,
+                left_in_pane: false,
+            });
         }
         Step::Write(true)
     }

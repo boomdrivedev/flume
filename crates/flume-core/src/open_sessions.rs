@@ -392,6 +392,36 @@ pub(crate) fn open_question(held: &HeldState, index: usize) -> Option<&EndHeld> 
     if held.phase != Phase::Live || !works || !stands {
         return None;
     }
+    // A person's send back took the stage on after flume ended it short, so
+    // what flume asked for then is asked no more.
+    let sent_back = start
+        .resumes
+        .iter()
+        .rev()
+        .find(|resume| resume.by == ResumedBy::Round)
+        .map(|resume| resume.at);
+    unanswered(held, index)
+        .filter(|end| !flumes_own(end) || sent_back.is_none_or(|at| end.read_at > at))
+}
+
+/// Whether `end` is a stage that flume ended short itself, its agent having
+/// asked nothing.
+fn flumes_own(end: &EndHeld) -> bool {
+    matches!(&end.of, EndOf::Stage { end, .. } if end.is_flumes_own())
+}
+
+/// Whether the agent of the stage at `index` asked something that nobody
+/// answered yet, whatever state the stage stands in now. A stage that flume
+/// ended short itself asks nothing of its agent's.
+pub(crate) fn agent_asks(held: &HeldState, index: usize) -> bool {
+    unanswered(held, index).is_some_and(|end| !flumes_own(end))
+}
+
+/// The newest stop-short of the start of the stage at `index`, since its
+/// last answer, that nobody answered yet.
+fn unanswered(held: &HeldState, index: usize) -> Option<&EndHeld> {
+    let stage = held.stages.get(index)?;
+    let start = stage.start.as_ref()?;
     held.ends.iter().rev().find(|end| {
         let EndOf::Stage {
             stage: name,

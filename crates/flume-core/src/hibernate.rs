@@ -414,7 +414,8 @@ impl Engine {
     /// stage's round in the same write; then the agent closed where `close`
     /// says it still runs, and its exit recorded, the stage hibernating
     /// with no end. A start whose agent exited, a conversation lost or
-    /// hibernated idle that its caller finishes, is recorded hibernating by
+    /// hibernated idle that its caller finishes, or a stage that stands still
+    /// while its round ended, is recorded hibernating by
     /// its round, with its exit, in that one write. The round's `began` is when the
     /// start that proposed began, the last resume's start for a resumed
     /// session, `since` now, and the round it last took is kept
@@ -435,10 +436,7 @@ impl Engine {
         if live && close && !self.agent_on(start).still_ends() {
             return Err(format!("the agent {identity} is not quiet now"));
         }
-        let began = start
-            .resumes
-            .last()
-            .map_or(start.started_at, |resume| resume.at);
+        let began = crate::round::began(start);
         let claimed = self
             .ask_or_why(
                 id,

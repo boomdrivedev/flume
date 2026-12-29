@@ -517,7 +517,10 @@ fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
         return;
     };
     // The same words asked again are a question of their own, by its count.
-    let same = was.state == stage.state && held.answered == start.answered;
+    let why = |of: &StartHeld| of.hibernated.as_ref().map(|of| of.why);
+    // A stage that hibernates for another reason hibernates anew.
+    let anew = stage.state == StageState::Hibernating && why(held) != why(start);
+    let same = was.state == stage.state && held.answered == start.answered && !anew;
     if same && end_core(&was) == end_core(stage) {
         return;
     }
