@@ -20,7 +20,7 @@ use crate::machine::asks::requests::{
     HandingMarked, HibernatedStopped, MoveTaken, RetryTaken, SessionStopped, StageFinished,
     WordsSent,
 };
-use crate::machine::asks::runs::{Resuming, StageEnded, StartEnds};
+use crate::machine::asks::runs::{owes_nothing_words, Resuming, StageEnded, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::MemberMove;
 use crate::reading::{tree_at, Facts};
@@ -1206,6 +1206,20 @@ impl Engine {
     /// that stopped short on a question is finished too, as
     /// [`Engine::finish_asking`] finishes it.
     pub fn finish(&self, place: &PlaceId, force: bool) -> Answer {
+        self.finish_with(place, force, false)
+    }
+
+    /// A finish, as [`Engine::finish`] takes one, by a caller who says that
+    /// the stage owes nothing: one that waits on its question and whose
+    /// deliverable does not exist ends finished, never delivered, its end's
+    /// words saying that no deliverable was made and who said that it owes
+    /// none. A stage whose deliverable exists ends as at any finish
+    /// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+    pub fn finish_owing_nothing(&self, place: &PlaceId, force: bool) -> Answer {
+        self.finish_with(place, force, true)
+    }
+
+    fn finish_with(&self, place: &PlaceId, force: bool, owes_nothing: bool) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
             return Answer::refused(self.no_place(place));
@@ -1219,7 +1233,7 @@ impl Engine {
                     || state == StageState::Hibernating)
         });
         let Some(index) = current else {
-            return self.finish_asking(place, force);
+            return self.finish_asking(place, force, owes_nothing);
         };
         let Some(start) = held.stages[index].start.clone() else {
             return Answer::refused(format!("the place {place}'s conversation has no agent"));
@@ -1339,7 +1353,8 @@ impl Engine {
     /// quiet or forced, and the stage ends delivered. It counts what the
     /// stage made since its entry, whatever answers it took since
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask). It is
-    /// refused, naming why, where the deliverable is missing, where a file
+    /// refused, naming why, where the deliverable is missing, unless its
+    /// caller says by `owes_nothing` that it owes none, where a file
     /// that git tracks holds an uncommitted change, while an answer's take
     /// holds, for a stage that delivers claims, and where versions of the
     /// place wait on the person
@@ -1348,7 +1363,7 @@ impl Engine {
     /// ended, so no answer is taken between the two. No next stage starts
     /// and nothing is submitted while the agent lives, and a settle ends one
     /// that did not end here.
-    fn finish_asking(&self, place: &PlaceId, force: bool) -> Answer {
+    fn finish_asking(&self, place: &PlaceId, force: bool, owes_nothing: bool) -> Answer {
         let settling = self.settling(place, true);
         self.settle_takes(place);
         let Some(read) = self.store.read(place) else {
@@ -1408,8 +1423,19 @@ impl Engine {
             }
             lives
         };
-        let (state, facts) = match self.finished_facts(&held, index) {
-            Ok(read) => read,
+        let by = self.giver(None);
+        let (state, facts, words) = match self.finished_facts(&held, index, owes_nothing) {
+            // A finish is the word that a manual stage waits for, so its place
+            // waits for no other (a-stages-end-takes-the-policy-auto-or-manual).
+            Ok((facts, true)) if held.declared(index).policy == Policy::Manual => {
+                (StageState::Finished, facts, None)
+            }
+            Ok((facts, true)) => (StageState::Delivered, facts, None),
+            Ok((facts, false)) => (
+                StageState::Finished,
+                facts,
+                Some(owes_nothing_words(by.as_deref())),
+            ),
             Err(missing) => {
                 return Answer::refused(format!(
                     "the stage {} of {place} is not finished: {missing}",
@@ -1424,7 +1450,7 @@ impl Engine {
                 finish: CallerAsk::Finish {
                     stage: index,
                     words: None,
-                    by: self.giver(None),
+                    by,
                     forced: force,
                 },
                 ended: StageEnded {
@@ -1433,6 +1459,7 @@ impl Engine {
                     head: facts.head,
                     report: facts.report,
                     last_words: self.words_recorded(place, &start.identity),
+                    words,
                     lines: self.store.made(place),
                     round: None,
                 },
@@ -1461,17 +1488,19 @@ impl Engine {
         self.acted(Act::Finish, place)
     }
 
-    /// What the stage at `index` made since its entry, and the state that its
-    /// caller's finish ends it in: finished for a manual stage, whose word the
-    /// finish is, so the place waits for no other, and delivered for an auto
-    /// one (a-stages-end-takes-the-policy-auto-or-manual). Or each thing that is missing: its
-    /// deliverable, with each task still open, a line of a thing it makes,
-    /// and each file that git tracks and that holds an uncommitted change.
+    /// What the stage at `index` made since its entry, and whether its
+    /// deliverable is among it, which it always is but where its caller says
+    /// by `owes_nothing` that the stage owes none. Or each thing that is
+    /// missing: its deliverable, with each task still open and the option
+    /// that says it owes none, a line of a thing it makes, and each file that
+    /// git tracks and that holds an uncommitted change, which `owes_nothing`
+    /// never passes over.
     fn finished_facts(
         &self,
         held: &HeldState,
         index: usize,
-    ) -> Result<(StageState, Facts), String> {
+        owes_nothing: bool,
+    ) -> Result<(Facts, bool), String> {
         let bound = self.bound(&held.place)?;
         // At a finish the stage's last ask is its entry.
         let mut entry = held.clone();
@@ -1492,7 +1521,10 @@ impl Engine {
                 .collect(),
             _ => vec![],
         };
-        if !declared.talk() && (!made || !open.is_empty()) {
+        let delivers = declared.talk() || (made && open.is_empty());
+        // A stage that owes nothing owes no line of what it makes either.
+        let owes = delivers || !owes_nothing;
+        if owes && !delivers {
             let start = entry.stages[index].start.as_ref();
             let owed = start
                 .and_then(|start| self.owed_words(&entry, &bound, index, start, &facts))
@@ -1501,9 +1533,11 @@ impl Engine {
                 [] => String::new(),
                 open => format!("; still open: {}", open.join("; ")),
             };
-            missing.push(format!("its deliverable does not exist, {owed}{open}"));
+            missing.push(format!(
+                "its deliverable does not exist, {owed}{open}; where this stage owes nothing, finish it with --owes-nothing, and it ends with no deliverable made"
+            ));
         }
-        if !facts.unmade.is_empty() {
+        if owes && !facts.unmade.is_empty() {
             missing.push(format!(
                 "no line names what it makes, {}",
                 facts.unmade.join(", ")
@@ -1520,8 +1554,7 @@ impl Engine {
             ));
         }
         match missing.is_empty() {
-            true if declared.policy == Policy::Manual => Ok((StageState::Finished, facts)),
-            true => Ok((StageState::Delivered, facts)),
+            true => Ok((facts, delivers)),
             false => Err(missing.join("; and ")),
         }
     }

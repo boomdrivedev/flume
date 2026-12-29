@@ -329,7 +329,7 @@ never begun, the terminal's screen (43, 44; record 0016).
 
 ### Requirement: A good end closes with the agent's last words
 
-The `StageEnded` of a stage that delivered or finished, a repetition's among them, SHALL hold in `closing_message` the last words of its agent as the agent's own record holds them, cleaned and cut as "Outside words are cleaned before they are decided on" says.
+The `StageEnded` of a stage that delivered or finished, a repetition's among them, SHALL hold in `closing_message` the last words of its agent as the agent's own record holds them, cleaned and cut as "Outside words are cleaned before they are decided on" says. The end of a stage that its caller finished as one that owes nothing SHALL hold there, in their place, the words that say so, which the place's state holds too.
 
 #### Scenario: Last words at a good end
 

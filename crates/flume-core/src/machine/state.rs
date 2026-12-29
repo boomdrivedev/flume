@@ -9,6 +9,7 @@
 //! material's text. On another computer it gives none, and the state then
 //! holds what the events themselves say.
 
+use super::asks::runs::says_it_owes_nothing;
 use super::files::{
     Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, SettingsFile,
     StartFile,
@@ -2403,12 +2404,16 @@ impl PlaceState {
             .and_then(|(exit, words)| crate::command::went_to(&stage.name, exit, words));
         // A good end closes with its agent's last words, which are the
         // event's alone and no words of the end. A command has no agent, so
-        // what its delivered run closes with is the end's own.
+        // what its delivered run closes with is the end's own, as are the
+        // words of a finish with no deliverable made.
         let good = matches!(
             state,
             StageState::Delivered | StageState::Finished | StageState::Repeating
         );
-        let words = closing.filter(|_| !good || went_to.is_some());
+        let words = closing.filter(|words| {
+            let owed_nothing = state == StageState::Finished && says_it_owes_nothing(words);
+            !good || went_to.is_some() || owed_nothing
+        });
         let state = match went_to {
             Some(_) if state == StageState::Failed => StageState::Exited,
             _ => state,

@@ -700,6 +700,7 @@ fn an_end_whose_head_was_not_read_names_none() {
             head: Revision::unread(),
             report: None,
             last_words: None,
+            words: None,
             lines: vec![],
             round: None,
         };

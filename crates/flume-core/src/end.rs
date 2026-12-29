@@ -630,6 +630,7 @@ impl Engine {
             head,
             report,
             last_words: self.words_recorded(id, identity),
+            words: None,
             lines: self.store.made(id),
             round,
         };
