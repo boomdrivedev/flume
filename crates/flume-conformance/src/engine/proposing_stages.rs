@@ -25,7 +25,7 @@ use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::machine::materials;
 use flume_core::Answer;
-use flume_fakes::{FakeAgent, FakeClaimStore};
+use flume_fakes::{FakeAgent, FakeClaimStore, Plan};
 use flume_seams::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -1965,8 +1965,10 @@ fn worker(n: u32) -> String {
 }
 
 /// The place `a` of the kind `one`, both its sessions begun and a commit
-/// made in it.
+/// made in it. The merge queue holds its submission, so the place stands to be
+/// read once its stage passed.
 fn charted_begun(world: &World) -> Result<PlaceId, String> {
+    world.queue.plan_submits(vec![Plan::Hold]);
     world.bind_claims();
     declaring(world, vec![charted()]);
     launched(&world.engine.launch(&launch("one", "a", Some("weigh it"))))?;
