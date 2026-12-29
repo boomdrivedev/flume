@@ -1928,7 +1928,11 @@ fn ended_short_cut_off(world: &World, id: &PlaceId, resumes: usize) -> Outcome {
 
 fn a_cut_off_agent_that_cannot_be_resumed(_: &()) -> Outcome {
     let world = World::new();
+    // A notice goes to a session that waits, and the next one at once only
+    // where its agent read what the last one named, here draft's loss.
+    world.terminal.add_session(CALLER, AgentState::Waiting);
     let id = standing_still(&world, Still::Lost)?;
+    world.reads(CALLER);
     accepted_now(&world, &id, PAPER);
     ended_short_cut_off(&world, &id, 0)?;
     for agent in [draft_resumed(1, 1), draft_of(2)] {
