@@ -3,10 +3,10 @@
 #                 check-fast
 #   check-fast    each project's format, lint and tests
 #   check-openspec  the specs and the open changes, by root:openspec
-#   check-tools   the profiles against the pinned tools, by hand
+#   check-tools   the profiles against the pinned tools, by main's gate alone
 #   check-live    the walkthroughs with the pinned Claude Code, by hand,
 #                 outside the sandbox
-# devenv stands beside check-fast where a task needs the devenv shell.
+# devenv stands beside a layer where a task needs the devenv shell.
 $schema: 'https://moonrepo.dev/schemas/workspace.json'
 
 projects:

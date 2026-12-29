@@ -287,7 +287,7 @@ An act SHALL wait for its event to be written on the host, and SHALL NOT wait fo
 
 ### Requirement: What a hook leaves in the place's folder is taken once
 
-`flume host` SHALL take in each message that a hook or a run's wrapper left in a place's `messages/` folder, and SHALL commit what it says once, under the message's id. At its start it SHALL take in those left while it was stopped. It SHALL remove a message once its events are written or it is refused.
+`flume host` SHALL take in each message that a hook or a run's wrapper left in a place's `messages/` folder, and SHALL commit what it says once, under the message's id. At its start it SHALL take in those left while it was stopped, and once a settle reads a place's agent exited it SHALL take in those of that place before it judges the start. It SHALL remove a message once its events are written or it is refused.
 
 #### Scenario: Messages left while flume host was stopped
 
@@ -298,6 +298,15 @@ An act SHALL wait for its event to be written on the host, and SHALL NOT wait fo
 
 - **WHEN** the test `a_message_taken_in_again_after_a_stop_changes_nothing` puts a message back that was taken in
 - **THEN** nothing changes
+
+### Requirement: What a hook says of a start that is over goes to that start's record
+
+A hook never holds its agent up, so what it says can come once its start is over (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`). `flume host` SHALL write it to that start's own record, and SHALL NOT refuse it for that.
+
+#### Scenario: A hook's word of a start that a retry replaced
+
+- **WHEN** the test `a_limit_told_after_a_retry_marks_the_account_alone` has the hooks of a replaced start leave their words
+- **THEN** `flume host` takes them in, and the limit they tell of reaches the start's account
 
 ### Requirement: A message that does not read is named
 
@@ -315,4 +324,27 @@ Flume SHALL hold one table, to read by, that names for each fact of a place's st
 #### Scenario: Every fact has a home
 
 - **WHEN** the test `each_fact_of_a_place_has_one_home` compares the table with every field of a place's state
-- **THEN** each field has one row and each row names a field: 321 rows for the facts of a state, and 8 for facts that events alone say
+- **THEN** each field has one row and each row names a field: 323 rows for the facts of a state, and 8 for facts that events alone say
+
+### Requirement: A place of an older Flume keeps each of its waits
+
+A place that is written whole from an older Flume's record SHALL keep each wait of the record by the event that says when such a wait began, at the time that the record gives. What waits for the caller's word in the record SHALL wait on the place's caller, with its own words (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: A submission that waited for its caller
+
+- **WHEN** the test `a_taken_submission_that_waits_for_its_caller_keeps_its_words_and_since_when` writes a place whose submission waited long before
+- **THEN** the place reads the same words and the same time, also once `flume host` started again
+
+#### Scenario: A stage that waited for its caller
+
+- **WHEN** the test `a_stage_that_waited_for_its_caller_under_an_older_flume_keeps_its_words` writes a place from a record with a stage that waited so
+- **THEN** the stage waits on the place's caller, with the same words and since the same time
+
+### Requirement: A record that cannot be written whole is refused with what to do
+
+A record of an older Flume with a wait for the caller at what the place has not come to, or that has a fact that no event gives by itself, SHALL be refused by a sentence that says what to do first, with nothing written.
+
+#### Scenario: A wait at a later stage
+
+- **WHEN** the test `a_wait_at_what_a_place_has_not_come_to_is_refused_with_what_to_do` reads a record with a wait at a stage or a submission that the place has not come to
+- **THEN** the record is refused, and the refusal says when the place can be taken

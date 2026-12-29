@@ -908,6 +908,17 @@ SHALL end nothing in the terminal (107, 221, 222).
 - **WHEN** the terminal seam's scenarios run against a terminal that offers no relay
 - **THEN** its relay of an open agent is refused with words (222)
 
+### Requirement: A relay's screen gives the terminal's own size and cursor
+
+A relay's screen SHALL give the terminal's own columns and rows and where
+its cursor stands, each only where the terminal gives it, and SHALL change
+no terminal's size.
+
+#### Scenario: A screen with its size and cursor
+
+- **WHEN** `round_trip.rs` writes a screen alone, and one with its columns, its rows and its cursor, and reads each back
+- **THEN** each reads as written, the first naming none of the three
+
 ### Requirement: A relay refuses a key its terminal cannot type
 
 A relay's handle SHALL refuse a key its terminal cannot type, naming
@@ -945,13 +956,13 @@ The seams SHALL carry a key as `Key`, read from and written as flume's
 name for it: `enter`, `tab`, `esc`, `backspace`, `delete`, `insert`,
 `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`,
 `space`, `f1` to `f12`, or one printable character, each led by any of
-`ctrl+`, `alt+` and `shift+` in that order, `escape` read as `esc`; any
-other name SHALL be refused, naming it and flume's names (222).
+`ctrl+`, `alt+` and `shift+` in that order; any other name SHALL be
+refused, naming it and flume's names (222).
 
 #### Scenario: Key names
 
-- **WHEN** `ctrl+c`, `shift+tab`, `escape`, `f12`, `ctrl+alt+x`, `é` and `space` are read as keys, and then `alt+ctrl+x`, `f13` and `hyper+x`
-- **THEN** the first seven are read and written back as `ctrl+c`, `shift+tab`, `esc`, `f12`, `ctrl+alt+x`, `é` and `space`, and each of the last three is refused naming it and flume's names (222)
+- **WHEN** `ctrl+c`, `shift+tab`, `esc`, `f12`, `ctrl+alt+x`, `é` and `space` are read as keys, and then `escape`, `alt+ctrl+x`, `f13` and `hyper+x`
+- **THEN** the first seven are read and written back as `ctrl+c`, `shift+tab`, `esc`, `f12`, `ctrl+alt+x`, `é` and `space`, and each of the last four is refused naming it and flume's names (222)
 
 ### Requirement: A held submission is neither decided nor moved
 
@@ -1193,7 +1204,7 @@ The host SHALL give `launcher`, flume's own executable by its absolute path, whi
 
 ### Requirement: The types of a command stage
 
-The seams SHALL pass a command stage's command and its program, a launch's and a place's parameters, a start marked a command's, a run's exit and output, the stage state `failed` and the wait for a failed command stage as types that round-trip through JSON, each field left out while empty (`a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
+The seams SHALL pass a command stage's command and its program, a launch's and a place's parameters, a start marked a command's, a run's exit, output and the state its kind took the exit to, the stage states `failed` and `exited`, and the wait for a failed command stage as types that round-trip through JSON, each field left out while empty (`a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
 
 #### Scenario: Round trips
 
@@ -1394,6 +1405,47 @@ The claim store SHALL be one interface beside the nine of Part B, apart from the
 - **WHEN** the claim store scenario `the kinds of claims` runs
 - **THEN** the seam gives the kinds its harness's store keeps, each once
 
+### Requirement: The claim store reads the round on one version
+
+The claim store SHALL read the person's round on one version once, on a drive, waiting for nothing. It SHALL give the act that closed the version also while others of its origin wait. Where a newer draft took the version's place, it SHALL give the round on that draft.
+
+#### Scenario: The round on one version
+
+- **WHEN** the claim store scenario `the round on one version` reads a version sent back while another of its origin waits, the one that waits, and then a version where the store cannot be read
+- **THEN** the first reads ended sent back with its act, the second reads waiting, and the third gives words
+
+### Requirement: The claim store gives the entry that proposed a version
+
+The claim store SHALL give the entry of its log on a drive that proposed a version, or the words of a read that could not run (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
+
+#### Scenario: The entry of a version
+
+- **WHEN** the claim store scenario `the entry that proposed a version` runs
+- **THEN** the seam gives an entry past the log's last before the version was proposed, and words where the read cannot run
+
+### Requirement: The claim store withdraws a version for its author
+
+The claim store SHALL withdraw a version on a drive, with a reason, in the name of the agent that proposed it (`the-author-of-a-proposal-withdraws-it`). It SHALL answer that it withdrew it; that the version was closed already; that a person proposed it; or, in words, why it could not. It SHALL change nothing but in the first case.
+
+#### Scenario: A version withdrawn
+
+- **WHEN** the claim store scenario `a version withdrawn for its author` withdraws a version that waits, withdraws it again, and then withdraws where the store cannot be read
+- **THEN** the round reads ended dropped by one act `withdrawn` of no person with the reason, the second answers that it was closed and adds no act, and the third gives words
+
+#### Scenario: A version that no agent withdraws
+
+- **WHEN** the claim store scenario `a version that is no agent's to withdraw` withdraws a version that ada proposed, and one that ada accepted
+- **THEN** the first answers that a person proposed it and it waits still, and the second that it was closed, its accept as it was
+
+### Requirement: The claim store names the files that move with it
+
+The claim store SHALL name the files that change with each entry of its store on a drive, and with no read of it, or none (`news-from-outside-wakes-a-tool-and-decides-nothing`).
+
+#### Scenario: A store that names its files
+
+- **WHEN** the unit test `an_answer_in_the_claim_store_wakes_the_stage_that_waits_on_it` runs over a claim store that names its log
+- **THEN** flume host watches that file, and its change wakes the stage
+
 ### Requirement: The types of a round
 
 A round's read SHALL be waiting, with each version that waits; ended, with its end and its acts; or could not read, with its words. An end SHALL be accepted, sent back or dropped. An act SHALL give its word, entry, person, time, reason, versions and notes. A note SHALL give its name, claim, version, paragraph and words, and its selected words with the words before and after them, or none.
@@ -1507,6 +1559,24 @@ The drive store seam SHALL give, for each launch that its settled events offer: 
 
 - **WHEN** the drive store scenario `offers_takes_and_declines_in_settled_order` commits planning's offer at lease 1, an offer at lease 1 with a later expiry, the takes of lease 1 by the hosts `b` and then `a`, an offer at lease 2 and the host `a`'s decline of lease 2, and reads the offers
 - **THEN** the launch's newest lease is 2 with its expiry, lease 1 holds the takes of `b` and `a` in that order, lease 2 holds `a`'s decline, and the offer's facts are lease 2's
+
+### Requirement: The drive store gives apart the offers that do not read
+
+The drive store seam SHALL give each settled offer, take and decline that does not read, and that no later offer of its launch stands in for, with why. A store that takes only events that read SHALL give none, the default, and a store that wraps another SHALL forward it.
+
+#### Scenario: A store that holds a refused offer
+
+- **WHEN** the unit test `an_offer_that_its_schema_refuses_holds_up_no_other` asks the drive store's profile for them, through the store that flume host wraps it in, once it holds a refused offer and once a good one of the same launch followed
+- **THEN** the first answer names the refused offer's launch, and the second is none
+
+### Requirement: The drive store gives one launch's offer by its id
+
+The drive store seam SHALL give the offers, takes and declines of one launch by its id, as it gives them among every launch's, or none where no settled event offers it. The drive store's profile SHALL read no other launch's events for it, so what a place's lease costs does not grow with the launches beside it.
+
+#### Scenario: One launch by its id
+
+- **WHEN** the test `the_profile_reads_offers_takes_and_declines_in_settled_order` asks the profile for the launch by its id, and for an id that no event offers
+- **THEN** the first answer is what the offers give of the launch, and the second is none
 
 ### Requirement: The host gives its clone of a repository
 
@@ -1663,6 +1733,15 @@ leave the branch where it stood and nothing of its own at the location
 
 - **WHEN** the place seam's scenario `place: take-up makes a worktree on a branch that stands at the head named, and refuses another head, a branch that stands not and an occupied location` runs against the fake and against the git worktree profile
 - **THEN** the worktree reads the branch at the head named, a take-up naming another head is refused naming the branch's head, one of a branch that stands not is refused, one over an occupied location is refused, and after each refusal the branch's head and the location are as they stood (78, 83)
+
+### Requirement: The place seam moves a kept branch aside
+
+The place seam's set-aside SHALL move a branch to another name with every commit it holds, and answer its head there. It SHALL refuse where a branch of the new name stands or the branch stands not, and leave each branch where it stood (`one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: Set-aside over each place profile
+
+- **WHEN** the place seam's scenario `place: set-aside moves a branch to another name at its head, and refuses a name that is taken and a branch that stands not` runs against the fake and against the git worktree profile
+- **THEN** the branch stands under its new name at the head it had and no more under its old one, and after each refusal both branches stand at the heads they had
 
 ### Requirement: The fetcher's refresh
 
@@ -2068,6 +2147,24 @@ The seams SHALL pass one type each for a reading, with when flume took it, the a
 - **WHEN** a stage's move with `why` `threshold`, `window` `5-hour` and `until` 17:00 is written and read, and a move of another `why` with neither
 - **THEN** the first reads back unchanged and the second with no window and no end (147, 185)
 
+### Requirement: The agent seam reads a session's prompts and what its channel took
+
+The agent seam SHALL say whether a start's session has a channel, whether the agent took a line given to it, the key of a text as a prompt, and each prompt that the session took, with its key, words and time and whether a person typed it. A profile that says nothing of them SHALL answer no channel, unknown, no key and no prompts. A prompt written out for a log SHALL show none of its words (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: Claude Code's
+
+- **WHEN** the profile tests `the_prompts_of_a_session_say_who_sent_each_and_when` and `a_session_posts_once_it_reported_an_inbox` ask the Claude Code profile
+- **THEN** it answers each from the session's transcript and its reported inbox
+
+### Requirement: The types of a typed answer
+
+The held state SHALL hold with an answer that a person typed in the agent's terminal the computer, left out where it has no name, and each prompt that it was taken from, with its words and its time (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A typed answer is read back
+
+- **WHEN** held state with an ended-short end whose answer was typed is written and read back
+- **THEN** it reads back equal, each prompt as written
+
 ### Requirement: The types of an answer that a session took
 
 The held state SHALL hold an end's `answer`, with its words, the act it came by, when it was taken and, where it was handed to a session, when it was sent and received; each start's count of the answers it took in its session; and an end's count of the answers its start took before it, each left out while there is none. An end's key SHALL count the answers only where there are some. (42, 43, 53, 75).
@@ -2165,14 +2262,101 @@ The seams SHALL give a place's agent's address, `place/<kind>--<name>/<token>`, 
 
 ### Requirement: A make that was cut off is said with its way out
 
-The place seam SHALL say of a location whether what stands there was left by a make that was cut off, and then in words how a person clears it. It SHALL say nothing of anything else there, since a forced removal would throw away somebody's work. The refusal of a launch at that location, or over the branch that the make left, SHALL hold these words, and so SHALL status where the place that was being made still stands (`a-launch-makes-one-place-whole-or-leaves-nothing`).
+The place seam SHALL say of a location whether what stands there was left by a make that was cut off, and then in words how a person clears it. It SHALL say nothing of anything else there, since a forced removal would throw away somebody's work. The refusal of a launch at that location, or over the branch that the make left, SHALL hold these words, and so SHALL status where the place that was being made still stands. (`a-launch-makes-one-place-whole-or-leaves-nothing`).
 
 #### Scenario: A worktree that git was adding
 
 - **WHEN** the test `a_make_that_was_cut_off_says_how_to_clear_it` kills `git worktree add` as it writes the files, runs the commands that the words name, and asks the same of a worktree that a person locked and of one that a person repaired, on which git's lock stays
 - **THEN** the two commands clear the worktree and its branch, the name can be made again, nothing is said of the others, and no command removes a branch that holds changes its base lacks
 
-#### Scenario: The refusal of the next launch
+### Requirement: What a cut off make left is cleared by flume itself
+
+The removal of a place SHALL clear what its own make left on its own branch, by force, and SHALL refuse it on another branch. A launch that finds it SHALL clear it, then make its worktree anew or be undone whole (`a-launch-makes-one-place-whole-or-leaves-nothing`).
+
+#### Scenario: The removal of a half made worktree
+
+- **WHEN** the test `a_make_that_was_cut_off_says_how_to_clear_it` removes a place whose `git worktree add` was killed, by its own branch and by another, and one whose worktree was whole but still locked
+- **THEN** each goes by its own branch, and the first is refused by the other
+
+#### Scenario: The launch whose make was cut off
 
 - **WHEN** the test `a_make_that_a_stop_cut_off_is_no_made_place` launches a name whose make was cut off, with an id and with none, and one whose location holds somebody else's worktree
-- **THEN** the refusal, or status where the place still stands since git keeps its locked worktree, says that a make was cut off there, and says it of nobody else's worktree
+- **THEN** the launch with an id makes its worktree anew and goes on, the one with none leaves nothing and its name can be launched again, and somebody else's worktree stays and the launch ends refused
+
+### Requirement: The merge queue's withdraw
+
+The merge queue seam SHALL give withdraw: given a repository, a base and the id of an entry of that base's queue, the entry taken out of the queue. It SHALL answer withdrawn, also where the entry was withdrawn before; asked, where the merge queue takes it out later; decided, where the entry left the queue by landing or failing first; or refused, with the words. It SHALL hold no wait. A profile that cannot withdraw SHALL be refused, saying so (203).
+
+#### Scenario: An open entry withdrawn
+
+- **WHEN** the merge queue seam's scenario "withdraw takes an open entry out, and again changes nothing" submits a branch that the queue holds, withdraws its entry by its id twice, and reads it by its id
+- **THEN** both answers are withdrawn, and the entry reads withdrawn (203)
+
+#### Scenario: A landed entry
+
+- **WHEN** the merge queue seam's scenario "withdraw of a landed entry says it was decided" lands a submission and then withdraws its entry
+- **THEN** the answer is decided, and the entry reads landed with its commit (203)
+
+#### Scenario: A profile that keeps the seam's default
+
+- **WHEN** the unit test `a_merge_queue_that_keeps_the_seams_default_withdraws_nothing` asks withdraw of a merge queue that implements none
+- **THEN** it is refused, naming the entry and that its profile cannot withdraw it (203)
+
+### Requirement: The drive store gives its requests to merge
+
+The drive store seam SHALL give each request to merge that its store holds, by its launch and number, in the order of its first event: the `head` and the time of the request that stands, or none for a cancel alone; whether it is canceled; whether it is open; and each status in the store's order. It SHALL count a request and a cancel only once settled. A store that wraps another SHALL forward it.
+
+#### Scenario: Requests, cancels and statuses read back
+
+- **WHEN** the drive store scenario `merge_requests_and_their_statuses` commits request 1 of a launch, its status `blocked`, request 1 again at another head, its status `queued`, its cancel, and a cancel of request 2, reading the requests after each
+- **THEN** request 1 is open at its first head, then not open, then open at the second head, then not open, then open and canceled; and request 2 is open, canceled and holds no head
+
+### Requirement: The drive store takes each status of a request once
+
+The drive store seam's commit SHALL drop a `v9.MergeStatusChanged` that says what the newest status of its request says, whatever its time, and one that follows `canceled` or `merged`. It SHALL refuse the whole commit where a status names a request that the store holds neither a request nor a cancel of, naming the launch and the number.
+
+#### Scenario: A repeated and a stray status
+
+- **WHEN** the drive store scenario `a_status_of_a_merge_request_is_taken_once` commits request 1, its `queued` twice, its `canceled`, a late `queued`, and a `queued` of request 9, which nobody made
+- **THEN** the store takes one `queued` and one `canceled`, and the last commit is refused naming the launch and 9
+
+### Requirement: The merge queue seam gives what was heard of a branch
+
+The merge queue seam SHALL give what its profile heard of a branch, on a base, by the subscription of flume host: the newest entry as read-submission gives it, none, or that nothing is heard. For a branch that nothing heard names, it SHALL ask the merge queue nothing. A profile with no subscription SHALL hear nothing (`flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription`).
+
+#### Scenario: The seam's scenarios
+
+- **WHEN** the seam's scenarios run "merge queue: what was heard of a branch is what read-submission gives" over the fake, for a branch with an open entry, one landed by a hand and one submitted nowhere, and then with nothing heard
+- **THEN** the first two equal read-submission's answers, the third is none, and the last says that nothing is heard
+
+### Requirement: The store seams give the count of a place's events
+
+The drive store seam and the seam of the store of the host SHALL each give the count of a place's events, equal to the count of the events that they give of that place at that moment. A read of a place whose counts did not move SHALL take none of its events.
+
+#### Scenario: A place that did not move
+
+- **WHEN** the unit test `a_place_that_did_not_move_is_read_by_its_count` reads every place of a fake drive store twice, commits one event of one place, and reads every place again
+- **THEN** the second read takes the events of no place, the third those of that one place alone, and each read gives the states that the events give
+
+### Requirement: The claim store reads an intent
+
+The claim store SHALL read an intent by its name, once on a drive and waiting for nothing. It SHALL give its accepted words with their version, none where no version is accepted, with each claim accepted under it by name and version; or that it holds no intent of that name; or the words of a read that could not run. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
+
+#### Scenario: An intent read
+
+- **WHEN** the claim store scenario `an intent and its accepted claims` runs, its harness having made an intent accepted by ada with one claim accepted under it and one proposed
+- **THEN** the read gives the intent's words and the accepted claim alone
+
+#### Scenario: An intent that cannot be given
+
+- **WHEN** the claim store scenarios `an intent with no accepted version`, `no intent of that name` and `a read of an intent that cannot run` run
+- **THEN** the first gives no words, the second says that no intent has the name, and the third gives the words of the read
+
+### Requirement: The agent seam's command takes the standing prompt
+
+The agent seam's command SHALL take the start's standing prompt apart from its settings, or none. A profile that builds the instructions part SHALL pass it whole by its program's own way, and pass the settings' instructions in no other way. A profile that does not build that part SHALL be given none.
+
+#### Scenario: A standing prompt passed whole
+
+- **WHEN** the agent seam's scenario `the command carries the standing prompt whole` gives a profile that builds the part a standing prompt of many lines, beside settings with other instructions, and then none
+- **THEN** the first command carries the standing prompt as given and not the settings' instructions, and the second carries neither

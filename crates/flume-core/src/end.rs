@@ -67,8 +67,17 @@ impl Engine {
             return false;
         };
         let identity = start.identity.clone();
-        let reading = self.read_agent(id, &start);
+        let mut reading = self.read_agent(id, &start);
+        // The exit can be heard before what the agent left is taken in, a
+        // limit it stopped at among it, so its record is read again after.
+        if reading.state == AgentState::Stopped {
+            self.take_left(id);
+            reading = self.read_agent(id, &start);
+        }
         if held.stages[index].state == StageState::Lost {
+            if self.limit_after(id, index) {
+                return true;
+            }
             // An agent a conversation's lost stage left in its pane is a
             // person's, sent nothing and never ended by a settle; its
             // caller's stop, drop or done ends it
@@ -93,7 +102,13 @@ impl Engine {
         let foreign = reading.started == Reading::No || reading.own_record == Reading::No;
         let gone = reading.state == AgentState::Stopped || foreign;
         if gone && !declared.talk() {
-            let facts = self.facts(&held, &bound, Some(index));
+            let mut facts = self.facts(&held, &bound, Some(index));
+            facts.delivered = facts.delivered && !self.lost_in_turn(&held, index, &start, gone);
+            // What it delivered ends its stage, and the limit it stopped at
+            // is still its account's.
+            if facts.delivered && !foreign {
+                self.record_limit(id, &held, &start);
+            }
             if facts.delivered && declared.proposes() {
                 return self
                     .wait_on_round(id, index, &start, false)
@@ -105,8 +120,10 @@ impl Engine {
             }
         }
         if !foreign
-            && self.read_spent(id, index, &start, &reading, || {
-                !declared.talk() && self.facts(&held, &bound, Some(index)).delivered
+            && self.read_spent(id, &held, index, &start, &reading, || {
+                !declared.talk()
+                    && self.facts(&held, &bound, Some(index)).delivered
+                    && !self.lost_in_turn(&held, index, &start, gone)
             })
         {
             return true;
@@ -133,7 +150,8 @@ impl Engine {
         if declared.talk() {
             return declared.hibernates && self.idle(id, &start, &reading);
         }
-        let facts = self.facts(&held, &bound, Some(index));
+        let mut facts = self.facts(&held, &bound, Some(index));
+        facts.delivered = facts.delivered && !self.lost_in_turn(&held, index, &start, false);
         // A delivered stage that proposes waits on the person's round in
         // place of its end, its agent hibernated and its session kept; the
         // round's end ends it (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
@@ -611,10 +629,29 @@ impl Engine {
             state,
             head,
             report,
+            last_words: self.words_recorded(id, identity),
+            words: None,
             lines: self.store.made(id),
             round,
         };
         Ok(self.ask_or_why(id, ended)?.unwrap_or(false))
+    }
+
+    /// The last words of the agent under `identity` as its own record holds
+    /// them, for the event of its good end, its caller's finish of its
+    /// question among them; none where it said none, or
+    /// where its profile reads them from its terminal, whose bytes no event
+    /// holds.
+    pub(crate) fn words_recorded(&self, id: &PlaceId, identity: &Identity) -> Option<String> {
+        let held = self.store.read(id)?.state;
+        let start = held.stages[held.index_of(identity)?].start.as_ref()?;
+        let agent = self.agent(&start.program)?;
+        agent
+            .parts()
+            .builds(Part::LastWords)
+            .then(|| agent.last_words(&self.store.folder(id), identity))
+            .flatten()
+            .filter(|words| !words.trim().is_empty())
     }
 }
 

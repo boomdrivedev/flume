@@ -27,8 +27,8 @@ const STOP_SHORT: &str = "stage/code/1/ended-short";
 /// A message that comes once the asking agent was let go.
 const LATE: &str = "Keep the notes short.";
 
-/// The prompt a start's agent takes in its session for the question
-/// `question` and the answer `answer`, as a retry's words give them.
+/// What a start's agent takes in its session for the question `question`
+/// and the answer `answer`, as a retry's words give them.
 fn asked(question: &str, answer: &str) -> String {
     format!("The question: {question}\n\nThe answer: {answer}")
 }
@@ -88,11 +88,12 @@ fn s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_sessio
     // move as a retry of code, its agent kept open until an hour after the
     // stop-short, and `keep_open` from flume's own default. A retry with
     // the words `notes.md` reaches the same session, which takes the
-    // question and the answer as its next prompt and stops short again, an
+    // question and the answer by its inbox and stops short again, an
     // end of its own; a message reaches the same session too, and its last
     // run commits. Code started once, status gave both answers with their
-    // questions and acts, and the place lands
-    // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
+    // questions and acts, nothing was typed into its terminal, and the
+    // place lands (an-agent-that-needs-an-answer-is-kept-open-for-a-time,
+    // a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
     let host = Walk::under_herdr("open-s4");
     host.script(
         "code",
@@ -168,10 +169,13 @@ fn s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_sessio
     until_landed(&host, &place);
     assert_eq!(host.on_remote("notes.md").as_deref(), Some("Hello.\n"));
     let prompts = host.prompts("code", 1);
-    assert_eq!(prompts.len(), 3, "{prompts:?}");
-    assert!(prompts[0].contains("write the notes"), "{prompts:?}");
+    assert_eq!(prompts.len(), 1, "an answer typed: {prompts:?}");
+    // The brief stands in the session's standing prompt
+    // (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    let standing = host.standing("code", 1);
+    assert!(standing.contains("write the notes"), "{standing}");
     assert_eq!(
-        prompts[1..],
+        host.notices("code", 1),
         [asked(WHICH, "notes.md"), asked("And its text?", "Hello.")],
         "the answers the same session took"
     );

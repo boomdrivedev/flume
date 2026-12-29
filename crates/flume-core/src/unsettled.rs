@@ -24,8 +24,8 @@ impl Engine {
     /// Reads the starting start `start` of the stage at `index` as begun
     /// the way `unsettled` says. It records that on the place once. Once
     /// the start's agent is quiet, it ends the agent. When the stage's
-    /// start before it began so too, the start is never begun, and its end
-    /// names how. Else the stage starts afresh with
+    /// start before it began so too, or the caller asked to stop it, the
+    /// start is never begun, and its end names how. Else the stage starts afresh with
     /// [`StartReason::Unsettled`]'s words, then the words `start` was given
     /// and each answer it took in its session. When the start carried its
     /// stage's conversation, the fresh start carries nothing, and takes the
@@ -57,7 +57,8 @@ impl Engine {
         if reading.state != AgentState::Stopped && self.close_agent(id, start).is_err() {
             return false;
         }
-        if again {
+        // One that its caller asked to stop starts nothing after it.
+        if again || start.stop_asked {
             let mut end = self.read_out(&held, start, true);
             end.unsettled = Some(Box::new(unsettled));
             self.end_start(id, identity, StartEnds::Unsettled, Some(end));
@@ -72,7 +73,7 @@ impl Engine {
         } else {
             (Some(StartReason::Unsettled.after(&held, start)), None)
         };
-        {
+        let waits = {
             let _room = self.host.room();
             let order = self.queue().next_order();
             self.ask(
@@ -84,7 +85,10 @@ impl Engine {
                     words: words.clone(),
                     carry,
                 },
-            );
+            )
+        };
+        if waits == Some(false) {
+            return false;
         }
         // The ended agent's exit its watch heard is written once its stage
         // no longer runs it, so it holds no room and no place.

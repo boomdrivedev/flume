@@ -154,6 +154,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_talk_waits_on_its_conversations_process,
         },
         Scenario {
+            name: "carried conversations: a talk that waits on its session is asked about only once the host has room for it",
+            cites: &["70", "207"],
+            run: a_talk_with_no_room_is_asked_nothing,
+        },
+        Scenario {
             name: "carried conversations: once the fake agent reads the lost talk's session live no more, the first settle of any place starts talk carrying its conversation",
             cites: &["S113", "49", "70", "207"],
             run: the_session_ends,
@@ -1618,6 +1623,23 @@ fn s117_talks_resumed_by_hand_wait_for_their_sessions(_: &()) -> Outcome {
         "live was not asked again at each settle: {:?}",
         world.agent.log.of("live")
     );
+    Ok(())
+}
+
+/// carried-conversations' "No room for it".
+fn a_talk_with_no_room_is_asked_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    resumed_by_hand(&world)?;
+    world.host.set_bound(Some(0));
+    let asked = || world.agent.log.count("live");
+    let before = asked();
+    for _ in 0..3 {
+        world.engine().start_waiting();
+    }
+    ensure_eq!(asked(), before, "the readings while the host has no room");
+    world.host.set_bound(Some(4));
+    world.engine().start_waiting();
+    ensure!(asked() > before, "nothing was read once the host has room");
     Ok(())
 }
 

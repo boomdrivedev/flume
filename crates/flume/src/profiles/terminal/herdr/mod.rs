@@ -162,8 +162,10 @@
 //!
 //! relay finds the agent's pane as every operation does, refused where
 //! herdr holds none of the agent or answers unknown, in herdr's words; its
-//! handle states 250 milliseconds, reads what a person's view of the pane
-//! shows by `pane read <pane> --source visible --format ansi`, and types a
+//! handle states 100 milliseconds, reads what a person's view of the pane
+//! shows by `pane read <pane> --source visible --format ansi`, and its rows
+//! once a second at most by `pane get <pane>`, herdr 0.9.5 giving neither a
+//! pane's own columns nor its cursor, and types a
 //! person's input as typed, text by `pane send-text <pane> <text>` and keys
 //! by `pane send-keys <pane> <key>…`, each key herdr 0.9.5 types spelled as
 //! flume spells it, clearing nothing and reading no receipt; herdr 0.9.5
@@ -236,13 +238,14 @@ use super::common::{
     Addressed, Asked, Records, Running,
 };
 use super::unanswered::{NoAnswer, Silence};
+use crate::host::exit;
 use crate::host::process::program_path;
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
     Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay,
-    RelayScreen, Sent, SentWatching, SessionRuns, Shown, ShownAt, StatusAsk, StatusReading,
-    Terminal, TerminalRecords, TerminalTidy, ToSession, TrustAnswer, Typed, View, ViewCommand,
-    Wake, Watch,
+    RelayScreen, ScreenShown, Sent, SentWatching, SessionRuns, Shown, ShownAt, StatusAsk,
+    StatusReading, Terminal, TerminalRecords, TerminalTidy, ToSession, TrustAnswer, Typed, View,
+    ViewCommand, Wake, Watch,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -266,7 +269,11 @@ pub const RUNS_BOUND: Duration = Duration::from_secs(1);
 
 /// The bound within which a relay gives a change of what the pane shows
 /// again, the least time between two of its reads.
-pub const RELAY_EVERY: Duration = Duration::from_millis(250);
+pub const RELAY_EVERY: Duration = Duration::from_millis(100);
+
+/// The least time between two reads of the pane's rows by a relay, since a
+/// pane changes its size far less often than what it shows.
+const ROWS_EVERY: Duration = Duration::from_secs(1);
 
 /// The bound on each call of a relay, which herdr answers in
 /// milliseconds: a read that waits holds the person's screen.
@@ -1020,6 +1027,7 @@ impl Herdr {
     /// watch never takes a process the open did not keep, the program run
     /// again by herdr's restore after its own restart among them; gone
     /// where no record stands (an-agent-lives-until-its-machine-sends-its-exit).
+    /// Out of reach where the host can arm no notice now.
     /// For a start whose open went unanswered, its pane's exit once what
     /// the open left is found; until then its sender is out of reach, in
     /// the look's words, and gone once nothing of it runs. Out of reach too
@@ -1047,7 +1055,8 @@ impl Herdr {
         if let (Some(pid), Some(started)) = (kept.pid, kept.started) {
             return match watch::ProcessWatch::on(pid, started, wake) {
                 Ok(watch) => Box::new(watch),
-                Err(_) => gone(),
+                Err(exit::Unarmed::Gone) => gone(),
+                Err(exit::Unarmed::Lost(why)) => lost(why),
             };
         }
         self.pane_watch(&kept.pane, wake)
@@ -2487,6 +2496,8 @@ struct HerdrRelay {
     herdr: Herdr,
     identity: Identity,
     pane: Pane,
+    /// The pane's rows as last read, and when.
+    rows: Option<(Option<u32>, Instant)>,
 }
 
 impl HerdrRelay {
@@ -2509,6 +2520,32 @@ impl HerdrRelay {
         args.extend_from_slice(rest);
         self.herdr.call(&self.pane.socket, &args, RELAY_BOUND)
     }
+
+    /// The pane's rows, by `pane get <pane>`'s `scroll.viewport_rows`, read
+    /// again once [`ROWS_EVERY`] passed; none where herdr gives none. herdr
+    /// gives a pane's width only with its border, in the layout of whoever
+    /// last drew it, so no columns are given.
+    fn rows(&mut self) -> Option<u32> {
+        if let Some((rows, _)) = self.rows.filter(|(_, at)| at.elapsed() < ROWS_EVERY) {
+            return rows;
+        }
+        let rows = match self.on_pane(&["pane", "get"], &[]) {
+            Call::Answered(got) => got["pane"]["scroll"]["viewport_rows"]
+                .as_u64()
+                .and_then(|rows| u32::try_from(rows).ok()),
+            _ => None,
+        };
+        self.rows = Some((rows, Instant::now()));
+        rows
+    }
+
+    /// What the pane shows as `screen`, with its rows.
+    fn shown(&mut self, screen: String) -> RelayScreen {
+        RelayScreen::Shows(ScreenShown {
+            rows: self.rows(),
+            ..ScreenShown::from(screen)
+        })
+    }
 }
 
 impl Relay for HerdrRelay {
@@ -2522,12 +2559,8 @@ impl Relay for HerdrRelay {
         let read = ["--source", "visible", "--format", "ansi"];
         for again in [false, true] {
             match self.on_pane(&["pane", "read"], &read) {
-                Call::Answered(Value::String(screen)) => return RelayScreen::Shows { screen },
-                Call::Answered(other) => {
-                    return RelayScreen::Shows {
-                        screen: other.to_string(),
-                    }
-                }
+                Call::Answered(Value::String(screen)) => return self.shown(screen),
+                Call::Answered(other) => return self.shown(other.to_string()),
                 Call::Refused { code, .. } if code == "server_not_running" => {
                     return RelayScreen::Gone
                 }
@@ -3789,6 +3822,7 @@ impl Terminal for Herdr {
                 herdr,
                 identity: agent.clone(),
                 pane,
+                rows: None,
             })),
             Found::Gone => Err(format!("herdr holds no pane of the agent {agent}")),
             Found::Unknown(reason) => Err(reason),
@@ -3814,6 +3848,38 @@ impl Terminal for Herdr {
             ));
         }
         integration_read(&stdout, kind)
+    }
+
+    /// The hook that herdr's integration for Claude Code writes under its
+    /// configuration home, run with `session`; none for every other kind.
+    fn session_hook(
+        &self,
+        kind: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Result<Option<String>, String> {
+        if kind != "claude" {
+            return Ok(None);
+        }
+        let of = |name: &str| {
+            env.get(name)
+                .or_else(|| self.login().get(name))
+                .filter(|value| !value.is_empty())
+        };
+        let home = of("CLAUDE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .or_else(|| of("HOME").map(|home| Path::new(home).join(".claude")))
+            .ok_or("herdr's hook for `claude` is looked for under its configuration home, and neither CLAUDE_CONFIG_DIR nor HOME is set")?;
+        let hook = home.join("hooks/herdr-agent-state.sh");
+        if !hook.is_file() {
+            return Err(format!(
+                "herdr's hook for `claude`, {}, is not there, so herdr would not learn the agent's state: run `herdr integration install claude` under that configuration home",
+                hook.display()
+            ));
+        }
+        Ok(Some(format!(
+            "bash {} session",
+            crate::shell::quote(&hook.to_string_lossy())
+        )))
     }
 }
 
@@ -4237,7 +4303,10 @@ mod tests {
 
     /// herdr's answer to `pane get <id>`: the pane, by the id asked.
     fn pane_got(call: &HerdrCall<'_>) -> Answer {
-        printed(json!({ "result": { "pane": { "pane_id": call.args[2] } } }))
+        printed(json!({ "result": { "pane": {
+            "pane_id": call.args[2],
+            "scroll": { "viewport_rows": 41 },
+        } } }))
     }
 
     /// The profile over records of its own and a scratch directory, its
@@ -4275,13 +4344,15 @@ mod tests {
             _ => printed(json!({ "result": {} })),
         });
         let mut relay = herdr.relay(&identity()).expect("the pane is found");
-        assert_eq!(relay.every(), Duration::from_millis(250));
+        assert_eq!(relay.every(), Duration::from_millis(100));
         for _ in 0..2 {
             assert_eq!(
                 relay.screen(),
-                RelayScreen::Shows {
-                    screen: "the screen of w1:p2".into()
-                }
+                RelayScreen::Shows(ScreenShown {
+                    rows: Some(41),
+                    ..ScreenShown::from("the screen of w1:p2")
+                }),
+                "its rows as herdr gives them, and neither its columns nor its cursor"
             );
         }
         assert_eq!(relay.typed(&Typed::Text("yes".into())), Ok(()));
@@ -4337,13 +4408,7 @@ mod tests {
         let mut relay = herdr
             .relay(&identity())
             .expect("the pane is found at the ask");
-        assert_eq!(
-            relay.screen(),
-            RelayScreen::Shows {
-                screen: "moved".into()
-            },
-            "{answers:?}"
-        );
+        assert_eq!(relay.screen(), RelayScreen::shows("moved"), "{answers:?}");
         assert_eq!(
             herdr.pane(&identity()).map(|pane| pane.id),
             Some("w3:p1".to_string()),

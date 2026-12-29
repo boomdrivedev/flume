@@ -11,7 +11,7 @@
 //! kind's counted.
 
 use crate::machine::asks::runs::{UncarriedRead, WaitsAgain};
-use crate::start::StartReason;
+use crate::start::{then_words, StartReason};
 use crate::Engine;
 use flume_seams::*;
 
@@ -73,8 +73,8 @@ pub(crate) fn after_uncarried(start: &StartHeld, why: String) -> Option<CarryFro
 
 /// The words the fresh start after the carried start `start` that did not
 /// begin is given, as its cause has them: [`StartReason::Spent`]'s after
-/// a spent agent; after a lost conversation, the retry's words the
-/// carried start was given, which its claim puts after
+/// a spent agent, then what its stage was told before; after a lost
+/// conversation, the retry's words the carried start was given, which its claim puts after
 /// [`StartReason::Lost`]'s; after a resume, the resume's words, which its
 /// claim puts after [`StartReason::Hibernated`]'s.
 pub(crate) fn words_after(start: &StartHeld) -> Option<String> {
@@ -87,7 +87,13 @@ pub(crate) fn words_after(start: &StartHeld) -> Option<String> {
         Some(CarryCause::Hibernated) => {
             start.resumes.last().and_then(|resume| resume.words.clone())
         }
-        _ => Some(StartReason::Spent.words()),
+        _ => {
+            let told = start
+                .words
+                .as_deref()
+                .and_then(|words| StartReason::Carried.rest(words));
+            Some(then_words(StartReason::Spent.words(), told))
+        }
     }
 }
 
@@ -126,7 +132,7 @@ impl Engine {
         }
         let again = words_after(start);
         let carry = after_uncarried(start, words);
-        {
+        let waits = {
             let _room = self.host.room();
             let order = self.queue().next_order();
             self.ask(
@@ -138,7 +144,10 @@ impl Engine {
                     words: again.clone(),
                     carry,
                 },
-            );
+            )
+        };
+        if waits == Some(false) {
+            return false;
         }
         // The ended agent's exit its watch heard is written once its stage
         // no longer runs it, so it holds no room and no place.

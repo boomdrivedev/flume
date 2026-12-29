@@ -57,17 +57,17 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: no_mode_in_any_layer,
         },
         Scenario {
-            name: "agent modes: a bare fix, flume holding fix@1 and fix@2 and no layer giving a mode, runs fix@2, its agent's command carrying the value the profile maps full to, its start's record naming that value, and status giving full from kind",
+            name: "agent modes: a bare fix, flume holding fix@1 to fix@4 and no layer giving a mode, runs fix@4, its agent's command carrying the value the profile maps full to, its start's record naming that value, and status giving full from kind",
             cites: &["22", "32", "154", "162"],
             run: a_bare_fix_in_full,
         },
         Scenario {
-            name: "agent modes: the host's [agents] mode edits over flume's own fix@2's full starts its agent with the value the profile maps edits to, status naming host",
+            name: "agent modes: the host's [agents] mode edits over flume's own fix@4's full starts its agent with the value the profile maps edits to, status naming host",
             cites: &["22", "32", "154", "162"],
             run: the_hosts_mode_over_the_own_kinds,
         },
         Scenario {
-            name: "agent modes: fix@1 named, flume holding fix@1 and fix@2 and no layer giving a mode, starts its agent with no mode, status giving none",
+            name: "agent modes: fix@1 named, flume holding fix@1 to fix@4 and no layer giving a mode, starts its agent with no mode, status giving none",
             cites: &["22", "32", "154", "162"],
             run: an_earlier_own_version_named,
         },
@@ -493,7 +493,7 @@ fn a_bare_fix_in_full(_: &()) -> Outcome {
     let place = launched(&world.engine.launch(&launch("fix", "one", Some("mend it"))))?;
     ensure_eq!(
         place.identity.as_deref(),
-        Some("flume/fix@2"),
+        Some("flume/fix@4"),
         "the kind a bare fix runs"
     );
     let id = World::id("fix", "one");
@@ -527,7 +527,7 @@ fn the_hosts_mode_over_the_own_kinds(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.status(&id)?.identity,
-        Some("flume/fix@2".to_string()),
+        Some("flume/fix@4".to_string()),
         "the kind a bare fix runs"
     );
     ensure_eq!(

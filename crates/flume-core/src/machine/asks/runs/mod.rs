@@ -27,7 +27,7 @@ family!(
     OwnWorkReported, OutlivesBegun, OutlivesReported, SessionReadAgain,
     // Its end.
     RunBegun, RunFailed, StartEnded, StageEnded, StageIdled, LeftInPane, EndedQuiet,
-    RoleRunOver, HoldsDue, HoldsEnded,
+    RunOver, HoldsDue, HoldsEnded,
     // Its hibernation.
     TurnEnded, HibernationClaimed, HibernationLetGo, HibernationEnded, RoundWaited,
     // What its caller is shown.

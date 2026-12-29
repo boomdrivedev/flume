@@ -59,7 +59,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_message_to_a_standing_agent_at_the_watchs_settle,
         },
         Scenario {
-            name: "batch: a message for east/ops while its run's plan ended short needing an answer, its agent kept open, is posted or typed into its session never and handed to none; once a retry answers the stop-short, the next settle posts one notice of it",
+            name: "batch: a message for east/ops while its run's plan ended short needing an answer, its agent kept open, is posted or typed into its session never and handed to none; once a retry answers the stop-short, by a post of its own, the next settle posts one notice of it",
             cites: &["42", "53", "132", "198", "214"],
             run: a_message_while_the_run_waits_on_its_answer,
         },
@@ -407,8 +407,11 @@ fn a_message_while_the_run_waits_on_its_answer(_: &()) -> Outcome {
     world.settle(&run);
     ensure_eq!(
         world.agent.posted(&agent),
-        vec![world.notice(ops, &[&key])?],
-        "the notices once the run took its answer"
+        vec![
+            "The question: Which queue?\n\nThe answer: the main queue".to_string(),
+            world.notice(ops, &[&key])?,
+        ],
+        "the answer, then the notices once the run took it"
     );
     Ok(())
 }

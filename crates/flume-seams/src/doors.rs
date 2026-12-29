@@ -6,9 +6,9 @@
 //! that no form holds through the same functions.
 
 use crate::limits::{
-    Address, Branch, ChartPath, ClaimName, EntryId, List, Name, Priority, SessionId, Span,
+    Address, Branch, ChartPath, ClaimName, EntryId, List, Name, Priority, SessionId,
 };
-use crate::{Contester, Kind, RoundRead, Seconds, UsageWindow, Windows};
+use crate::{Contester, Kind, RoundRead, UsageWindow, Windows};
 use std::collections::{BTreeMap, BTreeSet};
 use weir_engine::{Region, Statechart};
 
@@ -37,11 +37,6 @@ pub fn chart_path(field: &str, path: &str) -> Result<String, String> {
 /// A priority that a caller, a setting or a control gives.
 pub fn priority(field: &str, priority: i64) -> Result<i64, String> {
     Priority::asked(field, priority.into()).map(Priority::get)
-}
-
-/// A span of time that a caller or a setting gives.
-pub fn span(field: &str, seconds: Seconds) -> Result<Seconds, String> {
-    Span::asked(field, seconds).map(Span::seconds)
 }
 
 /// Whether a place of the kind `kind` can be written: its name, its label and

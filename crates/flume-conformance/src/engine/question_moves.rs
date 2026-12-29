@@ -25,6 +25,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stop_short_waited_on,
         },
         Scenario {
+            name: "question moves: a stage flume ended short for its quiet agent takes retry and drop, and no answer",
+            cites: &["44", "130"],
+            run: a_stage_ended_for_its_quiet_agent,
+        },
+        Scenario {
+            name: "question moves: a stage flume ended short for finding no round of its own takes retry and drop, and no answer",
+            cites: &["44", "130"],
+            run: a_stage_ended_for_no_round,
+        },
+        Scenario {
+            name: "question moves: a question of flume's own end that stands with an answer among its moves, as an older flume asked it, takes retry and drop now: an answer to it is answered not done, and a retry done",
+            cites: &["44", "49", "130"],
+            run: a_question_an_older_flume_asked,
+        },
+        Scenario {
             name: "question moves: a statechart decision the place waits on takes answer and drop",
             cites: &["176", "130"],
             run: a_decision,
@@ -254,6 +269,7 @@ pub(super) fn make(
         by: MEMBER.into(),
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
+        answers: None,
     };
     world.drive.commit(&[stored.made_event(&made)])?;
     Ok(id)
@@ -385,6 +401,88 @@ fn a_stop_short_waited_on(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The fix `name` begun, its code stage ended short by flume for its agent,
+/// quiet past its limit with nothing delivered and nothing said.
+fn fix_idled(world: &World, name: &str) -> Result<PlaceId, String> {
+    world.agent.no_send_back();
+    let id = fix_begun(world, name)?;
+    world.settle(&id);
+    world.host.advance(31 * 60);
+    world.settle(&id);
+    let end = world
+        .held(&id)
+        .and_then(|held| held.stages[0].end.clone())
+        .ok_or("the code stage has no end")?;
+    ensure!(end.idle_since.is_some(), "the end is no idle end: {end:?}");
+    Ok(id)
+}
+
+fn a_stage_ended_for_its_quiet_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_idled(&world, "one")?;
+    let asked = question(&world, &id, &asking_key().to_string())?;
+    ensure_eq!(
+        asked.moves,
+        words(&["retry", "drop"]),
+        "the moves of the question of flume's own end"
+    );
+    ensure!(
+        asked
+            .words
+            .as_deref()
+            .is_some_and(|words| words.contains("flume retry fix--one")),
+        "the question's words are not the end's: {:?}",
+        asked.words
+    );
+    Ok(())
+}
+
+fn a_stage_ended_for_no_round(_: &()) -> Outcome {
+    let world = World::new();
+    let id = super::proposing_stages::draft_with_no_round(&world)?;
+    ensure_eq!(
+        question(&world, &id, "stage/draft/1/ended-short")?.moves,
+        words(&["retry", "drop"]),
+        "the moves of the question of flume's own end"
+    );
+    Ok(())
+}
+
+/// The store's question keeps the moves that it was asked with, `answer`
+/// among them, and what it takes now is read from the place's end.
+fn a_question_an_older_flume_asked(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_idled(&world, "one")?;
+    let key = asking_key().to_string();
+    let older = QuestionFacts {
+        moves: words(&["answer", "retry", "drop"]),
+        ..question(&world, &id, &key)?
+    };
+    let asked = stored(&world, &id)?.moves_changed_event(&older, "2026-11-30T09:30:00Z");
+    world.drive.commit(&[asked])?;
+    // The newer flume starts, and settles the place.
+    world.engine().settle(Some(&id));
+    let stands = question(&world, &id, &key)?;
+    ensure_eq!(
+        (stands.id, stands.moves),
+        (older.id, older.moves),
+        "the store's question, as the older flume asked it"
+    );
+    ensure_eq!(
+        taken_now(&world, &id, &key)?,
+        words(&["retry", "drop"]),
+        "the moves the question takes now"
+    );
+    let answer = make_on(&world, &id, &key, "answer", Some("go on"), 1)?;
+    answer_moves(&world)?;
+    answered_not_done(&world, &answer, &["retry and drop", "no answer"])?;
+    let retry = make_on(&world, &id, &key, "retry", None, 2)?;
+    answer_moves(&world)?;
+    answered_done(&world, &retry)?;
+    ensure_eq!(code_runs(&world, &id)?, 2, "the code stage's runs");
+    Ok(())
+}
+
 fn a_decision(_: &()) -> Outcome {
     let world = World::new();
     let id = super::statecharts::to_decision(&world)?;
@@ -458,6 +556,7 @@ fn answered(_: &()) -> Outcome {
             key: Some(asking_key()),
             by: Some("design".into()),
             made: None,
+            answers: None,
         },
     );
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
@@ -562,6 +661,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
         moves: words(&["retry", "drop"]),
         hold: None,
         answer: None,
+        set: None,
     };
     elsewhere.questions = vec![asked.clone()];
     let launch = elsewhere.launched_event().ok_or("no launch")?;
@@ -1230,6 +1330,7 @@ fn a_move_in_an_attached_drives_store(_: &()) -> Outcome {
         by: MEMBER.into(),
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
+        answers: None,
     };
     attached.commit(&[stored.made_event(&made)])?;
     for drive in world.drives.drives()? {

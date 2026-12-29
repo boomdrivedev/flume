@@ -77,7 +77,9 @@ pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
 
 /// `next` with the trace and the spans of `told`, which the events make and
 /// what is decided names none of, and without the asks that it took, which
-/// are said by an event each.
+/// are said by an event each. A time that says nothing goes: since when a
+/// submission waits that waits for nothing, and since when a stage stands
+/// that was not reached. A wait or a state with no time has that of its event.
 fn traced(next: &HeldState, told: &HeldState) -> HeldState {
     let mut next = next.clone();
     next.asks.clear();
@@ -86,6 +88,18 @@ fn traced(next: &HeldState, told: &HeldState) -> HeldState {
         if let (Some(start), Some(told)) = (&mut stage.start, &told.start) {
             start.span.clone_from(&told.span);
         }
+        let unreached = |of: &StageHeld| of.state == StageState::NotReached;
+        if stage.since.is_none() || (unreached(stage) && unreached(told)) {
+            stage.since = told.since;
+        }
+        if stage.state == StageState::WaitingForRoom && stage.wait_recorded.is_none() {
+            stage.wait_recorded = told.wait_recorded;
+        }
+    }
+    let ours = &mut next.submission;
+    match ours.waiting {
+        None => ours.waiting_since = None,
+        Some(_) => ours.waiting_since = ours.waiting_since.or(told.submission.waiting_since),
     }
     next
 }
@@ -114,8 +128,23 @@ pub fn launch<'a>(
     if let Some(chart) = &next.chart {
         turn.transition("start", &chart.state);
     }
-    write(&mut turn, next)?;
+    write(&mut turn, next).map_err(|why| format!("{why}; {}", first(next)))?;
     Ok(turn)
+}
+
+/// What comes first where a place with a history, as an older flume's, is
+/// refused for a fact that no event gives by itself.
+fn first(next: &HeldState) -> &'static str {
+    let ours = &next.submission;
+    if ours.submitting || ours.cut_off {
+        "take the place once the merge queue answered its submission"
+    } else if !ours.earlier.is_empty() {
+        "take the place once the merge queue ended its earlier submissions"
+    } else if next.stages.iter().any(|stage| stage.untaken.is_some()) {
+        "take the place once an agent began with what its retry gave it"
+    } else {
+        "have the flume that the place is in settle it or retry its stage, then take it"
+    }
 }
 
 /// The place's own record: its priority, its stream, and the revisions that
@@ -356,7 +385,7 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
         let given = Hibernates { why: of.why };
         turn.act_given(v10::ActKind::CloseAgent, Some(index), CLOSES, Some(&given));
     }
-    stands(turn, index, stage);
+    stands(turn, next, index);
 }
 
 /// The takes of an answer to a stop-short: each is the hand of its words,
@@ -479,19 +508,26 @@ fn closed(turn: &mut Turn, next: &HeldState, index: usize) {
     }
 }
 
-/// The state that the run `stage` came to, where it is not the turn's.
-fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
+/// The state that the run of the stage at `index` came to, where it is not
+/// the turn's.
+fn stands(turn: &mut Turn, next: &HeldState, index: usize) {
+    let stage = &next.stages[index];
     let was = turn.stages[index].clone();
     let (Some(held), Some(start)) = (&was.start, &stage.start) else {
         return;
     };
-    if was.state == stage.state && end_core(&was) == end_core(stage) {
+    // The same words asked again are a question of their own, by its count.
+    let why = |of: &StartHeld| of.hibernated.as_ref().map(|of| of.why);
+    // A stage that hibernates for another reason hibernates anew.
+    let anew = stage.state == StageState::Hibernating && why(held) != why(start);
+    let same = was.state == stage.state && held.answered == start.answered && !anew;
+    if same && end_core(&was) == end_core(stage) {
         return;
     }
     // A run that began and ended since the last write says both.
     let begun = held.begun_at.is_none() && start.begun_at.is_some();
     if begun && stage.state != StageState::Begun {
-        turn.agent_started(index);
+        turn.agent_started(index, start.inbox);
     }
     let words = stage.end.as_ref().and_then(|end| end.last_words.clone());
     match stage.state {
@@ -503,7 +539,7 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
         // The decision that begins a run gives it the time that it began, so
         // one that has a time already is a recovery.
         StageState::Begun if held.begun_at.is_some() => turn.stage_recovered(index),
-        StageState::Begun => turn.agent_started(index),
+        StageState::Begun => turn.agent_started(index, start.inbox),
         StageState::Stuck if stage.end.is_none() => {}
         StageState::Stuck => {
             if let Some(quiet) = start.first_quiet {
@@ -527,7 +563,13 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
             };
             let end = stage.end.as_ref();
             if let Some(end) = end.or((state == StageState::Repeating).then_some(&repeats)) {
-                turn.stage_ended(index, state, end);
+                let last_words = next.asks.iter().find_map(|ask| match ask {
+                    CallerAsk::LastWords { stage, words } if *stage == index => {
+                        Some(words.as_str())
+                    }
+                    _ => None,
+                });
+                turn.stage_ended(index, state, end, last_words, start.answered);
             }
         }
         _ => {}
@@ -862,11 +904,15 @@ fn acts(turn: &mut Turn, next: &HeldState) {
         turn.act_given(v10::ActKind::TakeBase, None, TAKES, Some(&given));
     }
     if let Some(words) = &ours.waiting {
-        if ours.landing_refused && !turn.submission.landing_refused {
-            turn.landing_refused(v10::LandingOf::Submission, words);
-        } else if turn.submission.waiting != ours.waiting {
-            turn.submission_blocked(words);
-        }
+        let refused = ours.landing_refused && !turn.submission.landing_refused;
+        let blocked = turn.submission.waiting != ours.waiting;
+        turn.begun_at(ours.waiting_since, |turn| {
+            if refused {
+                turn.landing_refused(v10::LandingOf::Submission, words);
+            } else if blocked {
+                turn.submission_blocked(words);
+            }
+        });
     }
 }
 
@@ -893,12 +939,12 @@ fn stage(turn: &mut Turn, next: &HeldState, index: usize) {
         if let (Some(start), Some(by)) = (&stage.start, by.map(|of| of.by)) {
             turn.resumed(index, by, &resume_file(start));
             start_goes_on(turn, index, start);
-            stands(turn, index, stage);
+            stands(turn, next, index);
         }
     } else if let Some(start) = stage.start.as_ref().filter(|_| !same_run(&was, stage)) {
         begin(turn, next, index, start);
         start_goes_on(turn, index, start);
-        stands(turn, index, stage);
+        stands(turn, next, index);
     }
     if stage.state == StageState::Refused
         && (was.state, &was.refused_part, &was.refused_setting)
@@ -934,7 +980,11 @@ fn room(turn: &mut Turn, index: usize, stage: &StageHeld, room: &RoomWait) {
         (held.order, &held.words, &held.carry) == (room.order, &room.words, &room.carry)
     });
     if !stands || !same {
-        turn.room_wait(index, room, stage.counts.as_ref());
+        // One that stands already keeps the time that it has.
+        let since = stage.since.filter(|_| !stands);
+        turn.begun_at(since, |turn| {
+            turn.room_wait(index, room, stage.counts.as_ref());
+        });
         return;
     }
     let looked = held.is_some_and(|held| {
@@ -979,6 +1029,8 @@ fn start_file(start: &StartHeld) -> StartFile {
         program: start.program.clone(),
         settings: start.settings.clone(),
         start_record: start.start_record.clone(),
+        holds: start.holds.clone(),
+        standing: start.standing.clone(),
         from: start.from.clone(),
         pool_from: start.account.as_ref().and_then(|of| of.pool_from),
         group: start.group.clone(),
@@ -1275,6 +1327,11 @@ fn over(turn: &mut Turn, next: &HeldState) {
         return;
     };
     if of(&turn.phase).is_none() {
+        // The withdrawal that the drop began is over: what the merge queue
+        // did not take out, the place's open submission or take says.
+        if let Some(act) = turn.open_act("withdraw", None).map(|act| act.id.clone()) {
+            turn.act_ended(&act, v10::ActResult::Done, None);
+        }
         let said = next.ends.iter().rev().find_map(|end| match &end.of {
             EndOf::Nothing { words, head } => Some((words, head, true)),
             EndOf::Over { words, head, .. } => Some((words.as_ref()?, head, false)),
@@ -1420,7 +1477,11 @@ fn waits(turn: &mut Turn, next: &HeldState) {
 fn waits_over(turn: &mut Turn, next: &HeldState) {
     let next = next.waiting.as_ref().filter(|_| next.phase == Phase::Live);
     let stands = match (&turn.waiting, next) {
-        (Some(was), Some(next)) => was.on.same_move(&next.on),
+        // A question asked again has a wait of its own, from when it was.
+        (Some(was), Some(next)) => {
+            let again = next.on.why == Waits::Answer && was.on.since != next.on.since;
+            was.on.same_move(&next.on) && !again
+        }
         _ => false,
     };
     let person = turn.waits.iter().find(|wait| wait.caller);
@@ -1462,12 +1523,13 @@ fn questions(turn: &mut Turn, next: &HeldState) {
                 facts.words.as_deref(),
                 facts.addressee.clone(),
                 moves.collect(),
+                facts.set.as_ref(),
             );
         }
         let open = held.as_ref().is_none_or(|held| !held.answered);
         if let Some(answer) = facts.answer.filter(|_| open) {
             let id = held.map_or(facts.id, |held| held.id);
-            turn.answered(&id, &answer.words, &[], answer.by);
+            turn.answered(&id, answer, &[]);
         }
     }
 }
@@ -1478,15 +1540,24 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
         let Some(was) = turn.stages.get(index).map(|stage| stage.round.clone()) else {
             continue;
         };
-        if was == stage.round {
-            continue;
-        }
         let name = stage.name.clone();
         let id = turn
             .waits
             .iter()
             .find(|wait| wait.on == "round" && wait.stage.as_deref() == Some(&name))
             .map(|wait| wait.id.clone());
+        if was == stage.round {
+            // The accept that resumed an agent cut off ends its stage too, and
+            // the wait that began since. A fresh start holds no round, so the
+            // wait of the start before it is over.
+            let ends = matches!(stage.state, StageState::Delivered | StageState::Finished);
+            let fresh = was.is_none();
+            let taken = was.and_then(|was| was.taken).filter(|_| ends);
+            if let Some(id) = id.filter(|_| fresh || taken.is_some()) {
+                turn.wait_ended(&id, taken);
+            }
+            continue;
+        }
         let Some(round) = &stage.round else {
             if let Some(id) = id {
                 turn.wait_ended(&id, None);
@@ -1506,7 +1577,8 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
                 on: "round",
                 stage: Some(name),
                 since: round.since,
-                round_from: Some(round.began),
+                words: crate::round::why_it_waits(round),
+                round_from: crate::round::began_at_entry(stage, before),
                 origin: next.place.claims_origin.clone(),
                 ..Wait::default()
             }),

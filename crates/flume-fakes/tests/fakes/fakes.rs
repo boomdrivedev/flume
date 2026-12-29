@@ -444,8 +444,10 @@ fn the_agents_modes_are_scripted() {
         let command = agent.command(
             folder,
             &Settings::default(),
+            None,
             mode,
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             None,
             &BTreeMap::new(),
             &place_ref(),
@@ -543,8 +545,10 @@ fn the_agent_names_its_mode_at_its_first_prompt() {
         let command = agent.command(
             folder,
             &Settings::default(),
+            None,
             Some("all"),
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             None,
             &BTreeMap::new(),
             &place_ref(),
@@ -678,7 +682,9 @@ fn the_agents_command_resumes_the_session_it_is_given() {
             "/state/fix--one",
             &Settings::default(),
             None,
+            None,
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             resume,
             &BTreeMap::new(),
             &place_ref(),
@@ -720,7 +726,9 @@ fn the_agents_word_names_the_session_it_resumes() {
             folder,
             &Settings::default(),
             None,
+            None,
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             resume,
             &BTreeMap::new(),
             &place_ref(),
@@ -890,7 +898,9 @@ fn a_carried_start_scripted_to_end_before_its_word() {
             folder,
             &Settings::default(),
             None,
+            None,
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             resume,
             &BTreeMap::new(),
             &place_ref(),
@@ -957,7 +967,9 @@ fn the_agents_efforts_are_scripted() {
                 ..Settings::default()
             },
             None,
+            None,
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             None,
             &BTreeMap::new(),
             &place_ref(),
@@ -1024,7 +1036,9 @@ fn the_agents_own_settings_are_scripted() {
             folder,
             &Settings::default(),
             None,
+            None,
             own,
+            &flume_seams::Held::default(),
             None,
             &BTreeMap::new(),
             &place_ref(),
@@ -1228,6 +1242,35 @@ fn submit_holds_no_wait_and_a_step_decides() {
             .collect::<Vec<_>>(),
         vec!["submit", "inbox", "step", "inbox", "inbox", "confirm", "inbox", "confirm"]
     );
+}
+
+/// seam-fakes' "A test's count of the asks".
+#[test]
+fn the_fake_queue_counts_what_it_is_asked() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    let queue = FakeMergeQueue::new(git.clone());
+    for branch in ["fix/one", "fix/two"] {
+        git.set_branch("/r", branch, &base);
+        git.commit("/r", branch, &["a"]);
+    }
+    let open = queue.hand_submission("/r", "fix/one", "main", SubmissionState::Waiting);
+    let heard = |branch: &str| queue.heard("/r", "main", branch);
+    let found = Some(ReadAcross::from(SubmissionRead::Found { submission: open }));
+    assert_eq!(heard("fix/one"), found);
+    assert_eq!(heard("fix/one"), found);
+    assert_eq!(queue.asks(), vec!["status main"], "two reads of one record");
+    queue.hand_submission("/r", "fix/two", "main", SubmissionState::Waiting);
+    assert_eq!(heard("fix/one"), found);
+    assert_eq!(queue.asks().len(), 2, "once main's records moved");
+    assert_eq!(heard("fix/none"), Some(SubmissionRead::None.into()));
+    assert_eq!(queue.asks().len(), 2, "a branch submitted nowhere");
+    queue.hear_nothing();
+    assert_eq!(heard("fix/one"), None);
+    assert_eq!(queue.asks().len(), 2, "with nothing heard");
+    assert_eq!(queue.log.count("heard"), 5, "the reads of what was heard");
+    queue.hear_again();
+    assert_eq!(heard("fix/one"), found);
 }
 
 #[test]
@@ -2447,6 +2490,7 @@ fn the_roles_its_sources_declare() {
         brief: None,
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: answers.map(str::to_string),
         answerer,
@@ -3118,6 +3162,7 @@ fn kind_at(name: &str, version: u32) -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -3449,6 +3494,7 @@ fn kind_named(name: &str) -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -3753,6 +3799,7 @@ fn the_hosts_shares_and_layers_are_scripted() {
             key: "streams.work.agents".into(),
             pin: "streams.work.agents".into(),
         }],
+        left_out: None,
     };
     host.set_configuration(configuration.clone());
     assert_eq!(host.configuration(), configuration);
@@ -3993,6 +4040,7 @@ fn the_fake_kinds_reads_a_held_statechart() {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: Some(statechart.clone()),
     };
     kinds.set_kinds("/r", vec![review.clone()]);
@@ -5200,6 +5248,27 @@ fn the_fake_merge_queue_gives_an_open_entry_back() {
     let second = worktree(git.commit("/r", "fix/one", &["b"]));
     assert_ne!(submit(&second), entry, "a new head's entry");
     assert_eq!(queue.submissions("/r", "fix/one").len(), 2);
+}
+
+/// The fake keeps the subject that each submission was given, and tells one
+/// submission from another by its place, launch and number, never by the
+/// subject (flume-lands-a-place-under-its-title-and-its-kinds-type).
+#[test]
+fn the_fake_merge_queue_tells_submissions_apart_without_their_subject() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    let queue = FakeMergeQueue::new(git.clone());
+    queue.reads_numbers();
+    let head = worktree(git.commit("/r", "fix/one", &["a"]));
+    let under = |subject: &str| SubmissionOf {
+        subject: Some(subject.into()),
+        ..a_submission()
+    };
+    let submit = |of: &SubmissionOf| submitted(queue.submit(&place_ref(), of, &head, 0)).id;
+    let first = submit(&under("fix: one"));
+    assert_eq!(submit(&under("chore: one")), first, "asked again");
+    assert_eq!(queue.asked_as(), [under("fix: one"), under("chore: one")]);
 }
 
 /// seam-fakes' "Another priority at the same head".

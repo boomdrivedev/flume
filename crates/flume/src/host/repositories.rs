@@ -16,20 +16,31 @@
 //! reads them when it is made, so a restart loses none of it
 //! (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 //! "Nothing given" differs from "given and empty": with no such event,
-//! nothing is held, and no socket sends any drive's repositories.
+//! nothing is held. A computer with no runner is such a one, and no client
+//! ever says there which repositories it has. So while nothing was given,
+//! [`finder`] finds them: of the repositories registered to each drive in
+//! the accounts' `host.toml` files, those whose clone stands under `[host]
+//! clones`, where flume finds an offer's repository, each by the name the
+//! drive knows it by and with no path. They are held in memory alone, and a
+//! client's first ask stands in their place.
 //!
-//! What is held goes through a `tokio::sync::watch` channel that each
-//! socket to the cloud follows, as the capacity does
+//! What is given and what is found go through one `tokio::sync::watch`
+//! channel that each socket to the cloud follows, as the capacity does
 //! ([`super::socket`]).
 
+use super::{attach, clones, socket};
+use crate::resident::{subject, Say};
 use flume_host_socket::{check, Refused};
 use flume_seams::host_store::{v1, Event};
 use flume_seams::{rfc3339_of, HostRecords};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::sync::watch;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::sync::{watch, Notify};
+use tokio::time::{sleep_until, Instant};
+use weir_resident::tasks::Tasks;
 
 /// The full name of the message each drive and its names are checked as.
 const MESSAGE: &str = "v2.Repositories";
@@ -38,11 +49,47 @@ const MESSAGE: &str = "v2.Repositories";
 /// drive that has none is left out.
 pub type Held = BTreeMap<String, Vec<String>>;
 
-/// The repositories a client gave, which each socket follows: none where no
-/// ask ever gave any, or each drive's.
+/// How long [`finder`] waits after the start of one read before the next,
+/// where no write of a `host.toml` stirs it: a clone made or removed is
+/// told of by nothing
+/// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+pub const EVERY: Duration = Duration::from_secs(60);
+
+/// What [`finder`] reads at each read: the root of the host's clones, as the
+/// host's configuration names it then, or none, and the accounts' folder;
+/// or why the configuration does not read.
+pub type ReadRoots = Arc<dyn Fn() -> Result<(Option<PathBuf>, PathBuf), String> + Send + Sync>;
+
+/// What each socket tells the cloud of: the repositories a client gave,
+/// none where no ask ever gave any, and those found on the computer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tells {
+    given: Option<Held>,
+    /// Each drive whose registered repositories are known, one that has no
+    /// clone of them among them, with none.
+    found: Held,
+}
+
+impl Tells {
+    /// The repositories to tell the drive `drive` of: once a client gave
+    /// any, those it gave the drive, or none; before, those found for it.
+    /// `None` where nothing is known, so nothing is told: an empty list
+    /// would end the computer's registration of each repository it has.
+    pub fn of(&self, drive: &str) -> Option<Vec<String>> {
+        match &self.given {
+            Some(given) => Some(given.get(drive).cloned().unwrap_or_default()),
+            None => self.found.get(drive).cloned(),
+        }
+    }
+}
+
+/// The repositories of the computer's drives, which each socket follows:
+/// those a client gave, and those found while none gave any.
 pub struct Repositories {
     records: Arc<dyn HostRecords>,
-    sender: watch::Sender<Option<Held>>,
+    sender: watch::Sender<Tells>,
+    /// Told of each write of a `host.toml` that flume host makes.
+    stirs: Arc<Notify>,
     /// Held while an ask is taken, so asks at once are taken one at a time.
     giving: Mutex<()>,
 }
@@ -63,20 +110,40 @@ impl Repositories {
         };
         let holder = Repositories {
             records,
-            sender: watch::Sender::new(held),
+            sender: watch::Sender::new(Tells {
+                given: held,
+                found: Held::new(),
+            }),
+            stirs: Arc::default(),
             giving: Mutex::new(()),
         };
         (holder, words)
     }
 
     /// The channel each socket follows.
-    pub fn follow(&self) -> watch::Receiver<Option<Held>> {
+    pub fn follow(&self) -> watch::Receiver<Tells> {
         self.sender.subscribe()
     }
 
-    /// What is held now.
+    /// What a client gave, as it is held now.
     pub fn held(&self) -> Option<Held> {
-        self.sender.borrow().clone()
+        self.sender.borrow().given.clone()
+    }
+
+    /// What a socket tells once flume host wrote a `host.toml`, so that
+    /// [`finder`] reads it at once.
+    pub fn stirs(&self) -> Arc<Notify> {
+        self.stirs.clone()
+    }
+
+    /// Holds `found` in place of what was found before; the channel moves
+    /// only where they differ.
+    pub fn find(&self, found: Held) {
+        self.sender.send_if_modified(|tells| {
+            let moves = tells.found != found;
+            tells.found = found;
+            moves
+        });
     }
 
     /// Takes an ask's drives whole, in place of every drive's held before:
@@ -104,11 +171,116 @@ impl Repositories {
             .record(&changes(stood.as_ref(), &given))
             .map_err(kept)?;
         let next = Some(some_named(given));
-        if *self.sender.borrow() != next {
-            self.sender.send_replace(next);
-        }
+        self.sender.send_if_modified(|tells| {
+            let moves = tells.given != next;
+            tells.given = next;
+            moves
+        });
         Ok(())
     }
+}
+
+/// Starts the finder on `tasks`, so it ends with them: while no client gave
+/// `holder` any repositories, it holds there what [`found`] finds, by the
+/// root of the clones and the accounts' folder that `read` gives, at its
+/// start, at each write of a `host.toml` by flume host and [`EVERY`] after
+/// each read. Each line goes through [`subject`] to `lines`, once while its
+/// words stand. What cannot be read leaves what was found before.
+pub fn finder(holder: Arc<Repositories>, read: ReadRoots, tasks: &Tasks, lines: Say) {
+    let say = subject(lines);
+    let on = tasks.clone();
+    tasks.spawn(move |stop| async move {
+        let mut said: BTreeSet<String> = BTreeSet::new();
+        loop {
+            let next = Instant::now() + EVERY;
+            if holder.held().is_none() {
+                let reading = read.clone();
+                let read = crate::resident::core(&on, move || {
+                    let (root, accounts) = reading()?;
+                    found(root.as_deref(), &accounts)
+                })
+                .await
+                .and_then(|read| read);
+                let words = match read {
+                    Ok((found, words)) => {
+                        holder.find(found);
+                        words
+                    }
+                    Err(why) => vec![format!(
+                        "the repositories this computer has are not read, so its drives are told of no change: {why}"
+                    )],
+                };
+                for words in words.iter().filter(|words| !said.contains(*words)) {
+                    say(words);
+                }
+                said = words.into_iter().collect();
+            }
+            tokio::select! {
+                biased;
+                () = stop.cancelled() => return,
+                () = holder.stirs.notified() => {}
+                () = sleep_until(next) => {}
+            }
+        }
+    });
+}
+
+/// The repositories the computer can work in: for each drive that a
+/// `host.toml` under `accounts` names and holds registered repositories
+/// for, those with a clone under `root`, each by the name the file gives,
+/// once and sorted; with the words of each file that does not read and of
+/// each drive whose list is no `v2.Repositories`. Such a drive is left out,
+/// as is every drive where no root is named or its folder is not there, so
+/// nothing is told of it
+/// (flume-hosts-clone-is-the-hosts-one-clone-of-a-repository,
+/// flume-host-keeps-each-drives-registered-repositories-in-host-toml).
+fn found(root: Option<&Path>, accounts: &Path) -> Result<(Held, Vec<String>), String> {
+    let (mut found, mut words) = (Held::new(), vec![]);
+    let Some(root) = root.filter(|root| root.is_dir()) else {
+        return Ok((found, words));
+    };
+    let files = attach::account_files(accounts).map_err(|error| {
+        format!(
+            "the accounts folder {} cannot be read: {error}",
+            accounts.display()
+        )
+    })?;
+    for file in files {
+        let attachment = match weir_attach::read_attachment(&file) {
+            Ok(Some(attachment)) => attachment,
+            Ok(None) => continue,
+            Err(error) => {
+                words.push(format!(
+                    "the drives of {} are told of no repository of this computer: {error}",
+                    file.display()
+                ));
+                continue;
+            }
+        };
+        for drive in attachment.drives {
+            if drive.id == flume_seams::HOST_STORE || found.contains_key(&drive.id) {
+                continue;
+            }
+            let Some(names) = socket::registered_names(&attachment.tools, &drive.id) else {
+                continue;
+            };
+            let names: BTreeSet<String> = names
+                .into_iter()
+                .filter(|name| clones::clone_of(root, name).is_some())
+                .collect();
+            let one = Held::from([(drive.id, names.into_iter().collect())]);
+            let refused = refusals(&one);
+            if refused.is_empty() {
+                found.extend(one);
+            } else {
+                words.push(format!(
+                    "a drive is told of no repository of this computer: {}",
+                    refused.join("; ")
+                ));
+            }
+        }
+    }
+    Ok((found, words))
 }
 
 /// The events that make `given` stand where `stood` does: one for each drive
@@ -372,6 +544,85 @@ mod tests {
         holder.give(ask(&[])).expect("taken");
         let (empty, _) = Repositories::over(store);
         assert_eq!(empty.held(), holding(&[]), "given and empty");
+    }
+
+    /// drive-repositories' "A computer with no runner", "A registered
+    /// repository with no clone" and "A drive whose repositories the cloud
+    /// has not sent": what is found is each drive's registered repositories
+    /// that have a clone, by the drive's names; and a client's ask stands
+    /// in its place.
+    #[test]
+    fn the_repositories_found_are_the_registered_ones_with_a_clone() {
+        let scratch = std::env::temp_dir().join(format!("flume-found-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let (root, accounts) = (scratch.join("clones"), scratch.join("accounts"));
+        for name in ["atlas", "unregistered"] {
+            let bare = root.join(format!("example/{name}/{name}.git"));
+            std::fs::create_dir_all(bare.join("objects")).expect("objects");
+            std::fs::create_dir_all(bare.join("refs")).expect("refs");
+            std::fs::write(bare.join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+        }
+        let drive = |id: &str| weir_attach::Drive {
+            id: id.into(),
+            name: None,
+            stores: vec![],
+        };
+        let tools = toml::from_str(
+            "[registered_repositories]\ndrv-a = [\"example/tools\", \"example/atlas\"]\ndrv-b = [\"example/tools\"]\n",
+        )
+        .expect("the tools' keys");
+        let file = accounts.join("acct-1").join("host.toml");
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the account's folder");
+        weir_attach::write_attachment(
+            &file,
+            &weir_attach::Attachment {
+                host_id: "hst-0123456789abcdef0123456789abcdef".into(),
+                account_id: "acct-1".into(),
+                cloud_origin: weir_attach::Origin::read("https://cloud.example")
+                    .expect("an origin"),
+                drives: vec![drive("drv-a"), drive("drv-b"), drive("drv-c")],
+                tools,
+            },
+        )
+        .expect("host.toml written");
+
+        let (held, words) = found(Some(&root), &accounts).expect("found");
+        assert_eq!(words, Vec::<String>::new());
+        assert_eq!(
+            Some(held.clone()),
+            holding(&[("drv-a", &["example/atlas"]), ("drv-b", &[])])
+        );
+        let nothing = Ok((Held::new(), vec![]));
+        assert_eq!(found(None, &accounts), nothing, "no root named");
+        assert_eq!(found(Some(&scratch.join("gone")), &accounts), nothing);
+
+        let (holder, _) = Repositories::over(Arc::new(FakeDriveStore::default()));
+        let mut following = holder.follow();
+        holder.find(held.clone());
+        let tells = following.borrow_and_update().clone();
+        assert_eq!(tells.of("drv-a"), Some(vec!["example/atlas".to_string()]));
+        assert_eq!(tells.of("drv-b"), Some(vec![]), "no clone of its own");
+        assert_eq!(tells.of("drv-c"), None, "not known");
+        assert_eq!(holder.held(), None, "found, and given by none");
+        holder.find(held);
+        assert!(!following.has_changed().expect("the channel"), "alike");
+
+        holder
+            .give(ask(&[("drv-b", &["example/tools"])]))
+            .expect("taken");
+        let tells = following.borrow_and_update().clone();
+        assert_eq!(tells.of("drv-a"), Some(vec![]));
+        assert_eq!(tells.of("drv-b"), Some(vec!["example/tools".to_string()]));
+
+        // A file that does not read is said, and tells no drive anything.
+        std::fs::write(&file, "format = 3\n").expect("a file that does not read");
+        let (held, words) = found(Some(&root), &accounts).expect("found");
+        assert_eq!(held, Held::new());
+        assert!(
+            words.len() == 1 && words[0].contains("host.toml"),
+            "{words:?}"
+        );
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     #[test]

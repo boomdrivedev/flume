@@ -110,13 +110,18 @@ A carried start read never begun, or whose agent came up otherwise than
 its record, SHALL not be delivered: its agent SHALL be ended once quiet
 and the stage started afresh at once, carrying nothing, counting no
 bound and waiting on no caller, its words those its cause gives, a spent
-agent's or a lost conversation's with the retry's after them, and status
+agent's with what its stage was told before after them, or a lost conversation's with the retry's after them, and status
 saying why (35, 49, 112, 146, 161).
 
 #### Scenario: No such conversation
 
 - **WHEN** a carried code start's program finds no such conversation and ends before it says it started
 - **THEN** no end is delivered, code starts afresh at once with flume's words, status says the conversation could not be carried and why, and the kind's bound is not counted (S79)
+
+#### Scenario: Words given before the carried start
+
+- **WHEN** the engine scenario "retry: words outlive a carried start that never begins" has a code start retried with words stop at its account's usage limit, and its carried start end before it says it started
+- **THEN** the fresh start's prompt holds flume's words, then the retry's, each once
 
 #### Scenario: Another session
 
@@ -234,8 +239,7 @@ and a lost conversation's fresh start, SHALL open only once the agent
 profile's live answers that no process runs the conversation. While it
 answers that one does, or cannot read it, the stage SHALL wait for room
 with each process or what could not be read, flume adopting, ending,
-signalling and sending nothing to any process, and each settle SHALL ask
-again (30, 49, 70, 207).
+signalling and sending nothing to any process (30, 49, 70, 207).
 
 #### Scenario: A lost talk whose session a person runs by hand
 
@@ -261,6 +265,19 @@ again (30, 49, 70, 207).
 
 - **WHEN** a lost talk's transcript cannot be read and its session is scripted live
 - **THEN** talk's fresh start waits as the carried one would, and starts afresh once the session ends (49, 207)
+
+### Requirement: A stage that waits on its conversation is read again as its turn comes
+
+The seats' queue SHALL ask again whether a process runs the conversation of
+a stage that waits on it once that stage is the one that would start. While
+one does, the stage after it SHALL take its turn. It SHALL ask nothing about
+a stage that the host has no room for (70, 207;
+flume-host-decides-each-places-events-in-turn).
+
+#### Scenario: No room for it
+
+- **WHEN** the conformance scenario "carried conversations: a talk that waits on its session is asked about only once the host has room for it" has a lost talk wait on process 4242 on a host at its bound, and the seats wake three times, then once more with room
+- **THEN** the fake agent's live is asked nothing while the host is at its bound, and is asked again once it has room (207; core.10)
 
 ### Requirement: Status gives a resume's conversation
 

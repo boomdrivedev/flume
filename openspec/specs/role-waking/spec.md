@@ -320,8 +320,9 @@ and status SHALL name both (3, 4, 132, 193).
 
 ### Requirement: A role's run is over at its delivery
 
-Once a role's run's last stage delivers, the settle that reads it SHALL
-declare the run done, with no caller's word, and tidy it, so a later end
+Once a role's run's last stage, not manual, delivers, the settle that
+reads it SHALL declare the run done, with no caller's word, as it does any
+place whose kind lands nothing, and tidy it, so a later end
 pending for the address wakes another run. A run whose kind lands SHALL
 instead be submitted as any place is, never declared done, and tidied
 once it lands or is dropped (63, 114, 132).
@@ -564,3 +565,12 @@ SHALL be found by its role, whatever name its place has (3, 132, 193).
 
 - **WHEN** a run of `east/planner` stands as `turn--planner`, launched while the role's entry named it `planner`, the entry then names no name, and an end comes for the address
 - **THEN** no run is launched, and the end is delivered into that run's pane
+
+### Requirement: A role's entry gives its intent's words
+
+An entry that gives its run an `intent` MAY give the intent's words as `intent_brief`, a text, which its run's launch SHALL carry. An `intent_brief` with no `intent` SHALL declare nothing for the address, naming the key.
+
+#### Scenario: Words in a role's entry
+
+- **WHEN** the unit test `a_roles_entry_gives_its_intents_words` reads an entry with both keys, and one with `intent_brief` alone
+- **THEN** the first's run holds the words as written, and the second is at fault naming `intent_brief`

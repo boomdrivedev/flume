@@ -161,7 +161,7 @@ impl Engine {
             .history
             .head(&place.repository, &place.branch)
             .unwrap_or_else(|| place.base_revision.clone());
-        match change.read_change(&place.repository, &head, &place.name) {
+        match self.change_read(change.as_ref(), place, &head) {
             ChangeRead::Read { facts } => Some(facts),
             ChangeRead::CouldNotRead { .. } => None,
         }
@@ -352,7 +352,7 @@ pub(crate) fn state_words(
     // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     // One that hibernates by the person's round says so
     // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-    if crate::round::waits_on_round(held).is_some() {
+    if crate::chart::first_at(held, crate::round::waits_on_round).is_some() {
         return "waits on the person's round".into();
     }
     if held
@@ -360,6 +360,17 @@ pub(crate) fn state_words(
         .is_some_and(|index| held.stages[index].state == StageState::Hibernating)
     {
         return "hibernating".into();
+    }
+    // An agent that was cut off left its work undone, whatever of it was
+    // accepted
+    // (flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
+    let left = |held: &HeldState, index: usize| {
+        let stage = &held.stages[index];
+        let end = stage.end.as_ref();
+        stage.state == StageState::EndedShort && end.is_some_and(crate::round::cut_off)
+    };
+    if crate::chart::first_at(held, left).is_some() {
+        return "cut off".into();
     }
     if let Some(waiting) = &waiting {
         return wait_word(waiting.on.why).into();
@@ -398,7 +409,14 @@ pub(crate) fn state_words(
         return "submitted".into();
     }
     match at {
-        Some(index) => word(&held.stages[index].state),
+        // An exit that its kind took is said as itself, with where it went
+        // (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+        Some(index) => {
+            let stage = &held.stages[index];
+            let ran = stage.end.as_ref().and_then(|end| end.ran.as_ref());
+            ran.and_then(Ran::taken)
+                .unwrap_or_else(|| word(&stage.state))
+        }
         None => word(&StageState::NotReached),
     }
 }
@@ -417,6 +435,10 @@ mod tests {
             claims_origin: None,
             launch_id: None,
             take_up: None,
+            title: None,
+            goals: None,
+            intent_brief: None,
+            rules: vec![],
             notes_of: None,
             id: PlaceId::new("/d/places/1/train--spring"),
             repository: "/r".into(),
@@ -432,6 +454,7 @@ mod tests {
                 label: None,
                 fix: None,
                 fix_limit: None,
+                lands_as: None,
                 statechart: None,
             },
             declared: Declared::Repository,

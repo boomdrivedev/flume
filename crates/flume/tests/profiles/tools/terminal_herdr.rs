@@ -669,6 +669,8 @@ impl TestServer {
                 .map(|(name, value)| (name.to_string(), value.to_string())),
         );
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: self.scratch.path("bin/claude").to_string_lossy().into(),
             args: vec![],
             env: variables,
@@ -2090,7 +2092,9 @@ fn a_nix_wrapped_claude_starts_under_herdr_from_the_agent_profile() {
         &server.folder(),
         &settings,
         None,
+        None,
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         &env,
         &place,
@@ -2170,8 +2174,10 @@ fn instructions_of_many_lines_start_under_herdr_by_the_agent_profiles_file() {
     let command = claude.command(
         &server.folder(),
         &settings,
+        Some(instructions),
         None,
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         &stand_in.env,
         &server.place("fix--one"),
@@ -3535,8 +3541,10 @@ impl Agent for StandIn {
         &self,
         _folder: &str,
         _settings: &Settings,
+        _standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
+        _holds: &flume_seams::Held,
         _resume: Option<&str>,
         _env: &BTreeMap<String, String>,
         _place: &PlaceRef,
@@ -3553,6 +3561,8 @@ impl Agent for StandIn {
         ]);
         env.extend(self.env.clone());
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: self.program.clone(),
             args: vec![],
             env,
@@ -5657,7 +5667,7 @@ fn relay_types_each_of_flumes_key_names_into_a_pane() {
     });
     assert_eq!(&fs::read(&cat).expect("what cat read")[before..], b"ab");
     assert!(
-        matches!(relay.screen(), RelayScreen::Shows { .. }),
+        matches!(relay.screen(), RelayScreen::Shows(_)),
         "the pane reads gone once every key was typed"
     );
 }

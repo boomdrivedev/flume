@@ -3,10 +3,11 @@
 //! kind's stages after its base declares the kind's next version, and a
 //! repository that declares no binding; a stage's repeat, an agents
 //! table's mode, an agents table's session read as no setting, an
-//! elaboration section, the binding from the default branch, a place
+//! elaboration section, a repository's goals and a stage's standing
+//! instructions, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
-//! version with change@1 to change@13, chore@1 and chore@2, and fix@1 and
-//! fix@2 side by side, change@6 to change@13 statechart kinds, what their
+//! version with change@1 to change@15, chore@1 to chore@4, and fix@1 to
+//! fix@4 side by side, change@6 to change@15 statechart kinds, what their
 //! prompts ask, the newest's one way to ask and the mode they give
 //! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5's
 //! OpenSpec commands, change@6's archive check in a scratch copy of the
@@ -21,8 +22,13 @@
 //! change@11's apply with no `partial:` line and its propose writing
 //! tasks that cover all its change names or stopping short, change@12's
 //! verify writing nothing inside the place while the checks run
-//! (a-steps-report-is-written-where-no-gate-reads), and change@13's
-//! window for each stage (each-stage-of-a-kind-declares-its-agents-window);
+//! (a-steps-report-is-written-where-no-gate-reads), change@13's
+//! window for each stage (each-stage-of-a-kind-declares-its-agents-window),
+//! change@14's one commit for each task
+//! (flumes-kinds-make-one-commit-for-each-task-with-its-tick),
+//! and fix@3's and chore@3's paragraph that leaves to the merge queue what
+//! it checks, and the line of change@15, fix@4 and chore@4 on what is written
+//! about a person;
 //! a host's source's listing, its packages and their hashes wherever they
 //! lie, the repository's lock at a revision, a lock written and read back,
 //! and the packages refused at another identity, naming a part outside
@@ -50,6 +56,7 @@ use flume_core::Answer;
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -558,6 +565,180 @@ fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
     assert!(world.store.places().is_empty(), "held state was left");
 }
 
+/// The kinds-profile spec's "A file of the default branch": a source's file is
+/// read beside the declaration at the default branch's head, whatever another
+/// branch holds, and one that cannot be read names its key
+/// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+#[test]
+fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
+    const GOALS: &str = "# Goals\n\nEach page is quick for {{brief}}.\n";
+    let declaring = |file: &str| {
+        let kinds = reviewing("bump", 1, "");
+        format!("[context.goals]\nfile = {file}\n\n{kinds}")
+    };
+    let repository = Repository::new("goals");
+    repository.write(".config/prompts/code.md", "{{brief}}");
+    repository.write("GOALS.md", GOALS);
+    repository.write(DECLARATION, &declaring("\"../GOALS.md\""));
+    let head = repository.commit("the goals");
+    match Weir.read_kinds(&repository.name(), &Revision::new(&head)) {
+        KindsRead::Read { kinds, .. } => assert_eq!(kinds.len(), 1, "the kinds beside it"),
+        other => panic!("the kinds read as {other:?}"),
+    }
+    repository.git(&["checkout", "--quiet", "-b", "work"]);
+    repository.write("GOALS.md", "Goals that the work wrote.\n");
+    repository.commit("other goals on a branch");
+    // With no remote, the default branch is the one checked out.
+    repository.git(&["checkout", "--quiet", "main"]);
+    let goals = ContextSource {
+        gives: ContextGives::File {
+            path: "GOALS.md".into(),
+            text: GOALS.into(),
+        },
+        plugin: None,
+    };
+    assert_eq!(
+        Weir.read_context(&repository.name()),
+        ContextRead::Read {
+            sources: BTreeMap::from([("goals".into(), goals)])
+        }
+    );
+    for (file, says) in [
+        ("3", "a string"),
+        ("\"nowhere.md\"", ".config/nowhere.md is not in"),
+        ("\"../../GOALS.md\"", "lies outside the repository"),
+    ] {
+        repository.write(DECLARATION, &declaring(file));
+        repository.commit(&format!("file = {file}"));
+        match Weir.read_context(&repository.name()) {
+            ContextRead::CouldNotRead { reason } => assert!(
+                reason.contains("context.goals.file: ") && reason.contains(says),
+                "file = {file}: {reason}"
+            ),
+            other => panic!("file = {file} read as {other:?}"),
+        }
+    }
+}
+
+/// The stage-context spec's "A worktree on another branch" and "A clone on
+/// another branch": a repository's context and its binding are read at its
+/// default branch, by the repository's folder and by a worktree's of it alike,
+/// and at origin's where it has a remote
+/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
+#[test]
+fn a_repositorys_context_is_read_at_its_default_branch_from_each_worktree() {
+    let declaring = |place: &str, run: &str| {
+        format!(
+            "[profiles]\nplace = \"{place}\"\n\n[context.goals]\nfile = \"../GOALS.md\"\n\n[context.boom]\nrun = [\"{run}\"]\n"
+        )
+    };
+    let repository = Repository::new("context-worktree");
+    repository.write("GOALS.md", "The goals.\n");
+    repository.write(DECLARATION, &declaring("git-worktree", "boom"));
+    repository.commit("the context");
+    let name = repository.name();
+    let worktree = repository.scratch.path("worktree");
+    let worktree = worktree.to_string_lossy().into_owned();
+    repository.git(&["worktree", "add", "--quiet", "-b", "work", &worktree]);
+    let in_worktree = Path::new(&worktree);
+    std::fs::write(in_worktree.join("GOALS.md"), "Other goals.\n").expect("the goals");
+    std::fs::write(
+        in_worktree.join(DECLARATION),
+        declaring("another", "another"),
+    )
+    .expect("the declaration");
+    repository.git(&["-C", &worktree, "commit", "--quiet", "-am", "another"]);
+
+    let source = |gives| ContextSource {
+        gives,
+        plugin: None,
+    };
+    let goals = source(ContextGives::File {
+        path: "GOALS.md".into(),
+        text: "The goals.\n".into(),
+    });
+    let boom = source(ContextGives::Command {
+        run: vec!["boom".into()],
+    });
+    let read = ContextRead::Read {
+        sources: BTreeMap::from([("goals".into(), goals), ("boom".into(), boom)]),
+    };
+    for folder in [&name, &worktree] {
+        assert_eq!(Weir.read_context(folder), read, "{folder}");
+    }
+    let binding = Weir.read_binding(&name);
+    assert!(matches!(binding, BindingRead::Read { .. }), "{binding:?}");
+    assert_eq!(Weir.read_binding(&worktree), binding);
+
+    // With a remote it is origin's, whatever the clone itself has checked out.
+    let remote = repository.bare_remote();
+    let clone = Repository::clone_of(&remote, Scratch::new("context-clone"));
+    clone.git(&["checkout", "--quiet", "work"]);
+    assert_eq!(Weir.read_context(&clone.name()), read, "origin's");
+    assert_eq!(Weir.read_binding(&clone.name()), binding, "origin's");
+}
+
+/// The kinds-profile spec's "Both formats" and "A file that the revision
+/// lacks", of a stage's standing instructions.
+#[test]
+fn a_stages_standing_instructions_are_read() {
+    const STANDING: &str = "Write no {{word}} twice.\n";
+    let simple = |standing: &str| {
+        format!(
+            "[kinds.bump]\n\n[[kinds.bump.stages]]\nname = \"code\"\nprompt = \"p.md\"\nstanding = \"{standing}\"\ndeliverables = [\"commits\"]\nagents = [{{}}]\n\n[[kinds.bump.stages]]\nname = \"check\"\nprompt = \"p.md\"\ndeliverables = [\"commits\"]\nagents = [{{}}]\n"
+        )
+    };
+    let state = |standing: &str, to: &str| {
+        format!(
+            "machine = \"stage\"\nparams = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"p.md\"{standing} }}\ntransitions = [{{ when = {{ final = \"passed\" }}, to = \"{to}\" }}]\n"
+        )
+    };
+    let chart = |standing: &str| {
+        format!(
+            "[kinds.persona]\nversion = 1\ntitle = \"Persona\"\nbranch = \"persona\"\nlands = false\n\n[kinds.persona.regions.main]\ninitial = \"build\"\n\n[kinds.persona.regions.main.states.build]\n{}\n[kinds.persona.regions.main.states.test]\n{}\n[kinds.persona.regions.main.states.done]\nfinal = true\n",
+            state(&format!(", standing = \"{standing}\""), "test"),
+            state("", "done"),
+        )
+    };
+    let repository = Repository::new("standing");
+    repository.write(".config/p.md", "{{brief}}");
+    repository.write(".config/standing.md", STANDING);
+    let read = |declaration: &str| {
+        repository.write(DECLARATION, declaration);
+        let head = repository.commit("standing instructions");
+        Weir.read_kinds(&repository.name(), &Revision::new(head))
+    };
+    let both = format!("{}\n{}", simple("standing.md"), chart("standing.md"));
+    let KindsRead::Read { kinds, .. } = read(&both) else {
+        panic!("the declaration did not read: {:?}", read(&both));
+    };
+    let of = |name: &str| kinds.iter().find(|kind| kind.name == name).expect(name);
+    let stages: Vec<Option<&str>> = of("bump")
+        .stages
+        .iter()
+        .map(|stage| stage.standing.as_deref())
+        .collect();
+    assert_eq!(stages, [Some(STANDING), None], "the simple kind's");
+    let stages = &of("persona").statechart.as_ref().expect("a chart").stages;
+    assert_eq!(stages["main.build"].standing.as_deref(), Some(STANDING));
+    assert_eq!(stages["main.test"].standing, None);
+    for (declaration, field) in [
+        (simple("nowhere.md"), "kinds.bump.stages[0].standing: "),
+        (
+            chart("nowhere.md"),
+            "kinds.persona.regions.main.states.build.params.standing: ",
+        ),
+    ] {
+        match read(&declaration) {
+            KindsRead::CouldNotRead { reason } => assert!(
+                reason.contains(field) && reason.contains("nowhere.md"),
+                "{field} is not named in {reason}"
+            ),
+            other => panic!("a standing file that is absent read as {other:?}"),
+        }
+    }
+}
+
 /// The kinds-profile spec's "A stage's policy read" and "A policy weir
 /// refuses": a stage's `policy` and its deliverable `claims` are read from
 /// weir's `Stage` alone, and a policy that weir refuses refuses the launch
@@ -650,6 +831,165 @@ fn flumes_own_kinds_end_each_stage_by_itself() {
             );
         }
     }
+}
+
+/// The kinds-profile spec's "Both formats" of a stage's `context`: a
+/// statechart's state gives it in its params, a simple kind's stage in an
+/// entry of its own agents, in the order written, an empty list stays one, and
+/// a stage that gives none has none.
+#[test]
+fn a_stage_lists_its_context() {
+    let simple = |entry: &str| {
+        let stage = |name: &str, entry: &str| {
+            format!(
+                "[[kinds.bump.stages]]\nname = \"{name}\"\nprompt = \"p.md\"\ndeliverables = [\"commits\"]\nagents = [{{ {entry} }}]\n\n"
+            )
+        };
+        stage("code", entry) + &stage("check", "") + &stage("end", "context = []")
+    };
+    let chart = |more: &str| {
+        let state = |name: &str, to: &str, more: &str| {
+            format!(
+                "[kinds.plan.regions.main.states.{name}]\nmachine = \"stage\"\nparams = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"p.md\"{more} }}\ntransitions = [{{ when = {{ final = \"passed\" }}, to = \"{to}\" }}]\n\n"
+            )
+        };
+        format!(
+            "[kinds.plan]\ntitle = \"Plan\"\nlands = false\n\n[kinds.plan.regions.main]\ninitial = \"first\"\n\n{}{}{}[kinds.plan.regions.main.states.done]\nfinal = true\n",
+            state("first", "second", more),
+            state("second", "third", ""),
+            state("third", "done", ", context = []"),
+        )
+    };
+    let read = |declaration: &str| {
+        let repository = Repository::new("context");
+        repository.write(DECLARATION, declaration);
+        repository.write(".config/p.md", "Work.\n\n{{needs}}\n");
+        let at = Revision::new(repository.commit("kinds"));
+        Weir.read_kinds(&repository.name(), &at)
+    };
+    const LIST: &str = "context = [\"goals\", { from = \"boom\", of = \"work\", kinds = [\"invariant\"], most = 3, whole = true }]";
+    let listed = vec![
+        ContextEntry::Name("goals".into()),
+        ContextEntry::Asks(BTreeMap::from([
+            ("from".to_string(), "boom".into()),
+            ("of".to_string(), "work".into()),
+            ("kinds".to_string(), serde_json::json!(["invariant"])),
+            ("most".to_string(), 3.into()),
+            ("whole".to_string(), true.into()),
+        ])),
+    ];
+    let kinds = match read(&(simple(LIST) + &chart(&format!(", {LIST}")))) {
+        KindsRead::Read { kinds, .. } => kinds,
+        refused => panic!("the declaration did not read: {refused:?}"),
+    };
+    let of = |name: &str| {
+        let kind = kinds.iter().find(|kind| kind.name == name);
+        contexts(kind.expect("the kind"))
+            .into_iter()
+            .map(|(_, context)| context)
+            .collect::<Vec<_>>()
+    };
+    let due = vec![Some(listed), None, Some(vec![])];
+    assert_eq!(of("bump"), due, "a simple kind's stages");
+    assert_eq!(of("plan"), due, "a statechart's states");
+    let at_agent = "kinds.bump.stages[0].agents[0].context";
+    let at_params = "kinds.plan.regions.main.states.first.params.context";
+    for (list, fault) in [
+        ("context = \"goals\"", ": must be a list"),
+        ("context = [3]", "[0]: must be a name, or a table"),
+        (
+            "context = [\"goals\", \"\"]",
+            "[1]: must be a name, or a table",
+        ),
+        ("context = [{ of = \"work\" }]", "[0]: must name the source"),
+        ("context = [{ from = 3 }]", "[0]: must name the source"),
+        (
+            "context = [{ from = \"boom\", since = 2026-12-27 }]",
+            "[0]: 2026-12-27 is a time",
+        ),
+    ] {
+        for (declaration, at) in [
+            (simple(list), at_agent),
+            (chart(&format!(", {list}")), at_params),
+        ] {
+            match read(&declaration) {
+                KindsRead::CouldNotRead { reason } => {
+                    assert!(reason.contains(&format!("{at}{fault}")), "{list}: {reason}")
+                }
+                read => panic!("{list} read: {read:?}"),
+            }
+        }
+    }
+    // An agents table that is no stage's own says how agents run, and not
+    // what a stage starts with.
+    let everywhere = format!("[kinds.bump.agents]\n{LIST}\n\n{}", simple(""));
+    match read(&everywhere) {
+        KindsRead::CouldNotRead { reason } => assert!(
+            reason.contains("kinds.bump.agents.context: a stage lists its context itself"),
+            "{reason}"
+        ),
+        read => panic!("a list for every stage read: {read:?}"),
+    }
+}
+
+/// Each stage of `kind`, a statechart's by its path, with its context.
+fn contexts(kind: &Kind) -> Vec<(String, Option<Vec<ContextEntry>>)> {
+    let charted = kind
+        .statechart
+        .iter()
+        .flat_map(|chart| &chart.stages)
+        .map(|(path, stage)| (path.clone(), stage.context.clone()));
+    let simple = kind
+        .stages
+        .iter()
+        .map(|stage| (stage.name.clone(), stage.context.clone()));
+    simple.chain(charted).collect()
+}
+
+/// The kinds-profile spec's "The lists of flume's own kinds": the two newest of
+/// each list what the family's decision gives the stage, in its one order,
+/// and no earlier version lists any
+/// (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+#[test]
+fn flumes_own_stages_list_their_context() {
+    let name = |of: &str| ContextEntry::Name(of.into());
+    let asks = |of: &str, kinds: &[&str]| {
+        ContextEntry::Asks(BTreeMap::from([
+            ("from".to_string(), "boom".into()),
+            ("of".to_string(), of.into()),
+            ("kinds".to_string(), serde_json::json!(kinds)),
+        ]))
+    };
+    let repository = asks("repository", &["invariant", "decision", "assumption"]);
+    let work = asks("work", &["invariant", "decision"]);
+    let whole = vec![
+        name("goals"),
+        repository,
+        name("intent"),
+        name("brief"),
+        work.clone(),
+    ];
+    let builds = vec![name("goals"), name("intent"), name("brief"), work];
+    let due = |named: &str| match named {
+        "change@14's main.propose"
+        | "change@14's main.verify"
+        | "change@15's main.propose"
+        | "change@15's main.verify" => Some(whole.clone()),
+        "change@14's main.apply" | "change@15's main.apply" => Some(vec![]),
+        "chore@3's code" | "fix@3's code" | "chore@4's code" | "fix@4's code" => {
+            Some(builds.clone())
+        }
+        _ => None,
+    };
+    let mut lists = 0;
+    for kind in own_kinds() {
+        for (stage, context) in contexts(&kind) {
+            let named = format!("{}@{}'s {stage}", kind.name, kind.version);
+            lists += usize::from(context.is_some());
+            assert_eq!(context, due(&named), "{named}");
+        }
+    }
+    assert_eq!(lists, 10, "the stages that list a context");
 }
 
 #[test]
@@ -1096,6 +1436,104 @@ fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() 
     }
 }
 
+/// The kinds-profile spec's "A source named" and "A source of another form":
+/// the sources are the default branch's, a repository's kinds and binding read
+/// as they do without them, and a value or a key of another form could not be
+/// read, naming it.
+#[test]
+fn a_repositorys_sources_of_context_are_read() {
+    let none = ContextRead::Read {
+        sources: BTreeMap::new(),
+    };
+    let bare = Repository::new("context-undeclared");
+    bare.write("README.md", "no declaration\n");
+    bare.commit("no declaration");
+    assert_eq!(Weir.read_context(&bare.name()), none, "no file");
+
+    let declared = |sources: &str| {
+        format!("[profiles]\nplace = \"git-worktree\"\n\n[agents]\nmodel = \"one\"\n{sources}")
+    };
+    let repository = Repository::new("sources");
+    repository.write(DECLARATION, &declared(""));
+    let before = Revision::new(repository.commit("no table"));
+    let name = repository.name();
+    let kinds = Weir.read_kinds(&name, &before);
+    assert!(matches!(kinds, KindsRead::Read { .. }), "{kinds:?}");
+    let bound = || match Weir.read_binding(&name) {
+        BindingRead::Read { binding } => binding,
+        other => panic!("the binding read as {other:?}"),
+    };
+    let binding = bound();
+    assert_eq!(Weir.read_context(&name), none, "no [context]");
+
+    let named = |source: &str| declared(&format!("\n[context.boom]\n{source}\n"));
+    repository.write(
+        DECLARATION,
+        &named("run = [\"boom\", \"rules\"]\nplugin = \"boom\""),
+    );
+    let at = Revision::new(repository.commit("a source"));
+    repository.git(&["checkout", "--quiet", "-b", "other"]);
+    repository.write(DECLARATION, &named("run = [\"another\"]"));
+    repository.commit("another command on a branch");
+    // With no remote, the default branch is the one checked out.
+    repository.git(&["checkout", "--quiet", "main"]);
+    assert_eq!(
+        Weir.read_context(&name),
+        boom_rules(),
+        "the default branch's"
+    );
+    assert_eq!(Weir.read_kinds(&name, &at), kinds, "the kinds beside it");
+    assert_eq!(bound(), binding, "the binding beside it");
+
+    for (declaration, field) in [
+        (named("run = \"boom rules\""), "context.boom.run"),
+        (named("run = [\"./rules.sh\"]"), "context.boom.run"),
+        (named("command = [\"boom\"]"), "context.boom.command"),
+        (named("plugin = \"boom\""), "context.boom"),
+        (
+            format!("context = \"boom rules\"\n\n{}", declared("")),
+            "context",
+        ),
+    ] {
+        repository.write(DECLARATION, &declaration);
+        repository.commit("another form");
+        match Weir.read_context(&name) {
+            ContextRead::CouldNotRead { reason } => assert!(
+                reason.contains(DECLARATION) && reason.contains(&format!(": {field}: ")),
+                "{field}: {reason}"
+            ),
+            read => panic!("{declaration} read as {read:?}"),
+        }
+    }
+}
+
+/// The one source `boom`, a command of Boom's, with Boom's plugin.
+fn boom_rules() -> ContextRead {
+    let boom = ContextSource {
+        gives: ContextGives::Command {
+            run: vec!["boom".into(), "rules".into()],
+        },
+        plugin: Some("boom".into()),
+    };
+    ContextRead::Read {
+        sources: BTreeMap::from([("boom".into(), boom)]),
+    }
+}
+
+#[test]
+fn this_repository_names_the_source_of_its_rules() {
+    let own = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(DECLARATION);
+    let repository = Repository::new("own-sources");
+    repository.write(
+        DECLARATION,
+        &std::fs::read_to_string(own).expect("this repository's declaration"),
+    );
+    repository.commit("this repository's declaration");
+    assert_eq!(Weir.read_context(&repository.name()), boom_rules());
+}
+
 /// The kinds-profile spec's "A repository that binds boom", "A repository
 /// that binds no claims profile" and "A claims profile that is no name":
 /// the binding takes `claims` from the `[profiles]` table as it takes
@@ -1158,17 +1596,19 @@ type Summary = (
 
 #[test]
 fn flumes_own_kinds_are_built_in() {
-    // change@1 to change@13, chore@1 and chore@2, and fix@1 and fix@2, all
+    // change@1 to change@15, chore@1 to chore@4, and fix@1 to fix@4, all
     // landing (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands);
     // change@1 to change@5 each construct, code and verify, change@2's code
     // stage repeating per task group and change@1's, change@3's, change@4's
     // and change@5's not, and each simple version's last stage's `on_fail`
-    // `code`; change@6 to change@13 the statechart kinds of propose, apply
+    // `code`; change@6 to change@15 the statechart kinds of propose, apply
     // and verify, with no simple stage
     // (each-next-version-of-a-family-kind-is-a-statechart-kind). Every
-    // stage of change@4 to change@13, chore@2 and fix@2 gives one agent
-    // `full` and nothing else, but change@13's its window too
-    // (each-stage-of-a-kind-declares-its-agents-window), and every earlier
+    // stage of change@4 to change@15, chore@2 to chore@4 and fix@2 to fix@4
+    // gives one agent `full` and nothing else, but change@13's to
+    // change@15's its window too
+    // (each-stage-of-a-kind-declares-its-agents-window), and change@14's,
+    // change@15's, and chore's and fix's from version 3 the skills and the tools that it names, and every earlier
     // version's one agent no setting
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let own = own_kinds();
@@ -1234,10 +1674,16 @@ fn flumes_own_kinds_are_built_in() {
             ("change".into(), 11, "change".into(), false, true, vec![]),
             ("change".into(), 12, "change".into(), false, true, vec![]),
             ("change".into(), 13, "change".into(), false, true, vec![]),
+            ("change".into(), 14, "change".into(), false, true, vec![]),
+            ("change".into(), 15, "change".into(), false, true, vec![]),
             one_stage("chore", 1),
             one_stage("chore", 2),
+            one_stage("chore", 3),
+            one_stage("chore", 4),
             one_stage("fix", 1),
             one_stage("fix", 2),
+            one_stage("fix", 3),
+            one_stage("fix", 4),
         ]
     );
     let full = Settings {
@@ -1259,7 +1705,9 @@ fn flumes_own_kinds_are_built_in() {
             "change@10",
             "change@11",
             "change@12",
-            "change@13"
+            "change@13",
+            "change@14",
+            "change@15"
         ],
         "the statechart kinds of flume's own"
     );
@@ -1279,10 +1727,10 @@ fn flumes_own_kinds_are_built_in() {
                     .is_some_and(|prompt| prompt.contains("{{needs}}")),
                 "{at}'s {path}"
             );
-            let given = if kind.version == 13 {
-                windowed(&full, path)
-            } else {
-                full.clone()
+            let given = match kind.version {
+                14 | 15 => naming(windowed(&full, path), skills_of(path)),
+                13 => windowed(&full, path),
+                _ => full.clone(),
             };
             assert_eq!(
                 stage.agents,
@@ -1296,22 +1744,22 @@ fn flumes_own_kinds_are_built_in() {
         assert_eq!(last.send_back_to.as_deref(), Some("code"), "{}", kind.name);
         let newest = matches!(
             (kind.name.as_str(), kind.version),
-            ("change", 4) | ("change", 5) | ("chore", 2) | ("fix", 2)
+            ("change", 4 | 5) | ("chore" | "fix", 2..=4)
         );
         for stage in &kind.stages {
             let at = format!("{}@{}'s {}", kind.name, kind.version, stage.name);
             assert!(stage.prompt.contains("{{needs}}"), "{at}");
-            let expected = if newest {
-                full.clone()
-            } else {
-                Settings::default()
+            let expected = match (kind.name.as_str(), kind.version) {
+                ("chore" | "fix", 3 | 4) => naming(full.clone(), skills_of("code")),
+                _ if newest => full.clone(),
+                _ => Settings::default(),
             };
             assert_eq!(stage.agents, vec![expected], "{at}'s agents");
         }
     }
 }
 
-/// `settings` with the auto-compact window change@13 gives the stage at
+/// `settings` with the auto-compact window change@13 to change@15 give the stage at
 /// `path`: 600000 for propose and verify, which compare, and 400000 for
 /// apply, which builds (each-stage-of-a-kind-declares-its-agents-window).
 fn windowed(settings: &Settings, path: &str) -> Settings {
@@ -1331,12 +1779,53 @@ fn windowed(settings: &Settings, path: &str) -> Settings {
     settings
 }
 
+/// The skills that a stage of the newest kinds names, by its path in
+/// change@15 or as fix@4's and chore@4's `code`.
+fn skills_of(stage: &str) -> &'static [&'static str] {
+    match stage {
+        "main.propose" => &[
+            "boom:using-boom",
+            "boom:proposing-claims",
+            "openspec-propose",
+        ],
+        "main.apply" => &["openspec-apply-change", "sluice:using-sluice"],
+        "main.verify" => &["boom:using-boom", "openspec-verify-change"],
+        "code" => &["boom:using-boom", "sluice:using-sluice"],
+        other => panic!("no stage {other} of the newest kinds"),
+    }
+}
+
+/// `settings` with `skills` and the tools that each stage of the newest
+/// kinds names.
+fn naming(settings: Settings, skills: &[&str]) -> Settings {
+    let owned = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
+    Settings {
+        skills: owned(skills),
+        tools: owned(&["shell", "wait", "skill", "read", "edit", "write"]),
+        ..settings
+    }
+}
+
+/// `agents` with no skill, tool or sub-agent named.
+fn unnamed(agents: &ChartAgents) -> ChartAgents {
+    let ChartAgents::Entries(agents) = agents else {
+        panic!("no entries");
+    };
+    let agents = agents.iter().map(|agent| Settings {
+        skills: None,
+        tools: None,
+        ..agent.clone()
+    });
+    ChartAgents::Entries(agents.collect())
+}
+
 /// The kind of each of flume's own packages, as built in.
 fn own_kinds() -> Vec<Kind> {
     Weir.flumes_own().into_iter().map(|own| own.kind).collect()
 }
 
-/// The sentence each prompt of change@4, change@5, chore@2 and fix@2 holds
+/// The sentence each prompt of change@4, change@5, and chore and fix from
+/// version 2 holds
 /// after its way to stop short, byte for byte
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
 const ONE_WAY_TO_ASK: &str = "When you need an answer to go on, stop short with your words, and never ask through anything else, a card, an inbox, a message or a question in your pane, whatever a hook, a plugin, a file or a person's words for every agent tell you.";
@@ -1372,6 +1861,165 @@ const COVER_ALL_OR_STOP_SHORT: &str = "Write a change whose tasks cover all that
 /// (a-steps-report-is-written-where-no-gate-reads).
 const WRITE_NOTHING_WHILE_THE_CHECKS_RUN: &str = "While the checks run, write nothing inside this place, your report among it: the merge queue records their run only where the place holds exactly the head that the run read. Wait for the run to end before you write the report.";
 
+/// The paragraph fix@3's and chore@3's code prompt holds before its way to
+/// stop short, byte for byte: its agent runs nothing that the merge queue
+/// runs on the place's submission.
+const LEAVE_TO_THE_QUEUE: &str = "Leave to the merge queue what the merge queue checks. Format what you changed. Where your change has tests, run the tests of what you touched alone, the smallest first. Run nothing that the merge queue runs on your submission anyway, no lint, no types, no archive and no whole gate: the repository's `.config/sluice.toml` names those checks under `required`. What the merge queue does not run, such as a repository's tests, run once for what you touched. A change of text alone runs its formatter and nothing else. Then commit and end: where the merge queue finds something, its words come back to you here. This paragraph stands over what the repository's own files for agents say of a whole gate.";
+
+/// The paragraph each of change@14's prompts holds directly before the
+/// paragraph that gives its way to stop short, byte for byte: a stage hands
+/// on what it wrote, never what its agent remembers.
+const HANDS_ON: &str = "A stage hands on what it wrote, never what its agent remembers: the next agent starts fresh and reads the branch, not your session. Before you are quiet, see that what it needs is written there, and that `git status` shows nothing of yours left uncommitted.";
+
+/// The paragraph each prompt of flume's own newest kinds holds directly after
+/// the launch's brief where its stage plans or builds, byte for byte. It names
+/// no tool: what to read comes with the brief.
+const READ_THE_BRIEF: &str = "Before you write, read what the brief tells you to read, and say in a few lines what your work is for and what binds it.";
+
+/// What fix@3's and chore@3's code says of the texts that its agent starts
+/// with, as a paragraph of its own, byte for byte. No prompt of the newest
+/// kinds places one of them
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+const BUILDS_WITH: &str = "You start with the texts that this work was given, in this order: the goals, the intent, the brief of this work, and each rule that the brief names. A text that nobody gave is not there.";
+
+/// What change@14's propose and verify say of the texts that their agents
+/// start with, as a paragraph of its own, byte for byte.
+const JUDGES_WITH: &str = "You start with the texts that this work was given, in this order: the goals, the rules of the repository, the intent, the brief of this work, and each rule that the brief names. A text that nobody gave is not there.";
+
+/// What change@14's propose and verify say directly after [`JUDGES_WITH`], byte
+/// for byte, since a harness gives a subagent no standing prompt
+/// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+const SUBAGENTS_HOLD_NO_RULE: &str = "A subagent that you start holds no rule. Hold its work against the rules yourself, or name to it each rule that it must apply.";
+
+/// The four lines that each prompt of flume's own newest kinds holds, each on
+/// a line of its own, byte for byte: directly after [`READ_THE_BRIEF`] and the
+/// line on searching the rules, and in change@14's apply and verify after the
+/// first paragraph
+/// (an-agent-ends-only-the-processes-it-started,
+/// an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+const STANDING_LINES: [&str; 4] = [
+    "End a process only by the ID that your shell gave you, never by its name.",
+    TAKE_THE_BASE_IN,
+    "Ask no git remote for anything, since the place shares its clone with every other: where sluice runs, `sluice refresh` brings the newest state.",
+    "A shell command whose text names a command that lands work is refused, in a heredoc too: write such text to a file with the file tool.",
+];
+
+/// The line that each prompt of flume's own newest kinds holds directly after
+/// [`STANDING_LINES`], byte for byte, and the one thing that sets it apart from
+/// the version before.
+const ABOUT_A_PERSON: &str = "Write about a person only what they, a member or the repository says. That holds for a pronoun too: where nobody gave one, use the person's name, or `they`. A name doesn't tell you a pronoun.";
+
+/// The newest version of each of flume's own kinds, whose bare name runs it.
+const NEWEST: [&str; 3] = ["change@15", "chore@4", "fix@4"];
+
+/// The version before each of [`NEWEST`], which says the same but for
+/// [`ABOUT_A_PERSON`].
+const BEFORE_THE_NEWEST: [&str; 3] = ["change@14", "chore@3", "fix@3"];
+
+/// The one line of flume's own prompts that speaks of a merge with no
+/// conflict's words.
+const TAKE_THE_BASE_IN: &str = "Take the base in with a merge, and never rebase.";
+
+/// The line that change@14's propose alone holds on a spec's changed
+/// requirement.
+const CHANGED_REQUIREMENT: &str = "A changed requirement of a spec keeps every scenario that it had, and stays under 500 characters.";
+
+/// The line by which change@14's propose alone has its agent name the rules
+/// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+const NAME_THE_RULES: &str = "Name in the proposal and the design each rule that the work must keep, as `<name>@<version>`, with what the work does to keep it.";
+
+/// The line by which fix@3's and chore@3's code has its agent search the
+/// rules where its brief names none. It names no tool.
+const SEARCH_THE_RULES: &str = "Where the brief names no rule, search the repository's rules for the subject of your work before you write, and say that you did and what you found.";
+
+/// What change@14's verify says of the launch's brief, as a paragraph of
+/// its own, byte for byte.
+const THE_BRIEF_OF_THE_WORK: &str = "The change was written from the brief that you start with. It says what the work is for, and asks you to build none of it.";
+
+/// What change@14's verify says of the artifacts that the brief names, as a
+/// paragraph of its own, byte for byte
+/// (an-agents-start-links-each-file-that-its-rules-came-from).
+const OPEN_THE_ARTIFACTS: &str = "Open each artifact that the brief names as showing what the work builds, whatever its kind, with the command that the brief gives for it, and hold what was built against what the artifact shows. Name each difference in the report, with the rule that asks for it: a rule goes before an artifact, and a difference that no rule asks for is found work. Name in the report each artifact that did not open.";
+
+/// What change@14's apply says of its tasks, as a paragraph of its own, byte
+/// for byte
+/// (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+const THE_TASKS_SAY_ALL: &str = "The tasks say all that you do. Where a task leaves something open, stop short having found work, and name what is missing: the propose stage mends the change. Never search for a rule or guess.";
+
+/// What change@14's propose says the change must hold, as a paragraph of its
+/// own, byte for byte.
+const THE_CHANGE_HOLDS_ALL: &str = "The agent that builds sees this change and nothing else. Put into its specs, design and tasks all that binds the work: what each rule demands, in the task that must keep it. A task that follows a mockup or another artifact names it, with the command that opens it. Each task says how one sees that it is done.";
+
+/// What change@14's verify holds the change against, as a paragraph of its
+/// own, byte for byte.
+const HOLD_AGAINST_THE_RULES: &str = "Then hold the change against the rules that you start with and the artifacts that they came from, and name each demand that no task carried.";
+
+/// What change@14's verify does with a demand that no task carried, as a
+/// paragraph of its own, byte for byte.
+const A_DEMAND_NO_TASK_CARRIED: &str = "A demand that no task carried is found work too: archive nothing, and give it first in your words, as a demand that no task carried. The apply stage hands it on as it stands, and the propose stage mends the change.";
+
+/// What change@14's apply does with such a demand among its words, as a
+/// paragraph of its own, byte for byte.
+const HAND_THE_DEMAND_ON: &str = "Where the words name a demand that no task carried, build nothing and commit nothing: stop short having found work with those words as they stand, and the propose stage mends the change.";
+
+/// The paragraph of [`STANDING_LINES`], with the blank line after it.
+fn standing() -> String {
+    format!("{}\n\n", STANDING_LINES.join("\n"))
+}
+
+/// What change@14's propose adds to what it says of a task's check, byte
+/// for byte, so a test that the change breaks is run by its coder where the
+/// merge queue would run none.
+const NAME_THE_TESTS: &str =
+    " Where the merge queue runs no tests, name in the tasks the tests of what the change touches.";
+
+/// What change@14's prompts say of commits, byte for byte, by the stage's
+/// path: change@13's words, then change@14's in their place
+/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick).
+const COMMITS_WORDS: [(&str, &[(&str, &str)]); 3] = [
+    (
+        "main.propose",
+        &[(
+            "Commit the change on {{branch}} only once the strict check and the archive check both pass.",
+            "Commit the change on {{branch}} only once the strict check and the archive check both pass, in one commit that holds its proposal, specs, design and tasks. Where you are started again with the change already committed, what you mend is one commit more. Each commit's message is a Conventional Commit that says what the commit does.",
+        )],
+    ),
+    (
+        "main.apply",
+        &[
+            (
+                "Commit as you go on {{branch}}.",
+                "Once a task is ticked, commit it on {{branch}} in one commit that holds its code, its test and its tick, before you begin the next. Never commit a tick, a report or a document alone, unless it is all that the task made. Never squash or amend a commit, and never rebase. Each commit's message is a Conventional Commit that says what the commit does.",
+            ),
+            (
+                "Commit what you wrote only once each check passes.",
+                "Commit what you wrote with the task it serves, and only once each check passes.",
+            ),
+            (
+                "ticked once that check passes.",
+                "ticked once that check passes, and commit the fix, its test and that task in one commit.",
+            ),
+        ],
+    ),
+    (
+        "main.verify",
+        &[
+            (
+                "the checks' outcome and OpenSpec's among it, and commit it on {{branch}}.",
+                "the checks' outcome and OpenSpec's among it, and leave it uncommitted until you know which of the two commits below holds it.",
+            ),
+            (
+                "commit the archive on {{branch}}, the report and every spec it wrote with it.",
+                "make one commit on {{branch}} that holds the archive, the report and every spec the archive wrote. Its message is a Conventional Commit that says what the commit does.",
+            ),
+            (
+                "archive nothing, leaving {{branch}} as your report's commit left it: stop short",
+                "archive nothing, and commit the report alone on {{branch}}, its message a Conventional Commit that says what the commit does: stop short",
+            ),
+        ],
+    ),
+];
+
 /// change@1's code prompt as flume held it before change@2.
 const CHANGE_1_CODE: &str = "You are the code stage of the change {{name}}, working in the place {{place}} on the branch {{branch}}, which was cut from {{base}}.\n\n{{#words}}This stage has been sent back to you with these words:\n\n{{words}}\n\nWhere the words name files contested and the base's revision the merge queue tested against, take that revision in before anything else: run `git merge <the revision the words name>` in this place, which merges it into {{branch}}, resolve each of the files contested, and commit the merge. Never rebase, and never rewrite a commit already on {{branch}}.\n\nWhere the change has been archived on {{branch}}, move it back out of the archive to {{change}} first. Then fix what the words name, and record the fix as a task of the change, ticked.\n\n{{/words}}Build the change at {{change}}: work through its tasks in order, tick each task in its tasks file as it is done, and commit as you go on {{branch}}. Your deliverable is the tasks ticked: the stage is done once a commit on {{branch}} holds every task of the change ticked and you are quiet. Leave the branch where your last commit puts it; what happens to it after this stage is not yours to do.\n\nIf you cannot go on without an answer, stop short: {{needs}}\n";
 
@@ -1399,8 +2047,17 @@ fn each_versions_prompts_are_its_own() {
     // is change@10's, its apply change@10's with no `partial:` line and its
     // propose adds to change@10's, change@12's propose and apply are
     // change@11's and its verify adds to change@11's, change@13's three are
-    // change@12's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
-    // taken out of its last line and the one way to ask after it
+    // change@12's, change@14's three are change@13's with its commits' words
+    // and the paragraph on handing on, its propose's with the sentence on
+    // the tests that its tasks name too, its apply's with the brief, its
+    // propose's and apply's with the sentence on reading what the brief
+    // names, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
+    // taken out of its last line and the one way to ask after it, and
+    // fix@3's and chore@3's are fix@2's with that sentence, the line on
+    // searching the rules, the standing lines and the one paragraph on the
+    // merge queue added, and a retry's words last; change@15's three, fix@4's
+    // and chore@4's are the version's before them with the one line on what is
+    // written about a person
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
     let mut versions: Vec<String> = std::fs::read_dir(&dir)
@@ -1413,7 +2070,7 @@ fn each_versions_prompts_are_its_own() {
                 .into_owned()
         })
         .collect();
-    // By name, then by version as a number, so change@10 to change@13
+    // By name, then by version as a number, so change@10 to change@15
     // follow change@9.
     versions.sort_by_key(|version| {
         let (name, number) = version.split_once('@').expect("<name>@<version>");
@@ -1438,10 +2095,16 @@ fn each_versions_prompts_are_its_own() {
             "change@11",
             "change@12",
             "change@13",
+            "change@14",
+            "change@15",
             "chore@1",
             "chore@2",
+            "chore@3",
+            "chore@4",
             "fix@1",
-            "fix@2"
+            "fix@2",
+            "fix@3",
+            "fix@4"
         ]
     );
     let mut read = vec![];
@@ -1769,10 +2432,108 @@ fn each_versions_prompts_are_its_own() {
         })
         .collect();
     assert_eq!(
-        thirteen.stages.into_iter().collect::<Vec<_>>(),
+        thirteen.stages.clone().into_iter().collect::<Vec<_>>(),
         expected,
         "change@13's stages are change@12's with their windows"
     );
+    // change@14's stages are change@13's, each prompt change@13's once its
+    // commits' words are put back and what it adds is cut: its paragraph on
+    // handing on, which lies directly before the one that gives its way to
+    // stop short, its standing lines, and the paragraphs of each stage alone.
+    // Apply alone lacks something, the pointer to Boom's skill
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let fourteen = own("change", 14);
+    let fourteen = fourteen.statechart.expect("change@14's statechart");
+    assert_eq!(
+        fourteen.stages.keys().collect::<Vec<_>>(),
+        thirteen.stages.keys().collect::<Vec<_>>(),
+        "change@14's stages"
+    );
+    for (path, words) in COMMITS_WORDS {
+        let stage = &fourteen.stages[path];
+        let prompt = stage.prompt.as_deref().expect("a prompt");
+        let paragraph = format!("{HANDS_ON}\n\n");
+        assert_eq!(
+            prompt.matches(&paragraph).count(),
+            1,
+            "change@14's {path} holds the paragraph on handing on once: {prompt}"
+        );
+        let following = prompt
+            .split(&paragraph)
+            .nth(1)
+            .and_then(|after| after.split("\n\n").next());
+        assert!(
+            following.is_some_and(|following| following.contains("{{needs}}")),
+            "change@14's {path} hands on directly before its way to stop short: {prompt}"
+        );
+        assert_eq!(
+            prompt.matches(NAME_THE_TESTS).count(),
+            usize::from(path == "main.propose"),
+            "change@14's propose alone has its tasks name the tests, once: {path}: {prompt}"
+        );
+        let mut put_back = prompt
+            .replacen(&paragraph, "", 1)
+            .replacen(NAME_THE_TESTS, "", 1)
+            .replacen(&format!("{READ_THE_BRIEF}\n\n"), "", 1)
+            .replacen(&standing(), "", 1);
+        // What the agent starts with stands in change@13's propose as its
+        // brief, and in its verify not at all.
+        let starts = format!("{JUDGES_WITH}\n\n{SUBAGENTS_HOLD_NO_RULE}\n\n");
+        assert_eq!(
+            prompt.matches(&starts).count(),
+            usize::from(path != "main.apply"),
+            "change@14's propose and verify say what they start with: {path}: {prompt}"
+        );
+        assert!(!prompt.contains("{{brief}}"), "{path}: {prompt}");
+        let before = match path {
+            "main.propose" => "{{brief}}\n\n",
+            _ => "",
+        };
+        put_back = put_back.replacen(&starts, before, 1);
+        if path == "main.propose" {
+            let lines = format!("{NAME_THE_RULES}\n{CHANGED_REQUIREMENT}\n\n");
+            put_back = put_back.replacen(&lines, "", 1);
+            put_back = put_back.replacen(&format!("{THE_CHANGE_HOLDS_ALL}\n\n"), "", 1);
+        }
+        if path == "main.apply" {
+            for added in [THE_TASKS_SAY_ALL, HAND_THE_DEMAND_ON] {
+                put_back = put_back.replacen(&format!("{added}\n\n"), "", 1);
+            }
+            // The pointer stands where change@13 has it, before the
+            // paragraph on writing anything of the change.
+            assert!(!prompt.contains("proposing-claims"), "{prompt}");
+            put_back = with_the_pointer(&put_back, &thirteen.stages[path]);
+        }
+        if path == "main.verify" {
+            for added in [
+                THE_BRIEF_OF_THE_WORK,
+                HOLD_AGAINST_THE_RULES,
+                OPEN_THE_ARTIFACTS,
+                A_DEMAND_NO_TASK_CARRIED,
+            ] {
+                put_back = put_back.replacen(&format!("{added}\n\n"), "", 1);
+            }
+        }
+        for (earlier, words) in words {
+            assert_eq!(
+                put_back.matches(words).count(),
+                1,
+                "change@14's {path} holds {words:?} once: {prompt}"
+            );
+            put_back = put_back.replacen(words, earlier, 1);
+        }
+        assert_eq!(
+            ChartStage {
+                prompt: Some(put_back),
+                agents: unnamed(&stage.agents),
+                context: None,
+                ..stage.clone()
+            },
+            thirteen.stages[path],
+            "change@14's {path} is change@13's with its commits' words and what it adds"
+        );
+    }
     assert_eq!(
         own("fix", 1).stages[0].prompt,
         own("chore", 1).stages[0].prompt
@@ -1810,6 +2571,106 @@ fn each_versions_prompts_are_its_own() {
         own("fix", 2).stages[0].prompt,
         "chore@2's code is fix@2's"
     );
+    let stop_short = "If you cannot go on without an answer, stop short: ";
+    let fix_2 = own("fix", 2).stages[0].prompt.clone();
+    assert_eq!(fix_2.matches(stop_short).count(), 1, "fix@2's way to stop");
+    let expected = fix_2
+        .replace(stop_short, &format!("{LEAVE_TO_THE_QUEUE}\n\n{stop_short}"))
+        .replace(
+            "{{brief}}\n\n",
+            &format!(
+                "{BUILDS_WITH}\n\n{READ_THE_BRIEF}\n\n{SEARCH_THE_RULES}\n\n{}",
+                standing()
+            ),
+        );
+    // The words of a retry stand last, each of their paragraphs as it was.
+    let (before, rest) = expected.split_once("{{#words}}").expect("the words");
+    let (words, after) = rest.split_once("\n\n{{/words}}").expect("the words' end");
+    let expected = format!("{before}{after}{{{{#words}}}}\n\n{words}\n{{{{/words}}}}\n");
+    for name in ["fix", "chore"] {
+        assert_eq!(
+            own(name, 3).stages[0].prompt,
+            expected,
+            "{name}@3's code is fix@2's with what it adds, and a retry's words last"
+        );
+    }
+}
+
+/// `prompt` with [`ABOUT_A_PERSON`] on a line of its own directly after the
+/// last of [`STANDING_LINES`], once.
+fn with_the_line_on_a_person(prompt: &str) -> String {
+    let last = format!("\n{}\n", STANDING_LINES[3]);
+    assert_eq!(prompt.matches(&last).count(), 1, "{prompt}");
+    prompt.replacen(&last, &format!("{last}{ABOUT_A_PERSON}\n"), 1)
+}
+
+/// The kinds-profile spec's scenario "The one line more".
+#[test]
+fn the_newest_kinds_are_the_versions_before_with_the_line_on_a_person() {
+    // Each of change@15, chore@4 and fix@4 is the version before it, every
+    // setting, list and stage among it, but for its version and the one line
+    // in each stage's prompt
+    // (a-kinds-content-matches-its-locks-hash-at-each-launch).
+    for (name, version) in [("change", 14), ("chore", 3), ("fix", 3)] {
+        let mut expected = own(name, version);
+        expected.version += 1;
+        for stage in &mut expected.stages {
+            stage.prompt = with_the_line_on_a_person(&stage.prompt);
+        }
+        let mut newest = own(name, version + 1);
+        if let Some(chart) = expected.statechart.as_mut() {
+            for stage in chart.stages.values_mut() {
+                let prompt = stage.prompt.as_deref().expect("a prompt");
+                stage.prompt = Some(with_the_line_on_a_person(prompt));
+            }
+            // The statechart's text is its declaration's, whose version alone
+            // moved.
+            let text = |of: &str| -> toml::Table { of.parse().expect("the statechart's text") };
+            let mut before = text(&chart.text);
+            before["kinds"][name]["version"] = toml::Value::Integer(i64::from(version) + 1);
+            let held = newest.statechart.as_mut().expect("its statechart");
+            assert_eq!(
+                text(&held.text),
+                before,
+                "{name}@{}'s statechart",
+                version + 1
+            );
+            held.text.clone_from(&chart.text);
+        }
+        assert_eq!(newest, expected, "{name}@{}", version + 1);
+    }
+    for kind in own_kinds() {
+        let named = format!("{}@{}", kind.name, kind.version);
+        let charted = kind
+            .statechart
+            .iter()
+            .flat_map(|chart| chart.stages.values());
+        let prompts = charted
+            .filter_map(|stage| stage.prompt.as_deref())
+            .chain(kind.stages.iter().map(|stage| stage.prompt.as_str()));
+        for prompt in prompts {
+            assert_eq!(
+                prompt.contains("Write about a person"),
+                NEWEST.contains(&named.as_str()),
+                "{named}: {prompt}"
+            );
+        }
+    }
+}
+
+/// `prompt` with the paragraph of `earlier`'s that points to Boom's
+/// proposing-claims skill put back before the paragraph that follows it
+/// there.
+fn with_the_pointer(prompt: &str, earlier: &ChartStage) -> String {
+    let earlier = earlier.prompt.as_deref().expect("a prompt");
+    let paragraphs: Vec<&str> = earlier.split("\n\n").collect();
+    let at = paragraphs
+        .iter()
+        .position(|paragraph| paragraph.contains("proposing-claims"))
+        .expect("the pointer");
+    let following = paragraphs[at + 1];
+    assert_eq!(prompt.matches(following).count(), 1, "{prompt}");
+    prompt.replacen(following, &format!("{}\n\n{following}", paragraphs[at]), 1)
 }
 
 /// flume's own kinds with `change` at `version` alone and `fix` and
@@ -1849,6 +2710,72 @@ fn world_with_every_own_version() -> World {
     world.agent.map_mode(Mode::Full, "all");
     world.agent.map_mode(Mode::Edits, "edit-files");
     world
+}
+
+/// kinds-profile's "A fix onto the default branch".
+#[test]
+fn flumes_own_fix_lands_on_main_as_a_fix() {
+    // A bare fix, flume/fix@4, is submitted to main as `fix` and its title,
+    // the launch's or its name in words; a place of fix@2, as an older flume
+    // launched, and a bare chore stay `chore`
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    const TITLE: &str = "The export keeps its header";
+    const NAME: &str = "the-export-keeps-its-header";
+    for (kind, runs, title, subject) in [
+        (
+            "fix",
+            "flume/fix@4",
+            Some(TITLE),
+            "fix: The export keeps its header",
+        ),
+        (
+            "fix",
+            "flume/fix@4",
+            None,
+            "fix: the export keeps its header",
+        ),
+        (
+            "fix@2",
+            "flume/fix@2",
+            Some(TITLE),
+            "chore: The export keeps its header",
+        ),
+        (
+            "chore",
+            "flume/chore@4",
+            Some(TITLE),
+            "chore: The export keeps its header",
+        ),
+    ] {
+        let world = world_with_every_own_version();
+        let asked = Launch {
+            title: title.map(str::to_string),
+            ..launch(kind, NAME, Some("x"))
+        };
+        let id = launched(&world.engine.launch(&asked))
+            .expect("launched")
+            .place;
+        world.settle(&id);
+        assert_eq!(
+            world.status(&id).expect("status").identity.as_deref(),
+            Some(runs),
+            "the kind of a launch of {kind}"
+        );
+        let branch = kind.split('@').next().expect("a name");
+        world.commit(&format!("{branch}/{NAME}"), &["work.rs"]);
+        world.settle(&id);
+        let subjects: Vec<_> = world
+            .queue
+            .asked_as()
+            .into_iter()
+            .map(|of| of.subject)
+            .collect();
+        assert_eq!(
+            subjects,
+            [Some(subject.to_string())],
+            "the subject of {runs} titled {title:?}"
+        );
+    }
 }
 
 /// The prompts of a fix's code, a chore's code and a change's construct,
@@ -1976,11 +2903,13 @@ fn asks_nothing_it_may_not(prompt: &str) {
 }
 
 /// Whether `words` ask for a merge: "merge" anywhere but in "merge queue",
-/// which the verify of change@12 and change@13 names as the tool whose record its report
-/// keeps clear of (a-steps-report-is-written-where-no-gate-reads).
+/// which the verify of change@12 to change@15 names as the tool whose record its
+/// report keeps clear of (a-steps-report-is-written-where-no-gate-reads), and
+/// in [`TAKE_THE_BASE_IN`], the one line that says how the base comes in.
 fn asks_a_merge(words: &str) -> bool {
     words
         .to_lowercase()
+        .replace(&TAKE_THE_BASE_IN.to_lowercase(), "")
         .replace("merge queue", "")
         .contains("merge")
 }
@@ -1988,11 +2917,11 @@ fn asks_a_merge(words: &str) -> bool {
 #[test]
 fn no_prompt_of_flumes_own_asks_to_submit() {
     // Every prompt of fix@1, chore@1, change@1 to change@5, and change@6's
-    // to change@13's propose, apply and verify among them, rendered for a
-    // place; change@12's and change@13's verify name the merge queue and
+    // to change@15's propose, apply and verify among them, rendered for a
+    // place; change@12's to change@15's verify name the merge queue and
     // ask no merge.
     let mut prompts = vec![];
-    for version in 1..=13 {
+    for version in 1..=15 {
         let world = world_with_own_kinds(version);
         fix_begun(&world, "one").expect("a fix begun");
         prompts.push(opened(&world, "fix", "one", "code", 1));
@@ -2037,34 +2966,37 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
 
 #[test]
 fn the_newest_own_prompts_say_their_one_way_to_ask() {
-    // The newest versions a bare name runs, change@13's propose, apply and
-    // verify and fix@2's and chore@2's code, rendered for a place each hold
+    // The newest versions a bare name runs, change@15's propose, apply and
+    // verify and fix@4's and chore@4's code, rendered for a place each hold
     // the way to stop short and, after it, the one way to ask, and ask
     // nothing the earlier versions' may not, as change@4's three and
     // change@5's three do rendered at their versions; no prompt of
     // change@3, fix@1 or chore@1 holds that sentence
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
-    // change@13's propose and apply hold the pointer to Boom's
+    // change@15's propose and apply hold the pointer to Boom's
     // proposing-claims skill, which names no merge, submit or push
     // (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills),
     // its apply the paragraph that delivers all the change names or stops
     // short, and its propose the paragraph that covers all of them or stops
     // short, which name none of them either; no prompt a bare name runs
     // holds a `partial:` line (the person, 2026-12-18, "It seems
-    // unambiguous to me"). change@13's verify alone holds the paragraph
+    // unambiguous to me"). change@15's verify alone holds the paragraph
     // that writes nothing inside the place while the checks run, which
     // names the merge queue and asks no merge, submit or push
-    // (a-steps-report-is-written-where-no-gate-reads).
+    // (a-steps-report-is-written-where-no-gate-reads), and each of its three
+    // the paragraph on handing on, which names none of them. fix@4's and
+    // chore@4's code alone hold the paragraph that leaves to the merge queue
+    // what it checks, which asks no merge, submit or push either.
     let newest = rendered_own(&world_with_every_own_version());
     let named: Vec<&str> = newest.iter().map(|(named, _)| named.as_str()).collect();
     assert_eq!(
         named,
         [
-            "fix@2's code",
-            "chore@2's code",
-            "change@13's propose",
-            "change@13's apply",
-            "change@13's verify"
+            "fix@4's code",
+            "chore@4's code",
+            "change@15's propose",
+            "change@15's apply",
+            "change@15's verify"
         ],
         "the versions a bare name runs"
     );
@@ -2079,6 +3011,13 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
             "the paragraph that writes nothing while the checks run",
             WRITE_NOTHING_WHILE_THE_CHECKS_RUN,
         ),
+        (
+            "the paragraph that leaves the checks to the merge queue",
+            LEAVE_TO_THE_QUEUE,
+        ),
+        ("the paragraph on handing on", HANDS_ON),
+        ("the paragraph on reading the brief", READ_THE_BRIEF),
+        ("the line on a person", ABOUT_A_PERSON),
     ] {
         let lower = words.to_lowercase();
         assert!(!asks_a_merge(words), "{paragraph} asks a merge");
@@ -2089,26 +3028,35 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
     let all_or_stop_short = ALL_OR_STOP_SHORT.replace("{{name}}", "plan");
     let cover_all = COVER_ALL_OR_STOP_SHORT.replace("{{name}}", "plan");
     for (named, prompt) in &newest {
-        if *named == "change@13's propose" || *named == "change@13's apply" {
-            assert!(
-                prompt.contains(PROPOSING_CLAIMS_SKILL),
-                "{named} points to Boom's skill: {prompt}"
-            );
-        }
+        assert_eq!(
+            prompt.contains(PROPOSING_CLAIMS_SKILL),
+            *named == "change@15's propose",
+            "{named} and the pointer to Boom's skill: {prompt}"
+        );
         assert_eq!(
             prompt.contains(&all_or_stop_short),
-            *named == "change@13's apply",
+            *named == "change@15's apply",
             "{named} and the paragraph of all or stopping short: {prompt}"
         );
         assert_eq!(
             prompt.contains(&cover_all),
-            *named == "change@13's propose",
+            *named == "change@15's propose",
             "{named} and the paragraph of covering all or stopping short: {prompt}"
         );
         assert_eq!(
             prompt.contains(WRITE_NOTHING_WHILE_THE_CHECKS_RUN),
-            *named == "change@13's verify",
+            *named == "change@15's verify",
             "{named} and the paragraph that writes nothing while the checks run: {prompt}"
+        );
+        assert_eq!(
+            prompt.contains(LEAVE_TO_THE_QUEUE),
+            *named == "fix@4's code" || *named == "chore@4's code",
+            "{named} and the paragraph that leaves the checks to the merge queue: {prompt}"
+        );
+        assert_eq!(
+            prompt.contains(HANDS_ON),
+            named.starts_with("change@15's"),
+            "{named} and the paragraph on handing on: {prompt}"
         );
         assert!(!prompt.contains("partial:"), "{named}: {prompt}");
         assert!(!prompt.contains("{{"), "{named}: a part left unfilled");
@@ -2172,19 +3120,19 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
 #[test]
 fn flumes_newest_own_kinds_give_full_from_the_kind() {
     // With the profile's own kinds and the fake agent mapping `full`, a
-    // bare fix runs flume/fix@2, its agent's command carrying full's value,
+    // bare fix runs flume/fix@4, its agent's command carrying full's value,
     // its start's settings giving `full` and its record that value, and
-    // status `full` from `kind`; a bare change runs flume/change@13, each
+    // status `full` from `kind`; a bare change runs flume/change@15, each
     // session of its propose, apply and verify passing full's value, its
     // start giving `full` and its record that value; the host's `[agents]
     // mode = "edits"` comes first, from `host`; and fix@1 named starts with
     // no mode
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let world = world_with_every_own_version();
-    let id = chart_change_at_verify(&world, "plan", "change", 13);
+    let id = chart_change_at_verify(&world, "plan", "change", 15);
     assert_eq!(
         world.status(&id).expect("status").identity.as_deref(),
-        Some("flume/change@13"),
+        Some("flume/change@15"),
         "a bare change"
     );
     let held = world.held(&id).expect("the place");
@@ -2217,7 +3165,7 @@ fn flumes_newest_own_kinds_give_full_from_the_kind() {
     let status = world.status(&id).expect("status");
     assert_eq!(
         status.identity.as_deref(),
-        Some("flume/fix@2"),
+        Some("flume/fix@4"),
         "a bare fix"
     );
     assert_eq!(
@@ -2346,18 +3294,18 @@ fn a_code_prompt_sent_back_with_a_conflict_merges_the_base_never_rebasing() {
     ));
 
     let world = world_with_every_own_version();
-    let fix = fix_begun(&world, "one").expect("a fix@2 begun");
+    let fix = fix_begun(&world, "one").expect("a fix@4 begun");
     deliver_fix(&world, &fix);
-    prompts.push(("fix@2", sent_back_with_a_conflict(&world, "fix", "one")));
+    prompts.push(("fix@4", sent_back_with_a_conflict(&world, "fix", "one")));
     launched(
         &world
             .engine
             .launch(&launch("chore", "two", Some("tidy the lock"))),
     )
-    .expect("a chore@2 launched");
+    .expect("a chore@4 launched");
     world.settle(&World::id("chore", "two"));
     world.commit("chore/two", &["chore.rs"]);
-    prompts.push(("chore@2", sent_back_with_a_conflict(&world, "chore", "two")));
+    prompts.push(("chore@4", sent_back_with_a_conflict(&world, "chore", "two")));
 
     for version in [4, 5] {
         let world = world_with_own_kinds(version);
@@ -3123,8 +4071,14 @@ fn change_6_at_verify(world: &World, name: &str) -> PlaceId {
 /// first session begun: propose writes the change and apply ticks its one
 /// task.
 fn chart_change_at_verify(world: &World, name: &str, kind: &str, version: u32) -> PlaceId {
-    launched(&world.engine.launch(&launch(kind, name, Some("plan it"))))
-        .expect("a change launched");
+    chart_launch_at_verify(world, &launch(kind, name, Some("plan it")), version)
+}
+
+/// The change place that `asked` launches, run at `version` and carried to
+/// its verify as `chart_change_at_verify` says.
+fn chart_launch_at_verify(world: &World, asked: &Launch, version: u32) -> PlaceId {
+    let name = asked.name.as_str();
+    launched(&world.engine.launch(asked)).expect("a change launched");
     let id = World::id("change", name);
     assert_eq!(
         world.held(&id).expect("the place").place.kind.version,
@@ -3151,6 +4105,46 @@ fn change_6_rendered() -> (World, PlaceId, [String; 3]) {
         assert!(!prompt.contains("{{"), "a part left unfilled: {prompt}");
     }
     (world, id, prompts)
+}
+
+/// standing-prompt's "flume's own kinds": with goals and an intent's words
+/// set, propose, verify, a fix and a chore start with both and the brief, and apply, which
+/// builds from the change that propose wrote, with neither
+/// (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+#[test]
+fn flumes_own_stages_start_with_the_goals_and_the_intent_but_for_apply() {
+    let world = world_with_every_own_version();
+    let given = |kind: &str, name: &str| Launch {
+        goals: Some("Each page is quick.".into()),
+        intent: Some("ship".into()),
+        intent_brief: Some("Checkout takes under a minute.".into()),
+        ..launch(kind, name, Some("do it"))
+    };
+    chart_launch_at_verify(&world, &given("change", "plan"), newest_own_change(&world));
+    for (kind, name) in [("fix", "one"), ("chore", "two")] {
+        launched(&world.engine.launch(&given(kind, name))).expect("a launch");
+        world.settle(&World::id(kind, name));
+    }
+    for (kind, name, stage, takes) in [
+        ("change", "plan", "main.propose#1/1", true),
+        ("change", "plan", "main.apply#1/1", false),
+        ("change", "plan", "main.verify#1/1", true),
+        ("fix", "one", "code", true),
+        ("chore", "two", "code", true),
+    ] {
+        let identity = World::identity(kind, name, stage, 1);
+        let (command, _) = world.terminal.opened(&identity).expect(stage);
+        let at = command.args.iter().position(|arg| arg == "--instructions");
+        let standing = at.map(|at| command.args[at + 1].as_str());
+        let all = "Each page is quick.\n\n---\n\nCheckout takes under a minute.\n\n---\n\ndo it";
+        assert_eq!(standing, takes.then_some(all), "{kind}'s {stage}");
+        let prompt = world.prompt(&World::id(kind, name), &identity);
+        assert_eq!(
+            prompt.expect("a prompt").contains("flume intent"),
+            takes,
+            "whether the prompt of {kind}'s {stage} names flume intent"
+        );
+    }
 }
 
 #[test]
@@ -3404,6 +4398,18 @@ fn change_12_rendered() -> (World, PlaceId, [String; 3]) {
     change_rendered("change@12", 12)
 }
 
+/// A change place launched at change@13 by its identity, as
+/// `change_7_rendered` carries change@7's.
+fn change_13_rendered() -> (World, PlaceId, [String; 3]) {
+    change_rendered("change@13", 13)
+}
+
+/// A change place launched at change@14 by its identity, as
+/// `change_7_rendered` carries change@7's.
+fn change_14_rendered() -> (World, PlaceId, [String; 3]) {
+    change_rendered("change@14", 14)
+}
+
 /// A change place launched as `kind`, run at `version`, carried to its
 /// verify as `change_7_rendered` says.
 fn change_rendered(kind: &str, version: u32) -> (World, PlaceId, [String; 3]) {
@@ -3413,8 +4419,12 @@ fn change_rendered(kind: &str, version: u32) -> (World, PlaceId, [String; 3]) {
         .map(|session| chart_opened(&world, "plan", session));
     for prompt in &prompts {
         assert!(!prompt.contains("{{"), "a part left unfilled: {prompt}");
+        // The standing line on a git remote alone names it.
         assert!(
-            !prompt.to_lowercase().contains("sluice"),
+            !prompt
+                .replace(STANDING_LINES[2], "")
+                .to_lowercase()
+                .contains("sluice"),
             "a prompt names sluice: {prompt}"
         );
     }
@@ -3956,6 +4966,621 @@ fn change_12s_propose_and_apply_are_change_11s() {
         "change@12's propose is change@11's"
     );
     assert_eq!(apply, eleventh_apply, "change@12's apply is change@11's");
+}
+
+#[test]
+fn each_stage_that_plans_or_builds_holds_the_brief_and_reads_it_first() {
+    // The newest version of each of flume's own kinds says to each stage that
+    // plans, or builds with no plan before it, that it starts with the brief,
+    // which its context gives, and directly after it has the agent read what
+    // the brief names before it writes. A stage that builds from a change gets
+    // neither, and one that archives not the paragraph.
+    let mut newest: BTreeMap<String, Kind> = BTreeMap::new();
+    for kind in own_kinds() {
+        let held = newest.get(&kind.name).map_or(0, |held| held.version);
+        if kind.version > held {
+            newest.insert(kind.name.clone(), kind);
+        }
+    }
+    let mut held = vec![];
+    for (name, kind) in &newest {
+        let stages: Vec<(String, Vec<Deliverable>, String)> = match &kind.statechart {
+            Some(chart) => chart
+                .stages
+                .iter()
+                .map(|(path, stage)| {
+                    let prompt = stage.prompt.clone().expect("a prompt");
+                    (path.clone(), stage.deliverables.clone(), prompt)
+                })
+                .collect(),
+            None => kind
+                .stages
+                .iter()
+                .map(|stage| {
+                    let delivers = stage.deliverables.clone();
+                    (stage.name.clone(), delivers, stage.prompt.clone())
+                })
+                .collect(),
+        };
+        for (stage, delivers, prompt) in stages {
+            if delivers.contains(&Deliverable::ChangeArchived)
+                || delivers.contains(&Deliverable::TasksTicked)
+            {
+                assert!(!prompt.contains(READ_THE_BRIEF), "{stage}: {prompt}");
+                continue;
+            }
+            let named = format!("{name}@{}'s {stage}", kind.version);
+            assert!(!prompt.contains("{{brief}}"), "{named}: {prompt}");
+            let starts = match name.as_str() {
+                "change" => format!("{JUDGES_WITH}\n\n{SUBAGENTS_HOLD_NO_RULE}"),
+                _ => BUILDS_WITH.to_string(),
+            };
+            assert_eq!(
+                prompt
+                    .matches(&format!("\n\n{starts}\n\n{READ_THE_BRIEF}\n\n"))
+                    .count(),
+                1,
+                "{named} reads what the brief names first: {prompt}"
+            );
+            held.push(named);
+        }
+    }
+    assert_eq!(
+        held,
+        ["change@15's main.propose", "chore@4's code", "fix@4's code"],
+        "the stages that plan, or build with no plan"
+    );
+}
+
+/// The kinds-profile spec's scenario "The skills of each stage", the same in the
+/// version before each of the newest, and that no earlier version names a skill, a tool, a sub-agent or a plugin.
+#[test]
+fn the_newest_kinds_name_their_skills_and_tools() {
+    for kind in own_kinds() {
+        let named = format!("{}@{}", kind.name, kind.version);
+        let names = NEWEST
+            .iter()
+            .chain(&BEFORE_THE_NEWEST)
+            .any(|of| *of == named);
+        let stages: Vec<(String, Vec<Settings>)> = match &kind.statechart {
+            Some(chart) => chart
+                .stages
+                .iter()
+                .map(|(path, stage)| match &stage.agents {
+                    ChartAgents::Entries(agents) => (path.clone(), agents.clone()),
+                    other => panic!("{named}'s {path}: {other:?}"),
+                })
+                .collect(),
+            None => kind
+                .stages
+                .iter()
+                .map(|stage| (stage.name.clone(), stage.agents.clone()))
+                .collect(),
+        };
+        for (stage, agents) in stages {
+            for agent in agents {
+                let expected = if names {
+                    naming(agent.clone(), skills_of(&stage))
+                } else {
+                    Settings {
+                        skills: None,
+                        tools: None,
+                        ..agent.clone()
+                    }
+                };
+                assert_eq!(agent, expected, "{named}'s {stage}");
+                assert_eq!(agent.subagents, None, "{named}'s {stage}");
+                assert_eq!(agent.plugins, None, "{named}'s {stage}");
+            }
+        }
+    }
+}
+
+/// Prompts, each with the name of what holds it.
+type Prompts = Vec<(String, String)>;
+
+/// The three newest kinds' prompts, each by its version and its stage, as a
+/// place's agents get them, and those of the versions before, but for
+/// [`BEFORE_THE_NEWEST`], which say all but one line of the same.
+fn newest_and_earlier() -> (Prompts, Prompts) {
+    let newest = rendered_own(&world_with_every_own_version());
+    assert_eq!(newest.len(), 5, "the newest kinds' prompts");
+    let mut earlier = vec![];
+    for kind in own_kinds() {
+        let named = format!("{}@{}", kind.name, kind.version);
+        if NEWEST
+            .iter()
+            .chain(&BEFORE_THE_NEWEST)
+            .any(|of| *of == named)
+        {
+            continue;
+        }
+        let prompts: Vec<String> = match &kind.statechart {
+            Some(chart) => chart
+                .stages
+                .values()
+                .filter_map(|stage| stage.prompt.clone())
+                .collect(),
+            None => kind
+                .stages
+                .iter()
+                .map(|stage| stage.prompt.clone())
+                .collect(),
+        };
+        earlier.extend(prompts.into_iter().map(|prompt| (named.clone(), prompt)));
+    }
+    (newest, earlier)
+}
+
+/// How many lines of `prompt` are `line`.
+fn lines_that_are(prompt: &str, line: &str) -> usize {
+    prompt.lines().filter(|each| *each == line).count()
+}
+
+/// The kinds-profile spec's scenarios "The four lines" and "The line in
+/// propose alone".
+#[test]
+fn the_newest_prompts_hold_the_standing_lines() {
+    let (newest, earlier) = newest_and_earlier();
+    for (named, prompt) in &newest {
+        for line in STANDING_LINES.into_iter().chain([ABOUT_A_PERSON]) {
+            assert_eq!(lines_that_are(prompt, line), 1, "{named}: {line}: {prompt}");
+        }
+        assert_eq!(
+            lines_that_are(prompt, CHANGED_REQUIREMENT),
+            usize::from(named == "change@15's propose"),
+            "{named}: {prompt}"
+        );
+    }
+    for (named, prompt) in &earlier {
+        for line in STANDING_LINES.into_iter().chain([CHANGED_REQUIREMENT]) {
+            assert!(!prompt.contains(line), "{named} holds {line}");
+        }
+    }
+}
+
+/// The kinds-profile spec's scenarios "The line on naming rules" and "The
+/// line on searching the rules".
+#[test]
+fn the_newest_prompts_name_and_search_the_rules() {
+    let (newest, earlier) = newest_and_earlier();
+    for (named, prompt) in &newest {
+        let builds = ["chore@4's code", "fix@4's code"];
+        for (line, held) in [
+            (NAME_THE_RULES, named == "change@15's propose"),
+            (SEARCH_THE_RULES, builds.contains(&named.as_str())),
+        ] {
+            assert_eq!(
+                lines_that_are(prompt, line),
+                usize::from(held),
+                "{named}: {line}: {prompt}"
+            );
+        }
+    }
+    for (named, prompt) in &earlier {
+        for line in [NAME_THE_RULES, SEARCH_THE_RULES] {
+            assert!(!prompt.contains(line), "{named} holds {line}");
+        }
+    }
+}
+
+/// The kinds-profile spec's scenario "The artifacts that the brief names".
+#[test]
+fn the_newest_verify_opens_each_artifact_that_the_brief_names() {
+    let (newest, earlier) = newest_and_earlier();
+    for (named, prompt) in newest.iter().chain(&earlier) {
+        let held = usize::from(named == "change@15's verify");
+        for line in [THE_BRIEF_OF_THE_WORK, OPEN_THE_ARTIFACTS] {
+            assert_eq!(lines_that_are(prompt, line), held, "{named}: {prompt}");
+        }
+    }
+}
+
+/// The kinds-profile spec's scenarios "Sent back with words" and "Not sent
+/// back". fix@2 and chore@2 keep their place for the words.
+#[test]
+fn fix_3s_and_chore_3s_code_prompts_put_a_retrys_words_last() {
+    const SENT_BACK: &str = "This stage has been sent back to you with these words:";
+    let world = world_with_every_own_version();
+    for (kind, name) in [("fix", "one"), ("chore", "two")] {
+        let id = World::id(kind, name);
+        launched(
+            &world
+                .engine
+                .launch(&launch(&format!("{kind}@3"), name, Some("mend it"))),
+        )
+        .unwrap_or_else(|error| panic!("the {kind} launched: {error}"));
+        world.settle(&id);
+        let first = opened(&world, kind, name, "code", 1);
+        assert!(!first.contains("sent back"), "{kind}@3: {first}");
+
+        world.commit(&format!("{kind}/{name}"), &["src/lib.rs"]);
+        world
+            .queue
+            .plan_submits(vec![Plan::Fail("the lint fails".into())]);
+        world.settle(&id);
+        let again = opened(&world, kind, name, "code", 2);
+        let words = again.find(SENT_BACK).expect("the words' section");
+        assert!(again[words..].contains("the lint fails"), "{again}");
+        let ask = again.find(ONE_WAY_TO_ASK).expect("the one way to ask");
+        assert!(again.find("flume needs").expect("the way to stop short") < words);
+        assert!(
+            ask < words,
+            "{kind}@3's words before its way to ask: {again}"
+        );
+        assert!(
+            again.trim_end().ends_with("Then fix what the words name."),
+            "more follows {kind}@3's words: {again}"
+        );
+        let before = own(kind, 2).stages[0].prompt.clone();
+        let words = before.find(SENT_BACK).expect("the words' section");
+        assert!(
+            words < before.find("{{needs}}").expect("the way to stop short"),
+            "{kind}@2's words"
+        );
+    }
+}
+
+/// The kinds-profile spec's scenario "What the change must hold".
+#[test]
+fn the_newest_propose_writes_all_that_binds_the_work() {
+    let (newest, earlier) = newest_and_earlier();
+    for (named, prompt) in newest.iter().chain(&earlier) {
+        assert_eq!(
+            lines_that_are(prompt, THE_CHANGE_HOLDS_ALL),
+            usize::from(named == "change@15's propose"),
+            "{named}: {prompt}"
+        );
+    }
+}
+
+/// The kinds-profile spec's scenarios "The first prompt of an apply" and
+/// "apply rendered with a brief": a change launched with a brief that names a
+/// rule starts its apply with the change's path, and with nothing of the
+/// brief or of Boom.
+#[test]
+fn an_apply_starts_with_the_change_alone() {
+    const RULE: &str = "a-branchs-history-is-never-rewritten@0123456789ab";
+    let brief = format!("plan it\n\nWhat it is for: a calmer page.\n\nRules to keep: {RULE}");
+    let world = world_with_every_own_version();
+    launched(&world.engine.launch(&launch("change", "plan", Some(&brief))))
+        .expect("a change launched");
+    let id = World::id("change", "plan");
+    settled_to(&world, &id, "main.propose#1/1");
+    let propose = chart_opened(&world, "plan", "main.propose#1/1");
+    let standing = |stage: &str| {
+        let identity = World::identity("change", "plan", stage, 1);
+        let (command, _) = world.terminal.opened(&identity).expect("an agent");
+        let at = command.args.iter().position(|arg| arg == "--instructions");
+        at.map(|at| command.args[at + 1].clone())
+    };
+    assert_eq!(standing("main.propose#1/1"), Some(brief.clone()));
+    assert!(!propose.contains(&brief), "{propose}");
+    write_change(&world, "plan");
+    settled_to(&world, &id, "main.apply#1/1");
+    let apply = chart_opened(&world, "plan", "main.apply#1/1");
+    assert_eq!(standing("main.apply#1/1"), None, "what apply starts with");
+    assert!(apply.contains("Read the change at plans/plan,"), "{apply}");
+    assert_eq!(lines_that_are(&apply, THE_TASKS_SAY_ALL), 1, "{apply}");
+    for word in ["plan it", "What it is for", RULE, "Rules to keep"] {
+        assert!(!apply.contains(word), "apply holds {word}: {apply}");
+    }
+    assert!(!apply.to_lowercase().contains("boom"), "{apply}");
+    assert_eq!(lines_that_are(&propose, THE_TASKS_SAY_ALL), 0, "{propose}");
+    let (_, _, [_, released, _]) = change_13_rendered();
+    assert!(!released.contains("plan it"), "{released}");
+}
+
+/// The place's propose started again as its second entry, with `words` in its
+/// prompt and nobody asked for an answer.
+fn propose_mends(world: &World, id: &PlaceId, words: &str) {
+    settled_to(world, id, "main.propose#2/1");
+    let again = chart_opened(world, "plan", "main.propose#2/1");
+    assert!(again.contains(words), "propose's words: {again}");
+    let status = world.status(id).expect("status");
+    assert_eq!(status.waiting_on, None, "an answer asked for: {status:?}");
+}
+
+/// The kinds-profile spec's scenario "A task left open".
+#[test]
+fn a_task_left_open_starts_propose_again() {
+    const OPEN: &str = "task 2 names no colour";
+    let world = world_with_every_own_version();
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )
+    .expect("a change launched");
+    let id = World::id("change", "plan");
+    settled_to(&world, &id, "main.propose#1/1");
+    write_change(&world, "plan");
+    settled_to(&world, &id, "main.apply#1/1");
+    statecharts::stops_short(
+        &world,
+        ("change", "plan"),
+        "main.apply#1/1",
+        OPEN,
+        StopKind::FoundWork,
+    )
+    .expect("apply stops short");
+    propose_mends(&world, &id, OPEN);
+}
+
+/// The kinds-profile spec's scenarios "The words of both prompts" and "From
+/// verify to propose".
+#[test]
+fn a_demand_that_no_task_carried_reaches_propose() {
+    const DEMAND: &str = "a demand that no task carried: the page says who signed";
+    let (world, id, [propose, first, verify]) = change_14_rendered();
+    let at = |line: &str| {
+        assert_eq!(lines_that_are(&verify, line), 1, "{line}: {verify}");
+        verify.find(line).expect("the line")
+    };
+    assert!(
+        at(HOLD_AGAINST_THE_RULES) < at(THE_BRIEF_OF_THE_WORK),
+        "{verify}"
+    );
+    at(A_DEMAND_NO_TASK_CARRIED);
+    for prompt in [&propose, &first] {
+        assert!(!prompt.contains(HOLD_AGAINST_THE_RULES), "{prompt}");
+        assert!(!prompt.contains(HAND_THE_DEMAND_ON), "{prompt}");
+    }
+    let stops = |session: &str| {
+        statecharts::stops_short(
+            &world,
+            ("change", "plan"),
+            session,
+            DEMAND,
+            StopKind::FoundWork,
+        )
+        .expect("the stage stops short");
+    };
+    stops("main.verify#1/1");
+    settled_to(&world, &id, "main.apply#2/1");
+    let handed = chart_opened(&world, "plan", "main.apply#2/1");
+    let words = handed.find(DEMAND).expect("verify's words");
+    let hands_on = handed.find(HAND_THE_DEMAND_ON).expect("the handing on");
+    assert!(words < hands_on, "{handed}");
+    stops("main.apply#2/1");
+    propose_mends(&world, &id, DEMAND);
+}
+
+#[test]
+fn change_14s_propose_prompt_names_the_tests_no_merge_queue_runs() {
+    // change@14's propose prompt, rendered for a place named `plan`, has
+    // the tasks name the tests of what the change touches where the merge
+    // queue runs none, with what it says of each task's check.
+    let (_, _, [propose, apply, verify]) = change_14_rendered();
+    let checks = propose
+        .split("\n\n")
+        .find(|paragraph| paragraph.starts_with("Give each task the narrowest check"))
+        .expect("the paragraph on a task's check");
+    assert!(
+        checks.ends_with(NAME_THE_TESTS),
+        "the tests the tasks name: {checks}"
+    );
+    for prompt in [apply, verify] {
+        assert!(!prompt.contains(NAME_THE_TESTS), "{prompt}");
+    }
+}
+
+#[test]
+fn change_14s_propose_prompt_asks_for_one_commit() {
+    // change@14's propose prompt, rendered for a place named `plan`, asks
+    // for one commit that holds the whole change, made once the strict
+    // check and the archive check pass, and for one more where the stage is
+    // started again with the change committed
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick).
+    let (_, _, [propose, _, _]) = change_14_rendered();
+    names_each(
+        "change@14's propose",
+        &propose,
+        &[
+            "Commit the change on change/plan only once the strict check and the archive check \
+             both pass, in one commit that holds its proposal, specs, design and tasks.",
+            "Where you are started again with the change already committed, what you mend is one \
+             commit more.",
+            "Each commit's message is a Conventional Commit",
+        ],
+    );
+    let strict = propose
+        .find("openspec validate plan --strict")
+        .expect("the strict check");
+    let archive = propose
+        .find("openspec archive plan --yes")
+        .expect("the archive check");
+    let commit = propose.find("in one commit").expect("the commit");
+    assert!(
+        strict < archive && archive < commit,
+        "the strict check, the archive check and the commit, in that order: {propose}"
+    );
+}
+
+#[test]
+fn change_14s_apply_prompt_asks_for_one_commit_for_each_task() {
+    // change@14's apply prompt, rendered for a place named `plan`, asks for
+    // one commit for each task, with its code, its test and its tick, made
+    // before the next task begins, and rules out a commit of a tick, a
+    // report or a document alone unless it is all that the task made;
+    // change@13's, as released, says only to commit as it goes
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick,
+    // a-branchs-history-is-never-rewritten).
+    let (_, _, [_, apply, _]) = change_14_rendered();
+    names_each(
+        "change@14's apply",
+        &apply,
+        &[
+            "Once a task is ticked, commit it on change/plan in one commit that holds its code, \
+             its test and its tick, before you begin the next.",
+            "Never commit a tick, a report or a document alone, unless it is all that the task \
+             made.",
+            "Never squash or amend a commit, and never rebase.",
+            "Each commit's message is a Conventional Commit",
+            "Commit what you wrote with the task it serves, and only once each check passes.",
+        ],
+    );
+    assert!(
+        !apply.contains("Commit as you go"),
+        "change@14's apply commits as it goes: {apply}"
+    );
+    let (_, _, [_, released, _]) = change_13_rendered();
+    assert!(
+        released.contains("Commit as you go on change/plan."),
+        "change@13's apply as released: {released}"
+    );
+}
+
+#[test]
+fn change_14s_apply_prompt_sent_back_commits_its_fix_whole() {
+    // change@14's apply prompt, rendered for a place named `plan` with a
+    // conflict's words, merges the base's revision they name and commits
+    // the merge first, undoes the change's archive in one commit, and
+    // commits the fix, its test and its ticked task in one; it never
+    // rebases, and asks no submit or push
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick).
+    let (world, id, [_, first, _]) = change_14_rendered();
+    archive(&world, "plan");
+    world.commit("main", &["src/lib.rs"]);
+    let base = world.git.branch_head(REPOSITORY, "main").expect("the base");
+    world.queue.plan_submits(vec![Plan::Conflict(
+        vec!["src/lib.rs".into(), "Cargo.lock".into()],
+        "src/lib.rs conflicts with main".into(),
+    )]);
+    settled_to(&world, &id, "main.apply#2/1");
+    let conflict = chart_opened(&world, "plan", "main.apply#2/1");
+    asks_nothing_it_may_not(&conflict);
+    let words = conflict
+        .find("This stage was started again with these words:")
+        .expect("the words' section");
+    assert_eq!(first, &conflict[..words], "the prompts up to the words");
+    let words = &conflict[words..];
+    names_each(
+        "change@14's apply",
+        words,
+        &[
+            "src/lib.rs, Cargo.lock",
+            &base.to_string(),
+            "take that revision in before anything else",
+            "commit the merge",
+            "Never rebase",
+            "undo its archive first, in one commit",
+            "record the fix as a task of the change naming its own check, ticked once that \
+             check passes, and commit the fix, its test and that task in one commit.",
+        ],
+    );
+    let merge = words.find("commit the merge").expect("the merge");
+    let undo = words.find("undo its archive first").expect("the undo");
+    let fix = words
+        .find("commit the fix, its test and that task")
+        .expect("the fix");
+    assert!(
+        merge < undo && undo < fix,
+        "the merge, the archive undone and the fix, in that order: {words}"
+    );
+}
+
+#[test]
+fn change_14s_verify_prompt_asks_for_one_commit() {
+    // change@14's verify prompt, rendered for a place named `plan`, leaves
+    // its report uncommitted until it knows how the work stands, then asks
+    // for one commit: the archive, the report and every spec the archive
+    // wrote, or, where the work goes back, the report alone, which the next
+    // apply reads on the branch
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick).
+    let (_, _, [_, _, verify]) = change_14_rendered();
+    names_each(
+        "change@14's verify",
+        &verify,
+        &[
+            "leave it uncommitted until you know which of the two commits below holds it",
+            "make one commit on change/plan that holds the archive, the report and every spec \
+             the archive wrote. Its message is a Conventional Commit",
+            "archive nothing, and commit the report alone on change/plan, its message a \
+             Conventional Commit that says what the commit does: stop short having found work",
+        ],
+    );
+    assert!(
+        !verify.contains("commit it on change/plan"),
+        "change@14's verify commits its report apart: {verify}"
+    );
+    let report = verify.find("leave it uncommitted").expect("the report");
+    let whole = verify.find("make one commit").expect("the one commit");
+    let alone = verify
+        .find("commit the report alone")
+        .expect("the report alone");
+    assert!(
+        report < whole && whole < alone,
+        "the report, the one commit and the report alone, in that order: {verify}"
+    );
+}
+
+#[test]
+fn change_14s_prompts_each_say_a_stage_hands_on_what_it_wrote() {
+    // Each of change@14's three prompts, rendered for a place named `plan`,
+    // says once, as a paragraph of its own before its way to stop short,
+    // that a stage hands on what it wrote and never what its agent
+    // remembers; no prompt of change@13, as released, says it.
+    let (_, _, prompts) = change_14_rendered();
+    for prompt in &prompts {
+        assert_eq!(
+            prompt.matches(&format!("\n\n{HANDS_ON}\n\n")).count(),
+            1,
+            "the paragraph on handing on once: {prompt}"
+        );
+        let hands_on = prompt.find(HANDS_ON).expect("the paragraph");
+        let needs = prompt.find("flume needs").expect("the way to stop short");
+        assert!(hands_on < needs, "handing on after its needs: {prompt}");
+    }
+    let (_, _, released) = change_13_rendered();
+    for prompt in &released {
+        assert!(
+            !prompt.contains("A stage hands on what it wrote"),
+            "a prompt of change@13 as released: {prompt}"
+        );
+    }
+}
+
+#[test]
+fn a_bare_change_runs_change_12_to_14_where_its_lock_records_it() {
+    // A repository whose lock records flume/change@12, flume/change@13 or
+    // flume/change@14, at the hash of the profile's built-in version, runs
+    // that version for a bare change, each session's agent in `full` from its
+    // kind and no prompt with what a later version adds: change@14's
+    // paragraph on handing on, or change@15's line on a person
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    for (version, added) in [(12, HANDS_ON), (13, HANDS_ON), (14, ABOUT_A_PERSON)] {
+        let world = world_with_every_own_version();
+        let identity = format!("flume/change@{version}");
+        let hash = Weir
+            .flumes_own()
+            .into_iter()
+            .find(|own| own.identity.spelled == identity)
+            .map(|own| own.hash)
+            .unwrap_or_else(|| panic!("flume holds no {identity}"));
+        world
+            .kinds
+            .set_lock(REPOSITORY, vec![entry("flume", "change", version, &hash)]);
+        let bare = chart_change_at_verify(&world, "plan", "change", version);
+        assert_eq!(
+            world.status(&bare).expect("status").identity.as_deref(),
+            Some(identity.as_str()),
+            "a bare change where the lock records {identity}"
+        );
+        for session in ["main.propose#1/1", "main.apply#1/1", "main.verify#1/1"] {
+            assert_eq!(
+                mode_passed(&world, &World::identity("change", "plan", session, 1)).as_deref(),
+                Some("all"),
+                "{identity}'s {session}'s value passed"
+            );
+            let prompt = chart_opened(&world, "plan", session);
+            assert!(
+                !prompt.contains(added),
+                "{identity}'s {session} as released: {prompt}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -4680,10 +6305,16 @@ fn flumes_own_as_packages() {
             ("flume/change@11".to_string(), length),
             ("flume/change@12".to_string(), length),
             ("flume/change@13".to_string(), length),
+            ("flume/change@14".to_string(), length),
+            ("flume/change@15".to_string(), length),
             ("flume/chore@1".to_string(), length),
             ("flume/chore@2".to_string(), length),
+            ("flume/chore@3".to_string(), length),
+            ("flume/chore@4".to_string(), length),
             ("flume/fix@1".to_string(), length),
             ("flume/fix@2".to_string(), length),
+            ("flume/fix@3".to_string(), length),
+            ("flume/fix@4".to_string(), length),
         ]
     );
 }
@@ -5100,6 +6731,101 @@ fn a_command_stages_program_is_read_beside_its_declaration() {
             .map(|command| &command.program),
         Some(&CommandProgram::Named("move".into()))
     );
+}
+
+/// The kinds-profile spec's "Named in params" and "No word of flume's": a
+/// stage of a statechart kind names what its sessions hold in its `params`
+/// and in each of its agents, whose own come after, and one whose agents a
+/// rule finds gives it to each; a simple kind's stage names it in its
+/// agents table; and a tool that is no word of flume's, a list that is none
+/// and a plugin that is no folder's name each fail the read, naming the
+/// field.
+#[test]
+fn a_stage_names_what_its_session_holds() {
+    let names = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
+    let declared = |name: &str, build: &str, test: &str, bump: &str| {
+        let repository = Repository::new(name);
+        let persona = PERSONA
+            .replace(
+                "params = { agents = [{ model = \"opus\" }]",
+                &format!("params = {{ {build}"),
+            )
+            .replace(
+                "params = { agents = { rule",
+                &format!("params = {{ {test}agents = {{ rule"),
+            );
+        repository.write(
+            DECLARATION,
+            &format!(
+                "{persona}\n[kinds.bump]\n\n[[kinds.bump.stages]]\nname = \"code\"\nprompt = \"prompts/build.md\"\ndeliverables = [\"commits\"]\nagents = [{{ {bump} }}]\n"
+            ),
+        );
+        repository.write(".config/prompts/build.md", "Build. {{brief}}");
+        repository.write(".config/prompts/test.md", "Test {{file}}.");
+        let revision = Revision::new(repository.commit("stages that name what they hold"));
+        (repository, revision)
+    };
+    let (repository, revision) = declared(
+        "names-in-params",
+        r#"skills = ["one"], tools = ["search"], agents = [{ skills = ["two"], plugins = ["queue"] }]"#,
+        r#"subagents = ["Explore"], "#,
+        r#"skills = ["one", "queue:using"], tools = ["search", "fetch"]"#,
+    );
+    let kinds = match Weir.read_kinds(&repository.name(), &revision) {
+        KindsRead::Read { kinds, .. } => kinds,
+        other => panic!("the declaration did not read: {other:?}"),
+    };
+    let of = |name: &str| kinds.iter().find(|kind| kind.name == name).expect(name);
+    let chart = of("persona").statechart.as_ref().expect("a statechart");
+    let ChartAgents::Entries(agents) = &chart.stages["stages.build"].agents else {
+        panic!("build lists its agents");
+    };
+    assert_eq!(agents[0].skills, names(&["one", "two"]));
+    assert_eq!(agents[0].tools, names(&["search"]));
+    assert_eq!(agents[0].plugins, names(&["queue"]));
+    let ChartAgents::Rule { names: ruled, .. } = &chart.stages["stages.test"].agents else {
+        panic!("a rule finds test's agents");
+    };
+    assert_eq!(ruled.subagents, names(&["Explore"]));
+    let code = &of("bump").stages[0].agents[0];
+    assert_eq!(code.skills, names(&["one", "queue:using"]));
+    assert_eq!(code.tools, names(&["search", "fetch"]));
+
+    for (name, build, field, words) in [
+        (
+            "tool-in-params",
+            r#"tools = ["Bash"], agents = [{}]"#,
+            "kinds.persona.regions.stages.states.build.params.tools",
+            vec!["`Bash`", "`shell`", "`fetch`"],
+        ),
+        (
+            "tool-in-an-agent",
+            r#"agents = [{ tools = ["Bash"] }]"#,
+            "kinds.persona.regions.stages.states.build.params.agents[0].tools",
+            vec!["`Bash`", "`shell`"],
+        ),
+        (
+            "no-list",
+            r#"skills = "one", agents = [{}]"#,
+            "kinds.persona.regions.stages.states.build.params.skills",
+            vec!["must be a list of names"],
+        ),
+        (
+            "no-plugin",
+            r#"plugins = ["../queue"], agents = [{}]"#,
+            "kinds.persona.regions.stages.states.build.params.plugins",
+            vec!["`../queue`"],
+        ),
+    ] {
+        let (repository, revision) = declared(name, build, "", "");
+        let KindsRead::CouldNotRead { reason } = Weir.read_kinds(&repository.name(), &revision)
+        else {
+            panic!("{name} read");
+        };
+        for word in [field].iter().chain(&words) {
+            assert!(reason.contains(word), "{name} names not {word}: {reason}");
+        }
+    }
 }
 
 /// The kinds-profile spec's "A model for every stage and a table for

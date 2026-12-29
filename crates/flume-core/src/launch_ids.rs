@@ -31,7 +31,7 @@ use flume_seams::*;
 const LONGEST: usize = 64;
 
 /// Why flume's store cannot hold `id` as a launch's; none where it can.
-fn unfit(id: &str) -> Option<String> {
+pub(crate) fn unfit(id: &str) -> Option<String> {
     let fits = (1..=LONGEST).contains(&id.len())
         && id
             .bytes()
@@ -41,6 +41,17 @@ fn unfit(id: &str) -> Option<String> {
             "the launch's id {id:?} does not fit: an id is 1 to {LONGEST} letters, digits, _ and -"
         )
     })
+}
+
+/// The order of the places of one launch, the greatest the one that it is
+/// known by: one with no end, else one that landed, else the last launched.
+pub(crate) fn stands_by(facts: &PlaceFacts) -> (u8, Option<Seconds>) {
+    let stands = match facts.ended.as_ref().map(|ended| ended.outcome.as_str()) {
+        None => 2,
+        Some("landed") => 1,
+        Some(_) => 0,
+    };
+    (stands, rfc3339_read(&facts.launch.launched_at))
 }
 
 /// A place of a launch's id, as a store holds it.
@@ -106,15 +117,7 @@ impl Engine {
                 facts,
             }));
         }
-        Ok(found.into_iter().max_by_key(|of| {
-            let ended = of.facts.ended.as_ref();
-            let stands = match ended.map(|ended| ended.outcome.as_str()) {
-                None => 2,
-                Some("landed") => 1,
-                Some(_) => 0,
-            };
-            (stands, rfc3339_read(&of.facts.launch.launched_at))
-        }))
+        Ok(found.into_iter().max_by_key(|of| stands_by(&of.facts)))
     }
 
     /// The answer to an ask of `launch` whose id `id` the place `found`
@@ -146,8 +149,8 @@ impl Engine {
 
     /// The names of the fields in which `launch` asks for another work than
     /// the launch `stands`: the repository, the kind in what the ask names
-    /// of it, the name, the base, and the brief while this host holds the
-    /// place, `held`.
+    /// of it, the name, the base, and the brief and the rules while this
+    /// host holds the place, `held`.
     fn mismatched(
         &self,
         launch: &Launch,
@@ -172,6 +175,10 @@ impl Engine {
                 "brief",
                 place.is_none_or(|place| place.brief == launch.brief),
             ),
+            (
+                "rules",
+                place.is_none_or(|place| place.rules == launch.rules),
+            ),
         ];
         same.into_iter()
             .filter(|(_, same)| !same)
@@ -195,12 +202,13 @@ impl Engine {
     /// not undone. It was not refused, and either its first stage is past
     /// not reached, so all before it was made and an agent may work there,
     /// or its launch has an id, or it is a base place's fix, whose number
-    /// gives one id in the store, and it is no base place and no standing
-    /// role, whose making is one ask that cannot be read back.
+    /// gives one id in the store, and it is no standing role and no base
+    /// place, whose making is one ask that cannot be read back, but for a
+    /// base place that took its branch up, which asks nothing.
     pub(crate) fn finishes(&self, held: &HeldState) -> bool {
         let place = &held.place;
         let goes_on = (place.launch_id.is_some() || place.fix_of.is_some())
-            && !crate::base::base_place(&place.kind)
+            && (!crate::base::base_place(&place.kind) || place.take_up.is_some())
             && !place.standing_role();
         (goes_on || first_stage_reached(held))
             && !self
@@ -238,10 +246,17 @@ impl Engine {
             ));
             false
         };
-        let seam = match self.bound(place) {
-            Ok(bound) => bound.place,
+        let bound = match self.bound(place) {
+            Ok(bound) => bound,
             Err(why) => return left(&why),
         };
+        if let (true, Some(queue)) = (crate::base::base_place(&place.kind), &bound.merge_queue) {
+            return match self.open_base_place(held, queue.as_ref()) {
+                Ok(_) => true,
+                Err(why) => left(&why),
+            };
+        }
+        let seam = bound.place;
         if let Err(why) = self.make_folder(id) {
             return left(&why);
         }
@@ -399,15 +414,20 @@ impl Engine {
                 holds,
             } if on == *branch => {
                 let new = place.take_up.as_ref().unwrap_or(&place.base_revision);
-                return match self.stood_made(&place.id) || !holds.any() && head == *new {
-                    true => Stood::Stands,
-                    false => Stood::Refused(match seam.cut_off(&place.place_ref()) {
-                        Some(_) => crate::launch::already_stands(seam, place),
-                        None => format!(
-                            "something already stands at {location}, with work that this launch did not make"
-                        ),
-                    }),
-                };
+                if self.stood_made(&place.id) || !holds.any() && head == *new {
+                    return Stood::Stands;
+                }
+                if seam.cut_off(&place.place_ref()).is_none() {
+                    return Stood::Refused(format!(
+                        "something already stands at {location}, with work that this launch did not make"
+                    ));
+                }
+                // What a cut off make left on the place's own branch goes, and
+                // the worktree is made anew.
+                if let Removed::Refused { words, .. } = seam.remove(&place.place_ref()) {
+                    let stands = crate::launch::already_stands(seam, place);
+                    return Stood::Refused(format!("{stands}; flume could not clear it: {words}"));
+                }
             }
             PlaceRead::Live { branch: on, .. } => {
                 return Stood::Refused(format!(

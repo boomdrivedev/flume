@@ -14,7 +14,7 @@ anything.
 
 | Part | Filled with | With nothing to fill it |
 |---|---|---|
-| `{{brief}}` | the launch's brief, whole | the launch is refused when a stage asks for it and the launch gives none |
+| `{{brief}}` | the launch's brief, whole | the launch is refused when a stage asks for it and the launch gives none, or when the stage lists a `context`, which gives the brief ([what a stage starts with](/guides/kinds/#what-a-stage-starts-with)) |
 | `{{name}}` | the work's name, as in `the-parser-reads-tabs` | always filled |
 | `{{kind}}` | the kind's name, as in `fix` | always filled |
 | `{{stage}}` | the stage's name, as in `code` | always filled |
@@ -41,8 +41,9 @@ is left as written.
 with words: a retry's `--words`, a failed or conflicting submission's
 words, or found work that sends the place back to its fix round. Each
 fresh agent of a stage that was sent back has those words first. With no
-words, the whole section is left out. A retry with `--words` of a stage
-whose prompt has no `{{words}}` is refused. flume's own code prompt uses it so:
+words, the whole section is left out. Where a prompt has no `{{words}}`,
+flume adds the words itself
+([what flume adds](#what-flume-adds)). flume's own code prompt uses it so:
 
 ```markdown
 {{#words}}This stage has been sent back to you with these words:
@@ -66,8 +67,17 @@ The answer: The root's README.
 
 ## What flume adds
 
-flume adds three things to a prompt, the first two only where the
-template does not place them itself:
+flume adds these to a prompt, the words of a new start, the way to stop
+short and a failed readiness only where the template does not place them
+itself:
+
+- **The words of a new start.** Where a stage starts with words and the
+  template has no `{{words}}`, flume puts them at the end, before
+  the way to stop short where that comes last, under this line:
+
+  ```text
+  These words answer what this stage asked, or say what to do now:
+  ```
 
 - **The way to stop short.** Every prompt carries it. Where the
   template has no `{{needs}}`, flume appends it at the end:
@@ -76,14 +86,26 @@ template does not place them itself:
   run `flume needs "<words>"` when you cannot go on without an answer,
   saying what you need, or `flume needs --found "<words>"` when you found
   work a stage before this one must do again, saying what you found;
-  then stop. Stopping short is your one way to ask for what your stage
-  needs: write no card and no message to a person yourself, since
+  then stop. Where the answers to your question can be picked, or it has
+  more than one part, ask it as a set in place of the words: `flume needs
+  --set <file>`, or `--set -` for standard input, in the form that `flume
+  needs --help` gives. Stopping short is your one way to ask for what your
+  stage needs: write no card and no message to a person yourself, since
   whoever answers your question decides whether it is a person's.
   ```
 
 - **A failed readiness.** A kind's first stage, started in a place
   whose readiness failed, carries what `{{unready}}` gives. Where the
   template has no `{{unready}}`, flume appends it.
+
+- **How to read its intent again.** Where the agent starts with the
+  words of its intent, flume says, just before the way to stop short:
+
+  ```text
+  When you are unsure what this work is for, or which of two ways serves
+  it, run `flume intent`: it gives the words of the intent that this work
+  serves and the claims accepted under it. Decide from what it says.
+  ```
 
 - **The roles it may ask.** Where a source of the host declares roles
   with words of what they answer, flume appends, after everything else,
@@ -92,6 +114,10 @@ template does not place them itself:
   each with its source's words. It reads them from the sources at each
   start, so the list comes after every part a stage's repetitions share
   ([asking a role](/guides/callers-and-waits/#asking-a-role)).
+
+What a stage lists as its `context`, and its standing instructions, stand ahead of the prompt in the
+agent's [standing prompt](/guides/agent-settings/#what-an-agent-starts-with),
+where no part is filled.
 
 flume adds nothing between a prompt's parts, and nothing that differs
 from start to start beyond what the parts fill and the roles a source

@@ -16,6 +16,7 @@
 //! holds is planned no more, so a settle repeated performs nothing twice
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
+use crate::hibernate::hibernation_claimed;
 use crate::machine::asks::charts::{ChartFailed, ChartTicked};
 use crate::machine::asks::runs::StartEnds;
 use crate::{atoms, Engine};
@@ -51,7 +52,11 @@ impl Engine {
         if (0..held.stages.len()).any(|index| self.step_session(id, held, index)) {
             return true;
         }
-        if *ticked {
+        // An agent that its caller's finish left alive holds the statechart:
+        // its stage goes on, and the run is over, once the agent ended
+        // (a-conversation-ends-only-on-its-callers-finish).
+        let left = |index| crate::settle::left_by_finish(held, index).is_some();
+        if *ticked || (0..held.stages.len()).any(left) {
             return false;
         }
         match self.tick_chart(id) {
@@ -74,8 +79,9 @@ impl Engine {
     /// that no longer works ended once quiet instead. A session, an agent's
     /// or a command's, whose start flume's store refused with nothing
     /// written of it starts again, and so does
-    /// a session waiting on readiness a retry has since passed. True when
-    /// it changed something.
+    /// a session waiting on readiness a retry has since passed. The person's
+    /// round is read for one that waits on it or stands still. True when it
+    /// changed something.
     fn step_session(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         let stage = &held.stages[index];
         let goes_on = stage.session.is_none() || works(held, index);
@@ -98,7 +104,16 @@ impl Engine {
         {
             return true;
         }
-        self.close_step(id, held, index)
+        // A session that proposes waits on the person's round as a simple
+        // kind's stage does, by the same functions
+        // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+        if hibernation_claimed(held, index) {
+            return self.carry_hibernation_on(id, index);
+        }
+        if goes_on && stage.state == StageState::Hibernating {
+            return self.read_round(id, index);
+        }
+        self.close_step(id, held, index) || self.round_of_a_still_stage(id, held, index)
     }
 
     /// Ends the session at `index`, whose stage no longer works: its live
@@ -378,7 +393,7 @@ impl Engine {
         let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &tick.next)
             .map(|standing| DecisionHeld::of(&standing))
             .unwrap_or_default();
-        let ends_run = over && !chart.over && held.role.is_some() && !held.place.kind.lands;
+        let ends_run = over && !held.place.kind.lands;
         let kept = ends_run.then(|| self.kept_head(&held.place)).flatten();
         let started = self.ask(
             id,
@@ -396,6 +411,7 @@ impl Engine {
                 planned,
                 head,
                 kept,
+                ending: crate::lock(&self.ending).contains(id),
             },
         );
         // Nothing of this tick was written where another settle's tick
@@ -412,6 +428,83 @@ impl Engine {
         } else {
             Ticked::Fired
         }
+    }
+
+    /// The state that the kind takes the exit of the command's run at
+    /// `index` to, the run just read ended as `end` and its exit not 0 or
+    /// with nothing committed: where the engine's ticks over the place take
+    /// the run's stage by a transition that reads the exit. None where the
+    /// stage stays, or where the same tick with no exit to read takes it to
+    /// the same state, as a transition on `failed` does. An exit 0 is read
+    /// with its run delivered, and in the first tick alone, since a
+    /// transition on `passed` asks for the commit that the run did not make.
+    /// The kind gives the exit its meaning, and flume none, so it asks the
+    /// engine as
+    /// [`Engine::tick_chart`] does, before the write that records the run's
+    /// end and its deliveries, and writes nothing
+    /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+    pub(crate) fn exit_goes_to(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+        end: &StageEnd,
+    ) -> Option<String> {
+        let mut held = held.clone();
+        let (read_as, ticks) = match end.ran.as_ref().and_then(|ran| ran.exit) {
+            Some(0) => (StageState::Delivered, 1),
+            _ => (StageState::Failed, TICKS_TO_A_STAGE),
+        };
+        held.stages[index].state = read_as;
+        held.stages[index].end = Some(end.clone());
+        let path = held.stages[index].session.as_ref()?.stage.clone();
+        let (region, stage) = path.rsplit_once('.')?;
+        let chart = held.chart.as_ref()?;
+        let statechart = held.place.kind.statechart.as_ref()?;
+        // A statechart that cannot be read back takes nothing, and the
+        // place's tick says why.
+        let charts = self
+            .resolver
+            .kinds()
+            .read_statechart(statechart, &chart.template)
+            .ok()?;
+        let mut state = chart.state.state();
+        let now = self.host.now();
+        let commands = crate::launch::command_paths(&charts.chart);
+        let mut runs = self.runs_ended(id, &held, statechart, chart, &state, &commands);
+        let proofs = BTreeMap::from([(
+            atoms::START_SESSIONS.to_string(),
+            atoms::STAGE_STARTED.to_string(),
+        )]);
+        let tick = |state: &weir_engine::ObjectState, runs: &BTreeMap<String, RunEnded>| {
+            let bound = self.defaults.send_backs;
+            let ends = stage_ends(&held, statechart, chart, state, bound, &charts.chart);
+            let snapshot = snapshot_of(&held, chart, state, &ends, runs, now);
+            weir_engine::tick(&charts.chart, &charts.templates, &proofs, state, &snapshot).ok()
+        };
+        serve_last_exits(&mut runs, |path, runs| {
+            tick(&state, runs).is_some_and(|tick| goes_to_an_end(&charts.chart, &tick, path))
+        });
+        runs.get(&path)?.exit?;
+        let mut unread = runs.clone();
+        unread.get_mut(&path)?.exit = None;
+        let left = |tick: &weir_engine::Tick| {
+            tick.fired
+                .iter()
+                .find(|fired| fired.region == region && fired.from == stage)
+                .map(|fired| fired.to.clone())
+        };
+        // A transition that joins the exit and the failure is taken at the
+        // tick after the one that reads the failure.
+        for _ in 0..ticks {
+            let next = tick(&state, &runs).filter(|tick| !tick.fired.is_empty())?;
+            if let Some(to) = left(&next) {
+                let without = tick(&state, &unread).as_ref().and_then(left);
+                return (without.as_ref() != Some(&to)).then_some(to);
+            }
+            state = next.next;
+        }
+        None
     }
 
     /// The run of each of the `commands` stages that is live, at the entry
@@ -452,7 +545,7 @@ impl Engine {
             };
             let failed = match run.state {
                 StageState::Delivered => false,
-                StageState::Failed => true,
+                StageState::Failed | StageState::Exited => true,
                 _ => continue,
             };
             let limit = statechart
@@ -489,8 +582,8 @@ impl Engine {
     /// The sessions of the stage at `path` for its entry `entry`: one for
     /// each agent it lists, with that agent's settings as its own, or, for
     /// `every-file`, one for each file of the place's branch at `head` its
-    /// pattern matches, in path order, with the file held and no settings
-    /// of its own; each numbered from 1 in that order.
+    /// pattern matches, in path order, with the file held and what its stage
+    /// names for its sessions alone; each numbered from 1 in that order.
     fn sessions_of(
         &self,
         held: &HeldState,
@@ -507,6 +600,7 @@ impl Engine {
             ChartAgents::Rule {
                 rule,
                 pattern: Some(pattern),
+                names,
             } if rule == atoms::EVERY_FILE => {
                 let mut files: Vec<String> = self
                     .history
@@ -518,7 +612,7 @@ impl Engine {
                 files.dedup();
                 files
                     .into_iter()
-                    .map(|file| (Settings::default(), Some(file)))
+                    .map(|file| ((**names).clone(), Some(file)))
                     .collect()
             }
             ChartAgents::Rule { .. } => vec![],
@@ -562,7 +656,8 @@ pub(crate) fn stop_unstarted(held: &mut HeldState) {
 }
 
 /// The session `n` of the stage at `path` for its entry `entry`: its
-/// declaration the stage's prompt, its deliverables with `{{session}}` and
+/// declaration the stage's prompt and its standing instructions, each as
+/// written, its deliverables with `{{session}}` and
 /// `{{file}}` filled, and `settings` as its one agent.
 fn session(
     path: &str,
@@ -604,7 +699,7 @@ fn session(
         declared: Stage {
             name: String::new(),
             prompt: stage.prompt.clone().unwrap_or_default(),
-            policy: Policy::Auto,
+            policy: stage.policy,
             deliverables,
             agents: vec![settings],
             quiet_limit: None,
@@ -613,6 +708,8 @@ fn session(
             makes: vec![],
             repeats: false,
             hibernates: false,
+            standing: stage.standing.clone(),
+            context: stage.context.clone(),
         },
         command: vec![],
     };
@@ -661,7 +758,7 @@ fn command_session(
         declared: Stage {
             name: String::new(),
             prompt: String::new(),
-            policy: Policy::Auto,
+            policy: stage.policy,
             deliverables: vec![Deliverable::Commits],
             agents: vec![],
             quiet_limit: None,
@@ -670,6 +767,8 @@ fn command_session(
             makes: vec![],
             repeats: false,
             hibernates: false,
+            standing: None,
+            context: None,
         },
         command,
     };
@@ -765,7 +864,7 @@ pub(crate) fn finders(held: &HeldState, next: &ObjectHeld) -> Vec<String> {
             let needs = stage.end.as_ref().and_then(|end| end.needs);
             stage.state == StageState::EndedShort && needs == Some(StopKind::FoundWork)
         }
-        false => stage.state == StageState::Failed,
+        false => matches!(stage.state, StageState::Failed | StageState::Exited),
     };
     let took = |session: &ChartSession| {
         let aside = format!("{}#{}", session.stage, session.entry);
@@ -801,6 +900,29 @@ pub(crate) fn works(held: &HeldState, index: usize) -> bool {
     works_in(&chart.state, session)
 }
 
+/// Whether the place is at the stage at `index`, so what becomes of that
+/// stage moves the place: a simple kind's current stage, and each session of
+/// a statechart kind's stage that works.
+pub(crate) fn is_at(held: &HeldState, index: usize) -> bool {
+    match held.chart {
+        None => held.current == Some(index),
+        Some(_) => {
+            held.stages
+                .get(index)
+                .is_some_and(|stage| stage.session.is_some())
+                && works(held, index)
+        }
+    }
+}
+
+/// The first stage that the place is at, [`is_at`], for which `holds` is true.
+pub(crate) fn first_at(
+    held: &HeldState,
+    holds: impl Fn(&HeldState, usize) -> bool,
+) -> Option<usize> {
+    (0..held.stages.len()).find(|&index| is_at(held, index) && holds(held, index))
+}
+
 /// Whether `session`'s stage works in `state` at the entry it was recorded
 /// for.
 fn works_in(state: &ObjectHeld, session: &ChartSession) -> bool {
@@ -820,11 +942,17 @@ pub(crate) fn conflict_told(held: &HeldState) -> Option<String> {
     words.starts_with(conflict.as_str()).then_some(conflict)
 }
 
-/// The sessions of the command stages whose run delivered and whose stage
-/// still works, so the statechart did not take that in yet.
+/// The sessions of the command stages whose run delivered a commit and whose
+/// stage still works, so the statechart did not take that in yet. A run that
+/// its kind took by its exit committed nothing, so it took no conflict in.
 pub(crate) fn commands_delivered(held: &HeldState) -> Vec<ChartSession> {
+    let took_its_exit = |stage: &StageHeld| {
+        let ran = stage.end.as_ref().and_then(|end| end.ran.as_ref());
+        ran.is_some_and(|ran| ran.went_to.is_some())
+    };
     (0..held.stages.len())
         .filter(|index| held.stages[*index].state == StageState::Delivered && works(held, *index))
+        .filter(|index| !took_its_exit(&held.stages[*index]))
         .filter_map(|index| held.stages[index].session.clone())
         .filter(|session| !session.command.is_empty())
         .collect()
@@ -910,6 +1038,7 @@ pub(crate) struct StageEnded {
 }
 
 /// A command stage's run that ended, as a tick reads it.
+#[derive(Clone)]
 struct RunEnded {
     /// The exit that `stage.exit` reads, none where it reads nothing.
     exit: Option<i32>,
@@ -1031,7 +1160,9 @@ pub(crate) fn stage_ends(
         if commands.contains(path) {
             let end = sessions.first().and_then(|run| match run.state {
                 StageState::Delivered => Some(ended(atoms::PASSED, None)),
-                StageState::Failed if takes_failure(read, path) && recorded.send_backs < limit => {
+                StageState::Failed | StageState::Exited
+                    if takes_failure(read, path) && recorded.send_backs < limit =>
+                {
                     Some(ended(
                         atoms::FAILED,
                         run.end.as_ref().and_then(|end| end.words.clone()),

@@ -59,7 +59,8 @@ fn not_done(words: String) -> Outcome {
 
 /// Why a move cannot be made whatever its question takes: a `hold`, since
 /// work has no hold (each-wait-names-whom-or-what-it-waits-on), or words that
-/// do not fit it. `answer` takes words, and `retry` and `drop` take none.
+/// do not fit it. `answer` takes words or `answers`, one of the two, since an
+/// answer is said once, and `retry` and `drop` take neither.
 fn unfit(made: &MoveFacts) -> Option<String> {
     if made.r#move == "hold" {
         return Some(format!(
@@ -68,16 +69,42 @@ fn unfit(made: &MoveFacts) -> Option<String> {
         ));
     }
     let takes_words = made.r#move == "answer";
-    match (takes_words, made.words.is_some()) {
-        (true, false) => Some(format!(
+    let blank = |words: &String| words.trim().is_empty();
+    if takes_words && made.answers.is_none() && made.words.as_ref().is_some_and(blank) {
+        return Some(format!(
+            "a move {} takes words, and the move {} gives only white space",
+            made.r#move, made.id
+        ));
+    }
+    match (takes_words, made.words.is_some(), made.answers.is_some()) {
+        (true, false, false) => Some(format!(
             "a move {} takes words, and the move {} gives none",
             made.r#move, made.id
         )),
-        (false, true) => Some(format!(
+        (true, true, true) => Some(format!(
+            "a move {} is said once, and the move {} gives words and answers",
+            made.r#move, made.id
+        )),
+        (false, true, _) | (false, _, true) => Some(format!(
             "a move {} takes no words, and the move {} gives some",
             made.r#move, made.id
         )),
         _ => None,
+    }
+}
+
+/// Why the question `asked` does not take the answers that `made` gives for
+/// its parts, before anything is done of the move; none where they fit its
+/// set, or the move gives none
+/// (a-question-has-one-form-in-each-store-and-on-each-page).
+fn unanswering(asked: &HeldQuestion, made: &MoveFacts) -> Option<String> {
+    let answers = made.answers.as_ref()?;
+    match &asked.facts.set {
+        Some(set) => set.takes(answers).err(),
+        None => Some(format!(
+            "the question {} was asked in one text and has no parts, so it is answered in words",
+            asked.facts.key
+        )),
     }
 }
 
@@ -213,14 +240,8 @@ impl Engine {
     /// The path at which this computer registers the place `id` of the
     /// drive `drive`, or why its own store cannot be read.
     fn registered_at(&self, drive: &str, id: &str) -> Result<Option<PlaceId>, String> {
-        let records = self.drives.host_records().records_of(id)?;
-        let newest = records.iter().rev().find_map(|record| match record {
-            host_store::Event::PlaceRegistered(of) => Some(Some(of)),
-            host_store::Event::PlaceUnregistered(_) => Some(None),
-            _ => None,
-        });
-        let here = newest.flatten().filter(|of| of.drive_id.as_str() == drive);
-        Ok(here.map(|of| PlaceId::new(of.path.to_string())))
+        let here = self.store.registration_of(id)?;
+        Ok(here.filter(|(of, _)| of == drive).map(|(_, place)| place))
     }
 
     /// Whether this computer's own store registered the place `id` of the
@@ -413,6 +434,9 @@ impl Engine {
             Ok(asked) => asked,
             Err(words) => return not_done(words),
         };
+        if let Some(words) = unanswering(&asked, made) {
+            return not_done(words);
+        }
         let claim = MemberMove {
             id: made.id.clone(),
             question: question.key.clone(),
@@ -470,7 +494,9 @@ impl Engine {
     /// member: an answer to a stop-short as `flume retry --words
     /// --answers`, an answer to a decision as `flume answer`, a retry of
     /// the waiting move's stage or submission as `flume retry`, and a drop as `flume
-    /// drop`, unforced.
+    /// drop`, unforced. Answers by each part of a set go to the agent as one
+    /// text that flume writes of them, and to the store as they are, the
+    /// member's own words among them as an event holds words.
     fn act_of_move(
         &self,
         held: &HeldState,
@@ -479,7 +505,11 @@ impl Engine {
         claim: &MemberMove,
     ) -> Answer {
         let place = &held.place.id;
-        let words = made.words.clone().unwrap_or_default();
+        let answers = made.answers.as_ref().zip(asked.facts.set.as_ref());
+        let words = match answers {
+            Some((answers, set)) => set.answer_text(answers),
+            None => made.words.clone().unwrap_or_default(),
+        };
         match made.r#move.as_str() {
             "answer" => match &asked.asked {
                 Asked::StopShort { stage, key } => self.retry_answering(
@@ -491,6 +521,12 @@ impl Engine {
                         key: Some(key.clone()),
                         by: Some(made.by.clone()),
                         made: Some(claim.clone()),
+                        answers: answers.map(|(answers, _)| {
+                            let known = self.known_words(held);
+                            answers.with_words(|words| {
+                                limits::Words::or_nothing(words, &known).as_str().into()
+                            })
+                        }),
                     },
                 ),
                 Asked::Decision { region } => {

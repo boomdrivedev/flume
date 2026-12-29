@@ -382,6 +382,10 @@ fn launch_event(
         kind_from: place.kind_from.clone(),
         base_from: place.base_from,
         take_up: place.take_up.clone(),
+        title: place.title.clone(),
+        goals: place.goals.clone(),
+        intent_brief: place.intent_brief.clone(),
+        rules: place.rules.clone(),
     };
     let known = |of: &Option<String>| of.as_deref().map(digest);
     v10::PlaceLaunched {
@@ -414,10 +418,15 @@ fn launch_event(
             })
             .into(),
         takes_base_after_landing: next.take.follows.into(),
-        // A launch gives an intent by its name alone, and no document of it.
+        // The document of an intent is its words, where the place holds
+        // them: a launch can give an intent by its name alone.
         intent: match &place.intent {
             IntentKey::Launch { name: intent, .. } => Some(v10::IntentOrNoneInner {
-                digest: None.into(),
+                digest: place
+                    .intent_brief
+                    .as_ref()
+                    .map(|words| texts.material(&words.text))
+                    .into(),
                 name: name(intent).into(),
             }),
             IntentKey::Base { .. } => None,
@@ -542,6 +551,7 @@ pub struct Wait {
     pub contest: Option<ContestedHeld>,
     /// The branch that the merge queue holds, its check and its file.
     pub blocked: Option<(String, String, String)>,
+    /// The entry of Boom's log that the person's round began at.
     pub round_from: Option<u64>,
     pub origin: Option<String>,
     pub work: Option<Work>,
@@ -623,6 +633,15 @@ impl<'a> Turn<'a> {
 
     pub fn now(&self) -> Seconds {
         self.given.now
+    }
+
+    /// What `write` writes, at the time `since`, or now where it is none: a
+    /// wait that began before the turn has its own time.
+    pub(super) fn begun_at(&mut self, since: Option<Seconds>, write: impl FnOnce(&mut Self)) {
+        let now = self.given.now;
+        self.given.now = since.unwrap_or(now);
+        write(self);
+        self.given.now = now;
     }
 
     pub(super) fn last_event(&self) -> Seconds {
@@ -843,6 +862,7 @@ impl<'a> Turn<'a> {
         match act {
             PlaceAct::Setup => self.act_of("run_setup", None, v10::ActKind::RunSetup, limit),
             PlaceAct::Remove => self.act_of("remove_place", None, v10::ActKind::RemovePlace, limit),
+            PlaceAct::Withdraw => self.act_of("withdraw", None, v10::ActKind::Withdraw, limit),
         }
     }
 
@@ -1528,13 +1548,16 @@ impl<'a> Turn<'a> {
         );
     }
 
-    pub fn agent_started(&mut self, index: usize) {
+    /// The agent of the stage at `index` began, its session with an `inbox`
+    /// or none; not said for a command's run.
+    pub fn agent_started(&mut self, index: usize, inbox: Option<bool>) {
         let (run_id, resume) = (self.run(index), self.resume(index));
         drive!(
             self,
             AgentStarted {
                 run_id: run_id,
-                resume: resume
+                resume: resume,
+                inbox: inbox
             }
         );
     }
@@ -1609,12 +1632,21 @@ impl<'a> Turn<'a> {
     }
 
     /// The end `end` of the current run of the stage at `index`, as
-    /// `state`, one of the states that end a run.
-    pub fn stage_ended(&mut self, index: usize, state: StageState, end: &StageEnd) {
+    /// `state`, one of the states that end a run. `last_words` are the
+    /// agent's at a good end, which closes with them; any other end closes
+    /// with its own words.
+    pub fn stage_ended(
+        &mut self,
+        index: usize,
+        state: StageState,
+        end: &StageEnd,
+        last_words: Option<&str>,
+        answered: u32,
+    ) {
         let run_id = self.run(index);
         let stage = self.stage_name(index);
         let start = self.state.held.stages[index].start.as_ref();
-        let (n, answered) = start.map_or((0, 0), |start| (start.n, start.answered));
+        let n = start.map_or(0, |start| start.n);
         let before = self
             .state
             .held
@@ -1633,7 +1665,7 @@ impl<'a> Turn<'a> {
             StageState::NeverBegun => v10::Outcome::NeverBegun,
             _ => v10::Outcome::Failed,
         };
-        let words = self.text_or(end.words.as_deref());
+        let words = self.text_or(end.words.as_deref().or(last_words));
         let report = end.report.as_deref().map(|text| self.hidden(text));
         let last_words = end.last_words.as_deref().map(|text| self.hidden(text));
         let made = (!end.made.is_empty()).then(|| {
@@ -1796,7 +1828,8 @@ impl<'a> Turn<'a> {
 
     /// Asks the question `id`: of a stage, of a `region` of the statechart in
     /// a state, or of the whole place. It names who answers where its
-    /// addressee does, a role or an agent.
+    /// addressee does, a role or an agent. One asked as a `set` has its words
+    /// beside it, for whoever knows only the text.
     #[allow(clippy::too_many_arguments)]
     pub fn asked(
         &mut self,
@@ -1807,6 +1840,7 @@ impl<'a> Turn<'a> {
         words: Option<&str>,
         addressee: Option<String>,
         moves: Vec<v10::Move>,
+        set: Option<&QuestionSet>,
     ) {
         let words = self.text_or(words);
         drive!(
@@ -1820,19 +1854,21 @@ impl<'a> Turn<'a> {
                 answerer_kind: addressee.as_ref().map(|_| "agent".to_string()),
                 addressee: addressee,
                 allowed_moves: moves,
+                question_set: set.map(v10::Set::from),
             }
         );
     }
 
-    pub fn answered(&mut self, question: &str, words: &str, waits: &[Work], by: Option<String>) {
-        let words = self.text(words);
+    pub fn answered(&mut self, question: &str, answer: AnswerFacts, waits: &[Work]) {
+        let words = self.text(&answer.words);
         drive!(
             self,
             QuestionAnswered {
                 question_id: question.to_string(),
                 answer_text: words,
                 prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
-                answered_by: by.filter(|by| by != UNNAMED),
+                answered_by: answer.by.filter(|by| by != UNNAMED),
+                answers: answer.answers.as_ref().map(v10::Answers::from),
             }
         );
     }
@@ -1855,6 +1891,7 @@ impl<'a> Turn<'a> {
             .as_ref()
             .map_or(1, |start| start.n.max(1));
         let words = self.text(&answer.words);
+        let typed = answer.typed.as_ref().map(|typed| self.typed(typed));
         let act = match answer.act {
             Act::Retry => v10::AnswerAct::Retry,
             _ => v10::AnswerAct::Message,
@@ -1878,10 +1915,25 @@ impl<'a> Turn<'a> {
                 answer_text: words,
                 prerequisites: Vec::<v10::Work>::new(),
                 answered_by: answer.by.clone(),
+                answers: answer.answers.as_ref().map(v10::Answers::from),
+                typed: typed,
                 sent_at: time_or(answer.session.as_ref().map(|session| session.sent_at)),
                 deliverable_baseline: counted,
             }
         );
+    }
+
+    /// Where an answer was typed, its prompts as every other word of a person
+    /// is written.
+    fn typed(&mut self, typed: &TypedHeld) -> v10::TypedAnswer {
+        let prompts = typed.prompts.iter().map(|prompt| v10::TypedPrompt {
+            text: self.text(&prompt.words),
+            typed_at: time(prompt.at).into(),
+        });
+        v10::TypedAnswer {
+            prompts: prompts.collect(),
+            host: typed.host.clone().into(),
+        }
     }
 
     /// The id of the question `key`, as it was asked, or as it would be.
@@ -1966,6 +2018,7 @@ impl<'a> Turn<'a> {
                 let named = match act {
                     PlaceAct::Setup => "run_setup",
                     PlaceAct::Remove => "remove_place",
+                    PlaceAct::Withdraw => "withdraw",
                 };
                 while let Some(open) = self.state.open_act(named, None) {
                     let (open, words) = (open.id.clone(), "nobody was left to say how it ended");
@@ -1975,12 +2028,18 @@ impl<'a> Turn<'a> {
             }
             // What the turn holds of it says how it ended.
             CallerAsk::Ended(_)
+            | CallerAsk::LastWords { .. }
             | CallerAsk::NoRecord(_)
             | CallerAsk::BranchKept(_)
             | CallerAsk::SentBack { .. }
             | CallerAsk::Entries(_) => {}
             CallerAsk::MoveAnswered { id, answer } => self.move_answered(id, answer),
             CallerAsk::ControlAnswered { id, answer } => self.write(answer.event(id)),
+            CallerAsk::MergeStatus {
+                launch,
+                request_number,
+                status,
+            } => self.write(status.event(launch, *request_number)),
         }
     }
 

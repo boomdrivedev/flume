@@ -65,6 +65,8 @@ When to run tests:
   work lands on, and change nothing until it ends. It asks Moon for what
   your change affects, saves each pass, and the merge reuses it. A
   `moon run` by hand saves nothing, and the merge runs it again.
+  On a branch that lands on a bolt, write the test and run none: the
+  bolt's whole tests run on another computer before it goes to main.
 - After a failure, run the failed test alone until it passes.
 - Then submit.
 - Start tests through Moon, not `cargo test`: a run past Moon reuses
@@ -78,22 +80,27 @@ sluice instead, `sluice exec <base> -- <command>`, whose run has the
 devenv shell's tools
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). moon runs the checks
 (`.moon/workspace.yml`). sluice's gate on every branch requires
-`check-static`, `check-fast` and `check-openspec` (`.config/sluice.toml`),
-for the projects a candidate affects: the person, 2026-12-18, "Agents shouldn't
+`check-static` and `check-openspec`, and main's gate `check-fast` and
+`check-tools` too (`.config/sluice.toml`), for the projects a candidate
+affects: the person, 2026-12-18, "Agents shouldn't
 be running by hand. They need to be part of the merge sluice gate and
-then they could run by hand using `sluice exec`". The slow layers,
-`check-tools` and `check-live`, stay out of every gate (the user,
-2026-12-03: "we do not want the slow tests running anywhere"). Every
-test's git reads the fence of `tests/git-fence.gitconfig` as its global
+then they could run by hand using `sluice exec`". `check-tools`
+runs before each landing on main, so nobody has to think of it, and again
+only where a file it reads changed; `check-live` stays out of every gate.
+The tasks placed on GitHub alone, here `site:release`, are off in main's
+gate and a bolt's since 28 December 2026, since GitHub's jobs can't fetch
+moon's plugins at their old address, until a Sluice that gives the new
+address runs in those jobs.
+Every test's git reads the fence of `tests/git-fence.gitconfig` as its global
 configuration, so it reaches only the remotes the tests make. Each check
 is tagged with its layer too:
 
 | tag | what | who runs it |
 |---|---|---|
 | `check-static` | every check that reads only what a change declares, with no key and no network (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`): each project's format and lint, the root's lint among them (cargo-deny's read of the license of each crate that the workspace's build resolves, against `deny.toml`), the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, `events:schema-generated` and `host-socket:schema-generated` (weir's check that the generated Rust of flume-events and of flume-host-socket is what weir writes from the pinned copy of the published schemas that the devenv shell names, each of which runs no test and writes nothing), `root:fence` (ast-grep's scan, which fails where a file that `.config/ast-grep/rules/git-remote-calls.yml` does not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`, or where a JSON file is a schema of flume's own, by its key `x-permission`), the root's reads of the declarations, `root:release`, `root:marketplace` and `root:commits`, `plugin-claude:validate` and `plugin-herdr:manifest`, each keeping its layer's tag beside it | every branch's gate |
-| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, the count of the calls to a remote under load among them, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses), the commits' messages since the last release (git-cliff), and timber's policy for flume, the three workflows and that check's cases | every branch's gate, on deneb; a task tagged `devenv` beside it needs a tool or a variable only the devenv shell gives |
+| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, the count of the calls to a remote under load among them, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses), the commits' messages since the last release (git-cliff), and timber's policy for flume, the three workflows and that check's cases | main's gate, on deneb; a task tagged `devenv` beside it needs a tool or a variable only the devenv shell gives |
 | `check-openspec` | the root's `openspec`: plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive | every branch's gate, on deneb |
-| `check-tools` | the sluice and herdr profiles against the pinned tools, the herdr plugin linked into the pinned herdr, and the walkthroughs with the stand-in for Claude Code (`crates/flume/tests/profiles/stand-in/`) | by hand |
+| `check-tools` | the sluice and herdr profiles against the pinned tools, the herdr plugin linked into the pinned herdr, and the walkthroughs with the stand-in for Claude Code (`crates/flume/tests/profiles/stand-in/`); `tests/pinned.sh` fails it where a program is not the one the tree pins | main's gate alone, on the hosts |
 | `check-live` | the walkthroughs with the pinned Claude Code under herdr (`crates/flume/tests/profiles/live/`) | by hand in the devenv shell, outside sluice, `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN=<token> devenv shell -- moon run flume:live`, the token a test account's from `claude setup-token` |
 
 Run suites through sluice, so the agents on this host take turns under
@@ -103,7 +110,7 @@ branch's checks. `sluice exec <base>` runs the gate's checks, which a
 change's verify stage runs once and no task of a change runs
 (`one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify`);
 while iterating, `sluice exec <base> -- moon run
-<project>:<task>`, and a slow layer by hand, `sluice exec <base> -- moon
+<project>:<task>`, and the tools layer by hand, `sluice exec <base> -- moon
 run :#check-tools`. A task line names the base the same way, `sluice exec <base>
 -- moon run <project>:<task>`. The projects are those
 `.moon/workspace.yml` lists:

@@ -1,7 +1,7 @@
 # drive-repositories Specification
 
 ## Purpose
-The repositories that a client of flume host, the runner, gives it for each drive it links: the ask on flume host's socket that gives them, how flume host keeps them across a restart, and what it sends each attached drive of them on the cloud's socket, when it connects and when they change.
+The repositories of each drive that the computer has: those that a client of flume host, the runner, gives it by the ask on flume host's socket, how flume host keeps them across a restart, those that it finds itself where no client gave any, and what it sends each attached drive of them on the cloud's socket, when it connects and when they change.
 
 ## Requirements
 
@@ -35,7 +35,7 @@ A repositories ask whose drive id is empty or longer than 128 characters, which 
 
 ### Requirement: Each connection sends the repositories of each drive of its host.toml
 
-Once a connection read a `v2.Drives` and kept its drives, `flume host` SHALL send, under a new id each, one `v2.Repositories` for each drive that the account's `host.toml` names, in the file's order: the repositories held for it, sorted, or none. Where no ask ever gave repositories, it SHALL send none.
+Once a connection read a `v2.Drives` and kept its drives, `flume host` SHALL send, under an id each of its own, one `v2.Repositories` for each drive that the account's `host.toml` names, in the file's order: the repositories held for it, sorted, or none. Where no ask ever gave repositories, it SHALL send those that it finds, and nothing for a drive whose repositories it does not know.
 
 #### Scenario: Two drives, one given
 
@@ -49,8 +49,45 @@ Once a connection read a `v2.Drives` and kept its drives, `flume host` SHALL sen
 
 #### Scenario: No repositories ever given
 
-- **WHEN** no ask gave repositories and the store of the host holds none, and the stand-in sends `v2.Drives`
+- **WHEN** no ask gave repositories, the store of the host holds none and the host's configuration names no root of clones, and the stand-in sends `v2.Drives`
 - **THEN** the stand-in reads `v1.Capacity` and no `v2.Repositories`
+
+### Requirement: A computer with no runner tells the repositories it has
+
+While no ask ever gave repositories, `flume host` SHALL find, for each drive that a `host.toml` names, those of its `registered_repositories` whose clone stands under `[host] clones`, and SHALL send them as it sends those of an ask, each by the name that the file gives and with no path of the computer. It SHALL read them at its start, at each write of a `host.toml` that it makes, and once a minute. The first ask that a client gives SHALL stand in place of all that was found.
+
+#### Scenario: A computer with no runner
+
+- **WHEN** no ask gave repositories, the account's `host.toml` gives `drv-a` `example/atlas` and `example/tools`, the root of clones holds a clone of `example/atlas` alone, and the stand-in sends `v2.Drives` naming `drv-a`
+- **THEN** the stand-in reads one `v2.Repositories` giving `drv-a` `example/atlas`
+
+#### Scenario: A registered repository with no clone
+
+- **WHEN** no ask gave repositories, and the file gives `drv-b` `example/tools`, of which the root of clones holds no clone
+- **THEN** flume host finds `drv-b` with no repository
+
+#### Scenario: A repository registered while the socket is open
+
+- **WHEN** no ask gave repositories, the root of clones holds a clone of `example/atlas`, and the socket reads `v3.DriveRepositories` naming `drv-a` with `example/atlas`
+- **THEN** the stand-in reads `v2.Repositories` giving `drv-a` `example/atlas`
+
+### Requirement: A drive whose repositories are not known is told nothing
+
+While no ask ever gave repositories, `flume host` SHALL send no `v2.Repositories` for a drive with no key in `registered_repositories`, nor for any drive where no root of clones is named or its folder is not there. For the drives of a `host.toml` that does not read, it SHALL say so in one line and send none.
+
+#### Scenario: A drive whose repositories the cloud has not sent
+
+- **WHEN** no ask gave repositories, and the file names `drv-c` and gives it no key in `registered_repositories`
+- **THEN** no `v2.Repositories` names `drv-c`
+
+### Requirement: An unchanged list is written once
+
+On a connection opened again, `flume host` SHALL send a drive's repositories under the id they were last sent with where they did not change, so that the cloud, which applies an id once, writes them once, and under a new id where they did.
+
+#### Scenario: A connection opened again
+
+- **WHEN** the socket sent `drv-a`'s repositories, the cloud ends the connection, and the socket opens again and reads `v2.Drives` with the repositories unchanged
+- **THEN** the stand-in reads `v2.Repositories` giving `drv-a` the same repositories under the same id
 
 ### Requirement: The repositories go again at each change
 

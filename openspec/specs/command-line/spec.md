@@ -45,6 +45,48 @@ missing or not the current start's (41, C.4).
 - **WHEN** `flume needs "which design?"` runs with no `FLUME_AGENT`
 - **THEN** it is refused and nothing changes
 
+### Requirement: answered records what a person typed
+
+`flume answered <question> --prompt <key>` SHALL record a typed answer to an open question, with the identity and the secret from `FLUME_AGENT` and `FLUME_SECRET`, refused when either is missing or not the current start's. `--prompt` SHALL be taken once for each prompt, one at least, and `--answers <file>` SHALL give the answers to a set by its parts, `-` reading standard input (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: The forms of answered
+
+- **WHEN** the test `a_typed_answer_names_its_prompts` reads `flume answered` with one prompt, with two and a file, and with none
+- **THEN** the first two are taken, and the last is a usage error
+
+### Requirement: answered's help gives the form of the answers
+
+`flume answered --help` SHALL give the form of the answers to a set, with answers that flume takes, and SHALL say that an accept, a send back, a drop, a plan's yes and a start are never taken there (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: The help's answers
+
+- **WHEN** the test `answered_help_gives_answers_that_flume_takes` reads the answers that `flume answered --help` shows
+- **THEN** the set that `flume needs --help` shows takes them
+
+### Requirement: needs takes a question as a set
+
+`flume needs --set <file>` SHALL ask a set of questions in place of the
+words, the file its JSON in the form that each tool's store has, and
+`--set -` SHALL read it from standard input. It SHALL be refused with
+words, and with `--found`. `flume needs --help` SHALL give the form, with
+a set that flume takes
+(`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: A set in place of the words
+
+- **WHEN** the test `a_set_is_asked_in_place_of_words` reads `flume needs` with a set's file, with `-`, with a set and words, with a set and `--found`, and with neither
+- **THEN** the first two are taken, and the others are usage errors
+
+#### Scenario: The help's set
+
+- **WHEN** the test `needs_help_gives_a_set_that_flume_takes` reads the set that `flume needs --help` shows
+- **THEN** flume takes it as a set to ask
+
+#### Scenario: A set from standard input
+
+- **WHEN** the end-to-end test `a_set_asked_from_a_file_or_standard_input_takes_picks` has the agents of two fixes ask a set, one from a file of its folder and one from standard input, and a member answers each by picks
+- **THEN** each question holds the set, `flume status` gives its parts in plain words, and the store's answer holds the picks and their text
+
 ### Requirement: A launch naming no base is cut from the default branch
 
 `flume launch` with no `--base` SHALL take the repository's default
@@ -205,6 +247,15 @@ under it, each line indented by two spaces, and `no places` before
 
 - **WHEN** `flume list` runs over the scratch host holding the fix named one, and over a scratch host holding no place
 - **THEN** the first prints the repository's path, then `  fix--one · code · starting`, then `streams` and `  default · no session`; the second prints `no places`, then `streams` and `  default · no session` (200, 201)
+
+### Requirement: list prints a place's title beside its name
+
+`flume list` SHALL print a place's title after its name, in its line. On a terminal too narrow for the whole line it SHALL cut the title to the room there, ending it with `…`, and SHALL leave it out where fewer than 12 characters fit. It SHALL cut no other part, the name least of all. Where standard output is no terminal, the title SHALL stand whole.
+
+#### Scenario: A title beside the name
+
+- **WHEN** the unit test `a_listed_places_title_stands_beside_its_name_where_there_is_room` forms a titled place's line at its own width, at 10 characters less, at 19 less, and with no terminal, and a line of a place with no title
+- **THEN** the title stands whole at its own width and with no terminal, is cut at 10 less and gone at 19 less, the name whole in each, and the place with no title has its line as it was
 
 ### Requirement: list's help names status for a place's every fact
 
@@ -459,6 +510,17 @@ core.14).
 
 - **WHEN** `flume relay` names a place whose first stage waits for room
 - **THEN** the only line written is the refusal's JSON, naming the place, and the exit is 1 (4, 221)
+
+### Requirement: relay's screen lines give the terminal's size and cursor
+
+A `{"screen": …}` line SHALL hold `columns`, `rows` and `cursor`, its
+`column` and its `row` each from 0, beside `screen`, each of the three only
+where the terminal gives it.
+
+#### Scenario: A terminal that gives them all
+
+- **WHEN** a screen of `> ` in 120 columns and 40 rows, its cursor at column 2 of row 0, is written as a line
+- **THEN** the line is `{"screen":"> ","columns":120,"rows":40,"cursor":{"column":2,"row":0}}`, and a screen alone is `{"screen":…}`
 
 ### Requirement: relay reads JSON lines
 
@@ -1113,3 +1175,125 @@ Where the drive's store refuses a commit ask's events, or is not open, flume hos
 
 - **WHEN** the unit test `a_commit_ask_takes_no_event_that_a_places_queue_writes` asks `commit` naming `local` with a message's delivery and a place's `PlaceLaunched`
 - **THEN** the answer is one `error` line naming the place, and the store is asked for no commit
+
+### Requirement: launch takes a title
+
+`flume launch` SHALL take `--title <title>`, and the `launch` tool over MCP the field `title`, each passed to the core as given. The help of each SHALL say that the title is the line that the work lands under, that a title with a type of its own keeps it, and that where none is given a place lands under its name in words, and a base place under the merge queue's own line (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: A title on the command line
+
+- **WHEN** the unit test `launch_passes_its_title_to_the_core` parses `flume launch --kind fix --name one --title "A settle reads each place once"`
+- **THEN** the launch that the core is given carries that title, and a launch parsed with no `--title` carries none
+
+#### Scenario: A title over MCP
+
+- **WHEN** the unit test `the_launch_tools_input_takes_a_title` reads the `launch` tool's input of `flume mcp` and calls the tool with `title`
+- **THEN** the input takes `title`, a string, and the tool turns it into `--title`
+
+#### Scenario: What the help says of a base place
+
+- **WHEN** the unit test `a_titles_help_says_what_a_base_place_lands_under` reads the help of `--title` and the description of the `launch` tool's `title`
+- **THEN** each names `chore(bolt)` as the type of a base place's title that has none, and says that a base place with no title lands under the merge queue's own line
+
+### Requirement: merge asks for a base place's merge and takes the ask back
+
+`flume merge <launch> --number <n>` SHALL take exactly one of `--head <commit>` and `--cancel`, and `--drive <drive>` as `flume launches` takes it. It SHALL commit the request or its cancel to that drive's store through flume host, do the store's requests, and answer in the JSON form `merge`: the drive and the request with its statuses. It SHALL exit 0 once the store holds its event, whatever the status, and be refused where the store does not take it.
+
+#### Scenario: A cancel of a request that flume never took
+
+- **WHEN** the end-to-end test `a_merge_is_asked_for_and_taken_back_through_flume_host` runs `flume merge lch-none --number 1 --cancel --json` twice on a scratch host that serves `local` alone
+- **THEN** each answer exits 0 and gives the drive `local` and the request 1 of `lch-none`, canceled, with one status, `canceled`, whose reason says that flume took no such request
+
+#### Scenario: A request of a launch that the store does not hold
+
+- **WHEN** the same test runs `flume merge lch-none --number 2 --head <commit> --json` with a full commit id
+- **THEN** it exits 0, and the request's one status is `rejected`, its reason naming `lch-none`
+
+#### Scenario: Words that do not parse
+
+- **WHEN** the same test runs `flume merge lch-none --number 3` with neither option, with both, with the number 0, and with a `--head` that is no full commit id
+- **THEN** each is refused naming the option, exits non-zero, and `flume store --json` gives no request 3
+
+#### Scenario: The help
+
+- **WHEN** the test `each_commands_help_says_its_words` reads `flume merge --help`
+- **THEN** it names `--number`, `--head`, `--cancel` and `--drive`, and says that the same number asked again is the same request
+
+### Requirement: A read gives each store's requests to merge
+
+flume host's answer to a `read` ask SHALL give, for each open store, each request to merge that the store holds with its statuses under `merge_requests`, as the drive store gives them, beside the store's live controls. `flume store` SHALL print them.
+
+#### Scenario: A read with a request
+
+- **WHEN** the unit test `a_read_gives_the_stores_document` asks `read` of flume host's socket, served in the kit over the store of `local` that also holds a request and its status `queued`
+- **THEN** the document's store of `local` gives the request under `merge_requests`, with its launch, number, head and that status
+
+### Requirement: flume prompt shows what a stage's agent would start with
+
+`flume prompt` SHALL ask the sources of the stage's context as a start does and give the standing prompt that holds them, apart from the prompt, in JSON as `standing` and for a person ahead of the prompt. Where a source cannot be asked it SHALL be refused, naming the source, with why. It SHALL keep nothing of what it asked, and a stage that waits SHALL wait as before.
+
+#### Scenario: Both prompts
+
+- **WHEN** the engine scenario "stage context: flume prompt shows it" asks for the prompt of a stage that asks a source, then again while the command fails
+- **THEN** the first gives the standing prompt as the stage's agent then gets it, and the second is refused with the command's words
+
+#### Scenario: For a person
+
+- **WHEN** the unit test `the_standing_prompt_in_the_persons_form` forms an answer with a standing prompt and one with none
+- **THEN** the first gives `the standing prompt <place>'s <stage> would start with:` and the text ahead of the prompt, and the second the prompt alone
+
+### Requirement: launch takes the rules of the work
+
+`flume launch` SHALL take `--rule <name>@<version>`, once for each rule, and the `launch` tool over MCP the field `rule`, a list of them, each passed to the core as given and in the order given. The help of each SHALL say that Flume hands the names to the command of each source that a stage's `context` asks, and that the stage waits while a command fails.
+
+#### Scenario: Rules on the command line
+
+- **WHEN** the unit test `launch_passes_its_rules_to_the_core` parses `flume launch --kind fix --name one --rule b-rule@2 --rule a-rule@1`
+- **THEN** the launch that the core is given names `b-rule@2` and `a-rule@1`, in that order, and a launch parsed with no `--rule` names none
+
+#### Scenario: Rules over MCP
+
+- **WHEN** the unit test `the_launch_tools_input_takes_rules` reads the `launch` tool's input of `flume mcp` and calls the tool with `rule` as a list of two
+- **THEN** the input takes `rule`, a list of strings, and the tool turns it into two `--rule`, in order
+
+#### Scenario: What the help says of a rule
+
+- **WHEN** the unit test `a_rules_help_says_who_gets_its_name` reads the help of `--rule` and the description of the `launch` tool's `rule`
+- **THEN** each says that the names go to the command of each source that a stage's `context` asks, and that the stage waits while a command fails
+
+### Requirement: launch takes goals and an intent's words
+
+`flume launch` SHALL take `--goals <text>` or `--goals-file <file>`, and `--intent-brief <text>` or `--intent-brief-file <file>`, each text passed to the core as given and each file read once, at the launch. A text beside its file SHALL be refused. The `launch` tool over MCP SHALL take `goals` and `intent_brief`, as text. The help SHALL say that the goals are the repository's where none are given.
+
+#### Scenario: Goals and words on the command line
+
+- **WHEN** the unit test `launch_passes_its_goals_and_its_intents_words` parses a launch with both texts, one with both files, one with neither, and one with `--goals` beside `--goals-file`
+- **THEN** the core is given the texts, the files' texts and none, and the last is refused
+
+#### Scenario: A file that cannot be read
+
+- **WHEN** the same test parses `--goals-file` and `--intent-brief-file` naming no file
+- **THEN** each is refused, naming the goals or the intent's words and the file
+
+#### Scenario: Goals and words over MCP
+
+- **WHEN** the unit test `the_launch_tools_input_takes_goals_and_an_intents_words` calls the `launch` tool with `goals` and `intent_brief`
+- **THEN** its input takes both, and the tool turns them into `--goals` and `--intent-brief`
+
+### Requirement: intent gives a place's intent
+
+`flume intent [<place>]` SHALL print the intent of the place named, else of the place that `FLUME_PLACE` names: its name, its words and the claims accepted under it. With `--json` it SHALL print the answer as JSON. With neither place it SHALL be refused, saying so. It SHALL change nothing.
+
+#### Scenario: From an agent's own shell
+
+- **WHEN** the end-to-end test `an_agent_reads_its_intent_again` launches a place with an intent and its words, and runs `flume intent` with the place's `FLUME_PLACE`, then with no such variable
+- **THEN** the first prints the name and the words as launched, and the second is refused naming `FLUME_PLACE`
+
+### Requirement: prompt gives the standing prompt
+
+`flume prompt` SHALL give the standing prompt that the stage's agent would start with, apart from the prompt, and none where there is none.
+
+#### Scenario: Both prompts
+
+- **WHEN** the engine scenario "standing prompt: flume prompt gives both" asks for the prompt of a stage whose place has goals, and of one with no layer
+- **THEN** the first gives the standing prompt byte for byte as the agent then gets it, and the second gives none

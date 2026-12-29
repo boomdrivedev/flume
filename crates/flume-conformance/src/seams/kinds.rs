@@ -115,9 +115,12 @@ pub fn bump(agents: usize) -> Kind {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            standing: None,
+            context: None,
         }],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -152,7 +155,7 @@ pub fn scenarios<H: KindsHarness>() -> Vec<Scenario<H>> {
             run: what_a_stage_makes::<H>,
         },
         Scenario {
-            name: "kinds: flume's own kinds are fix@1, fix@2, chore@1, chore@2 and change@1 to change@13, each landing, each simple version sent back to code, change@2's code stage alone repeating, change@6 to change@13 the statechart kinds of propose, apply and verify, the newest versions' agents in full",
+            name: "kinds: flume's own kinds are fix@1 to fix@4, chore@1 to chore@4 and change@1 to change@15, each landing, each simple version sent back to code, change@2's code stage alone repeating, change@6 to change@15 the statechart kinds of propose, apply and verify, the newest versions' agents in full",
             cites: &["22", "19", "S35", "140", "157", "162"],
             run: flumes_own::<H>,
         },
@@ -167,7 +170,7 @@ pub fn scenarios<H: KindsHarness>() -> Vec<Scenario<H>> {
             run: read_named::<H>,
         },
         Scenario {
-            name: "kinds: flume's own are packages, change@1 to change@13 among them, each at flume/<name>@<version> with its content's hash, the same each time",
+            name: "kinds: flume's own are packages, change@1 to change@15 among them, each at flume/<name>@<version> with its content's hash, the same each time",
             cites: &["156", "157", "22"],
             run: flumes_own_packages::<H>,
         },
@@ -293,9 +296,9 @@ fn what_a_stage_makes<H: KindsHarness>(harness: &H) -> Outcome {
 }
 
 /// flume's own kinds by name and then by version as a number: change@1 to
-/// change@13, chore@1 and chore@2, and fix@1 and fix@2
+/// change@15, chore@1 to chore@4, and fix@1 to fix@4
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN: [&str; 17] = [
+const OWN: [&str; 23] = [
     "change@1",
     "change@2",
     "change@3",
@@ -309,15 +312,21 @@ const OWN: [&str; 17] = [
     "change@11",
     "change@12",
     "change@13",
+    "change@14",
+    "change@15",
     "chore@1",
     "chore@2",
+    "chore@3",
+    "chore@4",
     "fix@1",
     "fix@2",
+    "fix@3",
+    "fix@4",
 ];
 
 /// Each kind of `own` that `which` holds of, as `<name>@<version>`, sorted
 /// by its name and then by its version as a number, so change@10 to
-/// change@13 follow change@9.
+/// change@15 follow change@9.
 fn by_version(own: &[Kind], which: impl Fn(&Kind) -> bool) -> Vec<String> {
     let mut named: Vec<(&str, u32)> = own
         .iter()
@@ -331,7 +340,18 @@ fn by_version(own: &[Kind], which: impl Fn(&Kind) -> bool) -> Vec<String> {
         .collect()
 }
 
-/// `agents` with each entry's programs' own settings taken out.
+/// `settings` with what a stage's sessions hold taken out, since a skill's
+/// name is a tool's word.
+fn but_names(settings: &Settings) -> Settings {
+    Settings {
+        skills: None,
+        tools: None,
+        ..settings.clone()
+    }
+}
+
+/// `agents` with each entry's programs' own settings, and what its sessions
+/// hold, taken out.
 fn but_programs(agents: &ChartAgents) -> ChartAgents {
     match agents {
         ChartAgents::Entries(entries) => ChartAgents::Entries(
@@ -339,7 +359,7 @@ fn but_programs(agents: &ChartAgents) -> ChartAgents {
                 .iter()
                 .map(|entry| Settings {
                     programs: BTreeMap::new(),
-                    ..entry.clone()
+                    ..but_names(entry)
                 })
                 .collect(),
         ),
@@ -375,8 +395,8 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
         mode: Some(ModeSetting::Flume(Mode::Full)),
         ..Settings::default()
     };
-    // change@6 is change@5 as a statechart kind, and change@7 to change@13
-    // are change@6's statechart at versions 7 to 13: one agent in `full` for
+    // change@6 is change@5 as a statechart kind, and change@7 to change@15
+    // are change@6's statechart at versions 7 to 15: one agent in `full` for
     // each of propose, apply and verify, delivering what change@5's
     // construct, code and verify deliver, each sent back at most three times
     // (each-next-version-of-a-family-kind-is-a-statechart-kind,
@@ -391,7 +411,9 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
             "change@10",
             "change@11",
             "change@12",
-            "change@13"
+            "change@13",
+            "change@14",
+            "change@15"
         ],
         "the statechart kinds of flume's own"
     );
@@ -402,8 +424,9 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
         ensure!(kind.stages.is_empty(), "{at} has simple stages");
         ensure_eq!(kind.fix, None, "{at}'s landing fix");
         let chart = kind.statechart.as_ref().ok_or("no statechart")?;
-        // A program's own settings are its profile's words, so they are read
-        // apart (each-stage-of-a-kind-declares-its-agents-window).
+        // A program's own settings are its profile's words, and the names of
+        // what a session holds are its tools', so they are read apart
+        // (each-stage-of-a-kind-declares-its-agents-window).
         let stages: Vec<(&str, ChartAgents, &[Deliverable], Option<u32>)> = chart
             .stages
             .iter()
@@ -482,12 +505,12 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
                 kind.name, kind.version
             )
         );
-        // change@4, change@5, chore@2 and fix@2 give each stage's one
-        // agent `full` and nothing else, every earlier version's none
+        // change@4, change@5, and chore and fix from version 2 give each
+        // stage's one agent `full` and nothing else, every earlier version's none
         // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
         let newest = matches!(
             (kind.name.as_str(), kind.version),
-            ("change", 4) | ("change", 5) | ("chore", 2) | ("fix", 2)
+            ("change", 4 | 5) | ("chore" | "fix", 2..=4)
         );
         let agent = if newest {
             full.clone()
@@ -496,7 +519,7 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
         };
         for stage in &kind.stages {
             ensure_eq!(
-                stage.agents,
+                stage.agents.iter().map(but_names).collect::<Vec<_>>(),
                 vec![agent.clone()],
                 format!("{}@{}'s {}'s agents", kind.name, kind.version, stage.name)
             );

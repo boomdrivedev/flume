@@ -45,7 +45,15 @@
 //! place's base, where its submission is: the record and the inbox of
 //! every other branch are still read and acted on.
 //!
-//! A base place's submission is made only by its caller's retry
+//! Each place but a base place is submitted under a subject, the type that
+//! its kind lands as and its launch's title ([`crate::subject`]), which the
+//! merge queue writes as the landing's first line. A base place is
+//! submitted under its launch's title as a `chore(bolt)`, and under no
+//! subject where its launch gave no title. A take gives none
+//! (flume-lands-a-place-under-its-title-and-its-kinds-type).
+//!
+//! A base place's submission is made only by its caller's ask, a retry or a
+//! request to merge ([`crate::merge_requests`])
 //! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
 //! Its branch is submitted by name at the revision where the merge queue
 //! says it lives, from the repository with no worktree. Its outcomes are
@@ -78,13 +86,16 @@ use crate::machine::asks::merges::{
 };
 use crate::machine::words::{check_name, of_host};
 use crate::start::Starts;
+use crate::subject::{subject_by, turns_on_default};
 use crate::Engine;
 use flume_seams::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
 
 /// How long a settle leaves a request that the merge queue has not taken
 /// in, from its submit or its last read, before it reads it again
 /// (a-host-fetches-only-for-an-act-even-under-load).
-const REQUEST_AGAIN: Seconds = 5 * 60;
+pub(crate) const REQUEST_AGAIN: Seconds = 5 * 60;
 
 /// The end of a landing place that holds no change against its base.
 struct NothingLeft {
@@ -110,7 +121,8 @@ impl Engine {
     /// something. Its inbox is asked only while its submission is open: a
     /// place flume has not submitted, or whose outcome it holds, has
     /// nothing pending in the merge queue for a settle to collect, and
-    /// its withdrawal and its landing by hand are read from the record
+    /// its withdrawal and its landing by hand are read from the record, as
+    /// [`Engine::read_branch`] reads it
     /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
     /// Collecting the place's outcomes counts as a change only where it
     /// moved the place's held state: an outcome the merge queue hands
@@ -147,7 +159,7 @@ impl Engine {
             }
             inbox_read = collected.read;
         }
-        let across = queue.read_submission(&place.repository, &place.branch);
+        let across = self.read_branch(held, queue.as_ref());
         let newest = match on_base(&place.base, across.clone()) {
             SubmissionRead::Found { submission } => Some(submission),
             SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
@@ -255,6 +267,72 @@ impl Engine {
                     || (read_all && self.unheld(held, queue.as_ref(), newest.as_ref()))
             }
         }
+    }
+
+    /// The newest submission of the place's branch as a settle reads it:
+    /// what flume host heard of it, with at most one ask. Where nothing is
+    /// heard, the merge queue is asked for a place with something submitted.
+    /// One with nothing submitted asks nothing: it takes what a settle that
+    /// names no place read for all such places together, else none, and a
+    /// landing by a hand is read at its submit, which reads the records first
+    /// (a-settle-reads-only-the-places-where-something-is-pending,
+    /// an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+    fn read_branch(&self, held: &HeldState, queue: &dyn MergeQueue) -> ReadAcross {
+        let place = &held.place;
+        if let Some(heard) = queue.heard(&place.repository, &place.base, &place.branch) {
+            return heard;
+        }
+        if something_submitted(held) {
+            return queue.read_submission(&place.repository, &place.branch);
+        }
+        let read = self.unsubmitted.of(place);
+        read.unwrap_or_else(|| SubmissionRead::None.into())
+    }
+
+    /// The newest submission of the branch of a place whose work is over, as
+    /// its tidy reads it: as [`Engine::read_branch`] reads it, but asked of
+    /// the merge queue wherever nothing else gives it, since nothing of a
+    /// place goes while its merge queue cannot be read.
+    pub(crate) fn read_over(&self, held: &HeldState, queue: &dyn MergeQueue) -> SubmissionRead {
+        let place = &held.place;
+        let read = queue
+            .heard(&place.repository, &place.base, &place.branch)
+            .or_else(|| self.unsubmitted.of(place))
+            .unwrap_or_else(|| queue.read_submission(&place.repository, &place.branch));
+        on_base(&place.base, read)
+    }
+
+    /// Reads each repository once for all its live places with nothing
+    /// submitted that nothing is heard of, for a settle that names no place,
+    /// which keeps what was read until the guard it gives drops.
+    pub(crate) fn read_unsubmitted(&self) -> UnsubmittedWhile<'_> {
+        let mut asks: BTreeMap<String, (Arc<dyn MergeQueue>, BTreeSet<String>)> = BTreeMap::new();
+        for read in self.store.read_every() {
+            let held = &read.state;
+            let place = &held.place;
+            if held.phase != Phase::Live || !place.kind.lands || something_submitted(held) {
+                continue;
+            }
+            let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) else {
+                continue;
+            };
+            let (repository, branch) = (&place.repository, &place.branch);
+            if queue.heard(repository, &place.base, branch).is_none() {
+                let (_, branches) = asks
+                    .entry(repository.clone())
+                    .or_insert_with(|| (queue, BTreeSet::new()));
+                branches.insert(branch.clone());
+            }
+        }
+        for (repository, (queue, branches)) in asks {
+            let names: Vec<&str> = branches.iter().map(String::as_str).collect();
+            let read = queue.read_submissions(&repository, &names);
+            let mut kept = crate::lock(&self.unsubmitted.0);
+            for (branch, read) in names.into_iter().zip(read) {
+                kept.insert((repository.clone(), branch.to_string()), read);
+            }
+        }
+        UnsubmittedWhile(&self.unsubmitted)
     }
 
     /// The commit `newest`, the branch's newest entry, landed as, where it
@@ -566,10 +644,7 @@ impl Engine {
         {
             return false;
         }
-        match on_base(
-            &place.base,
-            queue.read_submission(&place.repository, &place.branch),
-        ) {
+        match on_base(&place.base, self.read_branch(held, queue)) {
             SubmissionRead::Found { submission } => self.follow_newer(held, queue, &submission),
             SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => false,
         }
@@ -817,13 +892,16 @@ impl Engine {
 
     /// A due submission is made with no agent of the place live, and one
     /// that flume host's end cut off goes on: it waits on nothing else
-    /// (each-wait-names-whom-or-what-it-waits-on). A request the merge queue holds for the place, not yet taken
+    /// (each-wait-names-whom-or-what-it-waits-on). A place that its caller is
+    /// dropping is not submitted: the settle that its drop runs first would
+    /// land the work given up (a-drop-or-a-done-makes-the-work-over). A request the merge queue holds for the place, not yet taken
     /// in, is open and undecided, its base driven one round as an open
     /// submission's is, so an intake there takes it in.
     fn due(&self, held: &HeldState, queue: &dyn MergeQueue) -> bool {
         let ours = &held.submission;
         let place = &held.place;
-        if ours.due && held.live_start().is_none() {
+        let ending = crate::lock(&self.ending).contains(&place.id);
+        if ours.due && !ending && held.live_start().is_none() {
             return self.submit(&place.id, false).is_ok();
         }
         if ours.request.is_some() && ours.id.is_none() && ours.verdict.is_none() {
@@ -844,6 +922,16 @@ impl Engine {
             Some(answer) => answer,
             None => self.submit_here(id, retried).map_err(NotMade::Refused),
         }
+    }
+
+    /// The subject that `place` is submitted under, [`subject_by`] the
+    /// default branch as this host's copy holds it, read only where the
+    /// subject turns on it.
+    fn subject_of(&self, place: &PlaceRecord) -> Option<String> {
+        let default = turns_on_default(place)
+            .then(|| self.history.default_branch(&place.repository).ok())
+            .flatten();
+        subject_by(place, default.as_deref())
     }
 
     /// Submits the place's branch at its head to its base, holding no
@@ -1090,12 +1178,14 @@ impl Engine {
                 },
             },
             number: claimed.number,
+            subject: self.subject_of(&place),
         };
         let mut answered = queue.submit(&place.place_ref(), &of, &head, priority);
         // A number that a submit whose answer was lost used for an earlier
         // commit is passed over for the next one. The head is read again, as
         // the entry can have the one that the branch came to meanwhile.
         while let Submitted::Another { submission } = &answered {
+            self.history.anew();
             head = match read_head() {
                 Ok(head) => head,
                 Err(reason) => {
@@ -1582,7 +1672,9 @@ impl Engine {
     /// `with` does not
     /// hold, as where the place's work is over already. The end
     /// names the head of the branch that flume keeps of the place, as it
-    /// stands before the write ([`Engine::kept_head`]).
+    /// stands before the write ([`Engine::kept_head`]), and of a dropped
+    /// place that of the branch that its launch goes on from
+    /// ([`Engine::goes_on_from`]).
     pub(crate) fn over_when(
         &self,
         id: &PlaceId,
@@ -1602,8 +1694,14 @@ impl Engine {
         with: OverWith,
     ) -> Result<bool, String> {
         let read = self.store.read(id);
+        let dropped = matches!(over, Over::Dropped);
+        let head = read.and_then(|read| {
+            let place = &read.state.place;
+            let goes_on = dropped.then(|| self.goes_on_from(place)).flatten();
+            goes_on.or_else(|| self.kept_head(place))
+        });
         let ended = WorkOver {
-            head: read.and_then(|read| self.kept_head(&read.state.place)),
+            head,
             over,
             words,
             with,
@@ -1655,6 +1753,37 @@ pub(crate) fn own_read(held: &HeldState, across: ReadAcross) -> SubmissionRead {
         }
         read => read,
     }
+}
+
+/// What a settle that names no place read of each branch with nothing
+/// submitted that nothing was heard of, by its repository: each repository
+/// read once for them all, and nothing kept outside that settle
+/// (a-settle-reads-only-the-places-where-something-is-pending).
+#[derive(Default)]
+pub(crate) struct Unsubmitted(Mutex<BTreeMap<(String, String), ReadAcross>>);
+
+impl Unsubmitted {
+    fn of(&self, place: &PlaceRecord) -> Option<ReadAcross> {
+        let key = (place.repository.clone(), place.branch.clone());
+        crate::lock(&self.0).get(&key).cloned()
+    }
+}
+
+/// One such settle's keeping of what it read.
+pub(crate) struct UnsubmittedWhile<'a>(&'a Unsubmitted);
+
+impl Drop for UnsubmittedWhile<'_> {
+    fn drop(&mut self) {
+        crate::lock(&self.0 .0).clear();
+    }
+}
+
+/// Whether the merge queue can hold something that flume gave it of the
+/// place: flume submitted it, keeps an earlier entry of it, or holds a
+/// submit that has no answer yet or that a stop cut off.
+fn something_submitted(held: &HeldState) -> bool {
+    let ours = &held.submission;
+    ours.made() || ours.cut_off || !ours.earlier.is_empty()
 }
 
 /// What one read of the place's inbox came to.
@@ -1810,7 +1939,7 @@ fn held_still(what: &str, id: &str) -> String {
 
 /// The end an entry in `state` came to, in the words an outcome of it has:
 /// none while it is live, or while a conflict's base cannot be read.
-fn ended_as(
+pub(crate) fn ended_as(
     queue: &dyn MergeQueue,
     place: &PlaceRecord,
     state: &SubmissionState,
@@ -2043,16 +2172,15 @@ mod tests {
         let now = world.host.now();
         let held = |id: &PlaceId| world.store.held(id).expect("the place");
         assert_eq!(
-            pending(&held(&fix), &owing, now, None),
+            pending(&held(&fix), &owing, now, None, true),
             Some(Pending::Submission)
         );
         let quiet = BaseRead {
             on_branch: 1,
             unlaunched: false,
-            due: false,
         };
         assert_eq!(
-            pending(&held(&train), &owing, now, Some(&quiet)),
+            pending(&held(&train), &owing, now, Some(&quiet), true),
             Some(Pending::Base)
         );
     }

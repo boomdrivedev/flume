@@ -12,7 +12,7 @@ The schema of flume's store SHALL be `stores/flume/` of the copy of `boomdrivede
 #### Scenario: weir reads the schema
 
 - **WHEN** the test `the_generated_rust_is_what_weir_writes` reads the pinned copy's `stores/flume/` through `weir_schema`
-- **THEN** weir refuses nothing, and reads versions 1 to 9
+- **THEN** weir refuses nothing, and reads versions 1 to 10
 
 #### Scenario: No schema folder of flume's own
 
@@ -167,12 +167,12 @@ Version 1 SHALL hold `MoveMade`, naming the permission `boomdrive.rail.answer`, 
 
 ### Requirement: MoveMade holds a member's move
 
-`MoveMade` SHALL hold `id`, `place`, `lease`, `question`, `move`, `words`, `by` and `made_at`, and no other field. `id` and `question` SHALL be UUIDs version 7, `move` one of `answer`, `retry`, `hold` and `drop`, `words` 1 to 8,000 characters or null, `by` the member's id in 1 to 200 characters, and `made_at` a time in RFC 3339.
+`MoveMade` SHALL hold `id`, `place`, `lease`, `question`, `move`, `words`, `by` and `made_at`, `answers` where the move answers a set by its parts, and no other field. `id` and `question` SHALL be UUIDs version 7, `move` one of `answer`, `retry`, `hold` and `drop`, `words` 1 to 8,000 characters or null, `by` the member's id in 1 to 200 characters, and `made_at` a time in RFC 3339.
 
 #### Scenario: A member's move
 
 - **WHEN** the test `move_made_holds_a_members_move` reads `MoveMade`'s schema and holds its examples to it
-- **THEN** it requires exactly those eight fields, each example passes, and an instance whose words are empty, one whose words are 8,001 characters, one whose move is `resume`, and one whose `by` is empty are each refused
+- **THEN** it requires exactly those eight fields and not `answers`, each example passes, and an instance whose words are empty, one whose words are 8,001 characters, one whose move is `resume`, and one whose `by` is empty are each refused
 
 ### Requirement: MoveAnswered holds flume's answer to a move
 
@@ -208,7 +208,7 @@ Each integer of each version SHALL give `maximum` 9007199254740991, the greatest
 #### Scenario: The versions and the names
 
 - **WHEN** the test `the_schemas_versions_and_names_are_weirs` reads the versions and the names that flume-events gives, and the files of the pinned copy's `stores/flume/`
-- **THEN** the versions are 1 to 9, and the names are `v<N>.<Name>` of each file `<Name>.schema.json` of `stores/flume/v<N>/` but `shared.schema.json`, by version and then by name
+- **THEN** the versions are 1 to 10, and the names are `v<N>.<Name>` of each file `<Name>.schema.json` of `stores/flume/v<N>/` but `shared.schema.json`, by version and then by name
 
 #### Scenario: Each example passes the check, and a value past its file is refused
 
@@ -398,6 +398,48 @@ Version 10 of flume's store's schema SHALL hold each event that the design lists
 #### Scenario: The events of version 10
 - **WHEN** the test `version_10_holds_the_designs_events` reads the generated names of version 10
 - **THEN** they are the 70 names of the design's list, and each holds the four shared fields
+
+### Requirement: Version 10 holds a question's set and its answers
+
+`QuestionAsked` of version 10 SHALL hold `question_set` where the question was asked as a set of parts, beside its text, and `QuestionAnswered` and `AnswerReceived` SHALL hold `answers` where it was answered by its parts, beside the text that flume writes of them. None of the three SHALL require its field (`a-question-has-one-form-in-each-store-and-on-each-page`, `a-released-schema-version-only-grows`).
+
+#### Scenario: A set and its answers
+
+- **WHEN** the test `a_set_and_its_answers_fold` folds a question asked as a set, a member's `MoveMade` with `answers` and the question's answer
+- **THEN** the place's question holds the set, and the move and the answer hold the answers as they were given
+
+#### Scenario: An older flume's events
+
+- **WHEN** the test `a_question_of_an_older_flume_has_no_set` folds the same events without the fields
+- **THEN** the question has no set and its answer no answers by part, and the facts name neither
+
+#### Scenario: A field that this flume lacks
+
+- **WHEN** the test `a_set_with_a_field_that_this_flume_lacks_is_read_without_it` folds a set and answers with a field more in the set, a part, an option and an answer
+- **THEN** the place holds the set and the answers without them (`a-reader-ignores-properties-its-pinned-set-lacks`)
+
+### Requirement: Version 10 holds where an answer was typed
+
+`AnswerReceived` of version 10 SHALL hold `typed` where a person typed the answer in the agent's terminal and the agent recorded it: the computer, and each prompt that it was taken from, with its text and when it was typed. `answered_by` SHALL be null beside it. It SHALL require no such field, so an answer without it is one that came another way (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`, `a-released-schema-version-only-grows`).
+
+#### Scenario: A typed answer's event
+
+- **WHEN** the test `a_typed_answer_is_read_and_one_without_it_too` reads an `AnswerReceived` with `typed` and one without
+- **THEN** the first gives the computer and the prompts in order, and the second none
+
+### Requirement: Version 10 says whether an agent's session has an inbox
+
+`AgentStarted` of version 10 SHALL hold `inbox`, true where the session of the agent has a channel by which an answer reaches it with nothing typed in its terminal, and false where it has none, as the profile of the agent's program gives it when the agent began. It SHALL require no such field: a command's run, and the start of an older flume, leave it out (`a-released-schema-version-only-grows`).
+
+#### Scenario: An agent's start
+
+- **WHEN** the conformance scenario of `whether_a_session_has_an_inbox` begins an agent whose program gives a channel, and one whose program gives none
+- **THEN** the event of the first says true and of the second false, and the held state reads the same after a restart
+
+#### Scenario: A start that says nothing of it
+
+- **WHEN** the test `an_agents_start_says_whether_its_session_has_an_inbox` reads an `AgentStarted` with true, with false and without the field
+- **THEN** each reads back as written
 
 ### Requirement: Version 10's events say what a reader may pass over
 

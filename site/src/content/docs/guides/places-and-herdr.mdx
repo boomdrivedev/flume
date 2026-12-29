@@ -359,7 +359,7 @@ watch hears its exit:
   ([commands run by agents](/reference/commands/#run-by-agents)).
 
 A watch reaches only the terminal's server on flume host's own machine.
-An exit it hears wakes flume host, which settles at once. A pane read
+An exit it hears wakes flume host, which settles that agent's place at once. A pane read
 stopped before its watch hears the exit is not quiet, and flume ends
 nothing for it. A watch whose server does not answer leaves its agent
 unknown: the start holds its room, and status says why and since when.
@@ -477,8 +477,10 @@ with no call to herdr.
 An agent that stops short needing an answer stays in its pane, kept
 open for the answer for its `keep_open`, an hour by default ([the agent
 kept open](/guides/callers-and-waits/#the-agent-kept-open)). A
-retry with words, or a message, to its place is typed into that pane as
-a prompt is: once the agent waits, its input cleared first, read back as
+retry with words, or a message, to its place goes through the agent's
+own inbox where its program has one, as Claude Code does, and the pane is
+left as it stands. Any other agent gets it typed into that pane as a
+prompt is: once the agent waits, its input cleared first, read back as
 received or typed once more. The agent reads the question and the
 answer and carries its stage on in the same session, with everything
 it had read. Once its time passes, it stops or its account is spent, a
@@ -918,6 +920,11 @@ place or all. flume:
    removed ~/.local/share/flume/places/f5f5e14159a8/chore--tidy-the-readme
    kept the branch chore/tidy-the-readme of ~/.local/share/flume/places/f5f5e14159a8/chore--tidy-the-readme, 1 commits not landed
    ```
+
+   Where the branch may go and git refuses to delete it, as while another
+   worktree has it checked out, `flume status` and one line of flume's
+   log say that the branch stays, with git's words. flume tries again at
+   each settle, and the place goes once the branch does;
 
 4. closes the place's tab in each multiplexer its agents opened in,
    under herdr in each session it has a tab in. It closes its base's

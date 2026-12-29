@@ -97,7 +97,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: asked_two_ways,
         },
         Scenario {
-            name: "place line: a lost talk retried while its session runs reads `waiting on its session`, and `waiting for room` once the session ends while the host has no room",
+            name: "place line: a lost talk retried while its session runs reads `waiting on its session`, still so once the session ends while the host has no room, and starts once the host has room",
             cites: &["49", "70", "139", "207"],
             run: a_lost_talk_retried_while_its_session_runs,
         },
@@ -531,10 +531,21 @@ fn a_lost_talk_retried_while_its_session_runs(_: &()) -> Outcome {
     ensure_eq!(
         (line(&world, &id)?.state, world.stage_state(&id, "talk")),
         (
-            "waiting for room".to_string(),
+            "waiting on its session".to_string(),
             Some(StageState::WaitingForRoom)
         ),
         "the line's state and talk once its session ended, the host having no room"
+    );
+    // Nothing is pending on a stage that the host has no room for, so its
+    // session is read again only once there is room
+    // (a-settle-reads-only-the-places-where-something-is-pending).
+    world.host.set_bound(Some(2));
+    world.engine().settle(None);
+    let state = line(&world, &id)?.state;
+    ensure!(
+        world.stage_state(&id, "talk") != Some(StageState::WaitingForRoom)
+            && state != "waiting on its session",
+        "talk still waits once the host has room: {state}"
     );
     Ok(())
 }

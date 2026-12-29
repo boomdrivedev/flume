@@ -4,7 +4,8 @@
 //! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it):
 //! under `<folder>/claude/<identity>/`, the started ack, the digests of
 //! the prompts received, the asking mark, the acts the guard refused, the
-//! session's end, a failed turn's reason, its error and when it ran, and
+//! session's end, a failed turn's reason with the transcript's length then,
+//! its error and when it ran, and
 //! the word that the agent began otherwise than its start recorded, and
 //! the inbox its session last reported. Each
 //! names the length the session's transcript held when it was first
@@ -299,8 +300,21 @@ impl Record {
             .filter(|words| !words.trim().is_empty())
     }
 
-    pub fn set_last_words(&self, words: &str) -> std::io::Result<()> {
+    /// The reason of a failed turn, and the length in bytes that the
+    /// session's transcript held when the turn failed: what the agent says
+    /// past it is later than the reason. The length is written first, so no
+    /// reason stands with an earlier one's.
+    pub fn set_last_words(&self, words: &str, after: Option<u64>) -> std::io::Result<()> {
+        let after = after.map(|length| length.to_string()).unwrap_or_default();
+        self.write("last-words-after", &after)?;
         self.write("last-words", words)
+    }
+
+    /// The length that the transcript held when the turn of the last words
+    /// failed; none where the hook's word gave none, as an earlier flume's.
+    pub fn last_words_after(&self) -> Option<u64> {
+        let text = fs::read_to_string(self.file("last-words-after")).ok()?;
+        text.trim().parse().ok()
     }
 
     /// The agent's latest turn where it failed, none where none was

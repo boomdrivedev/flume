@@ -139,10 +139,21 @@ impl Event {
     /// The drive store's profile and the fake drive store refuse a commit in
     /// these words, so the two refuse alike.
     pub fn fits(&self) -> Result<(), String> {
-        self.check().map_err(|refused| match self.place() {
+        self.check().map_err(|refused| self.unfit(&refused))
+    }
+
+    /// [`Event::fits`], by the checker of the event's name that `checkers`
+    /// hold.
+    pub fn fits_by(&self, checkers: &(impl crate::Checkers + ?Sized)) -> Result<(), String> {
+        self.check_by(checkers)
+            .map_err(|refused| self.unfit(&refused))
+    }
+
+    fn unfit(&self, refused: &crate::Refused) -> String {
+        match self.place() {
             Some(place) => format!("{refused}, in an event of the place {place}"),
             None => refused.to_string(),
-        })
+        }
     }
 }
 

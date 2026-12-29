@@ -145,17 +145,19 @@ pub(crate) fn uncarried(
 
 /// A start's agent on the terminal it opened in, or why no profile
 /// answers for that terminal now: its state is then unknown, and every
-/// call on it is refused naming the profile. It carries the host and the
-/// start's secret, by which its close ends the start's hold.
+/// call on it is refused naming the profile. It carries the engine, whose
+/// host ends the start's hold at its close, by the start's secret, and
+/// whose settle keeps the terminal's answer.
 pub(crate) struct AgentOn<'a> {
+    engine: &'a Engine,
+    start: &'a StartHeld,
     identity: &'a Identity,
-    secret: &'a Secret,
-    host: Arc<dyn Host>,
     terminal: Result<Arc<dyn Terminal>, String>,
 }
 
 impl AgentOn<'_> {
     pub fn send(&self, text: &str) -> Sent {
+        self.engine.acts_on(self.start);
         match &self.terminal {
             Ok(terminal) => terminal.send(self.identity, text),
             Err(reason) => Sent::Refused {
@@ -167,6 +169,7 @@ impl AgentOn<'_> {
     /// `text` sent as `send` sends it, watching the turn it began within
     /// `within`; refused where no profile answers for its terminal.
     pub fn send_watching(&self, text: &str, within: std::time::Duration) -> SentWatching {
+        self.engine.acts_on(self.start);
         match &self.terminal {
             Ok(terminal) => terminal.send_watching(self.identity, text, within),
             Err(reason) => SentWatching::Refused {
@@ -175,11 +178,37 @@ impl AgentOn<'_> {
         }
     }
 
+    /// The agent's state as its terminal gives it: the one place where the
+    /// core asks it. While a settle of the agent's own place runs, the
+    /// terminal is asked once, and again only after an act on the agent.
+    /// Each answer is what flume host last knows of the agent, but asking,
+    /// which the agent's own mark has still to bear out.
     pub fn state(&self) -> AgentState {
-        match &self.terminal {
-            Ok(terminal) => terminal.state(self.identity),
-            Err(_) => AgentState::Unknown,
+        let Ok(terminal) = &self.terminal else {
+            return AgentState::Unknown;
+        };
+        if let Some(state) = self.engine.asked.answer(self.start) {
+            return state;
         }
+        let state = terminal.state(self.identity);
+        self.engine.asked.keep(self.start, state);
+        if state != AgentState::Asking {
+            self.engine.watches.note(self.start, state);
+        }
+        state
+    }
+
+    /// Whether the agent is as this settle read it, or quiet, as its
+    /// terminal gives it now: read anew before an act that ends it, so an
+    /// agent that began to work since is not ended. True where no settle of
+    /// its place read it, since the act then follows its own reading
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    pub fn still_ends(&self) -> bool {
+        let Some(before) = self.engine.acts_on(self.start) else {
+            return true;
+        };
+        let now = self.state();
+        now == before || matches!(now, AgentState::Waiting | AgentState::Stopped)
     }
 
     pub fn screen(&self) -> Option<String> {
@@ -187,10 +216,14 @@ impl AgentOn<'_> {
     }
 
     pub fn answer_trust(&self) -> TrustAnswer {
-        match &self.terminal {
+        let answer = match &self.terminal {
             Ok(terminal) => terminal.answer_trust(self.identity),
             Err(_) => TrustAnswer::NotAsked,
+        };
+        if answer == TrustAnswer::Answered {
+            self.engine.acts_on(self.start);
         }
+        answer
     }
 
     /// The agent closed in its terminal. Once the terminal answers it
@@ -202,6 +235,7 @@ impl AgentOn<'_> {
     /// left is the settle's to name, which ends the hold again while the
     /// place records it not ended.
     pub fn close(&self) -> Closed {
+        self.engine.acts_on(self.start);
         let closed = match &self.terminal {
             Ok(terminal) => terminal.close(self.identity),
             Err(reason) => Closed::Refused {
@@ -209,7 +243,7 @@ impl AgentOn<'_> {
             },
         };
         if closed == Closed::Closed {
-            let _ = self.host.end_hold(self.secret);
+            let _ = self.engine.host.end_hold(&self.start.secret);
         }
         closed
     }
@@ -256,11 +290,11 @@ impl Engine {
     }
 
     /// The start's agent on the terminal it opened in.
-    pub(crate) fn agent_on<'a>(&self, start: &'a StartHeld) -> AgentOn<'a> {
+    pub(crate) fn agent_on<'a>(&'a self, start: &'a StartHeld) -> AgentOn<'a> {
         AgentOn {
+            engine: self,
+            start,
             identity: &start.identity,
-            secret: &start.secret,
-            host: self.host.clone(),
             terminal: self.terminal_of(start),
         }
     }

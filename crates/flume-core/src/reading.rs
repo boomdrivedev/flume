@@ -273,15 +273,11 @@ impl Engine {
         id: &PlaceId,
         start: &StartHeld,
     ) -> Option<Unsettled> {
-        if agent.parts().builds(Part::Started) {
-            let unsettled = agent.started_without(&self.store.folder(id), &start.identity);
-            return unsettled.map(fitting);
+        let said = self.said_otherwise(agent, id, &start.identity);
+        if said.is_some() || agent.parts().builds(Part::Started) {
+            return said;
         }
-        let word = self.launched_word(id, &start.identity)?;
-        if let Some(unsettled) = crate::command::unsettled_of(&word) {
-            return Some(fitting(unsettled));
-        }
-        let pid = word.pid?;
+        let pid = self.launched_word(id, &start.identity)?.pid?;
         match self.agent_on(start).program_process() {
             ProgramProcess::Runs { pid: runs } if runs != pid => Some(Unsettled {
                 process: true,
@@ -290,12 +286,44 @@ impl Engine {
             _ => None,
         }
     }
+
+    /// How the agent under `identity` said that it began otherwise than its
+    /// start recorded, as [`Engine::began_otherwise`] reads it, without the
+    /// terminal: what the place's folder keeps of a start, one that is over
+    /// or replaced among them.
+    pub(crate) fn said_otherwise(
+        &self,
+        agent: &dyn Agent,
+        id: &PlaceId,
+        identity: &Identity,
+    ) -> Option<Unsettled> {
+        let unsettled = match agent.parts().builds(Part::Started) {
+            true => agent.started_without(&self.store.folder(id), identity),
+            false => crate::command::unsettled_of(&self.launched_word(id, identity)?),
+        };
+        unsettled.map(fitting)
+    }
 }
 
 impl Engine {
+    /// The change of `place` at `head`, read through `change`: once in a pass
+    /// over the place.
+    pub(crate) fn change_read(
+        &self,
+        change: &dyn Change,
+        place: &PlaceRecord,
+        head: &Revision,
+    ) -> ChangeRead {
+        let (repository, name) = (&place.repository, &place.name);
+        self.history.change(repository, head, name, || {
+            change.read_change(repository, head, name)
+        })
+    }
+
     /// The place's head, unread where its branch gives none, the deliverable of
-    /// the stage at `index` and the place's change, every fact read at one head: if the head moved by
-    /// the end of the read, every fact is read again. A `commits`
+    /// the stage at `index` and the place's change, every fact read at one head: the one that the
+    /// pass over the place read, or, outside a pass, one that stands at the
+    /// end of the read, else every fact is read again. A `commits`
     /// deliverable with a commit past its last ask reads the place's tree
     /// through the bound place seam in the same pass, and counts only where
     /// the tree stands at that head and no file git tracks differs from it
@@ -313,9 +341,7 @@ impl Engine {
             // Where no head was read, the place is read at its base.
             let at = place.counts_from(&head);
             let change = match (&bound.change, reads_change(&place.kind)) {
-                (Some(change), true) => {
-                    Some(change.read_change(&place.repository, at, &place.name))
-                }
+                (Some(change), true) => Some(self.change_read(change.as_ref(), place, at)),
                 _ => None,
             };
             let (delivered, report) = match index {
@@ -490,9 +516,10 @@ impl Engine {
         match stage.deliverables.first() {
             None | Some(Deliverable::Unreadable { .. }) => (false, None),
             Some(Deliverable::Claims) => (
-                proposed_since(
-                    self.round_of(held, bound),
-                    &asked,
+                self.proposed_since(
+                    held,
+                    bound,
+                    start,
                     held.stages[index]
                         .round
                         .as_ref()
@@ -536,6 +563,78 @@ impl Engine {
                     .in_commit_since(&place.repository, head, since, path);
                 (committed, committed.then(|| path.clone()))
             }
+        }
+    }
+
+    /// Whether the round on the place's origin holds a version proposed
+    /// since the last ask of `start`: one that still waits, proposed in an
+    /// entry after the ask's, or an act of the person or the author on one,
+    /// in an entry after the ask's and after the last round that the stage
+    /// took, `taken`. Where the ask is an answer whose read of Boom's last
+    /// entry did not run, or a version's entry cannot be read, what waits is
+    /// not known to be made since, and does not count. A round that ended
+    /// accepted counts though the stage took it, since it can have resumed an
+    /// agent that was cut off and has nothing left to propose
+    /// (a-stages-end-takes-the-policy-auto-or-manual,
+    /// a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    fn proposed_since(
+        &self,
+        held: &HeldState,
+        bound: &Bound,
+        start: &StartHeld,
+        taken: Option<u64>,
+    ) -> bool {
+        let asked = start.last_ask();
+        match self.round_of(held, bound) {
+            RoundRead::Waiting { versions } => match (&asked.boom, &bound.claims) {
+                (Some(BoomEntry::Read { entry }), Some(claims)) => {
+                    // The newest is the likeliest made since, so it is read first.
+                    versions.iter().rev().any(|version| {
+                        claims
+                            .proposed_in(version, &held.place.drive)
+                            .is_ok_and(|proposed| proposed > *entry)
+                    })
+                }
+                _ => start.asked.is_none() && !versions.is_empty(),
+            },
+            RoundRead::Ended { end, acts } => acts.iter().any(|act| {
+                (end == RoundEnd::Accepted || taken.is_none_or(|taken| act.entry > taken))
+                    && match &asked.boom {
+                        Some(BoomEntry::Read { entry }) => act.entry > *entry,
+                        _ => act.at >= asked.at,
+                    }
+            }),
+            RoundRead::CouldNotRead { .. } => false,
+        }
+    }
+
+    /// Whether the agent of `start`, whose stage at `index` proposes, was
+    /// lost in the middle of its turn, so what it proposed may be half of
+    /// its work and opens no round: its record says that a failed call or a
+    /// usage limit broke the turn off, or, where the agent is `gone`, does
+    /// not say that the turn ended. A live agent's quiet is its terminal's
+    /// to say. False for a stage that does not propose, whose agent is asked
+    /// nothing (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    pub(crate) fn lost_in_turn(
+        &self,
+        held: &HeldState,
+        index: usize,
+        start: &StartHeld,
+        gone: bool,
+    ) -> bool {
+        if !held.declared(index).proposes() {
+            return false;
+        }
+        let folder = self.store.folder(&held.place.id);
+        let turn = self
+            .agent(&start.program)
+            .map_or(TurnRead::Unknown, |agent| {
+                agent.turn(&folder, &start.identity)
+            });
+        match turn {
+            TurnRead::Ended => false,
+            TurnRead::BrokenOff => true,
+            TurnRead::UnderWay | TurnRead::Unknown => gone,
         }
     }
 
@@ -632,7 +731,7 @@ impl Engine {
         start: &StartHeld,
     ) -> AgentState {
         let identity = &start.identity;
-        match (self.agent_on(start).state(), agent) {
+        let state = match (self.agent_on(start).state(), agent) {
             (AgentState::Asking, Some(agent))
                 if !agent.parts().builds(Part::Asking)
                     || agent.asking(folder, identity) == Reading::Yes =>
@@ -641,7 +740,9 @@ impl Engine {
             }
             (AgentState::Asking, _) => AgentState::Unknown,
             (state, _) => state,
-        }
+        };
+        self.watches.note(start, state);
+        state
     }
 
     /// Whether the agent of `start` waits on a question it put to a
@@ -659,7 +760,9 @@ impl Engine {
         if agent.parts().builds(Part::Asking) {
             return agent.asking(folder, &start.identity);
         }
-        asking_of(self.agent_on(start).state())
+        let state = self.agent_on(start).state();
+        self.watches.note(start, state);
+        asking_of(state)
     }
 
     /// Whether own work the agent of `start` started still runs: its
@@ -808,7 +911,7 @@ impl Engine {
 /// holding nothing; or why the tree does not count, where the place is
 /// gone, could not be read, or stands at another head
 /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
-fn tree_at(read: PlaceRead, head: &Revision) -> (Vec<String>, Option<String>) {
+pub(crate) fn tree_at(read: PlaceRead, head: &Revision) -> (Vec<String>, Option<String>) {
     match read {
         PlaceRead::Live {
             head: at, holds, ..
@@ -891,22 +994,4 @@ pub(crate) fn shown(screen: &str) -> String {
         .join("\n")
         .trim_matches('\n')
         .to_string()
-}
-
-/// Whether `round` holds a version proposed since the ask `asked`: one that
-/// still waits, or an act of the person or the author on one, in an entry
-/// after the ask's and after the last round that the stage took, `taken`
-/// (a-stages-end-takes-the-policy-auto-or-manual).
-fn proposed_since(round: RoundRead, asked: &Ask, taken: Option<u64>) -> bool {
-    match round {
-        RoundRead::Waiting { versions } => !versions.is_empty(),
-        RoundRead::Ended { acts, .. } => acts.iter().any(|act| {
-            taken.is_none_or(|taken| act.entry > taken)
-                && match &asked.boom {
-                    Some(BoomEntry::Read { entry }) => act.entry > *entry,
-                    _ => act.at >= asked.at,
-                }
-        }),
-        RoundRead::CouldNotRead { .. } => false,
-    }
 }

@@ -8,7 +8,7 @@
 //! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
 //! a-gate-test-asserts-no-real-time-bound).
 
-use crate::common::{stopped, KeyRead};
+use crate::common::{relays_of_no_place, stopped, KeyRead};
 use flume::commands::Build;
 use flume::host::attach::{labels, Accounts, AUTH_SCHEME};
 use flume::host::config::HostConfig;
@@ -16,9 +16,13 @@ use flume::host::follows::{self, Follows, Heard};
 use flume::host::repositories::Repositories;
 use flume::host::socket::{self, Attached, Capacities, Ended, Stores};
 use flume::resident::Say;
-use flume_conformance::engine::world::{launch, launched, World};
-use flume_core::{Answer, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage};
-use flume_fakes::{FakeDriveStore, FakeInbox};
+use flume_conformance::engine::kind_sources::{holds, host_locks, packaged};
+use flume_conformance::engine::world::{launch, launched, World, REPOSITORY};
+use flume_conformance::seams::kinds::hash_of;
+use flume_core::{
+    Answer, HeldKind, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage,
+};
+use flume_fakes::{kind_identity, FakeDriveStore, FakeInbox, HOST_LOCK};
 use flume_seams::inbox::Inbox;
 use flume_seams::*;
 use futures::StreamExt as _;
@@ -918,21 +922,27 @@ impl ScratchHost {
     }
 
     /// Holds the socket of `account`, carrying what `capacity` and
-    /// `versions` hold, as flume host holds each account's socket, in a
-    /// scope of its own.
+    /// `versions` hold and no kinds, as flume host holds each account's
+    /// socket, in a scope of its own.
     fn hold_with(
         &self,
         account: &str,
         capacity: watch::Receiver<Option<socket::Sent>>,
         versions: watch::Receiver<Option<socket::SentVersions>>,
     ) -> (Tasks, JoinHandle<Ended>) {
+        let (_none, kinds) = watch::channel(None);
+        let reports = socket::HostReports {
+            versions,
+            kinds,
+            relays: relays_of_no_place(),
+        };
         let scope = self.tasks.scope();
         let attached = Attached::of(&self.accounts, &self.host_toml(account));
         let (on, say) = (scope.clone(), self.say());
         let given = self.repositories.follow();
         let follows = self.keeper();
         let held = scope
-            .spawn(move |_| socket::hold(attached, capacity, versions, given, follows, on, say));
+            .spawn(move |_| socket::hold(attached, capacity, reports, given, follows, on, say));
         (scope, held)
     }
 
@@ -2113,6 +2123,7 @@ impl ScratchHost {
                 accounts,
                 repositories,
                 follows,
+                relays_of_no_place(),
                 changes,
                 tasks,
                 say,
@@ -3933,6 +3944,55 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     host.stop().await;
 }
 
+/// A computer with no runner, whose client never gave repositories, tells
+/// its drive those it has a clone of, once the cloud registers them, and on
+/// a connection opened again tells them under the id they had
+/// (drive-repositories' "A repository registered while the socket is open"
+/// and "A connection opened again").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_computer_with_no_runner_tells_the_repositories_it_has() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("no-runner");
+    let atlas = [("drv-a", Some("atlas"))];
+    host.attach_with("acct-1", &cloud.origin(), &atlas, toml::Table::new());
+    let clones = host.root.join("clones");
+    let bare = clones.join("example/atlas/atlas.git");
+    for folder in ["objects", "refs"] {
+        std::fs::create_dir_all(bare.join(folder)).expect("a bare repository");
+    }
+    std::fs::write(bare.join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+    let accounts = host.accounts.folder.clone();
+    flume::host::repositories::finder(
+        host.repositories.clone(),
+        Arc::new(move || Ok((Some(clones.clone()), accounts.clone()))),
+        &host.tasks,
+        host.say(),
+    );
+    cloud.greet(vec![
+        drives_frame(&atlas),
+        registered_frame("drv-a", &["example/atlas", "example/tools"]),
+    ]);
+    let world = Arc::new(a_host_and_its_streams());
+    let (_changed, _carried) = host.carry(&world);
+    let first = until_held("the repositories found", || {
+        repositories_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+    assert_eq!(
+        (first.1.clone(), first.2.clone()),
+        report("drv-a", &["example/atlas"])
+    );
+    assert!(host.records.records().is_empty(), "no client gave any");
+
+    cloud.act(Act::Drop);
+    let again = until("the repositories again", Duration::from_secs(60), || {
+        repositories_of(&cloud.texts_of(1)).first().cloned()
+    })
+    .await;
+    assert_eq!(again, first, "the same list under the same id");
+    host.stop().await;
+}
+
 /// A cloud that sends no `v2.Drives` reads no frame of version 2, though
 /// repositories were given for a drive the account's `host.toml` names and
 /// given again while the socket is open: it reads `v1.Capacity` alone
@@ -5506,5 +5566,343 @@ async fn each_account_carries_the_same_versions() {
         (1, 1),
         "one v5.Versions on each socket"
     );
+    host.stop().await;
+}
+
+/// The entry of a lock for `<source>/<name>@<version>` at the hash of
+/// `digit`.
+fn entry(source: &str, name: &str, version: u32, digit: char) -> LockEntry {
+    LockEntry {
+        kind: kind_identity(source, name, version),
+        hash: hash_of(digit),
+    }
+}
+
+/// The directory of the source `acme` of the tests' hosts.
+const ACME: &str = "/kinds/acme";
+
+/// A host whose source `acme` holds `review@1`, labelled `a review`, and
+/// `sweep@1`, with no label, and whose lock records `review@1` alone.
+fn a_host_that_holds_review() -> World {
+    let world = a_host_and_its_streams();
+    holds(&world, "acme", ACME, &[("sweep", 1, '2')]);
+    let mut review = packaged("review", 1);
+    review.label = Some("a review".into());
+    world.kinds.set_package(ACME, review, &hash_of('1'));
+    host_locks(&world, vec![entry("acme", "review", 1, '1')]);
+    world
+}
+
+/// Each `v9.Kinds` of `texts`, held to version 9's `Kinds.schema.json`, as
+/// its id and its args.
+fn kinds_of(texts: &[String]) -> Vec<(String, Value)> {
+    texts
+        .iter()
+        .filter_map(|text| {
+            let value: Value = serde_json::from_str(text).expect("a frame");
+            (value["name"] == "v9.Kinds").then(|| {
+                assert_eq!(
+                    frame_fails_as(text, "v9", "Kinds"),
+                    Vec::<String>::new(),
+                    "{text}"
+                );
+                (
+                    value["id"].as_str().expect("an id").to_string(),
+                    value["args"].clone(),
+                )
+            })
+        })
+        .collect()
+}
+
+/// `review@1` of `acme` as `v9.Kinds` carries it.
+fn review_held() -> Value {
+    serde_json::json!({ "kind": "acme/review@1", "hash": hash_of('1'), "label": "a review" })
+}
+
+/// host-socket's "The host's lock whole", "A kind that only a repository
+/// declares", "A package that is not the lock's" and "An empty lock": the
+/// core gives each entry of the host's own lock with its package's label,
+/// and nothing of any repository's
+/// (nothing-starts-on-a-kind-no-host-holds,
+/// a-kinds-content-matches-its-locks-hash-at-each-launch).
+#[test]
+fn the_kinds_held_are_the_hosts_own_locks() {
+    let world = a_host_that_holds_review();
+    let read = |known: Option<&[LockEntry]>| world.engine().kinds_held(known);
+    // The repository declares a kind, and its lock records one that the
+    // host's does not.
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![packaged("secret", 1)]);
+    world
+        .kinds
+        .set_lock(REPOSITORY, vec![entry("acme", "sweep", 1, '2')]);
+    let review = entry("acme", "review", 1, '1');
+    let held = read(None).expect("the lock reads").expect("a first read");
+    assert_eq!(held.entries, std::slice::from_ref(&review));
+    assert_eq!(
+        held.kinds,
+        [HeldKind {
+            entry: review.clone(),
+            label: Some("a review".into()),
+        }]
+    );
+    assert_eq!(read(Some(&held.entries)), Ok(None), "the same lock");
+
+    // A kind of no label, one whose package is at another hash, one that
+    // the host holds no package of, and one of a repository's source.
+    let entries = vec![
+        entry("acme", "review", 1, '3'),
+        entry("acme", "sweep", 1, '2'),
+        entry("other", "gone", 4, '4'),
+        entry(REPO_SOURCE, "secret", 1, '5'),
+    ];
+    host_locks(&world, entries.clone());
+    let held = read(Some(&[review]))
+        .expect("the lock reads")
+        .expect("a lock that changed");
+    assert_eq!(held.entries, entries);
+    let unlabelled = |entry: &LockEntry| HeldKind {
+        entry: entry.clone(),
+        label: None,
+    };
+    let expected: Vec<HeldKind> = entries[..3].iter().map(unlabelled).collect();
+    assert_eq!(held.kinds, expected);
+
+    host_locks(&world, vec![]);
+    let held = read(Some(&entries))
+        .expect("the lock reads")
+        .expect("moved");
+    assert_eq!(held.kinds, [], "an empty lock");
+
+    world.kinds.unreadable_lock_file(HOST_LOCK, "it is no TOML");
+    let why = read(None).expect_err("an unreadable lock");
+    assert!(
+        why.contains(HOST_LOCK) && why.contains("it is no TOML"),
+        "{why}"
+    );
+}
+
+/// host-socket's "More than version 9 carries": the message holds what
+/// version 9 takes, and the words name each kind and each label left out,
+/// so no frame closes the socket.
+#[test]
+fn the_kinds_carried_are_what_version_nine_takes() {
+    let held = |entry: LockEntry, label: Option<String>| HeldKind { entry, label };
+    let long = "n".repeat(65);
+    let mut kinds = vec![
+        held(entry("acme", "review", 1, '1'), Some("l".repeat(65))),
+        held(entry("acme", &long, 1, '2'), None),
+    ];
+    kinds.extend((1..=256).map(|version| held(entry("acme", "sweep", version, '3'), None)));
+    let carried = socket::kinds_carried(&kinds);
+    let args = serde_json::to_value(&carried.kinds).expect("the kinds");
+    flume_host_socket::check("v9.Kinds", &args).unwrap_or_else(|refused| panic!("{refused}"));
+    assert_eq!(carried.kinds.kinds.len(), socket::KINDS_LIMIT);
+    assert_eq!(args["kinds"][0]["label"], Value::Null);
+    let [label, name, past] = carried.left_out.as_slice() else {
+        panic!("left out: {:?}", carried.left_out);
+    };
+    assert!(
+        label.contains("the label of the kind acme/review@1"),
+        "{label}"
+    );
+    assert!(name.contains(&long), "{name}");
+    assert!(past.contains("acme/sweep@256"), "{past}");
+}
+
+/// host-socket's "A cloud that speaks version 9", "The lock changes", "A
+/// settle that changes no kind", "A lock that empties", "A lock that cannot
+/// be read" and "A reconnect": a connection sends the host's kinds whole at
+/// the `v4.Spoken` that names 9, after the versions, and again under a new
+/// id at each change of the lock
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_hosts_kinds_go_whole_at_the_connection_and_at_each_change() {
+    let world = Arc::new(a_host_that_holds_review());
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("speaks-nine");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4, 5, 6, 7, 8, 9])]);
+    let (changed, _carried, _follow) = host.carry_as(&world, Some("0.51.4"));
+    let nth = |connection: usize, n: usize| {
+        let cloud = cloud.clone();
+        until("a v9.Kinds", Duration::from_secs(5), move || {
+            kinds_of(&cloud.texts_of(connection)).get(n).cloned()
+        })
+    };
+    let first = nth(0, 0).await;
+    assert_eq!(first.1, serde_json::json!({ "kinds": [review_held()] }));
+    host.read_all(&cloud).await;
+    assert_eq!(
+        names_of(&cloud.texts_of(0)),
+        ["v1.Capacity", "v4.Capacity", "v5.Versions", "v9.Kinds"]
+    );
+
+    // The lock changes: the whole list goes, under a new id.
+    host_locks(
+        &world,
+        vec![
+            entry("acme", "review", 1, '1'),
+            entry("acme", "sweep", 1, '2'),
+        ],
+    );
+    settle(&changed);
+    let second = nth(0, 1).await;
+    assert_ne!(second.0, first.0, "a new id");
+    let sweep = serde_json::json!({ "kind": "acme/sweep@1", "hash": hash_of('2'), "label": null });
+    assert_eq!(
+        second.1,
+        serde_json::json!({ "kinds": [review_held(), sweep] })
+    );
+
+    // A settle that changes no kind, and a lock that cannot be read, which
+    // is said once: neither sends any.
+    settle(&changed);
+    pass(Duration::from_secs(5)).await;
+    world.kinds.unreadable_lock_file(HOST_LOCK, "it is no TOML");
+    for _ in 0..2 {
+        settle(&changed);
+        pass(Duration::from_secs(5)).await;
+    }
+    host.read_all(&cloud).await;
+    assert_eq!(kinds_of(&cloud.texts_of(0)).len(), 2, "no more kinds");
+    let said = host.said();
+    let unread = said.iter().filter(|line| line.contains("it is no TOML"));
+    assert_eq!(unread.count(), 1, "{said:?}");
+
+    // A lock that empties sends an empty list.
+    host_locks(&world, vec![]);
+    settle(&changed);
+    let third = nth(0, 2).await;
+    assert_eq!(third.1, serde_json::json!({ "kinds": [] }));
+
+    // The next connection reads the kinds whole again, under an id of its
+    // own.
+    cloud.act(Act::Drop);
+    let again = nth(1, 0).await;
+    assert_eq!(again.1, third.1);
+    assert_ne!(again.0, third.0, "a new id");
+    host.stop().await;
+}
+
+/// host-socket's "A cloud that does not name version 9" and "Version 9
+/// named later on the connection": no kinds go before a `v4.Spoken` names
+/// 9, whatever changes, and then the ones held now go once.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn no_kinds_go_where_the_cloud_did_not_speak_version_nine() {
+    let world = Arc::new(a_host_that_holds_review());
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("nine-later");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4, 5, 6, 7, 8])]);
+    let (changed, _carried, _follow) = host.carry_as(&world, Some("0.51.4"));
+    until("the v5.Versions", Duration::from_secs(5), || {
+        versions_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+    host_locks(&world, vec![]);
+    settle(&changed);
+    pass(Duration::from_secs(5)).await;
+    host.read_all(&cloud).await;
+    assert_eq!(
+        kinds_of(&cloud.texts_of(0)),
+        [],
+        "no kinds before 9 is named"
+    );
+
+    for _ in 0..2 {
+        cloud.act(Act::Send(spoken_frame(&[1, 2, 3, 4, 5, 6, 7, 8, 9])));
+    }
+    until("the v9.Kinds", Duration::from_secs(5), || {
+        kinds_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let sent = kinds_of(&cloud.texts_of(0));
+    assert_eq!(sent.len(), 1, "once: {sent:?}");
+    assert_eq!(sent[0].1, serde_json::json!({ "kinds": [] }));
+    host.stop().await;
+}
+
+/// host-socket's "A cloud that speaks version 10" and "A cloud that does not
+/// name version 10": a connection says once that the computer relays
+/// terminals, at the first `v4.Spoken` that names 10, by the key that signed
+/// its upgrade, and answers an ask in the form's words
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks,
+/// a-launchs-terminal-is-relayed-encrypted-end-to-end).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_computer_says_once_that_it_relays_terminals() {
+    let world = Arc::new(a_host_that_holds_review());
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("speaks-ten");
+    host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
+    cloud.greet(vec![spoken_frame(&[1, 2, 3, 4, 5, 6, 7, 8, 9])]);
+    let (_changed, _carried, _follow) = host.carry_as(&world, Some("0.51.4"));
+    until("the v9.Kinds", Duration::from_secs(5), || {
+        kinds_of(&cloud.texts_of(0)).first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let named = |texts: &[String], name: &str| -> Vec<Value> {
+        texts
+            .iter()
+            .map(|text| serde_json::from_str::<Value>(text).expect("a frame"))
+            .filter(|frame| frame["name"] == name)
+            .map(|frame| {
+                flume_host_socket::check(name, &frame["args"])
+                    .unwrap_or_else(|refused| panic!("{refused}"));
+                frame["args"].clone()
+            })
+            .collect()
+    };
+    assert_eq!(
+        named(&cloud.texts_of(0), "v10.Terminals"),
+        Vec::<Value>::new(),
+        "version 10 is not named yet"
+    );
+
+    for _ in 0..2 {
+        cloud.act(Act::Send(spoken_frame(&[4, 10])));
+    }
+    let mut asked: Value = flume_host_socket::v10::SCHEMA
+        .files
+        .iter()
+        .find(|(name, _)| *name == "RelayAsked")
+        .map(|(_, file)| serde_json::from_str::<Value>(file).expect("the file's JSON"))
+        .map(|file| file["examples"][0].clone())
+        .expect("an ask");
+    asked["touched_at"] = "2020-01-01T00:00:00Z".into();
+    let left = serde_json::json!({ "relay": asked["relay"] });
+    for (id, name, args) in [
+        ("a", "v10.RelayAsked", &asked),
+        ("b", "v10.RelayLeft", &left),
+    ] {
+        let frame = serde_json::json!({ "id": id, "name": name, "args": args });
+        cloud.act(Act::Send(Message::text(frame.to_string())));
+        if name == "v10.RelayAsked" {
+            let refused = until("the refusal", Duration::from_secs(5), || {
+                named(&cloud.texts_of(0), "v10.RelayRefused")
+                    .first()
+                    .cloned()
+            })
+            .await;
+            assert_eq!(
+                refused,
+                serde_json::json!({ "relay": asked["relay"], "reason": "touch" })
+            );
+        }
+    }
+    host.read_all(&cloud).await;
+    assert_eq!(
+        named(&cloud.texts_of(0), "v10.Terminals"),
+        [serde_json::json!({ "relays": true })],
+        "once"
+    );
+    let reads = host.keys.reads_of(&host.host_toml("acct-1"));
+    assert_eq!(reads.len(), 1, "the upgrade alone reads the key: {reads:?}");
+    let said = host.said();
+    assert!(!said.iter().any(|line| line.contains("v10.")), "{said:?}");
     host.stop().await;
 }

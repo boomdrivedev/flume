@@ -13,11 +13,14 @@
 //! `v5.Versions`, under `boomdrive.host.report`, `v5.Versions` only where
 //! the cloud named 5 in a `v4.Spoken`
 //! (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions),
-//! and no message of version 6, 7 or 8. The cloud sends `v2.Drives`,
-//! `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows` and `v8.Drives`,
-//! each drive with its stores, which flume host reads, and
-//! `v8.DrivePhases`, which it leaves unread, under
-//! `boomdrive.account.write`
+//! `v9.Kinds` only where it named 9, `v10.Terminals` only where it named
+//! 10, `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen` and
+//! `v10.RelayEnded` only of a relay that the cloud asked, and no message of
+//! version 6, 7 or 8. The cloud sends `v2.Drives`,
+//! `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows`, `v8.Drives`,
+//! each drive with its stores, `v10.RelayAsked`, `v10.RelayKeys` and
+//! `v10.RelayLeft`, which flume host reads, and `v8.DrivePhases`, which it
+//! leaves unread, under `boomdrive.account.write`
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
 
 // The Rust that weir's generator writes from the version folders of the
@@ -28,5 +31,5 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2, v3, v4, v5, v6, v7, v8, NAMES, VERSIONS};
+pub use generated::{check, v1, v10, v2, v3, v4, v5, v6, v7, v8, v9, NAMES, VERSIONS};
 pub use weir_instance::{Failure, Refused};

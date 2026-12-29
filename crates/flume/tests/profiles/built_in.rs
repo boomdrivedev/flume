@@ -139,13 +139,12 @@ agents = [{}]
     let agent = place.agent.expect("the stage's agent");
     assert_eq!(agent.program, DEFAULT_PROGRAM);
     let printed = agent.printed.expect("the command printed");
-    assert!(printed.contains("--plugin-dir"), "{printed}");
+    // The start is given its own view of the plugin, which leads to the one
+    // written.
+    assert!(printed.contains(" --plugin-dir "), "{printed}");
+    assert!(printed.contains("/plugins/flume "), "{printed}");
     assert!(
-        printed.contains(
-            &*scratch
-                .path("home/.local/share/flume/plugins")
-                .to_string_lossy()
-        ),
+        scratch.path("home/.local/share/flume/plugins").is_dir(),
         "{printed}"
     );
 }
@@ -357,12 +356,14 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// that holds it, change@7 as the release that holds it, change@8 as the
 /// release that holds it, change@9 as the release that holds it,
 /// change@10 as the release that holds it, change@11 as the release that
-/// holds it, change@12 as the release that holds it, and change@13 as the
-/// release that holds it. A version keeps its content in every later
-/// release, so a change to what one holds is a version of its own, as
-/// change@13 is of change@12
+/// holds it, change@12 as the release that holds it, change@13 as the
+/// release that holds it, change@14 as the release that holds it,
+/// chore@3 and fix@3 as the release that holds them, and change@15, chore@4
+/// and fix@4 as the release that holds them. A version keeps its
+/// content in every later release, so a change to what one holds is a
+/// version of its own, as change@15 is of change@14
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN_HASHES: [(&str, &str); 17] = [
+const OWN_HASHES: [(&str, &str); 23] = [
     (
         "flume/change@1",
         "sha256:2dbf6a11e877872619f56a51c192292b306dc7a8f1b7c2728cccdb8992e7d883",
@@ -416,6 +417,14 @@ const OWN_HASHES: [(&str, &str); 17] = [
         "sha256:3bc2242fa93226b317ecac3c8070641ae88cd9c6f26fe52374463c7f32b02b02",
     ),
     (
+        "flume/change@14",
+        "sha256:71061150efcdf1c50b210ce3cd65def44d59ff26a6494d64689f168bdf802a09",
+    ),
+    (
+        "flume/change@15",
+        "sha256:63b1f6950d4bea9e93ff0d81afdb31356707bc1978c88c8ce416e56e3402c17c",
+    ),
+    (
         "flume/chore@1",
         "sha256:49c9a204c18d27348d6ed0c1bb6dbb894bc8816a9ae05c1de3ce7d65e4b61fda",
     ),
@@ -424,12 +433,28 @@ const OWN_HASHES: [(&str, &str); 17] = [
         "sha256:d8f79c6fad766e62153df8ee308d72282de28b02c5999d0e2bc567d57752f112",
     ),
     (
+        "flume/chore@3",
+        "sha256:750fa25f1ac10ea393b2f32d2e6391dc391366167060c69d7d40880664d6d309",
+    ),
+    (
+        "flume/chore@4",
+        "sha256:b38bcd3400943ec0b9b78c913b3a52728370a1a53b7b951facdebc70ac48104b",
+    ),
+    (
         "flume/fix@1",
         "sha256:59dee7a3e1c11f8f0f20abe807812e31cb2398cce047c2a2066636d0e8bfdcf8",
     ),
     (
         "flume/fix@2",
         "sha256:199d4f15f587f825e8a2ea3dd49ef164817ade98707cdb35d363735ca1e798bb",
+    ),
+    (
+        "flume/fix@3",
+        "sha256:2d314f0482ea4d93a1d5ffb1cff715862a67c02222cfd2ecba29cb7aff5c9db1",
+    ),
+    (
+        "flume/fix@4",
+        "sha256:a0e3e16a0c766a990e928941a82f32ed372e2deac309eea52981f6b9d523588c",
     ),
 ];
 
@@ -494,8 +519,8 @@ fn flumes_own_kinds_declare_no_label() {
     // declares one, in the seam's kind or in its declaration
     // (a-label-is-a-share-of-its-streams-agents-and-nothing-more). The
     // declaration is read as TOML, so a label the seam never carries is
-    // found too. And no stage of change@4, chore@2 or fix@2 names
-    // standing instructions, which flume does not yet read.
+    // found too. And no stage of change@4, chore@2 to chore@4 or fix@2
+    // to fix@4 names standing instructions, which flume does not yet read.
     use flume::profiles::kinds::weir::Weir;
     let own = Weir.flumes_own();
     assert!(!own.is_empty(), "flume holds no kind of its own");
@@ -521,7 +546,10 @@ fn flumes_own_kinds_declare_no_label() {
             .expect("a version's name")
             .to_string_lossy()
             .into_owned();
-        let newest = ["change@4", "chore@2", "fix@2"].contains(&named.as_str());
+        let newest = [
+            "change@4", "chore@2", "chore@3", "chore@4", "fix@2", "fix@3", "fix@4",
+        ]
+        .contains(&named.as_str());
         let kinds = declaration
             .get("kinds")
             .and_then(toml::Value::as_table)
@@ -553,6 +581,78 @@ fn flumes_own_kinds_declare_no_label() {
         read += 1;
     }
     assert_eq!(read, own.len(), "a declaration for each kind built in");
+}
+
+#[test]
+fn flumes_own_change_lands_as_feat_and_its_fix_as_fix() {
+    // change@14 and fix@3, and change@15 and fix@4 after them, give the type
+    // their landing's subject takes,
+    // `feat` and `fix`, beside `lands = true`, and no other version of flume's own gives one, since
+    // what a version holds never changes
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch). Each
+    // declaration is read as TOML, and the kinds profile gives the same.
+    let own_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
+    let mut gives = vec![];
+    let mut read = 0;
+    for entry in std::fs::read_dir(&own_dir).expect("flume's own kinds' directory") {
+        let at = entry.expect("an entry").path().join("kind.toml");
+        let text = std::fs::read_to_string(&at)
+            .unwrap_or_else(|error| panic!("{}: {error}", at.display()));
+        let declaration: toml::Table = text
+            .parse()
+            .unwrap_or_else(|error| panic!("{}: {error}", at.display()));
+        let kinds = declaration["kinds"].as_table().expect("the kinds' table");
+        for (name, kind) in kinds {
+            if let Some(lands_as) = kind.get("lands_as") {
+                gives.push((
+                    format!("{name}@{}", kind["version"]),
+                    lands_as.as_str().map(str::to_string),
+                    kind.get("lands").and_then(toml::Value::as_bool),
+                ));
+            }
+        }
+        read += 1;
+    }
+    gives.sort();
+    assert_eq!(
+        read,
+        Weir.flumes_own().len(),
+        "a declaration for each kind built in"
+    );
+    assert_eq!(
+        gives,
+        [
+            (
+                "change@14".to_string(),
+                Some("feat".to_string()),
+                Some(true)
+            ),
+            (
+                "change@15".to_string(),
+                Some("feat".to_string()),
+                Some(true)
+            ),
+            ("fix@3".to_string(), Some("fix".to_string()), Some(true)),
+            ("fix@4".to_string(), Some("fix".to_string()), Some(true)),
+        ],
+        "the versions that name their landing's type"
+    );
+    let given: Vec<_> = Weir
+        .flumes_own()
+        .into_iter()
+        .filter_map(|own| Some((own.identity.to_string(), own.kind.lands_as?)))
+        .collect();
+    assert_eq!(
+        given,
+        [
+            ("flume/change@14".to_string(), "feat".to_string()),
+            ("flume/change@15".to_string(), "feat".to_string()),
+            ("flume/fix@3".to_string(), "fix".to_string()),
+            ("flume/fix@4".to_string(), "fix".to_string()),
+        ],
+        "the types that the kinds profile gives"
+    );
 }
 
 /// The report the walk of 2026-11-26 lacked: a repository with no
@@ -671,6 +771,21 @@ fn the_modules_files_read_whole() {
 
     // every-key.nix's settings, under the names the file gives each key.
     let config = &read["every-key.toml"];
+    assert_eq!(config.servers, Servers::Account, "whose setup agents hold");
+    assert_eq!(
+        config.context["claims"],
+        ContextSource {
+            gives: ContextGives::Command {
+                run: vec!["claims".into(), "print".into()]
+            },
+            plugin: Some("review".into()),
+        },
+        "the host's source of context"
+    );
+    assert_eq!(
+        config.plugins["review"], "/opt/agent-plugins/review",
+        "where a plugin stands"
+    );
     assert_eq!(config.agents, Some(8));
     assert_eq!(config.ends_expire, 48 * 60 * 60, "ends_expire, 48 hours");
     assert_eq!(
@@ -991,4 +1106,62 @@ fn the_modules_files_read_whole() {
 /// The host user's home, as `~` is read.
 fn home() -> String {
     std::env::var("HOME").expect("a home")
+}
+
+/// This repository's own declaration names Boom's plugin as the one that
+/// comes with the source of its rules, and names no plugin for every stage
+/// (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills).
+#[test]
+fn this_repository_names_booms_plugin() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/flume.toml");
+    let text = std::fs::read_to_string(&file).expect("this repository's declaration");
+    let repository = Repository::new("this-repositorys-plugin");
+    repository.write(".config/flume.toml", &text);
+    let revision = Revision::new(repository.commit("its declaration"));
+    let boom = ContextSource {
+        gives: ContextGives::Command {
+            run: vec!["boom".into(), "rules".into()],
+        },
+        plugin: Some("boom".into()),
+    };
+    assert_eq!(
+        Weir.read_context(&repository.name()),
+        ContextRead::Read {
+            sources: BTreeMap::from([("boom".into(), boom)])
+        }
+    );
+    let agents = match Weir.read_kinds(&repository.name(), &revision) {
+        KindsRead::Read { agents, .. } => agents,
+        KindsRead::CouldNotRead { reason } => panic!("{reason}"),
+    };
+    assert_eq!(agents.plugins, None);
+}
+
+/// The skill that sets flume up asks whether agents remember, in the words of
+/// the claude-code-plugin spec's scenario "The skill holds the question".
+#[test]
+fn the_setup_guide_asks_whether_agents_remember() {
+    let (_, skill) = flume::profiles::agent::claude::PLUGIN
+        .iter()
+        .find(|(path, _)| *path == "skills/setting-up-flume/SKILL.md")
+        .expect("the skill");
+    let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in [
+        // The question, whole.
+        "\"Should your agents remember things from one piece of work to the next? Off is the default.\"",
+        // What each answer does.
+        "Yes: each agent reads the notes that its program saved in earlier sessions, and saves more.",
+        "No: each agent starts with none of them and saves none. The notes on disk stay.",
+        // The line for a yes, and the tables that it may stand in.
+        "memories = \"program\"",
+        "`[agents]`",
+        "`[agents.streams.<stream>]`",
+        "`[kinds.<kind>.agents]`",
+        "`[repos.\"<repository>\".agents]`",
+        // A no writes nothing.
+        "Where the answer is no, write nothing",
+    ] {
+        assert!(skill.contains(words), "the skill holds no {words}");
+    }
+    assert_eq!(skill.matches("memories = ").count(), 1, "the one line");
 }

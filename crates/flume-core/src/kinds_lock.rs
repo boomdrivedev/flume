@@ -14,7 +14,7 @@
 //! (every-act-of-flume-is-safe-to-repeat). It fetches nothing and commits
 //! nothing.
 
-use crate::launch::{and_list, same, Locks};
+use crate::launch::{and_list, entries_of, same, Locks};
 use crate::{Answer, Engine, LockedKind};
 use flume_seams::*;
 
@@ -37,7 +37,69 @@ pub enum LockOf {
     WorkingCopy { dir: String },
 }
 
+/// A kind that the host's lock records, with the label its package
+/// declares: none where it declares none, and where the host holds no
+/// package at the lock's hash, whose label is then not known
+/// (a-kind-reads-by-its-label).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldKind {
+    pub entry: LockEntry,
+    pub label: Option<String>,
+}
+
+/// The kinds the host holds, as its own lock records them: the lock's
+/// entries as read, and each kind of them, in the lock's order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KindsHeld {
+    pub entries: Vec<LockEntry>,
+    pub kinds: Vec<HeldKind>,
+}
+
 impl Engine {
+    /// The kinds that the host's own lock records as it stands now, whole;
+    /// none where its entries are `known`, the ones read before, so no
+    /// package is read again for a lock that did not change. A host with no
+    /// lock holds no kind. It reads no repository's lock and no repository's
+    /// declaration, and leaves out an entry of the repository's or a
+    /// launch's source, which no launch runs by a lock, so it names no kind
+    /// that only a repository declares. A lock that cannot be read is
+    /// refused, naming it and why, since its kinds are then not known
+    /// (nothing-starts-on-a-kind-no-host-holds).
+    pub fn kinds_held(&self, known: Option<&[LockEntry]>) -> Result<Option<KindsHeld>, String> {
+        let entries = match self.host.kinds_lock() {
+            None => vec![],
+            Some(file) => entries_of(self.resolver.kinds().read_lock_file(&file), &file)?,
+        };
+        if known == Some(entries.as_slice()) {
+            return Ok(None);
+        }
+        let kinds = entries
+            .iter()
+            .filter(|entry| ![REPO_SOURCE, LAUNCH_SOURCE].contains(&entry.kind.source.as_str()))
+            .map(|entry| HeldKind {
+                entry: entry.clone(),
+                label: self.package_label(entry),
+            })
+            .collect();
+        Ok(Some(KindsHeld { entries, kinds }))
+    }
+
+    /// The label that the package `entry` records declares, read only from
+    /// a package at the entry's hash
+    /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
+    fn package_label(&self, entry: &LockEntry) -> Option<String> {
+        let named = KindNamed {
+            source: Some(entry.kind.source.clone()),
+            name: entry.kind.name.clone(),
+            version: Some(entry.kind.version),
+            spelled: entry.kind.spelled.clone(),
+        };
+        self.content_of(&named)
+            .ok()
+            .filter(|package| package.hash == entry.hash)
+            .and_then(|package| package.kind.label)
+    }
+
     /// Records or removes each kind named in the lock named, or refuses
     /// naming why, the lock left as it was.
     pub fn lock_kinds(&self, asked: &KindsLock) -> Answer {

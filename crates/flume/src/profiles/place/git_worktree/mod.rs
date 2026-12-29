@@ -63,15 +63,18 @@
 //! handed with a reading of what it printed, as the merge queue's
 //! equipping of the place is, gives the readiness the steps that reading
 //! gives, the merge queue's own; nothing of the readiness is kept in the
-//! place, its git directory among it.
+//! place, its git directory among it. A command of the repository that
+//! answers runs in the place under the same environment and through no
+//! shell.
 
 use crate::git::{ChildCall, Git, Reader, Worktree};
 use crate::host::process::Bounded;
 use crate::shell::{quote, tail};
 use flume_seams::{
-    BranchRemoved, Checkout, HoldEnded, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef,
-    Readiness, ReadyStep, Removed, Revision, TakenUp,
+    Answered, BranchRemoved, Checkout, HoldEnded, Holds, MakeOutcome, Moved, Place, PlaceRead,
+    PlaceRef, Readiness, ReadyStep, Removed, Revision, TakenUp,
 };
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -202,6 +205,8 @@ pub struct GitWorktree {
     calls: ChildCall,
     /// How long the steps of one readiness or one teardown may run.
     steps_bound: Duration,
+    /// How long a command of the repository that answers may run.
+    answer_bound: Duration,
 }
 
 impl std::fmt::Debug for GitWorktree {
@@ -225,6 +230,9 @@ const REMOVE_STEP: &str = "git worktree remove";
 /// hour that the place's queue gives a setup and a removal, so whoever runs
 /// them says how they ended.
 const STEPS_BOUND: Duration = Duration::from_secs(55 * 60);
+
+/// How long a command of the repository that answers may run.
+const ANSWER_BOUND: Duration = Duration::from_secs(30);
 
 /// How many times what stands at a gone place's location is removed
 /// before the place is kept, so a process writing there as it goes does
@@ -269,6 +277,7 @@ impl GitWorktree {
             own: crate::host::config::flume_data().ok(),
             calls: calls.clone(),
             steps_bound: STEPS_BOUND,
+            answer_bound: ANSWER_BOUND,
         }
     }
 
@@ -277,6 +286,14 @@ impl GitWorktree {
     pub fn with_steps_bound(self, bound: Duration) -> GitWorktree {
         GitWorktree {
             steps_bound: bound,
+            ..self
+        }
+    }
+
+    /// The profile whose commands that answer may run for `bound`.
+    pub fn with_answer_bound(self, bound: Duration) -> GitWorktree {
+        GitWorktree {
+            answer_bound: bound,
             ..self
         }
     }
@@ -305,6 +322,76 @@ impl GitWorktree {
             .worktrees()?
             .into_iter()
             .rfind(|entry| canonical(&entry.path) == wanted))
+    }
+
+    /// Whether a make of the worktree at the location of `place` was cut off
+    /// there. Only git's own lock of a worktree that it adds says so, and
+    /// only while git wrote no index for it, or where each file is as its
+    /// branch has it: the lock stays on one that a person repaired and works
+    /// in, whose files the forced removal would throw away.
+    fn half_made(&self, place: &PlaceRef) -> bool {
+        let entry = self.entry(&place.repository, &place.location);
+        let adding = matches!(entry, Ok(Some(entry)) if entry.lock.as_deref() == Some(ADDING));
+        let index = |gitdir: PathBuf| gitdir.join("index").try_exists().unwrap_or(true);
+        let clean = || {
+            let status = Reader::at(&place.location).status();
+            status.is_ok_and(|of| of.uncommitted.is_empty() && of.untracked.is_empty())
+        };
+        adding && linked(Path::new(&place.location)).is_some_and(|gitdir| !index(gitdir) || clean())
+    }
+
+    /// All that the command `words` prints in the folder `location`, run
+    /// through no shell under the login environment and `env`; or why there
+    /// is no text, with its last words.
+    fn printed(
+        &self,
+        location: &str,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Result<String, String> {
+        let (program, arguments) = words.split_first().ok_or("the command names no program")?;
+        // A path beside the place's files is the place's, whatever folder
+        // flume runs in.
+        let at = match program.contains('/') {
+            true => Path::new(location).join(program),
+            false => PathBuf::from(program),
+        };
+        let mut command = Command::new(at);
+        command
+            .args(arguments)
+            .current_dir(location)
+            .env_clear()
+            .envs(
+                self.login
+                    .variables()
+                    .iter()
+                    .map(|(name, value)| (name, value)),
+            )
+            .envs(env);
+        let ran = crate::host::process::run_bounded_whole(command, input, self.answer_bound)
+            .map_err(|error| format!("{program} could not run: {error}"))?;
+        let why = match (ran.ended, ran.output) {
+            (Bounded::Exited { success: true, .. }, Some(Ok(text))) => return Ok(text),
+            (Bounded::Exited { success: true, .. }, Some(Err(why))) => why,
+            (Bounded::Exited { success: true, .. }, None) => "its output was not read".into(),
+            (
+                Bounded::Exited {
+                    code: Some(code), ..
+                },
+                _,
+            ) => format!("it exited {code}"),
+            (Bounded::Exited { code: None, .. }, _) => "a signal ended it".into(),
+            (Bounded::Unanswered, _) => format!(
+                "it did not end within {} s, and flume ended it",
+                self.answer_bound.as_secs()
+            ),
+        };
+        let last = tail(&ran.errors);
+        Err(match last.is_empty() {
+            true => format!("{program}: {why}"),
+            false => format!("{program}: {why}: {last}"),
+        })
     }
 
     /// Runs `step` in the place: whether it passed, what it printed on its
@@ -376,8 +463,8 @@ pub fn branch_head(repository: &str, branch: &str) -> Option<Revision> {
 
 impl GitWorktree {
     /// The commits of `branch` that keep it, those whose change its base
-    /// lacks as `git cherry` judges, or none where the base holds each of
-    /// them. A base that cannot be read judges nothing: the branch is kept,
+    /// lacks as `git cherry` judges and the merges that hold a change of their
+    /// own, or none where the base holds each of them. A base that cannot be read judges nothing: the branch is kept,
     /// and no commit is named
     /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
     fn kept_for(&self, repository: &str, branch: &str, base: &str) -> Option<Vec<Revision>> {
@@ -386,7 +473,12 @@ impl GitWorktree {
             None => format!("refs/heads/{base}"),
         };
         let git = self.git(repository);
-        match git.cherry(&base, &format!("refs/heads/{branch}")) {
+        let branch = format!("refs/heads/{branch}");
+        let lacking = git.cherry(&base, &branch).and_then(|mut commits| {
+            commits.extend(git.merges_with_changes(&base, &branch)?);
+            Ok(commits)
+        });
+        match lacking {
             Ok(commits) if commits.is_empty() => None,
             Ok(commits) => Some(commits.into_iter().map(Revision::new).collect()),
             Err(_) => Some(vec![]),
@@ -739,15 +831,11 @@ impl Place for GitWorktree {
         Path::new(location).symlink_metadata().is_ok()
     }
 
-    /// Only git's own lock of a worktree that it adds says so, and only while
-    /// git wrote no index for it: the lock stays on one that a person repaired
-    /// and works in, whose files the forced removal would throw away. The
-    /// branch's own is named only where the base holds each change of it.
+    /// The branch's own command is named only where the base holds each change
+    /// of it.
     fn cut_off(&self, place: &PlaceRef) -> Option<String> {
         let (repository, branch) = (&place.repository, &place.branch);
-        let entry = self.entry(repository, &place.location).ok()??;
-        let index = linked(Path::new(&place.location))?.join("index");
-        if entry.lock.as_deref() != Some(ADDING) || index.try_exists().unwrap_or(true) {
+        if !self.half_made(place) {
             return None;
         }
         let at = quote(repository);
@@ -767,7 +855,7 @@ impl Place for GitWorktree {
             ),
         };
         Some(format!(
-            "a make of a worktree was cut off there, and what it left keeps the name taken: {clears}"
+            "a make of a worktree was cut off there, and what it left keeps the name taken: once no git still adds it, {clears}"
         ))
     }
 
@@ -794,8 +882,9 @@ impl Place for GitWorktree {
         match git.add_worktree(location, &revision.0, Some(branch)) {
             Ok(()) => MakeOutcome::Made,
             Err(reason) => {
-                // All or nothing: what the refused add left is undone.
-                if Path::new(location).exists() {
+                // All or nothing: what the refused add left is undone. A
+                // folder that git holds no worktree at is somebody else's.
+                if matches!(self.entry(repository, location), Ok(Some(_))) {
                     let _ = std::fs::remove_dir_all(location);
                 }
                 let _ = git.prune_worktrees();
@@ -845,6 +934,15 @@ impl Place for GitWorktree {
         }
     }
 
+    /// git's own rename, which takes the branch's head as it stands, so a
+    /// commit made on it meanwhile goes with it, and refuses a name that is
+    /// taken.
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.git(repository).rename_branch(branch, to)?;
+        branch_head(repository, to)
+            .ok_or_else(|| format!("the head of {to} could not be read once {branch} was moved"))
+    }
+
     /// The steps the resolver handed, built for `revision`, the revision
     /// the place's launch read
     /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
@@ -869,6 +967,19 @@ impl Place for GitWorktree {
             }
         }
         readiness
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        match self.printed(&place.location, words, input, env) {
+            Ok(text) => Answered::Printed { text },
+            Err(why) => Answered::Not { why },
+        }
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {
@@ -914,6 +1025,17 @@ impl Place for GitWorktree {
                 return self.left(place);
             }
             PlaceRead::CouldNotRead { reason } => return refused(reason),
+            // What its own make left half done holds nobody's work, and has no
+            // files for a teardown to run in. flume host ended the git that
+            // was adding it before it began anything
+            // (a-launch-makes-one-place-whole-or-leaves-nothing).
+            PlaceRead::Live { branch, .. } if branch == place.branch && self.half_made(place) => {
+                let git = self.git(&place.repository);
+                return match git.remove_half_added(&place.location) {
+                    Ok(()) => self.left(place),
+                    Err(words) => refused(words),
+                };
+            }
             PlaceRead::Live { holds, .. } if holds.any() => {
                 return refused(held_words(&place.location, holds));
             }
@@ -967,10 +1089,12 @@ impl Place for GitWorktree {
             return BranchRemoved::Gone;
         };
         // A branch git refuses to delete, as one checked out in a worktree,
-        // stays.
+        // stays, given with git's words. One that somebody else deleted
+        // meanwhile is gone.
         let delete = || match git.delete_branch(branch) {
             Ok(()) => BranchRemoved::Removed,
-            Err(_) => BranchRemoved::Kept { commits: vec![] },
+            Err(_) if branch_head(repository, branch).is_none() => BranchRemoved::Gone,
+            Err(reason) => BranchRemoved::Refused { reason },
         };
         // A branch at the commit its work ended at holds nothing left to
         // do, so its commits are not judged

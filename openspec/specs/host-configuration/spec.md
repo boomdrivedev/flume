@@ -141,6 +141,25 @@ C.7; core.30).
 - **WHEN** status is asked of a host whose local layer sets `[pools.work]`
 - **THEN** both forms give the local layer not taken, naming `pools.work`, and the JSON form every value from `managed` (56, S83)
 
+### Requirement: A local layer left out is said until it is right
+
+While the local layer is not taken, status SHALL say so before all else,
+its JSON form as `left_out`, with the file and each fault's line, key and
+what would be right, until the file is right. A command that runs by the
+settings SHALL say it once on its error stream, and `flume host` once in
+its log as it starts. None SHALL give a value that could be a secret
+(C.7; `the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it`).
+
+#### Scenario: A local layer left out and then mended
+
+- **WHEN** the local layer gives `[streams.work] agnets = 3` on its third line, status and a settle are asked, and the file is then written right and status asked again
+- **THEN** the first status opens with the file, line 3, `streams.work.agnets` and the keys it may set there, the settle says the same once on its error stream, and the second status says nothing of it
+
+#### Scenario: A secret in a local layer at fault
+
+- **WHEN** a value shaped as a credential, or one of a program's own settings, stands where the local layer's fault lies
+- **THEN** neither form gives it, the words giving `<set>` in its place
+
 ### Requirement: A stream's view, terminal app and title are the managed layer's
 
 A stream's `view`, `terminal_app` and `title`, and every key of
@@ -429,3 +448,26 @@ A local layer that sets any key of `[set]` SHALL not be taken, as for any key ou
 
 - **WHEN** the unit test `the_local_layer_sets_no_set` reads a managed layer that gives `[set] version = "0.55.4"` under a local layer that gives `[set] version = "0.56.0"`
 - **THEN** no key of the local layer is taken, the host reads the set at `0.55.4`, and status names `set.version`
+
+### Requirement: The host says where a tool's plugin stands
+
+The managed layer and the local layer MAY give `[plugins]`, a table of absolute paths by plugin name, the local layer's over the managed layer's name by name. A value that is no absolute path SHALL refuse every launch and start, naming the key. The Nix module's settings SHALL take the table and write it.
+
+#### Scenario: A table read
+
+- **WHEN** the managed file gives `[plugins] queue = "/opt/queue"` and the local file `[plugins] queue = "/home/a/queue"`
+- **THEN** the plugin `queue` stands at `/home/a/queue`
+
+#### Scenario: A relative path
+
+- **WHEN** a layer gives `[plugins] queue = "queue"`
+- **THEN** every launch and start is refused naming `plugins.queue`
+
+### Requirement: The host's servers key stands in agents alone
+
+`servers` SHALL be a key of the host's `[agents]` and of no other table: one in a stream's, a repository's or a kind's table SHALL refuse the configuration naming the table.
+
+#### Scenario: In a kind's table
+
+- **WHEN** the host gives `[kinds.fix.agents] servers = "account"`
+- **THEN** every launch and start is refused naming `kinds.fix.agents`, `servers` and `[agents]`

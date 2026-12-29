@@ -51,6 +51,13 @@ pub trait Store: Send + Sync {
     /// written. It goes with the folder.
     fn write_file(&self, place: &crate::PlaceId, path: &str, text: &str) -> Result<(), String>;
 
+    /// The link at `path`, an absolute path under the place's own folder,
+    /// leading to `target`, an absolute path: made beside and renamed over,
+    /// so making it again is the same act. Or why it could not be made, a
+    /// path outside the folder among it. It goes with the folder, and what
+    /// it leads to stays.
+    fn write_link(&self, place: &crate::PlaceId, path: &str, target: &str) -> Result<(), String>;
+
     /// The file at `path`, an absolute path under the place's own folder,
     /// written holding `text` whole only where no file stands there,
     /// readable by the host's user alone: none once written, and the text

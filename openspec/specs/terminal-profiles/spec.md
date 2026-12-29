@@ -1086,7 +1086,7 @@ at, checked against the pinned release (7, 132, C.5; core.29).
 
 The herdr profile's relay SHALL find the agent's pane as its other
 operations do, refusing where herdr holds none of the agent. Its handle
-SHALL state 250 milliseconds, read by `pane read <pane> --source
+SHALL state 100 milliseconds, read by `pane read <pane> --source
 visible --format ansi`, type text by `pane send-text <pane> <text>` and
 keys by `pane send-keys <pane> <key>…`, each call with
 `HERDR_SOCKET_PATH` the pane's server and the caller's `HERDR_*`
@@ -1095,7 +1095,7 @@ stripped (107, 221, 222, C.5; core.29).
 #### Scenario: Reads and types over a stand-in herdr
 
 - **WHEN** the profile relays an agent whose pane is `w1:p2` at the socket `S`, over a stand-in `herdr` that logs its arguments and environment, reads twice, types the text `yes`, then the keys `ctrl+c` and `enter`
-- **THEN** the handle states 250 milliseconds, and the stand-in ran `pane read w1:p2 --source visible --format ansi` twice, `pane send-text w1:p2 yes` and `pane send-keys w1:p2 ctrl+c enter`, each with `HERDR_SOCKET_PATH=S` (222, C.5)
+- **THEN** the handle states 100 milliseconds, each read gives the pane's rows, and the stand-in ran `pane read w1:p2 --source visible --format ansi` twice, `pane send-text w1:p2 yes` and `pane send-keys w1:p2 ctrl+c enter`, each with `HERDR_SOCKET_PATH=S` (222, C.5)
 
 #### Scenario: The terminal's scenarios against the pinned herdr
 
@@ -1159,11 +1159,23 @@ a terminal a person can be shown, with nothing run (222, C.5).
 - **WHEN** the printed command's profile is asked to relay an agent it printed
 - **THEN** it is refused saying it holds no part of a terminal a person can be shown, and nothing is run or written (222, C.5)
 
+### Requirement: herdr's relay gives the pane's rows
+
+The herdr profile's relay SHALL give the pane's rows with each screen, as
+`pane get <pane>` gives them in `scroll.viewport_rows`, read once a second
+at most, and SHALL give neither columns nor a cursor, which herdr 0.9.5
+does not tell.
+
+#### Scenario: The rows over a stand-in herdr
+
+- **WHEN** the stand-in `herdr` answers `pane get w1:p2` with 41 `viewport_rows`, and the relay reads
+- **THEN** the screen has 41 rows, no columns and no cursor
+
 ### Requirement: Rex relays an agent's block
 
 The Rex profile's relay SHALL find the agent's block from its record,
 making no Rex call, and refuse with `no agent runs under <agent>` where
-no record names a block. Its handle SHALL state 250 milliseconds and
+no record names a block. Its handle SHALL state 100 milliseconds and
 read by `capture -s <session> -b <block> --format vt --trim` and `block
 call size`, giving the capture's last `rows` lines as Rex wrote them,
 never read as JSON (136, 221, 222, C.5).
@@ -1171,7 +1183,12 @@ never read as JSON (136, 221, 222, C.5).
 #### Scenario: Reads over a stand-in rex
 
 - **WHEN** the profile relays an agent whose record names the block `block:b1` in the Rex session `s1`, over a stand-in `rex` that logs its arguments, answers `size` with 3 rows and `capture` with five lines, each opening with `ESC[0m` and `ESC[38;5;1m` and ending `\r\n`, and the handle reads twice
-- **THEN** the handle states 250 milliseconds, the stand-in ran `capture -s s1 -b block:b1 --format vt --trim` and `block call -s s1 -b block:b1 size` at each read, each read gave the last three lines exactly as the stand-in wrote them, their `\r\n` and colours kept, and dropping the handle called nothing (136, 222, C.5)
+- **THEN** the handle states 100 milliseconds, the stand-in ran `capture -s s1 -b block:b1 --format vt --trim` and `block call -s s1 -b block:b1 size` at each read, each read gave the last three lines exactly as the stand-in wrote them, their `\r\n` and colours kept, and dropping the handle called nothing (136, 222, C.5)
+
+#### Scenario: The block's size
+
+- **WHEN** the stand-in answers `size` with 3 rows and 80 columns
+- **THEN** each screen has 80 columns and 3 rows, and no cursor, which Rex 1.0.1 does not tell
 
 #### Scenario: A screen that reads as JSON
 
@@ -1615,6 +1632,11 @@ The herdr profile's open SHALL keep in its record the process it checked running
 - **WHEN** the unit test `an_exit_notice_on_an_ended_process_is_gone` arms an exit notice on a child process that has ended and been reaped
 - **THEN** the notice answers gone at once
 
+#### Scenario: A notice that no file is left for
+
+- **WHEN** the unit test `a_notice_that_no_file_is_left_for_is_lost` arms an exit notice on a process that runs, where its own process may open no more files
+- **THEN** the notice answers that its sender is out of reach, never gone, and one armed once files are free is armed
+
 ### Requirement: herdr's watch hears its pane where it reads no process
 
 Where the herdr profile's record of an agent keeps no process, as after an open that read no start time, its watch SHALL be herdr 0.9.5's `pane.exited` and `pane.closed` for the agent's pane, by one subscription to each server's socket, reading and keeping no process; a pane gone when armed SHALL be heard gone, and a subscription that does not answer within its bound or ends, its sender out of reach (`an-agent-lives-until-its-machine-sends-its-exit`).
@@ -1884,3 +1906,22 @@ The herdr profile SHALL close a place's tab in every session it made one in when
 
 - **WHEN** a place's first stage opened in flume's own session, its stream then names `work`, its next stage opens in `work`, and the place lands and is tidied
 - **THEN** its tab in each session is closed, and each base's workspace it was the last place of (137, 138)
+
+### Requirement: A terminal gives the hook that tells it its agent's state
+
+The terminal seam SHALL give, for a program's kind and an agent's environment, the command that the program runs at its session's start to tell the terminal its state, or none where the terminal needs none. The herdr profile SHALL give the one that its integration wrote under the program's configuration home, and refuse where it is not there. Rex and the printed command SHALL give none.
+
+#### Scenario: herdr's integration stands
+
+- **WHEN** herdr's profile is asked for the hook of `claude` under an account whose configuration home holds `hooks/herdr-agent-state.sh`
+- **THEN** it gives the command that runs that file with `session`
+
+#### Scenario: herdr's integration is missing
+
+- **WHEN** the account's configuration home holds no such file
+- **THEN** the stage is refused in words naming herdr's hook, the file and `herdr integration install claude`, and no pane opens
+
+#### Scenario: A terminal with no hook
+
+- **WHEN** the printed command and Rex are asked for the hook of `claude`
+- **THEN** each gives none, and the start goes on

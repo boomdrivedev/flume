@@ -26,22 +26,27 @@ fn serving(kit: &Kit, build: Build) -> PathBuf {
 
 /// flume host as [`serving`] serves it, over the stores that `opened` holds.
 fn serving_over(kit: &Kit, build: Build, opened: Arc<Opened>) -> PathBuf {
+    serving_beside(kit, build.clone(), build, opened)
+}
+
+/// flume host as [`serving_over`] serves it, whose commands run on cores of
+/// `commands`, and whose status, which it keeps with no caller, on cores of
+/// `build`.
+fn serving_beside(kit: &Kit, build: Build, commands: Build, opened: Arc<Opened>) -> PathBuf {
     let socket = kit.state().join("host.sock");
     let listener = served::bind(&socket).expect("the socket");
-    let (changed, following) = tokio::sync::watch::channel(0);
     let (holder, _) = Repositories::over(opened.host_records());
     let (store_asks, _) = tokio::sync::mpsc::unbounded_channel();
     let tasks = kit.tasks().scope();
+    let changes = opened.changes().clone();
     let calls = flume::git::ChildCall::of(Arc::new(kit::Scripted::default()));
     let reads = Arc::new(
-        CoreReads::with_store(build.clone(), tasks.clone(), store_asks, opened)
-            .commanding(build, calls),
+        CoreReads::with_store(build, tasks.clone(), store_asks, opened).commanding(commands, calls),
     );
     let serving = tasks.clone();
     tasks.spawn(move |_| async move {
-        let _changed = changed;
         let say: flume::resident::Say = Arc::new(|_| {});
-        served::serve(listener, reads, Arc::new(holder), following, &serving, say).await;
+        served::serve(listener, reads, Arc::new(holder), changes, &serving, say).await;
     });
     socket
 }
@@ -194,12 +199,13 @@ fn a_command_that_waits_and_fails_says_both() {
 fn a_command_with_no_flume_host_is_refused_and_writes_nothing() {
     let (scratch, socket) = a_host("asked-none");
     let place = scratch.path("fix--one").display().to_string();
-    let every: [&[&str]; 13] = [
+    let every: [&[&str]; 14] = [
         &["relay", &place],
         &["open"],
         &["list"],
         &["prompt", &place, "code"],
         &["launches", "--after", "0"],
+        &["merge", "lch-1", "--number", "1", "--cancel"],
         &["drop", &place, "--force"],
         &["message", &place, "go on"],
         &["retry", &place],
@@ -285,15 +291,19 @@ fn words_that_do_not_parse_ask_nothing() {
 }
 
 /// The variables that a command reads reach flume host's core as the
-/// caller's own, and no other variable is sent.
+/// caller's own, and no other variable is sent. The status that flume host
+/// keeps is no caller's, so its cores are apart
+/// (flume-host-answers-status-from-the-status-it-keeps).
 #[test]
 fn a_commands_variables_are_its_callers() {
     kit::run(Setup::default(), |kit| async move {
         let (world, place) = a_fix();
         let read = Arc::new(Mutex::new(vec![]));
         let reads = read.clone();
-        let socket = serving(
+        let kept = world.clone();
+        let socket = serving_beside(
             &kit,
+            Arc::new(move || Ok(kept.engine())),
             Arc::new(move || {
                 reads.lock().unwrap().push((
                     asked::var("FLUME_RECIPIENT"),
@@ -302,6 +312,7 @@ fn a_commands_variables_are_its_callers() {
                 ));
                 Ok(world.engine())
             }),
+            Arc::new(Opened::default()),
         );
         let env = [
             ("FLUME_RECIPIENT", "ops"),

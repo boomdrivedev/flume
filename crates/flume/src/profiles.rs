@@ -11,9 +11,9 @@ use crate::host::history::GitHistory;
 use crate::host::{self, RealHost};
 use flume_core::{Defaults, Engine};
 use flume_seams::{
-    Agent, Binding, BranchRemoved, Change, Checkout, Fetcher, Host as _, Kinds, MakeOutcome,
-    MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, RecordsOf, Removed,
-    Resolver, Revision, Settings, TakenUp, Terminal, Window,
+    Agent, Answered, Binding, BranchRemoved, Change, Checkout, Fetcher, Host as _, Kinds,
+    MakeOutcome, MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, RecordsOf,
+    Removed, Resolver, Revision, Settings, TakenUp, Terminal, Window,
 };
 use place::git_worktree::{self, GitWorktree, Login, PlaceData, Step};
 use std::collections::BTreeMap;
@@ -93,6 +93,7 @@ pub mod store {
 
 // ---- the drive store seam's profiles: a profile unit appends its module line below ----
 pub mod drive {
+    pub mod kept;
     pub mod livestore;
     pub mod queues;
 }
@@ -553,6 +554,11 @@ impl Place for BoundPlace {
             .take_up(repository, branch, head, location)
     }
 
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.bound(PlaceData::default())
+            .set_aside(repository, branch, to)
+    }
+
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         match self.data(&place.base, Some(revision)) {
             Ok(data) => self.bound(data).ready(place, revision),
@@ -564,6 +570,17 @@ impl Place for BoundPlace {
                 }],
             },
         }
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.bound(PlaceData::default())
+            .answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {
@@ -1160,6 +1177,13 @@ pub use drive::livestore::ShutWait;
 /// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
 pub use drive::livestore::ControlsWait;
 
+/// weir-resident's wait on the open requests to merge in flume's store, as
+/// the drive store's profile gives it from
+/// `LiveStoreDrive::follow_merge_requests`. So flume host's lead names no item
+/// of LiveStore (code-outside-a-profile-names-no-tool,
+/// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+pub use drive::livestore::MergeRequestsWait;
+
 /// weir-resident's wait on the offers, takes and declines of flume's
 /// store, as the drive store's profile gives it from
 /// `LiveStoreDrive::follow_offers`. So flume host's lead names no item of
@@ -1177,13 +1201,14 @@ pub fn hook_reads_input(event: &str) -> bool {
 /// agent that this process's environment names, and why flume host did not
 /// answer the hook, where it did not. What the hook has to say it leaves as
 /// a message in the place's own folder ([`crate::messages`]). What it needs
-/// of the core `asks` gives, as [`hook_answered`] does. Outside an agent
+/// of the core `asks` gives, as [`hook_answered`] does, for the input that
+/// it is handed: a submitted prompt's key, never its words. Outside an agent
 /// that flume started, only SessionStart's hook answers, with what waits on
 /// the session that the terminal names.
 pub fn hook(
     event: &str,
     input: &str,
-    asks: &dyn Fn() -> Result<String, String>,
+    asks: &dyn Fn(&str) -> Result<String, String>,
 ) -> (String, Option<String>) {
     let start = agent::claude::hook::Start::of_process();
     let text = agent::claude::hook::hook_asking(event, input, &start, asks);
@@ -1192,7 +1217,8 @@ pub fn hook(
 
 /// What the hook for `event` with `input` needs of the core that `build`
 /// gives, for the caller whose command runs on this thread
-/// ([`crate::commands::asked::var`]). It writes nothing.
+/// ([`crate::commands::asked::var`]). Only a submitted prompt's hook writes,
+/// where a question of its agent is open ([`Engine::prompt_typed`]).
 pub fn hook_answered(
     event: &str,
     input: &str,
@@ -1212,13 +1238,13 @@ pub fn hook_answered(
 
 /// Writes what a hook of the start `agent` said in the message `id` to the
 /// record in the place's own `folder`, as its program's profile keeps it.
-/// Whether the core is to take the account's reading from the record now.
+/// What the core is to look at in the record now.
 pub fn take_said(
     folder: &str,
     agent: &str,
     id: &str,
     said: &serde_json::Value,
-) -> Result<bool, crate::messages::Untaken> {
+) -> Result<crate::messages::Took, crate::messages::Untaken> {
     agent::claude::hook::take(folder, agent, id, said)
 }
 
@@ -1262,6 +1288,15 @@ pub fn ack_received(digest: &str, mode: Option<&str>) -> (Result<String, String>
     let acked = agent::claude::hook::ack_received(&start, digest, mode, "", "")
         .map_err(agent::claude::hook::Unacked::words);
     (acked, start.why_unanswered())
+}
+
+/// The variables that the account's settings file `settings` gives a start
+/// beneath this process's environment, or why the file does not read, as the
+/// agent program's profile reads it
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+pub fn account_variables(settings: &Path) -> Result<BTreeMap<String, String>, String> {
+    let account = agent::claude::account::Account::read(settings.into())?;
+    Ok(account.variables(&std::env::vars().collect()))
 }
 
 #[cfg(test)]

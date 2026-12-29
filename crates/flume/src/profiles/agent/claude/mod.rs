@@ -21,15 +21,20 @@
 //! a plugin's module ([`windows`]), and the escape it puts on every
 //! prompt's text ([`paste`]).
 
+pub mod account;
 pub mod carry;
 pub mod effort;
+pub mod found;
 pub mod guard;
 pub mod hook;
 pub mod inbox;
 pub mod limit;
+pub mod listed;
 pub mod live;
 pub mod mode;
 pub mod paste;
+pub mod person;
+pub mod plugins;
 pub mod record;
 pub mod settings;
 pub mod status_line;
@@ -40,9 +45,10 @@ pub mod wrapper;
 
 use crate::git::Reader;
 use flume_seams::{
-    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, OwnTask, Part,
-    Parts, PerProgram, PlaceRef, Posted, Reading, Received, Reserved, Secret, Settings, Spent,
-    TrustForm, Unsettled, Windows,
+    Agent, AgentCommand, Carry, Contents, FolderTrust, Guarded, Held, Identity, Live, MemoriesWay,
+    ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Posted, PromptHeld, Reading, Received,
+    Reserved, Seconds, Secret, Servers, SessionFiles, Settings, Spent, TrustForm, TurnRead,
+    Unsettled, Unwritten, Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -63,6 +69,13 @@ pub const KIND: &str = "claude";
 /// does not list it (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own).
 pub const STANDING_PROMPT_FLAG: &str = "--append-system-prompt-file";
 
+/// The option that has Claude Code put what differs between two places, the
+/// folder and the state of git among it, after its standing prompt, in the
+/// first message, so agents whose lists begin alike read that beginning from
+/// one prompt cache
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+pub const SHARED_START_FLAG: &str = "--exclude-dynamic-system-prompt-sections";
+
 /// The revision of flume's binary, which the plugin it writes names as its
 /// version, so an agent that loaded a plugin of another revision is
 /// reported.
@@ -70,6 +83,10 @@ pub const REVISION: &str = crate::version::REVISION;
 
 /// The plugin's manifest, whose version the binary writes.
 const MANIFEST: &str = ".claude-plugin/plugin.json";
+
+/// The plugin's hooks, and its hooks module.
+const HOOKS: &str = "hooks/hooks.json";
+const MODULE: &str = "hooks/flume.ts";
 
 /// A line of the folder-trust dialog Claude Code 2.1.322 shows in a
 /// folder new to it, with or without its warning that the folder's
@@ -165,6 +182,10 @@ pub fn command_fragments() -> Vec<(&'static str, String)> {
         (
             "the option that names the session's model",
             "\"--model <model>\",\"Model for the current session.".into(),
+        ),
+        (
+            "the option that puts what differs between two places after the standing prompt",
+            "(\"--exclude-dynamic-system-prompt-sections\",\"Move per-machine sections (cwd, env info, memory paths, git status) from the system prompt into the first user message.".into(),
         ),
         (
             "the standing prompt's file read as --append-system-prompt's text, and its words where none is",
@@ -306,6 +327,17 @@ fn paste_tag(text: &str) -> Option<usize> {
 /// and none at its ends: what the agent received, as it is compared with
 /// the prompt sent ([`as_sent`]).
 pub fn as_received(text: &str) -> String {
+    collapsed(&bare_of(text, " "))
+}
+
+/// `text`, a prompt Claude Code submitted, with each paste tag it wrapped
+/// around pasted text taken off, and all else as it was typed.
+pub fn untagged(text: &str) -> String {
+    bare_of(text, "")
+}
+
+/// `text` with `instead` in place of each paste tag.
+fn bare_of(text: &str, instead: &str) -> String {
     let mut bare = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('<') {
@@ -313,7 +345,7 @@ pub fn as_received(text: &str) -> String {
         let from = &rest[at..];
         match paste_tag(from) {
             Some(length) => {
-                bare.push(' ');
+                bare.push_str(instead);
                 rest = &from[length..];
             }
             None => {
@@ -323,7 +355,7 @@ pub fn as_received(text: &str) -> String {
         }
     }
     bare.push_str(rest);
-    collapsed(&bare)
+    bare
 }
 
 /// `text`, a prompt flume sends, as Claude Code delivers it to the agent,
@@ -415,21 +447,92 @@ impl Claude {
     }
 }
 
+/// The host user's home, its `HOME`.
+fn login() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The `PATH` that a start under `env` finds its program on.
+fn path_of(env: &BTreeMap<String, String>) -> String {
+    env.get("PATH")
+        .cloned()
+        .or_else(|| std::env::var("PATH").ok())
+        .unwrap_or_default()
+}
+
 impl Agent for Claude {
-    /// `claude --plugin-dir <plugin> --settings <file> [--resume
+    /// What the start holds of its list, each thing found in the place's
+    /// repository, in flume's own plugin or in one that the start uses; or
+    /// why it is refused before anything opens ([`listed::holds`]): a
+    /// plugin, a hook that guards the work, a consent of the person's or the
+    /// program itself that is not there, or a file that does not read. A
+    /// start that keeps its person's own setup is given no list.
+    fn holds(
+        &self,
+        place: &PlaceRef,
+        env: &BTreeMap<String, String>,
+        contents: &Contents,
+    ) -> Result<Held, String> {
+        if contents.servers == Servers::Account {
+            return Ok(Held {
+                from: Servers::Account,
+                ..Held::default()
+            });
+        }
+        let program = match contents.program.as_str() {
+            "" => NAME,
+            program => program,
+        };
+        wrapper::itself(program, &path_of(env))?;
+        let login = login();
+        let home = carry::home(env, login.as_deref());
+        let instructions = person::text(home.as_deref())?;
+        let mut held = listed::holds(
+            Path::new(&place.location),
+            &self.plugin()?,
+            &self.binary,
+            &account::Account::of(env, login.as_deref())?,
+            env.get(plugins::DIRS),
+            contents,
+        )?;
+        if let (Some(text), Some(home)) = (instructions, home) {
+            held.missing
+                .extend(person::left_out(&text, &home, login.as_deref()));
+        }
+        Ok(held)
+    }
+
+    /// By its key and by the variable that outranks it ([`settings::text`]).
+    fn memories(&self) -> MemoriesWay {
+        MemoriesWay::Switched
+    }
+
+    fn instead(&self, key: &str, value: &serde_json::Value) -> Option<String> {
+        settings::instead(key, value)
+    }
+
+    /// `claude [<the options of its list>] --plugin-dir <plugin> --settings <file> [--resume
     /// <session>] [--model <m>] [--effort <word>] [--permission-mode
-    /// <mode>] [--append-system-prompt-file <file>]` in the place. The
+    /// <mode>] --exclude-dynamic-system-prompt-sections
+    /// [--append-system-prompt-file <file>]` in the place. The
     /// agent's resolved own settings are written as one JSON object to the
     /// file it lists beside the start's record and named by `--settings`,
-    /// with the one key that lets flume's notices in, alone where no layer
-    /// gives a key, and never a file a layer named ([`settings`];
+    /// with flume's own keys, and never a file a layer named ([`settings`];
     /// a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+    /// A start with a list is held to it by the options, the settings and
+    /// the views of its plugins that [`listed`] gives, and by what its
+    /// account's settings file carries ([`account`]); one that keeps its
+    /// person's setup gets none of them.
     /// The session is resumed where the start carries one. The effort is
     /// passed as written where one is given and none where it is none
     /// ([`effort`]). The mode is passed where one is given and none where
-    /// it is none. The instructions go in the start's own file beside its
-    /// record, since herdr 0.9.5 types no argument holding a newline
-    /// (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). It
+    /// it is none. The standing prompt goes in the start's own file beside
+    /// its record, in place of the settings' instructions, which it holds, since herdr 0.9.5 types no argument holding a newline
+    /// (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). A
+    /// listed start has its person's own instruction file ahead of it in that
+    /// file ([`person`]). It
     /// runs the program the settings name by name or path, or the program
     /// it runs where it is a nix wrapper, with the variables the wrapper
     /// sets ([`wrapper`]), its account's environment and the four `FLUME_*`
@@ -443,8 +546,10 @@ impl Agent for Claude {
         &self,
         folder: &str,
         settings: &Settings,
+        standing: Option<&str>,
         mode: Option<&str>,
         own: &BTreeMap<String, serde_json::Value>,
+        holds: &Held,
         resume: Option<&str>,
         env: &BTreeMap<String, String>,
         place: &PlaceRef,
@@ -453,16 +558,64 @@ impl Agent for Claude {
         prompt: &str,
     ) -> AgentCommand {
         let plugin = self.plugin().unwrap_or_else(|_| self.plugin_dir());
-        let mut args = vec![
-            "--plugin-dir".to_string(),
-            plugin.to_string_lossy().into_owned(),
-        ];
+        let mut env: BTreeMap<String, String> = env.clone();
+        let mut own = own.clone();
+        let memories = settings.memories.unwrap_or_default();
+        let mut session = SessionFiles::default();
+        let mut unwritten = None;
+        let listed = holds.from == Servers::Listed;
+        let mut instructions = None;
+        let mut args = if listed {
+            let login = login();
+            let location = Path::new(&place.location);
+            let given = listed::given(
+                holds,
+                location,
+                Record::at(folder, identity).dir(),
+                &plugin,
+                &self.binary,
+            );
+            session.files = given.files;
+            session.links = given.links;
+            // What does not read refused the start before it was claimed.
+            instructions = person::text(carry::home(&env, login.as_deref()).as_deref())
+                .ok()
+                .flatten();
+            let account = account::Account::of(&env, login.as_deref()).unwrap_or_default();
+            account.carried(&mut own, mode, memories);
+            listed::settled(&mut own, holds, location);
+            let variables = account.variables(&env);
+            if !variables.is_empty() {
+                let names: Vec<&str> = variables.keys().map(String::as_str).collect();
+                unwritten = Some(Unwritten {
+                    names: variables.keys().cloned().collect(),
+                    giver: vec![
+                        self.binary.to_string_lossy().into_owned(),
+                        "ack".into(),
+                        "given".into(),
+                        "--settings".into(),
+                        account.file().to_string_lossy().into_owned(),
+                        "--names".into(),
+                        names.join(","),
+                        "--".into(),
+                    ],
+                });
+            }
+            env.extend(variables);
+            env.extend(given.env);
+            given.args
+        } else {
+            vec![
+                plugins::FLAG.to_string(),
+                plugin.to_string_lossy().into_owned(),
+            ]
+        };
         let mut files = BTreeMap::new();
         let file = settings::file(folder, identity)
             .to_string_lossy()
             .into_owned();
         args.extend([settings::FLAG.to_string(), file.clone()]);
-        files.insert(file, settings::text(own));
+        files.insert(file, settings::text(&own, memories));
         if let Some(session) = resume {
             args.extend([carry::FLAG.to_string(), session.to_string()]);
         }
@@ -475,27 +628,34 @@ impl Agent for Claude {
         if let Some(mode) = mode {
             args.extend([mode::FLAG.to_string(), mode.to_string()]);
         }
-        if let Some(instructions) = &settings.instructions {
+        args.push(SHARED_START_FLAG.to_string());
+        if let Some(standing) = flume_core::standing_prompt([instructions.as_deref(), standing]) {
             // A file that cannot be written is named all the same, as the
             // plugin is: Claude Code's words that it is missing are the
             // screen of the start that never came up.
             let record = Record::at(folder, identity);
-            let _ = record.set_standing_prompt(instructions);
+            let _ = record.set_standing_prompt(&standing);
             args.extend([
                 STANDING_PROMPT_FLAG.to_string(),
                 record.standing_prompt().to_string_lossy().into_owned(),
             ]);
         }
-        let mut env: BTreeMap<String, String> = env.clone();
         let mut program = settings.program.clone().unwrap_or_else(|| NAME.into());
-        let path = env
-            .get("PATH")
-            .cloned()
-            .or_else(|| std::env::var("PATH").ok())
-            .unwrap_or_default();
-        if let Some(wrapped) =
-            wrapper::located(&program, &path).and_then(|file| wrapper::unwrapped(&file))
-        {
+        let path = path_of(&env);
+        let first = wrapper::located(&program, &path);
+        let itself = if listed {
+            wrapper::itself(&program, &path).ok().flatten()
+        } else {
+            None
+        };
+        // A host's script passed over is one that the program's name would
+        // still run.
+        if itself.is_some() && itself != first {
+            program = itself
+                .as_ref()
+                .map_or(program, |file| file.to_string_lossy().into_owned());
+        }
+        if let Some(wrapped) = itself.or(first).and_then(|file| wrapper::unwrapped(&file)) {
             program = wrapped.program.to_string_lossy().into_owned();
             wrapped.environment(&mut env);
         }
@@ -522,6 +682,8 @@ impl Agent for Claude {
             }),
             kind: Some(KIND.into()),
             files,
+            session,
+            unwritten,
             launcher: vec![],
             hold: vec![],
         }
@@ -662,21 +824,33 @@ impl Agent for Claude {
         }
     }
 
-    /// The reason the StopFailure hook recorded, else the last message of
-    /// the start's own part of the transcript.
+    /// The reason the StopFailure hook recorded, until the agent took
+    /// another prompt and wrote a message after the turn that failed; then
+    /// the last such message. The last message of the start's own part of
+    /// the transcript where no turn failed. A reason that an earlier flume
+    /// recorded, with no word of where the transcript stood, stands.
     fn last_words(&self, folder: &str, agent: &Identity) -> Option<String> {
         let record = Record::at(folder, agent);
         if !record.readable() {
             return None;
         }
-        if let Some(words) = record.last_words() {
-            return Some(words);
+        let reason = record.last_words();
+        let after = record.last_words_after();
+        if reason.is_some() && (record.failure().is_some() || after.is_none()) {
+            return reason;
         }
-        let started = record.started()?;
-        match transcript::Transcript::read_from(Path::new(&started.transcript_path), started.from) {
-            transcript::Read::Read(transcript) => transcript.last_message(),
-            _ => None,
-        }
+        let said = record.started().and_then(|started| {
+            let path = Path::new(&started.transcript_path);
+            let from = match reason {
+                Some(_) => after.map_or(started.from, |after| after.max(started.from)),
+                None => started.from,
+            };
+            match transcript::Transcript::read_from(path, from) {
+                transcript::Read::Read(transcript) => transcript.last_message(),
+                _ => None,
+            }
+        });
+        said.or(reason)
     }
 
     /// A usage limit, where the StopFailure hook recorded `rate_limit` with
@@ -697,6 +871,27 @@ impl Agent for Claude {
                 words: failure.words,
             },
             _ => Spent::No,
+        }
+    }
+
+    /// Broken off where the StopFailure hook recorded the latest turn's
+    /// failure; else as the start's own part of the transcript shows it
+    /// ([`transcript::Transcript::turn`]), and unknown where that is not
+    /// written or cannot be read.
+    fn turn(&self, folder: &str, agent: &Identity) -> TurnRead {
+        let record = Record::at(folder, agent);
+        if !record.readable() {
+            return TurnRead::Unknown;
+        }
+        if record.failure().is_some() {
+            return TurnRead::BrokenOff;
+        }
+        let Some((transcript, from)) = record.transcript() else {
+            return TurnRead::Unknown;
+        };
+        match transcript::Transcript::read_from(Path::new(&transcript), from) {
+            transcript::Read::Read(transcript) => transcript.turn(),
+            transcript::Read::NotWritten | transcript::Read::Unreadable => TurnRead::Unknown,
         }
     }
 
@@ -733,6 +928,46 @@ impl Agent for Claude {
         inbox::post(&Record::at(folder, agent), line)
     }
 
+    /// Whether the start's session reported an inbox ([`inbox`]).
+    fn posts(&self, folder: &str, agent: &Identity) -> bool {
+        Record::at(folder, agent).inbox().is_some()
+    }
+
+    /// The transcript's turn or queued record that holds the line posted to
+    /// the session's inbox.
+    fn took(&self, folder: &str, agent: &Identity, text: &str, since: Seconds) -> Received {
+        let record = Record::at(folder, agent);
+        let Some(started) = record.started() else {
+            return Received::Unknown;
+        };
+        let path = started.transcript_path;
+        match transcript::Transcript::read_from(Path::new(&path), started.from) {
+            transcript::Read::Read(transcript) if transcript.took_line(text, since) => {
+                Received::Received { record: path }
+            }
+            transcript::Read::Read(_) | transcript::Read::NotWritten => {
+                Received::NotReceived { record: path }
+            }
+            transcript::Read::Unreadable => Received::Unknown,
+        }
+    }
+
+    /// The digest that the received ack of `text`, typed as a prompt, has.
+    fn prompt_key(&self, text: &str) -> Option<String> {
+        Some(digest(&as_sent(text)))
+    }
+
+    /// Each prompt of the session's whole transcript, one from before a
+    /// resume among them, as Claude Code records it
+    /// ([`transcript::Transcript::prompts_held`]).
+    fn prompts(&self, folder: &str, agent: &Identity) -> Option<Vec<PromptHeld>> {
+        let started = Record::at(folder, agent).started()?;
+        match transcript::Transcript::read(Path::new(&started.transcript_path)) {
+            transcript::Read::Read(transcript) => Some(transcript.prompts_held()),
+            _ => None,
+        }
+    }
+
     /// The windows `flume hook usage` kept beside the start's record, with
     /// the session its started ack names; none yet where the record holds
     /// none; unknown where it cannot be read ([`windows`];
@@ -746,10 +981,7 @@ impl Agent for Claude {
     /// otherwise, naming `CLAUDE_CONFIG_DIR` and no path; read only, the
     /// host user's home its `HOME` ([`carry`]).
     fn carry(&self, folder: &str, earlier: &Identity, env: &BTreeMap<String, String>) -> Carry {
-        let login = std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from);
-        carry::carry(&Record::at(folder, earlier), env, login.as_deref())
+        carry::carry(&Record::at(folder, earlier), env, login().as_deref())
     }
 
     /// Runs with each process whose record under a given account's
@@ -759,22 +991,21 @@ impl Agent for Claude {
     /// path where they cannot be read; read only, the host user's home its
     /// `HOME` ([`live`]).
     fn live(&self, folder: &str, start: &Identity, envs: &[BTreeMap<String, String>]) -> Live {
-        let login = std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from);
         live::live(
             &Record::at(folder, start),
             envs,
-            login.as_deref(),
+            login().as_deref(),
             live::processes,
         )
     }
 
     /// The credentials 2.1.322 keeps from every process it starts, its
-    /// hooks among them ([`withheld::WITHHELD`]).
+    /// hooks among them ([`withheld::WITHHELD`]), and the account's list of
+    /// plugin folders, which a listed start gives the program empty.
     fn withheld(&self) -> Vec<String> {
         withheld::WITHHELD
             .iter()
+            .chain([&plugins::DIRS])
             .map(|name| name.to_string())
             .collect()
     }
@@ -867,7 +1098,7 @@ impl Agent for Claude {
     /// words for every start of every stage
     /// (each-prompt-gives-its-agent-the-one-way-to-stop-short).
     fn stop_short(&self, _agent: &Identity) -> String {
-        "run `flume needs \"<words>\"` when you cannot go on without an answer, saying what you need, or `flume needs --found \"<words>\"` when you found work a stage before this one must do again, saying what you found; then stop.".into()
+        "run `flume needs \"<words>\"` when you cannot go on without an answer, saying what you need, or `flume needs --found \"<words>\"` when you found work a stage before this one must do again, saying what you found; then stop. Where the answers to your question can be picked, or it has more than one part, ask it as a set in place of the words: `flume needs --set <file>`, or `--set -` for standard input, in the form that `flume needs --help` gives.".into()
     }
 
     /// `--to <name>` given to `flume needs`, the name as the prompt lists
@@ -919,7 +1150,9 @@ mod tests {
             &folder.to_string_lossy(),
             &Settings::default(),
             None,
+            None,
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             None,
             &BTreeMap::new(),
             place,

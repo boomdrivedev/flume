@@ -95,8 +95,10 @@ impl Agent for StandInAgent {
         &self,
         _folder: &str,
         settings: &Settings,
+        standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
+        _holds: &flume_seams::Held,
         _resume: Option<&str>,
         env: &BTreeMap<String, String>,
         _place: &PlaceRef,
@@ -111,10 +113,12 @@ impl Agent for StandInAgent {
         if let Some(effort) = settings.effort.as_ref().and_then(PerProgram::one) {
             args.extend(["--effort".to_string(), effort.to_string()]);
         }
-        if let Some(instructions) = &settings.instructions {
-            args.extend(["--instructions".to_string(), instructions.clone()]);
+        if let Some(instructions) = standing {
+            args.extend(["--instructions".to_string(), instructions.to_string()]);
         }
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: settings.program.clone().unwrap_or_default(),
             args,
             env: env.clone(),
@@ -402,8 +406,20 @@ impl Place for Inside {
     fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp {
         self.0.take_up(repository, branch, head, location)
     }
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.0.set_aside(repository, branch, to)
+    }
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.0.ready(place, revision)
+    }
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.0.answer(place, words, input, env)
     }
     fn read(&self, place: &PlaceRef) -> PlaceRead {
         self.0.read(place)
@@ -722,6 +738,17 @@ impl Host {
 
     /// This test binary as flume, with the stand-ins.
     fn stand_in(&self, dir: &Path, words: &[&str], env: &[(&str, &str)]) -> Ran {
+        self.stand_in_reading(dir, words, env, Path::new("/dev/null"))
+    }
+
+    /// [`Host::stand_in`], its standard input the file `input`.
+    fn stand_in_reading(
+        &self,
+        dir: &Path,
+        words: &[&str],
+        env: &[(&str, &str)],
+        input: &Path,
+    ) -> Ran {
         self.flume_host(env);
         let me = std::env::current_exe().expect("the test binary");
         let env = launch_env(words, env);
@@ -735,6 +762,7 @@ impl Host {
                 "--test-threads=1",
                 "-q",
             ])
+            .stdin(std::fs::File::open(input).expect("the standard input"))
             .output()
             .expect("the test binary runs");
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -1146,6 +1174,31 @@ fn files_under(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
+/// Every file under `dir` and its bytes, once a running flume host is done
+/// with the work it had: no file changed for a second. Panics, naming what
+/// still changed, where that takes more than 30 seconds.
+fn files_once_quiet(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    let mut found = files_under(dir);
+    let mut since = std::time::Instant::now();
+    while since.elapsed() < Duration::from_secs(1) {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = files_under(dir);
+        if now == found {
+            continue;
+        }
+        let moved = now.iter().filter(|file| !found.contains(file));
+        let moved: Vec<&PathBuf> = moved.map(|(path, _)| path).collect();
+        assert!(
+            std::time::Instant::now() < until,
+            "flume host still writes after 30 seconds: {moved:?}"
+        );
+        found = now;
+        since = std::time::Instant::now();
+    }
+    found
+}
+
 #[test]
 fn status_over_mcp() {
     // A scripted MCP session initializes `flume mcp`, lists its tools and
@@ -1168,9 +1221,10 @@ fn status_over_mcp() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
+    // flume host goes on with the launch's work for a moment after its answer.
+    let before = files_once_quiet(&host.state());
     let status = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
     let every = host.flume(&repository.dir, &["status", "--json"], &[]);
-    let before = files_under(&host.state());
 
     let requests = [
         serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}),
@@ -2186,6 +2240,42 @@ fn flume_writes_neither_configuration_file() {
     assert_eq!(tidied.code, 0, "{}", tidied.text);
     assert!(!Path::new(&place).exists(), "{}", tidied.text);
     assert_eq!(read(), before, "a layer's file was written");
+}
+
+/// A local layer that is not taken is said at the top of status until the
+/// file is right, and by a command that runs by the settings on its error
+/// stream, once, its output its answer alone
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+#[test]
+fn a_local_layer_left_out_is_said_until_it_is_right() {
+    let host = Host::new("left-out");
+    host.configure("[streams.work]\nagents = 4\n");
+    host.configure_local("[streams.work]\npriority = 30\nagnets = 3\n");
+    let file = host.scratch.path("config/flume/config.local.toml");
+    let said = format!(
+        "The host's local layer is not taken: flume runs by the managed layer alone until {} is right\n  Line 3, streams.work.agnets: ",
+        file.display()
+    );
+    let dir = host.scratch.root.clone();
+    let status = || host.flume(&dir, &["status"], &[]).text;
+    let wrong = status();
+    assert!(wrong.starts_with(&said), "{wrong}");
+    let mut settle = host.command(Path::new(env!("CARGO_BIN_EXE_flume")), &dir, &[]);
+    let output = settle
+        .args(["settle", "--json"])
+        .output()
+        .expect("flume runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(errors.matches(&said).count(), 1, "{errors}");
+    let answer = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        serde_json::from_str::<Value>(answer.trim()).is_ok(),
+        "{answer}"
+    );
+    host.configure_local("[streams.work]\npriority = 30\nagents = 3\n");
+    let right = status();
+    assert!(!right.contains("not taken"), "{right}");
+    assert!(right.contains("streams.work.agents = 3"), "{right}");
 }
 
 /// `flume launch --kind fix --name <name>` with `agents` over
@@ -3468,6 +3558,18 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
 /// question and whose agent ended: its place, the store as `flume store`
 /// gives it, and the question of the stop-short in it.
 fn a_fix_asking(host: &Host, repository: &Repository) -> (String, Value, Value) {
+    let needs = ["needs", "Which base does this fix land on?", "--json"];
+    a_fix_asking_by(host, repository, &needs, Path::new("/dev/null"))
+}
+
+/// [`a_fix_asking`], its agent's stop-short the words `needs`, whose standard
+/// input is the file `input`.
+fn a_fix_asking_by(
+    host: &Host,
+    repository: &Repository,
+    needs: &[&str],
+    input: &Path,
+) -> (String, Value, Value) {
     let dir = &repository.dir;
     let kinds = kinds_file(host, false);
     let launched = host.stand_in(
@@ -3482,13 +3584,14 @@ fn a_fix_asking(host: &Host, repository: &Repository) -> (String, Value, Value) 
     let held = held_of(host, &place);
     let start: StartHeld =
         serde_json::from_value(held["stages"][0]["start"].clone()).expect("code's start");
-    let needs = host.stand_in(
+    let needs = host.stand_in_reading(
         dir,
-        &["needs", "Which base does this fix land on?", "--json"],
+        needs,
         &[
             ("FLUME_AGENT", &start.identity.to_string()),
             ("FLUME_SECRET", &start.secret.0),
         ],
+        input,
     );
     assert_eq!(needs.code, 0, "{}", needs.text);
     // Its agent ends once it stopped short, so a retry ends no working
@@ -3591,6 +3694,73 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         waiting.is_null() || waiting["why"] != "answer",
         "the place still waits on an answer: {waiting}"
     );
+}
+
+#[test]
+fn a_set_asked_from_a_file_or_standard_input_takes_picks() {
+    // An agent asks a set of questions from a file or from its standard
+    // input, flume shows its parts in plain words, and a member's picks
+    // reach it through flume host
+    // (a-question-has-one-form-in-each-store-and-on-each-page).
+    let set = json!({ "questions": [{
+        "id": "base", "text": "Which base does this fix land on?", "answer": "one",
+        "options": [
+            { "id": "main", "label": "The main branch", "detail": "It ships with the next build." },
+            { "id": "next", "label": "The next branch", "detail": "It waits for the release." }
+        ]
+    }] });
+    for (name, from) in [("set-file", "asked.json"), ("set-input", "-")] {
+        let host = Host::new(name);
+        let repository = repository(name, None);
+        let dir = &repository.dir;
+        let asked = host.scratch.path("asked.json");
+        std::fs::write(&asked, set.to_string()).expect("the set written");
+        let file = asked.to_string_lossy().into_owned();
+        let from = if from == "-" { from } else { file.as_str() };
+        let needs = ["needs", "--set", from, "--json"];
+        let (place, stored, question) =
+            a_fix_asking_by(&host, &repository, &needs, Path::new(&asked));
+        assert_eq!(question["set"], set, "{question}");
+        let status = host.flume(dir, &["status", &place], &[]);
+        for shown in [
+            "Which base does this fix land on? (pick one)",
+            "- The main branch: It ships with the next build.",
+        ] {
+            assert!(status.text.contains(shown), "{}", status.text);
+        }
+        let answers = json!({ "base": { "options": ["main"], "words": "As the brief says." } });
+        let made = Event::read(
+            "v1.MoveMade",
+            json!({
+                "id": "019ad3b0-1a00-7b11-8c22-3d44e55f6073",
+                "place": stored["places"][0]["id"],
+                "lease": null,
+                "question": question["id"],
+                "move": "answer",
+                "words": null,
+                "answers": answers,
+                "by": "member-7f3a",
+                "made_at": "2026-12-28T09:30:00Z",
+            }),
+        )
+        .expect("a member's move");
+        let commit = host.drives().store("local").commit(&[made]);
+        commit.expect("flume host takes the move");
+        let answered = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+        let place = &answered["places"][0];
+        assert_eq!(place["moves"][0]["answer"]["done"], true, "{answered}");
+        let questions = place["questions"].as_array().expect("the questions");
+        let of = questions.iter().find(|of| of["id"] == question["id"]);
+        let answer = &of.expect("the question")["answer"];
+        assert_eq!(
+            (&answer["words"], &answer["answers"]),
+            (
+                &json!("Which base does this fix land on? The main branch. As the brief says."),
+                &answers
+            ),
+            "{answered}"
+        );
+    }
 }
 
 #[test]
@@ -3710,6 +3880,100 @@ fn a_live_control_reprioritises_a_place_through_flume_host() {
 }
 
 #[test]
+fn a_merge_is_asked_for_and_taken_back_through_flume_host() {
+    // command-line's "merge asks for a base place's merge and takes the ask
+    // back", end to end over flume host, which serves `local` alone
+    // (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live,
+    // every-act-of-flume-is-safe-to-repeat).
+    const HEAD: &str = "056c3fe5cfcbc85096f914c1e68d74ea88856225";
+    let host = Host::new("merge");
+    let repository = repository("merge", None);
+    let dir = &repository.dir;
+    let merge = |words: &[&str]| {
+        let mut asked = vec!["merge", "lch-none"];
+        asked.extend_from_slice(words);
+        host.flume(dir, &asked, &[])
+    };
+    for _ in 0..2 {
+        let canceled = merge(&["--number", "1", "--cancel", "--json"]);
+        assert_eq!(canceled.code, 0, "{}", canceled.text);
+        let answer = canceled.json()["merge"].clone();
+        assert_eq!(answer["drive"], json!("local"), "{answer}");
+        let request = &answer["request"];
+        assert_eq!(
+            (
+                &request["launch"],
+                &request["request_number"],
+                &request["canceled"]
+            ),
+            (&json!("lch-none"), &json!(1), &json!(true)),
+            "{answer}"
+        );
+        assert_eq!(
+            request["statuses"].as_array().map(Vec::len),
+            Some(1),
+            "{answer}"
+        );
+        let status = &request["statuses"][0];
+        assert_eq!(status["status"], json!("canceled"), "{answer}");
+        assert_eq!(
+            status["reason"],
+            json!("Flume took no request 1 of the launch lch-none."),
+            "{answer}"
+        );
+    }
+    let asked = merge(&["--number", "2", "--head", HEAD, "--json"]);
+    assert_eq!(asked.code, 0, "{}", asked.text);
+    let request = asked.json()["merge"]["request"].clone();
+    assert_eq!(request["head"], json!(HEAD), "{request}");
+    assert_eq!(
+        request["statuses"].as_array().map(Vec::len),
+        Some(1),
+        "{request}"
+    );
+    let status = &request["statuses"][0];
+    assert_eq!(status["status"], json!("rejected"), "{request}");
+    let reason = status["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("lch-none"), "{request}");
+    // For a person, one line: the launch, the number, the newest status and
+    // its reason.
+    let person = merge(&["--number", "2", "--head", HEAD]);
+    assert_eq!(person.code, 0, "{}", person.text);
+    assert_eq!(
+        person.text.trim(),
+        format!("lch-none 2 rejected: {reason}"),
+        "the person's form"
+    );
+    // Words that do not parse are refused naming the option.
+    for (words, named) in [
+        (vec!["--number", "3"], "--head"),
+        (
+            vec!["--number", "3", "--head", HEAD, "--cancel"],
+            "--cancel",
+        ),
+        (vec!["--number", "0", "--cancel"], "--number"),
+        (vec!["--number", "3", "--head", "056c3fe5"], "--head"),
+    ] {
+        // The stand-in prints the usage where the binary's is standard error.
+        let asked: Vec<&str> = ["merge", "lch-none"]
+            .into_iter()
+            .chain(words.clone())
+            .collect();
+        let refused = host.stand_in(dir, &asked, &[]);
+        assert_ne!(refused.code, 0, "{words:?}: {}", refused.text);
+        assert!(refused.text.contains(named), "{words:?}: {}", refused.text);
+    }
+    let stored = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+    let numbers: Vec<_> = stored["merge_requests"]
+        .as_array()
+        .expect("the store's requests")
+        .iter()
+        .map(|request| request["request_number"].clone())
+        .collect();
+    assert_eq!(numbers, vec![json!(1), json!(2)], "{stored}");
+}
+
+#[test]
 fn a_live_control_moves_a_place_through_flume_host() {
     // End to end, a live control's move that flume's store holds gives the
     // place it names the stream asked through flume host alone, with no
@@ -3822,6 +4086,57 @@ final = true
     declaration.to_string_lossy().into_owned()
 }
 
+/// command-line's "From an agent's own shell": `flume intent` in a place's
+/// own shell gives the intent's name and the words that the place's launch
+/// gave, and one with no place to read is refused naming `FLUME_PLACE`
+/// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+#[test]
+fn an_agent_reads_its_intent_again() {
+    let host = Host::new("intent-again");
+    let repository = repository("intent-again", None);
+    let kinds = update_kinds(&host, "#!/bin/sh\nexit 0\n");
+    let words = "Checkout takes under a minute.\n\nA signal: its time.";
+    let params = host.scratch.path("params.json");
+    std::fs::write(&params, "{}").expect("the parameters");
+    let launched = host.stand_in(
+        &repository.dir,
+        &[
+            "launch",
+            "--kind",
+            "update",
+            "--name",
+            "a",
+            "--kinds",
+            &kinds,
+            "--params-file",
+            &params.to_string_lossy(),
+            "--intent",
+            "ship",
+            "--intent-brief",
+            words,
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "update--a").to_string();
+    let read = host.stand_in(&repository.dir, &["intent"], &[("FLUME_PLACE", &place)]);
+    assert_eq!(read.code, 0, "{}", read.text);
+    assert!(
+        read.text.contains("the intent ship") && read.text.contains(words),
+        "{}",
+        read.text
+    );
+    let named = host.stand_in(&repository.dir, &["intent", "update--a", "--json"], &[]);
+    assert_eq!(named.code, 0, "{}", named.text);
+    let answer: serde_json::Value = serde_json::from_str(&named.text).expect("JSON");
+    assert_eq!(answer["intent"]["words"]["text"], words);
+    assert_eq!(answer["intent"]["words"]["from"], "launch");
+    let refused = host.stand_in(&repository.dir, &["intent"], &[("FLUME_PLACE", "")]);
+    assert_ne!(refused.code, 0, "{}", refused.text);
+    assert!(refused.text.contains("FLUME_PLACE"), "{}", refused.text);
+}
+
 #[test]
 fn a_launch_keeps_its_params_file_whole() {
     // A parameters file is kept whole: update@1 launched with a file of
@@ -3901,7 +4216,8 @@ fn a_launch_keeps_its_params_file_whole() {
 /// A declaration the launch carries of `moving`, beside its program
 /// `bin/move` holding `script`: its one state `move` runs `bin/move
 /// {{params}}` by the command template, on to `done` once it passes; it
-/// takes no failure and lands nowhere.
+/// takes no failure and lands nowhere, its stage manual, so its place stands at
+/// its end for its caller's word.
 fn moving_kinds(host: &Host, script: &str) -> String {
     let dir = host.scratch.path("moving");
     std::fs::create_dir_all(dir.join("bin")).expect("the programs' folder");
@@ -3923,7 +4239,7 @@ initial = "move"
 
 [kinds.moving.regions.main.states.move]
 machine = "command"
-params = { command = ["bin/move", "{{params}}"] }
+params = { command = ["bin/move", "{{params}}"], policy = "manual" }
 transitions = [{ when = { final = "passed" }, to = "done" }]
 
 [kinds.moving.regions.main.states.done]
@@ -3946,6 +4262,33 @@ fn printed_line(host: &Host, place: &str, session: &str) -> String {
         .and_then(|stage| stage["start"]["printed"].as_str())
         .unwrap_or_else(|| panic!("no line printed for {session}: {held}"))
         .to_string()
+}
+
+/// The identity of the start of the first stage of the place `place`,
+/// waited for at most `within`: a launch answers with its stage waiting
+/// where its start was not made at once. The start is made once its record
+/// stands too: its identity is held from its claim, before the record is
+/// written. Panics with the place's whole state and what flume host said
+/// where `within` passes first.
+fn made_start(host: &Host, place: &str, within: Duration) -> Identity {
+    let until = std::time::Instant::now() + within;
+    loop {
+        let held = held_of(host, place);
+        let identity = &held["stages"][0]["start"]["identity"];
+        if !identity.is_null() {
+            let identity: Identity =
+                serde_json::from_value(identity.clone()).expect("the start's identity");
+            if Path::new(&flume_core::record_path(&host.folder(place), &identity)).exists() {
+                return identity;
+            }
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "no start of {place} was made, its record written, within {within:?}: {held}\nflume host said: {}",
+            host.flume_host_said()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// The run's folder of the start `start` of `session` in the place
@@ -4379,8 +4722,7 @@ fn a_launcher_that_finds_its_start_otherwise_runs_nothing() {
     let ran = launched_with(&host, &repository, "three", &["program=amp"]);
     assert_eq!(ran.code, 0, "{}", ran.text);
     let three = host.place_of(&repository, "fix--three");
-    let identity = held_of(&host, &three)["stages"][0]["start"]["identity"].clone();
-    let identity: Identity = serde_json::from_value(identity).expect("the start's identity");
+    let identity = made_start(&host, &three, Duration::from_secs(20));
     let refused = run_with_bin(
         &host,
         &repository.dir,

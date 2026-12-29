@@ -58,15 +58,39 @@ among them. The devenv shell SHALL refuse to evaluate where
 Each check SHALL carry one layer, `check-fast`, `check-openspec`,
 `check-tools` or `check-live`, and each that reads only what a change declares, with no
 key and no network, `check-static` beside it.
-`.config/sluice.toml` SHALL require `#check-static`, `#check-fast` and
-`#check-openspec` of every branch, and no other tag
+`.config/sluice.toml` SHALL require `#check-static` and
+`#check-openspec` of every branch, `#check-fast` and `#check-tools` of
+`main` alone, and no other tag
 (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`;
 core.21, core.22).
 
 #### Scenario: A candidate's checks
 
-- **WHEN** main's gate or a bolt's tests a candidate
-- **THEN** it runs each task that carries `check-static`, `check-fast` or `check-openspec` of the projects the candidate affects, and none that carries `check-tools` or `check-live`
+- **WHEN** main's gate tests a candidate
+- **THEN** it runs each task that carries `check-static`, `check-fast`, `check-tools` or `check-openspec` of the projects the candidate affects, and none that carries `check-live`
+
+#### Scenario: A bolt's candidate
+
+- **WHEN** a bolt's gate tests a candidate
+- **THEN** it runs each task that carries `check-static` or `check-openspec` of the projects the candidate affects, and no task for carrying `check-fast` or `check-tools` alone
+
+### Requirement: The tools layer runs the programs the tree pins
+
+Each `check-tools` task SHALL fail before its tests where a program that
+it runs is not the one the devenv shell gives from the tree's pins, and
+SHALL name the program (`tools-at-their-pinned-versions`). Its inputs
+SHALL hold each file of the tree that it reads, the pins among them, so
+it runs again only where one of them changed.
+
+#### Scenario: A program of the computer's own
+
+- **WHEN** `tests/pinned.sh herdr` runs with another `herdr` first on `PATH`
+- **THEN** it fails, naming `herdr`, the one found and the one the tree pins
+
+#### Scenario: A change that the layer does not read
+
+- **WHEN** main's gate tests a candidate that changes the site alone
+- **THEN** it runs no `check-tools` task again
 
 ### Requirement: The live walkthroughs pass under the pinned Claude Code
 
@@ -167,13 +191,25 @@ build, frozen, with the pool's network, build the site, and pack
 
 #### Scenario: A candidate of main or of a bolt that changes the site
 
-- **WHEN** main's gate or a bolt's tests a candidate whose change touches `site/`
+- **WHEN** main's gate or a bolt's, requiring `site:release`, tests a candidate whose change touches `site/`
 - **THEN** sluice dispatches `site:release` to the pool's `linux-x64`, the build checks every internal link, the checks job's timber push step sends the archive's cache entry to timber's store, and the pool's signed verdict of it counts for the landing
+
+### Requirement: No gate asks for a build on GitHub while its jobs can't start
+
+From 28 December 2026, while GitHub's jobs can't fetch moon's plugins at
+their old address, the `required` lists of `main` and of `bolt/*` SHALL
+hold `site:release` as a comment alone, until a sluice that gives the new
+address runs in those jobs.
+
+#### Scenario: A candidate that changes the site while GitHub's jobs can't start
+
+- **WHEN** main's gate or a bolt's tests a candidate whose change touches `site/`
+- **THEN** sluice dispatches nothing to the pool `forge`, and the checks that the hosts run decide the landing
 
 ### Requirement: Cheap checks run on the hosts and the pool's on proto
 
 `.config/sluice.toml`'s `[place]` SHALL run `#check-static`,
-`#check-fast` and `#check-openspec` on the hosts, and `site:release` in the pool
+`#check-fast`, `#check-tools` and `#check-openspec` on the hosts, and `site:release` in the pool
 `forge` alone, as the person ruled on 2026-12-20: "Cheap on the host;
 Linux and heavy tests on GitHub's pool"
 (`a-policy-lists-where-a-check-may-run`). `forge` SHALL name the setup
@@ -182,7 +218,7 @@ Linux and heavy tests on GitHub's pool"
 #### Scenario: Where a candidate's checks run
 
 - **WHEN** main's gate or a bolt's tests a candidate
-- **THEN** the hosts run `#check-static`, `#check-fast` and `#check-openspec`, and the pool `forge`, set up by proto, runs `site:release`
+- **THEN** the hosts run `#check-static`, `#check-openspec` and, for main, `#check-fast` and `#check-tools`, and the pool `forge`, set up by proto, runs `site:release` where the gate requires it
 
 ### Requirement: The gate checks the commits' messages with git-cliff
 

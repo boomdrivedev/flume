@@ -15,7 +15,8 @@
 //! (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 //! Its attachments to the cloud are [`attach`]'s, and flume host's socket
 //! to the cloud of each of them, which carries the host's capacity and the
-//! repositories of each drive the attachment names, is [`socket`]'s. The
+//! repositories of each drive the attachment names, is [`socket`]'s, and the
+//! relays of agents' terminals to members' pages over it [`relays`]'s. The
 //! repositories that a client gives flume host for each drive are
 //! [`repositories`]'s. The keeper of each drive's follows, which records
 //! them as the drive's sources through the host's inbox on the host whose
@@ -26,8 +27,8 @@
 //! beside them, are [`checkouts`]'s, and [`keep_checkouts`] starts their
 //! keeper with flume host, by what [`keeping_of_host`] reads at each keep
 //! (flume-host-keeps-a-main-checkout-of-each-repository). The
-//! operating system's notice of a process's exit is [`exit`]'s. No tool is
-//! named here
+//! operating system's notice of a process's exit is [`exit`]'s, and how
+//! many files flume host may hold open [`files`]'s. No tool is named here
 //! (code-outside-a-profile-names-no-tool).
 
 pub mod attach;
@@ -35,12 +36,14 @@ pub mod checkouts;
 pub mod clones;
 pub mod config;
 pub mod exit;
+pub mod files;
 pub mod follows;
 pub mod history;
 pub mod hold;
 mod locks;
 pub mod mark;
 pub mod process;
+pub mod relays;
 pub mod repositories;
 pub mod roles;
 pub mod socket;
@@ -49,13 +52,13 @@ pub mod usage;
 use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
-    HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, HostUsage, LabelHeld,
-    PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, SetVersions, StartHold,
-    Stream, StreamDisplay, StreamHeld, TelemetryTable,
+    ContextSource, HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource,
+    HostUsage, LabelHeld, PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret,
+    SetVersions, StartHold, Stream, StreamDisplay, StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
@@ -304,6 +307,15 @@ impl Host for RealHost {
             .map_or(0, |since| since.as_secs())
     }
 
+    /// By [`std::time::Instant`], the clock of the runtime's timers.
+    fn awake(&self) -> Seconds {
+        static BEGAN: OnceLock<std::time::Instant> = OnceLock::new();
+        BEGAN
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs()
+    }
+
     fn sleep(&self, seconds: Seconds) {
         std::thread::sleep(Duration::from_secs(seconds));
     }
@@ -316,11 +328,11 @@ impl Host for RealHost {
         *BOOTED.get_or_init(self::process::booted)
     }
 
+    /// Read by the system's own call, which opens no file, so a host that
+    /// may open no more still gives one.
     fn secret(&self) -> Secret {
         let mut bytes = [0u8; 32];
-        File::open("/dev/urandom")
-            .and_then(|mut random| random.read_exact(&mut bytes))
-            .expect("the host gives random bytes from /dev/urandom");
+        getrandom::fill(&mut bytes).expect("the system gives random bytes");
         Secret(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
     }
 
@@ -383,6 +395,10 @@ impl Host for RealHost {
         self.recipient.clone()
     }
 
+    fn context_sources(&self) -> BTreeMap<String, ContextSource> {
+        self.config.context.clone()
+    }
+
     /// The configuration's settings as this command read it. The engine
     /// is built for each command, so each start reads the host's
     /// configuration as it stands
@@ -412,6 +428,8 @@ impl Host for RealHost {
                 .cloned()
                 .unwrap_or_default(),
             every_agent: config.every_agent.clone(),
+            servers: config.servers,
+            plugins: config.plugins.clone(),
         }
     }
 

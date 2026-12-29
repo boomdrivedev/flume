@@ -1,12 +1,12 @@
 ---
 title: Agent settings
-description: The settings each agent starts with and the eight layers they come from; how long an agent is kept open for an answer; the mode an agent may act in; its program's own settings, a people's settings file and a commit's tagline among them; the streams a host runs its places in, the pools of accounts its agents run under, each account's reading of its allowance, its pool's threshold and a stream's, and how a start is checked against what it was given.
+description: The settings each agent starts with and the eight layers they come from; what a session holds and what it remembers; how long an agent is kept open for an answer; the mode an agent may act in; its program's own settings, a people's settings file and a commit's tagline among them; the streams a host runs its places in, the pools of accounts its agents run under, each account's reading of its allowance, its pool's threshold and a stream's, and how a start is checked against what it was given.
 sidebar:
   order: 6
 ---
 
-Each agent flume starts runs with six settings and its program's own
-settings, resolved at its start from eight layers, and under an account
+Each agent flume starts runs with the settings below, its program's own
+among them, resolved at its start from eight layers, and under an account
 of a pool when the host names one. The account gives the agent its
 environment. `flume status` gives each setting of the current agent
 with the layer it came from, and the account with what chose it.
@@ -18,23 +18,68 @@ with the layer it came from, and the account with what chose it.
 | `program` | the agent program: any program herdr starts, by its name or a path to it, such as `claude`, `codex` or `amp` ([programs herdr starts](/guides/places-and-herdr/#programs-herdr-starts)) |
 | `model` | the model, in its program's own name, or a table of programs ([the model](#the-model)) |
 | `effort` | how hard the model works on each turn, in its program's own word, or a table of programs ([the effort](#the-effort)) |
-| `instructions` | text appended to the agent's system prompt, written to a file of the start's own and passed as `--append-system-prompt-file`, so it may hold newlines |
+| `instructions` | text for the agent beyond its prompt, the last layer of its standing prompt, which may hold newlines ([what an agent starts with](#what-an-agent-starts-with)) |
 | `beside` | a pane the agent's pane opens beside, under herdr |
 | `mode` | how far the agent may act in its place without asking a person: one of flume's four modes, or a table of programs ([the mode](#the-mode)) |
 | `keep_open` | how long the agent is kept open for an answer once it stops short needing one, as `<n>`, `<n>s`, `<n>m` or `<n>h` ([how long an agent is kept open](#how-long-an-agent-is-kept-open)) |
 | `hibernate_after` | how long a conversation whose kind hibernates it may idle before flume hibernates it, in the same form ([how long a conversation idles](#how-long-a-conversation-idles)) |
 | `drive_variables` | the names of variables flume sets in the agent's environment, each to the id of its place's drive, for a tool that reads its drive from a variable; only the host gives them ([the place's drive](#the-places-drive)) |
+| `skills`, `tools`, `subagents`, `plugins` | what the agent's session holds, each a list of names that a kind's stage and a repository add to ([what a session holds](#what-a-session-holds)) |
+| `servers` | whether each agent on the host starts with what is named for it or with its person's own setup; only the host's `[agents]` gives it ([its person's own setup](#its-persons-own-setup)) |
+| `memories` | whether the agent reads and saves the notes its program keeps from one session to the next ([memories](#memories)) |
 | `programs` | each program's own settings, in that program's words: a settings file and keys given inline ([a program's own settings](#a-programs-own-settings)) |
 
 `program` defaults to `claude` only for an agent with no pool. Where
 the agent has a pool and no layer names its program, the account chosen
 names it ([a pool chooses the program](#a-pool-chooses-the-program)).
-`keep_open` and `hibernate_after` default to `1h`. Every other setting
-is empty unless a layer gives it.
+`keep_open` and `hibernate_after` default to `1h`, `memories` to `off`,
+`servers` to `listed`, and `tools` holds the six that every stage has.
+Every other setting is empty unless a layer gives it.
+
+## What an agent starts with
+
+Each agent starts with a standing prompt, ahead of the prompt of its
+stage. It holds the texts that the stage lists as its `context`, in the
+list's order and each as written, and no other ([what a stage starts
+with](/guides/kinds/#what-a-stage-starts-with)):
+
+| Text | Who gives it |
+|---|---|
+| the goals | the launch's `--goals`, else the repository's `[context.goals]`, else the host's |
+| the words of the intent that the place serves | the launch's `--intent-brief`, else the claims store that the repository binds, by the name that `--intent` gives |
+| the brief | the launch |
+| any other | the source that the entry names, a command or a file ([`[context]`](/reference/configuration/#context)) |
+
+The stage's `standing` instructions and the settings' `instructions`
+follow the list, in that order, or stand where the list names
+`instructions`. An entry that nobody gives is left out, and a line of
+`---` stands between two texts. flume adds nothing of its own, no name,
+branch or time, so two agents whose texts are the same start with the
+same bytes, which a program can read from its prompt cache. A kind that
+lists what is the same for much work first, and the brief late, makes the
+most of it.
+
+flume asks a source's command anew at each fresh start. The place keeps
+the goals and the intent's words as its launch read them.
+
+A claims store keeps an intent's words and not its signals, so a launch
+that wants its agents to start from both gives them in `--intent-brief`.
+Where the store holds no such intent or cannot be read, the launch goes
+on without the words, and `flume status` says that the place holds none.
+
+Under Claude Code the standing prompt is written to a file of the
+start's own and passed as `--append-system-prompt-file`. A program with
+no such way gets it at the head of its first prompt, and one started with
+the settings' `instructions` is refused as before. A resumed session keeps
+the texts that it started with, and a session that compacts is given
+nothing again. An agent reads its intent again with
+[`flume intent`](/reference/commands/#flume-intent).
 
 ## The eight layers
 
-Each setting comes from the first of these layers that gives it:
+Each setting but the four lists of [what a session
+holds](#what-a-session-holds) comes from the first of these layers that
+gives it:
 
 | Layer | Status names it | Where it is written |
 |---|---|---|
@@ -45,7 +90,7 @@ Each setting comes from the first of these layers that gives it:
 | the host, for every agent | `host` | the host's `[agents]` |
 | the repository | `repository` | the repository's `[kinds.<kind>.agents]`, for a kind it does not declare, then its `[agents]` for every kind |
 | the kind | `kind` | the kind's own `agents` table and its stage's agent table |
-| flume's default | `default` | the program `claude` for an agent with no pool, a `keep_open` of `1h` and a `hibernate_after` of `1h`, and nothing else. For an agent with a pool, the account chosen names the program in the default's place, and status names its layer `account` |
+| flume's default | `default` | the program `claude` for an agent with no pool, a `keep_open` of `1h`, a `hibernate_after` of `1h`, `memories` off and the tools that every stage has, and nothing else. For an agent with a pool, the account chosen names the program in the default's place, and status names its layer `account` |
 
 Within a layer, a stage's own setting, in a further `.stages.<stage>`
 table, or `--agent <stage>.<field>=<value>` at the launch, comes before
@@ -56,7 +101,8 @@ Each setting is taken whole from the first layer that gives it, and a
 program's own settings key by key ([key by key](#key-by-key)).
 
 The host's layers give `model`, `effort`, `instructions`, `mode`,
-`keep_open`, `hibernate_after`, `drive_variables` and `programs`, and never a program, since the host chooses a program by the accounts
+`memories`, `keep_open`, `hibernate_after`, `drive_variables` and
+`programs`, and never a program, since the host chooses a program by the accounts
 it pools. flume reads no other key of a host's kind tables. Its tables
 for a stream, for every agent and for all of a repository's kinds name
 no stage, since a stage's name is its kind's. Each refuses a `program`,
@@ -242,8 +288,17 @@ The local layer sets only what runs the host's work from hour to hour:
 The accounts, the pools, a stream's `pool`, `view`, `terminal_app` and
 `title`, and `[host]` are the managed layer's alone. A local
 file that sets any of them, or that is not TOML, is not taken at all.
-flume then reads the managed layer alone, and status names each key the
-file may not set, or its fault, until you mend it. The local layer may name a stream the managed one
+flume then reads the managed layer alone, and says so at the top of
+status until you mend the file:
+
+```text
+The host's local layer is not taken: flume runs by the managed layer alone until /home/you/.config/flume/config.local.toml is right
+  Line 3, streams.work.agnets: the local layer may not set it; under streams.work it may set agents, kinds, labels, multiplexer, priority, session. Take it out, or set it in config.toml
+```
+
+A command that starts an agent, or lets a waiting stage start one, says
+the same on its error stream. A value that could be a secret is given as
+`<set>`. The local layer may name a stream the managed one
 does not, and that stream's places take `[host] pool`.
 
 The managed layer may pin a key the local layer could set, by `pin`
@@ -309,7 +364,8 @@ model = "opus"
 Here every agent working in the repository runs on sonnet but a
 change's verify, which runs on opus, since the repository's table for a
 kind comes before its table for every kind. `[agents]` gives `program`,
-`model`, `effort`, `instructions`, `mode` and `programs`, and comes before a kind
+`model`, `effort`, `instructions`, `mode`, `memories`, `programs` and the
+four lists of [what a session holds](#what-a-session-holds), and comes before a kind
 the repository declares, as the repository's layer comes before the
 kind's. A repository whose own kind should differ on a key leaves the
 key out of `[agents]` and gives it in each kind's table. A `stages`, a
@@ -449,8 +505,8 @@ drive, and never among the account's variables.
 `model` names the model the agent runs on, in its program's own name,
 passed as written: flume maps no name from one program to another.
 Claude Code takes every name, passed as `--model <name>`. Where no
-layer gives a model, flume passes none, and the account's own
-configuration decides.
+layer gives a model, flume passes none, and the program takes its own
+([nothing given, nothing passed](#nothing-given-nothing-passed)).
 
 A layer may give a table of programs instead, each entry a model in
 that program's own name, so a host whose agents run more than one
@@ -552,9 +608,9 @@ neither, and status names the word passed.
 
 ### No effort
 
-Where no layer gives an effort, flume passes none, and the account's
-own configuration decides: its `effortLevel`, else the model's default.
-A host and a repository that say nothing change nothing.
+Where no layer gives an effort, flume passes none. Claude Code then runs
+at the `effortLevel` of the settings it reads ([nothing given, nothing
+passed](#nothing-given-nothing-passed)), else at the model's default.
 
 ### When an effort refuses
 
@@ -649,10 +705,10 @@ refused where it is read, naming it: give it under its program's name.
 
 ### flume's own kinds
 
-The newest versions of flume's own kinds, `change@4` to `change@13`,
-`chore@2` and `fix@2`, give each stage's agent `full` in the kind's
-layer, the last of the eight. So an agent of a bare `change`, `chore` or `fix` acts without
-asking wherever no other layer gives a mode, passed to Claude Code as
+The newest versions of flume's own kinds, `change@4` to `change@15`,
+`chore@2` to `chore@4` and `fix@2` to `fix@4`, give each stage's agent `full`
+in the kind's layer, the last of the eight. So an agent of a bare
+`change`, `chore` or `fix` acts without asking wherever no other layer gives a mode, passed to Claude Code as
 `--permission-mode bypassPermissions`. A host that wants their agents to
 reach less states the mode in its own layers, which come first:
 
@@ -676,11 +732,10 @@ host that wants one for them gives it ([labels](#labels)).
 
 ### No mode
 
-Where no layer gives a mode, flume passes none, and the account's own
-configuration of its program decides, as it decides everything else
-flume does not give. A host and a repository that say nothing change
-nothing, but for the newest of flume's own kinds, which give `full`
-([flume's own kinds](#flumes-own-kinds)).
+Where no layer gives a mode, flume passes none, and the program begins in
+its own ([nothing given, nothing passed](#nothing-given-nothing-passed)).
+The newest of flume's own kinds give `full` ([flume's own
+kinds](#flumes-own-kinds)).
 
 ### What refuses
 
@@ -701,6 +756,137 @@ someone watches. Claude Code warns before an account's first session in
 accept it once yourself under the account, as
 `CLAUDE_CONFIG_DIR=~/.claude-work-1 claude --permission-mode
 bypassPermissions`, before its agents run `full`.
+
+## What a session holds
+
+Each skill, tool and server in a session costs its agent part of its
+context before it reads its brief. So a session holds what is named for
+its work and no more. Four lists name it, in any agents table of a kind
+or a repository:
+
+| List | What it names |
+|---|---|
+| `skills` | skills and commands of the repository, by their names, and of a plugin, as `<plugin>:<name>` |
+| `tools` | what the agent may do, by flume's own words |
+| `subagents` | sub-agents of the repository, of a plugin as `<plugin>:<name>`, and of the agent's program |
+| `plugins` | plugins, by their names |
+
+The words of `tools` are `shell`, `wait`, `skill`, `read`, `edit`,
+`write`, `search` and `fetch`. Every stage has the first six, named or
+not, so a stage that searches the web names `search` alone. Each agent's
+profile maps a word to its program's tools, so a kind runs under any
+program. A word that is none of these refuses the declaration.
+
+### How the lists add up
+
+The lists add up, where every other setting is taken whole from one
+layer. A session holds each name that its kind's tables give for its
+stage, then each that the repository's give, each once. Take a kind that
+gives its code stage two skills:
+
+```toml
+# the kind's declaration
+[[kinds.port.stages]]
+name = "code"
+prompt = "prompts/code.md"
+deliverables = ["commits"]
+agents = [{ skills = ["writing-tests", "review:checklist"], tools = ["fetch"] }]
+```
+
+The repository it runs in adds one skill and one plugin for every kind:
+
+```toml
+# .config/flume.toml
+[agents]
+skills = ["house-style"]
+plugins = ["review"]
+```
+
+The code agent there starts with `writing-tests`, `review:checklist`,
+`house-style`, the plugin `review`, the six tools and `fetch`.
+
+A repository also brings, unasked, the plugin of each tool it binds,
+such as its merge queue's. A plugin gives a session its hooks, and of its
+skills and sub-agents only the named ones. The servers are flume's own
+and those of the repository's `.mcp.json`; where both name one, flume's
+stands.
+
+The host and a launch give none of the four, since the stage and the
+repository know the work: a host's table that gives one refuses the file,
+and `--agent skills=<value>` refuses the launch.
+
+### The plugin that comes with a source
+
+A source of context can name the plugin that comes with it, such as the
+one of the tool that keeps the repository's rules:
+
+```toml
+[context.handbook]
+run = ["handbook", "print"]
+plugin = "handbook"
+```
+
+A stage whose [context](/guides/kinds/#what-a-stage-starts-with) asks that
+source starts with the plugin. Every other stage starts without it, its
+hooks and its skills, even where `[agents]` names it. flume reads the
+table at the repository's default branch at each start.
+
+### What is not there
+
+The host says where each plugin stands, in
+[`[plugins]`](/reference/configuration/#plugins). A plugin found neither
+there nor among the account's own refuses the stage before anything
+opens, since its hooks may guard the work. A skill or a sub-agent that is
+not there stops nothing: the agent starts without it, and status names it
+with where flume looked.
+
+Claude Code is the one program flume gives a list. Any other starts as
+it does by itself, and status names each thing that was not passed.
+[What a listed start gives Claude Code](/guides/claude-code/#a-session-that-holds-its-list)
+says how it is done.
+
+### Its person's own setup
+
+A host whose agents should keep their person's skills, plugins, servers
+and settings says so once, for every agent:
+
+```toml
+[agents]
+servers = "account"
+```
+
+flume then gives no list. `"listed"` is the default, and no other table
+takes the key.
+
+## Memories
+
+Some agent programs save notes in one session and read them in the next.
+`memories` says whether flume's agents do:
+
+| Value | What the session does |
+|---|---|
+| `"off"`, the default | it reads none of its program's notes and saves none; those on disk stay |
+| `"program"` | it reads and saves them as its program does |
+
+Off, each agent works from its brief and the repository alone, so two
+runs of one brief start from the same words. It resolves by itself
+through the eight layers, as a model does, whatever `servers` says. A
+host may keep it off but for one kind, whose agent answers the same
+people every day:
+
+```toml
+[kinds.desk.agents]
+memories = "program"
+```
+
+| Program | What `memories` does |
+|---|---|
+| Claude Code | turns its auto memory on or off |
+| Codex | turns its memories on or off |
+| any other program | nothing: flume knows no way to turn its notes on or off, and status says so |
+
+Claude Code's own `autoMemoryEnabled` is `memories`'s: a table that
+writes it is refused with the line to write in its place.
 
 ## A program's own settings
 
@@ -839,26 +1025,28 @@ settings = { hooks = {} }
 
 ### Nothing given, nothing passed
 
-Where no layer gives the agent's program a key, flume passes it none of
-its own settings, and the account's own configuration decides, as it
-decides everything else flume does not give. A host and a repository
-that say nothing change nothing. To Claude Code flume passes one key at
-every start, whatever the layers give: `crossSessionInbound` as
-`accept`, so [a notice](/guides/claude-code/#how-a-notice-gets-in) needs
-no approval.
+Where no layer gives the agent's program a key, flume passes none, and
+what the program reads by itself decides. A session of Claude Code that
+[holds its list](/guides/claude-code/#a-session-that-holds-its-list)
+reads the repository's settings and none of the account's but [what flume
+carries](/guides/claude-code/#what-an-accounts-settings-still-give). With
+[its person's own setup](#its-persons-own-setup), and in every other
+program, the account's configuration decides as well. Whatever the layers
+give, flume passes Claude Code `crossSessionInbound` as `accept`, so [a
+notice](/guides/claude-code/#how-a-notice-gets-in) needs no approval, and
+the switch of its [auto memory](/guides/claude-code/#auto-memory).
 
-Where the layers give keys, the program lays them over its account's
-own configuration and the repository's as it lays its own sources.
+Where the layers give keys, the program lays them over the settings that
+it reads by itself.
 Claude Code takes them by `--settings <file>`: flume writes the agent's
-resolved keys and that one as one JSON object to `own-settings.json`,
+resolved keys and flume's own as one JSON object to `own-settings.json`,
 in the start's own folder, readable by your user alone, and names it
 ([the Claude Code
 plugin](/guides/claude-code/#the-plugin-flume-hands-its-agents)).
-Claude Code reads that file after the user's, the project's and the
-local settings and merges it over them. A key flume passes replaces a
+Claude Code reads that file after every other settings file and merges it
+over them. A key flume passes replaces a
 value beneath it, merges into a table beneath it key by key, and joins
-a list beneath it with the duplicates dropped. Every key flume does not
-pass stays as the account or the repository gives it.
+a list beneath it with the duplicates dropped.
 
 ### Keys another setting owns
 
@@ -875,6 +1063,8 @@ another of flume's settings, the account or a person owns:
 | `disableAllHooks` | flume's plugin, whose hooks say an agent started and received its prompt |
 | `skipDangerousModePermissionPrompt`, `skipAutoPermissionPrompt` | a person, who alone accepts the warning each records |
 | `crossSessionInbound` | flume's notices, which every start lets in by it ([how a notice gets in](/guides/claude-code/#how-a-notice-gets-in)) |
+| `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `disabledMcpjsonServers`, `allowedMcpServers`, `deniedMcpServers`, `skillOverrides`, `disableBundledSkills`, `enabledPlugins` | the list of what a session holds |
+| `autoMemoryEnabled` | flume's `memories`: write `memories = "off"` in `[agents]` for `false`, and `memories = "program"` for `true` |
 
 flume treats a reserved key one of two ways:
 
@@ -891,7 +1081,7 @@ The environment a people's file gives reaches an agent only through
 its account's `env`, where status names each variable and never its
 value. Every other key is taken as written, `statusLine`, `tui`,
 `hooks` and `attribution` among them. A hook a layer gives runs beside
-the hooks of flume's plugin, as one of the account's own does. So a
+the hooks of flume's plugin. So a
 hook that denies a tool or blocks a stop does so in flume's agents too.
 
 ### No credential
@@ -987,6 +1177,17 @@ whose `work` stream gives its own status line, reads:
 
 An agent no layer gives its program's own settings shows none of these
 lines.
+
+Status also gives what the session was started with, each name with the
+layer it came from, and each name that was not got:
+
+```text
+    skills: writing-tests (from kind), house-style (from repository)
+    tools: shell (from default), wait (from default), skill (from default), read (from default), edit (from default), write (from default), fetch (from kind)
+    plugins: review (from repository)
+    servers: flume (from default)
+    the skill review:checklist (from kind): not found in the repository's .claude, the plugin flume, the plugin review
+```
 
 ### What a commit says about who made it
 
@@ -1781,8 +1982,8 @@ afresh. The fresh agent's prompt says, in flume's own words, that the
 earlier agent stopped at its account's usage limit and that what it
 committed and left is in the place. The agent reads only that.
 
-A retry of a conversation reported lost carries it too. A stage a
-kind declares a `conversation` ([kinds](/guides/kinds/)) is lost
+A retry of a conversation reported lost carries it too. A conversation, a
+`manual` stage with no deliverable ([kinds](/guides/kinds/)), is lost
 when its agent stops with nothing delivered: its pane was closed, or
 the host or the terminal restarted. `flume retry <place> --stage
 <stage>` then goes on with the lost agent's own session. Its start takes the
@@ -1936,6 +2137,8 @@ program differed and the modes asked and begun, never a value.
     its terminal herdr, the host's
     effort = high (from host-kind)
     env.CLAUDE_CONFIG_DIR = <set> (from account)
+    context.1 = goals, 1824 characters, sha256:0d4f3b1c7a5e2968b0c7f1d2e3a4958677685940312f2e1d0cbfae9d8c7b6a50 (from repository)
+    context.2 = handbook {"of":"repository"}: handbook print, 113446 characters, sha256:6b0f5c1e9d274a83b5e6f0c2d7a19e48c3b2f6a05d8e7194ab60c5d3f2e81b97 (from repository)
     keep_open = 1h (from default)
     mode = edits (from host-kind)
     model = sonnet (from host-kind)
@@ -1952,7 +2155,10 @@ current agent gives its account, with `from` saying whether the pool's
 strategy or the conversation it carries chose it, and each variable `env.<NAME>` from `account` as `<set>`, its
 `model` with its layer, and for a table the entry it took and the name
 passed, and its `mode` with the value passed and whether it was read
-back. Its `effort` gives the word passed, and for a table the entry it
+back. Each `context.<n>` gives an entry of [what it started
+with](#what-an-agent-starts-with), by its place in the list: the entry,
+the command where one gave the text, how many characters it has and its
+SHA-256, or that it was left out and why. Its `effort` gives the word passed, and for a table the entry it
 took, which nothing reads back, and the account's
 variable that outranks it where its account's `env` names one ([give it
 in the layers](#give-it-in-the-layers-not-the-account)), and its
@@ -2027,13 +2233,13 @@ caller:`, the earliest first. Each gives `waits:` and the one reason
 that holds it, the first of these: its caller's retry, as its kind says;
 its place's readiness, which failed and waits on its
 caller's retry, with the step; its conversation, which a process still
-runs; a pause of the stream for its drive; room, under the stream's
+runs; a source of its context, which flume could not ask, with why; a pause of the stream for its drive; room, under the stream's
 bound, past its other labels' reserved share or under the host's
 bound, with that bound; an account, none of its pool usable, with the
 soonest time one is free; else its turn, with how many stages ahead of
 it can start. Then comes the local layer, with each value it set and
-each key passed over with its pin, or, where it was not taken, each
-key it may not set or its fault:
+each key passed over with its pin; one that was not taken stands at the
+top of status instead:
 
 ```text
   stream work, priority 30: 5 agents running of 5, room for 0

@@ -9,11 +9,14 @@
 //! (one-conformance-suite-holds-every-profile-to-flumes-contracts).
 
 pub mod commands;
+pub mod context;
 pub mod git;
 pub mod host;
+pub mod kept_status;
 pub mod line;
 pub mod messages;
 pub mod mode;
+pub mod names;
 pub mod own;
 pub mod per_program;
 pub mod profiles;

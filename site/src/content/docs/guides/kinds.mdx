@@ -29,10 +29,12 @@ flume carries three kinds in its binary:
 All three land: once the last stage delivers, flume submits the place
 to the merge queue. A failed or conflicting submission goes back to
 `code`, the stage each kind names for a failure, with the merge queue's
-words in its prompt. The newest `change`, `change@13`, runs the same
+words in its prompt. The newest `change`, `change@15`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
-([the versions of `change`](#where-kinds-come-from)).
+([the versions of `change`](#where-kinds-come-from)). Its `propose` and
+`verify` start with every rule of the repository, and no other stage of a
+built-in kind does ([what a stage starts with](#what-a-stage-starts-with)).
 
 **Starts unready** says what happens when the place could not be made
 ready. A fix or a chore starts its first stage anyway, and the prompt
@@ -56,10 +58,11 @@ A kind runs through on its own:
 2. Once the deliverable exists at the place's branch head and the agent
    is quiet, flume ends the agent and starts the next stage's.
 3. Once the last stage delivers, flume submits the place, when the kind
-   lands. A kind that does not land waits for `flume done`.
+   lands. A place whose kind does not land is over there by itself, and
+   flume tidies it.
 4. Once the merge queue lands the work, flume tidies the place.
 
-Nothing waits on your word unless the kind says `wait` or an agent asks
+Nothing waits on your word unless a stage is `manual` or an agent asks
 ([callers, waits and ends](/guides/callers-and-waits/)). Three
 things send the work back to the stage the kind names for a failure,
 with words for its agent: a failed submission, a conflicting one, and
@@ -111,9 +114,9 @@ flume's for a bare `fix`, and `flume/fix` still names flume's. A name
 that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
-flume's own kinds are `flume/fix@1`, `flume/fix@2`, `flume/chore@1`,
-`flume/chore@2` and `flume/change@1` to `flume/change@13`. A bare name
-takes the newest, `change@13`, `chore@2` or `fix@2`, unless a lock
+flume's own kinds are `flume/fix@1` to `flume/fix@4`, `flume/chore@1`
+to `flume/chore@4` and `flume/change@1` to `flume/change@15`. A bare name
+takes the newest, `change@15`, `chore@4` or `fix@4`, unless a lock
 records another. `change@1` to `change@5` share their stages,
 `construct`, `code` and `verify`, and differ in how they code a change:
 
@@ -195,15 +198,75 @@ wants another gives it for the kind or one stage, as
 `[kinds.change.agents.stages.apply.programs.claude.settings]`
 ([a program's own settings](/guides/agent-settings/#a-programs-own-settings)).
 
-A repository that wants to stay on `change@5` or `change@6` locks
-`flume/change@5` or `flume/change@6`
+`change@14` is `change@13` whose agents make one commit for each piece
+of work, so the history reads as the work was done:
+
+- `propose` makes one commit, with the whole change.
+- `apply` makes one commit for each task, with its code, its test and its
+  tick, and commits no tick, report or document alone unless it is all
+  that the task made.
+- `verify` makes one commit, with the archive, the report and every spec
+  the archive wrote. Where the work goes back to `apply`, its commit
+  holds the report alone.
+
+Each prompt also says that a stage hands on what it wrote, never what
+its agent remembers. Where the merge queue runs no tests, `propose` has
+the tasks name the tests of what the change touches, since `apply` runs
+only what its tasks name.
+
+The three stages start with different things
+([what a stage starts with](#what-a-stage-starts-with)):
+
+- `propose` gets the goals, every rule of the repository, the intent, the
+  launch's brief and the rules of the work, and reads what the brief names
+  before it writes. It names each rule that the work must keep, and puts
+  what each demands into the task that must keep it.
+- `apply` gets the change alone: no goals, no brief, no rule and no plugin
+  that gives the rules. Its tasks say all that it does. Where one leaves
+  something open, it stops short with what is missing, and `propose` starts
+  again and mends the change.
+- `verify` gets what `propose` does. It holds the change against the rules,
+  opens each artifact that the brief names, such as a mockup or a schema,
+  and names each difference in its report. A demand that no task carried
+  goes back to `propose`: `apply` starts with it, builds nothing and hands
+  it on.
+
+A `change@14` or `change@15` place's landing is a `feat`, the type its
+declaration gives as `lands_as = "feat"`.
+
+A repository that wants to stay on an earlier version locks it:
+`flume/change@14` keeps `change@14`, as `flume/change@5` keeps
+`change@5`
 ([the version a launch takes](#the-version-a-launch-takes)).
 
 `change@4`, `chore@2` and `fix@2` are each the version before it, but
 that they give their agents `full`
 ([flume's own kinds](/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
-ask. `change@5` to `change@13` do both too.
+ask. `change@5` to `change@15` do both too.
+
+`chore@3` and `fix@3` are `chore@2` and `fix@2` whose agent leaves to
+the merge queue what the merge queue checks. It formats what it changed,
+runs the tests of what it touched, commits and ends. It runs no lint, no
+type check and no whole gate, even where the repository's own files for
+agents ask for one. What the merge queue finds comes back to `code` in
+its prompt, whose last part is then what was found, so the agent reads
+last what it was sent back for. The agent also reads what the brief names
+before it writes, and searches the repository's rules where the brief
+names none. A `fix@3` or `fix@4` place's landing on the default branch is a `fix`, the type its
+declaration gives as `lands_as = "fix"`; on any other base it is a
+`chore` ([the line a place lands
+under](/guides/merge-queue/#the-line-a-place-lands-under)).
+
+Each prompt of `change@14`, `chore@3`, `fix@3` and the versions after them holds four standing
+lines: end a process only by its ID, take the base in with a merge, ask
+no git remote for anything, and write to a file any text that names a
+command that lands work.
+
+`change@15`, `chore@4` and `fix@4` are `change@14`, `chore@3` and `fix@3`
+with one line more in each prompt: the agent writes about a person only
+what they, a member or the repository says. That holds for a pronoun too.
+Where nobody gave one, the agent uses the person's name, or `they`.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`
@@ -254,9 +317,20 @@ bring up as one JSON line in {{made}}.
 
 `flume launch --kind spike --name try-it --brief "Try a faster tokenizer."`
 then makes the place `spike--try-it` on `spike/try-it` and starts
-`explore`. Since the kind does not land, the place waits once the note
-is committed, until `flume done spike--try-it` declares the work
-complete and flume tidies it.
+`explore`. Since the kind does not land, the place is over once the note
+is committed and its agent is quiet. flume tidies it with no word of
+yours, and keeps and names the branch that holds the note.
+
+To read the note before the place goes, give the stage
+`policy = "manual"`. The place then waits at its end until
+`flume done spike--try-it` declares the work complete. Where the stage
+asks you something instead, `flume finish` says that you want nothing
+more, and the place is over with no `flume done`. Where the stage wrote
+no note and owes none, say so with `--owes-nothing`.
+
+What a tidied place held in its own folder goes with it, a
+`report:{{state}}/…` among it. So a kind that lands nothing commits what
+somebody reads later, or makes its last stage `manual`.
 
 ### A kind's fields
 
@@ -266,6 +340,7 @@ complete and flume tidies it.
 | `branch` | the prefix of its places' branches | the kind's name |
 | `starts_unready` | the first stage starts in a place that could not be made ready | `false` |
 | `lands` | flume submits the place once the last stage delivers | `false` |
+| `lands_as` | on a kind that lands, the type its places' work lands as, one word of lowercase letters such as `feat` or `fix`, which goes before the place's title; the title of a [base place](#a-kind-with-no-stages) takes `chore(bolt)` instead ([the line a place lands under](/guides/merge-queue/#the-line-a-place-lands-under)) | `chore` |
 | `agents` | settings for every stage's agent, and for the stages named under `agents.stages.<stage>` | none |
 | `stages` | the stages, in order: at least one, or `stages = []` for a kind that lands with no stages ([a kind with no stages](#a-kind-with-no-stages)) | refused |
 | `landing_fix` | on a kind that lands with no stages, the kind its fixes run as when the merge queue sends its branch back, by that kind's identity with its version, as `flume/fix@1` | no fix |
@@ -317,19 +392,20 @@ follows a base place from its launch to its tidy.
 |---|---|---|
 | `name` | the stage's name, unique in its kind | refused |
 | `prompt` | the path of its prompt, relative to the declaration's own folder | refused |
-| `deliverables` | its one deliverable, in a list of one | refused, unless a conversation |
-| `conversation` | `true` for a stage with no deliverable, ended by `flume finish` | `false` |
-| `agents` | a list of exactly one table: the stage's agent and its settings | refused by flume |
+| `standing` | the path of its standing instructions, relative as `prompt` is: text that each agent of the stage starts with, before its prompt ([standing instructions](#standing-instructions)) | none |
+| `deliverables` | its one deliverable, in a list of one; `claims` for a stage that proposes claims ([a stage that proposes](#a-stage-that-proposes)) | refused, unless `policy` is `manual`: the stage is then a conversation, ended by `flume finish` |
+| `agents` | a list of exactly one table: the stage's agent and its settings, what its session holds and the `context` it starts with among them ([settings](#settings), [what a stage starts with](#what-a-stage-starts-with)) | refused by flume |
 | `makes` | names of what the stage makes besides its deliverable | none |
-| `wait` | the stage waits for its caller before it starts, until a retry names it | `false` |
+| `policy` | who ends the stage: `auto`, once its deliverable exists, or `manual`, which also waits for your word: the next stage starts at your retry, and a place at the last stage of a kind that does not land goes at `flume done`. A stage with no deliverable, and one that delivers `claims`, is `manual` | `auto` |
 | `hibernate` | flume hibernates the stage: its agent ended and its session kept, a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate`; a resume, a message or its answer wakes it in its own session ([hibernating](/reference/commands/#flume-hibernate-and-resume)) | `false` |
-| `proposes` | the kinds of claims the stage proposes, as `["narrative", "decision"]`; where it would end, flume waits on the person's round on its place's origin ([a stage that proposes](#a-stage-that-proposes)) | none |
 | `quiet` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short, as `45m` | 30 minutes |
 | `on_fail` | the stage a failed submission sends the place back to, and found work from the last stage where it names a stage before the last, read from the last stage; that stage and every one after it run again. Found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | how many times the place may go back, read from the last stage | 3 |
 
 flume ignores every table and key it does not know, so a declaration
-can carry sections another tool reads. A field of the wrong type, a
+can carry sections another tool reads. The keys `conversation`,
+`proposes`, `wait` and `ending`, which said who ends a stage before
+`policy` did, refuse the launch, each named with what to write instead. A field of the wrong type, a
 deliverable flume cannot read or an `on_fail` naming no stage refuses
 the launch, naming each field that fails.
 
@@ -342,26 +418,33 @@ without the binding is refused.
 
 ### A stage that proposes
 
-A stage whose `proposes` names kinds of claims proposes them to the
-store the repository binds as `claims` in its `[profiles]` table
-([`[profiles]`](/reference/configuration/#profiles)). A launch
-of its kind is refused, with nothing made, where the repository binds
-no claims profile, where the store keeps no such kind of claim, where
+A stage with `deliverables = ["claims"]` and `policy = "manual"` proposes
+claims to the store the repository binds as `claims` in its `[profiles]`
+table ([`[profiles]`](/reference/configuration/#profiles)). Its prompt
+says which kinds of claims to propose. A launch of its kind is refused,
+with nothing made, where the repository binds no claims profile, where
 the profile names no origin for the place, or where the stage repeats.
 
 - **Its origin.** The launch names the place's origin once, and the
   place keeps it. With Boom it is `elaboration:<repository>/<place>`.
-  The stage's prompt gives the origin and the kinds it proposes, after
-  the stage's own text and before the way to stop short, and says that
-  flume then waits on the person's round.
-- **Its wait.** Where the stage would end, at its deliverable with its
-  agent quiet, or a conversation at `flume finish`, flume hibernates its
+  flume gives the origin after the stage's own text and before the way to
+  stop short, and says that it then waits on the person's round.
+- **Its wait.** Where the stage would end, its claims proposed and its
+  agent quiet, or a conversation whose claims still wait at
+  `flume finish`, flume hibernates its
   agent and keeps its session, whatever `hibernate` says. The stage then
   waits on the person's round, its room and its account free, and is
-  never stuck, lost or past its limit. Each settle of its place reads
-  the round once, and `flume status` gives the versions that wait.
+  never stuck, lost or past its limit. `flume host` watches the claim
+  store and reads the round as the store changes, or each minute where
+  it cannot watch it. `flume status` gives the versions that wait.
 - **Accept** ends the stage as it would have ended, and the place goes
   on as its kind says.
+- **An agent that was cut off**, lost before it ended its turn with its
+  work proposed, can have proposed a part of it. An accept then holds,
+  and resumes the stage's own session to propose what is left or to end
+  its turn, which ends the stage. Where that session cannot go on, the
+  stage ends short in flume's words naming what it had proposed, and
+  `flume retry` starts it again.
 - **Send back** resumes the stage's own session with the person's
   notes, each with its claim, its paragraph and its words. The agent
   answers each note with a new version under the same origin, and once
@@ -375,6 +458,12 @@ the profile names no origin for the place, or where the stage repeats.
 
 A message or a resume reaches a stage that waits on its round as it
 reaches any hibernating stage, and a drop drops its place.
+
+**While a conversation goes on**, no answer in the claim store ends it.
+A round that the person ends with a send back reaches its agent as one
+message, with each note, its claim, its version and its words, and wakes
+an agent that hibernates. An accept or a drop sends no message: the
+agent sees it when it looks in the store.
 
 #### Notes sent from the book
 
@@ -432,6 +521,7 @@ what its earlier place proposed.
 | `tasks` | every task of the change is ticked, in a commit |
 | `archived` | the change is archived on the place's branch, in a commit |
 | `report:{{state}}/<path>` | the file at the path is written, in the place's own folder on the host, outside the worktree, where no gate reads it; a launch whose stage's report lies anywhere else, inside the worktree, at an absolute path or out of the own folder by `..`, is refused, naming the kind, the stage and the path |
+| `claims` | the agent proposed at least one version to the claim store since it was last asked |
 | `committed:<path>` | a commit touches the file at the path |
 
 flume reads a deliverable at one head of the place's branch and counts
@@ -475,7 +565,9 @@ none of the lines once the place is tidied.
 
 A kind's `agents` table, and a stage's one agent table, give the
 agent's `program`, `model`, `effort` and `instructions`, `beside` for
-where its pane opens, `mode` and `programs`. The mode says how far the
+where its pane opens, `mode`, `memories` and `programs`, and four lists
+of what its session holds, `skills`, `tools`, `subagents` and `plugins`.
+The mode says how far the
 agent may act without asking a person: one of `plan`, `ask`, `edits`
 and `full`, or a table of programs such as `{ claude = "auto" }`
 ([the mode](/guides/agent-settings/#the-mode)).
@@ -503,6 +595,26 @@ A `model` or an `effort` that is neither a string nor a table of
 programs whose entries are strings, a table that names no program among
 them, refuses the launch, naming the field. A word the agent's program
 does not take refuses it naming the word, the stage and the program.
+
+The four lists name what the stage's work needs, and its session starts
+with that and no more ([what a session
+holds](/guides/agent-settings/#what-a-session-holds)). A stage that reads
+documentation on the web and writes a report by a skill of the
+repository's:
+
+```toml
+[[kinds.spike.stages]]
+name = "explore"
+prompt = "prompts/spike.md"
+deliverables = ["committed:notes/spike.md"]
+agents = [{ skills = ["writing-reports"], tools = ["search", "fetch"] }]
+```
+
+`tools` takes flume's own words, never a program's name for a tool. A
+list in the kind's `agents` table reaches every stage, and one in the
+stage's table that stage alone; the two add up. `memories`, `off` or
+`program`, says whether the agent reads and saves its program's own notes
+([memories](/guides/agent-settings/#memories)).
 
 `programs` gives each program's own settings, in that program's own
 words: a settings file the table names, `file`, and keys it gives
@@ -578,6 +690,96 @@ in the prompt: where the template does not place `{{needs}}`, flume
 adds it at the end. [Prompt parts](/reference/prompt-parts/)
 lists every part.
 
+### Standing instructions
+
+What is the same for every agent of a stage goes in the stage's
+`standing` file, and what one place is about stays in its prompt:
+
+```toml
+[[kinds.review.stages]]
+name = "review"
+prompt = "prompts/review.md"
+standing = "prompts/review-standing.md"
+deliverables = ["report:{{state}}/review.md"]
+agents = [{}]
+```
+
+flume gives the text to the agent as written, in its standing prompt,
+and fills no part in it: a launch whose standing instructions ask for a
+part, such as `{{branch}}`, is refused, naming the kind, the stage and
+the part. A statechart kind's state names its file in the state's
+`params`, beside its `prompt`.
+
+[What an agent starts with](/guides/agent-settings/#what-an-agent-starts-with)
+says where the text stands.
+
+### What a stage starts with
+
+A stage lists what its agent starts with, as `context`, and the agent
+starts with that and nothing else. The list's order is the order of the
+texts. A statechart kind's state gives it in its `params`:
+
+```toml
+[kinds.feature.regions.main.states.design]
+machine = "stage"
+
+[kinds.feature.regions.main.states.design.params]
+agents = [{}]
+deliverables = ["change"]
+prompt = "prompts/design.md"
+context = [
+  "goals",
+  { from = "handbook", of = "repository" },
+  "intent",
+  "brief",
+  { from = "handbook", of = "work" },
+]
+```
+
+A simple kind's stage gives it in its one agent's table:
+
+```toml
+agents = [{ context = ["goals", "brief"] }]
+```
+
+An entry is one of these:
+
+| Entry | What the agent gets |
+|---|---|
+| `"goals"` | the launch's `--goals`, else the source `goals` |
+| `"intent"` | the words of the intent that the place serves |
+| `"brief"` | the launch's brief, whole |
+| `"instructions"` | the stage's `standing` text and the settings' `instructions`, here and not at the end |
+| any other name | the text of the source of that name |
+| a table with `from` | what the command of the source that `from` names prints for the table |
+
+A source is `[context.<name>]` of the repository's `.config/flume.toml`,
+else of the host's configuration: a command or a file
+([`[context]`](/reference/configuration/#context)). flume reads no word of
+a table but `from`. It hands the whole table to the command, with the
+names of the [rules that the launch gave](/reference/commands/#flume-launch).
+
+- Nothing is given by default. A stage with an empty list, or with none,
+  starts with its instructions, its prompt and the repository's own files
+  for agents.
+- A name that stands for nothing, and an entry listed twice, refuse the
+  launch, naming the stage and the entry.
+- An entry that nobody gives is left out, and the start goes on. The
+  launch's answer and `flume status` name it.
+- A source whose command fails holds the stage until it answers ([a stage
+  that waits on its context](/guides/callers-and-waits/#a-stage-that-waits-on-its-context)).
+- A stage with a list gets its brief from the list: a prompt of it that
+  asks for `{{brief}}` refuses the launch.
+
+flume's own newest kinds list these, `boom` a source that the repository
+names:
+
+| Stage | Its list |
+|---|---|
+| `propose` and `verify` of `change@15` | the goals, the repository's rules from `boom`, the intent, the brief, the work's rules from `boom` |
+| `apply` of `change@15` | nothing |
+| `code` of `fix@4` and `chore@4` | the goals, the intent, the brief, the work's rules from `boom` |
+
 ## Statechart kinds
 
 A kind may instead be a statechart: regions of states, each region in
@@ -631,7 +833,7 @@ final = true
 
 A table holds either `stages` or `regions`: one that holds both
 refuses the launch, naming the field. A statechart kind's `title`,
-`label`, `branch` and `lands` mean what a simple kind's do.
+`label`, `branch`, `lands` and `lands_as` mean what a simple kind's do.
 
 ### A stage's sessions
 
@@ -647,6 +849,8 @@ regions' names and its own, joined by `.`, as `stages.test`. Its
 | `prompt` | the path of the sessions' prompt, relative to the declaration's own folder | refused |
 | `on_fail` | the stage it sends the place back to, which the kind's transition out of a `sent-back` end names | none |
 | `max_send_backs` | how many times the stage is sent back before it stops | 3 |
+| `skills`, `tools`, `subagents`, `plugins` | what each of its sessions holds, added to what its `agents` name ([settings](#settings)) | none, and the tools every stage has |
+| `context` | the ordered list of what each of its sessions starts with ([what a stage starts with](#what-a-stage-starts-with)) | nothing |
 
 A session is one agent's life, run by the rules a simple kind's stage
 runs by: it waits for room, takes an account, is prompted, ends on its
@@ -708,8 +912,9 @@ The run is over once every top region holds a final state. A kind that
 lands is then submitted through the merge queue, once none of its
 sessions is live, or ends with nothing submitted where it holds no
 change against its base ([nothing left to do](#nothing-left-to-do)). One
-that does not land waits on you, and `flume done`
-ends it. The submission's outcome is evidence the statechart reads:
+that does not land is over there by itself. Where the stage that a region
+ran last has `policy = "manual"` in its `params`, the place waits on you,
+and `flume done` ends it. The submission's outcome is evidence the statechart reads:
 `place.submission` reads `open` while it is in flight, then `landed`,
 `failed`, `conflict`, `withdrawn` or `refused`. A transition out of a
 final state that reads `failed` can take the run back to a stage, whose
@@ -829,14 +1034,18 @@ otherwise and runs nothing.
 #### Its end
 
 A run is **delivered** once it exited 0 and the place's branch holds a
-commit made since it started. It is **failed** where it exited
-otherwise, exited 0 and committed nothing, began otherwise than its
+commit made since it started. A command that makes no commit is
+delivered at exit 0 where its state has a transition that reads that
+exit, `{ when = { ev = "stage.exit", is = 0 }, to = "done" }`. A run is
+**failed** where it exited otherwise, exited 0 and committed nothing with
+no such transition, began otherwise than its
 start recorded, or stopped with no exit recorded. A terminal that reads
 nothing of the run, as the printed command, fails nothing. A failure is
 an end, delivered to the place's recipients as any end is. Its words
 say how the command exited and where its output lies, and never what
 the output holds. Status gives the run's state, its exit and its
-output's path.
+output's path. An exit that the kind itself takes is
+[no failure](#nothing-left-to-do).
 
 The stage ends `passed` once its run delivered, and `failed` once it
 failed, where its state has a transition reading `{ final = "failed" }`
@@ -858,8 +1067,9 @@ retry or a drop.
 
 A script can find that there is nothing to change: the pins it moves
 already stand at their newest versions. Give that its own exit code, and
-let the kind read it with `stage.exit`. Any code but 0 serves, and flume
-gives none of them a meaning of its own:
+let the kind read it with `stage.exit`. Any code but 0 tells it apart
+from a run that did its work, and flume gives none of them a meaning of
+its own:
 
 ```sh
 #!/bin/sh
@@ -890,11 +1100,15 @@ transitions = [
   one on `{ final = "failed" }`, in whatever order the state lists them.
   `failed` takes each exit that no transition names, so above an exit 4
   goes to `passed`, and any other failure to `fix`.
-- **One bound holds for both.** The run still reads `failed`, with its
-  exit. A failure taken by its exit counts toward `max_send_backs` once,
-  as one taken by `failed` does, and a stage of agents that starts next
-  has it in its `{{words}}`. Once the bound is reached, neither takes a
-  failure on to another try, and the place waits on you.
+- **An exit that the kind takes is no failure.** Status, its JSON and the
+  end's words say `exited with 4, went to passed`: the exit, and the state
+  that the transition on it goes to. An exit that no transition on
+  `stage.exit` takes reads `failed`, with its words.
+- **One bound holds for both.** A run taken on by its exit counts toward
+  `max_send_backs` once, as one taken by `failed` does, and a stage of
+  agents that starts next has its words in its `{{words}}`. Once the bound
+  is reached, neither takes a run on to another try, and the place waits on
+  you.
 - **An exit that ends the work has no bound.** A transition on
   `stage.exit` to a final state of one of the kind's own regions is taken
   however many failures came before, since it asks for no other try. So

@@ -62,12 +62,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_repositorys_and_the_launchs_by_source,
         },
         Scenario {
-            name: "kind sources: a host that declares no source runs flume's own newest fix, fix@2, for a bare fix",
+            name: "kind sources: a host that declares no source runs flume's own newest fix, fix@4, for a bare fix",
             cites: &["154", "191"],
             run: no_sources_directory,
         },
         Scenario {
-            name: "kind sources: a source holding fix leaves a bare fix flume's own newest, flume/fix@2, and acme/fix runs the source's acme/fix@1",
+            name: "kind sources: a source holding fix leaves a bare fix flume's own newest, flume/fix@4, and acme/fix runs the source's acme/fix@1",
             cites: &["S97", "154", "191"],
             run: s97_a_source_that_holds_fix,
         },
@@ -446,7 +446,7 @@ fn a_file_with_no_kinds_dir(_: &()) -> Outcome {
 
 fn a_file_taking_flumes_name(_: &()) -> Outcome {
     let world = World::new();
-    holds(&world, "flume", "/kinds/flume", &[("change", 14, '9')]);
+    holds(&world, "flume", "/kinds/flume", &[("change", 15, '9')]);
     let place = launched(&launching(&world, "flume/change@2", "plan"))?;
     ensure_eq!(
         (place.declared, place.version),
@@ -458,9 +458,9 @@ fn a_file_taking_flumes_name(_: &()) -> Outcome {
         Some("flume/change@2"),
         "the identity"
     );
-    let reason = refused_whole(&world, "flume/change@14", "other")?;
+    let reason = refused_whole(&world, "flume/change@16", "other")?;
     ensure!(
-        reason.contains("flume/change@14") && reason.contains("versions 1, 2"),
+        reason.contains("flume/change@16") && reason.contains("versions 1, 2"),
         "the refusal names not the versions flume holds: {reason}"
     );
     ensure_eq!(world.kinds.log.count("read_source"), 0, "listings read");
@@ -664,7 +664,7 @@ fn no_sources_directory(_: &()) -> Outcome {
     );
     let own = launched(&launching(&world, "fix", "one"))?;
     ensure_eq!(own.declared, Declared::Flume, "a bare fix's declaration");
-    ensure_eq!(own.identity.as_deref(), Some("flume/fix@2"), "a bare fix");
+    ensure_eq!(own.identity.as_deref(), Some("flume/fix@4"), "a bare fix");
     Ok(())
 }
 
@@ -674,7 +674,7 @@ fn s97_a_source_that_holds_fix(_: &()) -> Outcome {
     host_locks(&world, vec![entry("acme", "fix", 1, &hash_of('7'))]);
     let own = launched(&launching(&world, "fix", "one"))?;
     ensure_eq!(own.declared, Declared::Flume, "a bare fix's declaration");
-    ensure_eq!(own.identity.as_deref(), Some("flume/fix@2"), "a bare fix");
+    ensure_eq!(own.identity.as_deref(), Some("flume/fix@4"), "a bare fix");
     let theirs = launched(&launching(&world, "acme/fix", "two"))?;
     ensure_eq!(theirs.declared, Declared::Host, "acme's fix's declaration");
     ensure_eq!(theirs.identity.as_deref(), Some("acme/fix@1"), "acme's fix");

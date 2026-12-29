@@ -17,10 +17,19 @@
 //! place's held state goes only once it is written: a write that does not
 //! land keeps the place, logged, for the next settle's tidy to keep the
 //! branch and record it again. A branch that remove-branch removes or
-//! reads gone takes its record with it. A branch that the merge queue
+//! reads gone takes its record with it. A branch that may go and that git
+//! refuses to delete stays, and the place with it, its worktree gone:
+//! its status and one line of flume's log say that the branch stays, in
+//! git's words cleaned of secrets, and each later settle tries again and
+//! says nothing more for the same words
+//! (no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name,
+//! no-tool-repeats-a-secret-or-a-private-name). A branch that the merge queue
 //! keeps, and a standing role's place, which has none, get no record
 //! (one-live-place-for-each-repository-kind-and-name,
 //! a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+//! The end of a dropped place whose launch the drive offers at a newer lease
+//! removes no branch, of whatever kind the place is: the newer lease goes on
+//! from it (a-launch-granted-again-starts-from-its-base).
 //! Nothing is removed while the merge queue cannot be read. Every hold
 //! of its starts ends before anything of it is removed, and an end that
 //! leaves a process keeps it, named with the host's words
@@ -52,7 +61,9 @@ use crate::base::base_place;
 use crate::machine::asks::requests::{TidyKept, WorktreeGone};
 use crate::machine::asks::runs::StartEnds;
 use crate::machine::going::Going;
+use crate::machine::words::{without_secrets, Known};
 use crate::start::Starts;
+use crate::take::being_asked;
 use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
 use flume_seams::*;
 
@@ -63,6 +74,11 @@ fn ended_at(held: &HeldState) -> Option<&Revision> {
         EndOf::Nothing { head, .. } => head.as_ref(),
         _ => None,
     })
+}
+
+/// Whether the work of a place ended as `over` by a drop.
+fn dropped_over(over: &Over) -> bool {
+    matches!(over, Over::Dropped)
 }
 
 impl Engine {
@@ -125,6 +141,49 @@ impl Engine {
                 return false;
             }
         };
+        // What the merge queue still holds of a dropped place is withdrawn
+        // before anything else, and the place kept while that is owed
+        // (a-drop-or-a-done-makes-the-work-over).
+        let dropped = matches!(
+            held.phase,
+            Phase::Over {
+                over: Over::Dropped,
+                ..
+            }
+        );
+        // So is what the place proposed and nobody answered, whatever the
+        // merge queue still owes. A place kept since its folder holds
+        // something had it withdrawn before that, and one whose agent can
+        // still propose has it withdrawn once that agent is closed
+        // (a-waiting-proposal-is-a-card-on-the-rail).
+        let holds = matches!(
+            held.phase,
+            Phase::Over {
+                kept: Some(Kept::Holds { .. }),
+                ..
+            }
+        );
+        let agent_left = held.live_start().is_some();
+        let mut drafts = match dropped && !holds && !agent_left {
+            true => self.drafts_owed(&held),
+            false => None,
+        };
+        if dropped {
+            if let Some(words) = self.withdrawal_owed(&held) {
+                let step = WITHDRAWAL.into();
+                let why = Kept::Teardown { step, words };
+                // While the act that asks the merge queue runs, no removal
+                // begins, so none is recorded as one that failed: the act's
+                // end comes first.
+                let ours = &held.submission;
+                if being_asked(&held.take) || (ours.submitting && !ours.cut_off) {
+                    let place = id.clone();
+                    tidied.kept.push(KeptPlace { place, why });
+                    return false;
+                }
+                return self.keep(id, why, tidied);
+            }
+        }
         // A base place's fix writes how it ended onto its base place before
         // anything of it is removed, so its end is never lost.
         if !self.fix_ended(&held, &over) {
@@ -141,13 +200,33 @@ impl Engine {
                 return self.keep(id, Kept::Teardown { step, words }, tidied);
             }
         }
-        if let Phase::Over { .. } = held.phase {
+        if let Phase::Over { kept, .. } = &held.phase {
+            // A place kept since its folder holds something is removed only
+            // once that is gone, so while it holds it, its merge queue is
+            // asked nothing.
+            if let (Some(Kept::Holds { .. }), None) = (kept, held.live_start()) {
+                if let PlaceRead::Live { holds, .. } = bound.place.read(&at) {
+                    if holds.any() {
+                        return self.keep(id, Kept::Holds { holds }, tidied);
+                    }
+                }
+            }
             if let (true, Some(queue)) = (place.kind.lands, &bound.merge_queue) {
-                if let SubmissionRead::CouldNotRead { reason } = crate::submit::on_base(
-                    &place.base,
-                    queue.read_submission(&place.repository, &place.branch),
-                ) {
-                    return self.keep(id, Kept::Unreadable { reason }, tidied);
+                match self.read_over(&held, queue.as_ref()) {
+                    SubmissionRead::CouldNotRead { reason } => {
+                        return self.keep(id, Kept::Unreadable { reason }, tidied);
+                    }
+                    read if dropped => {
+                        let owed = self
+                            .store
+                            .read(id)
+                            .and_then(|now| self.withdraw_newest(&now.state, queue.as_ref(), read));
+                        if let Some(words) = owed {
+                            let step = WITHDRAWAL.into();
+                            return self.keep(id, Kept::Teardown { step, words }, tidied);
+                        }
+                    }
+                    _ => {}
                 }
             }
             if let Some((_, start)) = held.live_start() {
@@ -175,6 +254,9 @@ impl Engine {
                 }
                 self.record_of(id, Some(&identity));
             }
+            if dropped && agent_left {
+                drafts = self.drafts_owed(&held);
+            }
             // No stage of a place whose work is over goes on, so its log
             // leaves no run open.
             for stage in &held.stages {
@@ -182,6 +264,10 @@ impl Engine {
                 if let Some(start) = stage.start.as_ref().filter(|_| open) {
                     self.end_start(id, &start.identity, StartEnds::PlaceOver, None);
                 }
+            }
+            if let Some(words) = drafts {
+                let step = DRAFTS.into();
+                return self.keep(id, Kept::Teardown { step, words }, tidied);
             }
             // A place whose kind holds a conversation is kept while a
             // process runs its last conversation start's session, or flume
@@ -264,7 +350,11 @@ impl Engine {
                     // flume host releases its claim of the worktree before
                     // the place is removed; a refused release keeps no
                     // place, and the answer gives its words
-                    // (a-worktree-names-its-one-submitter).
+                    // (a-worktree-names-its-one-submitter). What the
+                    // place's runs left up and its ports are released by
+                    // the teardown that the remove runs, and a failed
+                    // release of them keeps the place
+                    // (flume-releases-what-the-merge-queue-holds-for-a-place-before-it-removes-it).
                     if !self.removal_begins(id, tidied) {
                         return false;
                     }
@@ -299,8 +389,26 @@ impl Engine {
         // for it. That of a place that has its tidied name went already, and
         // a later place can stand on one of its name.
         let renamed = id.0 != place.location;
+        let goes_on = match dropped_over(&over) && !place.standing_role() && !renamed {
+            true => self.launch_goes_on(place),
+            false => Ok(false),
+        };
         let removed = match (base, &bound.merge_queue) {
             _ if place.standing_role() || renamed => BranchRemoved::Gone,
+            // An engine that reads no offers cannot say whose a base place's
+            // branch is now, and closing it would take it from its launch.
+            (true, _) if goes_on != Ok(false) => BranchRemoved::Refused {
+                reason: goes_on
+                    .err()
+                    .unwrap_or_else(|| "its launch goes on from it at a newer lease".into()),
+            },
+            (false, _) if goes_on == Ok(true) => {
+                match self.history.branch_held(&place.repository, &place.branch) {
+                    Ok(None) => BranchRemoved::Gone,
+                    Ok(Some(_)) => BranchRemoved::Kept { commits: vec![] },
+                    Err(reason) => BranchRemoved::Refused { reason },
+                }
+            }
             (true, Some(queue)) => {
                 match queue.close(&place.repository, &place.branch, &place.base) {
                     BranchClosed::Removed => BranchRemoved::Removed,
@@ -318,9 +426,11 @@ impl Engine {
                 ended_at(&held),
             ),
         };
+        self.history.anew();
         // remove-branch's answer, and none for a base place or a standing
         // role's place, whose branch it never judged.
         let judged = !base && !place.standing_role() && !renamed;
+        let mut stays = None;
         match removed {
             BranchRemoved::Kept { commits } => {
                 if let Err(words) = self.record_kept(place) {
@@ -340,6 +450,9 @@ impl Engine {
                     reason: None,
                 })
             }
+            BranchRemoved::Refused { reason } if judged => {
+                stays = Some(self.branch_stays(&held, &reason));
+            }
             BranchRemoved::Refused { reason } => tidied.branches_kept.push(BranchKept {
                 place: id.clone(),
                 branch: place.branch.clone(),
@@ -354,7 +467,16 @@ impl Engine {
         // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
         // Those of a place that has its tidied name went already, and a later
         // place's tabs can stand at its location.
-        let (terminals, unreached) = match renamed {
+        // Nor are they asked again at each later try to remove a branch that
+        // git does not delete.
+        let tried = matches!(
+            &held.phase,
+            Phase::Gone {
+                stopped: Some(_),
+                ..
+            }
+        );
+        let (terminals, unreached) = match renamed || (tried && stays.is_some()) {
             true => (vec![], vec![]),
             false => self.tidy_terminals(&held),
         };
@@ -368,6 +490,10 @@ impl Engine {
             ));
         }
         self.hand_batches(Some(id));
+        if let Some(why) = stays {
+            terminals_tidied(id, answers, tidied);
+            return self.stopped_at_branch(id, &held, why, tidied);
+        }
         let read = self.store.read(id);
         // A place whose ends stand pending, or that records a member's move
         // whose answer the store does not yet hold, is removed only once
@@ -387,16 +513,7 @@ impl Engine {
         if gone {
             self.forget_worktree(id);
             tidied.removed.push(id.clone());
-            for (profile, terminal) in answers {
-                if !terminal.closed.is_empty() || !terminal.kept.is_empty() {
-                    tidied.terminal.push(TerminalTidied {
-                        place: id.clone(),
-                        profile,
-                        closed: terminal.closed,
-                        kept: terminal.kept,
-                    });
-                }
-            }
+            terminals_tidied(id, answers, tidied);
         }
         gone
     }
@@ -416,6 +533,44 @@ impl Engine {
     /// gets.
     fn removal_stopped(&self, id: &PlaceId, why: String, tidied: &mut Tidied) -> bool {
         self.not_removed(id, why.clone(), tidied);
+        if let Err(why) = self.go(id, Going::Stopped { why }) {
+            self.log(&why);
+        }
+        false
+    }
+
+    /// That the branch of the place stays, for git's words `reason`, cleaned
+    /// of secrets (no-tool-repeats-a-secret-or-a-private-name). The paths in
+    /// them stay: they name what holds the branch.
+    fn branch_stays(&self, held: &HeldState, reason: &str) -> String {
+        let known = crate::joined::known(held, &Known::default());
+        let lines: Vec<&str> = reason.lines().map(str::trim).collect();
+        let reason = without_secrets(&lines.join(" "), &known);
+        format!("the branch {} stays: {reason}", held.place.branch)
+    }
+
+    /// The removal of the place `held` stopped at its branch, for `why`,
+    /// which its status gives until a later settle removes the branch. The
+    /// log says it once for each cause.
+    fn stopped_at_branch(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        why: String,
+        tidied: &mut Tidied,
+    ) -> bool {
+        let said =
+            matches!(&held.phase, Phase::Gone { stopped: Some(stopped), .. } if *stopped == why);
+        if !said {
+            self.log(&format!("the place {id} was not removed: {why}"));
+        }
+        tidied.kept.push(KeptPlace {
+            place: id.clone(),
+            why: Kept::Teardown {
+                step: ITS_BRANCH.into(),
+                words: why.clone(),
+            },
+        });
         if let Err(why) = self.go(id, Going::Stopped { why }) {
             self.log(&why);
         }
@@ -464,6 +619,41 @@ impl Engine {
         bound
             .place
             .unmerged_head(&place.repository, &place.branch, &place.base)
+    }
+
+    /// Whether the drive offers the launch of `place` at a newer lease than
+    /// the place's own, one that does not read among them, which goes on from
+    /// its branch; or why the drive's
+    /// offers cannot be read, as a command's engine cannot
+    /// (a-launch-granted-again-starts-from-its-base).
+    pub(crate) fn launch_goes_on(&self, place: &PlaceRecord) -> Result<bool, String> {
+        let state = self.store.place_state(&place.id);
+        let Some(lease) = state.and_then(|state| state.lease.clone()) else {
+            return Ok(false);
+        };
+        let drive = self.drive_of(place);
+        let unread = drive.unread_offers()?;
+        let mut newer = unread.iter();
+        if newer.any(|of| of.offers_past(&lease.launch, lease.number)) {
+            return Ok(true);
+        }
+        let Some(offer) = drive.offer_of(&lease.launch)? else {
+            return Ok(false);
+        };
+        self.replaced(drive.as_ref(), &offer, lease.number)
+    }
+
+    /// The head of the branch of `place` that a newer lease of its launch, or
+    /// a later try of its work, goes on from, as the host's copy holds it.
+    pub(crate) fn goes_on_from(&self, place: &PlaceRecord) -> Option<Revision> {
+        if !self.launch_goes_on(place).unwrap_or(false) {
+            return None;
+        }
+        if !base_place(&place.kind) {
+            return self.history.head(&place.repository, &place.branch);
+        }
+        let queue = self.bound(place).ok()?.merge_queue?;
+        self.base_place_held(place, queue.as_ref()).ok()
     }
 
     /// The record of the place's branch, kept by remove-branch, written
@@ -567,6 +757,25 @@ impl Engine {
     }
 }
 
+/// What each terminal closed and kept of the place, told to the asker of the
+/// tidy; nothing of one that did neither.
+fn terminals_tidied(
+    id: &PlaceId,
+    answers: Vec<(Option<String>, TerminalTidy)>,
+    tidied: &mut Tidied,
+) {
+    for (profile, terminal) in answers {
+        if !terminal.closed.is_empty() || !terminal.kept.is_empty() {
+            tidied.terminal.push(TerminalTidied {
+                place: id.clone(),
+                profile,
+                closed: terminal.closed,
+                kept: terminal.kept,
+            });
+        }
+    }
+}
+
 /// The step of a place's removal that an end of its agents' processes
 /// keeps it at, while one left a process.
 const PROCESSES_LEFT: &str = "the end of its agents' processes";
@@ -574,6 +783,18 @@ const PROCESSES_LEFT: &str = "the end of its agents' processes";
 /// The step of a landed place's removal that what the merge queue holds of
 /// it still keeps it at.
 const STILL_QUEUED: &str = "the merge queue's end of it";
+
+/// The step of a dropped place's removal that what the merge queue has not
+/// withdrawn of it keeps it at.
+const WITHDRAWAL: &str = "the withdrawal from the merge queue";
+
+/// The step of a dropped place's removal that a version of its own that
+/// still waits in the claim store keeps it at.
+const DRAFTS: &str = "the withdrawal of its proposals";
+
+/// The step of a place's removal that git's refusal to delete its branch
+/// keeps it at.
+const ITS_BRANCH: &str = "the removal of its branch";
 
 /// The step of a place's removal that a store's refusal keeps it at.
 const NOT_RECORDED: &str = "flume's record of its removal";

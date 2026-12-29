@@ -1,9 +1,10 @@
 use crate::{lock, Log};
 use flume_seams::{
-    ClaimStore, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote, RoundRead, Seconds,
-    SelectedWords, SendsRead, SentNote,
+    ClaimStore, IntentRead, IntentWords, NotesSent, OriginNamed, RoundAct, RoundEnd, RoundNote,
+    RoundRead, Seconds, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
 };
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// The repository the fake names every origin under where a test names
@@ -27,16 +28,29 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// with the words it is given. It answers each origin's reads in turn
 /// with the rounds a test scripts, the last answered again, and an origin
 /// with none scripted as waiting on no version, as a store that holds no
-/// version of it answers; while told it cannot read, each read could not
+/// version of it answers. It answers a read of the round on one version with
+/// the round a test gives it, else with what the round that its origin's next
+/// read answers says of the version, and it cannot read a version that none
+/// names; while told it cannot read, each read could not
 /// run, with its words. It keeps the sends a test gives for each drive,
 /// with the drive's last entry, and answers a read with each send after
 /// its position, the oldest first, a drive with none given reading no
 /// send and the last entry 0; while told it cannot read a drive's sends,
 /// each read of that drive could not run, with its words. It keeps the
-/// kinds of claims a test gives, else [`KEPT_KINDS`]. Each call is logged
-/// in order: `origin <repository> <drive> <place>`, `round <origin>
-/// <drive>`, `sends <drive> <after>` and `kinds`.
+/// kinds of claims a test gives, else [`KEPT_KINDS`]. It holds each intent a
+/// test gives, and no other. While told it cannot read, a read of an
+/// intent could not run either. Each call is logged in order: `origin
+/// <repository> <drive> <place>`, `round <origin> <drive>`, `round_on
+/// <version> <drive>`, `sends <drive>
+/// <after>`, `proposed_in <version> <drive>`, `withdraw <version> <drive>
+/// <reason>`, `intent <name> <drive>` and `kinds`. A version was proposed in the entry a test gives it, else past
+/// every entry. It withdraws a version that a scripted round waits on, and
+/// a round left with none ends withdrawn by its author; it withdraws
+/// nothing that no round waits on, nor what a test says a person proposed,
+/// and nothing while told it cannot read.
 pub struct FakeClaimStore {
+    /// The plugin that it names, as scripted once.
+    plugin: std::sync::OnceLock<String>,
     state: Mutex<ClaimsState>,
     after_sends: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub log: Log,
@@ -47,10 +61,15 @@ struct ClaimsState {
     origins: BTreeMap<String, OriginNamed>,
     refused: Option<String>,
     rounds: BTreeMap<String, VecDeque<RoundRead>>,
+    versions: BTreeMap<String, RoundRead>,
     unreadable: Option<String>,
     sends: BTreeMap<String, (Vec<NotesSent>, u64)>,
     unsendable: BTreeMap<String, String>,
     kinds: Option<Vec<String>>,
+    intents: BTreeMap<String, IntentRead>,
+    files: BTreeMap<String, Vec<PathBuf>>,
+    proposed: BTreeMap<String, u64>,
+    persons: BTreeSet<String>,
 }
 
 impl Default for FakeClaimStore {
@@ -60,8 +79,21 @@ impl Default for FakeClaimStore {
 }
 
 impl FakeClaimStore {
+    /// `files` change with each entry of the store of `drive`. The test
+    /// writes them. It names none for any other drive.
+    pub fn keeps_in(&self, drive: &str, files: &[PathBuf]) {
+        let mut state = lock(&self.state);
+        state.files.insert(drive.to_string(), files.to_vec());
+    }
+
+    /// It names `plugin` as the one that it gives an agent's program.
+    pub fn names_plugin(&self, plugin: &str) {
+        self.plugin.get_or_init(|| plugin.to_string());
+    }
+
     pub fn new() -> FakeClaimStore {
         FakeClaimStore {
+            plugin: Default::default(),
             state: Mutex::default(),
             after_sends: Mutex::default(),
             log: Log::default(),
@@ -113,6 +145,22 @@ impl FakeClaimStore {
     /// The reads of `origin` answer `round` from now, again and again.
     pub fn answer(&self, origin: &str, round: RoundRead) {
         self.script(origin, vec![round]);
+    }
+
+    /// The round on `version` alone reads `round` from now, whatever the round
+    /// on its origin reads.
+    pub fn answer_on(&self, version: &str, round: RoundRead) {
+        lock(&self.state).versions.insert(version.into(), round);
+    }
+
+    /// `version` was proposed in `entry` of the store's log.
+    pub fn propose_in(&self, version: &str, entry: u64) {
+        lock(&self.state).proposed.insert(version.into(), entry);
+    }
+
+    /// A person proposed `version`, and no agent.
+    pub fn propose_by_person(&self, version: &str) {
+        lock(&self.state).persons.insert(version.into());
     }
 
     /// Each read could not run with `reason` until a test lets it read
@@ -173,6 +221,22 @@ impl FakeClaimStore {
             selected: note.selected,
             origin: origin.map(Into::into),
         }
+    }
+
+    /// The fake holds the intent `name` from now, on every drive: its
+    /// accepted words with their version, none where no version is
+    /// accepted, and each claim accepted under it.
+    pub fn hold_intent(&self, name: &str, words: Option<(&str, &str)>, claims: &[&str]) {
+        lock(&self.state).intents.insert(
+            name.into(),
+            IntentRead::Read {
+                words: words.map(|(text, version)| IntentWords {
+                    text: text.into(),
+                    version: version.into(),
+                }),
+                claims: claims.iter().map(|claim| claim.to_string()).collect(),
+            },
+        );
     }
 
     /// The fake keeps `kinds` from now.
@@ -291,6 +355,10 @@ impl FakeClaimStore {
 }
 
 impl ClaimStore for FakeClaimStore {
+    fn plugin(&self) -> Option<&str> {
+        self.plugin.get().map(String::as_str)
+    }
+
     fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed {
         self.log
             .push(format!("origin {repository} {drive} {place}"));
@@ -328,6 +396,85 @@ impl ClaimStore for FakeClaimStore {
         }
     }
 
+    fn round_on(&self, version: &str, drive: &str) -> RoundRead {
+        self.log.push(format!("round_on {version} {drive}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return RoundRead::CouldNotRead {
+                reason: reason.clone(),
+            };
+        }
+        if let Some(round) = state.versions.get(version) {
+            return round.clone();
+        }
+        let named = |versions: &[String]| versions.iter().any(|one| one == version);
+        for round in state.rounds.values().filter_map(VecDeque::front) {
+            match round {
+                RoundRead::Waiting { versions } if named(versions) => {
+                    return FakeClaimStore::waiting(&[version]);
+                }
+                RoundRead::Ended { end, acts } => {
+                    if let Some(act) = acts.iter().find(|act| named(&act.versions)) {
+                        let mut act = act.clone();
+                        act.versions = vec![version.into()];
+                        return FakeClaimStore::ended(*end, vec![act]);
+                    }
+                }
+                _ => {}
+            }
+        }
+        RoundRead::CouldNotRead {
+            reason: format!("no claim has the version {version}"),
+        }
+    }
+
+    fn proposed_in(&self, version: &str, drive: &str) -> Result<u64, String> {
+        self.log.push(format!("proposed_in {version} {drive}"));
+        let state = lock(&self.state);
+        match &state.unreadable {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(state.proposed.get(version).copied().unwrap_or(u64::MAX)),
+        }
+    }
+
+    fn withdraw(&self, version: &str, drive: &str, reason: &str) -> VersionWithdrawal {
+        self.log
+            .push(format!("withdraw {version} {drive} {reason}"));
+        let mut state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return VersionWithdrawal::CouldNot {
+                reason: reason.clone(),
+            };
+        }
+        let waits = |round: &RoundRead| matches!(round, RoundRead::Waiting { versions } if versions.iter().any(|one| one == version));
+        if !state.rounds.values().flatten().any(waits) {
+            return VersionWithdrawal::Closed;
+        }
+        if state.persons.contains(version) {
+            return VersionWithdrawal::APersons;
+        }
+        let acts = state
+            .rounds
+            .values()
+            .flatten()
+            .filter_map(|round| match round {
+                RoundRead::Ended { acts, .. } => acts.iter().map(|act| act.entry).max(),
+                _ => None,
+            });
+        let entry = acts.max().unwrap_or_default() + 1;
+        for round in state.rounds.values_mut().flatten() {
+            let RoundRead::Waiting { versions } = round else {
+                continue;
+            };
+            let before = versions.len();
+            versions.retain(|one| one != version);
+            if versions.is_empty() && before > 0 {
+                *round = FakeClaimStore::withdrawn(entry, 0, &[version], reason);
+            }
+        }
+        VersionWithdrawal::Withdrawn
+    }
+
     fn sends(&self, drive: &str, after: u64) -> SendsRead {
         self.log.push(format!("sends {drive} {after}"));
         let state = lock(&self.state);
@@ -361,11 +508,31 @@ impl ClaimStore for FakeClaimStore {
         }
     }
 
+    fn intent(&self, name: &str, drive: &str) -> IntentRead {
+        self.log.push(format!("intent {name} {drive}"));
+        let state = lock(&self.state);
+        match &state.unreadable {
+            Some(reason) => IntentRead::CouldNotRead {
+                reason: reason.clone(),
+            },
+            None => state
+                .intents
+                .get(name)
+                .cloned()
+                .unwrap_or(IntentRead::Unknown),
+        }
+    }
+
     fn kinds(&self) -> Vec<String> {
         self.log.push("kinds");
         lock(&self.state)
             .kinds
             .clone()
             .unwrap_or_else(|| KEPT_KINDS.iter().map(|kind| kind.to_string()).collect())
+    }
+
+    fn files(&self, drive: &str) -> Vec<PathBuf> {
+        let state = lock(&self.state);
+        state.files.get(drive).cloned().unwrap_or_default()
     }
 }

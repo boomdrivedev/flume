@@ -1,7 +1,7 @@
 # proposing-stages Specification
 
 ## Purpose
-A stage whose kind says it proposes claims waits, where it would end, on the person's round on its place's origin, its agent asleep and its session kept. Accept ends the stage, send back resumes its own session with the notes, and drop drops its place (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+A stage whose kind says it proposes claims waits, where it would end, on the person's round on its place's origin, its agent asleep and its session kept. Accept ends the stage whose agent came to its end, send back resumes its own session with the notes, and drop drops its place (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`). A talk that goes on is told of each send back by a message, and no answer ends it (`a-stages-end-takes-the-policy-auto-or-manual`).
 
 ## Requirements
 
@@ -13,6 +13,25 @@ The prompt of a stage that proposes SHALL give, after its own text, the origin i
 
 - **WHEN** a kind's stage `conclude` proposes `narrative` and `decision`, and its place's origin is `elaboration:acme/study--cache`
 - **THEN** conclude's prompt holds its own text, then the origin `elaboration:acme/study--cache`, the kinds `narrative` and `decision`, and words that flume waits on the person's round; and the prompt of the kind's stage `gather`, which proposes nothing, holds none of them
+
+### Requirement: A statechart kind's stage waits on its round too
+
+A session of a statechart kind's stage that delivers claims SHALL be told its origin, wait on the person's round and be moved by its end as a simple kind's stage is, and its stage SHALL go on until its sessions ended. A launch of such a kind SHALL be refused as one of a simple kind is, naming the stage by its path, where the repository binds no claims profile or the profile names no origin.
+
+#### Scenario: Two sessions wait on one round
+
+- **WHEN** the two sessions of `main.work`, which deliver claims, go quiet with `a@1` and `b@1` waiting, and ada then accepts both
+- **THEN** both hibernate by the round and `main` stays at `work`, and the accept ends both delivered and takes `main` on
+
+#### Scenario: A session that was cut off
+
+- **WHEN** the first session is lost in its turn, the second waits on the round, and ada accepts what waits
+- **THEN** the second ends delivered, the first's own session resumes, and `main` stays at `work` until the first ends its turn
+
+#### Scenario: No claims profile
+
+- **WHEN** the kind is launched in a repository that binds no claims profile
+- **THEN** the launch is refused naming the kind and `main.work`, and nothing is made
 
 ### Requirement: A stage that proposes waits on its round where it would end
 
@@ -33,9 +52,37 @@ Where a stage that proposes would end delivered, at its deliverable read while i
 - **WHEN** draft waits on its round three hours past its quiet limit
 - **THEN** draft is never read stuck, lost or working past its limit, and nothing of the place changes
 
+### Requirement: A version that waits counts since the stage's last ask
+
+A version that waits SHALL count only where Boom's log took it after the entry at the stage's last ask. Where the last ask is an answer at which that entry could not be read, or the version's own entry cannot be read, it SHALL NOT count (`a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
+
+#### Scenario: After an answer only what was proposed since counts
+
+- **WHEN** draft proposes `a@1` in entry 41, stops short, takes its answer at entry 44, and goes quiet with nothing new, and then `b@1` is proposed in entry 45
+- **THEN** draft is not delivered and the stop check names a version proposed since the answer, and once `b@1` waits, draft waits on its round
+
+### Requirement: An agent lost in its turn opens no round
+
+An agent lost in the middle of its turn SHALL open no round, whatever waits: one whose record says that a failed call or a usage limit broke its latest turn off, and one that exited and whose record does not say that its turn ended.
+
+#### Scenario: A turn that a failed call broke off
+
+- **WHEN** a failed call breaks off the turn of draft's agent while `a@1` waits
+- **THEN** draft waits on no round, and past its quiet limit it ends short with the failure's words
+
+#### Scenario: A turn that a usage limit broke off
+
+- **WHEN** draft's agent stops at its account's usage limit while `a@1` waits
+- **THEN** draft waits on no round and starts again under the pool's next account
+
+#### Scenario: An agent that exits in its turn
+
+- **WHEN** draft's agent exits while `a@1` waits, its turn under way, or its record unable to say
+- **THEN** draft reads lost and waits on no round
+
 ### Requirement: The round is read at each settle
 
-While a stage waits on its round, each settle of its place SHALL read the round on the place's origin once through the claim store, waiting for nothing. A place whose stage waits on its round SHALL count as pending, so the host's watch settles it. A read that could not run SHALL change nothing, and status SHALL give its words until a read runs.
+While a stage waits on its round, each settle of its place SHALL read the round on the place's origin once through the claim store, waiting for nothing. A place whose stage waits on its round SHALL count as pending for a caller's watch, which settles it. A read that could not run SHALL change nothing, and status SHALL give its words until a read runs.
 
 #### Scenario: The round goes on
 
@@ -47,9 +94,197 @@ While a stage waits on its round, each settle of its place SHALL read the round 
 - **WHEN** draft waits, the fake claim store cannot read at one settle with the words "the store cannot be opened", and then answers the round ended accepted
 - **THEN** the first settle changes nothing and status gives "the store cannot be opened", and the next settle ends draft delivered
 
+### Requirement: A round's end moves a stage that stands still
+
+Each settle SHALL read the round of a stage that proposes and stands still: one whose agent was lost, never began, was stopped or hibernates for another reason, or that ended short with no question of its agent's open, its place stalled or not. A round of the stage's own that ended SHALL move it as it moves a stage that waits, an agent kept open ended once quiet. Any other round SHALL change nothing.
+
+#### Scenario: An accept ends a stage that stands still
+
+- **WHEN** draft was ended short by flume with its agent kept open, or was stopped or hibernated by its caller once its turn ended, and ada then accepts `a@1`
+- **THEN** the next settle ends draft delivered once, no agent of draft is live or starts again, and the kind's next stage starts
+
+#### Scenario: A place that stalled before flume host started
+
+- **WHEN** draft ended short with no round of its own, its place stalled, ada accepted `a@1`, and flume host starts 13 hours later
+- **THEN** the first settle of its watch ends draft delivered, and the next adds no end
+
+#### Scenario: A drop of a place that stands still
+
+- **WHEN** draft was lost in its turn, and ada drops `a@1`
+- **THEN** the place's work is over with the end `over/dropped`, and the end's words name the drop by ada
+
+#### Scenario: A send back of a stage that flume ended short
+
+- **WHEN** draft was ended short by flume, and ada sends back `a@1` with two notes
+- **THEN** draft's own session resumes with the notes and goes on
+
+### Requirement: An accept ends a stage only where its agent came to its end
+
+An agent comes to the stage's end where it ends its own turn with the stage's work proposed. Where it did so at any time since the stage's entry, an accept SHALL end the stage whatever became of the agent after. An accept SHALL NOT end the stage of an agent that was cut off, lost before that. What decides SHALL be the agent's turn alone, with no list of kinds and no count of claims (`flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam`).
+
+#### Scenario: Lost after it came to its end
+
+- **WHEN** draft waited on its round, a message resumed it, its agent was lost in that turn, and ada accepts `a@1`
+- **THEN** draft ends delivered, and no agent of it starts
+
+### Requirement: An accept resumes an agent that was cut off
+
+The accept of what an agent that was cut off had proposed SHALL resume the stage's own session with the acts of the round, asking no person. The agent proposes what is left, and the stage waits on its next round; or it ends its turn, and the same accept SHALL then end the stage.
+
+#### Scenario: Cut off, with nothing left
+
+- **WHEN** draft's agent was lost in its turn with `a@1` proposed, and ada accepts `a@1`
+- **THEN** draft is not delivered, and `draft:1.1` starts carrying its session, its prompt naming the accept by ada and asking for what is left; and once that agent ends its turn with nothing new, draft ends delivered
+
+#### Scenario: Cut off, with more to propose
+
+- **WHEN** the resumed agent proposes `b@1` and goes quiet, and ada accepts `b@1`
+- **THEN** draft waits on its next round, and the accept of `b@1` ends it delivered
+
+### Requirement: A stage that was cut off and cannot go on ends short
+
+Where that session cannot be resumed, or its agent is cut off again after the same accept, the stage SHALL end short, needing an answer, with one notice and no fresh agent. Flume's words SHALL say that it was cut off, and name each version that it had proposed, the origin and the command that starts it again. The stage SHALL stand so until its caller's retry or a newer act of the person.
+
+#### Scenario: A session that cannot be resumed
+
+- **WHEN** draft's agent was lost in its turn with `a@1` proposed, its profile carries no session, and ada accepts `a@1`
+- **THEN** draft ends short, its words naming `a@1`, the origin and `flume retry paper--cache`, no agent of it starts, and a later settle changes nothing
+
+#### Scenario: Cut off again
+
+- **WHEN** the agent that the accept of `a@1` resumed is lost in its turn too
+- **THEN** draft is resumed no second time on that accept, and ends short cut off
+
+### Requirement: Status says that a stage was cut off
+
+The line of a place whose stage ended short cut off SHALL say `cut off` until the place reads stalled, and the stage's end SHALL say it after that too. Nothing SHALL say that the stage is done.
+
+#### Scenario: Status of a stage that was cut off
+
+- **WHEN** draft ended short cut off
+- **THEN** the place's line says `cut off`, and no end delivered of draft is recorded
+
+### Requirement: What keeps a stage that stands still
+
+A question that the stage's agent asked and nobody answered SHALL keep the stage as it stands, and so SHALL a conversation that its caller has not finished (`a-conversation-ends-only-on-its-callers-finish`). A stage that its caller stopped SHALL wait on its caller's retry: a send back SHALL NOT start it, and neither SHALL an accept where its agent was cut off. Which stages this binds SHALL follow from what a stage delivers, and from no list of kinds.
+
+#### Scenario: An open question
+
+- **WHEN** draft stopped short with a question that nobody answered, and ada accepts `a@1`
+- **THEN** draft still waits on its answer, with its agent kept open
+
+#### Scenario: A question asked again after the place stalled
+
+- **WHEN** draft stopped short, its place stalled on that question, draft asked anew, and ada accepts `a@1`
+- **THEN** draft waits on the new question since it was asked, and its place is not stalled, also once flume host starts again
+
+#### Scenario: A question after a send back
+
+- **WHEN** flume ended draft short, ada sent `a@1` back, the resumed agent stops short with a question, and ada accepts `a@1`
+- **THEN** the question stands under a key of its own, and draft still waits on its answer
+
+#### Scenario: A conversation that its caller has not finished
+
+- **WHEN** the round on the origin of the talk `conclude` ends accepted while conclude goes on, and in another run once conclude was lost
+- **THEN** conclude stands as it stood
+
+#### Scenario: A send back of a stage that its caller stopped
+
+- **WHEN** draft's caller stopped it, and ada sends back `a@1`
+- **THEN** draft stays stopped
+
+#### Scenario: An accept of a stage that its caller stopped in its turn
+
+- **WHEN** draft's caller stopped its agent in the middle of its turn, and ada accepts `a@1`
+- **THEN** draft stays stopped, and no agent of it starts
+
+### Requirement: An entry of the claim store wakes the stages that wait on it
+
+`flume host` SHALL watch the files that the claim store names for each drive on which a settle reads a stage's round. As one of them changes, it SHALL settle at once each place whose stage's round is read in that store, and no other for it. While it hears the store, no minute SHALL settle a place whose round a settle read as going on (`news-from-outside-wakes-a-tool-and-decides-nothing`, `each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: An answer wakes its stage
+
+- **WHEN** the unit test `an_answer_in_the_claim_store_wakes_the_stage_that_waits_on_it` has draft wait three minutes on a store that is heard, and ada then accepts, which writes the store's log
+- **THEN** no minute settles the place or reads its round, and the write ends draft delivered with no look and no ring of the clock
+
+### Requirement: A send back reaches a talk that goes on as a message
+
+A talk goes on from its start to its caller's finish, whatever its agent does. A round on its place's origin that then ends with a send back in it SHALL be recorded once, as one message at the address of the talk's agent, also once flume host starts again. Its words SHALL be those of a send back, but that the talk goes on (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: A send back of an open talk
+
+- **WHEN** ada sends back `a@1`, which the talk `conclude` proposed, with two notes while conclude's agent works, and flume host then starts again
+- **THEN** one message at conclude's address gives both notes word for word, each with `a@1`, no later settle records another, and conclude goes on under its first start
+
+#### Scenario: A talk that is asleep
+
+- **WHEN** conclude hibernates, and ada sends back `a@1`
+- **THEN** the place is among those the watch settles, and `conclude:1.1` starts carrying conclude's session, its prompt giving the message
+
+#### Scenario: A woken talk sleeps again and is finished
+
+- **WHEN** `conclude:1.1`, woken by a send back, proposes `a@2`, goes quiet and hibernates, and its caller then finishes it
+- **THEN** conclude waits on the round on `a@2`, begun at its last resume, with nothing held of its agent's last turn, and its events alone give the same after a restart
+
+#### Scenario: A send back while a question is open
+
+- **WHEN** conclude stopped short with a question that nobody answered, and ada sends back `a@1`
+- **THEN** the message waits at conclude's address, and the question stands with its agent kept open
+
+### Requirement: The rounds of a talk that goes on are read one after another
+
+While a talk goes on, each settle of its place SHALL read the rounds on the place's origin, a round among them that ended while a newer one waits. A round from before the talk, and one that the stage took after a finish, SHALL record no message, the latter also once the stage starts afresh. A read that could not run SHALL record none, and the next settle SHALL read again.
+
+#### Scenario: Rounds one after another
+
+- **WHEN** ada sends back `a@1`, conclude proposes `a@2` before a settle reads the round, and ada sends back `a@2` too
+- **THEN** conclude is told of each round by one message of its own, the first while `a@2` waits
+
+#### Scenario: A send back from before the talk
+
+- **WHEN** the round on the origin ended sent back before the place of conclude was launched
+- **THEN** no message is recorded
+
+#### Scenario: A fresh start after a round that the talk took
+
+- **WHEN** conclude is finished while `a@1` waits, a send back of `a@1` resumes it, and it is then lost and retried
+- **THEN** conclude's second start holds no round and is told nothing of that send back, and a later send back of `a@2` reaches it as one message
+
+#### Scenario: A read of a talk's round that could not run
+
+- **WHEN** ada sends back `a@1`, and the fake claim store cannot read at one settle and reads at the next
+- **THEN** the first records no message, and the second records one
+
+### Requirement: An accept or a drop tells a talk that goes on nothing
+
+A round of a talk that goes on that ended with no send back in it SHALL change nothing of the place. It SHALL record no message and wake nobody (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: An accept and a drop
+
+- **WHEN** conclude hibernates, and ada accepts `a@1`, or in another run drops it
+- **THEN** no message is recorded, conclude hibernates still, and the place goes on
+
+### Requirement: The begin of a wait on the round names an entry of Boom's log
+
+The `WaitBegan` of a stage's wait on its round SHALL give as `round_start_boom_entry` the newest of the entries that the stage's entry, its agent's last answer and the last round it took hold, and none where none of them was read. It SHALL hold no time. Its reason SHALL say so where the stage's agent was cut off. flume SHALL read a begin that an earlier version wrote with a time in that place, and rewrite none.
+
+#### Scenario: Two rounds of one stage
+
+- **WHEN** draft starts while Boom's log ends at entry 10 and waits on its round, and the person sends it back in entry 14, and it waits on its round again
+- **THEN** the first wait's begin gives entry 10, and the second's entry 14
+
+### Requirement: A round that nothing tells of is read each minute
+
+Where the claim store names no file, its files cannot be watched, or the last read of the round did not run, the place SHALL settle each minute. `flume host` SHALL compare the sizes and write times of the files that it watches once a minute, for an event that was lost (`residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`).
+
+#### Scenario: A store that nobody hears
+
+- **WHEN** the unit test `a_round_that_nothing_tells_of_is_read_each_minute` has draft wait on a store that names no file, and then on one that is heard and cannot be read
+- **THEN** each minute settles the place, until a read runs and finds the round going on
+
 ### Requirement: Accept ends the stage as it would have ended
 
-A round on the stage's origin that ends accepted SHALL end the stage as it would have ended without proposing: delivered at its deliverable read at that settle's head, or a conversation finished. The place SHALL then go on as its kind says, and the stage's hibernated session SHALL not be resumed.
+A round on the stage's origin that ends accepted SHALL end the stage, its agent having come to its end, as it would have ended without proposing: delivered at its deliverable read at that settle's head, or a conversation finished. The place SHALL then go on as its kind says, and the stage's hibernated session SHALL not be resumed.
 
 #### Scenario: An accept moves the place on
 
@@ -68,7 +303,7 @@ A round on the stage's origin that ends accepted SHALL end the stage as it would
 
 ### Requirement: Send back resumes the stage's own session with the notes
 
-A round that ends sent back SHALL resume the stage's own session as a message resumes a hibernating stage. Its words SHALL be flume's, naming the send back and who made it, and each note with its claim, version, paragraph, words and selected words, then asking for a new version under the same origin that answers each note. Once its agent is quiet again, the stage SHALL wait on its next round.
+A round that ends sent back SHALL resume the stage's own session as a message resumes a hibernating stage. Once its agent is quiet again, the stage SHALL wait on its next round.
 
 #### Scenario: Two notes sent back
 
@@ -79,6 +314,20 @@ A round that ends sent back SHALL resume the stage's own session as a message re
 
 - **WHEN** the resumed agent proposes `a@2` under the same origin and goes quiet, and the fake claim store answers the origin with `a@2` waiting
 - **THEN** draft waits on its round again with its session kept, and a later accept of `a@2` ends draft delivered
+
+### Requirement: A send back's words give the person's own words, then the notes
+
+The words that a stage sent back resumes with SHALL be flume's, naming the send back and who made it. The person's own words, where the send back carries any, SHALL follow on lines of their own under "The person's words:", then each note with its claim, version, paragraph, words and selected words. They SHALL end by asking for new versions under the same origin that do what the person asks and answer each note there is.
+
+#### Scenario: Words and no note sent back
+
+- **WHEN** draft waits, and ada sends back `a@1` with the words "say it in one page" and no note
+- **THEN** the words draft's session resumes with name the send back by ada, give "say it in one page" on a line of its own under "The person's words:", list no notes, and ask for new versions under the same origin that do what the person asks
+
+#### Scenario: Words and a note sent back
+
+- **WHEN** draft waits, and ada sends back `a@1` with the words "say it in one page" and a note on paragraph 2
+- **THEN** the words draft's session resumes with give the person's words before the note, and ask for new versions that do what the person asks and answer each note there is
 
 ### Requirement: Drop drops the place
 
@@ -94,9 +343,51 @@ A round that ends dropped, by a drop, a reject that says neither or a withdrawal
 - **WHEN** draft waits, and the fake claim store answers its origin's round ended dropped by a withdrawal with the reason "folded into b"
 - **THEN** the place's work is over with the end `over/dropped`, and the end's words name the withdrawal and "folded into b"
 
+### Requirement: A drop takes back what nobody answered
+
+Once a place's end by a drop is written, whoever dropped it, flume SHALL withdraw through the claim store each version that waits on the place's origin and that an agent proposed (`a-waiting-proposal-is-a-card-on-the-rail`, `the-author-of-a-proposal-withdraws-it`). A version that was answered, and one that a person proposed, SHALL stay as it is.
+
+#### Scenario: A drop with versions that wait
+
+- **WHEN** a caller drops the place while `a@1` and `b@1` wait on its origin, with draft's agent at work, and in another run with draft waiting on its round
+- **THEN** each version is withdrawn once on the place's drive, and the place is removed
+
+#### Scenario: A version that a person proposed
+
+- **WHEN** a caller drops the place while `a@1`, an agent's, and `b@1`, a person's, wait on its origin
+- **THEN** `a@1` is withdrawn, `b@1` waits still, and the place is removed
+
+#### Scenario: The person's own drop
+
+- **WHEN** ada drops `a@1` while draft waits on its round
+- **THEN** the place is dropped and removed, and the fake claim store is asked no withdrawal
+
+### Requirement: Any other end, and a newer try, keep the drafts
+
+A place that ends in any way but a drop SHALL withdraw nothing. A dropped place whose launch goes on at a newer lease, or in a later try of its work, SHALL withdraw nothing, so the next agent goes on from its drafts.
+
+#### Scenario: A place that is done
+
+- **WHEN** `a@1` waits, and the caller says that the place is done
+- **THEN** the place is removed, and the fake claim store is asked no withdrawal
+
+#### Scenario: A newer try goes on from the drafts
+
+- **WHEN** the engine scenario `a_newer_try_keeps_the_drafts` offers the place's launch again at lease 2, and in another run a later try of its work, while `a@1` waits
+- **THEN** the old place is dropped and the new one stands, and `a@1` waits still
+
+### Requirement: A withdrawal that the claim store did not take is owed
+
+The drop SHALL not wait for the claim store. Where the store cannot be read or does not withdraw a version, the place SHALL be kept, status saying that the withdrawal is still owed and why, and each settle SHALL ask it again, after a restart too, until no version that flume withdraws waits.
+
+#### Scenario: A drop while the claim store cannot be read
+
+- **WHEN** a caller drops the place while `a@1` waits and the fake claim store cannot read with "the store cannot be opened", flume host starts again, a settle runs, and the store then reads
+- **THEN** the drop is taken, status says that the withdrawal is still owed with those words, and the next settle withdraws `a@1` once and removes the place
+
 ### Requirement: A stage takes only a round of its own, once
 
-The stage SHALL take only a round whose newest act came at or after the start that proposed began, and SHALL take each round's end once, in one write that records its newest act. Where the store holds no version of the origin, or only a round taken already or ended before that start, the stage SHALL end short in flume's words naming the origin, as a stuck stage does.
+The stage SHALL take only a round whose newest act came after the stage's entry, and SHALL take each round's end once, in one write that records its newest act; an accept that resumed an agent that was cut off SHALL also end its stage, once. Where a stage that waits finds that the store holds no version of the origin, or only a round taken already or ended before the stage's entry, it SHALL end short in flume's words naming the origin, as a stuck stage does.
 
 #### Scenario: Nothing proposed
 
@@ -117,6 +408,34 @@ The stage SHALL take only a round whose newest act came at or after the start th
 
 - **WHEN** two settles at once read the round on draft's origin ended accepted
 - **THEN** draft ends once, and the kind's next stage starts once
+
+### Requirement: A fresh start holds no round
+
+A fresh start of the stage SHALL hold no round that a start before it waited on, and that wait SHALL end as the fresh start is made; a resume SHALL keep its start's round.
+
+#### Scenario: A retry after a round
+
+- **WHEN** draft waited on its round and ended short with no round of its own, and its caller retries it
+- **THEN** draft starts with a fresh agent and no round, and the wait of the start before it is over; and once draft proposes `a@1` it waits on a round of its own, whose accept ends it delivered
+
+### Requirement: A round counts from the stage's entry
+
+An act SHALL count as after the stage's entry where its entry in Boom's log comes after the one that the stage's entry holds, or, where that holds none, where its time is at or after the entry's. An act that came before the stage's newest start or its last answer SHALL count. A fresh start SHALL take no send back that came before it, since an earlier start can have taken it.
+
+#### Scenario: An accept before the start that went quiet
+
+- **WHEN** draft waits on its round, a message resumes it, ada accepted `a@1` a moment before that, and the resumed agent goes quiet
+- **THEN** draft ends delivered, and not short
+
+#### Scenario: An accept by a clock that is behind
+
+- **WHEN** ada accepts `a@1` in an entry after the one that draft's entry holds, by a clock that gives a time a minute before draft's start
+- **THEN** draft ends delivered, and not short
+
+#### Scenario: An accept before an answer
+
+- **WHEN** draft proposes `a@1` and stops short, ada accepts `a@1`, and draft then takes its answer and goes quiet with nothing new
+- **THEN** once past its quiet limit, draft ends delivered
 
 ### Requirement: A caller's acts on a stage that waits on its round
 

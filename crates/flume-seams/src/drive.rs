@@ -12,12 +12,13 @@ use crate::Seconds;
 
 pub use flume_events::host as host_store;
 pub use flume_events::{
-    launch_declined_event, lease_taken_event, name_of, unanswered_of, unclassed, v1, v10, v2, v3,
-    v4, v5, v7, v8, v9, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
-    DeclineFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
-    MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts,
-    RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts, TakeFacts, DECLINES, DELIVERIES, NAMES,
-    VERSIONS,
+    launch_declined_event, lease_taken_event, merge_cancel_requested_event, merge_requested_event,
+    name_of, unanswered_of, unclassed, v1, v10, v2, v3, v4, v5, v7, v8, v9, AnswerFacts, Answers,
+    ControlActFacts, ControlAnswerFacts, ControlFacts, Controls, DeclineFacts, EndedFacts, Event,
+    HoldFacts, LaunchFacts, LeaseFacts, MergeRequestFacts, MergeRequests, MergeStatusFacts,
+    MergeStatusWord, MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers,
+    PlaceFacts, Places, QuestionFacts, QuestionSet, RoomWaitFacts, RunEndFacts, RunFacts, Runs,
+    StageFacts, TakeFacts, UnreadFacts, DECLINES, DELIVERIES, MERGES, NAMES, VERSIONS,
 };
 
 /// The delivery events that a computer's own copy of a store committed.
@@ -69,6 +70,15 @@ pub trait DriveStore: Send + Sync {
         ))
     }
 
+    /// How many events [`DriveStore::events_of`] gives of the place whose id
+    /// is `place`, which only grows, so a reader that kept what it built from
+    /// so many takes them again only where the count moved. A store that can
+    /// count without a copy of them does, and one that wraps another forwards
+    /// it. It answers why when the store cannot be read.
+    fn event_count(&self, place: &str) -> Result<u64, String> {
+        Ok(self.events_of(place)?.len() as u64)
+    }
+
     /// Each move that the store holds with no answer, in order of id. It
     /// answers why when the store cannot be read
     /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
@@ -80,6 +90,17 @@ pub trait DriveStore: Send + Sync {
     /// cannot be read (a-live-control-is-the-clouds-on-every-host,
     /// flume-host-does-each-live-control-and-each-host-answers-it).
     fn controls(&self) -> Result<Vec<ControlFacts>, String>;
+
+    /// Each request to merge that the store holds, by its launch and
+    /// number, in the order of its first event, as [`MergeRequests`] folds
+    /// them: the commit and the time of the request that stands, whether
+    /// it is canceled, whether it is open, and each status of it. A request
+    /// and a cancel count only once the store's order has settled them, so
+    /// a host never acts on one that the cloud may still refuse, and a
+    /// status counts at once. It answers why when the store cannot be read.
+    /// A store that wraps another forwards it
+    /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
+    fn merge_requests(&self) -> Result<Vec<MergeRequestFacts>, String>;
 
     /// The events of version 4, a delivery's, that the host's own copy of
     /// the store committed after the number `after`, in the order in which
@@ -106,8 +127,8 @@ pub trait DriveStore: Send + Sync {
     fn launches(&self, after: u64) -> Result<Vec<NumberedEvent>, String>;
 
     /// Each launch that the store's settled events offer, as
-    /// [`Offers`] folds `v1.LaunchOffered`, `v1.LeaseTaken` and
-    /// `v5.LaunchDeclined` in the store's settled order: its newest
+    /// [`Offers`] folds `v1.LaunchOffered`, `v7.LaunchOffered`,
+    /// `v9.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined` in the store's settled order: its newest
     /// offer's facts, its newest lease's number and the newest expiry
     /// offered at each number, each take of each lease in that order with
     /// its place, host and time, and each decline with its host, lack,
@@ -128,9 +149,30 @@ pub trait DriveStore: Send + Sync {
         ))
     }
 
+    /// What [`DriveStore::offers`] gives of the launch `launch` alone, none
+    /// where no settled event offers it. A store that finds a launch's events
+    /// by its id reads no other's, so what one place's lease costs does not
+    /// grow with the launches beside it. A store that wraps another forwards
+    /// it.
+    fn offer_of(&self, launch: &str) -> Result<Option<OfferFacts>, String> {
+        let mut offers = self.offers()?.into_iter();
+        Ok(offers.find(|offer| offer.launch == launch))
+    }
+
+    /// Each offer, take and decline of the settled order that does not read,
+    /// as one that its version's schema refuses, and that no later offer of
+    /// its launch stands in for. [`DriveStore::offers`] passes over it, so one
+    /// such event holds up no other launch. A store that wraps another
+    /// forwards it. A store that takes only events that read has none, the
+    /// default.
+    fn unread_offers(&self) -> Result<Vec<UnreadFacts>, String> {
+        Ok(vec![])
+    }
+
     /// Commits `events` in order, all or none. The guards against a
-    /// repeated commit ([`Places::admit`] and, for the answers of live
-    /// controls, [`Controls::admit`]) choose which events the store takes. It
+    /// repeated commit ([`Places::admit`], for the answers of live controls
+    /// [`Controls::admit`], and for the statuses of requests to merge
+    /// [`MergeRequests::admit`]) choose which events the store takes. It
     /// answers how many events the store took
     /// (every-act-of-flume-is-safe-to-repeat). When the store refuses, it
     /// answers why. The answer names the place whose launch, end or run the
@@ -170,8 +212,16 @@ pub trait HostRecords: Send + Sync {
     /// Every event of the place whose id is `place`, in the store's order.
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String>;
 
+    /// How many events [`HostRecords::records_of`] gives of the place whose id
+    /// is `place`, which only grows. A store that can count without a copy of
+    /// them does, and one that wraps another forwards it.
+    fn record_count(&self, place: &str) -> Result<u64, String> {
+        Ok(self.records_of(place)?.len() as u64)
+    }
+
     /// Each event of no place whose number is past `after`, with its number,
-    /// in the store's order. The numbers only grow.
+    /// in the store's order. The numbers only grow. A reader keeps the last
+    /// number while the store is open, as its mark there alone.
     fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String>;
 
     /// Commits `events` in order, all or none.
@@ -359,6 +409,9 @@ mod tests {
             Ok(vec![])
         }
         fn controls(&self) -> Result<Vec<ControlFacts>, String> {
+            Ok(vec![])
+        }
+        fn merge_requests(&self) -> Result<Vec<MergeRequestFacts>, String> {
             Ok(vec![])
         }
         fn deliveries(&self, _after: u64) -> Result<CommittedDeliveries, String> {

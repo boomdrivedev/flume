@@ -53,7 +53,7 @@ The plugin SHALL pass the pinned Claude Code's strict validation.
 
 ### Requirement: /launch, and launch, status, message and wake over MCP
 
-The plugin SHALL give every session `/launch <brief>`, which launches
+The plugin SHALL give a person's session `/launch <brief>`, which launches
 through `flume launch --json` and reports the place, and SHALL serve
 over MCP by `flume mcp` the tools `status`, answering what `flume status
 --json` answers and settling nothing, and `message`, `launch` and
@@ -503,9 +503,27 @@ StopFailure hook recorded, leaving the agent's last words (146, 151).
 - **WHEN** the StopFailure hook recorded a usage limit, and the agent then takes a prompt that the UserPromptSubmit hook acks received
 - **THEN** the agent's record holds no failure, its last words stay, and `spent` reads no (146, 151)
 
+### Requirement: A prompt typed while a question is open comes with the ways to take it
+
+Where the agent's question is open and flume sent no such prompt, the UserPromptSubmit hook SHALL give the agent, as the prompt's context, the question's key, the prompt's key and the three things that the prompt can be: an answer, which it records by `flume answered` before any other work, a part of one, or none. The context SHALL say that no act that needs a person's signature is taken there (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A prompt while the question is open
+
+- **WHEN** the hooks test `a_prompt_while_a_question_is_open_comes_with_the_ways_to_take_it` runs the hook before the agent asked, after it asked, and for a line of its inbox and a task's end
+- **THEN** only the second asks flume host, by the key, its context names both keys, and no file of flume's holds a word of the prompt
+
+### Requirement: A prompt's hook asks by its key alone
+
+The UserPromptSubmit hook SHALL ask flume host by the prompt's key alone, the digest that its received ack has, never with its words, and only once the agent's run asked a question. It SHALL not ask for a line of the session's inbox or the end of a task (`a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing`).
+
+#### Scenario: What flume host hears
+
+- **WHEN** the same hooks test reads each ask of the hook
+- **THEN** it is the prompt's digest, and none comes before the agent asked its question
+
 ### Requirement: The acks need no answer from flume host
 
-Where `FLUME_RECORD` names a start's record, the SessionStart and UserPromptSubmit hooks, `flume ack started` and `flume ack received` SHALL compare the agent with that file and leave their ack as a message in the place's `messages/` folder, asking flume host nothing where the agent matches (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`, `each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
+Where `FLUME_RECORD` names a start's record, the SessionStart and UserPromptSubmit hooks, `flume ack started` and `flume ack received` SHALL compare the agent with that file and leave their ack as a message in the place's `messages/` folder, asking flume host nothing for the ack where the agent matches (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`, `each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
 
 #### Scenario: flume host is silent
 
@@ -567,3 +585,21 @@ Where the environment names no `FLUME_RECORD`, a hook SHALL write nothing, ask f
 
 - **WHEN** the test `an_agent_with_no_record_file_leaves_nothing` runs the SessionStart and UserPromptSubmit hooks with no `FLUME_RECORD`
 - **THEN** neither writes anything, neither builds a core, and neither holds up the agent
+
+### Requirement: A launched agent gets the plugin's hooks and its named skills
+
+An agent that flume starts with a list of what it holds SHALL be given the plugin's hooks and hooks module whole, and no command, skill or server of the plugin that the list does not name. flume's own server SHALL reach it by the start's list of servers.
+
+#### Scenario: The plugin of a launched agent
+
+- **WHEN** a code agent is started whose stage names no skill of flume's
+- **THEN** each event of the plugin's hooks and its hooks module are there, and `/launch` and `setting-up-flume` are not listed
+
+### Requirement: The setup guide asks whether agents remember
+
+The skill `setting-up-flume` SHALL have the agent ask the person "Should your agents remember things from one piece of work to the next? Off is the default.", with what each answer does. It SHALL have the agent write `memories = "program"` where the answer is yes, and no line of it otherwise.
+
+#### Scenario: The skill holds the question
+
+- **WHEN** the skill's text is read
+- **THEN** it holds the question in those words, what yes and no each do, the line `memories = "program"` for a yes, the tables that the line may stand in, and that a no writes nothing

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ChartAgents, ChartStage, KindSettings, KindStatechart};
+use crate::{ChartAgents, ChartStage, KindSettings, KindStatechart, Policy};
 
 fn long(length: usize) -> String {
     "n".repeat(length)
@@ -17,6 +17,7 @@ fn simple(name: &str) -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -38,6 +39,7 @@ fn a_kind_that_no_event_could_hold_is_refused_where_it_is_read() {
     let why = kind(&labelled).expect_err("its label");
     assert!(why.starts_with("kinds.fix.label "), "{why}");
     let stage = ChartStage {
+        policy: Policy::Auto,
         agents: ChartAgents::Entries(vec![]),
         join: Default::default(),
         deliverables: vec![],
@@ -45,9 +47,12 @@ fn a_kind_that_no_event_could_hold_is_refused_where_it_is_read() {
         on_fail: None,
         send_back_limit: None,
         command: None,
+        standing: None,
+        context: None,
     };
     for (length, fits) in [(300, true), (301, false), (400, false)] {
         let of = Kind {
+            lands_as: None,
             statechart: Some(KindStatechart {
                 title: "t".into(),
                 text: String::new(),

@@ -83,6 +83,7 @@ impl Engine {
             place: place.id.clone(),
             repository: place.repository.clone(),
             name,
+            title: place.title.clone(),
             kind: format!("{}@{}", place.kind.name, place.kind.version),
             stage,
             state,
@@ -326,6 +327,7 @@ mod tests {
             place: PlaceId::new(format!("{repository}/places/{name}")),
             repository: repository.into(),
             name: name.into(),
+            title: None,
             kind: "fix@1".into(),
             stage: None,
             state: state.into(),
@@ -388,6 +390,7 @@ mod tests {
                 Phase::Gone {
                     over: Over::Done,
                     at: None,
+                    stopped: None,
                 },
                 Some("being tidied"),
             ),
@@ -432,6 +435,7 @@ mod tests {
                 Phase::Gone {
                     over: Over::Dropped,
                     at: None,
+                    stopped: None,
                 },
                 true,
             ),

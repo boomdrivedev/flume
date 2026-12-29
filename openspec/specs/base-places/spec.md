@@ -5,10 +5,10 @@ A base place: a place whose kind lands and has no stages, with no
 worktree, a branch the merge queue opens and closes and the state flume
 holds of it. Other places name its branch as their base and land on it
 through the merge queue, and it lands on its own base once its caller
-says so: submitted by name from the repository on its caller's retry
-once no place on its branch is live, its outcome read from the merge
-queue's record of its branch; the same at every depth, and knowing no
-use of one by name (9, 10, 18, 202 to 206).
+says so: submitted by name from the repository on its caller's ask, a
+retry or a request to merge, once no place on its branch is live, its
+outcome read from the merge queue's record of its branch; the same at
+every depth, and knowing no use of one by name (9, 10, 18, 202 to 206).
 
 ## Requirements
 
@@ -89,13 +89,13 @@ over; a base that is no place's branch SHALL be launched on as before
 
 ### Requirement: A base place is submitted by name on its caller's retry once no place on its branch is live
 
-A base place SHALL never be submitted by a settle on its own. A retry
-naming its submission SHALL be refused, naming them, while a place
-whose base is its branch is live, or naming the take while a take of
-its base is open, and otherwise SHALL submit its branch through the
-merge queue seam by name, from the repository, at the revision the
-merge queue's base reads for it, holding no wait (47, 49, 111, 117,
-203, 212; core.6).
+A base place SHALL never be submitted by a settle on its own. Its caller's
+ask, a retry naming its submission or a request to merge it, SHALL submit
+its branch through the merge queue seam by name, from the repository, at
+the revision the merge queue's base reads for it, holding no wait. The ask
+SHALL be refused, naming them, while a place whose base is its branch is
+live, and a retry, naming the take, while a take of its base is open (47,
+49, 111, 117, 203, 212; core.6).
 
 #### Scenario: A retry while a change still works
 
@@ -150,12 +150,23 @@ the base launches it (43, 112, 203, 204).
 ### Requirement: A base place's drop waits on the places on its branch
 
 A drop of a base place SHALL be refused, naming them, while a place
-whose base is its branch is live (52, 204).
+whose base is its branch is live (52, 204). A drop for a newer lease of
+its launch SHALL wait on none of them
+(`a-launch-granted-again-starts-from-its-base`).
 
 #### Scenario: A drop while a change works
 
 - **WHEN** a change on `train/spring` works and the caller drops `train--spring`
 - **THEN** the drop is refused naming the change, and the base place stays live (52, 204)
+
+### Requirement: A base place's drop withdraws its own take
+
+A drop of a base place SHALL withdraw its open take from the queue of its own branch, and its open submission from that of its base, as any place's drop withdraws its submission (52, 204, 212).
+
+#### Scenario: A drop while a take is queued
+
+- **WHEN** a caller drops `train--spring` while the merge queue holds its take of `main`, and in another run its submission
+- **THEN** the merge queue is asked to withdraw the take from the queue of `train/spring`, and the submission from that of `main`, and the base place is removed
 
 ### Requirement: A base place's tidy closes its branch through the merge queue
 
@@ -175,6 +186,15 @@ make it again refused while it stands (3, 62, 64 to 67, 204, 206).
 
 - **WHEN** a dropped `train--spring`, with nothing on its branch live, is tidied and the fake merge queue keeps `train/spring` saying `work main lacks`
 - **THEN** the answer to the drop names `train/spring` kept with those words, once, and a launch of `train--spring` is refused while the branch stands (3, 67, 206)
+
+### Requirement: A base place granted again takes its standing branch up
+
+A base place dropped for a newer lease of its launch SHALL have its branch kept, with no close asked. The newer lease's launch SHALL take the standing branch up with no open asked. One whose command died while making SHALL be finished by the next settle, and its branch never closed (`a-launch-granted-again-starts-from-its-base`).
+
+#### Scenario: A base place's launch offered again
+
+- **WHEN** the engine scenario `a_newer_lease_goes_on_from_a_kept_branch` offers the launch of `train--spring`, whose branch holds work that `main` lacks, at lease 2
+- **THEN** the fake merge queue logs one open and no close, and the new place stands on `train/spring` at the head it had
 
 ### Requirement: Status says what a base place waits on
 
@@ -828,3 +848,21 @@ Where the newest entry is another than the one an open take holds, the settle SH
 
 - **WHEN** the fake merge queue no longer holds the entry of `train--spring`'s open take, a settle runs while the merge queue cannot be read, and another once it can
 - **THEN** the first settle leaves the take open, the second holds it refused saying that the merge queue no longer holds its entry and launches nothing, and the caller's second ask is taken as take 2 (212)
+
+### Requirement: A fix carries its base place's rules
+
+The fix that flume launches for a base place SHALL name the rules that the base place's launch named, in the same order.
+
+#### Scenario: A fix of a bolt with rules
+
+- **WHEN** the engine scenario "piece rules: a bolt's fix gets them" launches a base place with a rule, and its submission fails so that flume launches its fix
+- **THEN** the fix's place names that rule, and the sources of its agent's context are given that name
+
+### Requirement: A base place's fix gets its goals and its intent's words
+
+A fix that Flume launches for a base place SHALL be launched with the goals that the base place's launch gave, and with the words that the base place keeps of its intent, their source and version with them. Where the base place's goals are its repository's or none, the fix SHALL take its own by a launch's order.
+
+#### Scenario: A fix of a base place with goals
+
+- **WHEN** the engine scenario "standing prompt: a fix carries its base place's goals and intent" has a forecast conflict launch the fix of a base place launched with goals and an intent's words, and of one whose goals are the repository's
+- **THEN** the first fix's agent starts with the base place's goals and words, and the second's with the repository's goals as its own launch reads them

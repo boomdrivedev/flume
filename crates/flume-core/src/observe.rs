@@ -19,8 +19,9 @@
 //! by the start's identity, and armed again at the first observation of
 //! the settle after one that read its sender lost; none is armed for a
 //! start whose record holds its exit, which is final
-//! (an-agent-lives-until-its-machine-sends-its-exit). Each watch wakes the
-//! engine's wake, which flume host sets, and settles nothing
+//! (an-agent-lives-until-its-machine-sends-its-exit). Each watch hands the
+//! end that it hears, with its start and its place, to what flume host
+//! gave the engine for them, and settles nothing
 //! (no-terminal-settles-a-place).
 //!
 //! flume host's start observes every live start before it watches for
@@ -35,7 +36,7 @@ use crate::machine::asks::runs::ObservationsRecorded;
 use crate::{lock, Engine, QUIET_LIMIT};
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// How deep an observation reads: whether the agent lives alone, which
@@ -62,13 +63,30 @@ pub struct HostStarted {
 
 /// The watches the engine armed, each by its start's identity and secret,
 /// so a place made again under a name gone never reads an earlier start's
-/// watch, the wake each calls, and how many settles began: flume host's one
+/// watch, what takes the ends they hear, and how many settles began: flume host's one
 /// memory, which it gives every engine it builds, or an engine's own.
+///
+/// It keeps too the last state that a terminal gave of each start's agent,
+/// status's readings among them, until the start's exit. That is a clue of
+/// what the agent does, and no step decides by it
+/// (one-observation-says-whether-a-starts-agent-lives).
 #[derive(Default)]
 pub struct Watches {
     held: Mutex<BTreeMap<(Identity, String), Kept>>,
-    wake: Arc<Mutex<Option<Wake>>>,
+    ends: Arc<Mutex<Option<Ends>>>,
+    last: Mutex<BTreeMap<(Identity, String), AgentState>>,
     settles: AtomicU64,
+    /// Each exit that a settle read from a kept watch whose wake had told
+    /// nobody of it by then.
+    untold: Mutex<Vec<Untold>>,
+}
+
+/// An exit that a settle read before anybody was told of it.
+struct Untold {
+    place: PlaceId,
+    start: Identity,
+    at: Seconds,
+    told: Arc<AtomicBool>,
 }
 
 /// One watch kept, and the settle that first read its sender lost, none
@@ -76,19 +94,56 @@ pub struct Watches {
 struct Kept {
     watch: Box<dyn Watch>,
     lost_at: Option<u64>,
+    /// Whether its wake handed the end on.
+    told: Arc<AtomicBool>,
 }
 
 impl Watches {
-    /// The wake each watch is given: whatever wake the engine's `on_exit`
-    /// set when it is called, nothing before.
-    fn waker(&self) -> Wake {
-        let wake = self.wake.clone();
+    /// The wake that the watch on the start `start` of the place `place` is
+    /// given: it hands that start's end to whatever the engine's `on_exit`
+    /// set when it is called, and to nothing before. `told` says so once it
+    /// did.
+    fn waker(&self, place: &PlaceId, start: &Identity, told: &Arc<AtomicBool>) -> Wake {
+        let (ends, told) = (self.ends.clone(), told.clone());
+        let end = AgentEnd {
+            place: place.clone(),
+            start: start.clone(),
+        };
         Arc::new(move || {
-            let wake = lock(&wake).clone();
-            if let Some(wake) = wake {
-                wake();
+            let ends = lock(&ends).clone();
+            if let Some(ends) = ends {
+                told.store(true, Ordering::SeqCst);
+                ends(end.clone());
             }
         })
+    }
+
+    /// Notes that a settle at `at` read the exit of `start`, of the place
+    /// `place`, from its watch, where `told` says that nobody was told of it.
+    /// Its wake can be under way, so what it says later counts.
+    fn reads_exit(&self, place: &PlaceId, start: &Identity, at: Seconds, told: &Arc<AtomicBool>) {
+        let mut untold = lock(&self.untold);
+        if !told.load(Ordering::SeqCst) && !untold.iter().any(|of| of.start == *start) {
+            untold.push(Untold {
+                place: place.clone(),
+                start: start.clone(),
+                at,
+                told: told.clone(),
+            });
+        }
+    }
+
+    /// Takes each exit that a settle before `now` read from a watch and that
+    /// nobody was told of since.
+    pub(crate) fn never_told(&self, now: Seconds) -> Vec<(PlaceId, Identity)> {
+        let mut untold = lock(&self.untold);
+        untold.retain(|of| !of.told.load(Ordering::SeqCst));
+        let (before, later) = std::mem::take(&mut *untold)
+            .into_iter()
+            .partition(|of| of.at < now);
+        *untold = later;
+        let before: Vec<Untold> = before;
+        before.into_iter().map(|of| (of.place, of.start)).collect()
     }
 
     /// Whether a watch is held for `identity`.
@@ -97,8 +152,27 @@ impl Watches {
         lock(&self.held).keys().any(|(held, _)| held == identity)
     }
 
-    /// Drops each watch of `identity`, ending whatever it holds.
+    /// Keeps `state` as the last known one of the agent of `start`, unless
+    /// the start is exited.
+    pub(crate) fn note(&self, start: &StartHeld, state: AgentState) {
+        if !start.exited() {
+            let key = (start.identity.clone(), start.secret.0.clone());
+            lock(&self.last).insert(key, state);
+        }
+    }
+
+    /// The last known state of the agent of `start`, unknown where no
+    /// terminal gave one since flume host started.
+    pub(crate) fn last_known(&self, start: &StartHeld) -> AgentState {
+        let key = (start.identity.clone(), start.secret.0.clone());
+        let last = lock(&self.last).get(&key).copied();
+        last.unwrap_or(AgentState::Unknown)
+    }
+
+    /// Drops each watch of `identity`, ending whatever it holds, and its
+    /// agent's last known state.
     pub(crate) fn forget(&self, identity: &Identity) {
+        lock(&self.last).retain(|(held, _), _| held != identity);
         let dropped: Vec<Kept> = {
             let mut held = lock(&self.held);
             let keys: Vec<(Identity, String)> = held
@@ -166,6 +240,102 @@ impl Drop for Seeing<'_> {
     }
 }
 
+/// What the terminal answered of the agents of each place that this engine
+/// settles now, by the start's identity and secret, so one settle asks it
+/// once of its own place's agent. An act on an agent forgets its answer,
+/// and nothing is kept outside a settle.
+#[derive(Default)]
+pub(crate) struct Asked(Mutex<AskedOf>);
+
+#[derive(Default)]
+struct AskedOf {
+    /// Each settle that runs, by the place it settles.
+    settles: Vec<PlaceNamed>,
+    answers: BTreeMap<(Identity, String), AgentState>,
+}
+
+/// A place as its agents' identities name it: its short name and its
+/// repository's id, none while the place has no start.
+#[derive(Clone, PartialEq, Eq)]
+struct PlaceNamed {
+    short: String,
+    repository: Option<String>,
+}
+
+impl PlaceNamed {
+    fn holds(&self, agent: &Identity) -> bool {
+        self.short == agent.place
+            && self
+                .repository
+                .as_ref()
+                .is_none_or(|repository| *repository == agent.repository)
+    }
+}
+
+impl Asked {
+    /// What the terminal answered of the agent of `start` in this settle.
+    pub(crate) fn answer(&self, start: &StartHeld) -> Option<AgentState> {
+        let key = (start.identity.clone(), start.secret.0.clone());
+        lock(&self.0).answers.get(&key).copied()
+    }
+
+    /// Keeps `state` while a settle of the start's own place runs.
+    pub(crate) fn keep(&self, start: &StartHeld, state: AgentState) {
+        let mut asked = lock(&self.0);
+        if asked
+            .settles
+            .iter()
+            .any(|place| place.holds(&start.identity))
+        {
+            let key = (start.identity.clone(), start.secret.0.clone());
+            asked.answers.insert(key, state);
+        }
+    }
+
+    /// Forgets the answer of the agent of `start`, and gives it.
+    pub(crate) fn forget(&self, start: &StartHeld) -> Option<AgentState> {
+        let key = (start.identity.clone(), start.secret.0.clone());
+        lock(&self.0).answers.remove(&key)
+    }
+
+    /// Forgets every answer, as flume waited since.
+    pub(crate) fn forget_all(&self) {
+        lock(&self.0).answers.clear();
+    }
+
+    /// Keeps the answers of the agents of `held`'s place until the guard it
+    /// gives drops, none of them from before.
+    pub(crate) fn settles(&self, held: &HeldState) -> AskedWhile<'_> {
+        let mut starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
+        let place = PlaceNamed {
+            short: held.place.short(),
+            repository: starts.next().map(|start| start.identity.repository.clone()),
+        };
+        let mut asked = lock(&self.0);
+        asked.answers.retain(|(agent, _), _| !place.holds(agent));
+        asked.settles.push(place.clone());
+        AskedWhile { asked: self, place }
+    }
+}
+
+/// One settle's keeping of its terminal's answers.
+pub(crate) struct AskedWhile<'a> {
+    asked: &'a Asked,
+    place: PlaceNamed,
+}
+
+impl Drop for AskedWhile<'_> {
+    fn drop(&mut self) {
+        let mut asked = lock(&self.asked.0);
+        if let Some(at) = asked.settles.iter().position(|place| *place == self.place) {
+            asked.settles.remove(at);
+        }
+        asked
+            .answers
+            .retain(|(agent, _), _| !self.place.holds(agent));
+    }
+}
+
 /// The watch of an agent whose terminal no profile answers for: its sender
 /// out of reach, naming why, and its wake never called.
 pub(crate) struct Unreached(pub String);
@@ -179,6 +349,20 @@ impl Watch for Unreached {
 }
 
 impl Engine {
+    /// Forgets what this pass read of the agent of `start`, whose answer it
+    /// gives, and of git's history, before an act on that agent.
+    pub(crate) fn acts_on(&self, start: &StartHeld) -> Option<AgentState> {
+        self.history.anew();
+        self.asked.forget(start)
+    }
+
+    /// Forgets what this pass read of every agent and of git's history, as
+    /// flume waited since.
+    pub(crate) fn reads_anew(&self) {
+        self.history.anew();
+        self.asked.forget_all();
+    }
+
     /// The observation of `start`'s agent in the place `id`, read as deep
     /// as `look` says.
     pub fn observe(&self, id: &PlaceId, start: &StartHeld, look: Look) -> Observation {
@@ -207,7 +391,11 @@ impl Engine {
     /// once.
     pub(crate) fn life(&self, id: &PlaceId, start: &StartHeld) -> Observation {
         let Some(seen) = lock(&self.seen).clone() else {
-            return self.life_now(id, start);
+            let life = self.life_now(id, start);
+            if life.exited() && !start.exited() {
+                self.history.exit_heard(start);
+            }
+            return life;
         };
         let key = (start.identity.clone(), start.secret.0.clone());
         if let Some(life) = lock(&seen.0).get(&key) {
@@ -251,7 +439,7 @@ impl Engine {
                 exit: Exit::Rebooted,
             };
         }
-        match self.heard(start) {
+        match self.heard(id, start) {
             Heard::Nothing => Observation::lives(),
             Heard::NotYet if self.host.now() >= start.started_at + self.limit_of(id, start) => {
                 Observation::Exited {
@@ -285,10 +473,10 @@ impl Engine {
             .unwrap_or(QUIET_LIMIT)
     }
 
-    /// What `start`'s watch heard, arming it first where none is held; a
+    /// What the watch on `start`, a start of the place `id`, heard, arming it first where none is held; a
     /// watch whose sender an earlier settle read lost is dropped and armed
     /// again, the one read that may hear the exit at once.
-    fn heard(&self, start: &StartHeld) -> Heard {
+    fn heard(&self, id: &PlaceId, start: &StartHeld) -> Heard {
         let settle = self.watches.settles.load(Ordering::SeqCst);
         let key = (start.identity.clone(), start.secret.0.clone());
         {
@@ -303,6 +491,12 @@ impl Engine {
                         kept.lost_at = Some(settle);
                         return heard;
                     }
+                    (Heard::Exited { .. }, _) => {
+                        let (now, told) = (self.host.now(), kept.told.clone());
+                        let start = &start.identity;
+                        self.watches.reads_exit(id, start, now, &told);
+                        return heard;
+                    }
                     _ => return heard,
                 }
             }
@@ -310,14 +504,35 @@ impl Engine {
         // Armed out of the lock, as arming is a bounded call on the
         // terminal; where another observation armed it meanwhile, its
         // watch is kept and this one dropped.
-        let watch = self.agent_on(start).watch(self.watches.waker());
+        let told = Arc::new(AtomicBool::new(false));
+        let wake = self.watches.waker(id, &start.identity, &told);
+        let watch = self.agent_on(start).watch(wake.clone());
         let heard = watch.heard();
-        let mut held = lock(&self.watches.held);
-        if let Some(kept) = held.get(&key) {
-            return kept.watch.heard();
+        {
+            let mut held = lock(&self.watches.held);
+            if let Some(kept) = held.get(&key) {
+                return kept.watch.heard();
+            }
+            let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
+            held.insert(
+                key,
+                Kept {
+                    watch,
+                    lost_at,
+                    told: told.clone(),
+                },
+            );
         }
-        let lost_at = matches!(heard, Heard::Lost { .. }).then_some(settle);
-        held.insert(key, Kept { watch, lost_at });
+        // A terminal gives an agent that ended before its watch was armed a
+        // watch that calls no wake. A settle of the start's own place that
+        // armed it takes the exit now; any other reader hands the end on.
+        if matches!(heard, Heard::Exited { .. }) {
+            if lock(&self.settling).contains(id) {
+                told.store(true, Ordering::SeqCst);
+            } else if !told.load(Ordering::SeqCst) {
+                wake();
+            }
+        }
         heard
     }
 
@@ -426,10 +641,11 @@ impl Engine {
         (self.stands(&held.place.id, start) != AgentState::Stopped).then_some((index, start))
     }
 
-    /// The wake every watch calls when it hears an exit or loses its
-    /// sender: flume host's, which settles; none until it is set.
-    pub fn on_exit(&self, wake: Wake) {
-        *lock(&self.watches.wake) = Some(wake);
+    /// Gives every watch `ends`, which takes the end of each agent that one
+    /// hears exit or whose sender it loses: flume host's, which settles the
+    /// end's place; none until it is set.
+    pub fn on_exit(&self, ends: Ends) {
+        *lock(&self.watches.ends) = Some(ends);
     }
 
     /// flume host's start, before it watches for anything else. It
@@ -448,8 +664,9 @@ impl Engine {
         let mut started = HostStarted::default();
         let mut exited: BTreeMap<PlaceId, Vec<Identity>> = BTreeMap::new();
         let mut unknown: Vec<PlaceId> = vec![];
-        for read in self.store.read_every() {
-            let held = read.state;
+        // From here on memory holds every place.
+        self.know_every();
+        for held in self.known() {
             // A tidied place's tidy ended every agent of it.
             if matches!(held.phase, Phase::Tidied { .. }) {
                 continue;
@@ -565,7 +782,6 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::telemetry::tests::World;
-    use std::sync::atomic::AtomicUsize;
 
     /// The place `fix--<name>` launched and settled until its stage began,
     /// over one engine, with its id and its start as held.
@@ -647,6 +863,33 @@ mod tests {
         assert!(
             world.agent.log.of("live").is_empty() && world.terminal.log.of("process").is_empty(),
             "no process read and no agent asked whether it lives"
+        );
+    }
+
+    /// stage-runs' "An agent's exit SHALL end what is known of it".
+    #[test]
+    fn an_exit_forgets_the_last_known_state() {
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        world
+            .terminal
+            .set_state(&start.identity, AgentState::Working);
+        engine.observe(&id, &start, Look::Whole);
+        assert_eq!(engine.watches.last_known(&start), AgentState::Working);
+        let mut again = start.clone();
+        again.secret = Secret("another start's".into());
+        assert_eq!(
+            engine.watches.last_known(&again),
+            AgentState::Unknown,
+            "a start of the same identity made again"
+        );
+        world.terminal.kill(&start.identity);
+        engine.settle(Some(&id));
+        assert_eq!(
+            engine.watches.last_known(&start),
+            AgentState::Unknown,
+            "once its exit is written"
         );
     }
 
@@ -801,7 +1044,7 @@ mod tests {
     }
 
     #[test]
-    fn observe_each_exit_wakes_the_engines_wake() {
+    fn observe_each_exit_names_its_start_and_its_place() {
         let world = World::new();
         let engine = world.engine();
         let (id, start) = begun(&world, &engine, "one");
@@ -809,21 +1052,57 @@ mod tests {
             engine.observe(&id, &start, Look::Life),
             Observation::lives()
         );
-        let woken = Arc::new(AtomicUsize::new(0));
-        let counter = woken.clone();
-        engine.on_exit(Arc::new(move || {
-            counter.fetch_add(1, Ordering::SeqCst);
-        }));
+        let (other, second) = begun(&world, &engine, "two");
+        assert_eq!(
+            engine.observe(&other, &second, Look::Life),
+            Observation::lives()
+        );
+        let heard: Arc<Mutex<Vec<AgentEnd>>> = Arc::default();
+        let hears = heard.clone();
+        engine.on_exit(Arc::new(move |end| lock(&hears).push(end)));
         world.terminal.kill(&start.identity);
         assert_eq!(
-            woken.load(Ordering::SeqCst),
-            1,
-            "the wake set after its arm"
+            *lock(&heard),
+            [AgentEnd {
+                place: id.clone(),
+                start: start.identity.clone(),
+            }],
+            "the end of the one start, taken by what was set after its arm"
         );
         assert_eq!(
             engine.observe(&id, &start, Look::Life),
             Observation::Exited { exit: Exit::Ended }
         );
+    }
+
+    /// The settling spec's scenario "An agent that ended while flume host was
+    /// down".
+    #[test]
+    fn an_exit_found_as_its_watch_is_armed_is_no_fault() {
+        let world = World::new();
+        let (one, first) = begun(&world, &world.engine(), "one");
+        let (two, second) = begun(&world, &world.engine(), "two");
+        world.host.restart();
+        world.terminal.kill(&first.identity);
+        let engine = world.engine();
+        let heard: Arc<Mutex<Vec<AgentEnd>>> = Arc::default();
+        let hears = heard.clone();
+        engine.on_exit(Arc::new(move |end| lock(&hears).push(end)));
+        assert_eq!(engine.on_host_start().closed, 1);
+        let end = AgentEnd {
+            place: one,
+            start: first.identity,
+        };
+        assert_eq!(*lock(&heard), [end], "handed on once, by the host's start");
+        // The second's watch is lost with its agent, and its place's own
+        // settle arms the next one.
+        engine.forget_watch(&second.identity);
+        world.terminal.kill(&second.identity);
+        lock(&heard).clear();
+        engine.settle(Some(&two));
+        assert_eq!(*lock(&heard), [], "the settle took it");
+        let later = world.host.now() + 60;
+        assert_eq!(engine.watches.never_told(later), [], "no fault");
     }
 
     #[test]
@@ -846,6 +1125,28 @@ mod tests {
         let recorded = held.stages[0].start.as_ref().expect("its start");
         assert_eq!(held.stages[0].state, StageState::Stopped);
         assert!(recorded.hibernated.is_none(), "{recorded:?}");
+    }
+
+    #[test]
+    fn a_callers_stop_adds_no_end_to_a_stage_that_its_agents_exit_ended() {
+        // A caller's stop read the stage starting, and closed its agent. The
+        // settle of that exit ended the stage before the stop wrote.
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        let of = &start.identity;
+        let stopped = crate::machine::asks::runs::StartEnds::PlaceOver;
+        assert_eq!(engine.end_start_or_why(&id, of, stopped, None), Ok(()));
+        let read = StageEnd {
+            screen: Some("the agent waits".into()),
+            ..StageEnd::default()
+        };
+        let by_caller = crate::machine::asks::runs::StartEnds::StoppedByCaller;
+        let ended = engine.end_start_or_why(&id, of, by_caller, Some(read));
+        assert_eq!(ended, Ok(()), "the stop is not refused");
+        let held = world.store.held(&id).expect("the place");
+        assert_eq!(held.stages[0].state, StageState::Stopped);
+        assert_eq!(held.stages[0].end, None);
     }
 
     #[test]
@@ -912,12 +1213,7 @@ mod tests {
         world.store.again(&one, |held| {
             held.stages[0].state = StageState::Starting;
             if let Some(start) = held.stages[0].start.as_mut() {
-                start.observed = None;
-                start.prompt = Prompt {
-                    text: start.prompt.text.clone(),
-                    ..Prompt::default()
-                };
-                start.begun_at = None;
+                flume_fakes::not_begun(start);
             }
         });
         world.agent.set_started(&first.identity, Reading::No);

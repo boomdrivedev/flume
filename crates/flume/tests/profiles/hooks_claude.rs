@@ -457,11 +457,6 @@ impl Host {
             &agent.identity,
         )
     }
-
-    /// Every file under flume's state directory and its text.
-    fn state(&self) -> Vec<(PathBuf, Vec<u8>)> {
-        files_under(self.path("state"))
-    }
 }
 
 /// Every file under `dir` and its text.
@@ -628,17 +623,33 @@ fn the_started_and_received_acks() {
     let wanted = flume::profiles::agent::claude::digest("go on with the parser");
     assert_eq!(record.received(&wanted), Some(true), "the prompt's digest");
 
-    // An ack without the start's secret is refused, and writes nothing.
+    // An ack without the start's secret is refused, and writes nothing. An ack
+    // that is taken leaves a message in the place's own folder, which flume
+    // host moves into the start's record. flume host writes files of its own
+    // meanwhile, so these two alone are read, the message first.
+    let messages = || -> Vec<PathBuf> {
+        let folder = StateDir::at(host.path("state/flume")).folder(&PlaceId::new(&agent.place));
+        let left = files_under(Path::new(&folder).join(flume::messages::MESSAGES));
+        left.into_iter().map(|(path, _)| path).collect()
+    };
     let mut wrong = agent.env();
     wrong[1].1 = "not-the-secret".into();
-    let before = host.state();
+    let before = messages();
     host.hook_in(
         &agent,
         "user-prompt-submit",
         json!({ "prompt": "x" }),
         &wrong,
     );
-    assert_eq!(host.state(), before, "an ack without the secret wrote");
+    let mut left = messages();
+    left.retain(|path| !before.contains(path));
+    assert_eq!(left, Vec::<PathBuf>::new(), "the messages of a refused ack");
+    let refused = flume::profiles::agent::claude::digest("x");
+    assert_eq!(
+        record.received(&refused),
+        Some(false),
+        "an ack without the secret was taken"
+    );
     let refused = host.flume(&["ack", "received", "--digest", "abc"], &[], "");
     assert_eq!(refused.code, 1, "{}", refused.out);
 }
@@ -908,7 +919,16 @@ fn a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent() {
     // The hook asks a silent flume host for the settle for a bound of its
     // own, so its block of the prompt reaches Claude Code in time
     // (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+    // The person's own settings hold their consent to the mode, without which
+    // a start in it is refused
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     let host = Host::new("silent-mode");
+    std::fs::create_dir_all(host.path("home/.claude")).expect("the person's Claude Code folder");
+    std::fs::write(
+        host.path("home/.claude/settings.json"),
+        json!({ "skipDangerousModePermissionPrompt": true }).to_string(),
+    )
+    .expect("the person's settings");
     let agent = host.launch_with("fix", &["--agent", "mode=full"]);
     let _held = host.hold_flume_host();
     let ran = hook_in_time(

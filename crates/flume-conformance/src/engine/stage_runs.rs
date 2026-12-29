@@ -757,20 +757,20 @@ fn facts_never_paired_across_heads(_: &()) -> Outcome {
     world.history.log.clear();
     world.change.log.clear();
     let status = world.status(&id)?;
-    ensure_eq!(
-        status.head,
-        Some(unticked.clone()),
-        "the head the facts were read at"
-    );
+    let reads_of_the_new_head = || {
+        let logs = [world.history.log.calls(), world.change.log.calls()];
+        let calls = logs.into_iter().flatten();
+        calls.filter(|call| call.contains(&unticked.0)).count()
+    };
+    ensure_eq!(status.head, Some(base), "the head the facts were read at");
     ensure_eq!(status.delivered, Some(false), "delivered");
+    ensure_eq!(reads_of_the_new_head(), 0, "facts read at the new head");
+    let status = world.status(&id)?;
+    ensure_eq!(status.head, Some(unticked.clone()), "the next read's head");
+    ensure_eq!(status.delivered, Some(false), "delivered at the new head");
     ensure!(
-        world
-            .change
-            .log
-            .calls()
-            .iter()
-            .any(|call| call.contains(&unticked.0)),
-        "the change was not read again at the new head: {:?}",
+        reads_of_the_new_head() > 0,
+        "the next read took the old head's facts: {:?}",
         world.change.log.calls()
     );
     Ok(())
@@ -947,6 +947,7 @@ fn s23_a_conversation_over_an_hour(_: &()) -> Outcome {
     }
     ensure_eq!(closes(&world.terminal.log), 0, "agents ended");
     world.terminal.set_state(&work, AgentState::Waiting);
+    world.keeps(&id);
     let finished = world.engine.finish(&id, false);
     ensure!(
         finished.refusal().is_none(),

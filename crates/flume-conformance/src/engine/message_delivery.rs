@@ -15,8 +15,8 @@ use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
-    way_to_stop_short, Answer, MessageState, MessageWaits, PendingMessage, Retry,
-    UndeliveredMessage,
+    way_to_stop_short, Answer, MessageState, MessageWaits, MessageWaitsUntil, PendingMessage,
+    Retry, UndeliveredMessage,
 };
 use flume_fakes::Plan;
 use flume_seams::*;
@@ -747,8 +747,11 @@ fn while_the_stage_waits_on_an_answer(_: &()) -> Outcome {
     world.settle(&run);
     ensure_eq!(
         world.agent.posted(&agent),
-        vec![world.notice("east/planner", &[&key])?],
-        "the notices once answered"
+        vec![
+            "The question: Which queue?\n\nThe answer: the main queue".to_string(),
+            world.notice("east/planner", &[&key])?,
+        ],
+        "the answer, then the notices once answered"
     );
     Ok(())
 }
@@ -766,9 +769,13 @@ fn while_an_answer_is_handed(_: &()) -> Outcome {
         StopKind::NeedsAnswer,
     )?;
     world.settle(&run);
-    // The agent works as the answer comes, so the act sleeps with the start
-    // marked; the message and a settle come meanwhile.
+    // The agent works as the answer comes, and its channel is not reached, so
+    // the act waits to type with the start marked; the message and a settle
+    // come meanwhile, once the channel would take a notice again.
     does(&world, &agent, AgentState::Working);
+    world
+        .agent
+        .channel_not_reached(&agent, Some("its socket is gone"));
     let key = recorded(&world, "east/planner", "operator", "a note")?;
     let met = Arc::new(Mutex::new(None));
     let seen = met.clone();
@@ -776,6 +783,7 @@ fn while_an_answer_is_handed(_: &()) -> Outcome {
     let (terminal, posts) = (world.terminal.clone(), world.agent.clone());
     let (place, who) = (run.clone(), agent.clone());
     world.host.at_next_sleep(move || {
+        posts.channel_not_reached(&who, None);
         drop(engine.settle(Some(&place)));
         let marked = store.held(&place).is_some_and(|held| {
             held.stages
@@ -1793,6 +1801,7 @@ fn status_gives_each_message(_: &()) -> Outcome {
     let id = fix_for(&world, "one", &["ops"])?;
     let agent = code("one", 1);
     let address = world.address(&id)?;
+    let sent = world.host.now();
     let first = world.message(&id, "ops", "the first")?;
     let confirmed = world
         .engine()
@@ -1810,6 +1819,19 @@ fn status_gives_each_message(_: &()) -> Outcome {
     let third = world.message(&id, "ops", "the third")?;
     let given = world.status(&id)?;
     ensure_eq!(given.agent_address, Some(address), "the agent's address");
+    ensure_eq!(
+        given
+            .messages
+            .iter()
+            .map(|message| (message.at, message.waits_until))
+            .collect::<Vec<_>>(),
+        vec![
+            (sent, None),
+            (sent, Some(MessageWaitsUntil::Confirmed)),
+            (world.host.now(), Some(MessageWaitsUntil::Confirmed)),
+        ],
+        "when each was sent, and until when it waits"
+    );
     ensure_eq!(
         given
             .messages

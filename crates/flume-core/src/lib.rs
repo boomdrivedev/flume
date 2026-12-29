@@ -19,15 +19,16 @@ mod answer;
 mod answer_takes;
 pub mod atoms;
 mod base;
-mod base_settles;
 mod batch;
 mod chart;
 mod clones;
 mod clues;
 pub mod command;
+mod context;
 mod deliver;
 pub mod deliveries;
 pub mod doors;
+mod drafts;
 pub mod drive;
 mod end;
 mod ends;
@@ -35,6 +36,7 @@ mod fixes;
 mod glob;
 mod held;
 mod hibernate;
+mod history_once;
 mod holds;
 mod joined;
 mod kinds_lock;
@@ -46,6 +48,7 @@ mod list;
 mod live;
 mod live_controls;
 pub mod machine;
+mod merge_requests;
 pub mod message;
 mod notes;
 mod observe;
@@ -53,6 +56,7 @@ mod offers;
 mod open;
 mod open_sessions;
 mod own;
+mod parts;
 mod pending;
 mod prompt;
 mod question_moves;
@@ -72,17 +76,22 @@ mod standing_role;
 mod start;
 mod start_record;
 mod status;
+mod subject;
 mod submit;
 mod take;
+mod talk_round;
 mod telemetry;
 mod terminals;
 mod tidy;
 mod turned;
+mod typed;
 mod uncarried;
 mod unread;
 mod unsettled;
 mod wait;
 mod wake;
+mod wakes;
+mod withdraw;
 mod worktree_claims;
 
 pub use accounts::{FRESH, NONE_REPORTED, NO_WINDOWS, RESET_NEAR, THRESHOLD};
@@ -90,24 +99,29 @@ pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use answer_takes::take_words;
-pub use base_settles::BaseSettles;
+pub use context::ContextsUnread;
 pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
-pub use joined::{Clock, HeldStates, Joined, Read, SharedState, Standing, Writes};
-pub use kinds_lock::{KindsLock, LockOf};
+pub use joined::{Clock, HeldStates, Joined, Read, Remembered, SharedState, Standing, Writes};
+pub use kinds_lock::{HeldKind, KindsHeld, KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
 pub use live_controls::ControlsDone;
+pub use merge_requests::{MergeAsk, MergesDone};
 pub use observe::{HostStarted, Look, Watches};
 pub use offers::{LeaseLapses, OffersDecided};
 pub use own::shaped_as_credential;
-pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
+pub use parts::{Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts};
+pub use prompt::{
+    group_name, standing_prompt, way_to_stop_short, INTENT_AGAIN, KINDS_WORDS, LAYERS_APART,
+    ONE_WAY_TO_ASK, WORDS_GIVEN,
+};
 pub use question_moves::{MemberMove, MovesDone};
 pub use refresh::Refresh;
-pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
-pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
+pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext, RelayStands};
+pub use repository::{KindLands, MergeQueueBound, RepositoryPart, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use settle::WatchBegun;
 pub use start_record::{
@@ -116,7 +130,9 @@ pub use start_record::{
     STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
 };
 pub use turned::TAKE_GONE;
+pub use typed::question_notes;
 pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
+pub use wakes::{ClaimsAt, QueueChanges};
 pub use worktree_claims::WorktreeClaims;
 
 use flume_seams::{
@@ -194,7 +210,8 @@ pub struct Engine {
     /// each place's events to, in the store of its drive
     /// (a-places-drive-is-the-one-its-launch-names).
     drives: Arc<dyn DriveStores>,
-    history: Arc<dyn History>,
+    /// Git's history, which a pass over a place reads once.
+    history: history_once::HistoryOnce,
     host: Arc<dyn Host>,
     /// The host's fetcher, through which each act reads the head of its
     /// base and a launch records a default branch the copy lacks; none in
@@ -211,6 +228,10 @@ pub struct Engine {
     /// settle that settles its own place again takes it no second time
     /// (flume-host-decides-each-places-events-in-turn).
     settling: Mutex<BTreeSet<PlaceId>>,
+    /// The places that this engine is dropping, or ending as done, whose
+    /// work the settle before the act neither submits nor ends by itself
+    /// (a-drop-or-a-done-makes-the-work-over).
+    ending: Mutex<BTreeSet<PlaceId>>,
     /// Where flume host runs a launch's readiness beside the task of its
     /// place; none in an engine that runs it within the launch, as the
     /// engine over the fakes and each command's do
@@ -240,6 +261,10 @@ pub struct Engine {
     /// one memory, which it gives every engine it builds, or the engine's
     /// own.
     lapses: Arc<LeaseLapses>,
+    /// Each stage that waits since a source of its context could not be asked:
+    /// flume host's one memory, which it gives every engine it builds, or
+    /// the engine's own.
+    unread_contexts: Arc<ContextsUnread>,
     /// The watch armed on each start's agent's exit, and the wake each
     /// calls: flume host's one memory, which it gives every engine it
     /// builds, or the engine's own
@@ -252,11 +277,27 @@ pub struct Engine {
     /// now reads through, so it reads each start's watch once; none
     /// outside a status (one-observation-says-whether-a-starts-agent-lives).
     seen: Mutex<Option<Arc<observe::Seen>>>,
+    /// What the terminal answered of the agents of the place that this
+    /// engine settles now, none outside a settle.
+    asked: observe::Asked,
+    /// What a settle that names no place read of the branches with nothing
+    /// submitted, none outside such a settle.
+    unsubmitted: submit::Unsubmitted,
+    /// Takes in what a place's agent left for flume host, which a step
+    /// calls once it reads the agent exited and before it judges the
+    /// start, and a stop-short before it reads its prompt's receipt; none in an engine whose agents leave nothing
+    /// (every-step-of-a-start-reads-whether-its-agent-lives-first).
+    left: Option<Left>,
 }
 
 /// The repositories and bases whose queue a command, or one watch's
 /// settle, drove a round of.
 pub type Stepped = Arc<Mutex<BTreeSet<(String, String)>>>;
+
+/// How flume host takes in what the agent of a place left in the place's
+/// folder: it gives what it refused, in words for flume's log. It can be
+/// called within the place's settle, so it neither settles nor waits on a settle.
+pub type Left = Arc<dyn Fn(&Engine, &PlaceId) -> Vec<String> + Send + Sync>;
 
 /// How flume host runs work beside the task of a place: it runs each piece
 /// given it in a core of its own, a launch's readiness and its conclusion
@@ -382,22 +423,27 @@ impl Engine {
             terminal,
             store: Arc::new(joined),
             drives,
-            history,
+            history: history_once::HistoryOnce::new(history),
             host,
             fetcher: None,
             defaults,
             telemetry: Arc::new(flume_seams::telemetry::Off),
             stepped: Stepped::default(),
             settling: Mutex::default(),
+            ending: Mutex::default(),
             beside: None,
             reading: Arc::default(),
             claims: Arc::new(HeldClaims::default()),
             submitter: None,
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
+            unread_contexts: Arc::default(),
             watches: Arc::default(),
             turns: None,
             seen: Mutex::default(),
+            asked: observe::Asked::default(),
+            unsubmitted: submit::Unsubmitted::default(),
+            left: None,
         }
     }
 
@@ -416,6 +462,28 @@ impl Engine {
         Engine {
             beside: Some(beside),
             ..self
+        }
+    }
+
+    /// The engine taking in through `left` what a place's agent left, once
+    /// a step reads that agent exited or the agent stops short, as flume
+    /// host's own do.
+    pub fn with_left(self, left: Left) -> Engine {
+        Engine {
+            left: Some(left),
+            ..self
+        }
+    }
+
+    /// Takes in what the agent of the place `id` left before its exit, so
+    /// the step that heard the exit reads the agent's record whole. The
+    /// exit can be heard before flume host takes in the agent's last
+    /// messages.
+    pub(crate) fn take_left(&self, id: &PlaceId) {
+        if let Some(left) = &self.left {
+            for words in left(self, id) {
+                self.log(&words);
+            }
         }
     }
 
@@ -473,6 +541,16 @@ impl Engine {
     /// `lapses`, flume host's one memory, shared by every engine it builds.
     pub fn with_lease_lapses(self, lapses: Arc<LeaseLapses>) -> Engine {
         Engine { lapses, ..self }
+    }
+
+    /// The engine keeping each stage that waits on a source of its context in
+    /// `unread_contexts`, flume host's one memory, shared by every engine it
+    /// builds.
+    pub fn with_unread_contexts(self, unread_contexts: Arc<ContextsUnread>) -> Engine {
+        Engine {
+            unread_contexts,
+            ..self
+        }
     }
 
     /// The engine keeping each start's watch in `watches`, flume host's
@@ -624,6 +702,10 @@ mod tests {
             claims_origin: None,
             launch_id: None,
             take_up: None,
+            title: None,
+            goals: None,
+            intent_brief: None,
+            rules: vec![],
             notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),
@@ -639,6 +721,7 @@ mod tests {
                 label: None,
                 fix: None,
                 fix_limit: None,
+                lands_as: None,
                 statechart: None,
             },
             declared: Declared::Flume,

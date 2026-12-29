@@ -13,7 +13,7 @@ and the program's transcript.
 
 The agent profile SHALL start an agent as `claude` in the place, with
 the plugin of the flume that started it loaded by `--plugin-dir`, the
-settings' model and instructions, an environment of the host user's
+settings' model, its standing prompt, an environment of the host user's
 login environment with its account's variables over it, and
 `FLUME_AGENT`, `FLUME_SECRET`, `FLUME_PLACE` and `FLUME_STAGE`, the
 identity naming the repository by an id from its common git directory;
@@ -22,8 +22,8 @@ and the prompt as its argument under the printed command (29, 32, 33,
 
 #### Scenario: The command for a code stage
 
-- **WHEN** the profile gives the command for a stage with a model and instructions under an account giving `CLAUDE_CONFIG_DIR`
-- **THEN** it runs `claude` with `--plugin-dir`, `--model` and `--append-system-prompt-file`, naming a file of the start's own beside its record that holds the instructions as given, newlines and all, so no argument holds a newline, the account's `CLAUDE_CONFIG_DIR`, the four `FLUME_*` words, and nothing of the caller's session
+- **WHEN** the profile gives the command for a stage with a model and a standing prompt of many lines under an account giving `CLAUDE_CONFIG_DIR`
+- **THEN** it runs `claude` with `--plugin-dir`, `--model` and `--append-system-prompt-file`, naming a file of the start's own beside its record that holds the standing prompt as given, newlines and all, so no argument holds a newline, the account's `CLAUDE_CONFIG_DIR`, the four `FLUME_*` words, and nothing of the caller's session
 
 ### Requirement: Readings from the agent's own record
 
@@ -156,6 +156,15 @@ nothing else
 
 - **WHEN** the tools layer runs the pinned release's own code that builds the pattern for its paste tag, under the devenv shell's Bun
 - **THEN** the pattern's shape is the one flume's escape follows, each of its character classes matches the code points flume's does, and the release holds the escape's source fragments byte for byte
+
+### Requirement: The latest turn read from Claude Code's own record
+
+The Claude Code profile's `turn` SHALL read broken off where the StopFailure hook recorded the latest turn's failure, or where the last message is an API error's. It SHALL read ended where the start's own part of the transcript ends with a message that stopped for no tool, and under way where it ends otherwise. What `/exit` and a local command write SHALL count for no turn. It SHALL read unknown where the record or the transcript cannot be read.
+
+#### Scenario: A turn ended, broken off and under way
+
+- **WHEN** the transcript ends in turn with a message that stopped by itself, a prompt, a tool's call, a tool's result and an API error's message
+- **THEN** `turn` reads ended, under way three times, and broken off
 
 ### Requirement: A usage limit read from Claude Code's own words
 
@@ -332,6 +341,15 @@ neither where the start carries none (88, 179, C.4).
 - **WHEN** the profile gives the command for a start resuming the session `s-1`, and for a start resuming none
 - **THEN** the first holds `--resume s-1` beside `--plugin-dir`, and the second holds no `--resume` (88, 179)
 
+### Requirement: A failed turn's reason gives way to a later message
+
+The Claude Code profile SHALL give as an agent's last words the reason that the StopFailure hook recorded until the agent took another prompt and wrote a message after the failed turn, and then the last such message. A message from before the failed turn SHALL never take the reason's place. The hook SHALL say with the reason how long the transcript was when the turn failed; a reason with no such length SHALL stand (43).
+
+#### Scenario: Last words after a failed turn
+
+- **WHEN** an agent said `half way through the parser`, its turn then failed at a usage limit, and it then took another prompt and said `the parser is done`
+- **THEN** its last words are the limit's reason from the failed turn until its second message, and then `the parser is done` (43)
+
 ### Requirement: Each start reads only its own part of its transcript
 
 The Claude Code profile SHALL read own work, last words, asking's answer
@@ -393,42 +411,40 @@ where the date names none (151, C.4).
 
 ### Requirement: Claude Code's own settings passed by --settings
 
-The agent profile SHALL write the agent's resolved keys for `claude`, with flume's own `crossSessionInbound` set to `accept`, as one JSON object to `own-settings.json` in the start's folder, and start `claude` with `--settings` naming that file, where no layer gives a key too. It SHALL never pass a file a layer named. The release lays them over the user's, the project's and the local settings (88, 195, 196, C.4; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+The agent profile SHALL write the agent's resolved keys for `claude` with flume's own keys, `crossSessionInbound` as `accept` and those that hold the session to its list, as one JSON object to `own-settings.json` in the start's folder, and start `claude` with `--settings` naming that file. It SHALL never pass a file a layer named. The release lays them over the project's settings (88, 195, 196, C.4; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: The command for a stage with own settings
 
 - **WHEN** the profile gives the command for a stage whose resolved keys for `claude` give `tui = "fullscreen"` from a named file and `statusLine` from a table's `settings`
-- **THEN** it runs `claude` with `--settings <folder>/claude/<identity>/own-settings.json` after `--plugin-dir`, its files hold that path with both keys and `crossSessionInbound` `accept` as JSON, and its line names no path of the named file (S100, 196)
+- **THEN** it runs `claude` with `--settings <folder>/claude/<identity>/own-settings.json` after `--plugin-dir`, its files hold that path with both keys beside flume's own as JSON, and its line names no path of the named file (S100, 196)
 
 #### Scenario: The command for a stage with none
 
 - **WHEN** the profile gives the command for a stage whose settings give `claude` no key
-- **THEN** it runs `claude` with `--settings` naming its `own-settings.json`, which holds `crossSessionInbound` `accept` alone (195)
+- **THEN** it runs `claude` with `--settings` naming its `own-settings.json`, which holds flume's own keys alone (195)
 
 ### Requirement: Claude Code's reserved keys named
 
-The agent profile SHALL name as reserved, each with what owns it,
-Claude Code's `env`, `model`, `effortLevel` and
-`permissions.defaultMode`, its credential helpers `apiKeyHelper`, `awsAuthRefresh`,
-`awsCredentialExport`, `gcpAuthRefresh` and `otelHeadersHelper`, its
-sign-in keys `forceLoginMethod` and `forceLoginOrgUUID`,
-`disableAllHooks`, and `skipDangerousModePermissionPrompt` and
-`skipAutoPermissionPrompt`; and take every other key as written (34,
-144, 162, 172, 195, 197; core.12, core.30).
+The agent profile SHALL name as reserved, each with what owns it, the
+keys of Claude Code's settings that the account, the model, the effort,
+the mode, the account's sign-in, flume's plugin, a person's consent,
+flume's `memories` or the list of what a session holds gives, and take every other key as
+written (34, 144, 162, 172, 195, 197; core.12, core.30;
+`flume-gives-each-agent-only-the-servers-it-lists`).
 
 #### Scenario: Each reserved key
 
 - **WHEN** the profile's reserved keys are read
-- **THEN** they hold each of those keys, `permissions.defaultMode` by its path, each with its owner, the account, the model, the effort, the mode, the account's sign-in, flume's plugin or a person (195, 197)
+- **THEN** they hold `env`, `model`, `effortLevel`, `permissions.defaultMode` by its path, `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`, `forceLoginMethod`, `forceLoginOrgUUID`, `disableAllHooks`, `skipDangerousModePermissionPrompt`, `skipAutoPermissionPrompt` and `crossSessionInbound`, and, owned by the list of what a session holds, `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `disabledMcpjsonServers`, `allowedMcpServers`, `deniedMcpServers`, `skillOverrides`, `disableBundledSkills`, `enabledPlugins`, and, owned by flume's `memories`, `autoMemoryEnabled`, each with its owner (195, 197)
 
 #### Scenario: A people's settings file
 
 - **WHEN** a host's named file gives `tui = "fullscreen"`, `statusLine`, `hooks`, `env`, `permissions = { allow = ["Bash(git log:*)"], defaultMode = "bypassPermissions" }` and `skipDangerousModePermissionPrompt = true`
-- **THEN** the command's file holds `tui`, `statusLine`, `hooks` and `permissions = { allow = ["Bash(git log:*)"] }`, and no `env`, `defaultMode` or `skipDangerousModePermissionPrompt` (S100, 195)
+- **THEN** the command's file holds `tui`, `statusLine`, `hooks` and `permissions = { allow = ["Bash(git log:*)"] }`, and nothing of the file's `env`, no `defaultMode` and no `skipDangerousModePermissionPrompt` (S100, 195)
 
 #### Scenario: Keys taken as written
 
-- **WHEN** the profile is asked to take `statusLine`, `tui`, `hooks`, `permissions = { allow = ["Bash(git log:*)"] }` and `enableAllProjectMcpServers = true`
+- **WHEN** the profile is asked to take `statusLine`, `tui`, `hooks`, `permissions = { allow = ["Bash(git log:*)"] }` and `spinnerTipsEnabled = false`
 - **THEN** it takes them, and its command's file holds each as written (195)
 
 ### Requirement: A repository's tagline reaches Claude Code's settings file
@@ -538,6 +554,18 @@ saying what it found, and then to stop (28, 41, 131; core.31).
 
 - **WHEN** the profile's way to stop short is asked for the agent of a fix's code stage and for a change's verify stage
 - **THEN** each is the same text, which names `flume needs --found` for work a stage before this one must do again, and holds neither "cannot deliver past" nor anything of either agent's identity (28, 41; core.31)
+
+### Requirement: The way to stop short tells of a set
+
+An agent profile's way to stop short SHALL name `flume needs --set
+<file>`, and `--set -` for standard input, for a question whose answers
+can be picked or that has more than one part, and `flume needs --help`
+for the form (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: The words an agent is told of a set
+
+- **WHEN** Claude Code's way to stop short is asked for
+- **THEN** its text names `flume needs --set <file>`, `--set -` and `flume needs --help`
 
 ### Requirement: The settings' effort passed by --effort
 
@@ -665,8 +693,8 @@ core.22, core.39).
 ### Requirement: The hooks' answers and the plan's tool pinned to the release the tree holds
 
 A `check-tools` test SHALL require the source of how the pinned Claude
-Code reads a SessionStart hook's context and a PreToolUse hook's
-refusal, and of `ExitPlanMode`'s input, its plan and its plan's file,
+Code reads a SessionStart hook's and a UserPromptSubmit hook's context
+and a PreToolUse hook's refusal, and of `ExitPlanMode`'s input, its plan and its plan's file,
 which the asking mark keeps, to stand byte for byte in the pinned
 release (43, 90, 108, C.4; core.22, core.39).
 
@@ -914,6 +942,15 @@ The profile SHALL post a notice as one line of JSON, a user's message from `flum
 - **WHEN** the profile test `claude_code_says_why_its_inbox_is_not_reached` posts with no address reported, to an address whose socket is gone, and to a listener that reads nothing
 - **THEN** each is answered not reached within its bound, with words that name no path
 
+### Requirement: The prompts of a session read from its transcript
+
+The profile SHALL give each prompt of a start's whole transcript with its key, the digest that its received ack has, its words with the paste tags off, when it was sent, a queued one's when it was queued, and whether a person typed it, which only the `human` origin of its record says. It SHALL read a line posted to the session's inbox taken where a record from then on holds its words (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: Prompts of each kind
+
+- **WHEN** the profile test `the_prompts_of_a_session_say_who_sent_each_and_when` reads a transcript with a typed prompt, a pasted one, a queued one, a line of the inbox and the end of a task
+- **THEN** the first three read typed, each at its time and whole, the others read sent by something else, and the posted line reads taken only from its time on
+
 ### Requirement: The inbox is pinned to the release the tree holds
 
 A `check-tools` test SHALL find in the pinned Claude Code, byte for byte, the variable that names a session's inbox, the fields of the line it reads and the `crossSessionInbound` setting as its schema names it with its three values, naming any it does not find (core.22, C.4).
@@ -922,3 +959,197 @@ A `check-tools` test SHALL find in the pinned Claude Code, byte for byte, the va
 
 - **WHEN** the test reads the program devenv.nix pins
 - **THEN** each fragment the profile's channel rests on stands in it
+
+### Requirement: Claude Code loads what its start lists and no other
+
+A start of Claude Code with a list SHALL load no setting of the person's own, SHALL give the program the tools, the servers and the plugins of its list alone, and SHALL turn off each skill, command and sub-agent of the program and of the repository that the list does not name. The repository's own settings SHALL stay in force.
+
+#### Scenario: The command of a listed start
+
+- **WHEN** the profile gives the command for a stage that names the repository's skill `one`, in a repository that also holds the skill `two` and the command `go`
+- **THEN** it gives `--setting-sources project`, `--strict-mcp-config` with a file of the start's own, `--tools` with the program's names of the stage's tools, one `--plugin-dir` for each plugin, and settings that turn off `two`, `go` and the program's own skills, and not `one`
+
+#### Scenario: A prompt after a list
+
+- **WHEN** the command carries its prompt as an argument
+- **THEN** no option that takes a list of values stands right before the prompt
+
+#### Scenario: A sub-agent named
+
+- **WHEN** a stage names the sub-agent `Explore`
+- **THEN** the tool that starts sub-agents is given, and every other sub-agent that the program, the repository or a plugin holds is denied
+
+#### Scenario: A host that keeps the person's setup
+
+- **WHEN** the host gives `servers = "account"`
+- **THEN** the command holds none of these options, one `--plugin-dir` for flume's plugin, and settings with `crossSessionInbound` and the two of auto memory alone of flume's own
+
+### Requirement: The servers of a start are written whole
+
+A listed start SHALL be given one file of servers: flume's own and those of the repository's `.mcp.json`, flume's first where two have one name (`a-server-name-comes-from-the-first-level-that-gives-it`). The tool that finds a server's tools SHALL be given with them, so that their descriptions wait until they are asked for.
+
+#### Scenario: A repository with servers
+
+- **WHEN** the repository's `.mcp.json` gives `docs`
+- **THEN** the start's file holds `flume` and `docs`, and the tools hold the one that finds tools
+
+#### Scenario: A file that does not read
+
+- **WHEN** the repository's `.mcp.json` is no JSON
+- **THEN** the stage is refused naming the file and the fault
+
+### Requirement: A plugin gives its hooks and its named skills
+
+For each plugin of a listed start, flume's own among them, the profile SHALL make a folder of the start's own that holds the plugin's manifest, its hooks and what they run, and the named skills and sub-agents alone, and SHALL load that folder. It SHALL change nothing in the plugin's own folder.
+
+#### Scenario: One skill of three
+
+- **WHEN** a plugin holds three skills, a command, a server and hooks, and the stage names one of the skills
+- **THEN** the start's folder for it holds that skill and each file that the hooks run, and neither the other two, the command nor the server
+
+### Requirement: Each hook that guards the work stands at the start
+
+A listed start SHALL hold Boom's hooks at the session's start and before an edit where it is given Boom's plugin, Sluice's at the session's start and before a shell command where it is given Sluice's, every hook of flume's own plugin, and the terminal's own hook, which goes into flume's settings for the start. One that is missing SHALL refuse the start before anything opens, naming the hook, its plugin and its event.
+
+#### Scenario: Boom at the session's start
+
+- **WHEN** a start uses Boom's plugin
+- **THEN** its folder for the plugin gives `boom hook session-start` at `SessionStart`, and a plugin without it refuses the start naming Boom and `SessionStart`
+
+#### Scenario: Boom before an edit
+
+- **WHEN** a start uses Boom's plugin
+- **THEN** its folder gives `boom hook pre-tool-use` at `PreToolUse` for `Edit` and `Write`, and a plugin without it refuses the start naming Boom and the edit
+
+#### Scenario: Sluice at the session's start
+
+- **WHEN** a start uses Sluice's plugin
+- **THEN** its folder gives `scripts/session-context.sh` at `SessionStart`, the script there, and a plugin without either refuses the start naming Sluice and `SessionStart`
+
+#### Scenario: Sluice before a shell command
+
+- **WHEN** a start uses Sluice's plugin
+- **THEN** its folder gives `scripts/guard.sh` at `PreToolUse` for `Bash`, the script there, and a plugin without either refuses the start naming Sluice and the shell command
+
+#### Scenario: flume's own
+
+- **WHEN** a listed start is made
+- **THEN** its folder for flume's plugin gives each event that `plugins/claude/hooks/hooks.json` gives, and its hooks module
+
+#### Scenario: The terminal's
+
+- **WHEN** the terminal gives a hook, and a layer's own settings give a `SessionStart` hook too
+- **THEN** the start's settings hold both
+
+### Requirement: A person's instruction file comes whole
+
+A listed start SHALL load the instruction file of the account's configuration home and the repository's, each whole. The first SHALL stand word for word at the head of the standing prompt's file. No start SHALL add a folder to the session, since the program asks whether its person trusts one. An import of the person's file SHALL NOT be taken in, and the start's record SHALL name each that is there.
+
+#### Scenario: The person's file
+
+- **WHEN** the account's configuration home holds a `CLAUDE.md`
+- **THEN** the file that `--append-system-prompt-file` names holds that text once, ahead of the start's standing prompt with the layers' separator between them, and the command holds no `--add-dir`
+
+#### Scenario: No file of the person's
+
+- **WHEN** the home holds no `CLAUDE.md`
+- **THEN** the standing prompt's file holds the start's standing prompt alone, and the start goes on
+
+#### Scenario: An import of the person's file
+
+- **WHEN** the person's `CLAUDE.md` names a file that is there as `@<path>`, outside code
+- **THEN** the start's record and status name that import as not taken in
+
+#### Scenario: A person's file that does not read
+
+- **WHEN** the person's `CLAUDE.md` is there and does not read as text
+- **THEN** the start is refused before anything opens, naming the file
+
+### Requirement: Claude Code's auto memory follows memories
+
+Each start of Claude Code, with a list or with its person's setup, SHALL give `autoMemoryEnabled` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` in the start's settings as `memories` says, since the variable wins over the key. They SHALL stand over what the account's settings and environment say. With `memories` as `"program"`, a listed start SHALL keep the account's `autoMemoryDirectory`.
+
+#### Scenario: Off over an account that has it on
+
+- **WHEN** `memories` is `"off"`, and the account's environment gives `CLAUDE_CODE_DISABLE_AUTO_MEMORY` as `0`
+- **THEN** the start's settings give `autoMemoryEnabled` false and that variable as `1`, and the notes' folder is as it was
+
+#### Scenario: On over an account that has it off
+
+- **WHEN** `memories` is `"program"`, and the account's settings give `autoMemoryEnabled` false and an `autoMemoryDirectory`
+- **THEN** the start's settings give `autoMemoryEnabled` true, the variable as `0` and the account's `autoMemoryDirectory`
+
+### Requirement: A layer that writes autoMemoryEnabled is told of memories
+
+A table of own settings that gives `autoMemoryEnabled` SHALL be refused in words that name `memories` and give the one line to write in its place, `"off"` for false and `"program"` for true. A named file's SHALL be left out, as each reserved key of a file is.
+
+#### Scenario: In a table
+
+- **WHEN** the host's `[agents.programs.claude.settings]` gives `autoMemoryEnabled = false`
+- **THEN** each start is refused in words that name the key and `memories`, and say to write `memories = "off"` in `[agents]` in its place
+
+#### Scenario: In a named file
+
+- **WHEN** a host's named file gives `autoMemoryEnabled = true`, and no layer gives `memories`
+- **THEN** the start goes on with memories off
+
+### Requirement: A start that asks nothing opens with no dialog
+
+Where a listed start runs in the mode that asks nothing, the profile SHALL read in the account's own settings file whether the person consented to that mode, and pass the consent on only where they did. Where they did not, or the file does not read, the start SHALL be refused before anything opens, in words that name the key, the file and how a person gives it. The same holds for the mode that decides for itself and its own key.
+
+#### Scenario: The person consented
+
+- **WHEN** the account's settings hold `skipDangerousModePermissionPrompt = true`, and the stage's mode is `full`
+- **THEN** the start's settings hold the key as true
+
+#### Scenario: The person did not
+
+- **WHEN** the account's settings do not hold the key, and the stage's mode is `full`
+- **THEN** the stage is refused in words naming the key and the file, no terminal opens, and flume writes nothing to the file
+
+#### Scenario: A mode with no such dialog
+
+- **WHEN** the stage's mode is `edits`, and the account's settings hold no such key
+- **THEN** the start goes on, and its settings do not hold the key
+
+### Requirement: An account's settings still sign it in and guard it
+
+A listed start SHALL pass on from the account's settings file its sign-in keys, its permission rules and its style of answers, a layer's own value of a key first, and SHALL give the variables of its `env` to the program's environment. flume SHALL write no value of `env` to a file, a record or status, and no such variable SHALL stand over one that flume or a drive variable sets.
+
+#### Scenario: An account that signs in through its settings
+
+- **WHEN** the account's settings file gives `env` with a provider's variables and `awsAuthRefresh`
+- **THEN** the program's environment holds the variables, its settings hold `awsAuthRefresh`, and no file of the start and no status holds a value of the variables
+
+#### Scenario: A rule that denies
+
+- **WHEN** the account's settings deny a command
+- **THEN** the start's settings deny it too
+
+#### Scenario: A variable that flume sets
+
+- **WHEN** the `env` gives `FLUME_PLACE`
+- **THEN** the program's environment holds flume's value
+
+### Requirement: flume starts the Claude Code program itself
+
+A listed start SHALL run the Claude Code program and never a host's shell script that adds arguments to it. Where the first program of the name on `PATH` is such a script, flume SHALL take the next that is none. Where there is none, or the settings name a script by its path, the start SHALL be refused, naming the script.
+
+#### Scenario: A host's script first
+
+- **WHEN** `PATH` gives a shell script `claude` that adds a `--plugin-dir`, and after it the program
+- **THEN** the start runs the program
+
+#### Scenario: Only a script
+
+- **WHEN** `PATH` gives that script alone
+- **THEN** the stage is refused naming the script and the setting `program`
+
+### Requirement: A listed start's options are pinned to the release the tree holds
+
+A `check-tools` test SHALL find in the pinned Claude Code each option, variable and settings key by which a listed start holds its session to its list, and name any that it does not find.
+
+#### Scenario: What the pinned release takes of a listed start
+
+- **WHEN** the test reads the program that devenv.nix pins
+- **THEN** each of them stands in it

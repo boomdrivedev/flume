@@ -223,6 +223,16 @@ held, and leave nothing made (4, 19, 22, 154).
 #### Scenario: No version named
 
 - **WHEN** a repository that declares no `change` and locks nothing launches `change`
+- **THEN** the place runs change@15, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@15` (22, 154, 162)
+
+#### Scenario: change@14 named
+
+- **WHEN** the same repository launches `change@14`
+- **THEN** the place runs change@14, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@14` (22, 154, 162)
+
+#### Scenario: change@13 named
+
+- **WHEN** the same repository launches `change@13`
 - **THEN** the place runs change@13, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@13` (22, 154, 162)
 
 #### Scenario: change@12 named
@@ -277,8 +287,8 @@ held, and leave nothing made (4, 19, 22, 154).
 
 #### Scenario: A version flume does not hold
 
-- **WHEN** a launch names `change@14`
-- **THEN** it is refused naming change@14 and the versions held, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13, and nothing is made (4)
+- **WHEN** a launch names `change@16`
+- **THEN** it is refused naming change@16 and the versions held, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 and 15, and nothing is made (4)
 
 #### Scenario: A version the repository's declaration does not hold
 
@@ -878,3 +888,45 @@ A launch SHALL make the place's own folder before its first stage starts, and SH
 
 - **WHEN** the engine scenario `a_launch_clears_what_stands_at_its_folder` launches over such a folder
 - **THEN** the new place's folder holds its own files alone
+
+### Requirement: A launch may carry a title
+
+A launch MAY carry a title, which its place SHALL keep as given for as long as the place stands. A title that is blank, holds a line break or another control character, or has more than 200 characters SHALL refuse the launch in words that say which, before anything is made (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: A title kept over a restart
+
+- **WHEN** the scenario "titles: a place keeps its launch's title" launches a place titled `A settle reads each place once` and another with no title, and reads both with a core built anew over the same stores
+- **THEN** the first holds the title as given and the second holds none
+
+#### Scenario: A title that is no line
+
+- **WHEN** the scenario "titles: a title that is no line refuses the launch" launches with a blank title, with one that holds a line break, and with one of 201 characters
+- **THEN** each launch is refused in words that name the title and what is wrong with it, and no place, branch or record is made
+
+### Requirement: A launch may name rules
+
+A launch MAY name up to 100 rules that its work must keep, in an order, each as `<name>@<version>`. Its place SHALL keep them as given for as long as it stands, and nothing after the launch SHALL change them (`a-plan-and-a-brief-name-each-rule-that-their-work-must-keep`, `a-launch-fixes-what-its-place-runs`). Flume SHALL take them from the launch alone and never from the brief's words.
+
+#### Scenario: Rules kept over a restart
+
+- **WHEN** the engine scenario "piece rules: a place keeps its launch's rules" launches a place with the rules `b-rule@2` and `a-rule@1` and a brief that names `c-rule@3`, and reads it with a core built anew over the same stores
+- **THEN** the place holds `b-rule@2` and `a-rule@1`, in that order, and no other
+
+#### Scenario: A launch's id again with other rules
+
+- **WHEN** the engine scenario "piece rules: a launch's id with other rules is told so" repeats a launch by its id with its rules in another order, while its place stands
+- **THEN** the answer is the place that stands, with its own rules, and names `rules` among the fields that differ
+
+### Requirement: A launch whose rules cannot stand is refused
+
+A launch SHALL be refused before anything is made, in words that name the rule, where a rule is not one name, one `@` and one version, each of 1 to 200 letters, digits, `-`, `_`, `.`, `:` and `/` that starts with a letter or a digit, where two of its rules have one name, or where it names more than 100.
+
+#### Scenario: A rule that is none
+
+- **WHEN** the engine scenario "piece rules: a rule that is none refuses the launch" launches with `a-rule`, `a-rule@`, `--help@1`, `a rule@1`, and then `a-rule@1` with `a-rule@2`
+- **THEN** each launch is refused naming the rule and what is wrong with it, and no place, branch or record is made
+
+#### Scenario: A rule that holds a start's secret
+
+- **WHEN** the engine scenario "piece rules: a rule that holds a start's secret refuses the launch" launches with a rule whose version is the secret of an agent's start
+- **THEN** the launch is refused as one whose brief holds it is, its words do not repeat the secret, and nothing is made

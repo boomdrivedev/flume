@@ -1,8 +1,9 @@
-//! The claims profile over boom reading the answers boom 0.38.0 prints: a
+//! The claims profile over boom reading the answers boom prints: a
 //! stand-in `boom` under each test's scratch folder logs each call with
 //! the folder it ran in, a line each, and answers from the fixtures under
 //! `fixtures/boom/`, whose `README.md` names the code each follows
-//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+//! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+//! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 
 use crate::common::*;
 use flume::profiles::claims::boom::Boom;
@@ -26,8 +27,9 @@ struct StandIn {
 
 impl StandIn {
     /// The stand-in naming `version` at `boom --version`, and answering
-    /// `query`, `wait` and `sends` as [`StandIn::answer`] gives them; any other call
-    /// it refuses in boom's refusal.
+    /// `query`, `wait`, `sends`, `intents` and `intent` as
+    /// [`StandIn::answer`] gives them; any other call it refuses in boom's
+    /// refusal.
     fn new(version: &str) -> StandIn {
         let repository = Repository::new("boom-claims");
         let folder = repository.scratch.path("stand-in");
@@ -48,7 +50,12 @@ case "$*" in
   "--version") cat "$answers/version"; exit 0 ;;
   "--drive "*" query --json") name=query ;;
   "--drive "*" wait --origin "*" --timeout 0s --json") name=wait ;;
+  "--drive "*" wait --timeout 0s --json -- "*) name=wait ;;
   "--drive "*" sends --after "*" --json") name=sends ;;
+  "--drive "*" withdraw --reason="*" --provenance="*" --json -- "*) name=withdraw ;;
+  "--drive "*" intents --json") name=intents ;;
+  "--drive "*" intent show --json -- "*) name=intent ;;
+  "--drive "*" show --json -- "*) name=show ;;
   *) name= ;;
 esac
 if [ -n "$name" ] && [ -f "$answers/$name.json" ]; then
@@ -78,8 +85,8 @@ exit 2
         }
     }
 
-    /// The stand-in answers `call`, `query`, `wait` or `sends`, with `fixture`,
-    /// exiting `code`.
+    /// The stand-in answers `call`, `query`, `wait`, `sends`, `intents` or
+    /// `intent`, with `fixture`, exiting `code`.
     fn answer(&self, call: &str, fixture: &str, code: i32) {
         fs::copy(
             format!("{FIXTURES}/{fixture}"),
@@ -256,8 +263,74 @@ fn read(stand_in: &StandIn, fixture: &str, code: i32) -> RoundRead {
     stand_in.seam.round("elaboration:acme/study--cache", "dev")
 }
 
+/// The claims-profile spec's "The entry of a version".
+#[test]
+fn the_boom_profile_reads_the_entry_that_proposed_a_version() {
+    let stand_in = StandIn::new("boom 0.38.0");
+    let why = stand_in
+        .seam
+        .proposed_in("a@1", "dev")
+        .expect_err("a refusal gives no entry");
+    assert!(why.contains("the stand-in answers no"), "{why}");
+    stand_in.answer("show", "show-version.json", 0);
+    assert_eq!(stand_in.seam.proposed_in("a@1", "dev"), Ok(3711));
+    assert_eq!(
+        stand_in.args().last().map(String::as_str),
+        Some("--drive dev show --json -- a@1")
+    );
+}
+
+/// The claims-profile spec's "A version withdrawn", "A version that is
+/// answered, or a person's" and "A withdrawal that boom refuses".
+#[test]
+fn the_boom_profile_withdraws_a_version_in_the_name_that_proposed_it() {
+    let stand_in = StandIn::new("boom 0.51.0");
+    let withdraw = || {
+        stand_in
+            .seam
+            .withdraw("a@1", "dev", "its place was dropped")
+    };
+    let show = "--drive dev show --json -- a@1";
+    let asked = "--drive dev withdraw --reason=its place was dropped --provenance=place study--cache, session 7 --json -- a@1";
+
+    stand_in.answer("show", "show-version.json", 0);
+    stand_in.answer("withdraw", "withdrawn.json", 0);
+    assert_eq!(withdraw(), VersionWithdrawal::Withdrawn);
+    assert_eq!(stand_in.args(), [show, asked]);
+
+    stand_in.answer("withdraw", "query-refused.json", 2);
+    let VersionWithdrawal::CouldNot { reason } = withdraw() else {
+        panic!("a refused withdrawal of a version that waits");
+    };
+    assert!(reason.contains("boom query answers"), "{reason}");
+    assert_eq!(
+        stand_in.args()[2..],
+        [show, asked, show],
+        "read once more after the refusal"
+    );
+
+    for (fixture, left) in [
+        ("show-accepted.json", VersionWithdrawal::Closed),
+        ("show-persons.json", VersionWithdrawal::APersons),
+    ] {
+        stand_in.answer("show", fixture, 0);
+        assert_eq!(withdraw(), left, "{fixture}");
+        assert_eq!(
+            stand_in.args().last().map(String::as_str),
+            Some(show),
+            "{fixture}: boom was asked a withdrawal"
+        );
+    }
+
+    stand_in.answer("show", "wait-not-run.json", 3);
+    assert!(
+        matches!(withdraw(), VersionWithdrawal::CouldNot { reason } if reason.contains("no store at")),
+        "a boom that cannot run"
+    );
+}
+
 /// The claims-profile spec's "Accepted", "Sent back with notes", "Dropped
-/// by a withdrawal", "Still waiting" and "Boom could not run".
+/// by a withdrawal", "Still waiting", "The round on one version" and "Boom could not run".
 #[test]
 fn the_boom_profile_reads_boom_waits_answer() {
     let stand_in = StandIn::new("boom 0.38.0");
@@ -346,6 +419,19 @@ fn the_boom_profile_reads_boom_waits_answer() {
         RoundRead::Waiting {
             versions: vec!["a@1".into()]
         }
+    );
+
+    // The round on one version is asked for by the version, and read the same.
+    stand_in.answer("wait", "wait-waiting.json", 5);
+    assert_eq!(
+        stand_in.seam.round_on("a@1", "dev"),
+        RoundRead::Waiting {
+            versions: vec!["a@1".into()]
+        }
+    );
+    assert_eq!(
+        stand_in.args().last().map(String::as_str),
+        Some("--drive dev wait --timeout 0s --json -- a@1")
     );
 
     assert_eq!(
@@ -460,4 +546,50 @@ fn the_boom_profile_reads_boom_sends_answer() {
         SendsRead::CouldNotRead { reason } => assert!(reason.contains("boom"), "{reason}"),
         read => panic!("a read with no boom read {read:?}"),
     }
+}
+
+/// The claims-profile spec's "An intent with two claims" and "No such
+/// intent, and an older boom"
+/// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+#[test]
+fn the_boom_profile_reads_an_intent() {
+    let stand_in = StandIn::new("boom 0.51.0");
+    stand_in.answer("intents", "intents-two.json", 0);
+    stand_in.answer("intent", "intent-shown.json", 0);
+    assert_eq!(
+        stand_in.seam.intent("checkout-is-quick", "dev"),
+        IntentRead::Read {
+            words: Some(IntentWords {
+                text: "Checkout takes under a minute.\n\nEach payment is one tap.\n".into(),
+                version: "93d0eae827c6".into(),
+            }),
+            claims: vec!["a-page-is-quick@0a1b2c3d4e5f".into()],
+        }
+    );
+    let shown = [
+        "--drive dev intents --json",
+        "--drive dev intent show --json -- checkout-is-quick",
+    ];
+    assert_eq!(stand_in.args(), shown);
+
+    assert_eq!(
+        stand_in.seam.intent("nowhere", "dev"),
+        IntentRead::Unknown,
+        "a name that is not listed"
+    );
+    assert_eq!(
+        stand_in.args(),
+        [shown[0], shown[1], shown[0]],
+        "a name that is not listed is not shown"
+    );
+
+    // A boom of a release before intents knows no such command.
+    let older = StandIn::new("boom 0.38.0");
+    let IntentRead::CouldNotRead { reason } = older.seam.intent("checkout-is-quick", "dev") else {
+        panic!("an older boom read an intent");
+    };
+    assert!(
+        reason.contains("answers no --drive dev intents"),
+        "{reason}"
+    );
 }

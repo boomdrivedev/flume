@@ -104,7 +104,7 @@ impl crate::Engine {
     pub(crate) fn read_host(&self) {
         let mut counted: std::collections::BTreeMap<(String, String, Option<String>), u64> =
             std::collections::BTreeMap::new();
-        let every = self.every_held();
+        let every = self.known();
         for held in &every {
             if matches!(held.phase, Phase::Tidied { .. }) {
                 continue;
@@ -790,6 +790,8 @@ pub(crate) mod tests {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            standing: None,
+            context: None,
         }
     }
 
@@ -840,12 +842,15 @@ pub(crate) mod tests {
                 pool_from: Some(flume_seams::PoolFrom::Stream),
             }),
             start_record: StartRecord::default(),
+            holds: None,
+            standing: None,
             record: None,
             prompt: Prompt {
                 text: format!("the brief: {PHRASE}"),
                 ..Prompt::default()
             },
             begun_at: Some(at),
+            inbox: None,
             first_quiet: None,
             last_head: flume_fakes::commit(1),
             last_head_move: at,
@@ -878,6 +883,7 @@ pub(crate) mod tests {
             observed: None,
             outlives_since: None,
             ended_quiet_at: None,
+            stop_asked: false,
         }
     }
 
@@ -1383,6 +1389,7 @@ pub(crate) mod tests {
         gone.phase = Phase::Gone {
             over: Over::Dropped,
             at: Some(950),
+            stopped: None,
         };
         assert!(write(Some(&dropped), &mut gone, 950, &mut ids).is_empty());
 
@@ -1416,6 +1423,7 @@ pub(crate) mod tests {
                 commit: flume_fakes::commit(9),
             },
             at: Some(4100),
+            stopped: None,
         };
         let signals = write(Some(&landed), &mut tidied, 4100, &mut ids);
         assert_eq!(named(&signals), ["span place"]);
@@ -1538,7 +1546,7 @@ pub(crate) mod tests {
         pub kinds: std::sync::Arc<flume_fakes::FakeKinds>,
         pub place: std::sync::Arc<flume_fakes::FakePlace>,
         resolver: std::sync::Arc<flume_fakes::FakeResolver>,
-        history: std::sync::Arc<flume_fakes::FakeHistory>,
+        pub history: std::sync::Arc<flume_fakes::FakeHistory>,
         /// The host's fetcher each engine of the world reads each act's
         /// base through, over the fake git on the fake host's clock
         /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
@@ -1569,6 +1577,7 @@ pub(crate) mod tests {
                     stages: vec![code_stage()],
                     fix: None,
                     fix_limit: None,
+                    lands_as: None,
                     statechart: None,
                 }],
             );

@@ -917,6 +917,7 @@ fn a_places_facts_past_a_limit_make_their_event() {
         moves: vec![],
         hold: None,
         answer: None,
+        set: None,
     };
     let asked = facts.asked_event(&question);
     assert_eq!(asked.name(), "v1.QuestionAsked");
@@ -1624,5 +1625,181 @@ fn a_launchs_id_and_an_ends_reason_and_head_fold() {
             json!(places.get(place).expect("the place").launch.launch_id),
             lease.unwrap_or(Value::Null)
         );
+    }
+}
+
+/// `v10.QuestionAsked` of the place's stop-short, asked as `set` where it is
+/// given.
+fn asked_v10(set: Option<Value>) -> Event {
+    let mut fields = json!({
+        "place_id": PLACE, "question_id": QUESTION,
+        "question_key": "stage/code/1/ended-short", "stage": "code", "region_state": null,
+        "question_text": { "text": "Who may give a refund?", "full_text_file": null },
+        "answerer_kind": "person", "addressee": null, "allowed_moves": ["answer", "drop"],
+        "cause": SECOND, "at": "2026-12-28T09:30:00Z"
+    });
+    if let Some(set) = set {
+        fields["question_set"] = set;
+    }
+    event("v10.QuestionAsked", fields)
+}
+
+/// `v10.QuestionAnswered` of that question, with `answers` where given.
+fn answered_v10(answers: Option<Value>) -> Event {
+    let mut fields = json!({
+        "place_id": PLACE, "question_id": QUESTION,
+        "answer_text": { "text": "Who may give a refund? A second person.", "full_text_file": null },
+        "prerequisites": [], "answered_by": "member-7f3a",
+        "cause": SECOND, "at": "2026-12-28T09:31:00Z"
+    });
+    if let Some(answers) = answers {
+        fields["answers"] = answers;
+    }
+    event("v10.QuestionAnswered", fields)
+}
+
+fn refund_set() -> Value {
+    json!({ "questions": [{
+        "id": "who", "text": "Who may give a refund?", "answer": "one",
+        "options": [
+            { "id": "second", "label": "A second person", "detail": "Anyone else on support." },
+            { "id": "lead", "label": "The lead", "detail": "The lead of support." }
+        ]
+    }] })
+}
+
+/// A question asked as a set keeps the set, a member's move its answers, and
+/// the question's answer its own, each as it was given
+/// (a-question-has-one-form-in-each-store-and-on-each-page).
+#[test]
+fn a_set_and_its_answers_fold() {
+    let picked = json!({ "who": { "options": ["second"], "words": "Not alone." } });
+    let made = event(
+        "v1.MoveMade",
+        json!({ "id": MOVE, "question": QUESTION, "move": "answer", "words": null,
+                "answers": picked, "by": "member-7f3a", "made_at": "2026-12-28T09:30:30Z" }),
+    );
+    let launch = launched("fix/store-drives", "2026-12-28T09:15:00Z");
+    let asked = asked_v10(Some(refund_set()));
+    let answered = answered_v10(Some(picked.clone()));
+    let place = the_place(&Places::of([&launch, &asked, &made, &answered]));
+    let question = &place.questions[0];
+    assert_eq!(json!(question.set), refund_set());
+    assert_eq!(question.words.as_deref(), Some("Who may give a refund?"));
+    let answer = question.answer.as_ref().expect("the answer");
+    assert_eq!(json!(answer.answers), picked);
+    let folded = place.move_of(MOVE).expect("the move");
+    assert_eq!(
+        (json!(folded.answers), folded.words.as_ref()),
+        (picked, None)
+    );
+    assert_eq!(place.made_event(folded).args(), made.args());
+}
+
+/// The events of an older flume, which knows no set, fold as they did.
+#[test]
+fn a_question_of_an_older_flume_has_no_set() {
+    let launch = launched("fix/store-drives", "2026-12-28T09:15:00Z");
+    let made = made(MOVE, QUESTION, "answer", Some("A second person."));
+    let events = [launch, asked_v10(None), made, answered_v10(None)];
+    let place = the_place(&Places::of(&events));
+    let question = &place.questions[0];
+    assert_eq!(question.set, None);
+    assert_eq!(
+        question.answer.as_ref().and_then(|of| of.answers.clone()),
+        None
+    );
+    let folded = place.move_of(MOVE).expect("the move");
+    assert_eq!(folded.answers, None);
+    // Nor does what flume gives of them name the fields.
+    for facts in [json!(question), json!(question.answer), json!(folded)] {
+        assert!(
+            facts.get("set").is_none() && facts.get("answers").is_none(),
+            "{facts}"
+        );
+    }
+}
+
+/// A field that this flume's set lacks is read past, in a part, an option and
+/// an answer too (a-reader-ignores-properties-its-pinned-set-lacks).
+#[test]
+fn a_set_with_a_field_that_this_flume_lacks_is_read_without_it() {
+    let mut set = refund_set();
+    set["mood"] = json!("calm");
+    set["questions"][0]["colour"] = json!("blue");
+    set["questions"][0]["options"][0]["weight"] = json!(3);
+    // Nor does a word of an open list that this flume does not know refuse it.
+    set["questions"][0]["answer"] = json!("ranked");
+    let picked = json!({ "who": { "options": ["second"], "sure": true } });
+    let launch = launched("fix/store-drives", "2026-12-28T09:15:00Z");
+    let events = [launch, asked_v10(Some(set)), answered_v10(Some(picked))];
+    let place = the_place(&Places::of(&events));
+    let question = &place.questions[0];
+    let mut read = refund_set();
+    read["questions"][0]["answer"] = json!("ranked");
+    assert_eq!(json!(question.set), read);
+    let answer = question.answer.as_ref().expect("the answer");
+    assert_eq!(
+        json!(answer.answers),
+        json!({ "who": { "options": ["second"] } })
+    );
+}
+
+/// An answer that a person typed in the agent's terminal gives where and
+/// from which prompts, and one of an older flume, or from elsewhere, none
+/// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+#[test]
+fn a_typed_answer_is_read_and_one_without_it_too() {
+    let words = |text: &str| json!({ "text": text, "full_text_file": null });
+    let received = |typed: Option<Value>| {
+        let mut fields = json!({
+            "place_id": PLACE, "question_id": QUESTION, "run_id": SECOND,
+            "delivery_method": "message", "end_key": "stage/code/1/ended-short",
+            "answer_text": words("A second person.\n\nOn a weekend, the lead."),
+            "prerequisites": [], "answered_by": null,
+            "sent_at": "2026-12-28T09:29:40Z", "deliverable_baseline": null,
+            "cause": SECOND, "at": "2026-12-28T09:31:00Z"
+        });
+        if let Some(typed) = typed {
+            fields["typed"] = typed;
+        }
+        match event("v10.AnswerReceived", fields) {
+            Event::AnswerReceived(of) => of,
+            other => panic!("{other:?}"),
+        }
+    };
+    let typed = json!({
+        "host": "build-host",
+        "prompts": [
+            { "text": words("A second person."), "typed_at": "2026-12-28T09:27:10Z" },
+            { "text": words("On a weekend, the lead."), "typed_at": "2026-12-28T09:29:40Z" },
+        ],
+    });
+    assert_eq!(json!(received(Some(typed.clone())))["typed"], typed);
+    let bare = received(None);
+    assert!(bare.typed.is_none());
+    assert!(json!(bare).get("typed").is_none());
+}
+
+/// The start of an agent says whether its session has an inbox, and one of an
+/// older flume, or of a command's run, says nothing of it
+/// (a-released-schema-version-only-grows).
+#[test]
+fn an_agents_start_says_whether_its_session_has_an_inbox() {
+    for inbox in [Some(true), Some(false), None] {
+        let mut fields = json!({
+            "place_id": PLACE, "run_id": SECOND, "resume": 0,
+            "cause": SECOND, "at": "2026-12-28T09:31:00Z"
+        });
+        if let Some(inbox) = inbox {
+            fields["inbox"] = json!(inbox);
+        }
+        match event("v10.AgentStarted", fields) {
+            Event::AgentStarted(of) => {
+                assert_eq!(of.inbox, inbox);
+                assert_eq!(json!(of).get("inbox"), inbox.map(Value::from).as_ref());
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

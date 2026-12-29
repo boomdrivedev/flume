@@ -3,7 +3,7 @@
 //! folder with the identity, where the agent profile keeps its marks.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// The one name flume gives an agent: its repository, its place, its
@@ -142,6 +142,12 @@ pub struct AgentCommand {
     /// command needs none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, String>,
+    /// What the session holds beside those files.
+    #[serde(default, skip_serializing_if = "SessionFiles::is_empty")]
+    pub session: SessionFiles,
+    /// The variables of `env` whose values go into no file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwritten: Option<Unwritten>,
     /// The words that run the program through flume's launcher, its
     /// program by its absolute path and then its arguments, after which a
     /// terminal puts the program and its arguments; none where the core
@@ -156,6 +162,45 @@ pub struct AgentCommand {
     /// (every-process-of-a-stages-agent-ends-with-the-agent).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hold: Vec<String>,
+}
+
+/// The files and the links of what an agent's session holds, each by its
+/// absolute path under the place's own folder, which the core writes with
+/// the command's own files: a file with its text, a link with the absolute
+/// path that it leads to
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionFiles {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub links: BTreeMap<String, String>,
+}
+
+impl SessionFiles {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.links.is_empty()
+    }
+}
+
+/// The variables of a command's environment whose values go into no file. A
+/// terminal that writes the environment to a file leaves them out of it, and
+/// puts `giver`, words that give them to the program and become it, right
+/// before the program.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unwritten {
+    pub names: BTreeSet<String>,
+    pub giver: Vec<String>,
+}
+
+impl Unwritten {
+    /// `env` as a terminal may write it to a file.
+    pub fn written(&self, env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        env.iter()
+            .filter(|(name, _)| !self.names.contains(*name))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
+    }
 }
 
 /// A key of its program's settings that another of flume's settings or
@@ -243,6 +288,18 @@ pub enum Spent {
         words: String,
     },
     No,
+    Unknown,
+}
+
+/// turn: how the agent's latest turn stands in its own record: ended by the
+/// agent itself; broken off, by a call that failed or a usage limit; under
+/// way, with no end written; or unknown when the record cannot say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnRead {
+    Ended,
+    BrokenOff,
+    UnderWay,
     Unknown,
 }
 
@@ -546,6 +603,41 @@ pub enum Posted {
     NotReached { why: String },
 }
 
+/// A prompt that an agent's session holds, as its program's own record has
+/// it (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+/// Its words are a person's, so it is written out with none of them.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PromptHeld {
+    /// Its key, the same for the same words whoever sent them.
+    pub key: String,
+    pub by: PromptBy,
+    /// When it was sent to the agent; none where the record does not say.
+    pub at: Option<crate::Seconds>,
+    /// Its words, whole.
+    pub words: String,
+}
+
+impl fmt::Debug for PromptHeld {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PromptHeld")
+            .field("key", &self.key)
+            .field("by", &self.by)
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What sent an agent a prompt, as its program's own record says. A prompt
+/// that flume typed reads as the keyboard's too, so flume knows its own by
+/// their keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptBy {
+    /// It was typed at the agent's own terminal.
+    Keyboard,
+    /// Another agent, a task or a plugin of the program sent it.
+    Other,
+}
+
 /// guard: each act the agent would have taken that submits, merges or
 /// pushes its place's branch, refused and reported, or that the program
 /// gives no way to.
@@ -600,10 +692,17 @@ pub trait Agent: Send + Sync {
     /// and nothing is passed when it is none. `settings.effort` is the
     /// agent's entry, a word [`Agent::effort`] took, given whole, passed as
     /// its profile gives its program an effort, and nothing is passed when
-    /// it is none. `own` is its program's own settings as the layers
+    /// it is none. `standing` is the start's standing prompt, its layers
+    /// joined by the core, the settings' instructions its last, so a
+    /// profile that builds [`Part::Instructions`] passes it whole by its
+    /// program's own way and `settings.instructions` in no other, and
+    /// nothing is passed when it is none. One that does not build the part
+    /// is given none
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    /// `own` is its program's own settings as the layers
     /// resolved them, its program's alone and taken by [`Agent::own`],
     /// passed its program's way, and nothing is passed when they are
-    /// empty. `resume` is the session the start resumes, which
+    /// empty. `holds` is what [`Agent::holds`] found for the start. `resume` is the session the start resumes, which
     /// [`Agent::carry`] answered yes with, so a profile that answers no
     /// yes is never given one. What the start carries by a file, such as
     /// a standing prompt no terminal can type as an argument, is written
@@ -613,8 +712,10 @@ pub trait Agent: Send + Sync {
         &self,
         folder: &str,
         settings: &crate::Settings,
+        standing: Option<&str>,
         mode: Option<&str>,
         own: &BTreeMap<String, serde_json::Value>,
+        holds: &crate::Held,
         resume: Option<&str>,
         env: &BTreeMap<String, String>,
         place: &crate::PlaceRef,
@@ -622,6 +723,30 @@ pub trait Agent: Send + Sync {
         secret: &Secret,
         prompt: &str,
     ) -> AgentCommand;
+
+    /// What a session started in `place` under `env` holds of `contents`,
+    /// asked before anything opens, or why the start is refused: each thing
+    /// that was named with its layer, and what was not found, and no value
+    /// of a variable. By default each named thing is not passed, for a
+    /// program that flume gives no list. It reads only, so it is safe to ask
+    /// at every claim (every-act-of-flume-is-safe-to-repeat,
+    /// a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn holds(
+        &self,
+        _place: &crate::PlaceRef,
+        _env: &BTreeMap<String, String>,
+        contents: &crate::Contents,
+    ) -> Result<crate::Held, String> {
+        Ok(crate::Held::not_passed(contents))
+    }
+
+    /// What its program does with the notes that it saves by itself, and
+    /// whether `command` starts it as the settings' `memories` says. By
+    /// default flume knows no way
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn memories(&self) -> crate::MemoriesWay {
+        crate::MemoriesWay::NotPassed
+    }
 
     /// Whether the agent under `agent` has said it started under its
     /// start's identity, with flume's guard and stop check in force, read
@@ -672,6 +797,14 @@ pub trait Agent: Send + Sync {
     /// one. flume asks no program or its maker whether a limit has reset.
     fn spent(&self, _folder: &str, _agent: &Identity) -> Spent {
         Spent::Unknown
+    }
+
+    /// How the agent's latest turn stands in its own record, read in the
+    /// place's own `folder`. Unknown by default, for a program whose record
+    /// says nothing of its turns
+    /// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
+    fn turn(&self, _folder: &str, _agent: &Identity) -> TurnRead {
+        TurnRead::Unknown
     }
 
     /// The usage windows the agent's program last reported for the
@@ -816,6 +949,12 @@ pub trait Agent: Send + Sync {
         vec![]
     }
 
+    /// What to write in the place of the reserved `key`, given as `value`,
+    /// where another key of flume's says the same: one line and its table.
+    fn instead(&self, _key: &str, _value: &serde_json::Value) -> Option<String> {
+        None
+    }
+
     /// Whether the profile passes `given`, its program's own settings as
     /// the layers resolved them, or words saying its program gives no way
     /// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
@@ -892,5 +1031,41 @@ pub trait Agent: Send + Sync {
         Posted::NotReached {
             why: NO_CHANNEL.into(),
         }
+    }
+
+    /// Whether the session of the live agent `agent` has told of the channel
+    /// that its program gives, by its record in the place's own `folder`, so
+    /// that [`Agent::post`] can reach it. Not by default.
+    fn posts(&self, _folder: &str, _agent: &Identity) -> bool {
+        false
+    }
+
+    /// Whether the agent under `agent` took `text`, which [`Agent::post`]
+    /// gave its channel at `since` or later, read from the program's own
+    /// record. By default nothing reads it.
+    fn took(
+        &self,
+        _folder: &str,
+        _agent: &Identity,
+        _text: &str,
+        _since: crate::Seconds,
+    ) -> Received {
+        Received::Unknown
+    }
+
+    /// The key that `text` has as a prompt of the agent, typed by whomever,
+    /// as [`PromptHeld::key`] gives it; none for a program whose prompts
+    /// flume does not read
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    fn prompt_key(&self, _text: &str) -> Option<String> {
+        None
+    }
+
+    /// Each prompt that the session of `agent` took, in the order in which
+    /// the program's own record holds them, those from before a resume among
+    /// them; none where the record cannot be read, or the profile reads none
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    fn prompts(&self, _folder: &str, _agent: &Identity) -> Option<Vec<PromptHeld>> {
+        None
     }
 }

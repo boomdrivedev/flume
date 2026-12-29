@@ -331,6 +331,42 @@ fn a_stop_short_waited_on_takes_every_move() {
     assert_eq!(moves(&moved_on)[0].1, Vec::<String>::new());
 }
 
+/// [`stopped_short`], the end changed by `change` on the stage and in the
+/// end that is owed.
+fn ended_by_flume(change: fn(&mut StageEnd)) -> HeldState {
+    let mut document = stopped_short();
+    change(document.stages[0].end.as_mut().expect("its end"));
+    let EndOf::Stage { end, .. } = &mut document.ends[0].of else {
+        panic!("no stage's end: {:?}", document.ends);
+    };
+    change(end);
+    document
+}
+
+#[test]
+fn a_stage_ended_for_its_quiet_agent_takes_no_answer() {
+    let document = ended_by_flume(|end| end.idle_since = Some(SINCE - 1800));
+    assert_eq!(
+        moves(&document),
+        vec![(
+            "stage/code/1/ended-short".to_string(),
+            words(&["retry", "drop"])
+        )]
+    );
+}
+
+#[test]
+fn a_stage_ended_for_no_round_of_its_own_takes_no_answer() {
+    let document = ended_by_flume(|end| end.no_round_on = Some("flume:paper/cache".into()));
+    assert_eq!(
+        moves(&document),
+        vec![(
+            "stage/code/1/ended-short".to_string(),
+            words(&["retry", "drop"])
+        )]
+    );
+}
+
 #[test]
 fn a_lost_waits_question_takes_retry_and_drop() {
     let mut document = waiting(Waits::Lost, None);
@@ -342,6 +378,14 @@ fn a_lost_waits_question_takes_retry_and_drop() {
             words(&["retry", "drop"])
         )]
     );
+    // Nor does any other end that no agent asked at take an answer.
+    for why in [Waits::NeverBegun, Waits::Failed, Waits::Stopped] {
+        assert_eq!(
+            moves(&waiting(why, None))[0].1,
+            words(&["retry", "drop"]),
+            "{why:?}"
+        );
+    }
     // A dialog, and a delivered last stage of a kind that does not land,
     // take a drop alone.
     for (act, why) in [(Act::Answer, Waits::Dialog), (Act::Done, Waits::Delivered)] {
@@ -405,6 +449,8 @@ fn an_answered_question_takes_no_move() {
         session: None,
         by: Some("design".into()),
         key: None,
+        answers: None,
+        typed: None,
     });
     let asked = questions(&document);
     assert_eq!(asked.len(), 1, "{asked:?}");

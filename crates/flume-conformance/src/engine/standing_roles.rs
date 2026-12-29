@@ -127,6 +127,7 @@ pub fn ops_run() -> RoleRun {
         brief: None,
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: None,
         answerer: false,
@@ -415,6 +416,21 @@ fn a_checkout_refused(_: &()) -> Outcome {
             .is_some_and(|why| why.contains(BLUEPRINTS) && why.contains("the disk is full")),
         "why east/ops was not woken: {:?}",
         ops.unwoken
+    );
+    // The next settle waits before it asks again.
+    let asked = world.place.log.count("make_checkouts");
+    world.engine().settle(None);
+    ensure_eq!(
+        world.place.log.count("make_checkouts"),
+        asked,
+        "asked at once"
+    );
+    world.host.advance(600);
+    world.engine().settle(None);
+    ensure_eq!(
+        world.place.log.count("make_checkouts"),
+        asked + 1,
+        "asked again"
     );
     Ok(())
 }

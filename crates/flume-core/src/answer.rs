@@ -42,11 +42,28 @@ pub enum Answer {
         mismatched_fields: Vec<String>,
         brief_compared: bool,
     },
-    /// The exact prompt a stage would be sent.
+    /// The exact prompt a stage would be sent, and the standing prompt its
+    /// agent would start with: none where no layer is there, and where the
+    /// program has no way to take one, so the prompt begins with it.
     Prompt {
         place: PlaceId,
         stage: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        standing: Option<String>,
+    },
+    /// The intent that a place serves: its name; its words, with where they
+    /// came from and the version the claims store gave them at, none where
+    /// nobody gives any; and each claim accepted under it now, as
+    /// `<name>@<version>`, or why the claims cannot be given
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    Intent {
+        place: PlaceId,
+        name: String,
+        words: Option<GivenText>,
+        claims: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        claims_unread: Option<String>,
     },
     /// A caller's or an agent's act taken on a place; a message recorded at
     /// the address of the place's agent with the key that confirms it.
@@ -159,6 +176,15 @@ pub enum Answer {
         launches: Vec<LaunchRead>,
         last: u64,
     },
+    /// A request to merge a base place's branch, asked or taken back by
+    /// `flume merge`: the drive whose store holds it, and the request with
+    /// its statuses, none yet where the store waits for the cloud's
+    /// confirmation or a later run does the request
+    /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
+    Merge {
+        drive: String,
+        request: MergeRequestFacts,
+    },
     /// Each delivery key a recipient confirmed, with whether it moved the
     /// recipient's position and when, and the position after the call in
     /// the store of the last key, with its drive and when it moved there;
@@ -259,6 +285,11 @@ pub struct Listed {
     pub repository: String,
     /// `<kind>--<name>`.
     pub name: String,
+    /// The title that its launch gave, as given, which `line` does not hold;
+    /// none where it gave none
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// `<kind>@<version>`.
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -488,6 +519,28 @@ pub struct Refusal {
     pub reason: String,
 }
 
+/// A text that a place's agents start with, as status names it: where its
+/// launch took it from, the SHA-256 of the text in hex, and the version of
+/// the intent whose words it is, where the claims store gave them
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextStatus {
+    pub from: TextFrom,
+    pub digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+impl TextStatus {
+    pub(crate) fn of(given: &GivenText) -> TextStatus {
+        TextStatus {
+            from: given.from,
+            digest: crate::launch::sha256(&given.text),
+            version: given.version.clone(),
+        }
+    }
+}
+
 /// Every fact of one place that status gives, each read where it lives
 /// when asked
 /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
@@ -542,6 +595,15 @@ pub struct PlaceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind_from: Option<KindFrom>,
     pub name: String,
+    /// The title that its launch gave, as given; none where it gave none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The subject that the place is submitted under, the first line of its
+    /// landing; none for a place whose kind lands nothing, and for a base
+    /// place with no title, whose landing the merge queue words
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
     pub branch: String,
     pub base: String,
     /// Where the launch read the base's revision
@@ -554,11 +616,34 @@ pub struct PlaceStatus {
     /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<String>,
+    /// Where the goals that the place's agents start with came from, and
+    /// their digest; none where the place has none
+    /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goals: Option<TextStatus>,
+    /// Where the words of the place's intent came from, and their digest;
+    /// none where the place has none. Words `from` the claims store are
+    /// the intent's words alone, with no signals, since the store keeps
+    /// none of an intent; a launch can give both
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_brief: Option<TextStatus>,
     /// The file in the place's own folder that holds its launch's
     /// parameters, which flume never reads; none where the launch gave
     /// none (a-launch-carries-parameters-that-flume-never-reads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<String>,
+    /// The rules that its launch named for the work, each as
+    /// `<name>@<version>`, in the launch's order; none where it named none
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    /// Each entry of context that a stage lists and that its next start
+    /// would go on without, by its stage and its entry, with why. None is
+    /// left out in silence
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_left_out: Vec<String>,
     pub lands: bool,
     pub phase: Phase,
     /// Each readiness step's outcome and words.
@@ -1700,6 +1785,15 @@ pub enum MessageWaits {
     Question,
 }
 
+/// What ends the wait of a message at an address: its agent's confirm, and
+/// nothing else, no time among it
+/// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageWaitsUntil {
+    Confirmed,
+}
+
 /// A message unconfirmed at the address of a place that ended, as status
 /// of the host gives it, read from the log alone: the address, the
 /// message's key, who sent it, when, its first line, whether it is
@@ -1722,8 +1816,9 @@ pub struct UndeliveredMessage {
 /// key, who sent it where its first line names one, when it was recorded,
 /// its words' first line, each hand-over with its way and when, whether it
 /// is expired for the address, its state and since when, when its last
-/// notice was posted, when and by what its agent read it, and what one
-/// that waits waits on.
+/// notice was posted, when and by what its agent read it, what one that no
+/// notice covered waits on, and, until its agent confirms it, that it waits
+/// until then.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingMessage {
     pub key: String,
@@ -1743,6 +1838,8 @@ pub struct PendingMessage {
     pub read: Option<Delivery>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<MessageWaits>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_until: Option<MessageWaitsUntil>,
 }
 
 /// A role's run as status gives it under its address: what its source's
@@ -1871,6 +1968,13 @@ pub enum RoomWanted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unread: Option<String>,
     },
+    /// The source of its stage's context that flume could not ask, with why.
+    /// The host asks it again by itself
+    /// (a-stage-that-plans-designs-or-judges-starts-with-every-rule-of-its-repository).
+    Context {
+        source: String,
+        why: String,
+    },
     /// Its turn: its room and its account are free, and `ahead` stages of
     /// other places stand before it in the order stages start and can
     /// start now; at none, the next settle starts it
@@ -1910,6 +2014,13 @@ impl RoomWanted {
                     )
                 ),
             },
+            RoomWanted::Context { source, why } => {
+                // A command's words may stand on several lines, and a reason
+                // is one.
+                let why: Vec<&str> = why.split_whitespace().collect();
+                let why = why.join(" ");
+                format!("the text of its context that {source} gives, which flume could not read: {why}")
+            }
             RoomWanted::Paused {
                 stream,
                 drive,
@@ -2596,6 +2707,13 @@ pub struct AgentStatus {
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelStatus>,
+    /// What its session was started with, as its start recorded it: each
+    /// thing with the layer that named it, and what was named and not got,
+    /// or that it holds its person's own setup; none for a start that
+    /// recorded nothing of it, as an older flume's
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_contents: Option<Held>,
     /// Each part of the agent seam its program's profile does not build,
     /// in the parts' order, with how flume reads it; none where its profile
     /// builds every part or no profile binds its program
@@ -2721,7 +2839,7 @@ pub struct AgentSettings {
     pub settings: Settings,
     pub env: BTreeMap<String, String>,
     /// Each setting's layer and value as written, by `program`, `model`,
-    /// `instructions`, `mode`, `keep_open`, `drive_variables`, its names as
+    /// `instructions`, `mode`, `memories`, `keep_open`, `drive_variables`, its names as
     /// JSON text (an-agents-settings-give-it-its-places-drive), or
     /// `env.<NAME>`, an environment variable's value
     /// [`flume_seams::SET`] and its layer `account`; a drive variable is
@@ -2779,6 +2897,10 @@ pub struct Tidied {
     /// (a-worktree-names-its-one-submitter).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub worktree_claims_kept: Vec<WorktreeClaimKept>,
+    /// The place that its caller dropped and whose work had landed first, so
+    /// it is over because it landed; none for any other act.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landed: Vec<PlaceLanded>,
 }
 
 impl Tidied {
@@ -2789,7 +2911,15 @@ impl Tidied {
         self.not_over.extend(other.not_over);
         self.terminal.extend(other.terminal);
         self.worktree_claims_kept.extend(other.worktree_claims_kept);
+        self.landed.extend(other.landed);
     }
+}
+
+/// A place whose work landed as `commit` before its caller's drop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceLanded {
+    pub place: PlaceId,
+    pub commit: Revision,
 }
 
 /// A place removed whose worktree's claim the merge queue would not
@@ -2829,6 +2959,120 @@ pub struct BranchKept {
     pub commits: Vec<Revision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+}
+
+/// Each age that an answer gives, as `each` changes it: how long since a
+/// fetch, a last read or an account's reading, and how long a task of an
+/// agent's own has run. An age grows with the clock alone, so a status whose
+/// ages alone differ is the same status
+/// (flume-host-answers-status-from-the-status-it-keeps).
+pub(crate) trait Ages {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds));
+
+    /// Grows each age by the seconds `by`.
+    fn older(&mut self, by: Seconds) {
+        self.ages(&mut |age| *age = age.saturating_add(by));
+    }
+}
+
+impl<T: Ages> Ages for Option<T> {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        self.iter_mut().for_each(|of| of.ages(each));
+    }
+}
+
+impl<T: Ages> Ages for Vec<T> {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        self.iter_mut().for_each(|of| of.ages(each));
+    }
+}
+
+impl Ages for LastReadStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        each(&mut self.age);
+    }
+}
+
+impl Ages for CopiesStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        if let CopiesStatus::Read(copies) = self {
+            copies
+                .iter_mut()
+                .filter_map(|copy| copy.age.as_mut())
+                .for_each(each);
+        }
+    }
+}
+
+impl Ages for AgentStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        let running = self.own_tasks.iter_mut();
+        running
+            .filter_map(|task| task.running.as_mut())
+            .for_each(each);
+    }
+}
+
+impl Ages for PlaceStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        self.agent.ages(each);
+        self.agents.ages(each);
+        self.copies.ages(each);
+        self.last_read.ages(each);
+        for checkout in &mut self.checkouts {
+            checkout.copies.ages(each);
+            checkout.last_read.ages(each);
+        }
+    }
+}
+
+impl Ages for HostStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        let accounts = self.pools.iter_mut().flat_map(|pool| &mut pool.accounts);
+        for reading in accounts.filter_map(|account| account.reading.as_mut()) {
+            if let ReadingStatus::Read { age, .. } = reading {
+                each(age);
+            }
+        }
+    }
+}
+
+impl Ages for crate::RepositoryStatus {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        self.copies.ages(each);
+        self.last_read.ages(each);
+    }
+}
+
+impl Ages for Answer {
+    fn ages(&mut self, each: &mut dyn FnMut(&mut Seconds)) {
+        if let Answer::Status {
+            places,
+            host,
+            repositories,
+        } = self
+        {
+            places.ages(each);
+            host.ages(each);
+            repositories.ages(each);
+        }
+    }
+}
+
+impl Answer {
+    /// The answer `by` seconds after it was put together: each age grown by
+    /// them, and nothing else changed.
+    pub fn aged(mut self, by: Seconds) -> Answer {
+        self.older(by);
+        self
+    }
+
+    /// The answer with each of its ages left out, by which one status is told
+    /// from another.
+    pub fn ageless(mut self) -> Answer {
+        self.ages(&mut |age| *age = 0);
+        self
+    }
 }
 
 #[cfg(test)]

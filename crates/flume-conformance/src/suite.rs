@@ -5,8 +5,9 @@ use crate::fake_harness::*;
 use crate::scenario::{failures, Cited};
 use crate::seams::place::{self, PlaceHarness};
 use crate::seams::*;
-use crate::{ensure, Outcome, Scenario};
+use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
+use std::collections::BTreeMap;
 
 /// Every scenario of the suite: each seam's, the engine's and the
 /// suite's own, by name with its citations.
@@ -119,6 +120,11 @@ pub fn every() -> Vec<Cited> {
             .map(Scenario::cited),
     );
     every.extend(
+        crate::engine::merge_requests::scenarios()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
         crate::engine::launch_offers::scenarios()
             .iter()
             .map(Scenario::cited),
@@ -154,11 +160,18 @@ pub fn every() -> Vec<Cited> {
 
 /// The suite's own scenarios.
 pub fn scenarios() -> Vec<Scenario<()>> {
-    vec![Scenario {
+    vec![
+        Scenario {
         name: "suite: the place scenarios fail a place seam that makes over an existing branch",
         cites: &["106", "83"],
         run: a_lax_place_fails,
-    }]
+        },
+        Scenario {
+            name: "suite: a scenario that panics is named with its words, and each one after it runs and is named too",
+            cites: &["106"],
+            run: a_panic_hides_no_scenario,
+        },
+    ]
 }
 
 /// A place seam that admits a make over an existing branch, moving it.
@@ -188,8 +201,22 @@ impl Place for LaxPlace {
         self.0.place.take_up(repository, branch, head, location)
     }
 
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.0.place.set_aside(repository, branch, to)
+    }
+
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.0.place.ready(place, revision)
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.0.place.answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {
@@ -305,5 +332,31 @@ fn a_lax_place_fails(_: &()) -> Outcome {
             .any(|(name, _)| citing_83.contains(&name.as_str())),
         "no scenario citing 83 failed a place that makes over an existing branch: {failed:?}"
     );
+    Ok(())
+}
+
+fn a_panic_hides_no_scenario(_: &()) -> Outcome {
+    let one = |name, run| Scenario {
+        name,
+        cites: &[],
+        run,
+    };
+    let failed = failures(
+        &[
+            one("panics", |_: &()| panic!("the place {} stands", 1)),
+            one("passes", |_| Ok(())),
+            one("fails", |_| Err("not so".into())),
+        ],
+        || (),
+    );
+    let due = [
+        ("panics", "it panicked: the place 1 stands"),
+        ("fails", "not so"),
+    ];
+    let failed: Vec<(&str, &str)> = failed
+        .iter()
+        .map(|(name, failure)| (name.as_str(), failure.as_str()))
+        .collect();
+    ensure_eq!(failed, due, "the scenarios that failed");
     Ok(())
 }

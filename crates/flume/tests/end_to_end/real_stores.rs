@@ -13,6 +13,7 @@ use weir_resident::kit::Kit;
 use weir_resident::store::Folders;
 
 pub struct RealStores {
+    folders: Folders,
     pub world: World,
     pub drive: Arc<OpenDrive>,
     pub host: Arc<OpenDrive>,
@@ -28,21 +29,24 @@ impl RealStores {
             state: kit.state().to_path_buf(),
         };
         let states = Arc::new(HeldStates::default());
-        let live = || states.live_secrets();
-        let drive = drive_store(&folders, LOCAL_DRIVE, None, kit.tasks(), live()).await;
-        let host = host_store(&folders, kit.tasks(), live()).await;
-        let drive = Arc::new(drive.expect("the drive's store"));
-        let host = Arc::new(host.expect("the computer's own store"));
         let opened = Arc::new(Opened::default());
-        opened.fill(LOCAL_DRIVE, Ok(drive.clone()));
+        let drive = opens(kit, &folders, &states, &opened, LOCAL_DRIVE).await;
+        let host = host_store(&folders, kit.tasks(), states.live_secrets()).await;
+        let host = Arc::new(host.expect("the computer's own store"));
         opened.fill_host(host.clone());
         RealStores {
+            folders,
             world: World::new(),
             drive,
             host,
             opened,
             states,
         }
+    }
+
+    /// The store of the drive `drive`, open beside the others.
+    pub async fn of_drive(&self, kit: &Kit, drive: &str) -> Arc<OpenDrive> {
+        opens(kit, &self.folders, &self.states, &self.opened, drive).await
     }
 
     /// An engine over the stores, as flume host builds one.
@@ -60,4 +64,19 @@ impl RealStores {
         let engine = self.world.engine().with_drives(self.opened.clone());
         engine.with_held_states(states)
     }
+}
+
+/// The store of the drive `drive`, opened in `folders` as flume host opens it,
+/// among those of `opened`.
+async fn opens(
+    kit: &Kit,
+    folders: &Folders,
+    states: &HeldStates,
+    opened: &Opened,
+    drive: &str,
+) -> Arc<OpenDrive> {
+    let store = drive_store(folders, drive, None, kit.tasks(), states.live_secrets()).await;
+    let store = Arc::new(store.expect("the drive's store"));
+    opened.fill(drive, Ok(store.clone()));
+    store
 }

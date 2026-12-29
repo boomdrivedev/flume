@@ -20,14 +20,17 @@
 
 use crate::common::engine::{base_at, PLACE_PROFILE};
 use crate::common::*;
+use flume::host::history::GitHistory;
 use flume::profiles::merge_queue::sluice::{equipped, EQUIP};
 use flume::profiles::place::git_worktree::{GitWorktree, Login, PlaceData, Step};
 use flume::profiles::{place_data, BuiltIn};
-use flume_conformance::engine::world::{kind, launch, launched, World};
+use flume_conformance::engine::world::{
+    kind, launch, launched, Offer, World, HOST_ID, OFFERED_DRIVE,
+};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::place::{self, Pinned, PlaceHarness};
 use flume_seams::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -151,8 +154,22 @@ impl Place for Bound {
         self.profile().take_up(repository, branch, head, location)
     }
 
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.profile().set_aside(repository, branch, to)
+    }
+
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.profile().ready(place, revision)
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.profile().answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {
@@ -588,6 +605,98 @@ fn a_teardown_that_hangs_is_ended_at_its_bound() {
     assert!(matches!(profile.read(&place), PlaceRead::Live { .. }));
 }
 
+/// A stand-in at `<folder>/<name>` that runs `lines` under `sh`: its path.
+fn stand_in(folder: &Path, name: &str, lines: &str) -> String {
+    let program = folder.join(name);
+    std::fs::write(&program, format!("#!/bin/sh\n{lines}\n")).expect("the stand-in");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+        .expect("the stand-in made executable");
+    program.to_string_lossy().into_owned()
+}
+
+/// place-profile's "What it printed" and "No text".
+#[test]
+fn a_command_of_the_repository_answers_in_its_place() {
+    let repository = Repository::new("answers");
+    let scratch = &repository.scratch;
+    let profile = profile(PlaceData::default(), scratch);
+    let place = made(&profile, &repository, "one");
+    let core = BTreeMap::from([("RULES_DRIVE".to_string(), "acme".to_string())]);
+    const INPUT: &str = r#"{"entry":"boom","rules":[]}"#;
+    let answer = |profile: &GitWorktree, words: &[&str]| {
+        let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+        profile.answer(&place, &words, INPUT, &core)
+    };
+
+    // Cargo gives each test this variable, and the login here lacks it.
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let long = "x".repeat(300_000);
+    let file = scratch.path("long");
+    std::fs::write(&file, &long).expect("the long text");
+    let prints = stand_in(
+        &scratch.root,
+        "prints",
+        &format!(
+            "pwd -P\necho \"$1\"\necho \"$RULES_DRIVE\"\necho \"[$CARGO_MANIFEST_DIR]\"\ncat '{}'",
+            file.display()
+        ),
+    );
+    let folder = std::fs::canonicalize(&place.location).expect("the place's folder");
+    let word = "two words and $HOME";
+    assert_eq!(
+        answer(&profile, &[&prints, word]),
+        Answered::Printed {
+            text: format!("{}\n{word}\nacme\n[]\n{long}", folder.display()),
+        }
+    );
+
+    // It reads what it is given to the end, and one that reads none of a
+    // long input has not failed.
+    let reads = stand_in(&scratch.root, "reads", "cat");
+    let read = Answered::Printed { text: INPUT.into() };
+    assert_eq!(answer(&profile, &[&reads]), read);
+    let deaf = stand_in(&scratch.root, "deaf", "echo done");
+    assert_eq!(
+        profile.answer(&place, &[deaf], &long, &core),
+        Answered::Printed {
+            text: "done\n".into()
+        }
+    );
+
+    let why = |profile: &GitWorktree, words: &[&str]| match answer(profile, words) {
+        Answered::Not { why } => why,
+        Answered::Printed { text } => panic!("{words:?} answered {text:?}"),
+    };
+    let fails = "echo half a text\necho no claim has that name >&2\nexit 2";
+    let said = why(&profile, &[&stand_in(&scratch.root, "fails", fails)]);
+    assert!(said.contains("exited 2"), "{said}");
+    assert!(said.contains("no claim has that name"), "{said}");
+    let bytes = stand_in(&scratch.root, "bytes", r"printf 'a\377b'");
+    let said = why(&profile, &[&bytes]);
+    assert!(said.contains("UTF-8"), "{said}");
+    let said = why(&profile, &["a-program-that-no-folder-holds"]);
+    assert!(said.contains("could not run"), "{said}");
+
+    let child = scratch.path("child");
+    let id = || std::fs::read_to_string(&child).expect("the child's id");
+    let begins = format!("sleep 300 & echo $! > '{}'", child.display());
+    let said = why(&profile, &[&stand_in(&scratch.root, "leaves", &begins)]);
+    let _ = std::process::Command::new("kill").arg(id().trim()).output();
+    assert!(said.contains("to its end"), "{said}");
+
+    let hangs = format!("echo waits for the drive >&2\n{begins}\nwait");
+    let hangs = stand_in(&scratch.root, "hangs", &hangs);
+    let bounded = profile.with_answer_bound(std::time::Duration::from_secs(1));
+    let said = why(&bounded, &[&hangs]);
+    assert!(said.contains("flume ended it"), "{said}");
+    assert!(said.contains("waits for the drive"), "{said}");
+    let stands = std::process::Command::new("kill")
+        .args(["-0", id().trim()])
+        .output()
+        .expect("kill runs");
+    assert!(!stands.status.success(), "a process of it still runs");
+}
+
 /// What a setup left running, as a stop of flume host leaves it, ends before
 /// the setup of its place is repeated, and what another place's setup left
 /// runs on.
@@ -760,6 +869,46 @@ fn a_branch_reads_kept_where_its_removal_keeps_it() {
     );
 }
 
+/// A change that stands only in a merge, as the solving of a conflict does,
+/// keeps its branch where each other commit of it landed; a merge that changes
+/// nothing itself keeps none.
+#[test]
+fn a_change_that_a_merge_alone_holds_keeps_the_branch() {
+    let repository = Repository::new("merges");
+    let profile = profile(PlaceData::default(), &repository.scratch);
+    let (plain, solved) = (
+        made(&profile, &repository, "plain"),
+        made(&profile, &repository, "solved"),
+    );
+    let commits = [work(&plain, "plain.rs"), work(&solved, "solved.rs")];
+    repository.write("of-main", "main went on\n");
+    repository.commit("main goes on");
+    for (place, solves) in [(&plain, false), (&solved, true)] {
+        let dir = Path::new(&place.location);
+        git(dir, &["merge", "--quiet", "--no-commit", "--no-ff", "main"]);
+        if solves {
+            std::fs::write(dir.join("of-main"), "solved\n").expect("the solving");
+            git(dir, &["add", "of-main"]);
+        }
+        git(dir, &["commit", "--quiet", "-m", "main taken in"]);
+    }
+    let merge = git(Path::new(&solved.location), &["rev-parse", "HEAD"]);
+    for commit in &commits {
+        repository.git(&["cherry-pick", commit]);
+    }
+    let removed = |place: &PlaceRef| {
+        assert_eq!(profile.remove(place), Removed::Removed);
+        profile.remove_branch(&place.repository, &place.branch, &place.base, None)
+    };
+    assert_eq!(removed(&plain), BranchRemoved::Removed);
+    assert_eq!(
+        removed(&solved),
+        BranchRemoved::Kept {
+            commits: vec![Revision::new(merge)]
+        }
+    );
+}
+
 /// place-profile's "The branch made again from the commit": the branch of
 /// ended work, holding a commit its base lacks, goes at that commit, and
 /// `git branch` makes it again from it
@@ -810,15 +959,19 @@ fn a_branch_of_ended_work_checked_out_elsewhere_is_kept() {
         &elsewhere.to_string_lossy(),
         &place.branch,
     ]);
-    assert!(matches!(
-        profile.remove_branch(
-            &place.repository,
-            &place.branch,
-            &place.base,
-            Some(&Revision::new(at.clone())),
-        ),
-        BranchRemoved::Kept { .. }
-    ));
+    let refused = profile.remove_branch(
+        &place.repository,
+        &place.branch,
+        &place.base,
+        Some(&Revision::new(at.clone())),
+    );
+    let BranchRemoved::Refused { reason } = refused else {
+        panic!("answered {refused:?}");
+    };
+    assert!(
+        reason.contains(&place.branch) && reason.contains("elsewhere"),
+        "not git's words: {reason}"
+    );
     assert_eq!(repository.git(&["rev-parse", &place.branch]), at);
 }
 
@@ -1674,8 +1827,22 @@ impl Place for Asked {
             .take_up(repository, branch, head, location)
     }
 
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String> {
+        self.ask("set_aside").set_aside(repository, branch, to)
+    }
+
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
         self.ask("ready").ready(place, revision)
+    }
+
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered {
+        self.ask("answer").answer(place, words, input, env)
     }
 
     fn read(&self, place: &PlaceRef) -> PlaceRead {
@@ -1830,6 +1997,89 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
     );
     for step in ["hook", "ready", "teardown"] {
         assert!(!mark(step).exists(), "the {step} ran");
+    }
+}
+
+/// launch-offers' "A second try over real git": a first try commits in its
+/// worktree and is dropped, by its caller or for the second offer on a computer
+/// that slept, and the second try's worktree stands on that commit.
+#[test]
+fn a_second_offer_stands_on_the_commit_of_the_first_try() {
+    const BRANCH: &str = "fix/store-drives";
+    for slept in [false, true] {
+        let repository = Repository::new("second-try");
+        let name = repository.name();
+        let main = repository.head();
+        let world = World::new();
+        base_at(&world, &name, &main);
+        world.kinds.set_binding(
+            &name,
+            Binding {
+                place: Some(PLACE_PROFILE.into()),
+                change: None,
+                merge_queue: Some("queue".into()),
+                claims: None,
+            },
+        );
+        let seam = Arc::new(profile(PlaceData::default(), &repository.scratch));
+        world.resolver.bind_place(PLACE_PROFILE, seam.clone());
+        let engine = || {
+            flume_core::Engine::new(
+                world.resolver.clone(),
+                world.terminal.clone(),
+                world.store.clone(),
+                world.drives.clone(),
+                Arc::new(GitHistory::new()),
+                world.host.clone(),
+                world.defaults.clone(),
+            )
+            .with_held_states(world.store.states())
+            .with_fetcher(world.fetcher.clone())
+        };
+        let offers = |launch: &str| {
+            let expires_at = world.host.now() + 30 * 60;
+            let offer = Offer {
+                work: Some("work-1".into()),
+                ..Offer::new(launch, 1, expires_at)
+            };
+            world.host.set_clone(&offer.repository, Some(&name));
+            world.bring_offer(&offer);
+            let mut launched = 0;
+            for _ in 0..4 {
+                let decided = engine().decide_offers(OFFERED_DRIVE, HOST_ID);
+                let decided = decided.expect("the offers are read");
+                assert_eq!(decided.refused, [], "slept {slept}: {launch}");
+                launched += decided.launched.len();
+            }
+            assert_eq!(launched, 1, "slept {slept}: the places of {launch}");
+        };
+
+        offers("launch-a");
+        let location = seam.location(&name, "fix--store-drives");
+        let location = location.expect("the place's location");
+        let (at, id) = (Path::new(&location), PlaceId::new(location.clone()));
+        engine().settle(Some(&id));
+        std::fs::write(at.join("mend.txt"), "mended\n").expect("the first try's work");
+        git(at, &["add", "mend.txt"]);
+        git(at, &["commit", "--quiet", "-m", "the first try's work"]);
+        let head = git(at, &["rev-parse", "HEAD"]);
+        assert_ne!(head, main, "the first try's commit");
+        if !slept {
+            let dropped = engine().drop_place(&id, true);
+            assert_eq!(dropped.refusal(), None, "{dropped:?}");
+            assert!(!at.exists(), "the first try's worktree stands");
+            assert_eq!(repository.git(&["rev-parse", BRANCH]), head);
+        }
+
+        world.host.advance(60 * 60);
+        offers("launch-b");
+        let held = world.held(&id).expect("the second try's place");
+        assert_eq!(held.place.launch_id.as_deref(), Some("launch-b"));
+        assert_eq!(held.place.take_up, Some(Revision::new(head.clone())));
+        assert_eq!(git(at, &["rev-parse", "HEAD"]), head, "slept {slept}");
+        assert_eq!(git(at, &["branch", "--show-current"]), BRANCH);
+        assert!(at.join("mend.txt").is_file(), "the first try's file");
+        assert_eq!(repository.head(), main, "slept {slept}: main moved");
     }
 }
 
@@ -2033,8 +2283,8 @@ fn checkouts_removed_to_the_group_folder() {
 }
 
 /// `git worktree add` with `args`, killed with every process of its own once
-/// git has locked the worktree and begun to write its files, as a stop of the
-/// computer leaves it.
+/// git has locked the worktree and begun to write its files, for which it holds
+/// the lock of the index, as a stop of the computer leaves it.
 fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
     use std::os::unix::process::CommandExt;
     repository.git(&["config", "filter.stuck.smudge", "sleep 600"]);
@@ -2049,7 +2299,12 @@ fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
     let location = Path::new(&place.location);
     let list = || repository.git(&["worktree", "list", "--porcelain"]);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !(location.join(".git").exists() && list().contains("locked initializing")) {
+    let writes = || {
+        let link = std::fs::read_to_string(location.join(".git")).unwrap_or_default();
+        let gitdir = link.trim().strip_prefix("gitdir: ");
+        gitdir.is_some_and(|gitdir| location.join(gitdir).join("index.lock").exists())
+    };
+    while !(writes() && list().contains("locked initializing")) {
         assert!(std::time::Instant::now() < until, "git added nothing");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -2131,6 +2386,29 @@ fn a_make_that_was_cut_off_says_how_to_clear_it() {
     assert_eq!(seam.cut_off(&made), None, "a whole worktree");
     repository.git(&["worktree", "lock", "--reason", "mine", &made.location]);
     assert_eq!(seam.cut_off(&made), None, "a worktree that a person locked");
+
+    // The removal of the place itself clears one that its own make left.
+    let three = of("three");
+    cut_off(&repository, &three, &["-b", "fix/three", "main"]);
+    let of_another = PlaceRef {
+        branch: "fix/other".into(),
+        ..three.clone()
+    };
+    let kept = seam.remove(&of_another);
+    assert!(matches!(kept, Removed::Refused { .. }), "{kept:?}");
+    assert_eq!(seam.remove(&three), Removed::Removed);
+    assert!(!Path::new(&three.location).exists(), "it still stands");
+
+    // So does one that was whole when git was cut off, before it unlocked it.
+    repository.git(&["config", "--unset", "filter.stuck.smudge"]);
+    let whole = self::made(&seam, &repository, "whole");
+    let lock = ["worktree", "lock", "--reason", "initializing"];
+    repository.git(&[&lock[..], &[whole.location.as_str()]].concat());
+    assert!(
+        seam.cut_off(&whole).is_some(),
+        "a whole one that git locked"
+    );
+    assert_eq!(seam.remove(&whole), Removed::Removed);
 
     let two = of("two");
     repository.git(&["checkout", "--quiet", "-b", "fix/two"]);

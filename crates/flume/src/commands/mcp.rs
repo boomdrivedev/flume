@@ -6,7 +6,8 @@
 //! through its parser and act, so every default, check and refusal is the
 //! command line's, its result the act's JSON and a refusal marked an error
 //! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
-//! A launch takes no file over MCP: its brief is text. The server runs in
+//! A launch takes no file over MCP: its brief, its goals and its intent's
+//! words are text. The server runs in
 //! its caller's environment, so a launch from a role's run reports to its
 //! address
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
@@ -50,7 +51,7 @@ fn texts(description: &str) -> Value {
 }
 
 /// The tools.
-fn tools() -> Value {
+pub(super) fn tools() -> Value {
     json!([
         {
             "name": "status",
@@ -70,7 +71,7 @@ fn tools() -> Value {
         },
         {
             "name": "message",
-            "description": "`flume message`: words to a place's agent or to a role's address, `<stream>/<role>`, the address's run woken where none stands. A message waits at its agent's address, a notice of one line tells the agent, and `flume inbox` reads it whole. Answers as `flume message --json` does.",
+            "description": "`flume message`: words to a place's agent or to a role's address, `<stream>/<role>`, the address's run woken where none stands. A message waits at its agent's address, a notice of one line tells the agent, and `flume inbox` reads it whole. An answer to a stage's question leaves the stage owing new work: where nothing is left for it to do, end it with `flume finish <place> --owes-nothing` in place of an answer. Answers as `flume message --json` does.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -91,7 +92,9 @@ fn tools() -> Value {
                 "properties": {
                     "kind": text("The kind, by its name or identity."),
                     "name": text("The place's name."),
+                    "title": text("The line that the work lands under, after the type that its kind lands as, for a reader of the release notes: one line of 1 to 200 characters. The place's name in words where none is given; a title with a type of its own, such as `fix: `, keeps it. The title of a base place, one whose kind has no stages, lands after the type `chore(bolt)` instead; a base place with no title lands under the merge queue's own line."),
                     "brief": text("The brief, as text."),
+                    "rule": texts("Each rule that the work must keep, as `<name>@<version>`, in the order that a source gets them. flume hands their names to the command of each source that a stage's `context` asks, and puts what it prints in what the agent starts with. While a command fails, no agent of such a stage starts: the stage waits, and flume asks again each minute. flume takes no rule from the brief's words."),
                     "base": text("The base the place is cut from and lands on."),
                     "recipient": texts("Each recipient of the place's ends: a session's name or a role's address."),
                     "mark": text("The caller's mark."),
@@ -100,6 +103,8 @@ fn tools() -> Value {
                     "agent": texts("Each agent setting, as `[<stage>.]<field>=<value>`."),
                     "stream": text("The stream the place runs in."),
                     "intent": text("The intent the place serves."),
+                    "intent_brief": text("The words of that intent, and its signals where you have them, as text: each agent whose stage lists `intent` in its context starts with them. Where none are given, what the claims store that the repository binds holds for the intent's name."),
+                    "goals": text("The goals, as text, which each agent starts with whose stage lists `goals` in its context; the repository's where none are given."),
                     "drive": text("The drive whose store holds the place, by its id; the host's own, `local`, where no attachment of the host names it."),
                     "take_up": text("The head of the branch that the launch takes up: the full id of the head of the branch that the launch's kind and name give, whoever made it, which a refusal of a launch over a branch that stands names."),
                     "id": text("An id of the caller's own for this launch: 1 to 64 letters, digits, `_` and `-`. The launch starts once for its id: asked again with it, flume starts nothing and answers with the place that the id has and how it ended. A new try takes a new id.")
@@ -174,19 +179,26 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
             for (key, long) in [
                 ("kind", "kind"),
                 ("name", "name"),
+                ("title", "title"),
                 ("brief", "brief"),
                 ("base", "base"),
                 ("mark", "mark"),
                 ("stall_after", "stall-after"),
                 ("stream", "stream"),
                 ("intent", "intent"),
+                ("intent_brief", "intent-brief"),
+                ("goals", "goals"),
                 ("drive", "drive"),
                 ("take_up", "take-up"),
                 ("id", "id"),
             ] {
                 flag(&mut words, key, long);
             }
-            for (key, long) in [("recipient", "recipient"), ("agent", "agent")] {
+            for (key, long) in [
+                ("rule", "rule"),
+                ("recipient", "recipient"),
+                ("agent", "agent"),
+            ] {
                 for value in arguments[key].as_array().into_iter().flatten() {
                     if let Some(value) = value.as_str() {
                         words.extend([format!("--{long}"), value.to_string()]);
@@ -693,6 +705,35 @@ mod tests {
         }
     }
 
+    /// command-line's "Goals and words over MCP".
+    #[test]
+    fn the_launch_tools_input_takes_goals_and_an_intents_words() {
+        let arguments = json!({
+            "kind": "fix",
+            "name": "one",
+            "intent": "ship",
+            "intent_brief": "Checkout is quick.",
+            "goals": "- Each page is quick.",
+        });
+        assert_eq!(unknown("launch", &arguments), None);
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .and_then(|tools| tools.iter().find(|tool| tool["name"] == "launch"))
+            .expect("the launch tool");
+        for taken in ["goals", "intent_brief"] {
+            let property = &launch["inputSchema"]["properties"][taken];
+            assert_eq!(property["type"], "string", "{taken}");
+        }
+        let words = words("launch", &arguments).expect("the launch's words");
+        for pair in [
+            ["--intent-brief", "Checkout is quick."],
+            ["--goals", "- Each page is quick."],
+        ] {
+            assert!(words.windows(2).any(|two| two == pair), "{words:?}");
+        }
+    }
+
     #[test]
     fn each_acts_tool_gives_the_command_lines_words() {
         // A tool's arguments become the command line's words, each switch
@@ -772,6 +813,64 @@ mod tests {
             ),
             Some(
                 ["launch", "--kind", "fix", "--name", "one", "--drive", "drv-a"]
+                    .map(str::to_string)
+                    .to_vec()
+            )
+        );
+    }
+
+    /// command-line's "Rules over MCP": the `launch` tool's input takes
+    /// `rule`, a list of strings, which the tool turns into one `--rule`
+    /// each, in order
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[test]
+    fn the_launch_tools_input_takes_rules() {
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .expect("the launch tool");
+        let rule = &launch["inputSchema"]["properties"]["rule"];
+        assert_eq!(rule["type"], "array");
+        assert_eq!(rule["items"]["type"], "string");
+        let asked = json!({"kind": "fix", "name": "one", "rule": ["b-rule@2", "a-rule@1"]});
+        assert_eq!(
+            words("launch", &asked),
+            Some(
+                [
+                    "launch", "--kind", "fix", "--name", "one", "--rule", "b-rule@2", "--rule",
+                    "a-rule@1",
+                ]
+                .map(str::to_string)
+                .to_vec()
+            )
+        );
+    }
+
+    /// command-line's "A title over MCP": the `launch` tool's input takes
+    /// `title`, a string, which the tool turns into `--title`
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[test]
+    fn the_launch_tools_input_takes_a_title() {
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .expect("the launch tool");
+        assert_eq!(
+            launch["inputSchema"]["properties"]["title"]["type"],
+            "string"
+        );
+        let title = "A settle reads each place once";
+        let asked = json!({"kind": "fix", "name": "one", "title": title});
+        assert_eq!(
+            words("launch", &asked),
+            Some(
+                ["launch", "--kind", "fix", "--name", "one", "--title", title]
                     .map(str::to_string)
                     .to_vec()
             )

@@ -276,8 +276,8 @@ pub(super) struct ProcessWatch {
 impl ProcessWatch {
     /// A watch on the process `pid` that started at `started`, calling
     /// `wake` once at its exit; gone where it is absent or started at
-    /// another time.
-    pub(super) fn on(pid: u32, started: u64, wake: Wake) -> Result<ProcessWatch, exit::Gone> {
+    /// another time, and lost where the host can arm no notice now.
+    pub(super) fn on(pid: u32, started: u64, wake: Wake) -> Result<ProcessWatch, exit::Unarmed> {
         let notice = exit::notice(pid, started, move || wake())?;
         Ok(ProcessWatch { notice })
     }

@@ -119,7 +119,9 @@ impl Engine {
     /// this host by a command that no longer lives, from the agent kept
     /// open, recorded as the stop-short's answer where its words reached
     /// the agent and let go where they did not; and one past the time it
-    /// holds until, let go. True when it wrote.
+    /// holds until, let go. An answer that no take holds any more, whose
+    /// posted line turned up in the session since, is recorded
+    /// ([`Engine::take_late`]). True when it wrote.
     pub(crate) fn settle_takes(&self, id: &PlaceId) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -145,7 +147,9 @@ impl Engine {
                 wrote |= self.let_take_go(id, &key, take);
             }
         }
-        wrote
+        // One that was let go, now or before, may lie in the session's inbox
+        // still.
+        self.take_late(id) || wrote
     }
 
     /// Settles `take`, whose command ended, on the stop-short `key`: a take
@@ -216,6 +220,12 @@ impl Engine {
             if let Received::Received { .. } = agent.received(&folder, &start.identity, words) {
                 return Reached::Yes(sent);
             }
+        }
+        let took = agent
+            .as_deref()
+            .map(|agent| agent.took(&folder, &start.identity, words, sent));
+        if let Some(Received::Received { .. }) = took {
+            return Reached::Yes(sent);
         }
         if start.exited() {
             return Reached::No;

@@ -131,9 +131,9 @@ While a stream is paused for a drive, no agent of that drive's places in the str
 
 Each stage waiting for room SHALL give the first of these that holds
 it: a process that runs its conversation, with each process or what
-flume could not read; its stream, paused for its drive; no room under
-its stream's bound, past its other labels' reserved share or under the
-host's bound, with that bound; no usable account of its pool, with the
+flume could not read; a source of its context, with why; its
+stream, paused for its drive; no room under its stream's bound, past
+its other labels' reserved share or under the host's bound, with that bound; no usable account of its pool, with the
 soonest time one is free; else its turn, with how many stages ahead of
 it can start (70, 143, 145, 181).
 
@@ -160,7 +160,7 @@ it can start (70, 143, 145, 181).
 #### Scenario: Each reason in the person's form
 
 - **WHEN** the unit test `each_reason_in_the_persons_form` forms an entry of the queue for each reason
-- **THEN** each line gives `waiting for room:`, the place, its stage, its stream, its label and its priority, then `waits:` and its reason: `its conversation, which process 4242 still runs`, `a pause, the live control <id> paused the stream work for the drive local's places`, `room, the stream work at its bound of 5`, `room, the stream work's room left, held reserved for operation`, `room, the host at its bound of 4`, `an account, none of the pool work usable, the soonest free at <time>`, or `its turn, 2 stages ahead of it can start`, and with none ahead `its turn, no stage ahead of it, so the next settle starts it` (70)
+- **THEN** each line gives `waiting for room:`, the place, its stage, its stream, its label and its priority, then `waits:` and its reason: `its conversation, which process 4242 still runs`, `the text of its context that boom gives, which flume could not read: <words>`, `a pause, the live control <id> paused the stream work for the drive local's places`, `room, the stream work at its bound of 5`, `room, the stream work's room left, held reserved for operation`, `room, the host at its bound of 4`, `an account, none of the pool work usable, the soonest free at <time>`, or `its turn, 2 stages ahead of it can start`, and with none ahead `its turn, no stage ahead of it, so the next settle starts it` (70)
 
 ### Requirement: Status gives the starts behind each count of room
 
@@ -184,3 +184,17 @@ The person's form SHALL give, under each stream, each start that holds its room 
 
 - **WHEN** the unit test `a_streams_starts_are_given_under_their_labels` gives the person's form of a stream `build` with six starts, two under `operation`, four under none, and its pool's accounts `work-1` and `work-2`
 - **THEN** the two are named under `label operation`, the four under `no label: 4 agents running`, each with its account and its observation, and each account's line names its starts
+
+### Requirement: A stage that waits on a source of its context says so
+
+A stage waiting for room whose context has a source that could not be asked SHALL give that as its reason, naming the source, with why and with the command's words. The reason SHALL come after a process that runs the stage's conversation, and ahead of every other reason that holds a waiting stage. Such a stage SHALL count as ahead of no other (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: A source before room
+
+- **WHEN** the engine scenario "stage context: an unasked source comes before room" has a stage wait on a source that fails, and another place's agent then takes the host's last room
+- **THEN** its entry gives the source with the command's words, and not the host's room, and a third stage that waits has no stage ahead of it
+
+#### Scenario: The person's form
+
+- **WHEN** the unit test `an_unasked_source_in_the_persons_form` forms an entry whose command's words stand on two lines
+- **THEN** its line ends `waits: the text of its context that boom gives, which flume could not read: <words>`, the words on one line

@@ -7,8 +7,9 @@
 //! delivered, or a conversation at its caller's finish, its agent
 //! hibernates and its session is kept, and it waits on the person's round,
 //! never stuck, lost or past its limit. Each settle reads its round once;
-//! an accept ends it as it would have ended, and a send back resumes its
-//! own session with the person's notes, and a drop or a withdrawal drops
+//! an accept ends it as it would have ended where its agent came to the
+//! stage's end, and resumes an agent that was cut off before, and a send
+//! back resumes its own session with the person's notes, and a drop or a withdrawal drops
 //! the place. A stage that finds no round of its own ends short in
 //! flume's words, as a stuck stage does, and each round's end is taken
 //! once. A caller's message, resume and drop take a hibernating stage's
@@ -18,11 +19,16 @@
 //! stage's end and the place going on, 213 for a resume, 42 for an end
 //! short, 52 for a drop, 56 for status.
 
+use super::account_pools::{account, account_of, on, pool};
+use super::statecharts;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::machine::materials;
 use flume_core::Answer;
-use flume_fakes::{FakeAgent, FakeClaimStore};
+use flume_fakes::{FakeAgent, FakeClaimStore, Plan};
 use flume_seams::*;
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// The study place `cache`, launched with the repository binding the fake claim store and gather begun.
 pub fn studying(world: &World) -> Result<PlaceId, String> {
@@ -72,6 +78,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: A delivered stage waits on its round: draft, delivering claims and not hibernated by its kind, proposes a@1 and goes quiet while a@1 waits, and its agent is closed, its start not live with its session kept, no end, waiting on the person's round, review not started and no room or account held",
             cites: &["212"],
             run: a_delivered_stage_waits_on_its_round,
+        },
+        Scenario {
+            name: "proposing stages: After an answer only what was proposed since counts: draft, begun at entry 40, proposes a@1 in entry 41, stops short, and takes its answer at entry 44; quiet with a@1 alone waiting, it is not delivered and the stop check names a version proposed since the answer it took; and once b@1 waits too, proposed in entry 45, draft waits on its round",
+            cites: &["198", "212"],
+            run: after_an_answer_only_what_was_proposed_since_counts,
+        },
+        Scenario {
+            name: "proposing stages: A turn that a failed call broke off opens no round: draft's agent, a@1 waiting, reads waiting with its turn broken off, and draft waits on no round and ends short past its quiet limit with the failure's words; in another run, its next turn ended, draft waits on its round",
+            cites: &["42", "212"],
+            run: a_turn_that_a_failed_call_broke_off,
+        },
+        Scenario {
+            name: "proposing stages: A turn that a usage limit broke off opens no round: draft's agent, a@1 waiting, stops at its account's limit, and draft starts again under the pool's next account, and waits on its round once that agent's turn ended",
+            cites: &["151", "212"],
+            run: a_turn_that_a_usage_limit_broke_off,
+        },
+        Scenario {
+            name: "proposing stages: An agent that exits in the middle of its turn opens no round: draft's agent, a@1 waiting, exits with its turn under way, or with a record that cannot say, and draft reads lost; with its turn ended, draft waits on its round",
+            cites: &["42", "212"],
+            run: an_agent_that_exits_in_its_turn,
         },
         Scenario {
             name: "proposing stages: A long wait: draft waiting on its round three hours past its quiet limit is never read stuck, lost or working past its limit, and nothing of the place changes",
@@ -144,6 +170,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_round_that_waits_on_nothing,
         },
         Scenario {
+            name: "proposing stages: A retry after a round starts afresh: draft waited on its round and ended short with no round of its own, and its caller's retry starts it with a fresh agent that holds no round, the wait of the start before it over; and it proposes a@1 and waits on a round of its own, whose accept ends it delivered",
+            cites: &["42", "212"],
+            run: a_retry_after_a_round_starts_afresh,
+        },
+        Scenario {
             name: "proposing stages: A resumed agent that proposes nothing: draft was sent back, and its resumed agent goes quiet having proposed nothing while the fake claim store answers the same send back again, and draft is not resumed a second time and ends short as a stuck stage past its quiet limit",
             cites: &["42", "213"],
             run: a_resumed_agent_that_proposes_nothing,
@@ -152,6 +183,111 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: A round of an earlier place of the same name: a place launched after an earlier place of its kind and name, whose round on the same origin ended accepted before the new stage began, goes quiet having proposed nothing, and its stage is not read delivered and ends short as a stuck stage past its quiet limit",
             cites: &["42", "213"],
             run: a_round_of_an_earlier_place_of_the_same_name,
+        },
+        Scenario {
+            name: "proposing stages: An accept ends a stage that stands still: draft ended short by flume, its agent kept open; its caller stopped it once its turn ended; or its caller hibernated it; and ada then accepts a@1, and the next settle ends draft delivered once, its agent ended and never started again, and review starts",
+            cites: &["24", "46", "212"],
+            run: an_accept_ends_a_stage_that_stands_still,
+        },
+        Scenario {
+            name: "proposing stages: An accept ends a stage whose agent came to its end and was lost after: draft waits on its round, a message resumes it, its agent is lost in the middle of that turn, and ada accepts a@1, and draft ends delivered with no agent started again",
+            cites: &["24", "46", "212"],
+            run: an_agent_lost_after_it_came_to_its_end,
+        },
+        Scenario {
+            name: "proposing stages: An accept of a part resumes an agent that was cut off: draft's agent was lost in its turn with a@1 proposed, and ada accepts a@1, and draft:1.1 starts carrying draft's session, told of the accept and to propose what is left, draft not delivered; it ends its turn with nothing left, and the same accept ends draft delivered",
+            cites: &["24", "46", "213"],
+            run: an_accept_of_a_part_resumes_the_agent,
+        },
+        Scenario {
+            name: "proposing stages: What was left is proposed: draft, cut off and resumed by the accept of a@1, proposes b@1 and goes quiet, and waits on its next round, whose accept ends it delivered",
+            cites: &["212", "213"],
+            run: what_was_left_is_proposed,
+        },
+        Scenario {
+            name: "proposing stages: An agent that was cut off and cannot be resumed: draft's agent was lost in its turn with a@1 proposed, its profile carries no session, and ada accepts a@1, and draft ends short in flume's words naming a@1 and flume retry, with one notice, no agent of it starts, the place's line says cut off, and a later settle changes nothing",
+            cites: &["42", "56", "213"],
+            run: a_cut_off_agent_that_cannot_be_resumed,
+        },
+        Scenario {
+            name: "proposing stages: An agent that is cut off again: draft, resumed by the accept of a@1, is lost in its turn again, and is resumed no second time on that accept and ends short, cut off",
+            cites: &["42", "213"],
+            run: an_agent_that_is_cut_off_again,
+        },
+        Scenario {
+            name: "proposing stages: An accept starts no stage that its caller stopped: draft's caller stopped its agent in the middle of its turn, and ada accepts a@1, and draft stays stopped",
+            cites: &["212", "213"],
+            run: an_accept_starts_no_stopped_stage,
+        },
+        Scenario {
+            name: "proposing stages: Each session of a statechart kind's stage waits on the round: the two sessions of main.work, which deliver claims, go quiet with versions waiting, and both hibernate by the round and the stage goes on, and an accept ends both delivered and the stage passes",
+            cites: &["24", "175", "212"],
+            run: a_statecharts_sessions_wait_on_the_round,
+        },
+        Scenario {
+            name: "proposing stages: A session of a statechart kind's stage that was cut off: the first session of main.work is lost in its turn and the second waits on the round, and an accept ends the second delivered and resumes the first, the stage going on, until the first ends its turn and the stage passes",
+            cites: &["175", "212", "213"],
+            run: a_statecharts_session_that_was_cut_off,
+        },
+        Scenario {
+            name: "proposing stages: A statechart kind that proposes with no claims profile: the launch of a statechart kind whose stage main.work delivers claims is refused naming the kind and main.work, and nothing is made",
+            cites: &["4"],
+            run: a_statechart_that_proposes_with_no_profile,
+        },
+        Scenario {
+            name: "proposing stages: A place that stalled before the update ends by itself: draft ended short with no round of its own and its place reads stalled, flume host starts again, ada having accepted a@1, and the first settle of its watch ends draft delivered, and the next adds no end",
+            cites: &["24", "42", "46"],
+            run: a_stalled_place_ends_at_the_first_look,
+        },
+        Scenario {
+            name: "proposing stages: A place whose accept an earlier version of flume took, and which it left stalled waiting for its caller's done, is over by itself: flume host starts again, its clock rings for the place at its first look, and the settle makes its work over as done, draft's one delivered end and the accept that ended its round standing as they were, and nothing withdrawn",
+            cites: &["24", "114", "130"],
+            run: a_place_stalled_for_its_done_is_over_at_the_first_look,
+        },
+        Scenario {
+            name: "proposing stages: An accept before the start that went quiet: draft waits on its round, a message resumes it, and ada accepted a@1 a moment before; its agent goes quiet, and draft ends delivered and not short",
+            cites: &["24", "212", "213"],
+            run: an_accept_before_the_newest_start,
+        },
+        Scenario {
+            name: "proposing stages: An accept by a clock that is behind: ada accepts a@1 within the minute of draft's start, in an entry after draft's own, at a time a minute before that start, and draft ends delivered and not short",
+            cites: &["24", "212"],
+            run: an_accept_by_a_clock_that_is_behind,
+        },
+        Scenario {
+            name: "proposing stages: An accept before an answer: draft proposes a@1, stops short, ada accepts a@1 and then draft takes its answer; it goes quiet with nothing new, and past its quiet limit it ends delivered",
+            cites: &["24", "198", "212"],
+            run: an_accept_before_an_answer,
+        },
+        Scenario {
+            name: "proposing stages: An open question keeps its stage open: draft stops short needing an answer, and a finish that says that it owes nothing is refused; ada accepts a@1, and draft still waits on its answer, its agent kept open",
+            cites: &["42", "212"],
+            run: an_open_question_keeps_its_stage_open,
+        },
+        Scenario {
+            name: "proposing stages: A question asked again keeps a place open that stalled on its first: draft stops short, its place stalls, and draft asks anew; ada accepts a@1, and draft waits on the new question since it was asked, not stalled, its agent kept open, and so it reads after flume host starts again",
+            cites: &["42", "130", "212"],
+            run: a_question_asked_again_keeps_its_place_open,
+        },
+        Scenario {
+            name: "proposing stages: A question after a send back is one of its own: draft was ended short by flume, ada sent a@1 back, and the resumed agent stops short; its question stands under a key of its own, and an accept leaves draft waiting on it",
+            cites: &["42", "212", "213"],
+            run: a_question_after_a_send_back,
+        },
+        Scenario {
+            name: "proposing stages: An accept ends no conversation that its caller has not finished: conclude, a talk, goes on and in another run was lost, while its origin's round ends accepted, and conclude stands as it stood",
+            cites: &["24", "212"],
+            run: an_accept_ends_no_unfinished_conversation,
+        },
+        Scenario {
+            name: "proposing stages: A drop drops a place that stands still: draft's agent was lost in its turn, and ada drops a@1, and the place's work is over with the end over/dropped, its words naming the drop by ada",
+            cites: &["52"],
+            run: a_drop_drops_a_place_that_stands_still,
+        },
+        Scenario {
+            name: "proposing stages: A send back resumes a stage that flume ended short: ada sends a@1 back with two notes, and draft:1.1 starts carrying draft's session with the notes, begins, and is not ended short again with flume's old words; a stage that its caller stopped stays stopped",
+            cites: &["213"],
+            run: a_send_back_resumes_a_stage_ended_short,
         },
         Scenario {
             name: "proposing stages: Two settles read one accept: two settles at once read the round on draft's origin ended accepted, and draft ends once and review starts once",
@@ -169,6 +305,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_callers_drop_while_the_round_goes_on,
         },
         Scenario {
+            name: "proposing stages: A drop takes back what nobody answered: a@1 and b@1 wait on the place's origin while draft's agent works, and in another run while draft waits on its round, and the caller's drop withdraws each once on the place's drive, and the place is removed",
+            cites: &["52"],
+            run: a_drop_takes_back_what_nobody_answered,
+        },
+        Scenario {
+            name: "proposing stages: A drop leaves what a person proposed: a@1, an agent's, and b@1, a person's, wait on the place's origin, and the caller's drop withdraws a@1 alone, b@1 waits still, and the place is removed",
+            cites: &["52"],
+            run: a_drop_leaves_what_a_person_proposed,
+        },
+        Scenario {
+            name: "proposing stages: A round that the person dropped withdraws nothing: ada drops a@1 while draft waits on its round, and the place is dropped and removed with no withdrawal asked",
+            cites: &["52"],
+            run: a_round_that_the_person_dropped_withdraws_nothing,
+        },
+        Scenario {
+            name: "proposing stages: A withdrawal owed while the claim store cannot be read: the caller's drop is taken, status says that the withdrawal is still owed with the store's words, flume host starts again, and the first settle that reads the store withdraws a@1 once and removes the place",
+            cites: &["52"],
+            run: a_withdrawal_owed_while_the_store_cannot_be_read,
+        },
+        Scenario {
+            name: "proposing stages: A place that is done withdraws nothing: a@1 waits, the caller says that the place is done, and the place is removed with no withdrawal asked",
+            cites: &["52"],
+            run: a_place_that_is_done_withdraws_nothing,
+        },
+        Scenario {
             name: "proposing stages: Status of a waiting round: draft waits on its round, the last read giving a@1 waiting, and status gives draft waiting on the person's round on its origin with a@1 waiting and since when, and the place's line says it waits on the person's round",
             cites: &["56"],
             run: status_of_a_waiting_round,
@@ -177,6 +338,46 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: The origin kept: a place launched while the fake claim store names its origin elaboration:acme/study--cache, then names another, keeps it: status gives it, and its stage's prompt and each read of its round name it",
             cites: &["56"],
             run: the_origin_kept,
+        },
+        Scenario {
+            name: "proposing stages: An open talk is told of a send back: conclude, a talk at work, proposed a@1, and ada sends it back with two notes; the next settle records one message at conclude's address, which gives both notes word for word, each with a@1, and says that the talk goes on; conclude goes on in its session, and no later settle, nor one after flume host starts again, records another",
+            cites: &["24", "213"],
+            run: an_open_talk_is_told_of_a_send_back,
+        },
+        Scenario {
+            name: "proposing stages: A send back wakes a talk that is asleep: conclude hibernates at its caller's word, and ada sends a@1 back; the next settle resumes its own session as conclude:1.1 with the message, conclude's starts still 1; it proposes a@2, goes quiet and hibernates again, and its caller's finish has it wait on the round on a@2, begun at its last resume, with nothing held of its agent's last turn",
+            cites: &["213"],
+            run: a_send_back_wakes_a_talk_that_is_asleep,
+        },
+        Scenario {
+            name: "proposing stages: Rounds one after another: a@1 is sent back, conclude proposes a@2 at once, so no settle reads the first round as the origin's last, and a@2 is sent back too; conclude is told of each round by one message of its own",
+            cites: &["213"],
+            run: rounds_one_after_another,
+        },
+        Scenario {
+            name: "proposing stages: An accept or a drop tells an open talk nothing: ada accepts, and in another run drops, what conclude proposed while it is asleep; no message is recorded, conclude hibernates still and its place goes on",
+            cites: &["24", "52"],
+            run: an_accept_or_a_drop_tells_an_open_talk_nothing,
+        },
+        Scenario {
+            name: "proposing stages: A send back answers no question of the talk: conclude stopped short with a question that nobody answered, and ada sends a@1 back; the message waits at conclude's address, and the question stands with its agent kept open",
+            cites: &["42", "213"],
+            run: a_send_back_answers_no_question_of_the_talk,
+        },
+        Scenario {
+            name: "proposing stages: A send back from before the talk: the round on the origin ended sent back before conclude's place was launched, and conclude is told nothing",
+            cites: &["213"],
+            run: a_send_back_from_before_the_talk,
+        },
+        Scenario {
+            name: "proposing stages: A fresh start of a talk is told no send back that the start before it took: conclude, finished while a@1 waits, is resumed by ada's send back, lost and retried; its second start holds no round and is told nothing, and ada's send back of a@2 then reaches it as one message",
+            cites: &["42", "213"],
+            run: a_fresh_start_of_a_talk_that_took_a_round,
+        },
+        Scenario {
+            name: "proposing stages: A read that could not run tells no talk anything: the fake claim store cannot read at the settle after ada's send back, which records no message, and the next settle that reads it records one",
+            cites: &["213"],
+            run: a_talks_round_that_could_not_be_read,
         },
     ]
 }
@@ -303,6 +504,7 @@ fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
     let order = [
         at("Conclude cache.")?,
         at(ORIGIN)?,
+        at("reaches you as a message")?,
         at("flume waits on the person's round")?,
         at(&way)?,
     ];
@@ -346,8 +548,13 @@ pub fn draft_of(start: u32) -> Identity {
 /// The paper place `cache`, of a kind landing where `lands` says, launched
 /// with the repository binding the fake claim store and draft begun.
 pub fn drafting(world: &World, lands: bool) -> Result<PlaceId, String> {
+    drafting_of(world, paper(lands))
+}
+
+/// The place `cache` of the paper kind as `kind` declares it, draft begun.
+fn drafting_of(world: &World, kind: Kind) -> Result<PlaceId, String> {
     world.bind_claims();
-    declaring(world, vec![paper(lands)]);
+    declaring(world, vec![kind]);
     let id = World::id("paper", "cache");
     launched(
         &world
@@ -531,6 +738,150 @@ fn each_ask_holds_booms_last_entry(_: &()) -> Outcome {
         Vec::<String>::new(),
         "the reads of the sends for gather"
     );
+    Ok(())
+}
+
+fn after_an_answer_only_what_was_proposed_since_counts(_: &()) -> Outcome {
+    let world = World::new();
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 40);
+    let id = drafting(&world, false)?;
+    let who = draft_of(1);
+    world.claim_store.propose_in("a@1", 41);
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 44);
+    answered_in_session(&world, &id, "draft", 0, &who)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure!(
+        draft.state.running() && draft.round.is_none(),
+        "draft, quiet with nothing proposed since its answer: {:?}, its round {:?}",
+        draft.state,
+        draft.round
+    );
+    let words = match world.engine().stop_check(&who.to_string()) {
+        Answer::StopCheck { words } => words.unwrap_or_default(),
+        other => return Err(format!("the stop check answered {other:?}")),
+    };
+    ensure!(
+        words.contains("a version proposed since the answer it took"),
+        "the stop check's words: {words}"
+    );
+    world.claim_store.propose_in("b@1", 45);
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1", "b@1"]));
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 1)
+}
+
+fn a_turn_that_a_failed_call_broke_off(_: &()) -> Outcome {
+    let broken = || -> Result<(World, PlaceId), String> {
+        let world = World::new();
+        let id = drafting(&world, false)?;
+        world.agent.set_turn(&draft_of(1), TurnRead::BrokenOff);
+        world
+            .agent
+            .set_last_words(&draft_of(1), "the call failed (server_error)");
+        world
+            .claim_store
+            .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+        Ok((world, id))
+    };
+    let (world, id) = broken()?;
+    stuck_having_proposed_nothing(&world, &id, 0)?;
+    ensure_eq!(
+        stage_of(&world, &id, "draft")?
+            .end
+            .and_then(|end| end.last_words),
+        Some("the call failed (server_error)".to_string()),
+        "the last words that draft's end carries"
+    );
+    let (world, id) = broken()?;
+    world.settle(&id);
+    let state = world.stage_state(&id, "draft");
+    ensure!(
+        state.is_some_and(StageState::running),
+        "draft, its turn broken off: {state:?}"
+    );
+    world.agent.set_turn(&draft_of(1), TurnRead::Ended);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 1)
+}
+
+fn a_turn_that_a_usage_limit_broke_off(_: &()) -> Outcome {
+    let world = World::new();
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account("work-1", None), account("work-2", None)],
+    );
+    world.host.set_host_pool(Some("work"));
+    let id = drafting(&world, false)?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+    world.terminal.comes_up(AgentState::Working);
+    world.agent.set_spent(
+        &draft_of(1),
+        Spent::Yes {
+            until: Some(world.host.now() + 3600),
+            words: "a usage limit this test writes".into(),
+        },
+    );
+    world.settle(&id);
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure!(
+        draft.state.running() && draft.round.is_none(),
+        "draft after the limit: {:?}, its round {:?}",
+        draft.state,
+        draft.round
+    );
+    ensure_eq!(
+        (
+            draft.start.map(|start| start.identity),
+            account_of(&world, &id, "draft")
+        ),
+        (Some(draft_of(2)), on("work", "work-2")),
+        "draft's next start and its account"
+    );
+    world.terminal.set_state(&draft_of(2), AgentState::Waiting);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 2)
+}
+
+fn an_agent_that_exits_in_its_turn(_: &()) -> Outcome {
+    for (turn, state) in [
+        (TurnRead::UnderWay, StageState::Lost),
+        (TurnRead::Unknown, StageState::Lost),
+        (TurnRead::Ended, StageState::Hibernating),
+    ] {
+        let world = World::new();
+        let id = drafting(&world, false)?;
+        world.agent.set_turn(&draft_of(1), turn);
+        world
+            .claim_store
+            .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+        world.terminal.kill(&draft_of(1));
+        world.settle(&id);
+        let draft = stage_of(&world, &id, "draft")?;
+        ensure_eq!(
+            (draft.state, draft.round.is_some()),
+            (state, state == StageState::Hibernating),
+            format!("draft and whether it waits on a round, its agent's turn {turn:?}")
+        );
+    }
     Ok(())
 }
 
@@ -853,6 +1204,7 @@ fn an_accept_of_a_conversation(_: &()) -> Outcome {
         Some(StageState::Hibernating),
         "conclude while its round goes on"
     );
+    world.keeps(&id);
     accepted_now(&world, &id, ORIGIN);
     ensure_eq!(
         world.stage_state(&id, "conclude"),
@@ -873,7 +1225,7 @@ fn an_accept_of_a_conversation(_: &()) -> Outcome {
                 over: Over::Done,
                 ..
             }
-        ) || held.phase == Phase::Live,
+        ),
         "the place's phase once its last stage finished: {:?}",
         held.phase
     );
@@ -1000,6 +1352,7 @@ fn two_notes_sent_back(_: &()) -> Outcome {
 
 fn the_next_round(_: &()) -> Outcome {
     let world = World::new();
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 10);
     let id = sent_back_twice_noted(&world)?;
     let resumed = draft_resumed(1, 1);
     world.commit("paper/cache", &["draft.md"]);
@@ -1046,6 +1399,11 @@ fn the_next_round(_: &()) -> Outcome {
         world.stage_state(&id, "draft"),
         Some(StageState::Delivered),
         "draft"
+    );
+    ensure_eq!(
+        said_of_rounds(&world, "v10.WaitBegan", "round_start_boom_entry"),
+        vec![Some(10), Some(14)],
+        "the entries of Boom's log that draft's two rounds began at"
     );
     Ok(())
 }
@@ -1206,6 +1564,7 @@ fn a_finish_with_nothing_waiting(_: &()) -> Outcome {
     world
         .claim_store
         .answer(ORIGIN, FakeClaimStore::waiting(&[]));
+    world.keeps(&id);
     finished(&world, &id)?;
     ensure_eq!(
         world.stage_state(&id, "conclude"),
@@ -1215,16 +1574,23 @@ fn a_finish_with_nothing_waiting(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
-    let world = World::new();
-    world.terminal.add_session(CALLER, AgentState::Waiting);
-    let id = drafting(&world, false)?;
-    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+/// The paper place `cache`, its draft ended short by flume, since the claim
+/// store holds no round of its own on the place's origin.
+pub fn draft_with_no_round(world: &World) -> Result<PlaceId, String> {
+    let id = drafting(world, false)?;
+    delivered_draft(world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     world
         .claim_store
         .answer(PAPER, FakeClaimStore::waiting(&[]));
     world.settle(&id);
-    ended_short_naming_the_origin(&world, &id, 0)?;
+    ended_short_naming_the_origin(world, &id, 0)?;
+    Ok(id)
+}
+
+fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session(CALLER, AgentState::Waiting);
+    draft_with_no_round(&world)?;
     let notices: Vec<String> = world
         .terminal
         .notices(CALLER)
@@ -1237,6 +1603,50 @@ fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
             && notices[0].contains(&format!("draft found no round of its own on {PAPER}"))
             && world.noticed(CALLER, "clear: flume retry paper--cache") == 1,
         "the notices of draft's end: {notices:?}"
+    );
+    Ok(())
+}
+
+/// How many waits on a round the drive's store holds begun, and how many of
+/// them stand open.
+fn round_waits(world: &World) -> (usize, usize) {
+    let events = world.drive.events();
+    let ids = |name: &str, of: fn(&Value) -> bool| -> Vec<String> {
+        let named = events.iter().filter(|event| event.name() == name);
+        let args = named.map(|event| event.args()).filter(of);
+        args.map(|args| args["wait_id"].to_string()).collect()
+    };
+    let begun = ids("v10.WaitBegan", |args| args["waiting_on"] == "round");
+    let ended = ids("v10.WaitEnded", |_| true);
+    let open = begun.iter().filter(|id| !ended.contains(id)).count();
+    (begun.len(), open)
+}
+
+fn a_retry_after_a_round_starts_afresh(_: &()) -> Outcome {
+    let world = World::new();
+    let id = draft_with_no_round(&world)?;
+    world.host.advance(60);
+    let retry = flume_core::Retry::Stage("draft".into());
+    taken(&world.engine.retry(&id, retry, None, false))?;
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (draft.state, draft.starts, draft.round, round_waits(&world)),
+        (StageState::Begun, 2, None, (1, 0)),
+        "draft's state, its starts, its round, and the waits on a round begun and open"
+    );
+    let at = delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    waits_on_its_round(&world, &id, at, 2)?;
+    ensure_eq!(round_waits(&world), (2, 1), "the waits on a round");
+    accepted_now(&world, &id, PAPER);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "draft"),
+            delivered_ends(&world, &id)?,
+            round_waits(&world)
+        ),
+        (Some(StageState::Delivered), 1, (2, 0)),
+        "draft once ada accepted, its ends delivered, and the waits on a round"
     );
     Ok(())
 }
@@ -1264,6 +1674,902 @@ fn a_round_of_an_earlier_place_of_the_same_name(_: &()) -> Outcome {
     world.host.advance(60 * 60);
     let id = drafting(&world, false)?;
     stuck_having_proposed_nothing(&world, &id, 0)
+}
+
+/// How the draft of a place came to stand still.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Still {
+    EndedShort,
+    Lost,
+    Stopped,
+    Hibernated,
+}
+
+/// The paper place `cache` whose draft stands still as `still` says, with no
+/// round of it ended.
+fn standing_still(world: &World, still: Still) -> Result<PlaceId, String> {
+    let mut kind = paper(false);
+    kind.stages[0].hibernates = still == Still::Hibernated;
+    let id = drafting_of(world, kind)?;
+    world.commit("paper/cache", &["draft.md"]);
+    let state = match still {
+        Still::EndedShort => {
+            world
+                .claim_store
+                .answer(PAPER, FakeClaimStore::waiting(&[]));
+            stuck_having_proposed_nothing(world, &id, 0)?;
+            StageState::EndedShort
+        }
+        Still::Lost => {
+            world
+                .claim_store
+                .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+            world.agent.set_turn(&draft_of(1), TurnRead::UnderWay);
+            world.terminal.kill(&draft_of(1));
+            world.settle(&id);
+            StageState::Lost
+        }
+        Still::Stopped => {
+            taken(&world.engine().stop(&id, true))?;
+            StageState::Stopped
+        }
+        Still::Hibernated => {
+            taken(&world.engine().hibernate(&id, true))?;
+            StageState::Hibernating
+        }
+    };
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(state),
+        format!("draft, {still:?}")
+    );
+    Ok(id)
+}
+
+/// `answer`, which has to be taken.
+fn taken(answer: &Answer) -> Outcome {
+    match answer.refusal() {
+        Some(reason) => Err(format!("it was refused: {reason}")),
+        None => Ok(()),
+    }
+}
+
+/// How many ends delivered of draft the place `id` holds.
+fn delivered_ends(world: &World, id: &PlaceId) -> Result<usize, String> {
+    let held = world.held(id).ok_or("no held state")?;
+    let delivered = |end: &&EndHeld| matches!(&end.of, EndOf::Stage { stage, state: StageState::Delivered, .. } if stage == "draft");
+    Ok(held.ends.iter().filter(delivered).count())
+}
+
+/// draft ended delivered once, by the round in entry 12, with no agent of it
+/// live or started again, and review runs.
+fn ended_by_its_round(world: &World, id: &PlaceId) -> Outcome {
+    let draft = stage_of(world, id, "draft")?;
+    let start = draft.start.ok_or("draft holds no start")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.starts,
+            draft.round.and_then(|round| round.taken),
+            start.exited(),
+            delivered_ends(world, id)?,
+        ),
+        (StageState::Delivered, 1, Some(12), true, 1),
+        "draft's state, its starts, the round it took, whether its agent ended, and its ends delivered"
+    );
+    ensure!(
+        world
+            .stage_state(id, "review")
+            .is_some_and(StageState::running),
+        "review: {:?}",
+        world.stage_state(id, "review")
+    );
+    Ok(())
+}
+
+fn an_accept_ends_a_stage_that_stands_still(_: &()) -> Outcome {
+    for still in [Still::EndedShort, Still::Stopped, Still::Hibernated] {
+        let world = World::new();
+        let id = standing_still(&world, still).map_err(|why| format!("{still:?}: {why}"))?;
+        accepted_now(&world, &id, PAPER);
+        ended_by_its_round(&world, &id).map_err(|why| format!("{still:?}: {why}"))?;
+        world.host.advance(60);
+        world.settle(&id);
+        ensure_eq!(
+            delivered_ends(&world, &id)?,
+            1,
+            format!("{still:?}: draft's ends delivered a settle later")
+        );
+    }
+    Ok(())
+}
+
+fn an_agent_lost_after_it_came_to_its_end(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = drafting(&world, false)?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    world.terminal.works_once_sent();
+    world.host.advance(60);
+    world.message(&id, "ops", "add the term too")?;
+    let resumed = draft_resumed(1, 1);
+    world.settle(&id);
+    world.agent.set_turn(&resumed, TurnRead::UnderWay);
+    world.terminal.kill(&resumed);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Lost),
+        "draft, its resumed agent lost in its turn"
+    );
+    accepted_now(&world, &id, PAPER);
+    ended_by_its_round(&world, &id)?;
+    ensure!(
+        world.terminal.opened(&draft_resumed(1, 2)).is_none(),
+        "draft was resumed after the accept"
+    );
+    Ok(())
+}
+
+/// The paper place `cache` whose draft, its session carried, was lost in its
+/// turn with a@1 proposed, and which ada's accept of a@1 then resumed, the
+/// resumed agent at work on its prompt: the place.
+fn resumed_by_an_accept(world: &World) -> Result<PlaceId, String> {
+    carrying(world);
+    let id = standing_still(world, Still::Lost)?;
+    world.terminal.works_once_sent();
+    accepted_now(world, &id, PAPER);
+    let draft = stage_of(world, &id, "draft")?;
+    let start = draft.start.ok_or("draft holds no start")?;
+    let resume = start
+        .resumes
+        .last()
+        .map(|of| (of.by, of.conversation.carried));
+    ensure_eq!(
+        (
+            draft.state.running(),
+            draft.starts,
+            start.identity,
+            resume,
+            draft.round.and_then(|round| round.taken),
+            delivered_ends(world, &id)?,
+        ),
+        (
+            true,
+            1,
+            draft_resumed(1, 1),
+            Some((ResumedBy::Round, true)),
+            Some(12),
+            0,
+        ),
+        "whether draft runs, its starts, its start, its resume, the round it took and its ends delivered"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "review"),
+        Some(StageState::NotReached),
+        "review"
+    );
+    Ok(id)
+}
+
+fn an_accept_of_a_part_resumes_the_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let id = resumed_by_an_accept(&world)?;
+    let resumed = draft_resumed(1, 1);
+    let prompt = world.prompt(&id, &resumed).ok_or("the resume's prompt")?;
+    let way = flume_core::way_to_stop_short(world.agent.as_ref(), &resumed);
+    super::kept_words::in_order(
+        &prompt,
+        &[
+            "You were cut off",
+            "accepted by ada in entry 12: a@1",
+            "Propose what is left",
+            &way,
+        ],
+    )?;
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    ended_by_its_round(&world, &id)
+}
+
+fn what_was_left_is_proposed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = resumed_by_an_accept(&world)?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["b@1"]));
+    world
+        .terminal
+        .set_state(&draft_resumed(1, 1), AgentState::Waiting);
+    world.host.advance(60);
+    let at = world.host.now();
+    world.settle(&id);
+    waits_on_its_round(&world, &id, at, 1)?;
+    world.host.advance(60);
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::accepted("ada", 20, world.host.now(), &["b@1"]),
+    );
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.round.and_then(|round| round.taken),
+            delivered_ends(&world, &id)?
+        ),
+        (StageState::Delivered, Some(20), 1),
+        "draft's state, the round it took and its ends delivered"
+    );
+    Ok(())
+}
+
+/// draft ended short cut off, its start's resumes `resumes`: its end names
+/// a@1, no end delivered stands, and the place's line says so.
+fn ended_short_cut_off(world: &World, id: &PlaceId, resumes: usize) -> Outcome {
+    ended_short_naming_the_origin(world, id, resumes)?;
+    let end = stage_of(world, id, "draft")?.end;
+    let words = end.and_then(|end| end.words).unwrap_or_default();
+    ensure!(
+        words.contains("cut off") && words.contains("a@1"),
+        "draft's end's words say not that it was cut off, and what it had proposed: {words}"
+    );
+    ensure_eq!(delivered_ends(world, id)?, 0, "draft's ends delivered");
+    let line = world.status(id)?.line.full;
+    ensure!(line.contains("cut off"), "the place's line: {line}");
+    ensure_eq!(
+        world.stage_state(id, "review"),
+        Some(StageState::NotReached),
+        "review"
+    );
+    Ok(())
+}
+
+fn a_cut_off_agent_that_cannot_be_resumed(_: &()) -> Outcome {
+    let world = World::new();
+    // A notice goes to a session that waits, and the next one at once only
+    // where its agent read what the last one named, here draft's loss.
+    world.terminal.add_session(CALLER, AgentState::Waiting);
+    let id = standing_still(&world, Still::Lost)?;
+    world.reads(CALLER);
+    accepted_now(&world, &id, PAPER);
+    ended_short_cut_off(&world, &id, 0)?;
+    for agent in [draft_resumed(1, 1), draft_of(2)] {
+        ensure!(
+            world.terminal.opened(&agent).is_none(),
+            "the agent {agent} started"
+        );
+    }
+    ensure_eq!(
+        world.noticed(CALLER, "draft cut off, ended short by flume"),
+        1,
+        "the notices of draft's end"
+    );
+    let before = world.held(&id);
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(world.held(&id), before, "the place a settle later");
+    Ok(())
+}
+
+fn an_agent_that_is_cut_off_again(_: &()) -> Outcome {
+    let world = World::new();
+    let id = resumed_by_an_accept(&world)?;
+    let resumed = draft_resumed(1, 1);
+    world.settle(&id);
+    world.agent.set_turn(&resumed, TurnRead::UnderWay);
+    world.terminal.kill(&resumed);
+    world.host.advance(60);
+    world.settle(&id);
+    ended_short_cut_off(&world, &id, 1)?;
+    ensure!(
+        world.terminal.opened(&draft_resumed(1, 2)).is_none(),
+        "draft was resumed a second time on one accept"
+    );
+    Ok(())
+}
+
+fn an_accept_starts_no_stopped_stage(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = drafting(&world, false)?;
+    world.agent.set_turn(&draft_of(1), TurnRead::UnderWay);
+    taken(&world.engine().stop(&id, true))?;
+    accepted_now(&world, &id, PAPER);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "draft"),
+            world.terminal.opened(&draft_resumed(1, 1)).is_none()
+        ),
+        (Some(StageState::Stopped), true),
+        "draft, stopped by its caller, and whether no agent of it was resumed"
+    );
+    Ok(())
+}
+
+/// The origin that the fake claim store names for the place `one--a`.
+const CHARTED: &str = "elaboration:acme/one--a";
+
+/// The statechart kind `one`, landing, its stage `main.work` two sessions
+/// that deliver claims.
+fn charted() -> Kind {
+    chart_kind(
+        "one",
+        &statecharts::one_stage(true, "stage", statecharts::ON_PASSED),
+        vec![(
+            "main.work",
+            chart_stage(listed(2), Deliverable::Claims, "Work on {{brief}}."),
+        )],
+    )
+}
+
+/// The session `n` of `main.work`, by its name.
+fn worker(n: u32) -> String {
+    format!("main.work#1/{n}")
+}
+
+/// The place `a` of the kind `one`, both its sessions begun and a commit
+/// made in it. The merge queue holds its submission, so the place stands to be
+/// read once its stage passed.
+fn charted_begun(world: &World) -> Result<PlaceId, String> {
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.bind_claims();
+    declaring(world, vec![charted()]);
+    launched(&world.engine.launch(&launch("one", "a", Some("weigh it"))))?;
+    let id = World::id("one", "a");
+    statecharts::settles(world, &id, 2);
+    sessions_are(world, &id, [StageState::Begun; 2])?;
+    world.commit("one/a", &["work.md"]);
+    Ok(id)
+}
+
+/// The states of the two sessions of `main.work`.
+fn sessions_are(world: &World, id: &PlaceId, states: [StageState; 2]) -> Outcome {
+    let of = |n: u32| stage_of(world, id, &worker(n)).map(|stage| stage.state);
+    ensure_eq!([of(1)?, of(2)?], states, "the two sessions");
+    Ok(())
+}
+
+fn a_statecharts_sessions_wait_on_the_round(_: &()) -> Outcome {
+    let world = World::new();
+    let id = charted_begun(&world)?;
+    world
+        .claim_store
+        .answer(CHARTED, FakeClaimStore::waiting(&["a@1", "b@1"]));
+    world.host.advance(60);
+    statecharts::settles(&world, &id, 2);
+    sessions_are(&world, &id, [StageState::Hibernating; 2])?;
+    ensure_eq!(
+        statecharts::at(&world, &id, "main"),
+        Some("work".to_string()),
+        "the region main while the round goes on"
+    );
+    accepted_now(&world, &id, CHARTED);
+    world.settle(&id);
+    sessions_are(&world, &id, [StageState::Delivered; 2])?;
+    ensure_eq!(
+        statecharts::at(&world, &id, "main"),
+        Some("done".to_string()),
+        "the region main once the round was accepted"
+    );
+    Ok(())
+}
+
+fn a_statecharts_session_that_was_cut_off(_: &()) -> Outcome {
+    let world = World::new();
+    let id = charted_begun(&world)?;
+    let first = World::identity("one", "a", &worker(1), 1);
+    world.agent.set_session(&first, "s-1");
+    world.agent.carry_to(
+        FakeAgent::LOGIN,
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+    world.agent.set_turn(&first, TurnRead::UnderWay);
+    world.terminal.kill(&first);
+    world
+        .claim_store
+        .answer(CHARTED, FakeClaimStore::waiting(&["a@1", "b@1"]));
+    world.host.advance(60);
+    statecharts::settles(&world, &id, 2);
+    sessions_are(&world, &id, [StageState::Lost, StageState::Hibernating])?;
+    world.terminal.works_once_sent();
+    accepted_now(&world, &id, CHARTED);
+    world.settle(&id);
+    let resumed = Identity { resume: 1, ..first };
+    let held = stage_of(&world, &id, &worker(1))?;
+    ensure_eq!(
+        (
+            held.state.running(),
+            held.start.map(|start| start.identity),
+            stage_of(&world, &id, &worker(2))?.state,
+            statecharts::at(&world, &id, "main"),
+        ),
+        (
+            true,
+            Some(resumed.clone()),
+            StageState::Delivered,
+            Some("work".to_string()),
+        ),
+        "whether the first session runs, its start, the second session and the region main"
+    );
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    statecharts::settles(&world, &id, 2);
+    sessions_are(&world, &id, [StageState::Delivered; 2])?;
+    ensure_eq!(
+        statecharts::at(&world, &id, "main"),
+        Some("done".to_string()),
+        "the region main once the first session ended its turn"
+    );
+    Ok(())
+}
+
+fn a_statechart_that_proposes_with_no_profile(_: &()) -> Outcome {
+    let world = World::new();
+    declaring(&world, vec![charted()]);
+    let reason = refused_whole(&world, "one", "a")?;
+    names_each(
+        &reason,
+        &[
+            "one",
+            "main.work",
+            "binds no claims profile for it to propose through",
+        ],
+    )
+}
+
+fn a_stalled_place_ends_at_the_first_look(_: &()) -> Outcome {
+    let world = World::new();
+    let id = draft_with_no_round(&world)?;
+    world.host.advance(10 * 60);
+    world.settle(&id);
+    ensure!(
+        world
+            .held(&id)
+            .and_then(|held| held.waiting)
+            .is_some_and(|waiting| waiting.stalled),
+        "the place does not read stalled"
+    );
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::accepted("ada", 12, world.host.now(), &["a@1"]),
+    );
+    world.host.advance(13 * 60 * 60);
+    world.restart();
+    let settled = watched(&world)?;
+    ensure!(
+        settled.contains(&id),
+        "the first look settled not the place: {settled:?}"
+    );
+    ended_by_its_round(&world, &id)?;
+    world.host.advance(60);
+    watched(&world)?;
+    ensure_eq!(
+        delivered_ends(&world, &id)?,
+        1,
+        "draft's ends delivered a look later"
+    );
+    Ok(())
+}
+
+/// Whole number `field` of each event `name` of a person's round that the
+/// drive holds, in the store's order.
+fn said_of_rounds(world: &World, name: &str, field: &str) -> Vec<Option<u64>> {
+    let mut rounds: Vec<Value> = vec![];
+    let mut said = vec![];
+    for event in world.drive.events() {
+        let args = event.args();
+        if event.name() == "v10.WaitBegan" && args["waiting_on"] == "round" {
+            rounds.push(args["wait_id"].clone());
+        }
+        if event.name() == name && rounds.contains(&args["wait_id"]) {
+            said.push(args[field].as_u64());
+        }
+    }
+    said
+}
+
+/// flume starts again over the events of the drive, the kind that the place
+/// was launched with put as `change` leaves it, and each round's begin with
+/// the time that an earlier version of flume wrote in place of an entry of
+/// Boom's log.
+fn started_again_with(world: &World, change: impl Fn(&mut Kind)) -> Outcome {
+    let mut files: BTreeMap<String, String> = BTreeMap::new();
+    for event in world.drive.events() {
+        let args = event.args();
+        let (Some(file), Some(of)) = (args["kind_file"].as_str(), args["place_id"].as_str()) else {
+            continue;
+        };
+        let of = PlaceId::new(of);
+        let text = materials::read(&*world.store, &of, file)?.ok_or("no file of the kind")?;
+        let mut said: Value = serde_json::from_str(&text).map_err(|why| why.to_string())?;
+        let mut kind: Kind =
+            serde_json::from_value(said["kind"].take()).map_err(|why| why.to_string())?;
+        change(&mut kind);
+        said["kind"] = serde_json::to_value(kind).map_err(|why| why.to_string())?;
+        let written = materials::write(&*world.store, &of, &said.to_string())?;
+        files.insert(file.to_string(), written);
+    }
+    ensure!(!files.is_empty(), "no event names the place's kind");
+    world.drive.write_as_earlier(|event| {
+        let mut args = event.args();
+        let written = args["kind_file"].as_str().and_then(|file| files.get(file));
+        if let Some(written) = written {
+            args["kind_file"] = written.as_str().into();
+        }
+        if event.name() == "v10.WaitBegan" && args["waiting_on"] == "round" {
+            args["round_start_boom_entry"] = 1_798_469_120.into();
+        }
+        Event::read(event.name(), args).expect("the event as the earlier flume wrote it")
+    });
+    world.restart();
+    Ok(())
+}
+
+/// The earlier version had each place of a kind that lands nothing wait at its
+/// kind's end for its caller's done. A stage that delivers commits for a
+/// person's word waits so still, by the same events, so draft's kind says that
+/// while the accept is taken and the place stalls.
+fn a_place_stalled_for_its_done_is_over_at_the_first_look(_: &()) -> Outcome {
+    let world = World::new();
+    let mut ruling = paper(false);
+    ruling.stages.truncate(1);
+    let id = drafting_of(&world, ruling)?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    started_again_with(&world, |kind| {
+        kind.stages[0].deliverables = vec![Deliverable::Commits];
+    })?;
+    world.host.advance(60);
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::accepted("ada", 25, world.host.now(), &["a@1"]),
+    );
+    world.settle(&id);
+    world.host.advance(STALL_AFTER);
+    world.settle(&id);
+    started_again_with(&world, |kind| {
+        kind.stages[0].deliverables = vec![Deliverable::Claims];
+    })?;
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (
+            held.phase.clone(),
+            held.stages[0].state,
+            held.waiting
+                .map(|waiting| (waiting.on.why, waiting.stalled)),
+        ),
+        (
+            Phase::Live,
+            StageState::Delivered,
+            Some((Waits::Delivered, true))
+        ),
+        "the place as the earlier flume left it"
+    );
+
+    // flume host's first look, the places that its clock rings for, and the
+    // settle of this one.
+    world.host.advance(9 * 60 * 60);
+    let engine = world.engine();
+    let look = engine.look(60)?;
+    let rung = engine.ring();
+    engine.end_look(&look);
+    ensure!(rung.contains(&id), "the clock rang for {rung:?} alone");
+    engine.settle_beside(&id);
+    ensure!(world.held(&id).is_none(), "{id} stands");
+    super::end_delivery::end_keyed(&world, &id, "over/done")?;
+    let count = |name: &str| {
+        let events = world.drive.events();
+        events.iter().filter(|event| event.name() == name).count()
+    };
+    ensure_eq!(
+        ["v10.StageEnded", "v10.WaitStalled", "v10.PlaceEnded"].map(count),
+        [1, 1, 1],
+        "the ends of draft, the stalls and the ends of the place"
+    );
+    ensure_eq!(
+        said_of_rounds(&world, "v10.WaitEnded", "round_end_boom_entry"),
+        vec![Some(25)],
+        "the accept that ended the round"
+    );
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "the withdrawals");
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
+fn an_accept_before_the_newest_start(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = drafting(&world, false)?;
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    world.terminal.comes_up(AgentState::Working);
+    world.host.advance(60);
+    let accepted = world.host.now();
+    world.host.advance(5);
+    world.message(&id, "ops", "add the term too")?;
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::accepted("ada", 12, accepted, &["a@1"]),
+    );
+    let resumed = draft_resumed(1, 1);
+    ensure_eq!(
+        stage_of(&world, &id, "draft")?
+            .start
+            .map(|start| (start.identity, start.started_at > accepted)),
+        Some((resumed.clone(), true)),
+        "draft's start and whether it began after the accept"
+    );
+    world.confirm_every(&world.address(&id)?);
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    ended_by_its_round(&world, &id)
+}
+
+fn an_accept_by_a_clock_that_is_behind(_: &()) -> Outcome {
+    let world = World::new();
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 10);
+    let id = drafting(&world, false)?;
+    let start = stage_of(&world, &id, "draft")?
+        .start
+        .ok_or("draft holds no start")?;
+    let behind = start.started_at - 60;
+    delivered_draft(
+        &world,
+        &id,
+        FakeClaimStore::accepted("ada", 12, behind, &["a@1"]),
+    )?;
+    ended_by_its_round(&world, &id)
+}
+
+fn an_accept_before_an_answer(_: &()) -> Outcome {
+    let world = World::new();
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 10);
+    let id = drafting(&world, false)?;
+    let who = draft_of(1);
+    world.commit("paper/cache", &["draft.md"]);
+    world.claim_store.propose_in("a@1", 11);
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::accepted("ada", 12, world.host.now(), &["a@1"]),
+    );
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 14);
+    answered_in_session(&world, &id, "draft", 0, &who)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    world.host.advance(24 * 60 * 60);
+    world.settle(&id);
+    ended_by_its_round(&world, &id)
+}
+
+fn an_open_question_keeps_its_stage_open(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    let who = draft_of(1);
+    super::open_sessions::stops_short(
+        &world,
+        &id,
+        0,
+        &who,
+        "Which store holds the log?",
+        StopKind::NeedsAnswer,
+    )?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.settle(&id);
+    let finished = world.engine().finish_owing_nothing(&id, false);
+    ensure!(
+        finished
+            .refusal()
+            .is_some_and(|why| why.contains("which the person's round ends")),
+        "a finish that says draft owes nothing: {finished:?}"
+    );
+    accepted_now(&world, &id, PAPER);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.round.is_none(),
+            draft.start.map(|start| start.exited()),
+            draft.end.and_then(|end| end.words),
+        ),
+        (
+            StageState::EndedShort,
+            true,
+            Some(false),
+            Some("Which store holds the log?".to_string()),
+        ),
+        "draft's state, whether it holds no round, whether its agent ended, and its question"
+    );
+    Ok(())
+}
+
+/// draft waits on the question `words` of its start, asked at `since` as the
+/// second of its start, with its agent kept open, no round and no stall.
+fn waits_on_its_second_question(
+    world: &World,
+    id: &PlaceId,
+    words: &str,
+    since: Seconds,
+) -> Outcome {
+    let draft = stage_of(world, id, "draft")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.start.map(|start| (start.answered, start.exited())),
+            draft.end.and_then(|end| end.words),
+        ),
+        (
+            StageState::EndedShort,
+            Some((1, false)),
+            Some(words.to_string()),
+        ),
+        "draft's state, its asks and whether its agent ended, and its question"
+    );
+    let status = world.status(id)?;
+    ensure_eq!(
+        (status.waiting_on.and_then(|on| on.since), status.stalled),
+        (Some(since), false),
+        "since when the place waits, and whether it is stalled"
+    );
+    let held = world.held(id).ok_or("no held state")?;
+    let asked = held.ends.iter().rev().find_map(|end| match &end.of {
+        EndOf::Stage {
+            state: StageState::EndedShort,
+            answered,
+            end,
+            ..
+        } => Some((*answered, end.words.clone())),
+        _ => None,
+    });
+    ensure_eq!(
+        asked,
+        Some((1, Some(words.to_string()))),
+        "the newest stop-short that the place holds"
+    );
+    ensure_eq!(delivered_ends(world, id)?, 0, "draft's ends delivered");
+    Ok(())
+}
+
+fn a_question_asked_again_keeps_its_place_open(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    let who = draft_of(1);
+    let asks = |words: &str| {
+        super::open_sessions::stops_short(&world, &id, 0, &who, words, StopKind::NeedsAnswer)
+    };
+    asks("Which store holds the log?")?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.settle(&id);
+    world.host.advance(STALL_AFTER);
+    world.settle(&id);
+    ensure!(world.status(&id)?.stalled, "the place is not stalled");
+    world.host.advance(60);
+    let second = "Which of the drive's stores?";
+    let since = asks(second)?;
+    world.settle(&id);
+    waits_on_its_second_question(&world, &id, second, since)?;
+    accepted_now(&world, &id, PAPER);
+    waits_on_its_second_question(&world, &id, second, since)?;
+    world.restarts_as_it_stood(&id)?;
+    world.settle(&id);
+    waits_on_its_second_question(&world, &id, second, since)
+}
+
+fn a_question_after_a_send_back(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = standing_still(&world, Still::EndedShort)?;
+    sent_back_now(&world, &id);
+    world.host.advance(60);
+    world.settle(&id);
+    let resumed = draft_resumed(1, 1);
+    let words = "Which drive do the notes mean?";
+    let since =
+        super::open_sessions::stops_short(&world, &id, 0, &resumed, words, StopKind::NeedsAnswer)?;
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.settle(&id);
+    waits_on_its_second_question(&world, &id, words, since)?;
+    world.host.advance(60);
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::accepted("ada", 20, world.host.now(), &["a@1"]),
+    );
+    world.settle(&id);
+    waits_on_its_second_question(&world, &id, words, since)?;
+    world.restarts_as_it_stood(&id)
+}
+
+fn an_accept_ends_no_unfinished_conversation(_: &()) -> Outcome {
+    for lost in [false, true] {
+        let world = World::new();
+        let id = concluding(&world)?;
+        if lost {
+            world.terminal.kill(&conclude_of(1));
+            world.settle(&id);
+        }
+        let before = world.stage_state(&id, "conclude");
+        accepted_now(&world, &id, ORIGIN);
+        let expected = match lost {
+            true => StageState::Lost,
+            false => StageState::Begun,
+        };
+        ensure_eq!(
+            (before, world.stage_state(&id, "conclude")),
+            (Some(expected), Some(expected)),
+            format!("conclude before the accept and after it, lost {lost}")
+        );
+    }
+    Ok(())
+}
+
+fn a_drop_drops_a_place_that_stands_still(_: &()) -> Outcome {
+    let world = World::new();
+    let id = standing_still(&world, Still::Lost)?;
+    world.host.advance(60);
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::dropped("ada", 16, world.host.now(), &["a@1"]),
+    );
+    world.settle(&id);
+    let (outcome, words) = over_end(&world, &id)?;
+    ensure_eq!(outcome, "dropped", "the place's end");
+    let words = words.ok_or("the end carries no words")?;
+    ensure!(
+        words.contains("dropped by ada in entry 16") && words.contains(PAPER),
+        "the end's words name not the drop by ada: {words}"
+    );
+    Ok(())
+}
+
+/// ada sends a@1 back in entry 14 with two notes, a resumed agent working from
+/// its prompt on, and the place settles.
+fn sent_back_now(world: &World, id: &PlaceId) {
+    world.terminal.works_once_sent();
+    world.host.advance(60);
+    world.claim_store.answer(
+        PAPER,
+        FakeClaimStore::sent_back("ada", 14, world.host.now(), &["a@1"], two_notes()),
+    );
+    world.settle(id);
+}
+
+fn a_send_back_resumes_a_stage_ended_short(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = standing_still(&world, Still::EndedShort)?;
+    sent_back_now(&world, &id);
+    let resumed = draft_resumed(1, 1);
+    let prompt = world.prompt(&id, &resumed).ok_or("the resume's prompt")?;
+    ensure!(
+        prompt.contains("by ada in entry 14") && prompt.contains("say why it is read once"),
+        "the resume's prompt gives not the send back and its notes: {prompt}"
+    );
+    world.host.advance(60);
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.starts,
+            draft.start.map(|start| start.identity),
+            draft.round.and_then(|round| round.taken),
+        ),
+        (StageState::Begun, 1, Some(resumed), Some(14)),
+        "draft's state once its resumed agent began, its starts, its start and the round it took"
+    );
+    // The caller's stop holds until the caller's retry.
+    let world = World::new();
+    let id = standing_still(&world, Still::Stopped)?;
+    sent_back_now(&world, &id);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Stopped),
+        "draft, stopped by its caller and sent back"
+    );
+    Ok(())
 }
 
 fn two_settles_read_one_accept(_: &()) -> Outcome {
@@ -1372,6 +2678,136 @@ fn a_callers_drop_while_the_round_goes_on(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The withdrawals that the fake claim store was asked.
+fn withdrawals(world: &World) -> Vec<String> {
+    world.claim_store.log.of("withdraw")
+}
+
+/// The withdrawal of `version` as the fake claim store logs it, on the drive
+/// of the place `held`.
+fn withdrawal(held: &HeldState, version: &str) -> String {
+    format!(
+        "withdraw {version} {} its place was dropped",
+        held.place.drive
+    )
+}
+
+/// The place `id` dropped by its caller, whatever its agent does.
+fn dropped_now(world: &World, id: &PlaceId) -> Outcome {
+    match world.engine().drop_place(id, true).refusal() {
+        Some(reason) => Err(format!("the drop was refused: {reason}")),
+        None => Ok(()),
+    }
+}
+
+fn a_drop_takes_back_what_nobody_answered(_: &()) -> Outcome {
+    for on_its_round in [false, true] {
+        let world = World::new();
+        let id = drafting(&world, false)?;
+        let round = FakeClaimStore::waiting(&["a@1", "b@1"]);
+        match on_its_round {
+            true => {
+                delivered_draft(&world, &id, round)?;
+            }
+            false => world.claim_store.answer(PAPER, round),
+        }
+        let held = world.held(&id).ok_or("no held state")?;
+        ensure_eq!(withdrawals(&world), Vec::<String>::new(), "before the drop");
+        dropped_now(&world, &id)?;
+        ensure_eq!(
+            withdrawals(&world),
+            vec![withdrawal(&held, "a@1"), withdrawal(&held, "b@1")],
+            format!("the withdrawals, on its round {on_its_round}")
+        );
+        ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+        ensure_eq!(over_end(&world, &id)?.0, "dropped", "the place's end");
+    }
+    Ok(())
+}
+
+fn a_drop_leaves_what_a_person_proposed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    world.claim_store.propose_by_person("b@1");
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1", "b@1"]));
+    let drive = world.held(&id).ok_or("no held state")?.place.drive;
+    dropped_now(&world, &id)?;
+    ensure_eq!(
+        world.claim_store.round(PAPER, &drive),
+        FakeClaimStore::waiting(&["b@1"]),
+        "what waits after the drop"
+    );
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
+fn a_round_that_the_person_dropped_withdraws_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let (outcome, ..) = dropped_by(&world, |at| {
+        FakeClaimStore::dropped("ada", 16, at, &["a@1"])
+    })?;
+    ensure_eq!(outcome, "dropped", "the place's end");
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "the withdrawals");
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
+fn a_withdrawal_owed_while_the_store_cannot_be_read(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+    let held = world.held(&id).ok_or("no held state")?;
+    world
+        .claim_store
+        .cannot_read(Some("the store cannot be opened"));
+    dropped_now(&world, &id)?;
+    let owed = |world: &World| -> Outcome {
+        let status = world.status(&id)?;
+        let phase = serde_json::to_string(&status.phase).map_err(|why| why.to_string())?;
+        ensure!(
+            ["dropped", "still owed", "the store cannot be opened"]
+                .iter()
+                .all(|word| phase.contains(word)),
+            "status does not say what is owed: {phase}"
+        );
+        ensure_eq!(world.place.log.count("remove"), 0, "the removals");
+        Ok(())
+    };
+    owed(&world)?;
+    world.restart();
+    world.engine().settle(None);
+    owed(&world)?;
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "while unread");
+    world.claim_store.cannot_read(None);
+    world.engine().settle(None);
+    world.engine().settle(None);
+    ensure_eq!(
+        withdrawals(&world),
+        vec![withdrawal(&held, "a@1")],
+        "the withdrawals once it reads"
+    );
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
+fn a_place_that_is_done_withdraws_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&["a@1"]));
+    if let Some(reason) = world.engine().done(&id, true).refusal() {
+        return Err(format!("the done was refused: {reason}"));
+    }
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "the withdrawals");
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
 /// The round status gives draft waiting on.
 fn round_of_status(world: &World, id: &PlaceId) -> Result<Option<flume_core::RoundStatus>, String> {
     let status = world.status(id)?;
@@ -1450,6 +2886,372 @@ fn the_origin_kept(_: &()) -> Outcome {
         world.claim_store.log.of("round"),
         vec![format!("round {ORIGIN} local"); 3],
         "the reads of the round"
+    );
+    Ok(())
+}
+
+/// The study place `cache` with conclude begun, its session `s-1` carried by a
+/// resume, and conclude hibernated by its kind where `sleeps`.
+fn talking(world: &World, sleeps: bool) -> Result<PlaceId, String> {
+    world.bind_claims();
+    let mut kind = study();
+    kind.stages[1].hibernates = sleeps;
+    declaring(world, vec![kind]);
+    world.agent.set_session(&conclude_of(1), "s-1");
+    world.agent.carry_to(
+        FakeAgent::LOGIN,
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+    launched(
+        &world
+            .engine
+            .launch(&launch("study", "cache", Some("weigh it"))),
+    )?;
+    let id = World::id("study", "cache");
+    world.settle(&id);
+    world.commit("study/cache", &["gather.md"]);
+    world.settle(&id);
+    match world.stage_state(&id, "conclude") {
+        Some(StageState::Begun) => Ok(id),
+        other => Err(format!("conclude did not begin: {other:?}")),
+    }
+}
+
+/// The round on the origin of the talk ends as `end` makes it of the time a
+/// minute on, and the place settles.
+fn round_ends(world: &World, id: &PlaceId, end: impl Fn(Seconds) -> RoundRead) {
+    world.host.advance(60);
+    world.claim_store.answer(ORIGIN, end(world.host.now()));
+    world.settle(id);
+}
+
+/// ada's send back of a@1 in entry 14 with her two notes.
+fn noted(at: Seconds) -> RoundRead {
+    FakeClaimStore::sent_back("ada", 14, at, &["a@1"], two_notes())
+}
+
+/// The key of the message of the round that the act in `entry` ended.
+fn round_key(world: &World, id: &PlaceId, entry: u64) -> Result<String, String> {
+    Ok(format!("message/{}/round-{entry}", world.address(id)?))
+}
+
+/// The keys of the messages recorded at the address of the place's agent.
+fn messages_at(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
+    let at = format!("message/{}/", world.address(id)?);
+    let owing = world.owing();
+    let keys = owing.deliveries.keys();
+    Ok(keys.filter(|key| key.starts_with(&at)).cloned().collect())
+}
+
+fn an_open_talk_is_told_of_a_send_back(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    world
+        .terminal
+        .set_state(&conclude_of(1), AgentState::Working);
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        Vec::<String>::new(),
+        "the messages while a@1 waits"
+    );
+    round_ends(&world, &id, noted);
+    let key = round_key(&world, &id, 14)?;
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![key.clone()],
+        "the messages once a@1 was sent back"
+    );
+    let told = world.carried(&key, &world.address(&id)?)?;
+    for words in [
+        "by ada in entry 14",
+        "a@1, paragraph 2: say why it is read once",
+        "a@1, paragraph 3, on the words \"a drive\"",
+        "say what a drive is",
+        "This talk goes on.",
+    ] {
+        ensure!(
+            told.contains(words),
+            "the message gives not {words:?}: {told}"
+        );
+    }
+    world.host.advance(60);
+    world.settle(&id);
+    world.confirm_every(&world.address(&id)?);
+    world.restarts_as_it_stood(&id)?;
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![key],
+        "the messages after two more settles and a restart"
+    );
+    let conclude = stage_of(&world, &id, "conclude")?;
+    ensure_eq!(
+        (
+            conclude.state,
+            conclude.starts,
+            conclude.start.map(|start| start.identity)
+        ),
+        (StageState::Begun, 1, Some(conclude_of(1))),
+        "conclude's state, its starts and its start"
+    );
+    Ok(())
+}
+
+/// [`talking`], and conclude hibernated at its caller's word.
+fn asleep(world: &World) -> Result<PlaceId, String> {
+    let id = talking(world, true)?;
+    round_ends(world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    taken(&world.engine().hibernate(&id, false))?;
+    match world.stage_state(&id, "conclude") {
+        Some(StageState::Hibernating) => Ok(id),
+        other => Err(format!("conclude does not hibernate: {other:?}")),
+    }
+}
+
+fn a_send_back_wakes_a_talk_that_is_asleep(_: &()) -> Outcome {
+    let world = World::new();
+    let id = asleep(&world)?;
+    ensure!(
+        watched(&world)?.contains(&id),
+        "the watch settles not the place whose talk is asleep"
+    );
+    world.terminal.works_once_sent();
+    round_ends(&world, &id, noted);
+    let resumed = Identity {
+        resume: 1,
+        ..conclude_of(1)
+    };
+    let prompt = world.prompt(&id, &resumed).ok_or("the resume's prompt")?;
+    ensure!(
+        prompt.contains("a@1, paragraph 2: say why it is read once"),
+        "the resume's prompt gives not the note: {prompt}"
+    );
+    let conclude = stage_of(&world, &id, "conclude")?;
+    let start = conclude.start.ok_or("conclude holds no start")?;
+    ensure_eq!(
+        (start.identity, conclude.starts),
+        (resumed.clone(), 1),
+        "conclude's start and its starts"
+    );
+    let woken = start.resumes.last().ok_or("conclude holds no resume")?.at;
+    sleeps_again_and_is_finished(&world, &id, &resumed, woken)
+}
+
+/// The talk that the message woke at `woken` as `resumed` proposes a@2, goes
+/// quiet, hibernates again at its caller's word and is then finished: it waits
+/// on a round of its own.
+fn sleeps_again_and_is_finished(
+    world: &World,
+    id: &PlaceId,
+    resumed: &Identity,
+    woken: Seconds,
+) -> Outcome {
+    world.confirm_every(&world.address(id)?);
+    world.terminal.set_state(resumed, AgentState::Waiting);
+    round_ends(world, id, |_| FakeClaimStore::waiting(&["a@2"]));
+    taken(&world.engine().hibernate(id, false))?;
+    let asleep = stage_of(world, id, "conclude")?;
+    ensure_eq!(
+        (asleep.state, asleep.round),
+        (StageState::Hibernating, None),
+        "conclude asleep again, and its round"
+    );
+    let at = finished(world, id)?;
+    let conclude = stage_of(world, id, "conclude")?;
+    let start = conclude.start.ok_or("conclude holds no start")?;
+    ensure_eq!(
+        (
+            conclude.state,
+            start.hibernated.map(|held| (held.since, held.why)),
+            conclude.round.map(|round| (round.began, round.since)),
+            (start.first_quiet, start.past_limit),
+            round_waits(world),
+        ),
+        (
+            StageState::Hibernating,
+            Some((at, HibernatedBy::Round)),
+            Some((woken, at)),
+            (None, false),
+            (1, 1),
+        ),
+        "conclude finished, its hibernation, its round, its last turn, and the waits on a round begun and open"
+    );
+    world.restarts_as_it_stood(id)
+}
+
+fn a_fresh_start_of_a_talk_that_took_a_round(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    finished(&world, &id)?;
+    world.terminal.works_once_sent();
+    round_ends(&world, &id, noted);
+    let resumed = Identity {
+        resume: 1,
+        ..conclude_of(1)
+    };
+    let conclude = stage_of(&world, &id, "conclude")?;
+    ensure_eq!(
+        (
+            conclude.start.map(|start| start.identity),
+            conclude.round.and_then(|round| round.taken),
+        ),
+        (Some(resumed.clone()), Some(14)),
+        "conclude's start and the round it took"
+    );
+    world.host.advance(60);
+    world.settle(&id);
+    world.terminal.kill(&resumed);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "conclude"),
+        Some(StageState::Lost),
+        "conclude once its agent was killed"
+    );
+    let retry = flume_core::Retry::Stage("conclude".into());
+    taken(&world.engine().retry(&id, retry, None, false))?;
+    world.host.advance(60);
+    world.settle(&id);
+    let conclude = stage_of(&world, &id, "conclude")?;
+    ensure_eq!(
+        (conclude.starts, conclude.round, messages_at(&world, &id)?),
+        (2, None, vec![]),
+        "conclude's starts, its round and its messages after the retry"
+    );
+    round_ends(&world, &id, |at| {
+        FakeClaimStore::sent_back("ada", 17, at, &["a@2"], vec![])
+    });
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![round_key(&world, &id, 17)?],
+        "the messages once a@2 was sent back"
+    );
+    Ok(())
+}
+
+fn rounds_one_after_another(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    world
+        .claim_store
+        .answer_on("a@1", noted(world.host.now() + 60));
+    world.claim_store.propose_in("a@2", 15);
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@2"]));
+    let first = round_key(&world, &id, 14)?;
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![first.clone()],
+        "the messages once a@2 waits"
+    );
+    round_ends(&world, &id, |at| {
+        FakeClaimStore::sent_back("ada", 17, at, &["a@2"], vec![])
+    });
+    let second = round_key(&world, &id, 17)?;
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![first, second.clone()],
+        "the messages once a@2 was sent back"
+    );
+    let told = world.carried(&second, &world.address(&id)?)?;
+    ensure!(
+        told.contains("in entry 17: a@2") && !told.contains("a@1"),
+        "the second message: {told}"
+    );
+    Ok(())
+}
+
+fn an_accept_or_a_drop_tells_an_open_talk_nothing(_: &()) -> Outcome {
+    let accepted = |at| FakeClaimStore::accepted("ada", 14, at, &["a@1"]);
+    let dropped = |at| FakeClaimStore::dropped("ada", 14, at, &["a@1"]);
+    let ends: [fn(Seconds) -> RoundRead; 2] = [accepted, dropped];
+    for end in ends {
+        let world = World::new();
+        let id = asleep(&world)?;
+        round_ends(&world, &id, end);
+        ensure_eq!(
+            (
+                messages_at(&world, &id)?,
+                world.stage_state(&id, "conclude"),
+                world.held(&id).map(|held| held.phase),
+            ),
+            (vec![], Some(StageState::Hibernating), Some(Phase::Live)),
+            format!("the messages, conclude and its place after {:?}", end(0))
+        );
+    }
+    Ok(())
+}
+
+fn a_send_back_answers_no_question_of_the_talk(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    let who = conclude_of(1);
+    super::open_sessions::stops_short(
+        &world,
+        &id,
+        1,
+        &who,
+        "Which store holds the log?",
+        StopKind::NeedsAnswer,
+    )?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.settle(&id);
+    round_ends(&world, &id, noted);
+    let conclude = stage_of(&world, &id, "conclude")?;
+    ensure_eq!(
+        (
+            messages_at(&world, &id)?,
+            conclude.state,
+            conclude.start.map(|start| start.exited()),
+            conclude.end.and_then(|end| end.words),
+        ),
+        (
+            vec![round_key(&world, &id, 14)?],
+            StageState::EndedShort,
+            Some(false),
+            Some("Which store holds the log?".to_string()),
+        ),
+        "the messages, conclude's state, whether its agent ended, and its question"
+    );
+    Ok(())
+}
+
+fn a_send_back_from_before_the_talk(_: &()) -> Outcome {
+    let world = World::new();
+    world.claim_store.answer(ORIGIN, noted(world.host.now()));
+    world.host.advance(60 * 60);
+    let id = talking(&world, false)?;
+    world.settle(&id);
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        Vec::<String>::new(),
+        "the messages of a talk that began after the send back"
+    );
+    Ok(())
+}
+
+fn a_talks_round_that_could_not_be_read(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking(&world, false)?;
+    world
+        .claim_store
+        .cannot_read(Some("the store cannot be opened"));
+    round_ends(&world, &id, noted);
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        Vec::<String>::new(),
+        "the messages of a read that could not run"
+    );
+    world.claim_store.cannot_read(None);
+    world.settle(&id);
+    ensure_eq!(
+        messages_at(&world, &id)?,
+        vec![round_key(&world, &id, 14)?],
+        "the messages once a read ran"
     );
     Ok(())
 }

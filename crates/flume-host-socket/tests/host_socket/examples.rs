@@ -6,7 +6,7 @@
 //! fetched (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 
 use crate::pinned;
-use flume_host_socket::{check, v1, v2, v3, v4, v5, v6, v7, v8, Failure, Refused};
+use flume_host_socket::{check, v1, v10, v2, v3, v4, v5, v6, v7, v8, v9, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ fn schema() -> PathBuf {
     pinned::pinned().unwrap_or_else(|why| panic!("{why}"))
 }
 
-/// The file `file` of the version `version`, `v1` to `v8`, as JSON.
+/// The file `file` of the version `version`, `v1` to `v10`, as JSON.
 fn read(version: &str, file: &str) -> Value {
     let path = schema().join(version).join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -138,6 +138,30 @@ fn each_example_reads_through_its_type_and_its_schema() {
             holds::<v8::DrivePhases>("v8", "DrivePhases"),
         ),
         ("v8.Drives", holds::<v8::Drives>("v8", "Drives")),
+        ("v9.Kinds", holds::<v9::Kinds>("v9", "Kinds")),
+        (
+            "v10.RelayAsked",
+            holds::<v10::RelayAsked>("v10", "RelayAsked"),
+        ),
+        (
+            "v10.RelayEnded",
+            holds::<v10::RelayEnded>("v10", "RelayEnded"),
+        ),
+        ("v10.RelayKeys", holds::<v10::RelayKeys>("v10", "RelayKeys")),
+        ("v10.RelayLeft", holds::<v10::RelayLeft>("v10", "RelayLeft")),
+        (
+            "v10.RelayOffered",
+            holds::<v10::RelayOffered>("v10", "RelayOffered"),
+        ),
+        (
+            "v10.RelayRefused",
+            holds::<v10::RelayRefused>("v10", "RelayRefused"),
+        ),
+        (
+            "v10.RelayScreen",
+            holds::<v10::RelayScreen>("v10", "RelayScreen"),
+        ),
+        ("v10.Terminals", holds::<v10::Terminals>("v10", "Terminals")),
     ];
     for (name, count) in held {
         assert!(count >= 1, "{name} gives no example");
@@ -196,7 +220,8 @@ fn each_example_reads_through_its_type_and_its_schema() {
     );
 
     // Every version, and every message's file of it, is among them.
-    let names: Vec<&str> = held.iter().map(|(name, _)| *name).collect();
+    let mut names: Vec<&str> = held.iter().map(|(name, _)| *name).collect();
+    names.sort_unstable();
     assert_eq!(on_disk(), names, "the schema's messages");
 }
 

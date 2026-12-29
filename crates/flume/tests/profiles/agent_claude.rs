@@ -28,8 +28,8 @@ use flume::host::config::HostConfig;
 use flume::host::process::Listed;
 use flume::profiles::agent::claude::record::{self, Asking, Failure, Record, Started};
 use flume::profiles::agent::claude::{
-    as_received, as_sent, digest, written, Claude, NAME, PLUGIN, REVISION, STANDING_PROMPT_FLAG,
-    TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT,
+    as_received, as_sent, digest, written, Claude, NAME, PLUGIN, REVISION, SHARED_START_FLAG,
+    STANDING_PROMPT_FLAG, TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT,
 };
 use flume::profiles::agent::claude::{carry, effort, live, settings, transcript, windows};
 use flume::profiles::terminal::common::{asked, Asked};
@@ -755,7 +755,9 @@ fn the_command_passes_a_models_entry() {
         &harness.folder(),
         &settings,
         None,
+        None,
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         &env,
         &harness.place(),
@@ -800,7 +802,7 @@ fn claude_code_builds_every_part() {
     assert_eq!(seam.mode_read_back(), Offered::Offered);
 }
 
-fn identity(stage: &str) -> Identity {
+pub fn identity(stage: &str) -> Identity {
     Identity {
         repository: "/repository".into(),
         place: "fix--one".into(),
@@ -811,21 +813,22 @@ fn identity(stage: &str) -> Identity {
 }
 
 #[test]
-fn the_command_for_a_code_stage() {
+fn the_standing_prompt_goes_whole_by_the_starts_file() {
     // The command for a code stage: `claude` with the plugin, the model
-    // and the instructions. The instructions are in a file of the start's
-    // own beside its record, as given, newlines and all, since herdr types
-    // no argument that holds a newline
+    // and the standing prompt, in place of the settings' instructions. The
+    // standing prompt is in a file of the start's own beside its record, as
+    // given, newlines and all, since herdr types no argument that holds a
+    // newline
     // (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). Its
     // environment is the four FLUME_* words over its account's environment.
     // It passes no `--permission-mode` where the settings give no mode, and
     // nothing of the caller's session
     // (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     let harness = Harness::new();
-    let instructions = "Keep each commit small.\n\n- **Before you finish.** List each decision.\n";
+    let standing = "# Goals\n\nEach page is quick.\n\n\n---\n\nKeep each commit small.\n";
     let settings = Settings {
         model: Some("opus".into()),
-        instructions: Some(instructions.into()),
+        instructions: Some("Keep each commit small.\n".into()),
         ..Settings::default()
     };
     // A `PATH` holding no `claude`, so no wrapper of the host's is read
@@ -838,8 +841,10 @@ fn the_command_for_a_code_stage() {
     let command = harness.seam.command(
         &harness.folder(),
         &settings,
+        Some(standing),
         None,
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         &env,
         &harness.place(),
@@ -848,10 +853,10 @@ fn the_command_for_a_code_stage() {
         "fix the parser",
     );
     assert_eq!(command.program, NAME);
-    let plugin = harness.seam.plugin_dir().to_string_lossy().into_owned();
+    let plugin = own_view(&harness, &who);
     let file = harness.record(&who).standing_prompt();
     assert_eq!(
-        command.args,
+        from_plugins(&command),
         vec![
             "--plugin-dir".to_string(),
             plugin,
@@ -861,14 +866,15 @@ fn the_command_for_a_code_stage() {
                 .into_owned(),
             "--model".into(),
             "opus".into(),
+            SHARED_START_FLAG.into(),
             STANDING_PROMPT_FLAG.into(),
             file.to_string_lossy().into_owned(),
         ]
     );
     assert_eq!(
         std::fs::read_to_string(&file).expect("the standing prompt's file"),
-        instructions,
-        "the instructions as the file holds them"
+        standing,
+        "the standing prompt as the file holds it"
     );
     assert!(
         command
@@ -885,6 +891,7 @@ fn the_command_for_a_code_stage() {
                 "CLAUDE_CONFIG_DIR".to_string(),
                 "/home/me/.claude-work".to_string()
             ),
+            ("CLAUDE_CODE_PLUGIN_DIRS".into(), String::new()),
             ("PATH".into(), "/nowhere".into()),
             ("FLUME_AGENT".into(), who.to_string()),
             ("FLUME_SECRET".into(), "s3cret".into()),
@@ -909,7 +916,9 @@ fn the_command_for_a_code_stage() {
         &harness.folder(),
         &by_path,
         None,
+        None,
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         &env,
         &harness.place(),
@@ -934,8 +943,10 @@ fn the_command_passes_the_mode_it_is_given() {
         harness.seam.command(
             &harness.folder(),
             &settings,
+            None,
             mode,
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             None,
             &BTreeMap::new(),
             &harness.place(),
@@ -945,8 +956,14 @@ fn the_command_passes_the_mode_it_is_given() {
         )
     };
     assert_eq!(
-        command(Some("acceptEdits")).args[4..],
-        ["--model", "opus", "--permission-mode", "acceptEdits"]
+        after_settings(&command(Some("acceptEdits"))),
+        [
+            "--model",
+            "opus",
+            "--permission-mode",
+            "acceptEdits",
+            SHARED_START_FLAG
+        ]
     );
     assert!(
         !command(None)
@@ -968,8 +985,10 @@ fn the_command_for_a_stage_with_no_effort() {
             model: Some("opus".into()),
             ..Settings::default()
         },
+        None,
         Some("acceptEdits"),
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         &BTreeMap::from([("PATH".into(), "/nowhere".into())]),
         &harness.place(),
@@ -983,8 +1002,14 @@ fn the_command_for_a_stage_with_no_effort() {
         command.args
     );
     assert_eq!(
-        command.args[4..],
-        ["--model", "opus", "--permission-mode", "acceptEdits"]
+        after_settings(&command),
+        [
+            "--model",
+            "opus",
+            "--permission-mode",
+            "acceptEdits",
+            SHARED_START_FLAG
+        ]
     );
 }
 
@@ -1001,8 +1026,10 @@ fn the_command_for_a_stage_at_xhigh() {
             effort: Some("xhigh".into()),
             ..Settings::default()
         },
+        None,
         Some("acceptEdits"),
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         &BTreeMap::from([("PATH".into(), "/nowhere".into())]),
         &harness.place(),
@@ -1012,14 +1039,15 @@ fn the_command_for_a_stage_at_xhigh() {
     );
     assert_eq!(command.program, NAME);
     assert_eq!(
-        command.args[4..],
+        after_settings(&command),
         [
             "--model",
             "opus",
             "--effort",
             "xhigh",
             "--permission-mode",
-            "acceptEdits"
+            "acceptEdits",
+            SHARED_START_FLAG
         ]
     );
 }
@@ -1075,8 +1103,10 @@ fn the_command_for_a_stage_in_edits() {
     let command = harness.seam.command(
         &harness.folder(),
         &settings,
+        None,
         Some(&value),
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         None,
         &BTreeMap::from([("PATH".into(), "/nowhere".into())]),
         &harness.place(),
@@ -1085,7 +1115,10 @@ fn the_command_for_a_stage_in_edits() {
         "x",
     );
     assert_eq!(command.program, NAME);
-    assert_eq!(command.args[4..], ["--permission-mode", "acceptEdits"]);
+    assert_eq!(
+        after_settings(&command),
+        ["--permission-mode", "acceptEdits", SHARED_START_FLAG]
+    );
 }
 
 /// The command for a code stage given `own`, its program's resolved own
@@ -1098,7 +1131,9 @@ fn with_own(harness: &Harness, own: &BTreeMap<String, Value>) -> AgentCommand {
             ..Settings::default()
         },
         None,
+        None,
         own,
+        &flume_seams::Held::default(),
         None,
         &BTreeMap::from([("PATH".into(), "/nowhere".into())]),
         &harness.place(),
@@ -1106,6 +1141,62 @@ fn with_own(harness: &Harness, own: &BTreeMap<String, Value>) -> AgentCommand {
         &Secret("s".into()),
         "x",
     )
+}
+
+/// The arguments of `command` after its `--settings <file>`: those that
+/// its settings and its start give beside its list.
+fn after_settings(command: &AgentCommand) -> Vec<String> {
+    let at = command
+        .args
+        .iter()
+        .position(|arg| arg == settings::FLAG)
+        .expect("a settings file named");
+    command.args[at + 2..].to_vec()
+}
+
+/// The arguments of `command` from its first plugin on, the options of its
+/// list left out.
+fn from_plugins(command: &AgentCommand) -> Vec<String> {
+    let at = command
+        .args
+        .iter()
+        .position(|arg| arg == "--plugin-dir")
+        .expect("a plugin");
+    command.args[at..].to_vec()
+}
+
+/// The folder of flume's own plugin that the start `who` loads, a view in
+/// the start's own folder.
+fn own_view(harness: &Harness, who: &Identity) -> String {
+    harness
+        .record(who)
+        .dir()
+        .join("plugins/flume")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// `layers`' keys with flume's own of a listed start, whose repository
+/// holds nothing and which names nothing.
+fn with_flumes(layers: Value) -> BTreeMap<String, Value> {
+    let mut keys = json!({
+        "autoMemoryEnabled": false,
+        "crossSessionInbound": "accept",
+        "disableBundledSkills": true,
+        "enabledPlugins": { "cc-plugin-plugin-authoring@builtin": false },
+        "env": { "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1" },
+        "skillOverrides": { "doctor": "off", "plugin-authoring": "off" },
+    });
+    let own = keys.as_object_mut().expect("an object");
+    for (key, value) in layers.as_object().expect("an object") {
+        own.insert(key.clone(), value.clone());
+    }
+    serde_json::from_value(keys).expect("keys")
+}
+
+/// The keys that `text`, a start's own settings, holds.
+fn keys_of(text: &str) -> BTreeMap<String, Value> {
+    serde_json::from_str(text).expect("JSON")
 }
 
 /// The keys `command`'s `--settings` file holds, as the release reads it.
@@ -1135,22 +1226,23 @@ fn the_command_for_a_stage_with_own_settings() {
         harness.folder(),
         identity("code").to_string().replace('/', "%")
     );
-    let plugin = harness.seam.plugin_dir().to_string_lossy().into_owned();
+    let plugin = own_view(&harness, &identity("code"));
     assert_eq!(
-        command.args,
+        from_plugins(&command),
         [
             "--plugin-dir",
             &plugin,
             "--settings",
             &file,
             "--model",
-            "opus"
+            "opus",
+            SHARED_START_FLAG
         ]
     );
     assert_eq!(command.files.keys().collect::<Vec<_>>(), [&file]);
     assert_eq!(
-        serde_json::from_str::<Value>(&command.files[&file]).expect("JSON"),
-        json!({ "crossSessionInbound": "accept", "statusLine": line, "tui": "fullscreen" })
+        keys_of(&command.files[&file]),
+        with_flumes(json!({ "statusLine": line, "tui": "fullscreen" }))
     );
     assert!(
         !command
@@ -1166,18 +1258,18 @@ fn the_command_for_a_stage_with_own_settings() {
 #[test]
 fn the_command_for_a_stage_with_none() {
     // No key for `claude`: `--settings` names the start's own file, which
-    // holds the one key that lets flume's notices in.
+    // holds flume's own keys alone.
     let harness = Harness::new();
     let command = with_own(&harness, &BTreeMap::new());
     let file = settings::file(&harness.folder(), &identity("code"))
         .to_string_lossy()
         .into_owned();
-    assert_eq!(command.args[2..4], ["--settings".to_string(), file.clone()]);
-    assert_eq!(command.files.keys().collect::<Vec<_>>(), [&file]);
     assert_eq!(
-        passed(&command),
-        BTreeMap::from([("crossSessionInbound".to_string(), json!("accept"))])
+        from_plugins(&command)[2..4],
+        ["--settings".to_string(), file.clone()]
     );
+    assert_eq!(command.files.keys().collect::<Vec<_>>(), [&file]);
+    assert_eq!(passed(&command), with_flumes(json!({})));
 }
 
 /// The agent-profile spec's scenario "The key reserved".
@@ -1294,6 +1386,7 @@ fn each_reserved_key() {
     let account = "the account's `env`";
     let sign_in = "the account's sign-in";
     let person = "a person, who alone accepts the warning it records";
+    let list = "the list of what a session holds";
     assert_eq!(
         reserved,
         [
@@ -1312,6 +1405,15 @@ fn each_reserved_key() {
             ("skipDangerousModePermissionPrompt", person),
             ("skipAutoPermissionPrompt", person),
             ("crossSessionInbound", "flume's notices"),
+            ("enableAllProjectMcpServers", list),
+            ("enabledMcpjsonServers", list),
+            ("disabledMcpjsonServers", list),
+            ("allowedMcpServers", list),
+            ("deniedMcpServers", list),
+            ("skillOverrides", list),
+            ("disableBundledSkills", list),
+            ("enabledPlugins", list),
+            ("autoMemoryEnabled", "flume's `memories`"),
         ]
         .map(|(key, owner)| (key.to_string(), owner.to_string()))
     );
@@ -1322,8 +1424,14 @@ fn each_reserved_key() {
 /// written beside it by its name, through the core with the built-in
 /// profiles: the repository, which holds the scratch, and the launch's
 /// answer.
-fn survey_under(name: &str, config: &str, files: &[(&str, Value)]) -> (Repository, Answer) {
+pub fn survey_under(name: &str, config: &str, files: &[(&str, Value)]) -> (Repository, Answer) {
     let repository = Repository::new(name);
+    let answer = survey_in(&repository, config, files);
+    (repository, answer)
+}
+
+/// The answer of [`survey_under`] over `repository` as it stands.
+pub fn survey_in(repository: &Repository, config: &str, files: &[(&str, Value)]) -> Answer {
     let scratch = &repository.scratch;
     for (file, text) in files {
         std::fs::write(scratch.path(file), text.to_string()).expect("a file of the host's");
@@ -1367,7 +1475,7 @@ agents = [{}]
 "#,
     )
     .expect("the declaration");
-    let answer = core.launch(&Launch {
+    core.launch(&Launch {
         repository: repository.name(),
         kind: "survey".into(),
         name: "first".into(),
@@ -1376,8 +1484,7 @@ agents = [{}]
         declaration: Some(scratch.path("kinds/kinds.toml").to_string_lossy().into()),
         recipients: vec!["caller".into()],
         ..Launch::default()
-    });
-    (repository, answer)
+    })
 }
 
 #[test]
@@ -1425,14 +1532,13 @@ fn a_peoples_settings_file() {
     assert!(printed.contains(file), "{printed}");
     let text = std::fs::read_to_string(file).expect("the start's own file");
     assert_eq!(
-        serde_json::from_str::<Value>(&text).expect("JSON"),
-        json!({
-            "crossSessionInbound": "accept",
+        keys_of(&text),
+        with_flumes(json!({
             "hooks": hooks,
             "permissions": { "allow": ["Bash(git log:*)"] },
             "statusLine": line,
             "tui": "fullscreen"
-        })
+        }))
     );
     let read = scratch.path("people.json").to_string_lossy().into_owned();
     assert!(!printed.contains(&read), "the named file passed: {printed}");
@@ -1515,12 +1621,8 @@ fn effort_level_in_a_named_file() {
         .unwrap_or_else(|| panic!("passed otherwise: {passed}"));
     let text = std::fs::read_to_string(file).expect("the start's own file");
     assert_eq!(
-        serde_json::from_str::<Value>(&text).expect("JSON"),
-        json!({
-            "crossSessionInbound": "accept",
-            "maxEffortLevel": "high",
-            "tui": "fullscreen"
-        })
+        keys_of(&text),
+        with_flumes(json!({ "maxEffortLevel": "high", "tui": "fullscreen" }))
     );
     let read = repository
         .scratch
@@ -1599,12 +1701,13 @@ fn keys_taken_as_written() {
             "permissions".to_string(),
             json!({ "allow": ["Bash(git log:*)"] }),
         ),
-        ("enableAllProjectMcpServers".to_string(), json!(true)),
+        ("spinnerTipsEnabled".to_string(), json!(false)),
     ]);
     assert_eq!(harness.seam.own(&given), Ok(()));
-    let mut due = given.clone();
-    due.insert("crossSessionInbound".into(), json!("accept"));
-    assert_eq!(passed(&with_own(&harness, &given)), due);
+    assert_eq!(
+        passed(&with_own(&harness, &given)),
+        with_flumes(serde_json::to_value(&given).expect("JSON"))
+    );
 }
 
 #[test]
@@ -1620,9 +1723,9 @@ fn a_repositorys_tagline_written_as_given() {
     ]);
     let command = with_own(&harness, &own);
     let text = command.files.values().next().expect("the file");
-    assert_eq!(
-        text,
-        "{\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false},\"crossSessionInbound\":\"accept\",\"tui\":\"fullscreen\"}\n"
+    assert!(
+        text.contains("\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false}"),
+        "{text}"
     );
     assert_eq!(passed(&command)["attribution"], attribution);
 }
@@ -1698,7 +1801,7 @@ fn the_words_a_fixs_code_is_told() {
     assert_eq!(seam.stop_short(&verify), way, "the verify agent's words");
     assert_eq!(
         way,
-        "run `flume needs \"<words>\"` when you cannot go on without an answer, saying what you need, or `flume needs --found \"<words>\"` when you found work a stage before this one must do again, saying what you found; then stop."
+        "run `flume needs \"<words>\"` when you cannot go on without an answer, saying what you need, or `flume needs --found \"<words>\"` when you found work a stage before this one must do again, saying what you found; then stop. Where the answers to your question can be picked, or it has more than one part, ask it as a set in place of the words: `flume needs --set <file>`, or `--set -` for standard input, in the form that `flume needs --help` gives."
     );
     assert!(
         way.contains("`flume needs --found \"<words>\"` when you found work a stage before this one must do again"),
@@ -1748,11 +1851,19 @@ fn the_plugin_an_agent_loads() {
     let harness = Harness::new();
     let place = harness.place();
     let who = identity("code");
+    // Under the person's own setup the start loads the plugin itself; a
+    // listed start loads a view of it.
+    let held = Held {
+        from: Servers::Account,
+        ..Held::default()
+    };
     let first = harness.seam.command(
         &harness.folder(),
         &Settings::default(),
         None,
+        None,
         &BTreeMap::new(),
+        &held,
         None,
         &BTreeMap::new(),
         &place,
@@ -1770,7 +1881,9 @@ fn the_plugin_an_agent_loads() {
         &harness.folder(),
         &Settings::default(),
         None,
+        None,
         &BTreeMap::new(),
+        &held,
         None,
         &BTreeMap::new(),
         &place,
@@ -2152,7 +2265,9 @@ fn trust_of(harness: &Harness, place: &PlaceRef) -> FolderTrust {
             &harness.folder(),
             &Settings::default(),
             None,
+            None,
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             None,
             &BTreeMap::new(),
             place,
@@ -2422,7 +2537,9 @@ fn the_command_of_a_carried_start() {
                 ..Settings::default()
             },
             None,
+            None,
             &BTreeMap::new(),
+            &flume_seams::Held::default(),
             resume,
             &BTreeMap::new(),
             &harness.place(),
@@ -2434,16 +2551,16 @@ fn the_command_of_a_carried_start() {
             "x",
         )
     };
-    let plugin = harness.seam.plugin_dir().to_string_lossy().into_owned();
     let who = Identity {
         start: 2,
         ..identity("code")
     };
+    let plugin = own_view(&harness, &who);
     let file = settings::file(&harness.folder(), &who)
         .to_string_lossy()
         .into_owned();
     assert_eq!(
-        command(Some("s-1")).args,
+        from_plugins(&command(Some("s-1"))),
         [
             "--plugin-dir",
             &plugin,
@@ -2452,18 +2569,20 @@ fn the_command_of_a_carried_start() {
             "--resume",
             "s-1",
             "--model",
-            "opus"
+            "opus",
+            SHARED_START_FLAG
         ]
     );
     assert_eq!(
-        command(None).args,
+        from_plugins(&command(None)),
         [
             "--plugin-dir",
             &plugin,
             "--settings",
             &file,
             "--model",
-            "opus"
+            "opus",
+            SHARED_START_FLAG
         ]
     );
 }
@@ -2512,7 +2631,9 @@ fn a_conversation_carried_to_a_home_whose_projects_links_the_firsts() {
         &harness.folder(),
         &Settings::default(),
         None,
+        None,
         &BTreeMap::new(),
+        &flume_seams::Held::default(),
         Some(SESSION),
         &at_home(&second),
         &harness.place(),
@@ -2523,7 +2644,10 @@ fn a_conversation_carried_to_a_home_whose_projects_links_the_firsts() {
         &Secret("s".into()),
         "carry on from where you stopped",
     );
-    assert_eq!(command.args[4..], ["--resume", SESSION]);
+    assert_eq!(
+        after_settings(&command),
+        ["--resume", SESSION, SHARED_START_FLAG]
+    );
     assert_eq!(
         (tree(&harness.home("work-1")), tree(&second)),
         before,
@@ -2670,6 +2794,107 @@ fn last_words_before_the_carried_agent_wrote_any() {
         harness.seam.last_words(&folder, &next).as_deref(),
         Some("the parser is done")
     );
+}
+
+/// The agent-profile spec's "A turn ended, broken off and under way".
+#[test]
+fn how_the_latest_turn_stands() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    let turn = || harness.seam.turn(&folder, &who);
+    assert_eq!(turn(), TurnRead::Unknown, "no record yet");
+    // The fixture's session ends with a message that stopped by itself.
+    harness.start(&AgentCommand::default(), &who, &folder);
+    assert_eq!(turn(), TurnRead::Ended);
+    let line = |kind: &str, content: serde_json::Value, stop: Option<&str>| {
+        let line = serde_json::json!({
+            "type": kind,
+            "isSidechain": false,
+            "message": {"role": kind, "content": content, "stop_reason": stop},
+        });
+        append(&harness.transcript(&who), &format!("{line}\n"));
+    };
+    let said = |text: &str| serde_json::json!([{ "type": "text", "text": text }]);
+    // A person leaves the session, which begins no turn.
+    line("user", "<command-name>/exit</command-name>".into(), None);
+    line(
+        "user",
+        "<local-command-stdout>Bye</local-command-stdout>".into(),
+        None,
+    );
+    assert_eq!(turn(), TurnRead::Ended);
+    line("user", "propose the claims".into(), None);
+    assert_eq!(turn(), TurnRead::UnderWay, "a prompt with no answer");
+    line("assistant", said("The first claim."), Some("tool_use"));
+    assert_eq!(turn(), TurnRead::UnderWay, "words before a tool's call");
+    let result = serde_json::json!([{
+        "type": "tool_result", "tool_use_id": "toolu_01", "content": "proposed",
+    }]);
+    line("user", result, None);
+    assert_eq!(turn(), TurnRead::UnderWay, "a tool's result");
+    harness.hit_usage_limit(&who);
+    assert_eq!(turn(), TurnRead::BrokenOff, "the failure the hook recorded");
+    harness
+        .record(&who)
+        .clear_failure()
+        .expect("the next prompt");
+    let error = serde_json::json!({
+        "type": "assistant",
+        "isSidechain": false,
+        "isApiErrorMessage": true,
+        "message": {
+            "role": "assistant", "stop_reason": "stop_sequence", "content": said("API Error"),
+        },
+    });
+    append(&harness.transcript(&who), &format!("{error}\n"));
+    assert_eq!(turn(), TurnRead::BrokenOff, "an API error's message");
+    line("assistant", said("All are proposed."), Some("end_turn"));
+    assert_eq!(turn(), TurnRead::Ended);
+    harness.hide_record(&who);
+    assert_eq!(turn(), TurnRead::Unknown, "a record that cannot be read");
+}
+
+#[test]
+fn last_words_after_a_failed_turn() {
+    // A turn failed, and its reason is the agent's last words while that
+    // turn is its latest, and after another prompt until the agent wrote a
+    // message: what it said before the turn failed never takes the reason's
+    // place. A reason with no word of where the transcript stood, as an
+    // earlier flume recorded it, stands.
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    let words = || harness.seam.last_words(&folder, &who);
+    harness.say_last(&who, "half way through the parser");
+    assert_eq!(words().as_deref(), Some("half way through the parser"));
+    let reason = "You've hit your session limit";
+    let fails = |after: Option<u64>| {
+        harness.hit_usage_limit(&who);
+        harness
+            .record(&who)
+            .set_last_words(reason, after)
+            .expect("the reason");
+    };
+    let length = || Some(transcript::length(&harness.transcript(&who)));
+    fails(length());
+    assert_eq!(words().as_deref(), Some(reason));
+    harness
+        .record(&who)
+        .clear_failure()
+        .expect("the next prompt");
+    assert_eq!(words().as_deref(), Some(reason));
+    harness.say_last(&who, "the parser is done");
+    assert_eq!(words().as_deref(), Some("the parser is done"));
+    fails(length());
+    assert_eq!(words().as_deref(), Some(reason));
+    fails(None);
+    harness
+        .record(&who)
+        .clear_failure()
+        .expect("the next prompt");
+    assert_eq!(words().as_deref(), Some(reason));
 }
 
 #[test]
@@ -2999,4 +3224,122 @@ fn a_sessions_folder_that_cannot_be_read() {
             what: live::UNLISTED.into()
         }
     );
+}
+
+/// The record of a prompt as 2.1.322 writes it: its text, what sent it and
+/// when.
+fn prompt_record(text: &str, origin: Value, source: &str, at: &str) -> String {
+    let record = json!({
+        "type": "user",
+        "message": { "role": "user", "content": text },
+        "origin": origin,
+        "promptSource": source,
+        "timestamp": at,
+    });
+    format!("{record}\n")
+}
+
+#[test]
+fn the_prompts_of_a_session_say_who_sent_each_and_when() {
+    // A prompt typed at the terminal, one inside paste tags, one queued and
+    // folded into the running turn, which counts from when it was queued, a
+    // line of the session's inbox and a task's end: each with its key, the
+    // digest its received ack has, and its words whole
+    // (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    harness.start(&AgentCommand::default(), &who, &folder);
+    let human = json!({ "kind": "human" });
+    let pasted = "Use these:\n<pasted_content id=\"fad0\">a.rs\nb.rs</pasted_content id=\"fad0\">";
+    let peer = "<cross-session-message from=\"flume\">\nThe question: Which?\n\nThe answer: b.rs &amp; c.rs\n</cross-session-message>";
+    let transcript = harness.transcript(&who);
+    std::fs::write(
+        &transcript,
+        [
+            prompt_record("Only a.rs.", human.clone(), "typed", "2026-12-28T10:00:00Z"),
+            prompt_record(pasted, human.clone(), "typed", "2026-12-28T10:01:00Z"),
+            format!(
+                "{}\n{}\n",
+                json!({
+                    "type": "queue-operation", "operation": "enqueue",
+                    "content": "and c.rs", "timestamp": "2026-12-28T10:02:00Z",
+                }),
+                json!({
+                    "type": "attachment", "timestamp": "2026-12-28T10:05:00Z",
+                    "attachment": {
+                        "type": "queued_command", "commandMode": "prompt",
+                        "prompt": "and c.rs", "origin": human,
+                    },
+                })
+            ),
+            prompt_record(
+                peer,
+                json!({ "kind": "peer", "from": "flume" }),
+                "queued",
+                "2026-12-28T10:06:00Z",
+            ),
+            prompt_record(
+                "<task-notification><task-id>b1</task-id></task-notification>",
+                json!({ "kind": "task-notification" }),
+                "queued",
+                "2026-12-28T10:07:00Z",
+            ),
+        ]
+        .concat(),
+    )
+    .expect("the transcript");
+    let at = |time: &str| rfc3339_read(time);
+    let held = harness.seam.prompts(&folder, &who).expect("the prompts");
+    let read: Vec<(PromptBy, Option<Seconds>, &str)> = held
+        .iter()
+        .take(3)
+        .map(|prompt| (prompt.by, prompt.at, prompt.words.as_str()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (PromptBy::Keyboard, at("2026-12-28T10:00:00Z"), "Only a.rs."),
+            (
+                PromptBy::Keyboard,
+                at("2026-12-28T10:01:00Z"),
+                "Use these:\na.rs\nb.rs"
+            ),
+            (PromptBy::Keyboard, at("2026-12-28T10:02:00Z"), "and c.rs"),
+        ]
+    );
+    assert_eq!(held.len(), 5);
+    assert!(held[3..].iter().all(|prompt| prompt.by == PromptBy::Other));
+    assert_eq!(held[1].key, digest(&as_received(pasted)));
+    assert_eq!(
+        harness.seam.prompt_key("Only  a.rs."),
+        Some(held[0].key.clone())
+    );
+    // No word of a prompt is written out with it.
+    assert!(!format!("{held:?}").contains("a.rs"), "{held:?}");
+
+    // The posted line reads taken by its words, from when it was posted.
+    let line = "The question: Which?\n\nThe answer: b.rs & c.rs";
+    let since = at("2026-12-28T10:06:00Z").expect("a time");
+    let took = |line: &str, since| harness.seam.took(&folder, &who, line, since);
+    assert!(matches!(took(line, since), Received::Received { .. }));
+    assert!(matches!(
+        took(line, since + 1),
+        Received::NotReceived { .. }
+    ));
+    assert!(matches!(
+        took("The question: Which?\n\nThe answer: d.rs", since),
+        Received::NotReceived { .. }
+    ));
+}
+
+#[test]
+fn a_session_posts_once_it_reported_an_inbox() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let folder = harness.folder();
+    assert!(!harness.seam.posts(&folder, &who));
+    let inbox = Inbox::open(&harness.inboxes.path("ib"));
+    report(&harness.record(&who), &inbox.path);
+    assert!(harness.seam.posts(&folder, &who));
 }

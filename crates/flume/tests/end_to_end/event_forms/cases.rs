@@ -9,7 +9,7 @@ use crate::real_stores::RealStores;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::machine::words::Known;
 use flume_core::{Joined, Writes};
-use flume_fakes::commit;
+use flume_fakes::{commit, not_begun};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
@@ -108,7 +108,6 @@ pub const NEVER: &[Never] = &[
         "/kind",
         &[
             "end_processes",
-            "withdraw",
             "open_branch",
             "close_branch",
             "move_checkout",
@@ -119,6 +118,8 @@ pub const NEVER: &[Never] = &[
         ],
     ),
     never("ActEnded", "/outcome", &["timed_out", "not_started"]),
+    // typed.rs, `named_prompts`: an answer names one prompt at least.
+    never("AnswerReceived", "/typed/prompts", &["empty"]),
     // An end's key has a stage's name, at most 300 characters, and 30 more.
     never("AnswerReceived", "/end_key", &["largest"]),
     never("QuestionAsked", "/question_key", &["largest"]),
@@ -128,6 +129,19 @@ pub const NEVER: &[Never] = &[
     never("QuestionAsked", "/region_state/state", &["largest"]),
     // changes.rs, `questions`: at most the three moves.
     never("QuestionAsked", "/allowed_moves", &["empty", "largest"]),
+    // questions.rs, `QuestionSet::read`: a list of a set has an item or is
+    // left out, and `answer` and `takes` are each a word that flume knows.
+    never("QuestionAsked", "/question_set/questions", &["empty"]),
+    never(
+        "QuestionAsked",
+        "/question_set/questions/*/answer",
+        &["largest"],
+    ),
+    never(
+        "QuestionAsked",
+        "/question_set/questions/*/takes",
+        &["largest"],
+    ),
     // A place that stands changes its priority by its caller or a control,
     // and its stream by a control's move (requests.rs).
     never(
@@ -239,8 +253,6 @@ pub const NEVER: &[Never] = &[
     never("ProcessTrackingStarted", "/scope", &["past"]),
     // A path in a repository has fewer than 4096 bytes.
     never("WaitBegan", "/blocked_branch/path", &["past"]),
-    // turn.rs: a launch gives an intent by its name alone.
-    never("PlaceLaunched", "/intent/digest", &["given"]),
     // An event before it holds the same text.
     never("AccountChanged", "/pool", &["past"]),
     never("BranchKept", "/branch", &["past"]),
@@ -353,6 +365,13 @@ fn renamed(held: &mut HeldState, name: String) {
 
 fn begun(_: &mut HeldState) {}
 
+/// The first stage's start counts from an entry of Boom's log.
+fn begun_at_an_entry(held: &mut HeldState) {
+    let counts = Some(counted(Some(BoomEntry::Read { entry: 5 })));
+    start(held).counts.clone_from(&counts);
+    stage(held).counts = counts;
+}
+
 /// No stage was reached.
 pub fn fresh(held: &mut HeldState) {
     for stage in &mut held.stages {
@@ -391,10 +410,7 @@ fn unopened(held: &mut HeldState) {
     let start = start(held);
     start.named = false;
     start.opening = None;
-    start.begun_at = None;
-    start.record = None;
-    start.prompt.received_at = None;
-    start.prompt.sendings.clear();
+    not_begun(start);
     stage(held).state = StageState::Starting;
 }
 
@@ -507,9 +523,12 @@ fn waits_for_room(held: &mut HeldState) {
 
 fn waits_on_a_round(held: &mut HeldState) {
     hibernates(held);
-    start(held).hibernated.as_mut().expect("it hibernates").why = HibernatedBy::Round;
+    let start = start(held);
+    start.hibernated.as_mut().expect("it hibernates").why = HibernatedBy::Round;
+    let resumed = start.resumes.last().map(|resume| resume.at);
+    let began = resumed.unwrap_or(start.started_at);
     stage(held).round = Some(RoundHeld {
-        began: 5,
+        began,
         since: now(),
         waiting: vec![],
         unread: None,
@@ -552,6 +571,7 @@ fn goes(held: &mut HeldState) {
     held.phase = Phase::Gone {
         over: Over::Dropped,
         at: Some(now()),
+        stopped: None,
     };
 }
 
@@ -599,6 +619,10 @@ fn at(launch: fn(&mut HeldState)) -> Base {
 
 const BEGUN: Base = Base {
     launch: begun,
+    turns: &[],
+};
+const AT_AN_ENTRY: Base = Base {
+    launch: begun_at_an_entry,
     turns: &[],
 };
 const FRESH: Base = Base {
@@ -1039,6 +1063,17 @@ fn launches(t: &mut Table) {
     };
     t.launch("/intent", Given, FRESH, intended);
     t.launch("/intent/digest", Empty, FRESH, intended);
+    t.launch("/intent/digest", Given, FRESH, |h| {
+        h.place.intent = IntentKey::Launch {
+            name: "n".into(),
+            digest: "d".into(),
+        };
+        h.place.intent_brief = Some(GivenText {
+            from: TextFrom::Launch,
+            text: "the words".into(),
+            version: None,
+        });
+    });
     t.launch_text("/intent/name", FRESH, |h, s| {
         h.place.intent = IntentKey::Launch {
             name: s,
@@ -1356,6 +1391,9 @@ fn place(t: &mut Table) {
     t.turn("/kind", kind("take_base"), FRESH, |h| h.take.asking = true);
     t.turn("/kind", kind("remove_place"), OVER, |h| {
         h.asks.push(CallerAsk::Begins(PlaceAct::Remove))
+    });
+    t.turn("/kind", kind("withdraw"), FRESH, |h| {
+        h.asks.push(CallerAsk::Begins(PlaceAct::Withdraw))
     });
     t.turn("/stage", Empty, FRESH, submitting);
     t.text_of_launch("/stage", unopened, renamed, opens);
@@ -2097,12 +2135,15 @@ fn waits(t: &mut Table) {
             since: now(),
         })
     });
+    // The last stage of a kind that lands nothing is manual, and its caller
+    // has not finished it; an auto one's place is over by itself there.
     let delivers = t.turn("/awaited_move", word("drop"), BEGUN, |h| {
         ended(h, StageState::Delivered, StageEnd::default());
     });
     delivers.launched = Some(Box::new(|h| {
         one_stage(h);
         h.place.kind.lands = false;
+        h.place.kind.stages[0].policy = Policy::Manual;
     }));
     t.turn("/reason", Empty, BEGUN, |h| {
         let name = stage(h).name.clone();
@@ -2213,7 +2254,12 @@ fn waits(t: &mut Table) {
         blocked(h, "main".into(), "check".into(), s)
     });
     t.turn("/round_start_boom_entry", Empty, BEGUN, asked);
-    t.turn("/round_start_boom_entry", Given, BEGUN, waits_on_a_round);
+    t.turn(
+        "/round_start_boom_entry",
+        Given,
+        AT_AN_ENTRY,
+        waits_on_a_round,
+    );
     t.turn("/claims_origin", Empty, BEGUN, asked);
     t.text_of_launch(
         "/claims_origin",
@@ -2575,6 +2621,14 @@ fn starts(t: &mut Table) {
         start(h).begun_at = Some(now());
         stage(h).state = StageState::Begun;
     });
+    for (inbox, what) in [(true, " with an inbox"), (false, " with no inbox")] {
+        t.turn("", Written, at(unopened), move |h| {
+            start(h).begun_at = Some(now());
+            start(h).inbox = Some(inbox);
+            stage(h).state = StageState::Begun;
+        })
+        .what = what;
+    }
     t.event = "BranchHeadMoved";
     t.turn("", Written, BEGUN, |h| {
         start(h).last_head = commit(8);
@@ -2843,6 +2897,7 @@ fn ends(t: &mut Table) {
                     ran: Some(Ran {
                         exit,
                         output: "it ran".into(),
+                        went_to: None,
                     }),
                     ..StageEnd::default()
                 },
@@ -2917,7 +2972,9 @@ fn sessions(t: &mut Table) {
     t.event = "SessionKeptOpen";
     t.turn("", Written, BEGUN, stops_short);
     // A `keep_open` of nine thousand years, and of the longest.
-    let kept = |seconds: Seconds| flume_seams::doors::span("keep_open", seconds);
+    let kept = |seconds: Seconds| {
+        flume_seams::limits::Span::asked("keep_open", seconds).map(|span| span.seconds())
+    };
     t.add(
         "",
         Says::Past,
@@ -3016,17 +3073,14 @@ fn sessions(t: &mut Table) {
         start.started_at = time;
         start.last_head_move = time;
         start.secret = Secret("another secret".into());
-        start.record = None;
+        not_begun(start);
         start.prompt = Prompt {
             text: "go on".into(),
             ..Prompt::default()
         };
-        start.begun_at = None;
         start.hibernated = None;
         start.printed = None;
-        start.dialog = None;
         start.handing = None;
-        start.observed = None;
         start.waiting_read = None;
         start.named = false;
         start.opening = some("a command");
@@ -3064,6 +3118,8 @@ fn asks(t: &mut Table) {
             }),
             by,
             key: keyed.then_some(key),
+            answers: None,
+            typed: None,
         });
         let start = start(h);
         start.answered += 1;
@@ -3092,6 +3148,8 @@ fn asks(t: &mut Table) {
             session: None,
             by: None,
             key: None,
+            answers: None,
+            typed: None,
         });
         let stage = stage(h);
         stage.untaken = Some(Untaken {
@@ -3165,6 +3223,37 @@ fn asks(t: &mut Table) {
         SHORT,
         move |h, s| answers(h, "this".into(), None, true, unread_boom(s)),
     );
+    t.turn("", Written, SHORT, move |h| {
+        answers(h, "this".into(), None, true, None);
+        let picks = serde_json::json!({
+            "who": { "options": ["second"], "words": "On a weekend, the lead." },
+            "days": { "number": 14 },
+            "mail": { "words": "w".repeat(8000) },
+        });
+        let answer = h.ends[0].answer.as_mut().expect("the answer");
+        answer.answers = Some(serde_json::from_value(picks).expect("the answers"));
+    })
+    .what = " with the answer of each part";
+    let typed = move |h: &mut HeldState, host: Option<String>, prompts: Vec<String>| {
+        answers(h, "this".into(), None, true, None);
+        let prompt = |words| TypedPrompt { words, at: now() };
+        h.ends[0].answer.as_mut().expect("the answer").typed = Some(TypedHeld {
+            host,
+            prompts: prompts.into_iter().map(prompt).collect(),
+        });
+    };
+    t.turn("/typed/host", Empty, SHORT, move |h| {
+        typed(h, None, vec!["this".into()])
+    });
+    t.text("/typed/host", SHORT, move |h, s| {
+        typed(h, Some(s), vec!["this".into()])
+    });
+    t.list("/typed/prompts", SHORT, move |h, count| {
+        typed(h, some("a-computer"), vec!["this".into(); count])
+    });
+    t.text("/typed/prompts/*/text", SHORT, move |h, s| {
+        typed(h, some("a-computer"), vec!["this".into(), s])
+    });
 
     t.event = "QuestionAnswered";
     t.text("/answered_by", CHART, |h, by| {
@@ -3228,6 +3317,38 @@ fn asks(t: &mut Table) {
         &["answer", "retry", "drop"],
         |h, _| stops_short(h),
     );
+    let asks_set = |h: &mut HeldState, set: QuestionSet| {
+        let end = StageEnd {
+            words: Some(set.text()),
+            set: Some(set),
+            ..short_end()
+        };
+        ended(h, StageState::EndedShort, end);
+    };
+    t.turn("", Written, BEGUN, move |h| asks_set(h, doors::whole_set()))
+        .what = " of a set with each place of the form";
+    // What a part leaves out, its lists among it, is not in the event.
+    t.turn("", Written, BEGUN, move |h| {
+        let set = QuestionSet::read(r#"{"questions": [{"text": "What is the street now?"}]}"#);
+        asks_set(h, set.expect("a set"))
+    })
+    .what = " of a set of one text";
+    for field in [
+        "/question_set/view",
+        "/question_set/questions/*/id",
+        "/question_set/questions/*/advice/option",
+        "/question_set/questions/*/only_if/question",
+        "/question_set/questions/*/only_if/option",
+        "/question_set/questions/*/options/*/id",
+        "/question_set/questions/*/options/*/writes/*/claim",
+        "/question_set/questions/*/options/*/writes/*/context",
+        "/question_set/questions/*/writes/*/claim",
+        "/question_set/questions/*/writes/*/context",
+    ] {
+        t.text(field, BEGUN, move |h, s| {
+            asks_set(h, doors::set_with(field, &s))
+        });
+    }
 
     t.event = "RetryRequested";
     let retry = |h: &mut HeldState, words: Option<String>| {
@@ -3273,6 +3394,9 @@ fn asks(t: &mut Table) {
 
     t.event = "StopRequested";
     let stop = |h: &mut HeldState, stage: Option<usize>, by: Option<String>| {
+        if let Some(index) = stage {
+            h.stages[index].stop_asked();
+        }
         h.asks.push(CallerAsk::Stop {
             stage,
             by,

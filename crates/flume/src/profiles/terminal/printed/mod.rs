@@ -430,11 +430,13 @@ fn environment(folder: &str, identity: &Identity) -> PathBuf {
 }
 
 /// The environment file's text: one `NAME=value` line a POSIX shell
-/// reads per variable, each value quoted.
+/// reads per variable, each value quoted, none that goes into no file.
 fn environment_text(command: &AgentCommand) -> String {
-    command
-        .env
-        .iter()
+    let env = match &command.unwritten {
+        Some(unwritten) => unwritten.written(&command.env),
+        None => command.env.clone(),
+    };
+    env.iter()
         .map(|(name, value)| format!("{name}={}\n", shell::quote(value)))
         .collect()
 }
@@ -489,6 +491,7 @@ pub fn line_leased(
             .iter()
             .chain(&command.hold)
             .chain(&command.launcher)
+            .chain(command.unwritten.iter().flat_map(|kept| &kept.giver))
             .map(String::as_str)
             .chain(std::iter::once(command.program.as_str()))
             .chain(command.args.iter().map(String::as_str))

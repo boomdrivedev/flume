@@ -28,6 +28,19 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The folder that holds each place's own folder.
+pub const PLACES: &str = "places";
+
+/// The folder in [`PLACES`] of the texts that the computer's own events name,
+/// which is no place's.
+pub const HOST_FOLDER: &str = "host";
+
+/// The name of the place's own folder in [`PLACES`]: its location flattened
+/// to one file name.
+pub fn folder_name(place: &PlaceId) -> String {
+    place.0.trim_start_matches('/').replace('/', "%")
+}
+
 /// The store in one state directory, `<state>/flume`.
 #[derive(Clone, Debug)]
 pub struct StateDir {
@@ -50,16 +63,11 @@ impl StateDir {
 
     /// The directory the places' folders lie in.
     pub fn places(&self) -> PathBuf {
-        self.root.join("places")
-    }
-
-    /// A place's location flattened to one file name.
-    fn flat(place: &PlaceId) -> String {
-        place.0.trim_start_matches('/').replace('/', "%")
+        self.root.join(PLACES)
     }
 
     fn folder_path(&self, place: &PlaceId) -> PathBuf {
-        self.places().join(Self::flat(place))
+        self.places().join(folder_name(place))
     }
 }
 
@@ -69,7 +77,7 @@ impl Store for StateDir {
     /// names no folder of a place, and nothing is removed for it. A link in
     /// the folder's stead goes itself, and what it leads to stays.
     fn remove(&self, place: &PlaceId) {
-        let flat = Self::flat(place);
+        let flat = folder_name(place);
         let mut parts = Path::new(&flat).components();
         if let (Some(Component::Normal(_)), None) = (parts.next(), parts.next()) {
             let _ = fs::remove_dir_all(self.folder_path(place));
@@ -122,6 +130,32 @@ impl Store for StateDir {
                 })
         });
         written.map_err(|error| format!("{path} could not be written: {error}"))
+    }
+
+    fn write_link(&self, place: &PlaceId, path: &str, target: &str) -> Result<(), String> {
+        let folder = self.folder_path(place);
+        let file = Path::new(path);
+        let under = file.starts_with(&folder)
+            && file != folder
+            && !file
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir));
+        let (Some(directory), Some(name), true) = (file.parent(), file.file_name(), under) else {
+            return Err(format!("{path} lies outside the place's folder"));
+        };
+        let made = fs::create_dir_all(directory).and_then(|()| {
+            let temporary = directory.join(format!(
+                ".{}.{}-{}.tmp",
+                name.to_string_lossy(),
+                std::process::id(),
+                TEMPORARY.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::os::unix::fs::symlink(target, &temporary)?;
+            fs::rename(&temporary, file).inspect_err(|_| {
+                let _ = fs::remove_file(&temporary);
+            })
+        });
+        made.map_err(|error| format!("{path} could not be made a link: {error}"))
     }
 
     /// Written beside and linked to its path, which fails where a file

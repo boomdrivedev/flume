@@ -249,15 +249,30 @@ impl Engine {
         place: &PlaceId,
         ask: A,
     ) -> Result<Option<A::Told>, String> {
-        let told = self.told(place, Asks::Of(ask.into()))?;
+        self.ask_caused(place, &self.new_id(32), ask)
+    }
+
+    /// [`Engine::ask_or_why`], whose events name `cause` as what caused them.
+    pub(crate) fn ask_caused<A: Decides>(
+        &self,
+        place: &PlaceId,
+        cause: &str,
+        ask: A,
+    ) -> Result<Option<A::Told>, String> {
+        let told = self.told_of(place, cause, Asks::Of(ask.into()))?;
         Ok(told.map(|told| *told.downcast().expect("an ask tells what it says it tells")))
     }
 
     /// What `ask` of the place tells its asker, in one turn of the place.
     pub(crate) fn told(&self, place: &PlaceId, ask: Asks) -> Result<Option<Told>, String> {
+        self.told_of(place, &self.new_id(32), ask)
+    }
+
+    /// [`Engine::told`], whose events name `cause` as what caused them.
+    fn told_of(&self, place: &PlaceId, cause: &str, ask: Asks) -> Result<Option<Told>, String> {
         match &self.turns {
-            Some(turns) => self.queued(&**turns, place, ask),
-            None => self.turn(place, |standing, cause| standing.asked(cause, &ask)),
+            Some(turns) => self.queued(&**turns, place, cause, ask),
+            None => self.turn(place, |standing| standing.asked(cause, &ask)),
         }
     }
 
@@ -269,8 +284,9 @@ impl Engine {
         place: &PlaceId,
         mut change: impl FnMut(&mut HeldState) -> Step<T>,
     ) -> Option<T> {
-        let turned = self.turn(place, |standing, cause| {
-            standing.decided(cause, |held, _| change(held))
+        let cause = self.new_id(32);
+        let turned = self.turn(place, |standing| {
+            standing.decided(&cause, |held, _| change(held))
         });
         turned.unwrap_or_else(|why| {
             self.log(&why);
@@ -283,13 +299,14 @@ impl Engine {
         &self,
         turns: &dyn Turns,
         place: &PlaceId,
+        cause: &str,
         ask: Asks,
     ) -> Result<Option<Told>, String> {
         let Some((id, drive)) = self.store.registered_at(place)? else {
             return Ok(None);
         };
         let asked = Asked::new(ask);
-        turns.turn(&drive, &id, &self.new_id(32), asked.clone())?;
+        turns.turn(&drive, &id, cause, asked.clone())?;
         let Some(answered) = asked.answered() else {
             return Ok(None);
         };
@@ -352,14 +369,13 @@ impl Engine {
     fn turn<T>(
         &self,
         place: &PlaceId,
-        mut decide: impl FnMut(&Standing, &str) -> Result<Decided<T>, String>,
+        mut decide: impl FnMut(&Standing) -> Result<Decided<T>, String>,
     ) -> Result<Option<T>, String> {
-        let cause = self.new_id(32);
         for _ in 0..TRIES {
             let Some(standing) = self.stands_now(place)? else {
                 return Ok(None);
             };
-            let decided = decide(&standing, &cause)?;
+            let decided = decide(&standing)?;
             let Some(change) = decided.change else {
                 return Ok(Some(decided.told));
             };
@@ -399,6 +415,12 @@ impl Engine {
             secrets: self.store.live_secrets().every(),
             ..Default::default()
         }
+    }
+
+    /// What this computer knows of the words that an event of the place
+    /// `held` holds: its folders, and the secrets that none may hold.
+    pub(crate) fn known_words(&self, held: &HeldState) -> crate::machine::words::Known {
+        crate::joined::known(held, &self.known_of_host())
     }
 
     /// The place `at` with what a turn of it is decided on beside it.
@@ -538,7 +560,8 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
             | StageState::Finished
             | StageState::Lost
             | StageState::NeverBegun
-            | StageState::Failed => true,
+            | StageState::Failed
+            | StageState::Exited => true,
             StageState::Stuck => stage.end.is_some(),
             _ => false,
         };
@@ -570,8 +593,20 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
         false
     });
     let submit = next.submission.submits;
+    // What a drop withdrew is told by the drop's own end.
+    let dropped = matches!(
+        &next.phase,
+        Phase::Over {
+            over: Over::Dropped,
+            ..
+        } | Phase::Gone {
+            over: Over::Dropped,
+            ..
+        }
+    );
     match &next.submission.verdict {
         Some(Verdict::Refused { .. }) | None => {}
+        Some(Verdict::Withdrawn) if dropped => {}
         Some(verdict) => read.push(EndOf::Submission {
             submit,
             verdict: verdict.clone(),
@@ -604,6 +639,7 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
     // (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
     match &next.take.verdict {
         Some(Verdict::Landed { .. }) | None => {}
+        Some(Verdict::Withdrawn) if dropped => {}
         Some(verdict) => read.push(EndOf::Take {
             take: next.take.takes,
             verdict: verdict.clone(),
@@ -755,6 +791,24 @@ pub(crate) fn read_stall(
             claim: None,
         });
     }
+}
+
+/// When the place `held` stalls, as [`read_stall`] would record it, where it
+/// stays as it stands at `now`; none where it does not stall.
+pub(crate) fn stalls_at(
+    held: &HeldState,
+    now: Seconds,
+    on_branch: Option<usize>,
+) -> Option<Seconds> {
+    if held.phase != Phase::Live {
+        return None;
+    }
+    let since = waiting_read(held, on_branch, Some(now))?.on.since?;
+    let at = since + held.stall_after;
+    let mut next = held.clone();
+    read_stall(&mut next, at.max(now), on_branch, &|_| None);
+    let stalled = |held: &HeldState| held.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
+    (stalled(&next) && !stalled(held)).then_some(at)
 }
 
 /// The stop-short that the move `waiting` answers. It is the end of the

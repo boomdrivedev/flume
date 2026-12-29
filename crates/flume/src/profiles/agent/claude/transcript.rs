@@ -7,7 +7,11 @@
 //! messages, whose content blocks hold text and `tool_use` calls, each
 //! with its `input`'s `description`, and whose record holds its
 //! `timestamp`; and `queue-operation` records, an `enqueue` holding a
-//! prompt queued while the agent worked. A slash command's turn holds
+//! prompt queued while the agent worked, and an `attachment` record of
+//! type `queued_command` the same prompt where a running turn took it. A
+//! prompt's record names what sent it, its `origin`'s `kind`, `human` for
+//! one typed at the terminal and `peer` for a line of its session's inbox,
+//! wrapped in `<cross-session-message>`. A slash command's turn holds
 //! `<command-name>` and `<command-args>`, and the end of work started in
 //! the background a `<task-notification>` naming its `<task-id>`. A
 //! start's readings read only the records that begin at or after the
@@ -15,8 +19,8 @@
 //! records come before.
 
 use super::record::Asking;
-use super::{as_received, as_sent, collapsed};
-use flume_seams::OwnTask;
+use super::{as_received, as_sent, collapsed, digest, untagged};
+use flume_seams::{rfc3339_read, OwnTask, PromptBy, PromptHeld, Seconds, TurnRead};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -66,6 +70,17 @@ fn tagged<'a>(text: &'a str, tag: &str) -> Vec<&'a str> {
         rest = &after[end + close.len()..];
     }
     found
+}
+
+/// The letters and digits of `text`, its XML escapes undone.
+fn letters(text: &str) -> String {
+    let plain = text
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
+    plain.chars().filter(|of| of.is_alphanumeric()).collect()
 }
 
 /// The length in bytes of the transcript at `path`, 0 where none is
@@ -155,6 +170,87 @@ impl Transcript {
                     .first()
                     .is_some_and(|given| collapsed(given) == *args)
         })
+    }
+
+    /// Each prompt the session took, as a user turn or folded into a turn
+    /// that ran, in order: the kind of its origin, when it was sent, a
+    /// queued one's when it was queued, and its text as it stands.
+    fn taken(&self) -> Vec<(Option<&str>, Option<Seconds>, String)> {
+        let time = |record: &Value| record["timestamp"].as_str().and_then(rfc3339_read);
+        let mut queued: Vec<(String, Option<Seconds>)> = vec![];
+        let mut taken = vec![];
+        for record in &self.records {
+            let folded = &record["attachment"];
+            let (said, origin, waited) = match record["type"].as_str() {
+                Some("queue-operation") if record["operation"] == "enqueue" => {
+                    if let Some(text) = record["content"].as_str() {
+                        queued.push((as_received(text), time(record)));
+                    }
+                    continue;
+                }
+                Some("user") => (
+                    content_text(&record["message"]["content"]),
+                    &record["origin"],
+                    record["promptSource"] == "queued",
+                ),
+                Some("attachment") if folded["type"] == "queued_command" => {
+                    let mode = &folded["commandMode"];
+                    if !mode.is_null() && mode != "prompt" {
+                        continue;
+                    }
+                    (content_text(&folded["prompt"]), &folded["origin"], true)
+                }
+                _ => continue,
+            };
+            let Some(said) = said else {
+                continue;
+            };
+            let text = as_received(&said);
+            let first = queued.iter().position(|(queued, _)| *queued == text);
+            let first = first.filter(|_| waited).map(|at| queued.remove(at).1);
+            let at = first.flatten().or_else(|| time(record));
+            taken.push((origin["kind"].as_str(), at, said));
+        }
+        taken
+    }
+
+    /// Each prompt the session took, its key the digest that its received
+    /// ack has: typed at the terminal only where its record says a person
+    /// was its origin
+    /// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+    pub fn prompts_held(&self) -> Vec<PromptHeld> {
+        self.taken()
+            .into_iter()
+            .map(|(origin, at, said)| PromptHeld {
+                key: digest(&as_received(&said)),
+                by: match origin {
+                    Some("human") => PromptBy::Keyboard,
+                    _ => PromptBy::Other,
+                },
+                at,
+                words: untagged(&said),
+            })
+            .collect()
+    }
+
+    /// Whether the session holds `line`, one posted to its inbox at `since`
+    /// or later: taken by a turn, or queued behind the one that runs. The
+    /// session wraps a line in a tag of its own and can escape what looks
+    /// like one, so the letters and digits are compared.
+    pub fn took_line(&self, line: &str, since: Seconds) -> bool {
+        let wanted = letters(line);
+        let queued = self
+            .of_type("queue-operation")
+            .filter(|record| record["operation"] == "enqueue")
+            .filter_map(|record| {
+                let at = record["timestamp"].as_str().and_then(rfc3339_read);
+                Some((at, record["content"].as_str()?.to_string()))
+            });
+        let turns = self.taken().into_iter();
+        let turns =
+            turns.filter_map(|(origin, at, said)| (origin == Some("peer")).then_some((at, said)));
+        let mut held = turns.chain(queued);
+        held.any(|(at, said)| at.is_none_or(|at| at >= since) && letters(&said).contains(&wanted))
     }
 
     /// The id of the call `mark` names: its own, or the last call of its
@@ -295,6 +391,43 @@ impl Transcript {
                 other => content_text(other),
             })
             .collect()
+    }
+
+    /// How the latest turn stands. Each `assistant` record holds the
+    /// `stop_reason` of its whole message, so the turn ended where the last
+    /// record of the conversation is a message that stopped for no tool; an
+    /// API error's message broke it off; and any other last record, a
+    /// prompt, a tool's call or its result, or none, leaves it under way.
+    /// What `/exit` and a local command write is of no turn.
+    pub fn turn(&self) -> TurnRead {
+        let of_no_turn = |record: &Value| {
+            record["type"] == "user"
+                && content_text(&record["message"]["content"]).is_some_and(|text| {
+                    let text = text.trim_start();
+                    text.starts_with("<local-command-")
+                        || tagged(text, "command-name")
+                            .first()
+                            .is_some_and(|name| matches!(*name, "/exit" | "/quit"))
+                })
+        };
+        let last = self
+            .records
+            .iter()
+            .rev()
+            .filter(|record| record["type"] == "user" || record["type"] == "assistant")
+            .find(|record| !of_no_turn(record));
+        match last {
+            Some(record) if record["type"] == "assistant" => {
+                if record["isApiErrorMessage"] == true {
+                    return TurnRead::BrokenOff;
+                }
+                match record["message"]["stop_reason"].as_str() {
+                    None | Some("tool_use" | "pause_turn") => TurnRead::UnderWay,
+                    Some(_) => TurnRead::Ended,
+                }
+            }
+            _ => TurnRead::UnderWay,
+        }
     }
 
     /// The agent's last message's text.

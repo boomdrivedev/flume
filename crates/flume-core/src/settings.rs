@@ -19,7 +19,11 @@
 //! is, flume's own hour, written `1h`, in the default layer, and how long
 //! a conversation whose kind hibernates it may idle before it is
 //! hibernated, `hibernate_after`, likewise, its own hour beside it. The
-//! names of the variables set to the place's drive, `drive_variables`,
+//! names of what a session holds, `skills`, `tools`, `subagents` and
+//! `plugins`, are the kind's and the repository's added together, each name
+//! with its layer
+//! (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+//! The names of the variables set to the place's drive, `drive_variables`,
 //! are taken whole from the host's layers alone, and none by default
 //! (an-agents-settings-give-it-its-places-drive). Its
 //! mode, where a layer gives one, is mapped by its agent profile to its
@@ -43,8 +47,9 @@
 use crate::own::{fold, Table};
 use crate::{Engine, HIBERNATE_AFTER, KEEP_OPEN};
 use flume_seams::{
-    Account, Agent, Deliverable, Given, Kind, KindSettings, Layer, Mode, ModeEntry, OwnFile, Part,
-    PerProgram, PlaceRecord, ProgramSettings, Settings, Stage, Terminal,
+    Account, Agent, Contents, Deliverable, Given, Held, HostSettings, Kind, KindSettings, Layer,
+    Memories, Mode, ModeEntry, Named, OwnFile, Part, PerProgram, PlaceRecord, ProgramSettings,
+    Servers, Settings, Stage, Terminal, Tool,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -69,6 +74,8 @@ pub(crate) struct Resolved {
     /// The agent's program's own settings, none where no layer gives its
     /// program an entry.
     pub own: Option<Own>,
+    /// What its session holds, as the kind and the repository name it.
+    pub contents: Contents,
     layers: Vec<Tables>,
 }
 
@@ -89,6 +96,38 @@ impl Resolved {
         self.from
             .get(key)
             .map_or(Layer::Default, |given| given.layer)
+    }
+
+    /// The names of the kind's and of the repository's tables added
+    /// together, the kind's first, to the tools that every stage has. No
+    /// other layer gives one. None is given where `servers` says that the
+    /// session starts with its person's own setup.
+    fn named(&self, servers: Servers) -> Contents {
+        let mut contents = Contents {
+            servers,
+            ..Contents::default()
+        };
+        if servers == Servers::Account {
+            return contents;
+        }
+        let every = Tool::EVERY_STAGE.map(|tool| tool.word().to_string());
+        Named::join(&mut contents.tools, &every, Layer::Default);
+        for (layer, tables) in self.layers.iter().rev() {
+            if !matches!(layer, Layer::Kind | Layer::Repository) {
+                continue;
+            }
+            for table in tables.iter().rev() {
+                for (held, names) in [
+                    (&mut contents.skills, &table.skills),
+                    (&mut contents.tools, &table.tools),
+                    (&mut contents.subagents, &table.subagents),
+                    (&mut contents.plugins, &table.plugins),
+                ] {
+                    Named::join(held, names.as_deref().unwrap_or_default(), *layer);
+                }
+            }
+        }
+        contents
     }
 
     /// Whether a layer above flume's default names the agent's program, so
@@ -485,16 +524,91 @@ pub(crate) fn expand(
 }
 
 impl Engine {
+    /// What `stage`'s session in `place` starts with under `env`, as the
+    /// profile of its agent finds it, or why the stage is refused, naming it.
+    /// Where the `sources` cannot be read they are the start whose
+    /// conversation this one goes on with, if any, and it keeps that start's
+    /// plugins, so it never opens without a guard that its session had
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    pub(crate) fn held_of(
+        &self,
+        place: &PlaceRecord,
+        resolution: &Resolution,
+        terminal: &dyn Terminal,
+        stage: &Stage,
+        sources: Result<&crate::context::Named, Option<&Held>>,
+        env: &BTreeMap<String, String>,
+    ) -> Result<Held, String> {
+        let refused = |words: String| format!("the stage `{}` cannot start: {words}", stage.name);
+        let settings = &resolution.resolved.settings;
+        let mut contents = Contents {
+            program: settings.program.clone().unwrap_or_default(),
+            mode: resolution.mode.clone(),
+            ..resolution.resolved.contents.clone()
+        };
+        if contents.servers == Servers::Listed {
+            // Each tool that the repository binds brings its own plugin,
+            // before those that a list names.
+            let bound = self.bound(place).map_err(refused)?;
+            let tools: Vec<String> = [
+                bound.merge_queue.as_ref().and_then(|queue| queue.plugin()),
+                bound.claims.as_ref().and_then(|claims| claims.plugin()),
+            ]
+            .into_iter()
+            .flatten()
+            .map(str::to_string)
+            .collect();
+            let named = std::mem::take(&mut contents.plugins);
+            Named::join(&mut contents.plugins, &tools, Layer::Repository);
+            for plugin in named {
+                Named::join(&mut contents.plugins, &[plugin.name], plugin.from);
+            }
+            // The plugin that comes with a source goes to a stage that asks
+            // the source, and to no other, whoever named it.
+            match sources {
+                Ok(sources) => {
+                    let (with, without) = crate::context::plugins(stage, sources);
+                    for (plugin, layer) in with {
+                        Named::join(&mut contents.plugins, &[plugin], layer);
+                    }
+                    contents
+                        .plugins
+                        .retain(|plugin| !without.contains(&plugin.name));
+                }
+                Err(Some(earlier)) if earlier.from == Servers::Listed => {
+                    contents.plugins = earlier
+                        .plugins
+                        .iter()
+                        .map(|plugin| plugin.named.clone())
+                        .collect();
+                }
+                Err(_) => {}
+            }
+            contents.session_hook = match resolution.agent.kind() {
+                Some(kind) => terminal.session_hook(kind, env).map_err(refused)?,
+                None => None,
+            };
+        }
+        let held = resolution
+            .agent
+            .holds(&place.place_ref(), env, &contents)
+            .map_err(refused)?;
+        Ok(Held {
+            memories: Some(resolution.agent.memories()),
+            ..held
+        })
+    }
+
     /// The eight layers of `stage`'s settings in `place`, most specific
     /// first, each its tables most specific first. The host's
     /// configuration is read here, at each start, and nowhere else, its
     /// own settings checked as they stand, or the refusal.
-    fn layers(&self, place: &PlaceRecord, stage: &Stage) -> Result<Vec<Tables>, String> {
-        let host = self.host.settings(
-            &place.repository_name(),
-            &place.kind.name,
-            &place.stream.name,
-        );
+    fn layers(
+        &self,
+        place: &PlaceRecord,
+        stage: &Stage,
+        host: &HostSettings,
+    ) -> Result<Vec<Tables>, String> {
         let name = &stage.name;
         let own_of =
             |settings: &KindSettings| settings.stages.get(name).cloned().unwrap_or_default();
@@ -554,7 +668,7 @@ impl Engine {
             ),
             (
                 Layer::Default,
-                vec![self.defaults.settings.clone(), flumes_own_times()],
+                vec![self.defaults.settings.clone(), flumes_own()],
             ),
         ])
     }
@@ -573,8 +687,13 @@ impl Engine {
         stage: &Stage,
         account: Option<&str>,
     ) -> Result<Resolved, String> {
+        let host = self.host.settings(
+            &place.repository_name(),
+            &place.kind.name,
+            &place.stream.name,
+        );
         let mut resolved = Resolved {
-            layers: self.layers(place, stage)?,
+            layers: self.layers(place, stage, &host)?,
             ..Resolved::default()
         };
         for (layer, tables) in resolved.layers.iter().rev() {
@@ -590,6 +709,10 @@ impl Engine {
                 ("instructions", &given.instructions),
                 ("keep_open", &given.keep_open),
                 ("hibernate_after", &given.hibernate_after),
+                (
+                    "memories",
+                    &given.memories.map(|memories| memories.word().to_string()),
+                ),
             ];
             for (key, value) in whole {
                 if let Some(value) = value {
@@ -652,6 +775,10 @@ impl Engine {
                 );
             }
         }
+        resolved.contents = Contents {
+            folders: host.plugins,
+            ..resolved.named(host.servers)
+        };
         Ok(resolved)
     }
 
@@ -836,12 +963,13 @@ pub(crate) fn cannot_run(stage: &str, pool: &str, refused: &[(String, String)]) 
 
 /// flume's own table of the default layer: its one hour kept open for an
 /// answer and its one hour a conversation may idle before it hibernates,
-/// each written as a layer writes it, `1h`, so status gives them as it
-/// gives every setting.
-fn flumes_own_times() -> Settings {
+/// each written as a layer writes it, `1h`, and that its session remembers
+/// nothing of earlier ones, so status gives them as it gives every setting.
+fn flumes_own() -> Settings {
     Settings {
         keep_open: Some(format!("{}h", KEEP_OPEN / (60 * 60))),
         hibernate_after: Some(format!("{}h", HIBERNATE_AFTER / (60 * 60))),
+        memories: Some(Memories::Off),
         ..Settings::default()
     }
 }

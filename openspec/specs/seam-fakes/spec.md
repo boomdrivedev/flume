@@ -639,7 +639,7 @@ The fakes SHALL give the claims seam over a list in memory, shared by every engi
 
 ### Requirement: The fake claim store scripts origins and rounds
 
-The fake claim store SHALL name the origin a test gives it for a place, or refuse with words it is given. It SHALL answer each origin's reads in turn with the rounds a test scripts, the last answered again, and could not read while told. It SHALL keep the kinds of claims a test gives it, and SHALL record each call with its origin and drive, in order.
+The fake claim store SHALL name the origin a test gives it for a place, or refuse with words it is given. It SHALL answer each origin's reads in turn with the rounds a test scripts, the last answered again, and could not read while told. It SHALL give the entry a test gives a version, else one past every entry. It SHALL keep the kinds of claims a test gives it, and SHALL record each call with its origin and drive, in order.
 
 #### Scenario: Rounds in turn
 
@@ -664,6 +664,24 @@ The fake host SHALL give, where a test scripts a scope, the hold words `/host/bi
 
 - **WHEN** the unit test `the_fake_host_scripts_a_hold_and_its_end` asks the fake host for a hold of `s1`, scripts `no user manager` for why it makes no scope and asks for a hold of `s1` again, scripts a scope and asks for a hold of `s2`, scripts `41 sleep` and what runs during the next end, then ends the hold of `s2` twice
 - **THEN** the first hold has no words, no scope and no why, the second has none of the first two and `no user manager`, the third has `/host/bin/hold s2 --` and `hold-s2` and no why, the first end left `41 sleep` and ran what was given during it, the second answered ended and ran nothing, and the log holds the three holds and both ends in order
+
+### Requirement: The fake claim store scripts the round on one version
+
+The fake claim store SHALL answer the round on one version with the round a test gives it, else with what its origin's scripted round says of it. It SHALL give words for a version that nothing names, and while told that it cannot read. It SHALL record each read with its version and drive.
+
+#### Scenario: The reads pass the seam's scenario
+
+- **WHEN** the claim store scenario `the round on one version` runs against the fake claim store
+- **THEN** it passes
+
+### Requirement: The fake claim store withdraws what a round waits on
+
+The fake claim store SHALL withdraw a version that a scripted round waits on, and a round left with none SHALL end withdrawn by its author. It SHALL withdraw no other version, none that a test says a person proposed, and none while told that it cannot read.
+
+#### Scenario: The withdrawals pass the seam's scenarios
+
+- **WHEN** the claim store scenarios `a version withdrawn for its author` and `a version that is no agent's to withdraw` run against the fake claim store
+- **THEN** each passes
 
 ### Requirement: The fake claim store scripts the sends of each drive
 
@@ -927,3 +945,12 @@ The fakes SHALL stop flume host, in a test, before the event of an act is writte
 
 - **WHEN** the engine scenario "stops: each act of a place that a stop of flume host cuts off is looked at when it comes back, done once, or again where a repeat changes nothing, and leaves the place as the act with no stop does" stops flume host at each of the three
 - **THEN** the fakes count how often the outside had the act done
+
+### Requirement: The fake merge queue hears, and logs what it was asked apart
+
+The fake merge queue SHALL hear each repository's records as they stand, unless a test has it hear nothing. It SHALL log a read of what was heard as `heard <branch>`, apart from each ask, so a test counts the asks of one settle. A read of what was heard SHALL count as an ask only where the records of the branch's base moved since the last read of them.
+
+#### Scenario: A test's count of the asks
+
+- **WHEN** the unit test `the_fake_queue_counts_what_it_is_asked` reads what was heard of an open entry twice, moves its base's records, reads it again, reads a branch submitted nowhere, and has the fake hear nothing
+- **THEN** the count of asks is one after the first two reads, two after the third and after the fourth, and the last read says that nothing is heard

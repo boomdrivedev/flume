@@ -26,7 +26,11 @@ fn versions() -> Vec<Version> {
         .iter()
         .map(|version| version.number)
         .collect();
-    assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8], "the schema's versions");
+    assert_eq!(
+        numbers,
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        "the schema's versions"
+    );
     schema.versions
 }
 
@@ -195,7 +199,7 @@ fn version_four_holds_the_capacity_and_the_spoken_versions() {
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
 fn the_sockets_versions_and_names_are_weirs() {
-    assert_eq!(flume_host_socket::VERSIONS, [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(flume_host_socket::VERSIONS, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     assert_eq!(
         flume_host_socket::NAMES,
         [
@@ -209,7 +213,16 @@ fn the_sockets_versions_and_names_are_weirs() {
             "v6.DriveFollows",
             "v7.DriveFollows",
             "v8.DrivePhases",
-            "v8.Drives"
+            "v8.Drives",
+            "v9.Kinds",
+            "v10.RelayAsked",
+            "v10.RelayEnded",
+            "v10.RelayKeys",
+            "v10.RelayLeft",
+            "v10.RelayOffered",
+            "v10.RelayRefused",
+            "v10.RelayScreen",
+            "v10.Terminals"
         ]
     );
 }

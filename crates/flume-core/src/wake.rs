@@ -44,6 +44,7 @@
 //! checkouts are read before anything is made, and its place is made of
 //! them, as `standing_role.rs` says.
 
+use crate::deliveries::AgentRead;
 use crate::joined::SharedState;
 use crate::machine::asks::requests::RolesUnwoken;
 use crate::message::is_message_key;
@@ -158,20 +159,36 @@ impl Engine {
             priority_from: PriorityFrom::Role,
             stream: Some(stream_of(address).into()),
             intent: run.intent.clone(),
+            intent_brief: run.intent_brief.clone(),
             every_stage: run.agents.every_stage.clone(),
             settings: run.agents.stages.clone(),
             ..Launch::default()
         };
+        let again = self.store.tried_again();
         match self.make_place(&launch, Some(address), None, None, checkouts.as_deref()) {
-            Ok(held) => Ok((Woke::Launched, held)),
+            Ok(held) => {
+                again.over(&launch_of(address));
+                Ok((Woke::Launched, held))
+            }
             Err(unmade) => match self.run_of(address, &run) {
                 Some(held) => Ok((standing(&held), held)),
-                None => Err(format!(
-                    "the run of {address} was not launched: {}",
-                    unmade.words
-                )),
+                None => {
+                    again.refused(&launch_of(address), self.host.now());
+                    Err(format!(
+                        "the run of {address} was not launched: {}",
+                        unmade.words
+                    ))
+                }
             },
         }
+    }
+
+    /// Whether a settle wakes the role at `address` now: a launch of it that
+    /// was refused is asked again after a longer wait each time, since each
+    /// try writes into the computer's store. A carrier's wake asks at once.
+    pub(crate) fn wakes_now(&self, address: &str) -> bool {
+        let again = self.store.tried_again();
+        again.due(&launch_of(address), self.host.now())
     }
 
     /// The run of the address that stands, a tidied document of an
@@ -255,6 +272,14 @@ impl Engine {
             ) {
                 continue;
             }
+            // A launch that was refused is asked again after a wait, and its
+            // reason stands meanwhile.
+            if !self.wakes_now(&address) {
+                if let Some(reason) = held.unwoken.get(&address) {
+                    unwoken.insert(address, reason.clone());
+                }
+                continue;
+            }
             if let Err(reason) = self.wake_address(&address, &roles) {
                 unwoken.insert(address, reason);
             }
@@ -270,12 +295,14 @@ impl Engine {
     /// run a source declares for it, its run standing and why it was not
     /// woken; for a standing address, where its agent lives, each
     /// terminal and part asked once; for a carried one, its entry; and,
-    /// where no source declares anything for it, why.
+    /// where no source declares anything for it, why. `agents` holds what
+    /// was read of the agent of each place, by the place's path.
     pub(crate) fn addresses(
         &self,
         every: &[SharedState],
         roles: &HostRoles,
         owing: &Owing,
+        agents: &BTreeMap<PlaceId, AgentRead>,
     ) -> Vec<AddressStatus> {
         let mut by = pending_addresses(every, owing);
         for (address, stall) in unheard_stalls(every) {
@@ -360,8 +387,10 @@ impl Engine {
                 .iter()
                 .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
                 .find(|held| held.role.as_deref() == Some(status.address.as_str()));
+            let agent = run.and_then(|held| agents.get(&held.place.id)).copied();
+            let run = run.map(|held| &**held);
             status.messages = self
-                .messages_at(&status.address, run.map(|held| &**held), standing, owing)
+                .messages_at(&status.address, run, agent, standing, owing)
                 .into_iter()
                 .filter(|message| message.state != MessageState::Confirmed)
                 .collect();
@@ -448,6 +477,11 @@ fn unheard_stalls(every: &[SharedState]) -> Vec<(String, PendingEnd)> {
                 })
         })
         .collect()
+}
+
+/// What the launch of the role at `address` is called while it is refused.
+fn launch_of(address: &str) -> String {
+    format!("the launch of {address}")
 }
 
 impl AddressStatus {

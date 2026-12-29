@@ -374,6 +374,14 @@ impl Git {
         self.text(&["worktree", "remove", folder]).map(drop)
     }
 
+    /// The worktree at `folder`, which a `git worktree add` that was cut off
+    /// left locked and half written, removed with what is there; git's words
+    /// where it refused.
+    pub fn remove_half_added(&self, folder: &str) -> Result<(), String> {
+        self.text(&["worktree", "remove", "--force", "--force", folder])
+            .map(drop)
+    }
+
     /// The checkout git runs in moved to `revision`, detached, with no
     /// `--force` and no hook run, so git carries a change it can and
     /// refuses a move that would overwrite one, in its words.
@@ -403,10 +411,40 @@ impl Git {
             .collect())
     }
 
+    /// Each merge commit of `branch` that `base` lacks and that holds a change
+    /// of its own, such as the solving of a conflict, beside what git's own
+    /// merge of its parents gives: `git cherry` names no merge. Or why git
+    /// could not say.
+    pub fn merges_with_changes(&self, base: &str, branch: &str) -> Result<Vec<String>, String> {
+        let range = format!("{base}..{branch}");
+        let log = [
+            "-c",
+            "log.showSignature=false",
+            "log",
+            "--merges",
+            "--remerge-diff",
+            "--name-only",
+            "--format=%x00%H",
+            &range,
+        ];
+        let merges = self.text(&log)?;
+        let changed = merges.split('\0').filter_map(|merge| {
+            let (commit, files) = merge.split_once('\n')?;
+            (!files.trim().is_empty()).then(|| commit.trim().to_string())
+        });
+        Ok(changed.collect())
+    }
+
     /// The branch `branch` deleted, `git branch -D`; git's words where it
     /// refused.
     pub fn delete_branch(&self, branch: &str) -> Result<(), String> {
         self.text(&["branch", "-D", branch]).map(drop)
+    }
+
+    /// The branch `branch` renamed to `to`, `git branch -m`, which never
+    /// overwrites a branch; git's words where it refused.
+    pub fn rename_branch(&self, branch: &str, to: &str) -> Result<(), String> {
+        self.text(&["branch", "-m", branch, to]).map(drop)
     }
 
     /// The git fetcher's one fetch of `remote`: every branch of it taken

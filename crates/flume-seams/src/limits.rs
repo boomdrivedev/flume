@@ -247,6 +247,12 @@ impl KeptWords {
         file: &v10::FileOrNone,
         whole: Option<String>,
     ) -> Result<KeptWords, String> {
+        let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+        if let Some(file) = &file.0 {
+            if file.len() != 64 || !file.bytes().all(hex) {
+                return Err("the file of a text is named by no fingerprint".into());
+            }
+        }
         if let (Some(file), Some(whole)) = (&file.0, &whole) {
             if fingerprint(whole) != *file {
                 return Err(format!("the text of the file {file} is another"));
@@ -674,11 +680,11 @@ impl PlaceName {
 
     /// `name`, which flume makes for a place of `kind` from others' names, as
     /// it is where it fits, else shortened, with `-` and the digest of the
-    /// whole behind it. One that this gave comes out unchanged. Or why no
-    /// name fits.
+    /// whole behind it. A space, which no branch holds, becomes `-`. One that
+    /// this gave comes out unchanged. Or why no name fits.
     pub fn made(kind: &str, name: &str) -> Result<PlaceName, String> {
         let made = Name::FORM.told_in(name, PlaceName::most(kind)?, "-");
-        Ok(PlaceName(Name(made)))
+        Ok(PlaceName(Name(made.replace(' ', "-"))))
     }
 
     pub fn as_str(&self) -> &str {
@@ -771,10 +777,7 @@ impl<T> std::ops::Deref for List<T> {
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for List<T> {
     fn deserialize<D: Deserializer<'de>>(from: D) -> Result<List<T>, D::Error> {
-        // The most that any form holds: that of a list which has more of its
-        // own is checked where the list comes in.
-        List::whole_of("a list", Vec::deserialize(from)?, FORMS.repositories)
-            .map_err(serde::de::Error::custom)
+        List::whole("a list", Vec::deserialize(from)?).map_err(serde::de::Error::custom)
     }
 }
 

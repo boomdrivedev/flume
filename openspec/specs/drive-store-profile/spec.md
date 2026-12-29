@@ -48,7 +48,7 @@ The store SHALL be held by one leader while it is open: an opening of a folder w
 
 ### Requirement: The tables are what the events mean
 
-The places that the profile's tables give SHALL equal the places that flume's fold of the same events gives, for every event of version 1. What the profile gives of a place SHALL hold its launch's facts and its end, each run and each end of a run, each question once by its key, with its id, its time, its words now, its moves now, its last hold and when it ended, and its answer, and each move with its answer. The store SHALL keep a place after its end.
+The places that the profile gives SHALL equal the places that flume's fold of the same events gives, for every event of version 1. What the profile gives of a place SHALL hold its launch's facts and its end, each run and each end of a run, each question once by its key, with its id, its time, its words now, its moves now, its last hold and when it ended, and its answer, and each move with its answer. The store SHALL keep a place after its end.
 
 #### Scenario: Each event of a place
 
@@ -64,18 +64,9 @@ The store's end SHALL run on flume host's tracker, under a child of its stop tok
 - **WHEN** the test `the_store_ends_with_its_token_and_lets_its_lock_go` commits a place through the profile, then stops the tasks the store was opened on as flume host's stop does, cancelling their token and waiting on each of their tasks
 - **THEN** a call on the profile answers that the store is shut, and the store opens again over the same folder with the place
 
-### Requirement: The profile reads some places in one query of each table
-
-The profile SHALL give the places of a set of ids, as `places` gives them, with one query of each table for the whole set, however many ids it holds, under one hold of the lock of the store's connection. It SHALL read no other place's rows for them, since the store keeps every place that ended.
-
-#### Scenario: Five places among fifty that ended
-
-- **WHEN** the unit test `some_places_are_read_in_the_queries_of_one` commits 50 places that ended and 5 that stand through the profile, reads one of the 5 by its id and then the 5 by theirs, ends one of them and reads the 5 again
-- **THEN** each read gives those places alone, equal to `places`' own, the read of 5 in as many queries as the read of 1, and the last read gives the end
-
 ### Requirement: The profile reads one place
 
-The profile SHALL give one place's facts by its id from its tables, as `places` gives that place, or none where the store does not hold it.
+The profile SHALL give one place's facts by its id, as `places` gives that place, or none where the store does not hold it.
 
 #### Scenario: One place
 
@@ -250,12 +241,12 @@ The profile SHALL give the `PlaceLaunched` and `PlaceEnded` events of every writ
 
 ### Requirement: The profile reads each event it selects by its generated name
 
-The profile SHALL take the name of each event that it selects from the store's log, a live control's ask and its answer, a delivery's four events, a launch's offer, a take and a decline, and a place's launch, from the event's generated type, never from a string it spells. A test SHALL hold each of its selections, with the versions it passes over, to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
+The profile SHALL take the name of each event that it selects from the store's log, a live control's ask and its answer, a request to merge, its cancel and its status, a delivery's four events, a launch's offer, a take and a decline, and a place's launch, from the event's generated type, never from a string it spells. A test SHALL hold each selection, with the versions it passes over, to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
 
 #### Scenario: The profile's selections held to the definition
 
-- **WHEN** the unit test `the_profiles_selections_are_held_to_the_definition` reads the profile's selections and checks each as read, with version 9's four events of a delivery, `v7.LaunchOffered`, `v9.LaunchOffered` and `v9.PlaceLaunched` passed over
-- **THEN** they are `v1.LiveControlAsked`; `v1.LiveControlAnswered`; `v4.Delivery`, `v4.Handover`, `v4.Confirmation` and `v4.Known`; `v1.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`; and `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v10.PlaceLaunched`; and the check names nothing of any
+- **WHEN** the unit test `the_profiles_selections_are_held_to_the_definition` reads the profile's selections and checks each as read, with version 9's four events of a delivery and `v9.PlaceLaunched` passed over
+- **THEN** they are `v1.LiveControlAsked`; `v1.LiveControlAnswered`; `v9.MergeRequested` and `v9.MergeCancelRequested`; `v9.MergeStatusChanged`; `v4.Delivery`, `v4.Handover`, `v4.Confirmation` and `v4.Known`; `v1.LaunchOffered`, `v7.LaunchOffered`, `v9.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`; and `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v10.PlaceLaunched`; and the check names nothing of any
 
 ### Requirement: The profile's tests search the store's log by generated names
 
@@ -277,7 +268,7 @@ The profile SHALL open each drive's store, flume host's and a test's alike, spea
 
 ### Requirement: The store takes each event of the pinned set
 
-The profile SHALL register every event that flume-events names with its store, so a store meets no event of its own pinned set as unknown. An event that changes no place, offer or move SHALL be taken and SHALL change none: `v6.ReadingTaken`, `v7.LaunchOffered`, `v9.MoveSigned` and version 9's four events of a delivery among them.
+The profile SHALL register every event that flume-events names with its store, so a store meets no event of its own pinned set as unknown. An event that changes no place, offer or move SHALL be taken and SHALL change none: `v6.ReadingTaken`, `v9.MoveSigned` and version 9's four events of a delivery among them.
 
 #### Scenario: Each event registered
 
@@ -286,8 +277,35 @@ The profile SHALL register every event that flume-events names with its store, s
 
 #### Scenario: Events that change no table
 
-- **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of the six of those events that a host writes to a store of `local`, and the test `a_signed_move_that_the_sync_brings` has weir's fake cloud write the examples of `v9.MoveSigned`, which the cloud alone writes, to a store of a drive that syncs with it
+- **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of `v6.ReadingTaken` and version 9's four events of a delivery to a store of `local`, and the test `a_signed_move_that_the_sync_brings` has weir's fake cloud write the examples of `v9.MoveSigned`, which the cloud alone writes, to a store of a drive that syncs with it
 - **THEN** the store takes each, and gives the places, offers and moves it gave before them
+
+### Requirement: An offer that does not read is given apart
+
+The profile SHALL give each settled offer, take and decline that does not read apart, with why, so that it holds back neither the other offers nor a commit of a take or a decline.
+
+#### Scenario: A refused offer in the log
+
+- **WHEN** the unit test `an_offer_that_its_schema_refuses_holds_up_no_other` brings an offer that its version's schema refuses into a store beside two good ones, and flume host takes the good ones
+- **THEN** the store gives the two good offers, takes their takes, and gives the refused one apart until a good offer of its launch follows it
+
+### Requirement: An offer of version 7 is an offer as one of version 1 is
+
+The profile SHALL give a `v7.LaunchOffered` as it gives a `v1.LaunchOffered`, in its launch's one row and one fold, and with its parameters byte for byte (`a-launch-carries-parameters-that-flume-never-reads`). It SHALL give one that was written before the store opened as it gives one after.
+
+#### Scenario: An offer of version 7
+
+- **WHEN** the test `an_offer_of_version_7_is_given_with_its_parameters` commits `v1.LaunchOffered` at lease 1 and `v7.LaunchOffered` of the same launch at lease 2 to a store of `local`, shuts it and opens it again
+- **THEN** the wait on the offers follows one row, of lease 2, and the store gives one launch, at lease 2, with the parameters the offer holds
+
+### Requirement: An offer of version 9 is an offer as the older forms are
+
+The profile SHALL give a `v9.LaunchOffered` as it gives the two older forms, in its launch's one row and one fold, with its parameters, its planned work and its saved commit.
+
+#### Scenario: An offer of version 9
+
+- **WHEN** the test `an_offer_of_version_9_is_given_with_its_planned_work` commits `v1.LaunchOffered` at lease 1 and `v9.LaunchOffered` of the same launch at lease 2 to a store of `local`, shuts it and opens it again
+- **THEN** the wait on the offers follows one row, of lease 2, and the store gives one launch, at lease 2, with the planned work that the offer names
 
 ### Requirement: The tables take a place of the older forms through its next acts
 
@@ -311,3 +329,67 @@ The profile SHALL give the delivery events that its copy of the store holds afte
 
 - **WHEN** the same store is shut, opened again and read after 0
 - **THEN** it gives the same two events with the same numbers
+
+### Requirement: The profile gives the requests to merge in the store's settled order
+
+The profile SHALL read each `v9.MergeRequested` and `v9.MergeCancelRequested` from its store's log up to the upstream head that the cloud confirmed, where the store has a backend, and from the whole log where it has none. It SHALL read each `v9.MergeStatusChanged` from the whole log, and give all three to the fold in the store's order.
+
+#### Scenario: A request, a status and a request again
+
+- **WHEN** the test `the_profile_gives_the_merge_requests_in_the_stores_order` commits to a store of `local` request 1, its status `blocked`, and request 1 again at another head
+- **THEN** the profile gives one request, open, at the second head, with its one status
+
+### Requirement: The profile gives a wait on the open requests to merge
+
+The profile SHALL give a wait through weir-resident on the requests of its store that are open, which a commit that changes them wakes, whether flume committed it or the store's sync brought it (`a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute`).
+
+#### Scenario: A request asked, answered and canceled
+
+- **WHEN** the test `a_merge_request_committed_wakes_the_wait_on_them` takes the wait on a store in weir-resident's kit, and commits request 1, its status `queued`, its cancel and its status `canceled`
+- **THEN** the wait wakes after each before its minute, and gives the request, none, the request and none
+
+### Requirement: The profile's commit holds a request's status against the store
+
+The profile SHALL hold each `v9.MergeStatusChanged` of a commit against the requests of its whole log, as the drive store's guard says, under the profile's lock, so two commits at once never take one status twice.
+
+#### Scenario: A status committed twice
+
+- **WHEN** the test `a_repeated_status_of_a_merge_request_commits_nothing` commits request 1 and its status `queued`, and then that status again with a later time
+- **THEN** the second commit takes nothing, and the profile gives the request one status
+
+### Requirement: The profile keeps the checked events that have their place for good
+
+While a store is open, the profile SHALL keep each event that it read and checked and that has its place in the store's order for good. Every read of the store SHALL share them, and SHALL read and check only the events after them. A store that shuts and opens again SHALL be read from its start (`a-settle-reads-only-the-places-where-something-is-pending`).
+
+#### Scenario: Reads of a store with no backend
+
+- **WHEN** the test `a_store_is_read_once_while_it_is_open` commits the events of 20 places to a store of `local`, reads every place, its events, the offers, the live controls and the deliveries twice, commits one event and reads them again
+- **THEN** the first pass reads and checks each event of the log once, the second reads no row, the third reads the one new row, and each pass gives what a value that kept nothing gives
+
+#### Scenario: The store opened again
+
+- **WHEN** the same store is shut, opened again and read
+- **THEN** each event is read and checked once more, and the reads give the same
+
+### Requirement: The border is read before the events
+
+The profile SHALL keep an event only up to the border, the head that the store's object confirmed, and in a store with no backend every event that it read. It SHALL read the border before the events. It SHALL give the events after the border too, and read them anew once the log moved. The border SHALL be a number of the store's log, never of a table's row (`a-reader-keeps-its-own-position`).
+
+#### Scenario: Another computer's event comes first
+
+- **WHEN** the test `a_read_with_a_cloud_gives_what_a_read_from_nothing_gives` commits a place's event to a store that syncs with weir's fake cloud, which holds the push, reads the place, has the cloud write another computer's event of that place, and reads again before and after the push is taken
+- **THEN** each read equals the read of a value that kept nothing, the other computer's event stands before ours, and no event that waited for the cloud was kept at its earlier number
+
+#### Scenario: A border that moves during a read
+
+- **WHEN** the unit test `the_border_is_read_before_the_rows` has the cloud confirm an event between the profile's read of the border and its read of the log
+- **THEN** that read gives the event and keeps it not, and the next read keeps it at its number
+
+### Requirement: The kept events give each place the events of its tables
+
+The profile SHALL give each place the events that the store's materializers keep for it, in the same order, an event that names its run alone among them.
+
+#### Scenario: Each event of the definition
+
+- **WHEN** the test `the_kept_events_are_those_of_the_tables` commits the examples of each event of a place and of the store of the host
+- **THEN** the events that the profile gives of each place are those that the table of the places' events holds, in its order

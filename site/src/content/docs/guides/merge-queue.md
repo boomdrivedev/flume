@@ -59,6 +59,8 @@ ask on sluice host's socket, as this command in the place would ask it:
 sluice submit <base> --drive <drive> --priority <n> --no-wait --json
 ```
 
+The ask also names the [line the place lands under](#the-line-a-place-lands-under).
+
 `<n>` is the place's [priority](/reference/commands/#flume-priority) as
 the submit is made, zero and negative numbers too; flume chooses none. A
 submit again at the head of the place's live entry names that entry's own
@@ -96,6 +98,48 @@ takes: flume host sends it a line every ten seconds while it still makes
 the submission, and the command gives up only where no line comes for 60
 seconds. flume host makes the submission to its end even where the
 command has gone.
+
+## The line a place lands under
+
+A release's notes are made from the first line of each landing. flume
+submits a place under a line of its own, `<type>: <title>`, which
+sluice writes as the first line of the landing's commit:
+
+- **The title** is the one the launch gave with
+  [`--title`](/reference/commands/#flume-launch), else the place's name
+  with a space for each dash.
+- **The type** is the one the place's kind [lands
+  as](/guides/kinds/#a-kinds-fields), else `chore`. A fix lands as
+  `chore` where its base is not the repository's default branch, since no
+  release holds what it mends. Every other type stays on any base.
+
+A title that starts with a type of its own, in lowercase letters, is the
+whole line, whatever the kind and the base.
+
+A [base place](#branches-that-land-on-branches), such as a bolt, lands
+under its launch's title too, as `chore(bolt): <title>`, whatever type
+its kind lands as and whatever its base is. The work on its branch landed
+under lines of its own, so the notes name each piece once. A title with a
+type of its own is the whole line here too, so one titled
+`feat: People sign in with a passkey` adds a feature to the notes. A base
+place launched with no title gives sluice no line, and lands under
+sluice's own, which names its branch.
+
+| Place | Lands on | Line |
+|---|---|---|
+| a kind with `lands_as = "feat"`, titled `Export the ledger as CSV` | `main` | `feat: Export the ledger as CSV` |
+| the same kind, named `csv-export`, with no title | `main` | `feat: csv export` |
+| a kind with `lands_as = "fix"`, titled `The export keeps its header` | `main` | `fix: The export keeps its header` |
+| that fix, of a bolt | `bolt/spring` | `chore: The export keeps its header` |
+| a kind that gives no type, titled `docs: Say how to export` | `main` | `docs: Say how to export` |
+| the bolt itself, titled `People sign in with a passkey` | `main` | `chore(bolt): People sign in with a passkey` |
+| the bolt itself, with no title | `main` | sluice's own: `chore(land): #12 bolt/spring` |
+
+flume gives sluice no line for a take of a base place's base, and takes
+none from a commit, a brief or an agent's words. Where flume
+can't read the default branch, a fix keeps its type and is submitted all
+the same. A sluice older than 23 December 2026 writes the line after
+its own, as `chore(land): #12 feat: Export the ledger as CSV`.
 
 ## Reading the outcome
 
@@ -373,8 +417,12 @@ repository's sluice policy names a table for it beside the base's:
 ### Launching one, and the places on its branch
 
 ```sh
-flume launch --kind train --name spring --base main
+flume launch --kind train --name spring --base main \
+  --title "People sign in with a passkey"
 ```
+
+The title says the goal of the work on the branch, and is [the line the
+branch lands under](#the-line-a-place-lands-under).
 
 flume writes the place's state, then has sluice make the branch,
 `sluice branch create train/spring --from main --json`, run in the
@@ -424,6 +472,43 @@ since the place has no worktree to submit from. That needs sluice
 0.71.0 or later, the first release that takes a branch named as its
 head from no worktree. sluice tests the branch merged with what is
 queued ahead of it on `main`, as it tests any submission.
+
+### Asking for its merge by a number
+
+A caller that judged the branch at one commit, such as a cloud where a
+member approves it, asks for the merge there instead of a retry, by the
+id that it launched the base place under and a number that it counts:
+
+```sh
+flume merge spring-7 --number 1 --head <commit>
+```
+
+flume host submits the branch as the retry does, once, and only while it
+stands at that commit, with no place on it live. The same number asked
+again is the same request. The request has a status for each thing that
+becomes of it: `queued`, then `merged` once it lands, or `blocked`,
+`head-changed`, `rejected` or `failed`, with why
+([the statuses](/reference/commands/#flume-merge)). flume submits nothing
+again for the request: where a fix moved the branch, the request is
+`head-changed`, and you judge the new commit and ask under the next
+number.
+
+Take the ask back with the same number:
+
+```sh
+flume merge spring-7 --number 1 --cancel
+```
+
+flume host withdraws the submission from sluice's queue, as this command
+in the repository would:
+
+```sh
+sluice withdraw 12 --branch main --as operator --json
+```
+
+The request is then `canceled`, the base place waits on you, and new work
+can be launched on its branch. Where the branch landed first, the request
+is `merged`, saying so.
 
 ### Where its outcome is read
 
@@ -592,6 +677,19 @@ main --json`, and never deletes it itself. Where sluice keeps the
 branch, holding a submission or work `main` lacks, the answer to the
 act that removed the place names it once with sluice's words. While
 it stands, a launch that would make the branch again is refused.
+
+## A dropped place leaves the queue
+
+`flume drop <place>` has sluice withdraw the place's submission before
+it puts the place away, whether it waits, is under test or has its
+landing held. A base place's take is withdrawn the same way. Where the
+submission landed in that moment, the drop says that the work is in,
+and the place is over because it landed.
+
+Where sluice cannot be reached, or takes the submission out only later,
+the drop still stands. flume keeps the place, `flume status` says that
+the withdrawal is still owed and why, and each settle asks it again.
+Once sluice holds nothing of the place, flume tidies it.
 
 ## What sluice never does to a place
 

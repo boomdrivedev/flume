@@ -64,7 +64,7 @@ over (49, 50).
 A stop SHALL end the place's agent and nothing else: the stage neither
 ends nor moves on, and waits for a retry or a drop. An agent that is not
 quiet SHALL be stopped only when forced, and an end the agent did not
-take SHALL be reported as a failure. Since a retry ends each agent of
+take SHALL be reported as a failure, naming what the caller does next. Since a retry ends each agent of
 the place before it runs its stage, the place's agents are of one stage
 entry, and a stop SHALL name no entry (31, 51).
 
@@ -73,10 +73,35 @@ entry, and a stop SHALL name no entry (31, 51).
 - **WHEN** a caller stops a working agent unforced, then forced
 - **THEN** the first stop is refused, the forced one ends the agent, and the stage waits for a retry neither ended nor moved on (S20)
 
+### Requirement: A stop takes its turn with the place's settle
+
+A stop SHALL be recorded only between two settles of its place, so it waits for the one that runs, and SHALL then end the agent that lives, so no settle starts a stage again beside it (`flume-host-decides-each-places-events-in-turn`). No settle and no act SHALL wait for its close. It SHALL be recorded also where the agent exited and no settle judged it.
+
+#### Scenario: A stop beside a settle that moves the stage on
+
+- **WHEN** the engine scenario "account pools: a caller's stop made while a settle moves a started stage on from a spent account waits for that settle, and leaves no agent of the stage running" asks the stop as the settle ends the spent agent
+- **THEN** no agent of the stage runs once the stop answered
+
+### Requirement: A stop waits for no other place
+
+A stop SHALL wait on nothing that another place does. Before it acts it SHALL settle no place but its own, whoever keeps watch, and SHALL start nothing that waits for room (`places-are-independent`). Its answer SHALL come once the agent ended, the status in it waiting one second at most for the merge queue.
+
+#### Scenario: A stop while another place's settle hangs
+
+- **WHEN** the engine scenario "stop: with no watch kept, a stop ends its agent while another place's settle hangs at its submit, and opens no agent of a place that waits for room" asks the stop with the fake clock held
+- **THEN** the stop is taken and its agent ended while the submit still hangs, and only a later settle opens the agent that waits for room
+
+#### Scenario: A stop while its place's settle launches a role's run
+
+- **WHEN** the engine scenario "stop: a stop ends its agent while a settle of its own place launches a role's run that hangs, and that settle starts nothing again" asks the stop with the fake clock held
+- **THEN** the stop is taken and its agent ended while the launch still hangs, the run is launched once, and the stage is started no second time
+
 ### Requirement: Drop and done
 
 A drop SHALL make a place's work over, end its agent, one not quiet only
-when forced, and start nothing more (52). A done SHALL do the same for
+when forced, and start nothing more (52). It SHALL take what the merge
+queue holds of the place out of it, as settling's "A drop takes the
+place's work out of the merge queue" says. A done SHALL do the same for
 a place whose kind does not land, and SHALL be refused, naming the
 place, for one whose kind lands (114).
 
@@ -89,6 +114,26 @@ place, for one whose kind lands (114).
 
 - **WHEN** a caller drops a fix whose branch holds a commit its base lacks, its agent quiet
 - **THEN** the agent is ended, the place removed through the place seam, and the branch kept and named in the answer (S9)
+
+### Requirement: A drop at a place's end ends it dropped
+
+The settle that a drop or a done runs first SHALL leave the end of its place to that act, so a place whose kind lands nothing, dropped as it reaches its kind's end, SHALL end `dropped` (`a-drop-or-a-done-makes-the-work-over`).
+
+#### Scenario: A drop before the end was read
+
+- **WHEN** the stage of a kind that lands nothing has delivered, no settle has read it, and its caller drops the place
+- **THEN** the place ends `dropped`, with no end `done`
+
+### Requirement: A drop submits nothing of its place
+
+The settle that a drop runs first, where no caller keeps watch, SHALL
+submit nothing of the place it drops
+(`a-drop-or-a-done-makes-the-work-over`).
+
+#### Scenario: A drop with nobody watching lands nothing
+
+- **WHEN** no caller keeps watch, a fix's quiet agent has committed, and a caller drops the fix (the engine scenario `a_second_try_goes_on_from_the_kept_branch`)
+- **THEN** the merge queue is asked to submit nothing, the branch is kept at that commit, and a later try of the work goes on from it
 
 ### Requirement: Finish
 
@@ -106,6 +151,136 @@ to end (109, 212).
 
 - **WHEN** a caller finishes a place whose talk conversation hibernates
 - **THEN** talk reads delivered and the next stage starts as 40 and 47 allow, no agent closed through the terminal (40, 109, 212)
+
+### Requirement: A finish ends a stage that waits on its question
+
+A finish SHALL take a stage that stopped short needing an answer: its
+agent SHALL be asked nothing and ended, once quiet or when forced, and
+the stage SHALL end delivered, or finished where it is manual or its
+caller says that it owes nothing. No next
+stage SHALL start, nothing SHALL be submitted and no place SHALL be over
+while that agent lives, and a settle SHALL end one that the finish did
+not. The finish SHALL be recorded as one, never as an answer (109, 24,
+40, 42).
+
+#### Scenario: A fix that committed and then asked
+
+- **WHEN** a fix's code agent commits, stops short needing an answer, and its caller finishes the place
+- **THEN** code reads delivered, its agent is sent no word and is ended, and the fix is submitted (24, 47, 109)
+
+#### Scenario: The agent does not end
+
+- **WHEN** the terminal does not end the agent at the finish of its question
+- **THEN** the finish says that the stage is finished and the agent did not end, code reads delivered, nothing is submitted, and the settle that ends the agent submits the fix (31, 40, 109)
+
+#### Scenario: The store refuses the finish
+
+- **WHEN** a caller finishes a conversation that waits on its question, and the store refuses the commit
+- **THEN** the finish is refused in the store's words, the agent is not ended, and the place stands as it stood, since when its agent is quiet among it (109)
+
+### Requirement: A finish of a question is a manual stage's word
+
+A finish of a manual stage that waits on its question SHALL be the word that the stage waits for, so its place SHALL go on as after an auto stage: the next stage starts, or the place of a kind that lands nothing is over as `done` (`a-stages-end-takes-the-policy-auto-or-manual`).
+
+#### Scenario: The last stage of a kind that lands nothing
+
+- **WHEN** the one stage of a kind that lands nothing, auto or manual, of either format, commits and asks, and its caller finishes the place
+- **THEN** the place's work is over as `done`, nothing is submitted, and the place is removed
+
+#### Scenario: A stage with another after it
+
+- **WHEN** a manual stage commits and asks, another stage after it, and its caller finishes the place
+- **THEN** the next stage starts with no other word, and the place is not over
+
+#### Scenario: The agent of a statechart's stage does not end
+
+- **WHEN** the terminal does not end the agent at such a finish
+- **THEN** the place is live and nothing more starts, and the settle that ends the agent makes the place's work over
+
+### Requirement: A finish of a question counts from the stage's entry
+
+A finish of a stage that waits on its question SHALL count its
+deliverable from the stage's entry, whatever answers it took since. It
+SHALL be refused, naming what is missing, where the deliverable does not
+exist, unless its caller says that the stage owes nothing, or where a file
+that git tracks holds an uncommitted change, forced or not. A refusal for
+a missing deliverable SHALL name the option by which the caller says that
+the stage owes nothing (24, 25, 109).
+
+#### Scenario: Committed before its last answer
+
+- **WHEN** a code agent commits, asks, takes an answer in its session, asks again with no new commit, and its caller finishes the place
+- **THEN** code reads delivered at that commit (25, 109)
+
+#### Scenario: Something is missing
+
+- **WHEN** a caller finishes a stage that asked with a task open, with a tracked file changed, or with nothing made
+- **THEN** the finish is refused naming the task, the file or the commits that are missing, and `--owes-nothing` where the deliverable is, the agent is not ended, and the question stands (24, 109)
+
+### Requirement: A caller says that a stage owes nothing
+
+A finish with `--owes-nothing` of a stage that waits on its question and whose deliverable does not exist SHALL end the stage finished and never delivered, auto or manual, its words saying that no deliverable was made and who said that it owes nothing. The place SHALL go on from the head as it stands; one whose branch holds no change against its base SHALL be over as `done`, nothing submitted.
+
+#### Scenario: A fix with nothing to do
+
+- **WHEN** a fix's code agent asks with no commit made, and its caller `ops` finishes the place with `--owes-nothing`
+- **THEN** code's end in the store is `finished`, its closing message says that no deliverable was made and that `ops` said that the stage owes nothing, no end of code reads delivered, nothing is submitted, and the place is over as `done`
+
+#### Scenario: A place that had stalled
+
+- **WHEN** a fix's place stalled on its code agent's first question, the agent asked anew with nothing made, and the caller finishes the place with `--owes-nothing`
+- **THEN** code ends finished, no wait of the place stands open, and the place is over as `done`
+
+#### Scenario: A stage after it
+
+- **WHEN** a stage asks, takes an answer, asks again with nothing made, another stage after it, and its caller finishes the place with `--owes-nothing`
+- **THEN** the next stage starts, the branch's head unmoved
+
+### Requirement: What saying that a stage owes nothing leaves as it is
+
+A stage whose deliverable exists SHALL end at a finish with `--owes-nothing` as at one without. A file that git tracks with an uncommitted change SHALL refuse that finish, forced or not. The stop check SHALL send back no agent of a stage so finished, also while that agent lives.
+
+#### Scenario: A stage that did deliver
+
+- **WHEN** a fix's code agent commits and asks, and its caller finishes the place with `--owes-nothing`
+- **THEN** code reads delivered and the fix is submitted
+
+#### Scenario: A tracked file is changed
+
+- **WHEN** a caller finishes with `--owes-nothing`, forced or not, a stage that asked while a tracked file holds an uncommitted change
+- **THEN** the finish is refused naming the file, and the question stands
+
+#### Scenario: The agent lives after the finish
+
+- **WHEN** the terminal does not end the agent at such a finish, and the agent would go quiet
+- **THEN** the stop check gives it no words
+
+#### Scenario: The option on the command line
+
+- **WHEN** the unit test `finish_reads_that_a_stage_owes_nothing` reads `flume finish fix--one` with `--owes-nothing` and with `--force`
+- **THEN** the finish says that the stage owes nothing only with the first
+
+### Requirement: A finish of a question that is refused
+
+A finish of a stage that waits on its question SHALL be refused while a
+take on the question holds, for a stage that delivers claims, and where
+versions of the place wait on the person. Of a finish and an answer that
+come at one moment, one alone SHALL be taken (42, 53, 109, 212).
+
+#### Scenario: A finish while an answer is taken
+
+- **WHEN** a caller finishes the place while an answer's words are being handed to its agent
+- **THEN** the finish is refused naming the answer being taken, the answer is recorded and the stage goes on (42, 53)
+
+#### Scenario: An answer after the finish
+
+- **WHEN** an answer names the question of a stage that its caller finished
+- **THEN** the answer is refused and nothing is typed (42)
+
+#### Scenario: Claims wait
+
+- **WHEN** a caller finishes a stage that asked and delivers claims, or one whose place has versions that wait on the person
+- **THEN** the finish is refused naming the stage, and the versions where they wait (109, 212)
 
 ### Requirement: A retry of a lost conversation waits while its session runs
 
@@ -128,7 +303,7 @@ to end, naming each process, where one runs it (49, 50, 77, 207).
 
 ### Requirement: An answer reaches the agent kept open
 
-A retry with words naming a stage ended short needing an answer, or a message to its place, while its agent is kept open, SHALL be its answer: the core SHALL type the question and the answer at that agent's prompt by its terminal, as a prompt is sent, record the answer on that stop-short with its act and when it was sent and received, and carry the stage on as begun under the same start, starting and ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
+A retry with words naming a stage ended short needing an answer, or a message to its place, while its agent is kept open, SHALL be its answer: the core SHALL hand the question and the answer to that agent, record the answer on that stop-short with its act and when it was sent and received, and carry the stage on as begun under the same start, starting and ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
 
 #### Scenario: A retry's answer
 
@@ -270,9 +445,114 @@ not. An answer SHALL never be typed twice (42, 53, 75).
 - **WHEN** a take is left by a command that ended before any word was typed, and a retry from the pane `ops` names the key
 - **THEN** the take is let go, the retry's words are typed once and recorded as `ops`'s
 
+### Requirement: An answer goes through the agent's channel where it has one
+
+The core SHALL post the question and the answer once to the channel of the agent's session, whatever the agent does, and type nothing in its terminal. Where its program gives no channel, or the channel is not reached, it SHALL type them at the agent's prompt, as a prompt is sent (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+
+#### Scenario: An answer to an agent that works
+
+- **WHEN** the conformance scenario of `the_page_answers_by_the_channel` answers a code agent whose program gives a channel, kept open and working
+- **THEN** its channel takes one line, the question and the answer, its terminal is typed nothing, and the stop-short holds the answer
+
+#### Scenario: A half-typed line
+
+- **WHEN** a person typed a line in the terminal of an agent whose program gives a channel and did not send it, and an answer comes from elsewhere
+- **THEN** the answer reaches the agent by its channel, and the line stands as it was typed
+
+### Requirement: An answer posted to a channel is never typed besides
+
+Where the channel took the question and the answer and the agent's own record does not read them received within 60 seconds, the answer SHALL be refused with nothing typed, and the stage SHALL still wait on its answer (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+
+#### Scenario: A session that takes no line
+
+- **WHEN** the conformance scenario of `a_channel_that_holds_the_answer` answers an agent whose session does not take the line
+- **THEN** the answer is refused, nothing is typed, and the question still takes an answer
+
+### Requirement: A posted answer that its session reads late is the answer while the question is open
+
+Where the line of an answer that was refused turns up in the agent's own record while its question is open and no other answer is being taken, the core SHALL record it as the answer, with who gave it and when it was sent, the stage's last ask what stood then (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`, `a-deliverable-counts-only-when-made-since-its-stages-last-ask`).
+
+#### Scenario: A line read late
+
+- **WHEN** the conformance scenario of `a_line_read_late` has the session take the line after the answer was refused, the agent commit, and another caller answer
+- **THEN** the first answer is recorded with its giver and the time it was posted, the second is refused and sent nowhere, and code delivers at that commit
+
+#### Scenario: A question after a line read late
+
+- **WHEN** the conformance scenario of `a_question_after_a_line_read_late` has the session take the line and the agent stop short again
+- **THEN** the first question holds the answer, and the second stands under a key of its own
+
+### Requirement: A posted answer is noted before it is posted, and looked for
+
+The core SHALL note each answer that it posts to a session's channel in the place's own folder before it posts it. It SHALL look for the lines of the refused ones before the steps of a settle, before another answer is taken, and at the agent's own stop-short and stop check (`a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it`).
+
+#### Scenario: A restart between
+
+- **WHEN** the conformance scenario of `a_line_read_after_a_restart` starts flume host again between the refusal and the line's turning up
+- **THEN** the answer is recorded with its giver and the time it was posted
+
+### Requirement: A posted answer read once its question is closed changes nothing
+
+Where the line of a refused answer turns up in the session after its question took another answer, or after a new question took its place, the core SHALL record nothing of it (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+
+#### Scenario: Another answer came first
+
+- **WHEN** the conformance scenario of `a_line_read_after_another_answer` records a typed answer after the refusal, and the line turns up then
+- **THEN** the typed answer stands, and the place's ends and its start's count of answers stay as they were
+
+### Requirement: Words typed to an agent answer its question once it records them
+
+`flume answered` SHALL record what a person typed in the terminal of a stage's live agent as the answer to its open question, only with the identity and the secret of the agent's start, and in one write. The answer SHALL be the words of the prompts named, whole, which the core reads from the agent's own session, for a question asked in words, and the parts given for one asked as a set (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: A typed answer
+
+- **WHEN** the conformance scenario of `a_typed_answer` types an answer to a code agent whose question is open, and the agent commits and then records it
+- **THEN** the question and the place's wait close, no agent is started and nothing is typed, and code delivers at that commit
+
+#### Scenario: The parts of a set
+
+- **WHEN** the conformance scenario of `a_set_answered` records picks, words and a number from two prompts
+- **THEN** the end holds them as given and both prompts, in the order in which they were typed
+
+### Requirement: A typed answer names its prompts and no person
+
+The end SHALL hold with a typed answer its prompts with their times and the computer, its name shortened where an event cannot hold it, and no name of who typed them. The stage SHALL go on under the same start, its last ask the first prompt named, with the head, the time and the claim store's entry that the core noted at that prompt (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: What was made before the record
+
+- **WHEN** the conformance scenario of `a_typed_answer` commits after the prompt and records the answer later
+- **THEN** the start's last ask holds the prompt's time and the head before the commit
+
+### Requirement: A record that rests on no person's words is refused
+
+The core SHALL refuse a recorded answer, say why and leave the question open, where the question is not the stage's open one; where the answer does not fit the question's form; where words given for a part are not in the prompts named; where more than 500 prompts are named; and where a prompt named is not in the session, came before the question, or was sent by flume, another agent or a task (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`).
+
+#### Scenario: Prompts that are no answer
+
+- **WHEN** the conformance scenario of `prompts_that_are_no_answer` names a prompt that flume sent, one of another agent, one from before the question, one that the session does not hold, none, and 501
+- **THEN** each is refused with its reason, and the question stays open
+
+### Requirement: One answer counts, the first that flume took
+
+An answer recorded by the agent after another was taken SHALL be refused with that answer's words and who gave it, and an answer from elsewhere after a recorded one SHALL be refused as any second answer (`a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open`).
+
+#### Scenario: Two at one time
+
+- **WHEN** the conformance scenario of `the_first_counts` answers from elsewhere and then records a typed answer, and the other way round
+- **THEN** the first of each counts, the second is refused with the first's words, and the agent gets one answer
+
+### Requirement: A typed prompt closes no question
+
+A prompt that a person types SHALL change nothing of an open question but the time that its agent is kept open. The core SHALL note with it what stood then, under the prompt's key, in the place's own folder, and SHALL write none of its words anywhere (`words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them`, `a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing`).
+
+#### Scenario: A question back
+
+- **WHEN** the conformance scenario of `a_question_back` types a question back to a code agent whose question is open
+- **THEN** the question stays open, neither the store nor the place's folder holds the words, and a later answer is taken
+
 ### Requirement: How a take's words are read reaching the agent kept open
 
-A take's words SHALL read reached where the agent's own record reads them received, or, for a profile that builds no such record, where the agent reads working or asking after a sending; and not reached where nothing was sent, the agent ended, or it waits for input 60 seconds after the last sending. An agent read neither way SHALL keep its take until it lapses. No answer SHALL wait on a start for its agent to take it (42, 53, 75).
+A take's words SHALL read reached where the agent's own record reads them received, as a prompt or from its channel, or, for a profile that builds no such record, where the agent reads working or asking after a sending; and not reached where nothing was sent, the agent ended, or it waits for input 60 seconds after the last sending. An agent read neither way SHALL keep its take until it lapses. No answer SHALL wait on a start for its agent to take it (42, 53, 75).
 
 #### Scenario: A take whose words the agent's program took
 
@@ -467,19 +747,28 @@ Where a retry's start never began, or waited for room or on readiness, the stage
 - **WHEN** the engine scenario "fix round: the words of a send-back stand before the retry's" retries with words a fix round whose start never began, and in another run one that waits for room
 - **THEN** each fresh agent's prompt holds the merge queue's words, then the retry's
 
+### Requirement: A stop-short right after a start is heard the first time
+
+An agent that stops short has read the words. Its stop-short SHALL be taken the first time, also where no settle has read its prompt's receipt, and the stage SHALL then keep the words no longer. `flume host` SHALL first take in what the agent's hooks left in the place's folder, so the receipt that stands there is recorded with the end (`an-agent-stops-short-only-through-flume-with-its-starts-secret`).
+
+#### Scenario: A stop-short before the receipt is taken in
+
+- **WHEN** the test `a_retried_start_that_stops_short_at_once_is_heard_the_first_time` leaves the receipt of a retried start's prompt in the place's folder, and its agent then runs `flume needs`
+- **THEN** the stop-short is taken, the stage ends short, and the prompt reads received
+
+#### Scenario: A stop-short with no receipt read
+
+- **WHEN** the engine scenario "retry: a retried start that stops short with no receipt read yet is heard the first time" has a retried start stop short whose receipt nothing gives
+- **THEN** the stop-short is taken, and the stage keeps none of the retry's words
+
 ### Requirement: A retry whose words can reach no agent is refused
 
-A retry with words SHALL be refused, saying why, before it ends or changes anything, where it names the submission, or a stage whose prompt asks for no words and whose start would be a fresh one. Where the stage waits on readiness and readiness fails again, the retry SHALL be refused with the failed step's words, and its own words SHALL be kept for the next retry (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+A retry with words SHALL be refused, saying why, before it ends or changes anything, where it names the submission or a command stage, which run no agent. Where the stage waits on readiness and readiness fails again, the retry SHALL be refused with the failed step's words, and its own words SHALL be kept for the next retry (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
 
 #### Scenario: The submission
 
 - **WHEN** the engine scenario "retry: words for the submission are refused" retries a fix's submission that the merge queue refused with words, then a base place's
 - **THEN** each is refused saying that a submission runs no agent, the place waits as before, and the fake merge queue logs no submit
-
-#### Scenario: A prompt that asks for no words
-
-- **WHEN** the engine scenario "retry: words for a stage whose prompt asks for none are refused" retries a lost stage of such a kind with words, then with none
-- **THEN** the first is refused naming the stage and that its prompt takes no words, no agent opened, and the second starts it
 
 #### Scenario: Readiness fails again
 

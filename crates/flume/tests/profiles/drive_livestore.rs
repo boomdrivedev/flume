@@ -24,6 +24,7 @@ use flume::profiles::drive::livestore::LiveStoreDrive;
 use flume::profiles::{drive_store, host_store as open_host};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, launch_of, runs_of, DriveStoreHarness, RUN};
+use flume_fakes::made_up_work_id;
 use flume_seams::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -489,7 +490,11 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
                         .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
                 }
                 drive.commit(&[declined]).expect("the decline");
-                drive.offers().expect("the offers")
+                let offers = drive.offers().expect("the offers");
+                let of = |launch: &str| drive.offer_of(launch).expect("the launch's offer");
+                assert_eq!(of(LAUNCH).as_ref(), offers.first(), "the launch's alone");
+                assert_eq!(of(OTHER), None, "a launch that nothing offers");
+                offers
             })
             .await;
         assert_eq!(offers.len(), 1, "{offers:?}");
@@ -531,6 +536,89 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
             .core(move |_| drive.offers().expect("the offers again"))
             .await;
         assert_eq!(reread, offers, "read again after an opening");
+        again.stop().await;
+    });
+}
+
+/// drive-store-profile's "An offer of version 7": it takes its launch's
+/// row, by which the wait on the offers wakes, and is given with its
+/// parameters byte for byte, also by the store opened again, as an offer
+/// written before flume host started is.
+#[test]
+fn an_offer_of_version_7_is_given_with_its_parameters() {
+    const PARAMETERS: &str = "{\"unit\": \"it's one\"}\r\n{{brief}} $HOME\n\n";
+    kit::run(Setup::default(), |kit| async move {
+        let mut args = offered(2, "2026-12-11T11:00:00Z").args();
+        args["parameters"] = PARAMETERS.into();
+        let brought = [
+            offered(1, "2026-12-11T10:00:00Z"),
+            Event::read("v7.LaunchOffered", args).expect("an offer of version 7"),
+        ];
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        kit.tasks()
+            .core(move |_| drive.commit(&brought).expect("the offers taken"))
+            .await;
+        opened.stop().await;
+        let again = Opened::at(kit.state()).await;
+        assert_eq!(
+            offers_and_takes(&again.drive).await,
+            [format!("{LAUNCH} 2 2026-12-11T11:00:00Z")]
+        );
+        let drive = again.drive.clone();
+        let offers = kit
+            .tasks()
+            .core(move |_| drive.offers().expect("the offers"))
+            .await;
+        assert_eq!(offers.len(), 1, "{offers:?}");
+        assert_eq!(offers[0].lease, 2);
+        assert_eq!(offers[0].offer.parameters.as_deref(), Some(PARAMETERS));
+        again.stop().await;
+    });
+}
+
+/// drive-store-profile's "An offer of version 9": it takes its launch's row
+/// too, and is given with its planned work, also by the store opened again.
+#[test]
+fn an_offer_of_version_9_is_given_with_its_planned_work() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut args = offered(2, "2026-12-11T11:00:00Z").args();
+        let fields = args.as_object_mut().expect("an object");
+        fields.remove("hold_submission");
+        args["parameters"] = serde_json::Value::Null;
+        args["planned_work"] = serde_json::json!({"type": "unit", "id": made_up_work_id("u-1")});
+        let brought = [
+            offered(1, "2026-12-11T10:00:00Z"),
+            Event::read("v9.LaunchOffered", args).expect("an offer of version 9"),
+        ];
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        kit.tasks()
+            .core(move |_| drive.commit(&brought).expect("the offers taken"))
+            .await;
+        opened.stop().await;
+        let again = Opened::at(kit.state()).await;
+        assert_eq!(
+            offers_and_takes(&again.drive).await,
+            [format!("{LAUNCH} 2 2026-12-11T11:00:00Z")]
+        );
+        let drive = again.drive.clone();
+        let offers = kit
+            .tasks()
+            .core(move |_| {
+                let offers = drive.offers().expect("the offers");
+                let alone = drive.offer_of(LAUNCH).expect("the launch's offer");
+                assert_eq!(alone.as_ref(), offers.first(), "the launch's alone");
+                offers
+            })
+            .await;
+        assert_eq!(offers.len(), 1, "{offers:?}");
+        assert_eq!(offers[0].lease, 2);
+        let work = offers[0].offer.planned_work.as_ref().expect("its work");
+        assert_eq!(
+            (work.type_.as_str(), &work.id),
+            ("unit", &made_up_work_id("u-1"))
+        );
         again.stop().await;
     });
 }
@@ -795,6 +883,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
             moves: vec!["retry".into()],
             hold: None,
             answer: None,
+            set: None,
         };
         let made = MoveFacts {
             id: "019ad3b0-1a00-7b11-8c22-3d44e55f6071".into(),
@@ -805,6 +894,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
             by: "member-7f3a".into(),
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
+            answers: None,
         };
         let committing = drive.clone();
         let (asked, refused, unanswered) = kit
@@ -1327,8 +1417,16 @@ fn the_tables_give_what_the_events_mean() {
                 .iter()
                 .map(|place| (place.questions.len(), place.moves.len()))
                 .collect::<Vec<_>>(),
-            vec![(2, 2), (1, 2), (0, 0), (0, 0)],
+            vec![(2, 3), (1, 2), (0, 0), (0, 0)],
             "each place's questions and moves"
+        );
+        // One of them answers a set, by its parts and in no words.
+        let set = folded[0].moves.iter().filter(|made| made.answers.is_some());
+        assert_eq!(
+            set.map(|made| (made.r#move.as_str(), made.words.as_deref()))
+                .collect::<Vec<_>>(),
+            [("answer", None)],
+            "the moves that hold the answers of a set"
         );
         assert_eq!(
             folded
@@ -1367,7 +1465,6 @@ fn the_tables_give_what_the_events_mean() {
         let mut idle = vec![];
         for (version, event) in [
             (6, "ReadingTaken"),
-            (7, "LaunchOffered"),
             (9, "Delivery"),
             (9, "Handover"),
             (9, "Confirmation"),
@@ -2001,6 +2098,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
             by: "member-7f3a".into(),
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
+            answers: None,
         };
         let answer = |done: bool, words: Option<&str>| flume_seams::MoveAnswerFacts {
             done,
@@ -2076,6 +2174,7 @@ fn a_move_committed_wakes_the_wait_on_the_moves() {
             by: "member-7f3a".into(),
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
+            answers: None,
         };
         let commit = |events: Vec<Event>| {
             let asked = drive.clone();
@@ -2319,5 +2418,159 @@ fn a_control_committed_wakes_the_wait_on_the_controls() {
             "the wait woke at its minute"
         );
         assert_eq!(wait.seen(), Vec::<String>::new());
+    });
+}
+
+/// A status of the request 1 of `lch-1` to merge the place [`PLACE`].
+fn merge_status(status: MergeStatusWord, at: &str) -> MergeStatusFacts {
+    MergeStatusFacts {
+        status,
+        place: Some(PLACE.into()),
+        active_places: vec![],
+        head: None,
+        reason: None,
+        at: at.into(),
+    }
+}
+
+const FIRST_HEAD: &str = "056c3fe5cfcbc85096f914c1e68d74ea88856225";
+const SECOND_HEAD: &str = "1c6bd02e5cb1ce3f3f6f1c0fe8a2b1b0b40a1c55";
+
+/// drive-store-profile's "A request, a status and a request again": a store
+/// of `local` takes request 1, its status `blocked` and request 1 at another
+/// head, and gives one request, open, at the second head, with its one
+/// status.
+#[test]
+fn the_profile_gives_the_merge_requests_in_the_stores_order() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let blocked = merge_status(MergeStatusWord::Blocked, "2026-12-27T10:01:00Z");
+        let events = [
+            merge_requested_event("lch-1", 1, FIRST_HEAD, "2026-12-27T10:00:00Z"),
+            blocked.event("lch-1", 1),
+            merge_requested_event("lch-1", 1, SECOND_HEAD, "2026-12-27T10:02:00Z"),
+        ];
+        let requests = kit
+            .tasks()
+            .core(move |_| {
+                for event in &events {
+                    asked
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                asked.merge_requests().expect("the requests")
+            })
+            .await;
+        assert_eq!(
+            requests,
+            [MergeRequestFacts {
+                launch: "lch-1".into(),
+                request_number: 1,
+                head: Some(SECOND_HEAD.into()),
+                at: "2026-12-27T10:02:00Z".into(),
+                canceled: false,
+                open: true,
+                statuses: vec![blocked],
+            }]
+        );
+        opened.stop().await;
+    });
+}
+
+/// drive-store-profile's "A status committed twice": request 1 and its
+/// status `queued`, and then that status again with a later time, which
+/// commits nothing (every-act-of-flume-is-safe-to-repeat).
+#[test]
+fn a_repeated_status_of_a_merge_request_commits_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let (taken, requests) = kit
+            .tasks()
+            .core(move |_| {
+                let queued = |at| merge_status(MergeStatusWord::Queued, at).event("lch-1", 1);
+                let request = merge_requested_event("lch-1", 1, FIRST_HEAD, "2026-12-27T10:00:00Z");
+                let taken = [
+                    asked.commit(&[request, queued("2026-12-27T10:01:00Z")]),
+                    asked.commit(&[queued("2026-12-27T10:02:00Z")]),
+                ];
+                (taken, asked.merge_requests().expect("the requests"))
+            })
+            .await;
+        assert_eq!(taken, [Ok(2), Ok(0)]);
+        let statuses: Vec<_> = requests.iter().flat_map(|held| &held.statuses).collect();
+        assert_eq!(
+            statuses,
+            [&merge_status(
+                MergeStatusWord::Queued,
+                "2026-12-27T10:01:00Z"
+            )]
+        );
+        opened.stop().await;
+    });
+}
+
+/// drive-store-profile's "A request asked, answered and canceled": the wait
+/// on the open requests wakes at once at request 1, its status `queued`, its
+/// cancel and its status `canceled`, and gives the request, none, the
+/// request and none
+/// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+#[test]
+fn a_merge_request_committed_wakes_the_wait_on_them() {
+    kit::run(Setup::default(), |kit| async move {
+        let drive = Arc::new(
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
+        );
+        let stop = tokio_util::sync::CancellationToken::new();
+        let mut wait = drive
+            .follow_merge_requests()
+            .expect("the wait on the requests");
+        assert_eq!(wait.seen(), Vec::<String>::new());
+        let status = |word, at| merge_status(word, at).event("lch-1", 1);
+        let open = vec!["lch-1 1".to_string()];
+        let steps = [
+            (
+                merge_requested_event("lch-1", 1, FIRST_HEAD, "2026-12-27T10:00:00Z"),
+                open.clone(),
+            ),
+            (
+                status(MergeStatusWord::Queued, "2026-12-27T10:01:00Z"),
+                vec![],
+            ),
+            (
+                merge_cancel_requested_event("lch-1", 1, "2026-12-27T10:02:00Z"),
+                open,
+            ),
+            (
+                status(MergeStatusWord::Canceled, "2026-12-27T10:03:00Z"),
+                vec![],
+            ),
+        ];
+        let before = tokio::time::Instant::now();
+        for (event, given) in steps {
+            let name = event.name();
+            let asked = drive.clone();
+            kit.tasks()
+                .core(move |_| {
+                    asked.commit(&[event]).expect("the commit");
+                })
+                .await;
+            wait.changed(&stop).await.expect("the wait wakes");
+            assert_eq!(
+                tokio::time::Instant::now(),
+                before,
+                "the wait woke at its minute after {name}"
+            );
+            assert_eq!(wait.seen(), given, "after {name}");
+        }
     });
 }

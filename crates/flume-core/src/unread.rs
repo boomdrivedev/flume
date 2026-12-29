@@ -18,11 +18,16 @@ pub(crate) struct UnreadPlace {
 impl UnreadPlace {
     /// Its short name, `<kind>--<name>`, by which a command names it.
     pub fn short(&self) -> String {
-        let kind = &self.facts.launch.kind;
-        let kind = kind.rsplit('/').next().unwrap_or(kind);
-        let kind = kind.split('@').next().unwrap_or(kind);
-        format!("{kind}--{}", self.facts.launch.name)
+        short_of(&self.facts.launch)
     }
+}
+
+/// The short name, `<kind>--<name>`, of the place that `launch` launched.
+pub(crate) fn short_of(launch: &LaunchFacts) -> String {
+    let kind = &launch.kind;
+    let kind = kind.rsplit('/').next().unwrap_or(kind);
+    let kind = kind.split('@').next().unwrap_or(kind);
+    format!("{kind}--{}", launch.name)
 }
 
 impl Engine {
@@ -117,7 +122,7 @@ impl Engine {
             None => format!("its folder at {place} stands"),
         };
         let reason = format!(
-            "{why}; its end is recorded, and nothing else of it was touched: {stands}, and an agent may still run there"
+            "{why}; its end is recorded, and nothing else of it was touched: {stands}, an agent may still run there, a submission of it in the merge queue may still land, and its folder's path stays taken"
         );
         Answer::Acted {
             act: Act::Drop,

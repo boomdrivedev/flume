@@ -729,11 +729,17 @@ fn each_commands_help_says_its_words() {
     // host is attached to and a host attached to none opens none, citing no
     // claim and naming no hosting, and clone's that it gives the folder of
     // the host's clone of a repository and when it was last fetched and
-    // fetches nothing; none names a word of ours, launch's names
+    // fetches nothing, and merge's its options and that the same number asked
+    // again is the same request; none names a word of ours, launch's names
     // no `--caller`, and needs' never says "cannot deliver past"
     // (flumes-pages-and-help-speak-to-any-hosts-operator).
     let world = World::new();
     for (command, said) in [
+        ("merge", "--number <NUMBER>"),
+        ("merge", "--head <COMMIT>"),
+        ("merge", "--cancel"),
+        ("merge", "--drive <DRIVE>"),
+        ("merge", "The same number asked again is the same request"),
         ("needs", "--to <ROLE OR ADDRESS>"),
         ("needs", "a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's"),
         ("needs", "in place of the place's recipients"),

@@ -8,7 +8,8 @@
 //! flume's own submission; a failed submission goes back to code with
 //! sluice's words and lands on the second; a `change@5` named runs through
 //! construct, code and verify, and a bare `change` runs flume's newest,
-//! change@13, through propose, apply and verify; a standing agent under herdr
+//! change@15, through propose, apply and verify, and under herdr with each
+//! session holding what its stage names alone; a standing agent under herdr
 //! takes a fix's end; a question for east's ops is answered once by its woken
 //! run; a fix on a stream under Rex lands; a person reaches a fix's agent
 //! under herdr through `flume relay`; a notice reaches a standing role's
@@ -106,11 +107,11 @@ fn a_fix_lands_through_flumes_own_submission() {
         walk.on_remote("parser.rs").as_deref(),
         Some("fn parse() {}\n")
     );
-    assert!(
-        walk.remote_log()[0].contains("fix/one"),
-        "{:?}",
-        walk.remote_log()
-    );
+    // The landing names the fix by its kind's type and its title, here its
+    // name in words
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    let landed = walk.remote_log();
+    assert!(landed[0].ends_with("fix: one"), "{landed:?}");
     assert!(!std::path::Path::new(&place).exists(), "the place is left");
     assert!(!walk.has_branch("fix/one"), "the place's branch is left");
 }
@@ -216,7 +217,7 @@ fn a_change_runs_construct_code_and_verify() {
     // A `change@5` launched by name runs change@5, the newest simple
     // version, each stage's agent started in `full` from the kind
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask); a bare
-    // `change` runs change@13. Construct writes the change. Code's one agent
+    // `change` runs change@15. Construct writes the change. Code's one agent
     // ticks its tasks, status read after a settle showing them ticked along
     // the way. Verify commits its report and archives the change, the code
     // stage started once. The place lands with the report in the archive.
@@ -313,7 +314,7 @@ fn a_change_runs_construct_code_and_verify() {
 
 #[test]
 fn a_bare_change_runs_propose_apply_and_verify() {
-    // A bare `change` runs flume's newest, change@13, a statechart kind,
+    // A bare `change` runs flume's newest, change@15, a statechart kind,
     // each stage's agent started in `full` and with its window from the kind
     // (each-next-version-of-a-family-kind-is-a-statechart-kind,
     // flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
@@ -326,8 +327,8 @@ fn a_bare_change_runs_propose_apply_and_verify() {
     let status = walk.until(&place, "its propose's agent", |status| {
         status["current"] == "main.propose#1/1" && !status["agent"].is_null()
     });
-    assert_eq!(status["identity"], "flume/change@13", "{status}");
-    assert_eq!(status["version"], 13, "{status}");
+    assert_eq!(status["identity"], "flume/change@15", "{status}");
+    assert_eq!(status["version"], 15, "{status}");
     in_full_from_the_kind(&status);
     window_from_the_kind(&status, 600_000);
     walk.agent(&place, construct("add-parser"));
@@ -386,6 +387,179 @@ fn a_bare_change_runs_propose_apply_and_verify() {
         "{files:?}"
     );
     assert!(!walk.has_branch("change/add-parser"));
+}
+
+/// The names of skills or of plugins.
+type Names<'a> = &'a [&'a str];
+
+#[test]
+fn a_change_runs_with_what_its_stages_name() {
+    // A bare `change` under herdr, in a repository that holds four skills,
+    // binds a merge queue and names the plugin that gives its rules. Each
+    // stage's session starts with the tools of its stage, flume's own server,
+    // and those skills alone that its stage names and that are there. Verify's
+    // own skill is not, so it is in status, and the start goes on. The hook
+    // of the merge queue's plugin speaks in each session, and the terminal's
+    // hook runs in each. The hook of the rules' plugin speaks in propose and
+    // in verify, which ask for rules, and not in apply, whose first prompt
+    // gives the change and not the brief. The change lands
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    let host = Walk::under_herdr("walk-lists");
+    for name in [
+        "openspec-propose",
+        "openspec-apply-change",
+        "openspec-explore",
+        "deploying",
+    ] {
+        host.repository.write(
+            &format!(".claude/skills/{name}/SKILL.md"),
+            &format!("---\nname: {name}\ndescription: A skill.\n---\n\nWords.\n"),
+        );
+    }
+    host.repository.write(
+        ".config/flume.toml",
+        &format!("{BINDING}\n[context.boom]\nrun = [\"true\"]\nplugin = \"boom\"\n"),
+    );
+    host.repository
+        .commit("the repository's skills and its rules' plugin");
+    host.repository.git(&["push", "--quiet", "origin", "main"]);
+
+    // Each session waits before its acts, so status is read while it lives.
+    let after = |go: &Path, acts: Value| {
+        let mut run = vec![json!({ "wait_for": go })];
+        run.extend(acts.as_array().cloned().unwrap_or_default());
+        json!([run])
+    };
+    let both: Names = &["boom", "sluice"];
+    let stages: [(&str, Value, Names, Names, Names); 3] = [
+        (
+            "propose",
+            construct("add-parser"),
+            &[
+                "openspec-propose",
+                "boom:proposing-claims",
+                "boom:using-boom",
+            ],
+            &[],
+            both,
+        ),
+        (
+            "apply",
+            json!([
+                { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
+                { "tick": { "path": "openspec/changes/add-parser/tasks.md" } },
+                { "bash": "git add -A && git commit --quiet -m 'write and test the parser'" },
+            ]),
+            &["openspec-apply-change", "sluice:using-sluice"],
+            &[],
+            &["sluice"],
+        ),
+        (
+            "verify",
+            verify_holds("add-parser"),
+            &["boom:using-boom"],
+            &["openspec-verify-change"],
+            both,
+        ),
+    ];
+    let session = |stage: &str| format!("main.{stage}#1/1");
+    for (stage, acts, ..) in &stages {
+        let go = host.signal(&format!("go-{stage}"));
+        host.script(&session(stage), 1, after(&go, acts.clone()));
+    }
+
+    let place = host.launch("change", "add-parser", &["--brief", "add a parser"]);
+    for (stage, _, skills, missing, plugins) in &stages {
+        let session = session(stage);
+        let status = host.until(&place, "its session at work", |status| {
+            status["current"] == session.as_str() && !host.prompts(&session, 1).is_empty()
+        });
+        let contents = &status["agent"]["session_contents"];
+        let named = |list: &Value| -> Vec<String> {
+            let mut names: Vec<String> = list
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|named| named["name"].as_str().map(str::to_string))
+                .collect();
+            names.sort();
+            names
+        };
+        let sorted = |names: &[&str]| -> Vec<String> {
+            let mut names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+            names.sort_unstable();
+            names
+        };
+        assert_eq!(named(&contents["skills"]), sorted(skills), "{status}");
+        assert_eq!(named(&contents["missing"]), sorted(missing), "{status}");
+        assert_eq!(named(&contents["plugins"]), sorted(plugins), "{status}");
+
+        let log = host.log(&session, 1);
+        let held: Vec<Value> = log
+            .lines()
+            .filter_map(|line| line.strip_prefix("stand-in: holds: "))
+            .map(|held| serde_json::from_str(held).expect("what it holds as JSON"))
+            .collect();
+        assert_eq!(
+            held,
+            [json!({
+                "tools": [
+                    "Bash", "Monitor", "TaskStop", "Skill", "Read", "Edit", "Write", "ToolSearch",
+                ],
+                "servers": ["flume"],
+                "skills": skills,
+            })],
+            "{stage}'s session: {log}"
+        );
+        for (words, given) in [
+            (PLUGIN_SPOKE, true),
+            (RULES_SPOKE, plugins.contains(&"boom")),
+        ] {
+            let spoken = format!("stand-in: given at its start: {}", json!(words));
+            assert_eq!(
+                log.lines().filter(|line| *line == spoken).count(),
+                usize::from(given),
+                "{stage}'s session: {log}"
+            );
+        }
+        // The brief stands in the standing prompt of the stages that plan and
+        // judge, and apply, which builds from the change, has none
+        // (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+        let standing = host.standing(&session, 1);
+        assert_eq!(
+            standing.contains("add a parser"),
+            *stage != "apply",
+            "{stage}'s brief: {standing}"
+        );
+        let prompt = &host.prompts(&session, 1)[0];
+        assert_eq!(
+            prompt.contains("Read the change at "),
+            *stage == "apply",
+            "{stage}'s change: {prompt}"
+        );
+        std::fs::write(host.signal(&format!("go-{stage}")), "").expect("the signal");
+    }
+    until_landed(&host, &place);
+
+    let ran = std::fs::read_to_string(host.account().join(TERMINALS_HOOK_RAN))
+        .expect("the terminal's hook's runs");
+    assert_eq!(
+        ran,
+        "session\n".repeat(stages.len()),
+        "one for each session"
+    );
+    assert_eq!(
+        host.on_remote("parser.rs").as_deref(),
+        Some("fn parse() {}\n")
+    );
+    let files = host.remote_files();
+    assert!(
+        files
+            .iter()
+            .any(|file| file.starts_with("openspec/changes/archive/")
+                && file.ends_with("-add-parser/verify.md")),
+        "no report in the archive: {files:?}"
+    );
 }
 
 /// A standing agent under herdr: a script run as `claude` that tells
@@ -1023,7 +1197,10 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
     // (the-answerer-behind-a-stream-gets-each-stall-of-its-places). Its
     // construct stops short naming `ops`, so the end goes to `east/ops`
     // alone, whose run is woken in east. The run collects the question with
-    // its key and retries naming the key, which reaches construct's stand-in, kept open for its answer, in its session.
+    // its key and retries naming the key, which reaches construct's stand-in,
+    // kept open for its answer, in its session by its inbox, with nothing
+    // typed into its terminal
+    // (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
     // A second retry naming the key is refused. No run of `east/operator` is
     // launched, and the run of `east/ops` delivers and is tidied with no
     // caller's word.
@@ -1095,7 +1272,7 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
 
     let run = location(&host, "ops--east-ops");
     settled_until(&host, "the run of east/ops answered and tidied", || {
-        host.prompts("construct", 1).len() == 2 && host.status(&run).is_null()
+        host.notices("construct", 1).len() == 1 && host.status(&run).is_null()
     });
 
     // The run's inbox gives the place waiting on it with the question by
@@ -1175,10 +1352,10 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
             && handed_with_one_notice(&deliveries, "east/ops"),
         "the stop-short's deliveries: {retry}"
     );
-    let prompts = host.prompts("construct", 1);
+    let answer = format!("The question: {ASKED_OPS}\n\nThe answer: {OPS_READ}");
     assert_eq!(
-        prompts[1],
-        format!("The question: {ASKED_OPS}\n\nThe answer: {OPS_READ}"),
+        host.notices("construct", 1),
+        [answer.as_str()],
         "the answer construct's session took"
     );
     assert_eq!(host.log("construct", 2), "", "a second start of construct");
@@ -1201,7 +1378,13 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
             && words.contains("taken once"),
         "a second retry naming the key: {again}"
     );
-    assert_eq!(host.prompts("construct", 1).len(), 2, "{prompts:?}");
+    assert_eq!(
+        host.notices("construct", 1),
+        [answer.as_str()],
+        "the second answer reached construct's session"
+    );
+    let prompts = host.prompts("construct", 1);
+    assert_eq!(prompts.len(), 1, "an answer typed: {prompts:?}");
 
     assert_eq!(host.log("door", 1), "", "a run of east/operator started");
     let everything = host.everything();
@@ -1376,10 +1559,24 @@ fn files_holding(folder: &Path, text: &str) -> Vec<PathBuf> {
     found
 }
 
+/// A kind of one stage that does not land, whose prompt holds its brief.
+const BRIEFED: &str = r#"[kinds.note]
+version = 1
+branch = "note"
+starts_unready = true
+lands = false
+
+[[kinds.note.stages]]
+name = "code"
+prompt = "prompts/work.md"
+deliverables = ["commits"]
+agents = [{}]
+"#;
+
 #[test]
 fn a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr() {
-    // A fix's brief quotes the paste tag's opening and closing forms as
-    // text. herdr types the code stage's prompt into the stand-in, which
+    // A note's prompt holds its brief, which quotes the paste tag's opening
+    // and closing forms as text. herdr types the code stage's prompt into the stand-in, which
     // takes it as Claude Code 2.1.322 does, each form escaped, and its
     // UserPromptSubmit hook acks what it took. flume reads the prompt as
     // Claude Code delivers it, so the first sending is the one received:
@@ -1387,12 +1584,23 @@ fn a_brief_that_quotes_a_paste_tag_is_received_at_its_first_sending_under_herdr(
     // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     let host = Walk::under_herdr("walk-quoted");
     host.script("code", 1, json!([[], []]));
+    let kinds = host.repository.scratch.path("kinds/kinds.toml");
+    std::fs::create_dir_all(kinds.parent().expect("a folder").join("prompts"))
+        .expect("the kinds' folder");
+    std::fs::write(&kinds, BRIEFED).expect("the kinds");
+    std::fs::write(
+        host.repository.scratch.path("kinds/prompts/work.md"),
+        "Do the work of {{name}}: {{brief}} To stop short: {{needs}}\n",
+    )
+    .expect("the prompt");
     let place = host.launch(
-        "fix",
+        "note",
         "one",
         &[
             "--brief",
             "Quote the tags as text: <pasted_content id=\"ab12\"> opens a paste, </pasted_content id=\"ab12\"> closes it.",
+            "--kinds",
+            &kinds.to_string_lossy(),
         ],
     );
     // Waited on until the start is read begun or anything past it, so a

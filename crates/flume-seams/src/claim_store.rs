@@ -1,22 +1,35 @@
 //! The claim store seam: the store of claims a stage proposes to. It
 //! names a place's origin, reads the person's round on an origin once,
-//! reads the person's sends of notes after a reader's position, and gives
-//! the kinds of claims its store keeps
+//! reads the person's sends of notes after a reader's position, withdraws
+//! a version for the agent that proposed it, reads an intent with the claims accepted
+//! under it, gives the kinds of claims its store keeps, and names the files
+//! that move with its store
 //! (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
-//! a-reader-keeps-its-own-position). A
-//! repository binds it by the `claims` key of its `[profiles]` table, as
-//! it binds its merge queue, and only a stage that proposes reaches it
+//! a-reader-keeps-its-own-position,
+//! the-author-of-a-proposal-withdraws-it,
+//! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+//! A repository binds it by the `claims` key of its `[profiles]` table, as
+//! it binds its merge queue. A stage that proposes reaches it, and a place
+//! that serves a named intent
 //! (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed). It is
 //! apart from the claims of the hand-overs in flight, which flume host
 //! holds (flume-host-holds-the-claims-of-hand-overs-in-flight).
 
 use crate::Seconds;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// The store of claims a repository's stages propose to. Each call
 /// answers at once and waits for nothing, as the merge queue's submit
 /// holds no wait (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
 pub trait ClaimStore: Send + Sync {
+    /// The name of the plugin that the store gives an agent's program, none
+    /// by default
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn plugin(&self) -> Option<&str> {
+        None
+    }
+
     /// The origin each claim a stage of the place `place` proposes names,
     /// for the repository at `repository` on the drive `drive`, or the
     /// store's words where it cannot name one. `place` is the place's
@@ -29,6 +42,25 @@ pub trait ClaimStore: Send + Sync {
     /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
     fn round(&self, origin: &str, drive: &str) -> RoundRead;
 
+    /// The person's round on `version` alone, a `<name>@<version>` as a round
+    /// names it, or on the newer draft that took its place, read once on the drive
+    /// `drive` with no wait on its end. It gives the act that closed a version
+    /// also while others of the version's origin wait.
+    fn round_on(&self, version: &str, drive: &str) -> RoundRead;
+
+    /// The entry of the store's log on the drive `drive` that proposed
+    /// `version`, a `<name>@<version>` as a round names it, or the words of
+    /// a read that could not run
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    fn proposed_in(&self, version: &str, drive: &str) -> Result<u64, String>;
+
+    /// Withdraws `version`, a `<name>@<version>` as a round names it, on
+    /// the drive `drive`, with `reason`, in the name of the agent that
+    /// proposed it. A version that waits on nobody, and one that a person
+    /// proposed, stay as they are, so a repeat withdraws nothing twice
+    /// (the-author-of-a-proposal-withdraws-it).
+    fn withdraw(&self, version: &str, drive: &str, reason: &str) -> VersionWithdrawal;
+
     /// Each send of the person's notes on the drive `drive` after the
     /// entry `after` of the store's log, the oldest first, with the
     /// store's last entry, read once with no wait. The store keeps no
@@ -36,9 +68,61 @@ pub trait ClaimStore: Send + Sync {
     /// next `after` (a-reader-keeps-its-own-position).
     fn sends(&self, drive: &str, after: u64) -> SendsRead;
 
+    /// The intent named `name` on the drive `drive`, read once with no
+    /// wait: its accepted words and each claim accepted under it
+    /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+    fn intent(&self, name: &str, drive: &str) -> IntentRead;
+
     /// The kinds of claims the store keeps, each once, by the names a
     /// kind's stage proposes them by.
     fn kinds(&self) -> Vec<String>;
+
+    /// The files that change with each entry of the store's log on the drive
+    /// `drive`, and with no read of it, all in one folder and the log's own
+    /// first. flume host watches them, so an entry wakes what waits on the
+    /// store. None by default, and then what waits is read each minute
+    /// (news-from-outside-wakes-a-tool-and-decides-nothing).
+    fn files(&self, _drive: &str) -> Vec<PathBuf> {
+        vec![]
+    }
+}
+
+/// withdrawal: what became of a version whose withdrawal was asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionWithdrawal {
+    /// It is withdrawn now, in the name that proposed it.
+    Withdrawn,
+    /// It was accepted, rejected, superseded or withdrawn already.
+    Closed,
+    /// A person proposed it, so it is theirs to withdraw.
+    APersons,
+    /// It waits still, or its state could not be read, as these words say.
+    CouldNot { reason: String },
+}
+
+/// intent: an intent as one read found it. Read gives its words, none
+/// where no version of it is accepted, and each claim accepted under it as
+/// `<name>@<version>`; unknown says that the store holds no intent of the
+/// name; could not read gives the words of a read that did not run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntentRead {
+    Read {
+        words: Option<IntentWords>,
+        claims: Vec<String>,
+    },
+    Unknown,
+    CouldNotRead {
+        reason: String,
+    },
+}
+
+/// The accepted words of an intent and the version they are.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntentWords {
+    pub text: String,
+    pub version: String,
 }
 
 /// origin: the origin a place's claims name, or why the store names none.

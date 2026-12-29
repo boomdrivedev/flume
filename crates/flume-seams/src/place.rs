@@ -2,6 +2,7 @@
 
 use crate::Revision;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// A place as the place seam is handed it, with the drive whose store
 /// holds it, which the merge queue is given with its submission
@@ -102,8 +103,9 @@ pub enum Removed {
 }
 
 /// remove-branch: the branch removed, or the commits it holds whose
-/// change the base lacks. For a base place's branch, which the merge
-/// queue closes, it is the branch the merge queue kept, in its words
+/// change the base lacks, or refused, in git's words, where git does not
+/// delete a branch that may go. For a base place's branch, which the merge
+/// queue closes, refused is the branch the merge queue kept, in its words
 /// (a-base-places-branch-is-the-merge-queues-to-make-and-close).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -133,6 +135,15 @@ pub enum Moved {
     Moved,
     Kept { reason: String },
     Gone,
+}
+
+/// answer: all that a command of the repository printed, or why there is no
+/// text, with the command's last words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answered {
+    Printed { text: String },
+    Not { why: String },
 }
 
 /// The place seam: a worktree of one repository on a branch of its own,
@@ -183,11 +194,32 @@ pub trait Place: Send + Sync {
     /// location (one-live-place-for-each-repository-kind-and-name).
     fn take_up(&self, repository: &str, branch: &str, head: &Revision, location: &str) -> TakenUp;
 
+    /// The branch `branch` moved to the name `to`, with every commit that it
+    /// holds, and its head there; or why it was not, with the branch as it
+    /// stood. It is refused where a branch `to` stands, and no commit and no
+    /// other branch is touched
+    /// (one-live-place-for-each-repository-kind-and-name).
+    fn set_aside(&self, repository: &str, branch: &str, to: &str) -> Result<Revision, String>;
+
     /// Each readiness step the repository declares at `revision`, run in
     /// the place with an environment that carries nothing of the
     /// caller's, stopping at the first that fails
     /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness;
+
+    /// What a command of the repository, `words`, prints in the place, byte
+    /// for byte. It reads `input` on its standard input. It runs through no
+    /// shell, under the login environment with `env` and nothing of the
+    /// caller's, and ends with its process group
+    /// at the profile's bound. No text is given of one that failed, that
+    /// did not end in time, or whose output is not whole.
+    fn answer(
+        &self,
+        place: &PlaceRef,
+        words: &[String],
+        input: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Answered;
 
     /// The place's branch, its head and what it holds.
     fn read(&self, place: &PlaceRef) -> PlaceRead;

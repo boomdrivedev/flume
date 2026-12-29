@@ -23,6 +23,15 @@ operation all or nothing (78 to 83, C.1;
 - **WHEN** the place seam's scenarios run against the profile over scratch repositories
 - **THEN** each passes: make touches no branch or location that exists, and each operation is all or nothing (83)
 
+### Requirement: A merge that holds a change of its own keeps its branch
+
+The place profile SHALL keep a branch that holds a merge its base lacks where that merge changes more than git's own merge of its parents gives, such as the solving of a conflict (`a-branch-goes-only-when-its-base-holds-each-change-of-it`).
+
+#### Scenario: A change that a merge alone holds
+
+- **WHEN** the test `a_change_that_a_merge_alone_holds_keeps_the_branch` lands each other commit of two branches, of which one merge solves a conflict and one changes nothing itself
+- **THEN** the first branch is kept, naming its merge, and the second is removed
+
 #### Scenario: An untracked file and a failed teardown
 
 - **WHEN** one place holds a file neither committed nor ignored and another's teardown step fails
@@ -224,9 +233,18 @@ the branch left at its head (78, 83;
 - **WHEN** the test `a_kept_branch_is_taken_up_at_its_head` makes a place over a scratch repository, commits a file in it, removes the place, has remove-branch keep its branch, and then asks take-up at the branch's head and, at another location, at the head's parent
 - **THEN** the first take-up gives a worktree on the branch at its head holding the file, with nothing uncommitted, and the second is refused naming the branch's head, the branch still at that head and nothing at the second location (78, 83)
 
+### Requirement: A kept branch moves aside by git's own rename
+
+The place profile SHALL move a branch aside by `git branch -m <branch> <to>`, never by `-M`, so git takes the head as it stands and refuses a name that is taken (`one-live-place-for-each-repository-kind-and-name`).
+
+#### Scenario: A branch renamed over a scratch repository
+
+- **WHEN** the place seam's scenario `place: set-aside moves a branch to another name at its head, and refuses a name that is taken and a branch that stands not` runs over the git worktree profile
+- **THEN** the commit stands under the new name, and a name that is taken keeps its own head
+
 ### Requirement: A branch at the commit its work ended at goes with no judgement
 
-Where the place profile's remove-branch is given a commit and the branch's head, read in flume's own process, is that commit, the profile SHALL remove the branch by `git branch -D` and run no `git cherry`. A branch that git refuses to delete, such as one that a worktree has checked out, SHALL be kept (`a-branch-goes-only-when-its-base-holds-each-change-of-it`, `flumes-reads-start-no-git-process`).
+Where the place profile's remove-branch is given a commit and the branch's head, read in flume's own process, is that commit, the profile SHALL remove the branch by `git branch -D` and run no `git cherry`. A branch that git refuses to delete, such as one that a worktree has checked out, SHALL be kept and answered as refused with git's words, and one that is gone by then SHALL be answered as gone (`a-branch-goes-only-when-its-base-holds-each-change-of-it`, `flumes-reads-start-no-git-process`).
 
 #### Scenario: The branch made again from the commit
 
@@ -236,4 +254,27 @@ Where the place profile's remove-branch is given a commit and the branch's head,
 #### Scenario: A branch checked out elsewhere
 
 - **WHEN** the test `a_branch_of_ended_work_checked_out_elsewhere_is_kept` removes a place, checks its branch out in another worktree, and asks remove-branch at the branch's head
-- **THEN** the branch is kept, and stands at its head
+- **THEN** the answer is refused with git's words, which name the branch and the other worktree, and the branch stands at its head
+
+### Requirement: A command of the repository answers in a place
+
+The place profile SHALL run a command of the repository, given as its words, in the place's folder and through no shell, under the login environment with the variables that the core gives, and nothing of its caller's environment. The command SHALL read what the core hands it on its standard input, and one that reads none of it SHALL NOT fail for that. Where the command exits 0 within 30 seconds, the profile SHALL answer with all that it printed on its output, byte for byte.
+
+#### Scenario: What it printed
+
+- **WHEN** the test `a_command_of_the_repository_answers_in_its_place` runs a stand-in with a word that holds spaces and `$HOME`, which prints its folder, that word, a variable that the core gives, one of the caller's, and 300,000 characters
+- **THEN** the answer is that output whole, with the place's folder, the word as given, the core's variable and nothing for the caller's
+
+#### Scenario: What it reads
+
+- **WHEN** the same test runs a stand-in that prints its standard input, and one that reads none of an input of 300,000 characters
+- **THEN** the first's answer is the input byte for byte, and the second's is what it printed
+
+### Requirement: A command that gives no whole text answers why
+
+Where a command of the repository exits other than 0, does not end within 30 seconds, cannot run, or prints what is no UTF-8 or cannot be read to its end, the place profile SHALL answer why there is no text, with the command's last words, and SHALL give none of what it printed as its text. It SHALL end a command past its time with its process group.
+
+#### Scenario: No text
+
+- **WHEN** the test `a_command_of_the_repository_answers_in_its_place` runs a stand-in that exits 2 with words on its errors, one that prints bytes that are no UTF-8, one that a process it left running keeps the output of open, one past its time, and a program that no folder of `PATH` holds
+- **THEN** each answers why there is no text, the first with its words, and no process of the one past its time is left

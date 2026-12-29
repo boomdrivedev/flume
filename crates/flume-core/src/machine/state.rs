@@ -9,6 +9,7 @@
 //! material's text. On another computer it gives none, and the state then
 //! holds what the events themselves say.
 
+use super::asks::runs::says_it_owes_nothing;
 use super::files::{
     Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, SettingsFile,
     StartFile,
@@ -68,6 +69,8 @@ pub struct OpenWait {
     pub question: Option<String>,
     pub work: Option<Work>,
     pub since: Seconds,
+    /// What it waits for, in its own words.
+    pub words: Option<String>,
     pub stalled: bool,
     pub limit_passed: bool,
     /// Whether it is the place's wait on a move of its caller: on a person,
@@ -551,14 +554,17 @@ impl PlaceState {
                     selector: settings.selector.or_else(|| selector(&of.stream_selector)),
                     control: of.stream_control.0.clone(),
                 },
-                intent: settings.intent.unwrap_or_else(|| {
-                    let intent = of.intent.as_ref();
-                    IntentKey::Launch {
-                        name: intent.map_or(of.place_name.to_string(), |of| of.name.to_string()),
-                        digest: intent
-                            .and_then(|of| of.digest.0.clone())
-                            .unwrap_or_default(),
-                    }
+                intent: settings.intent.unwrap_or_else(|| match of.intent.as_ref() {
+                    Some(intent) => IntentKey::Launch {
+                        name: intent.name.to_string(),
+                        // The event's digest is that of the intent's words.
+                        digest: super::materials::fingerprint(&format!("name:{}", *intent.name)),
+                    },
+                    None => IntentKey::Base {
+                        repository: of.repository.0.clone().unwrap_or_default(),
+                        base: of.base_branch.to_string(),
+                        digest: String::new(),
+                    },
                 }),
                 fixes_as: settings.fixes_as,
                 fix_of: of.fix_reference.as_ref().map(|of| FixOf {
@@ -586,6 +592,10 @@ impl PlaceState {
                 claims_origin: of.claims_origin.0.clone(),
                 launch_id: of.launch_id.0.clone(),
                 take_up: settings.take_up,
+                title: settings.title,
+                goals: settings.goals,
+                intent_brief: settings.intent_brief,
+                rules: settings.rules,
             },
             phase: Phase::Making { by: String::new() },
             readiness: Readiness::default(),
@@ -743,7 +753,9 @@ impl PlaceState {
         let Some(at) = at else {
             return;
         };
-        self.last = at;
+        // A wait's event has the time that the wait began, which can come
+        // before the event that it follows.
+        self.last = self.last.max(at);
         crate::held::record_ends(&mut self.held, at);
     }
 
@@ -782,6 +794,7 @@ impl PlaceState {
                     self.held.phase = Phase::Gone {
                         over,
                         at: Some(at(&of.at)),
+                        stopped: None,
                     };
                 }
                 at(&of.at)
@@ -1017,6 +1030,7 @@ impl PlaceState {
             AgentStarted(of) => {
                 if let Some(start) = self.start_of(&of.run_id) {
                     start.begun_at = Some(at(&of.at));
+                    start.inbox = of.inbox;
                     start.dialog = None;
                 }
                 if let Some(stage) = self.running(&of.run_id) {
@@ -1143,6 +1157,9 @@ impl PlaceState {
                 let (kept, until) = (at(&of.at), at(&of.until_at));
                 if let Some(end) = self.end_of(&of.run_id) {
                     end.open_until = Some(until);
+                    // One let go for its time, which starts anew, is kept
+                    // open still.
+                    end.closed = None;
                 }
                 // The end that is owed says it as the stop-short was read.
                 self.owed_end(&of.run_id, |_, read_at, end| {
@@ -1201,12 +1218,21 @@ impl PlaceState {
             StageHibernated(of) => {
                 let why = same(&of.reason).unwrap_or(HibernatedBy::Caller);
                 self.hibernates(&of.run_id, at(&of.at), why);
+                if let Some(stage) = self.running(&of.run_id) {
+                    stage.end = None;
+                }
                 self.stand(&of.run_id, StageState::Hibernating, at(&of.at));
                 at(&of.at)
             }
             StageResumed(of) => self.resumed(of, files),
             AnswerReceived(of) => self.answer_received(of, files),
-            StopRequested(of) => at(&of.at),
+            StopRequested(of) => {
+                let run_id = of.run_id.0.as_deref();
+                if let Some(stage) = run_id.and_then(|run_id| self.running(run_id)) {
+                    stage.stop_asked();
+                }
+                at(&of.at)
+            }
             FinishRequested(of) => at(&of.at),
             RetryRequested(of) => {
                 let words = text_of(files, &of.instructions);
@@ -1366,6 +1392,9 @@ impl PlaceState {
                     answered: false,
                 };
                 self.questions.insert(of.question_key.to_string(), question);
+                if let Some(set) = &of.question_set {
+                    self.asked_as(&of.question_key, &set.into());
+                }
                 at(&of.at)
             }
             V10QuestionAnswered(of) => {
@@ -1533,15 +1562,27 @@ impl PlaceState {
 
     /// Reads the move that the place waits on its caller for from its
     /// stages, its submission and its questions, while a wait on a person
-    /// stands.
+    /// stands. An earlier version of flume had a place whose kind lands
+    /// nothing wait at its kind's end for its caller's done. That wait, and
+    /// its stall, stand as its events say until the next write of the place
+    /// ends it, though the place is over by itself there now.
     pub(super) fn read_waiting(&mut self) {
         let Some(wait) = self.waits.iter().find(|wait| wait.caller) else {
             self.held.waiting = None;
             return;
         };
-        let (since, stalled) = (wait.since, wait.stalled);
-        self.held.waiting = crate::status::waiting_on(&self.held, Some(0)).map(|mut on| {
+        let (since, stalled, words) = (wait.since, wait.stalled, wait.words.clone());
+        let earlier = || {
+            crate::machine::asks::runs::at_its_end(&self.held)
+                .then(|| crate::status::waits_for_done(Some(since)))
+        };
+        let on = crate::status::waiting_on(&self.held, Some(0)).or_else(earlier);
+        self.held.waiting = on.map(|mut on| {
             on.since = Some(since);
+            // No state of the stage says what it waits for.
+            if on.why == Waits::KindWaits {
+                on.words = words.or(on.words);
+            }
             Waiting { on, stalled }
         });
     }
@@ -1742,14 +1783,16 @@ impl PlaceState {
                 }
             }
             ("close_agent", Some(_)) if !done => self.not_closed(words),
-            ("remove_place", _) if !done => {
-                if let Phase::Over { kept, .. } = &mut self.held.phase {
+            ("remove_place", _) if !done => match &mut self.held.phase {
+                Phase::Over { kept, .. } => {
                     *kept = words.map(|words| {
                         let kept = read::<Kept>(files, &of.result_file.0);
                         kept.unwrap_or(Kept::Unreadable { reason: words })
                     });
                 }
-            }
+                Phase::Gone { stopped, .. } => *stopped = words,
+                _ => {}
+            },
             _ => {}
         }
         at(&of.at)
@@ -1910,9 +1953,9 @@ impl PlaceState {
                     // A stage that waits again keeps what its last round took.
                     let stage = &mut self.held.stages[index];
                     let taken = stage.round.as_ref().and_then(|round| round.taken);
+                    let began = crate::round::began_as_told(stage, since, words.as_deref());
                     stage.round = Some(RoundHeld {
-                        began: u64::try_from(of.round_start_boom_entry.unwrap_or_default())
-                            .unwrap_or_default(),
+                        began,
                         since,
                         waiting: vec![],
                         unread: None,
@@ -1955,6 +1998,7 @@ impl PlaceState {
                 soak_time: work.soak_time.0.clone(),
             }),
             since,
+            words: words.clone(),
             stalled: false,
             limit_passed: false,
             contests: of.contest.is_some(),
@@ -2022,7 +2066,7 @@ impl PlaceState {
     /// A stage not reached that the place waits on its caller's word for
     /// (a-stages-end-takes-the-policy-auto-or-manual).
     fn stand_waiting(&mut self, stage: Option<&str>, at: Seconds) {
-        if self.held.chart.is_some() || self.held.submission.waiting.is_some() {
+        if self.held.submission.waiting.is_some() {
             return;
         }
         let index = stage.and_then(|name| self.stage_at(name));
@@ -2220,6 +2264,8 @@ impl PlaceState {
             from,
             account,
             start_record: file.start_record,
+            holds: file.holds,
+            standing: file.standing,
             record: None,
             prompt: Prompt {
                 text: file.prompt,
@@ -2227,6 +2273,7 @@ impl PlaceState {
                 ..Prompt::default()
             },
             begun_at: None,
+            inbox: None,
             first_quiet: None,
             last_head: head,
             last_head_move: began,
@@ -2291,13 +2338,37 @@ impl PlaceState {
             observed: None,
             outlives_since: None,
             ended_quiet_at: None,
+            stop_asked: false,
         });
         began
+    }
+
+    /// The set that the stop-short of `of` asked where it is one told again,
+    /// as the end that it was told with first holds it.
+    fn set_asked(&self, of: &v10::StageEnded, files: Files) -> Option<QuestionSet> {
+        let run = self.runs.get(&*of.run_id)?;
+        let name = &self.held.stages[run.stage].name;
+        let words = text_of(files, &of.closing_message);
+        let count = count(*of.answer_count);
+        self.held.ends.iter().rev().find_map(|end| match &end.of {
+            EndOf::Stage {
+                stage,
+                start,
+                state: StageState::EndedShort,
+                answered,
+                end,
+                ..
+            } if stage == name && *start == run.n && *answered == count && end.words == words => {
+                end.set.clone()
+            }
+            _ => None,
+        })
     }
 
     fn stage_ended(&mut self, of: &v10::StageEnded, files: Files) -> Seconds {
         let ended = at(&of.at);
         self.run_ends.insert(of.run_id.to_string(), *of.end_number);
+        let asked = self.set_asked(of, files);
         let Some(stage) = self.running(&of.run_id) else {
             return ended;
         };
@@ -2323,18 +2394,59 @@ impl PlaceState {
             let mode = mode_began(&missing.actual_mode.0, stage.start.as_ref());
             Box::new(settings_differ(&difference, mode))
         });
+        let closing = text_of(files, &of.closing_message);
+        let exit = of.exit_code.0.and_then(|code| i32::try_from(code).ok());
+        // The store holds an exit that its kind took as a failed run's end,
+        // or an exit 0 as a delivered run's, whose words say where it went.
+        let went_to = exit
+            .filter(|_| matches!(state, StageState::Failed | StageState::Delivered))
+            .zip(closing.as_deref())
+            .and_then(|(exit, words)| crate::command::went_to(&stage.name, exit, words));
+        // A good end closes with its agent's last words, which are the
+        // event's alone and no words of the end. A command has no agent, so
+        // what its delivered run closes with is the end's own, as are the
+        // words of a finish with no deliverable made.
+        let good = matches!(
+            state,
+            StageState::Delivered | StageState::Finished | StageState::Repeating
+        );
+        let words = closing.filter(|words| {
+            let owed_nothing = state == StageState::Finished && says_it_owes_nothing(words);
+            !good || went_to.is_some() || owed_nothing
+        });
+        let state = match went_to {
+            Some(_) if state == StageState::Failed => StageState::Exited,
+            _ => state,
+        };
         let ran = (of.exit_code.is_some() || of.output_file.is_some()).then(|| Ran {
-            exit: of.exit_code.0.and_then(|code| i32::try_from(code).ok()),
+            exit,
             output: of
                 .output_file
                 .as_deref()
                 .and_then(|file| files.file(file))
                 .unwrap_or_default(),
+            went_to,
         });
+        // An end that is told again asks what it asked, also where its agent
+        // slept and was woken since, which leaves it to the ends.
+        let set = stage.end.take().filter(|end| end.words == words);
+        let set = set.and_then(|end| end.set).or(asked);
+        let answered = count(*of.answer_count);
+        if let Some(start) = stage
+            .start
+            .as_mut()
+            .filter(|start| answered > start.answered)
+        {
+            // A question asked in place of an open one counts one more, and
+            // the stage stands on it from its own time.
+            start.answered = answered;
+            stage.since = None;
+        }
         stage.end = Some(StageEnd {
+            set,
             head: revision_of(&of.branch_head.0),
             report: of.report_file.as_deref().and_then(|file| files.file(file)),
-            words: text_of(files, &of.closing_message),
+            words,
             needs: of.stop_short_reason.as_deref().and_then(word),
             addressee: of.addressee.0.clone(),
             last_words: of
@@ -2364,6 +2476,11 @@ impl PlaceState {
         // A repetition with a task group left records no end of its stage.
         if state == StageState::Repeating {
             stage.end = None;
+        }
+        // An agent stops short on words that it read, also where no receipt
+        // of its prompt was read before.
+        if state == StageState::EndedShort {
+            stage.untaken = None;
         }
         put(stage, state, ended);
         ended
@@ -2411,6 +2528,8 @@ impl PlaceState {
                     from: made.from,
                     account: file.account.clone(),
                     start_record: made.start_record,
+                    holds: made.holds,
+                    standing: made.standing,
                     record: None,
                     prompt: Prompt {
                         text: made.prompt,
@@ -2418,6 +2537,7 @@ impl PlaceState {
                         ..Prompt::default()
                     },
                     begun_at: None,
+                    inbox: None,
                     first_quiet: None,
                     last_head: head,
                     last_head_move: began,
@@ -2444,6 +2564,7 @@ impl PlaceState {
                     observed: None,
                     outlives_since: None,
                     ended_quiet_at: None,
+                    stop_asked: false,
                     counts: file.counts.clone(),
                     ..start.clone()
                 };
@@ -2456,11 +2577,14 @@ impl PlaceState {
     fn hibernates(&mut self, run_id: &str, since: Seconds, why: HibernatedBy) {
         if let Some(start) = self.start_of(run_id) {
             let account = start.account.as_ref().map(|account| account.name.clone());
-            start.hibernated.get_or_insert(HibernationHeld {
-                since,
-                why,
-                account,
-            });
+            // One that hibernated for another reason hibernates anew.
+            if start.hibernated.as_ref().is_none_or(|held| held.why != why) {
+                start.hibernated = Some(HibernationHeld {
+                    since,
+                    why,
+                    account,
+                });
+            }
             start.first_quiet = None;
         }
     }
@@ -2522,6 +2646,31 @@ impl PlaceState {
         })
     }
 
+    /// The stop-short of the question `key` asked `set`: no other event says
+    /// it of the end, which the same turn made.
+    fn asked_as(&mut self, key: &str, set: &QuestionSet) {
+        let HeldState { ends, stages, .. } = &mut self.held;
+        let of = ends.iter_mut().rev().map(|end| &mut end.of);
+        for of in of.filter(|of| of.end_key().to_string() == key) {
+            let EndOf::Stage {
+                stage, start, end, ..
+            } = of
+            else {
+                continue;
+            };
+            end.set = Some(set.clone());
+            let ours = stages.iter_mut().find(|held| {
+                held.name == *stage
+                    && held.state == StageState::EndedShort
+                    && held.start.as_ref().is_some_and(|held| held.n == *start)
+            });
+            if let Some(end) = ours.and_then(|held| held.end.as_mut()) {
+                end.set = Some(set.clone());
+            }
+            return;
+        }
+    }
+
     fn answer_received(&mut self, of: &v10::AnswerReceived, files: Files) -> Seconds {
         let received = at(&of.at);
         let words = text(files, &of.answer_text);
@@ -2550,6 +2699,7 @@ impl PlaceState {
             let given = end.claim.take().map_or(received, |claim| claim.at);
             end.answer = Some(AnswerHeld {
                 words: words.clone(),
+                answers: of.answers.as_ref().map(Answers::from),
                 act,
                 at: given,
                 session: sent_at.map(|sent_at| Handed {
@@ -2558,6 +2708,17 @@ impl PlaceState {
                 }),
                 by: of.answered_by.0.clone(),
                 key,
+                typed: of.typed.as_ref().map(|typed| TypedHeld {
+                    host: typed.host.0.clone(),
+                    prompts: typed
+                        .prompts
+                        .iter()
+                        .map(|prompt| TypedPrompt {
+                            words: text(files, &prompt.text),
+                            at: at(&prompt.typed_at),
+                        })
+                        .collect(),
+                }),
             });
         }
         if sent_at.is_some() {

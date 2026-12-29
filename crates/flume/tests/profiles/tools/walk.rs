@@ -66,13 +66,20 @@ fn check(hold: &Path) -> String {
 /// The file in a walk's scratch that holds its check while it stands.
 const HOLD: &str = "hold";
 
+/// The folder in a walk's scratch of the merge queue's plugin.
+const QUEUE_PLUGIN: &str = "plugins/sluice";
+
+/// The folder of the plugin that gives a repository's rules, in the scratch
+/// folder, for a walk whose repository names it.
+const RULES_PLUGIN: &str = "plugins/boom";
+
 /// sluice's policy: main gated by the check and landed on `origin`.
 const POLICY: &str =
     "[tests]\nrunner = \"command\"\ncommand = \"sh check.sh\"\n\n[branches.main]\nremote = \"origin\"\n";
 
 /// The repository's binding: a profile for the place, the change and the
 /// merge queue (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
-const BINDING: &str =
+pub const BINDING: &str =
     "[profiles]\nplace = \"git-worktree\"\nchange = \"openspec\"\nmerge_queue = \"sluice\"\n";
 
 /// The variables of a caller's session that no process of a walkthrough
@@ -148,6 +155,122 @@ pub fn unlink_user_scratch(repository: &Repository) {
 pub struct Ran {
     pub out: String,
     pub code: i32,
+}
+
+/// What the session hook of the merge queue's plugin tells each session.
+pub const PLUGIN_SPOKE: &str = "the merge queue's plugin spoke";
+
+/// What the session hook of the plugin that gives the rules tells each
+/// session that has it.
+pub const RULES_SPOKE: &str = "the plugin of the rules spoke";
+
+/// The merge queue's plugin written at `folder`, with two skills. A
+/// launched session starts with it, since the repository binds the merge
+/// queue (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+fn queue_plugin(folder: &Path) {
+    let skills = ["using-sluice", "setting-up-sluice"];
+    plugin(folder, "sluice", PLUGIN_SPOKE, &skills, ("", "Bash", ""));
+}
+
+/// The plugin `name` written at `folder`, with the hooks that a start needs
+/// in it, one that says `spoke` at a session's start and one that refuses
+/// nothing, and `skills`. The last three words are what its command at the
+/// start takes after its script, the tools that its other hook takes, and
+/// what that one's command takes. A start looks there for the program that
+/// the release's own hooks run, and here only the scripts run.
+fn plugin(
+    folder: &Path,
+    name: &str,
+    spoke: &str,
+    skills: &[&str],
+    (at_start, tools, before): (&str, &str, &str),
+) {
+    let hook = |script: &str, words: &str| json!({ "type": "command", "command": format!("\"${{CLAUDE_PLUGIN_ROOT}}/scripts/{script}\"{words}") });
+    let hooks = json!({ "hooks": {
+        "SessionStart": [{ "hooks": [hook("session-context.sh", at_start)] }],
+        "PreToolUse": [{ "matcher": tools, "hooks": [hook("guard.sh", before)] }],
+    } });
+    let spoken = json!({ "hookSpecificOutput": {
+        "hookEventName": "SessionStart",
+        "additionalContext": spoke,
+    } });
+    let skill = |name: &str| format!("---\nname: {name}\ndescription: A skill.\n---\n\nWords.\n");
+    let mut files = vec![
+        (
+            ".claude-plugin/plugin.json".to_string(),
+            json!({ "name": name, "description": "a plugin" }).to_string(),
+        ),
+        ("hooks/hooks.json".into(), hooks.to_string()),
+        (
+            "scripts/session-context.sh".into(),
+            format!("#!/bin/sh\ncat >/dev/null\ncat <<'END'\n{spoken}\nEND\n"),
+        ),
+        (
+            "scripts/guard.sh".into(),
+            "#!/bin/sh\ncat >/dev/null\n".to_string(),
+        ),
+    ];
+    files.extend(
+        skills
+            .iter()
+            .map(|name| (format!("skills/{name}/SKILL.md"), skill(name))),
+    );
+    for (file, text) in files {
+        let file = folder.join(file);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the plugin's folder");
+        std::fs::write(&file, text).expect("the plugin's file");
+        if file.extension().is_some_and(|ext| ext == "sh") {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))
+                .expect("the plugin's script made runnable");
+        }
+    }
+}
+
+/// The file in an account's folder that its terminal's hook adds a line to
+/// each time that a session runs it.
+pub const TERMINALS_HOOK_RAN: &str = "hooks/ran";
+
+/// The stand-in's account's folder `home` as a person leaves one that a
+/// launched session can start under: its settings with the consent to the
+/// mode that flume's kinds give, and the terminal's hook, which keeps each
+/// run and tells the terminal nothing, since the stand-in shows its state by
+/// its title.
+fn an_accounts_home(home: &Path) {
+    std::fs::create_dir_all(home.join("hooks")).expect("the account's folder");
+    std::fs::write(
+        home.join("settings.json"),
+        "{\"skipDangerousModePermissionPrompt\": true}\n",
+    )
+    .expect("the account's settings");
+    std::fs::write(
+        home.join("hooks/herdr-agent-state.sh"),
+        format!(
+            "cat >/dev/null\nprintf '%s\\n' \"$1\" >> '{}'\n",
+            home.join(TERMINALS_HOOK_RAN).display()
+        ),
+    )
+    .expect("the terminal's hook");
+}
+
+/// The words of the shell line `line`, unquoted.
+fn words_of(line: &str) -> Vec<String> {
+    let mut words = vec![];
+    let mut word: Option<String> = None;
+    let mut quoted = false;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                quoted = !quoted;
+                word.get_or_insert_default();
+            }
+            '\\' if !quoted => word.get_or_insert_default().extend(chars.next()),
+            c if c.is_whitespace() && !quoted => words.extend(word.take()),
+            c => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
 }
 
 /// One walkthrough's host and repository.
@@ -278,9 +401,21 @@ impl Walk {
             )
         });
         let account = stand_in.then(|| repository.scratch.path("account-1"));
-        if let Some(dir) = &account {
-            std::fs::create_dir_all(dir).expect("the account's folder");
+        if let Some(home) = &account {
+            an_accounts_home(home);
         }
+        queue_plugin(&repository.scratch.path(QUEUE_PLUGIN));
+        plugin(
+            &repository.scratch.path(RULES_PLUGIN),
+            "boom",
+            RULES_SPOKE,
+            &["using-boom", "proposing-claims"],
+            (
+                " boom hook session-start",
+                "Edit|Write",
+                " boom hook pre-tool-use",
+            ),
+        );
         let walk = Walk {
             repository,
             remote,
@@ -452,17 +587,25 @@ impl Walk {
     }
 
     /// The host's configuration as `text` gives it whole, its pools and
-    /// accounts among it.
+    /// accounts among it, and after it `[plugins]`, the folders of the merge
+    /// queue's plugin and of the one that gives the rules.
     pub fn configure_whole(&self, text: &str) {
+        let folder = |plugin: &str| self.repository.scratch.path(plugin).display().to_string();
+        let text = format!(
+            "{text}\n[plugins]\nsluice = {:?}\nboom = {:?}\n",
+            folder(QUEUE_PLUGIN),
+            folder(RULES_PLUGIN)
+        );
         let dir = self.config_dir();
         std::fs::create_dir_all(&dir).expect("the configuration's folder");
         std::fs::write(dir.join("config.toml"), text).expect("the configuration");
     }
 
-    /// A scratch folder for an account's `CLAUDE_CONFIG_DIR`, made.
+    /// A scratch folder for an account's `CLAUDE_CONFIG_DIR`, made as the
+    /// stand-in's first account's is.
     pub fn account_folder(&self, name: &str) -> PathBuf {
         let dir = self.repository.scratch.path(name);
-        std::fs::create_dir_all(&dir).expect("the account's folder");
+        an_accounts_home(&dir);
         dir
     }
 
@@ -657,34 +800,12 @@ impl Walk {
             .to_string()
     }
 
-    /// The prompt the printed command carries, its last word, which
-    /// follows the plugin's folder, the own settings' file, the session it
-    /// resumes, the model, the effort and the mode, if any, in the order
-    /// Claude Code's profile passes them, unquoted.
+    /// The prompt the printed command carries, its last word, unquoted.
     pub fn prompt(&self, place: &str) -> String {
         let printed = self.printed(place);
-        let (_, after) = printed
-            .split_once(" --plugin-dir ")
-            .unwrap_or_else(|| panic!("no plugin in {printed}"));
-        let (_, mut quoted) = after
-            .split_once(' ')
-            .unwrap_or_else(|| panic!("no prompt in {printed}"));
-        for flag in [
-            "--settings ",
-            "--resume ",
-            "--model ",
-            "--effort ",
-            "--permission-mode ",
-        ] {
-            if let Some(given) = quoted.strip_prefix(flag) {
-                quoted = given.split_once(' ').map_or(given, |(_, quoted)| quoted);
-            }
-        }
-        quoted
-            .strip_prefix('\'')
-            .and_then(|quoted| quoted.strip_suffix('\''))
-            .unwrap_or(quoted)
-            .replace("'\\''", "'")
+        words_of(&printed)
+            .pop()
+            .unwrap_or_else(|| panic!("no prompt in {printed}"))
     }
 
     /// The printed command run as a person runs it, the stand-in acting
@@ -1721,20 +1842,47 @@ impl UnderHerdr {
 impl Walk {
     /// The script the stand-in acts at the start `start` of the stage
     /// `stage`: its runs, each a list of acts, the first taking the start's
-    /// prompt and each later one the next prompt typed into its session.
+    /// prompt and each later one the next prompt typed into its session or
+    /// the next notice its inbox takes.
     pub fn script(&self, stage: &str, start: u32, runs: Value) {
         let file = self.scripts().join(format!("{stage}-{start}.json"));
+        // A statechart's stage has a slash in its name.
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the script's folder");
         std::fs::write(file, runs.to_string()).expect("the stand-in's script");
     }
 
     /// The prompts the stand-in took at the start `start` of `stage`, in
-    /// order, as its log keeps them.
+    /// order, as its log keeps them: its first, and each typed after it.
     pub fn prompts(&self, stage: &str, start: u32) -> Vec<String> {
+        self.took("prompt", stage, start)
+    }
+
+    /// What the stand-in took by its session's inbox at the start `start`
+    /// of `stage`, in order, as its log keeps it: each notice, and each
+    /// answer to a question it was kept open for
+    /// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+    pub fn notices(&self, stage: &str, start: u32) -> Vec<String> {
+        self.took("notice", stage, start)
+    }
+
+    /// What the stand-in's log says it took as a `what`, in order.
+    fn took(&self, what: &str, stage: &str, start: u32) -> Vec<String> {
+        let took = format!("stand-in: took the {what}: ");
         self.log(stage, start)
             .lines()
-            .filter_map(|line| line.strip_prefix("stand-in: took the prompt: "))
-            .map(|prompt| serde_json::from_str(prompt).expect("a prompt as JSON"))
+            .filter_map(|line| line.strip_prefix(&took))
+            .map(|words| serde_json::from_str(words).expect("the words as JSON"))
             .collect()
+    }
+
+    /// The standing prompt of the session at the start `start` of `stage`, as
+    /// the stand-in's log keeps it; empty where it had none.
+    pub fn standing(&self, stage: &str, start: u32) -> String {
+        self.log(stage, start)
+            .lines()
+            .find_map(|line| line.strip_prefix("stand-in: stands on: "))
+            .map(|text| serde_json::from_str(text).expect("a standing prompt as JSON"))
+            .unwrap_or_default()
     }
 
     /// The stand-in's log at the start `start` of `stage`, empty where no

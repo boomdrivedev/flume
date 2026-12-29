@@ -1,11 +1,62 @@
 //! The engine's scenarios over the fakes.
 
 use flume_conformance::engine;
-use flume_conformance::scenario::{pass_all, Scenario};
+use flume_conformance::scenario::{failures, pass_all, Scenario};
 
+/// The engine's scenarios beside each other, each over a world of its own.
+/// The lines that hosts log of a change no event says are a thread's own, so
+/// each is read on the thread that ran its scenario.
 #[test]
 fn the_engine_passes_its_scenarios() {
-    pass_all("engine", &engine::scenarios(), || ());
+    let every = engine::scenarios();
+    let failed = beside_each_other(&every, |scenario| {
+        failures(std::slice::from_ref(scenario), || ())
+            .into_iter()
+            .map(|(name, failure)| format!("  {name}: {failure}"))
+            .collect()
+    });
+    assert!(
+        failed.is_empty(),
+        "{} of {} engine scenarios failed:\n{}",
+        failed.len(),
+        every.len(),
+        failed.join("\n")
+    );
+}
+
+/// What `run` gives of each of `scenarios`, in their order. Each thread
+/// takes the next scenario that none has.
+fn beside_each_other(
+    scenarios: &[Scenario<()>],
+    run: impl Fn(&Scenario<()>) -> Vec<String> + Sync,
+) -> Vec<String> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |count| count.get().min(8));
+    let mut given: Vec<(usize, Vec<String>)> = std::thread::scope(|scope| {
+        let each: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut given = vec![];
+                    loop {
+                        let at = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let Some(scenario) = scenarios.get(at) else {
+                            return given;
+                        };
+                        given.push((at, run(scenario)));
+                    }
+                })
+            })
+            .collect();
+        each.into_iter()
+            .flat_map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    });
+    given.sort_by_key(|(at, _)| *at);
+    given.into_iter().flat_map(|(_, words)| words).collect()
 }
 
 #[test]
@@ -13,11 +64,41 @@ fn the_drive_store_agrees_with_status() {
     pass_all("drive store", &engine::drive_store::scenarios(), || ());
 }
 
+/// What a session holds, run alone as the drive store's scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn sessions_hold_what_is_named() {
+    pass_all(
+        "session contents",
+        &engine::session_contents::scenarios(),
+        || (),
+    );
+}
+
+/// What a session remembers of earlier ones, run alone as the drive store's
+/// scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn memories_are_a_setting_of_their_own() {
+    pass_all("memories", &engine::memories::scenarios(), || ());
+}
+
 /// flume host as each place's one submitter, run alone as the drive
 /// store's scenarios are (a-worktree-names-its-one-submitter).
 #[test]
 fn each_place_names_flume_host_its_submitter() {
     pass_all("submitters", &engine::submitters::scenarios(), || ());
+}
+
+/// What an agent starts with ahead of its prompt, run alone too
+/// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+#[test]
+fn standing_prompts_hold_their_layers() {
+    pass_all(
+        "standing prompts",
+        &engine::standing_prompt::scenarios(),
+        || (),
+    );
 }
 
 /// A stage that proposes, run alone as the drive store's scenarios are
@@ -37,6 +118,34 @@ fn a_stage_that_proposes_waits_on_the_persons_round() {
 #[test]
 fn flume_host_does_each_live_control() {
     pass_all("live controls", &engine::live_controls::scenarios(), || ());
+}
+
+/// A place that is a branch the merge queue lands on, run by name beside
+/// the engine's others
+/// (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more).
+mod base_places {
+    use super::*;
+
+    #[test]
+    fn a_base_place_passes_its_scenarios() {
+        pass_all("base places", &engine::base_places::scenarios(), || ());
+    }
+}
+
+/// flume host doing each request to merge a base place's branch that its
+/// stores hold, run alone as the live controls are
+/// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
+mod merge_requests {
+    use super::*;
+
+    #[test]
+    fn flume_host_does_each_request_to_merge() {
+        pass_all(
+            "merge requests",
+            &engine::merge_requests::scenarios(),
+            || (),
+        );
+    }
 }
 
 /// Each agent's processes end with the agent, run alone as the drive
@@ -188,6 +297,18 @@ fn a_script_makes_its_change_again_after_a_conflict() {
     );
 }
 
+/// A place whose kind lands nothing, run alone as the drive store's scenarios
+/// are
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+#[test]
+fn a_place_that_lands_nothing_is_over_at_its_end() {
+    pass_all(
+        "a place that lands nothing",
+        &engine::lands_nothing::scenarios(),
+        || (),
+    );
+}
+
 /// A kind that reads its command's exit, run alone as the drive store's
 /// scenarios are
 /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
@@ -273,6 +394,30 @@ fn a_world_holds_the_store_of_local_alone() {
     assert!(world.host.attached_drives().is_empty());
 }
 
+/// The title that a launch gives its place, and the subject that the place
+/// is submitted under, run alone as the drive store's scenarios are
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+#[test]
+fn titles_are_kept_and_submitted() {
+    pass_all("titles", &engine::titles::scenarios(), || ());
+}
+
+/// What each agent starts with, the ordered list of its stage, run alone as
+/// the drive store's scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn each_stage_starts_with_its_context() {
+    pass_all("stage context", &engine::stage_context::scenarios(), || ());
+}
+
+/// What a launch may name as the rules of its work, run alone as the drive
+/// store's scenarios are
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn a_place_keeps_the_rules_of_its_work() {
+    pass_all("piece rules", &engine::piece_rules::scenarios(), || ());
+}
+
 /// How each message and end that waits at an address reaches its agent,
 /// run alone as a stage that proposes is
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
@@ -352,30 +497,11 @@ fn a_moving_clock_leaves_each_change_said_by_its_events() {
     every.extend(engine::submitters::scenarios());
     every.extend(engine::proposing_stages::scenarios());
     every.extend(engine::live_controls::scenarios());
+    every.extend(engine::merge_requests::scenarios());
     every.extend(engine::agent_processes::scenarios());
     every.extend(engine::sent_notes::scenarios());
-    // Each thread takes the next scenario that none has. The clock and the
-    // lines that hosts log are a thread's own.
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(1, |count| count.get().min(8));
-    let unsaid: Vec<String> = std::thread::scope(|scope| {
-        let each: Vec<_> = (0..threads)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut unsaid = vec![];
-                    while let Some(scenario) =
-                        every.get(next.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
-                    {
-                        unsaid.extend(unsaid_on_a_moving_clock(scenario));
-                    }
-                    unsaid
-                })
-            })
-            .collect();
-        each.into_iter()
-            .flat_map(|thread| thread.join().expect("a scenario's panic is caught"))
-            .collect()
-    });
+    // The clock and the lines that hosts log are a thread's own.
+    let unsaid = beside_each_other(&every, unsaid_on_a_moving_clock);
     assert!(
         unsaid.is_empty(),
         "{} changes are said by no event on a clock that moves:\n{}",

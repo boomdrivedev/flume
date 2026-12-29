@@ -3,8 +3,9 @@ use flume_events::v10::ActKind;
 use flume_seams::host_store as host;
 use flume_seams::{
     delivery_of, unanswered_of, CommittedDeliveries, ControlFacts, Controls, DriveStore,
-    DriveStores, Event, Halted, HostRecords, MoveFacts, NumberedEvent, OfferFacts, Offers,
-    PlaceFacts, Places, StoreSync, HOST_STORE, LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
+    DriveStores, Event, Halted, HostRecords, MergeRequestFacts, MergeRequests, MoveFacts,
+    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, HOST_STORE,
+    LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::discriminant;
@@ -35,9 +36,10 @@ pub fn every_version_but(version: u32) -> Vec<u32> {
 /// fold of them, each commit logged with the names of its events, each
 /// event's version held to the versions the store speaks and each event
 /// held to its version's file by `Event::fits`, as the profile holds it,
-/// and the batch held against the places it names and the live controls of
-/// its log by the guards of a repeated commit, before a commit is taken. It
-/// gives its live controls from its log in commit order. It gives its own events of
+/// and the batch held against the places it names, the live controls and the
+/// requests to merge of its log by the guards of a repeated commit, before a
+/// commit is taken. It gives its live controls and its requests to merge
+/// from its log in commit order. It gives its own events of
 /// version 4 after a number with those numbers
 /// (a-reader-keeps-its-own-position). A test gives the versions the store
 /// speaks, scripts the next commit's refusal, makes the store unreadable,
@@ -416,6 +418,19 @@ impl FakeDriveStore {
         }
     }
 
+    /// Takes away each settled event that `lost` is true of, asked in the
+    /// store's order: what a flume that stopped earlier never wrote.
+    pub fn lose(&self, lost: impl FnMut(&Event) -> bool) {
+        let mut lost = lost;
+        lock(&self.state).events.retain(|event| !lost(event));
+    }
+
+    /// Takes away each record of the computer's own that `lost` is true of, as
+    /// one of a computer that was replaced.
+    pub fn lose_records(&self, lost: impl Fn(&host::Event) -> bool) {
+        lock(&self.state).records.retain(|event| !lost(event));
+    }
+
     /// Commits `events` as another writer's copy of the store committed
     /// them, another host's or planning's, brought by the store's sync
     /// settled: numbered among every event the store took and kept in its
@@ -563,6 +578,71 @@ fn named(event: &Event) -> Option<&str> {
     event.name().split('.').nth(1)
 }
 
+impl FakeDriveStore {
+    /// The events that the state of the place `place` is built from. Then
+    /// what a test runs after such a read runs, as after a count of them.
+    fn read_events(&self, place: &str) -> Result<Vec<Event>, String> {
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let mut controls = BTreeSet::new();
+        let events = state
+            .copy()
+            .filter(|event| match event {
+                Event::LiveControlAsked(asked) => {
+                    if let flume_seams::v1::ControlAct::Move { place: of, .. }
+                    | flume_seams::v1::ControlAct::Reprioritise { place: of, .. } =
+                        &asked.control
+                    {
+                        if **of == *place {
+                            controls.insert(asked.id.to_string());
+                        }
+                    }
+                    false
+                }
+                Event::LiveControlAnswered(answered) => controls.contains(&*answered.id.0),
+                Event::MoveAnswered(answered) => *answered.place == *place,
+                event => event.version() == 10 && event.place() == Some(place),
+            })
+            .cloned()
+            .collect();
+        drop(state);
+        let act = lock(&self.after_events).take();
+        if let Some(mut act) = act {
+            if !act() {
+                *lock(&self.after_events) = Some(act);
+            }
+        }
+        Ok(events)
+    }
+
+    /// The records of the place `place` of the computer's own. Then what a
+    /// test runs after such a read runs, as after a count of them.
+    fn read_records(&self, place: &str) -> Result<Vec<host::Event>, String> {
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        if let Some(reason) = state.unreadable_places.get(place) {
+            return Err(reason.clone());
+        }
+        let of_place = state
+            .records
+            .iter()
+            .filter(|event| event.place() == Some(place));
+        let records = of_place.cloned().collect();
+        drop(state);
+        let act = lock(&self.after_records).take();
+        if let Some(mut act) = act {
+            if !act() {
+                *lock(&self.after_records) = Some(act);
+            }
+        }
+        Ok(records)
+    }
+}
+
 impl DriveStore for FakeDriveStore {
     fn id(&self) -> &str {
         &self.id
@@ -602,39 +682,12 @@ impl DriveStore for FakeDriveStore {
 
     fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
         self.log.push(format!("events_of {place}"));
-        let state = lock(&self.state);
-        if let Some(reason) = &state.unreadable {
-            return Err(reason.clone());
-        }
-        let mut controls = BTreeSet::new();
-        let events = state
-            .copy()
-            .filter(|event| match event {
-                Event::LiveControlAsked(asked) => {
-                    if let flume_seams::v1::ControlAct::Move { place: of, .. }
-                    | flume_seams::v1::ControlAct::Reprioritise { place: of, .. } =
-                        &asked.control
-                    {
-                        if **of == *place {
-                            controls.insert(asked.id.to_string());
-                        }
-                    }
-                    false
-                }
-                Event::LiveControlAnswered(answered) => controls.contains(&*answered.id.0),
-                Event::MoveAnswered(answered) => *answered.place == *place,
-                event => event.version() == 10 && event.place() == Some(place),
-            })
-            .cloned()
-            .collect();
-        drop(state);
-        let act = lock(&self.after_events).take();
-        if let Some(mut act) = act {
-            if !act() {
-                *lock(&self.after_events) = Some(act);
-            }
-        }
-        Ok(events)
+        self.read_events(place)
+    }
+
+    fn event_count(&self, place: &str) -> Result<u64, String> {
+        self.log.push(format!("event_count {place}"));
+        Ok(self.read_events(place)?.len() as u64)
     }
 
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
@@ -656,6 +709,21 @@ impl DriveStore for FakeDriveStore {
             return Err(reason.clone());
         }
         Ok(Controls::of(&state.events, state.copy()).controls())
+    }
+
+    /// Each request to merge of the settled log, with each status of it
+    /// that the store's copy holds, its own unsettled statuses among them.
+    fn merge_requests(&self) -> Result<Vec<MergeRequestFacts>, String> {
+        self.log.push("merge_requests");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let statuses = state
+            .unsettled
+            .iter()
+            .filter(|event| matches!(event, Event::MergeStatusChanged(_)));
+        Ok(MergeRequests::of(state.events.iter().chain(statuses)).requests())
     }
 
     fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
@@ -848,26 +916,12 @@ impl HostRecords for FakeDriveStore {
 
     fn records_of(&self, place: &str) -> Result<Vec<host::Event>, String> {
         self.log.push(format!("records_of {place}"));
-        let state = lock(&self.state);
-        if let Some(reason) = &state.unreadable {
-            return Err(reason.clone());
-        }
-        if let Some(reason) = state.unreadable_places.get(place) {
-            return Err(reason.clone());
-        }
-        let of_place = state
-            .records
-            .iter()
-            .filter(|event| event.place() == Some(place));
-        let records = of_place.cloned().collect();
-        drop(state);
-        let act = lock(&self.after_records).take();
-        if let Some(mut act) = act {
-            if !act() {
-                *lock(&self.after_records) = Some(act);
-            }
-        }
-        Ok(records)
+        self.read_records(place)
+    }
+
+    fn record_count(&self, place: &str) -> Result<u64, String> {
+        self.log.push(format!("record_count {place}"));
+        Ok(self.read_records(place)?.len() as u64)
     }
 
     fn own_records(&self, after: u64) -> Result<Vec<(u64, host::Event)>, String> {
@@ -924,11 +978,12 @@ impl DriveState {
     }
 
     /// The events of `events` that the guards of a repeated commit take,
-    /// held against the places and the live controls of the store's copy;
-    /// why where either refuses the batch.
+    /// held against the places, the live controls and the requests to merge
+    /// of the store's copy; why where one of them refuses the batch.
     fn admit(&self, events: &[Event]) -> Result<Vec<Event>, String> {
         let places = Places::admit(events, &Places::of(self.copy()).places())?;
-        Controls::admit(&places, &Controls::of(self.copy(), self.copy()).controls())
+        let answers = Controls::admit(&places, &Controls::of(self.copy(), self.copy()).controls())?;
+        MergeRequests::admit(&answers, &MergeRequests::of(self.copy()).requests())
     }
 
     /// Whether the store speaks the version `version`.
@@ -1184,6 +1239,10 @@ impl DriveStore for Unopened {
     }
 
     fn controls(&self) -> Result<Vec<ControlFacts>, String> {
+        self.refused()
+    }
+
+    fn merge_requests(&self) -> Result<Vec<MergeRequestFacts>, String> {
         self.refused()
     }
 

@@ -654,6 +654,8 @@ impl Fixture {
                 .map(|(name, value)| (name.to_string(), value.to_string())),
         );
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: self.path("bin/claude").to_string_lossy().into(),
             args: vec![],
             env: variables,
@@ -2057,7 +2059,9 @@ fn relay_gives_the_blocks_screen_and_not_its_scrollback() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let screen = loop {
         match relay.screen() {
-            RelayScreen::Shows { screen } if screen.contains("row 60\x1b[") => break screen,
+            RelayScreen::Shows(shown) if shown.screen.contains("row 60\x1b[") => {
+                break shown.screen
+            }
             read => assert!(
                 Instant::now() < deadline,
                 "no read showed line 60: {read:?}"
@@ -2151,7 +2155,12 @@ fn relay_types_each_of_flumes_key_names_into_a_block() {
     // (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing,
     // rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
     let fixture = Fixture::new();
-    let profile = fixture.profile();
+    // What a key types is read here, not how fast: each call of the relay
+    // waits as long as the product's other calls of Rex, so that a busy host
+    // refuses no key.
+    let profile = fixture
+        .profile()
+        .with_relay_bound(flume::profiles::terminal::rex::BOUND);
     let handed = |full: &str| {
         full.parse::<Key>()
             .is_ok_and(|key| matches!(rex_key(&key), RexKey::Key(_)))
@@ -2234,7 +2243,7 @@ fn relay_types_each_of_flumes_key_names_into_a_block() {
         }
         let typed = read_apart(&cat, steps.len());
         assert!(
-            matches!(relay.screen(), RelayScreen::Shows { .. }),
+            matches!(relay.screen(), RelayScreen::Shows(_)),
             "the block reads gone once every key was typed"
         );
         (steps, typed)
@@ -2947,8 +2956,10 @@ impl Agent for StandIn {
         &self,
         _folder: &str,
         _settings: &Settings,
+        _standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, Value>,
+        _holds: &flume_seams::Held,
         _resume: Option<&str>,
         _env: &BTreeMap<String, String>,
         _place: &PlaceRef,
@@ -2957,6 +2968,8 @@ impl Agent for StandIn {
         prompt: &str,
     ) -> AgentCommand {
         AgentCommand {
+            session: Default::default(),
+            unwritten: None,
             program: self.program.clone(),
             args: vec![],
             env: BTreeMap::from([

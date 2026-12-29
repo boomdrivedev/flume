@@ -1,6 +1,6 @@
 ---
 title: Install and set up
-description: Install flume from a release's archive up to v0.55.0, or through its flake at the tag of a later version, set up the host's configuration and the agents' settings in layers, and add the herdr and Claude Code plugins.
+description: Install flume from a release's archive up to v0.55.0, or through its flake at the tag of a later version, set up the host's configuration, what its agents need before their first start and the agents' settings in layers, and add the herdr and Claude Code plugins.
 ---
 
 flume is one binary, `flume`, for Linux and macOS. It needs `git` on the
@@ -196,6 +196,68 @@ stores, under `stores/`, and a folder for each place, under `places/`,
 gone when the place is tidied. `flume host` alone writes them, and
 nobody edits them by hand ([state](/reference/state/)). Nothing of flume's is written into a repository.
 
+## Before the first agent starts
+
+An agent's session starts with what its stage and its repository name, and
+nothing of your own setup ([what a session
+holds](/guides/agent-settings/#what-a-session-holds)). A host sets up four
+things for that, once:
+
+1. **Each plugin's folder.** A repository brings the plugin of each tool it
+   binds, such as its merge queue's, and those it names. Say where each
+   stands on this host:
+
+   ```toml
+   [plugins]
+   sluice = "/opt/agent-plugins/sluice"
+   review = "/opt/agent-plugins/review"
+   ```
+
+   Under the Nix module, `services.flume.settings.plugins` gives the same
+   table.
+2. **herdr's hook**, where agents run under herdr, in each account's
+   configuration home:
+
+   ```sh
+   CLAUDE_CONFIG_DIR=~/.claude-work herdr integration install claude
+   ```
+
+3. **Your consent to `full`**, the mode that flume's own kinds give their
+   agents. Start Claude Code once under each account, accept, and leave:
+
+   ```sh
+   CLAUDE_CONFIG_DIR=~/.claude-work claude --permission-mode bypassPermissions
+   ```
+
+4. **Claude Code itself on `PATH`.** A shell script named `claude` that
+   adds options of its own is passed over for the program. Where `PATH`
+   holds the script alone, add the program's folder to it in the account's
+   `env`, as `PATH = "/opt/claude/bin:$PATH"`.
+
+A start that lacks one of these is refused before anything opens, in words
+that name what is missing. A host whose agents should start with your own
+setup instead gives `servers = "account"` in `[agents]`.
+
+### Should your agents remember?
+
+The Claude Code plugin's skill `setting-up-flume`, which sets flume up in a
+repository with you, asks this too: "Should your agents remember things from
+one piece of work to the next? Off is the default."
+
+- **Yes**: each agent reads the notes its program saved in earlier sessions,
+  and saves more. Write the line below, in the host's `[agents]` for every
+  agent, or in the table of one stream, kind or repository.
+- **No**: each agent starts with none of them and saves none. The notes on
+  disk stay. Write nothing.
+
+```toml
+[agents]
+memories = "program"
+```
+
+[Memories](/guides/agent-settings/#memories) names the programs it works
+for.
+
 ## Ending an agent's processes
 
 When flume ends a stage's agent, it ends every process that agent
@@ -305,6 +367,12 @@ and install the plugin from it:
 
 Add the marketplace at the tag of the flume you run, as the herdr
 plugin is installed at it, so the plugin and the binary are of one tree.
+On a host that gives its agents your own setup, `servers = "account"`,
+Claude Code loads an installed flume plugin in place of the one that
+flume hands an agent. With one of another version, no word of the agent
+reaches flume: it starts the stage twice, and the stage ends as never
+begun. `claude plugin list` shows the installed one, in each account's
+folder, and `claude plugin uninstall flume@flume` removes it.
 To take a new release, remove the marketplace and add it at the new
 tag, then update the plugin:
 

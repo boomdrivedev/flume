@@ -23,14 +23,17 @@
 
 use crate::base::base_place;
 use crate::deliveries::{
-    is_owed, last_notice, next_notice, noticed_at, read_by, time, token, unread,
+    is_owed, last_notice, next_notice, noticed_at, read_by, time, token, unread, AgentRead,
 };
 use crate::ends::{confirm_command, cut, NOTICE_BRIEF};
 use crate::joined::SharedState;
 use crate::open_sessions::waits_on_answer;
 use crate::start::Starts;
 use crate::{Answer, Answering, CollectedMessage, Engine, Found, Woke};
-use crate::{MessageState, MessageWaits, PendingMessage, StandingFound, UndeliveredMessage};
+use crate::{
+    MessageState, MessageWaits, MessageWaitsUntil, PendingMessage, StandingFound,
+    UndeliveredMessage,
+};
 use flume_seams::*;
 use weir_delivery::Recorded;
 
@@ -241,12 +244,14 @@ impl Engine {
     /// Each message at `address`, in the order recorded, the confirmed
     /// among them, as status gives it, where `held` is the place whose
     /// agent has the address and `standing` what a terminal found of a
-    /// standing agent there
+    /// standing agent there. `agent` is what was read of that place's agent,
+    /// which is read now where it is none
     /// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
     pub(crate) fn messages_at(
         &self,
         address: &str,
         held: Option<&HeldState>,
+        agent: Option<AgentRead>,
         standing: Option<&StandingFound>,
         owing: &Owing,
     ) -> Vec<PendingMessage> {
@@ -292,9 +297,11 @@ impl Engine {
                     read,
                     waits: (state == MessageState::Waiting).then(|| {
                         *waits.get_or_insert_with(|| {
-                            self.message_waits(address, held, standing, owing)
+                            self.message_waits(address, held, agent, standing, owing)
                         })
                     }),
+                    waits_until: (state != MessageState::Confirmed)
+                        .then_some(MessageWaitsUntil::Confirmed),
                 }
             })
             .collect()
@@ -302,11 +309,13 @@ impl Engine {
 
     /// What a message at `address` that no notice covered waits on now, as
     /// a settle reads the same: `held` the place whose agent has the
-    /// address, `standing` what a terminal found of a standing agent there.
+    /// address, `agent` what was read of its agent, and `standing` what a
+    /// terminal found of a standing agent there.
     fn message_waits(
         &self,
         address: &str,
         held: Option<&HeldState>,
+        agent: Option<AgentRead>,
         standing: Option<&StandingFound>,
         owing: &Owing,
     ) -> MessageWaits {
@@ -356,7 +365,7 @@ impl Engine {
         if channel && last.is_none() {
             return MessageWaits::NextSettle;
         }
-        let read = self.agent_read(&held.place.id, start);
+        let read = agent.unwrap_or_else(|| self.agent_read(&held.place.id, start));
         let turned = channel && last.is_some_and(|last| last.turn_ended.is_some());
         by_agent(read.waits || turned, read.asks)
     }
@@ -517,7 +526,8 @@ impl Engine {
         }
         let roles = self.host.roles();
         for address in addresses {
-            if matches!(roles.declared(&address), Ok(RoleEntry::Run(_))) {
+            let runs = matches!(roles.declared(&address), Ok(RoleEntry::Run(_)));
+            if runs && self.wakes_now(&address) {
                 if let Err(why) = self.wake_address(&address, &roles) {
                     self.log(&format!(
                         "{address}, a message pending for it, was not woken: {why}"
@@ -539,6 +549,11 @@ impl Engine {
     pub(crate) fn tell_senders(&self) {
         let owing = self.owing();
         if !left_at_places(&owing).any(|_| true) || !owing.unread.is_empty() {
+            return;
+        }
+        // A message at a place whose work is not over waits for its agent, so
+        // only one at a place that memory does not hold so has every place read.
+        if left_at_places(&owing).all(|(address, _)| self.known_at(address)) {
             return;
         }
         let every = self.every_held();
@@ -620,7 +635,7 @@ impl Engine {
     /// Records the message `words` to `address` from `from` under `key`, as
     /// [`Engine::record_message`] does under a key it draws; a key the
     /// store holds records nothing again.
-    fn record_under(
+    pub(crate) fn record_under(
         &self,
         key: String,
         address: &str,

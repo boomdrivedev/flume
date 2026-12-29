@@ -4,7 +4,7 @@
 use crate::seams::{
     agent::{AgentHarness, CarryAccounts, Efforts, LiveSessions, Modes, OwnWay, WindowsFrom},
     change::ChangeHarness,
-    claim_store::{ClaimStoreHarness, Made, SendMade, Served},
+    claim_store::{ClaimStoreHarness, IntentMade, Made, SendMade, Served},
     drive::DriveStoreHarness,
     fetcher::FetcherHarness,
     history::HistoryHarness,
@@ -52,7 +52,14 @@ const REPOSITORY: &str = "/repository";
 /// while the checks run, the report among it; then change@13, change@12
 /// at version 13, whose windows are its agent's program's own and so its
 /// profile's to give
-/// (each-stage-of-a-kind-declares-its-agents-window)
+/// (each-stage-of-a-kind-declares-its-agents-window); then change@14,
+/// change@13 at version 14 whose apply adds one line, that each task is one
+/// commit with its tick
+/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick); then chore@3 and
+/// fix@3, each the version before it at version 3 whose prompt leaves to
+/// the merge queue what it checks; then change@15, chore@4 and fix@4, each the
+/// version before it at the next version, whose prompts each add one line on
+/// what may be written about a person
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
@@ -74,6 +81,8 @@ pub fn flumes_own() -> Vec<Kind> {
         makes: vec![],
         repeats: false,
         hibernates: false,
+        standing: None,
+        context: None,
     };
     let mut code = stage(
         "code",
@@ -110,6 +119,7 @@ pub fn flumes_own() -> Vec<Kind> {
         ],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     };
     let mut repeating = change.clone();
@@ -131,6 +141,7 @@ pub fn flumes_own() -> Vec<Kind> {
             stages: vec![code.clone()],
             fix: None,
             fix_limit: None,
+            lands_as: None,
             statechart: None,
         },
         Kind {
@@ -144,6 +155,7 @@ pub fn flumes_own() -> Vec<Kind> {
             stages: vec![code],
             fix: None,
             fix_limit: None,
+            lands_as: None,
             statechart: None,
         },
         change,
@@ -181,7 +193,10 @@ pub fn flumes_own() -> Vec<Kind> {
     through_its_tool.stages[2].prompt = "Verify {{change}} against the work, commit the report, and archive it through its change tool's own archive.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}".into();
     own.push(through_its_tool);
     let chart_stage = |deliverable: Deliverable, prompt: &str| ChartStage {
+        policy: Policy::Auto,
         command: None,
+        standing: None,
+        context: None,
         agents: ChartAgents::Entries(vec![full.clone()]),
         join: Join::All,
         deliverables: vec![deliverable],
@@ -200,6 +215,7 @@ pub fn flumes_own() -> Vec<Kind> {
         stages: vec![],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: Some(KindStatechart {
             title: "Change".into(),
             text: CHANGE_6.into(),
@@ -332,7 +348,55 @@ pub fn flumes_own() -> Vec<Kind> {
     if let Some(chart) = windowed.statechart.as_mut() {
         chart.text = CHANGE_6.replacen("version = 6", "version = 13", 1);
     }
-    own.push(windowed);
+    own.push(windowed.clone());
+    let mut committing = windowed;
+    committing.version = 14;
+    if let Some(chart) = committing.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 14", 1);
+        if let Some(stage) = chart.stages.get_mut("main.apply") {
+            stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                format!(
+                    "{prompt}\n\nMake one commit for each task, with its code, its test and its tick."
+                )
+            });
+        }
+    }
+    own.push(committing);
+    for name in ["chore", "fix"] {
+        let mut leaving = own
+            .iter()
+            .find(|kind| kind.name == name && kind.version == 2)
+            .cloned()
+            .unwrap_or_else(|| panic!("the fake's own kinds hold {name}@2"));
+        leaving.version = 3;
+        leaving.stages[0]
+            .prompt
+            .push_str("\n\nRun nothing that the merge queue runs on your work anyway.");
+        own.push(leaving);
+    }
+    for (name, version) in [("change", 14), ("chore", 3), ("fix", 3)] {
+        let mut telling = own
+            .iter()
+            .find(|kind| kind.name == name && kind.version == version)
+            .cloned()
+            .unwrap_or_else(|| panic!("the fake's own kinds hold {name}@{version}"));
+        telling.version = version + 1;
+        let line = "\n\nWrite about a person only what was said.";
+        for stage in &mut telling.stages {
+            stage.prompt.push_str(line);
+        }
+        if let Some(chart) = telling.statechart.as_mut() {
+            chart.text = CHANGE_6.replacen("version = 6", "version = 15", 1);
+            for prompt in chart
+                .stages
+                .values_mut()
+                .filter_map(|stage| stage.prompt.as_mut())
+            {
+                prompt.push_str(line);
+            }
+        }
+        own.push(telling);
+    }
     own
 }
 
@@ -1515,6 +1579,14 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
         self.queue.unreadable("the merge queue is down");
     }
 
+    fn hears(&self) -> bool {
+        true
+    }
+
+    fn hear_nothing(&self) {
+        self.queue.hear_nothing();
+    }
+
     fn refuse_another(&self, place: &PlaceRef) -> String {
         let other = "bolt/x";
         let base = self
@@ -1895,6 +1967,11 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
         self.made("study--waits", FakeClaimStore::waiting(&["a@1"]), (0, 0))
     }
 
+    fn persons(&self) -> Made {
+        self.claims.propose_by_person("b@1");
+        self.made("study--persons", FakeClaimStore::waiting(&["b@1"]), (0, 0))
+    }
+
     fn accepted(&self) -> Made {
         self.made(
             "study--accepted",
@@ -1917,6 +1994,17 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
             FakeClaimStore::sent_back("ada", 14, 200, &["a@1"], vec![note]),
             (200, 200),
         )
+    }
+
+    fn sent_back_behind(&self) -> (String, Made, String) {
+        let round = FakeClaimStore::sent_back("ada", 14, 200, &["a@1"], vec![]);
+        self.claims.answer_on("a@1", round.clone());
+        let waits = FakeClaimStore::waiting(&["b@1"]);
+        let made = Made {
+            round,
+            ..self.made("study--behind", waits, (200, 200))
+        };
+        ("a@1".into(), made, "b@1".into())
     }
 
     fn withdrawn(&self) -> Made {
@@ -1969,6 +2057,45 @@ impl ClaimStoreHarness for FakeClaimStoreHarness {
             sent,
             between: (200, 200),
         }
+    }
+
+    fn intent(&self) -> IntentMade {
+        let (text, version) = ("Checkout is quick.\n\nOn any device.\n", "93d0eae827c6");
+        // The fake is given the claims accepted under it alone, as its
+        // store reads them.
+        self.claims.hold_intent(
+            "checkout-is-quick",
+            Some((text, version)),
+            &["a-page-is-quick@1"],
+        );
+        IntentMade {
+            name: "checkout-is-quick".into(),
+            drive: "local".into(),
+            read: IntentRead::Read {
+                words: Some(IntentWords {
+                    text: text.into(),
+                    version: version.into(),
+                }),
+                claims: vec!["a-page-is-quick@1".into()],
+            },
+        }
+    }
+
+    fn intent_waiting(&self) -> IntentMade {
+        self.claims.hold_intent("search-is-quick", None, &[]);
+        IntentMade {
+            name: "search-is-quick".into(),
+            drive: "local".into(),
+            read: IntentRead::Read {
+                words: None,
+                claims: vec![],
+            },
+        }
+    }
+
+    fn intent_unreadable(&self) -> (String, String) {
+        self.claims.cannot_read(Some("the store cannot be opened"));
+        ("checkout-is-quick".into(), "local".into())
     }
 
     fn unsendable(&self) -> String {

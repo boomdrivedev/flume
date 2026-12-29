@@ -495,6 +495,15 @@ The sluice profile SHALL say where a base lives from the policy as the host's co
 - **WHEN** the unit test `where_a_base_lives_is_read_with_no_call` reads where `main`, landed on `origin`, `local`, landed in the host's refs, and `trial`, named by no table, live, in a clone whose `origin` counts each `upload-pack`, and the profile's `sluice` is no program
 - **THEN** `main` lives on `origin`, `local` in the host's own branch, and sluice lands no `trial`, `origin` answers no call, and no program ran
 
+### Requirement: Where a branch that the copy lacks lives is read from its base
+
+The sluice profile SHALL say where a branch that the host's copy holds no ref of lives by the policy of the base that it is opened from, with no call to a remote (`a-launch-granted-again-starts-from-its-base`).
+
+#### Scenario: A branch of no ref
+
+- **WHEN** the unit test `where_a_base_lives_is_read_with_no_call` asks where `train/spring` and `gone`, branches of no ref, live when opened from `main`, whose policy lands `train/*` on `origin`
+- **THEN** `train/spring` lives on `origin`, and sluice lands no `gone`
+
 ### Requirement: sluice's conflict names its entries, and an entry is read by its id
 
 The sluice profile SHALL read a conflict record's entries from its
@@ -689,3 +698,54 @@ While the branch's head cannot be read, flume SHALL submit nothing and end nothi
 
 - **WHEN** the engine's scenario "submit: the landing of a submit that a stop cut off ends the place" removes the branch of a place whose cut-off submit made an entry that has landed, and settles once
 - **THEN** the place ends landed with no other submit
+
+### Requirement: sluice's submit ask carries the subject
+
+The sluice profile SHALL name the subject that a submission is given as the one line of `subject` in its `submit` ask, as given, for a place's worktree and for a base place's branch by name alike. It SHALL leave `subject` out where it is given none, as for a base place launched with no title and for a take (`a-landing-writes-one-commit-per-entry-naming-its-work-and-its-verdict`).
+
+#### Scenario: A subject, and none
+
+- **WHEN** the unit test `a_submit_names_its_subject_and_a_take_none` submits a place under `feat: a place keeps its launch`, submits a base place by name under `chore(bolt): people sign in with a passkey`, submits a base place by name with no subject and takes its base, through a stand-in sluice host that logs every ask
+- **THEN** the first two asks hold `"subject": ["feat: a place keeps its launch"]` and `"subject": ["chore(bolt): people sign in with a passkey"]`, and the others hold no `subject`
+
+#### Scenario: The landing's line in the pinned sluice
+
+- **WHEN** the tools test `a_landing_names_its_places_subject` lands a place submitted under `feat: a place keeps its launch` through the pinned sluice
+- **THEN** the first line of the landing commit holds that subject
+
+#### Scenario: A base place's line in the pinned sluice
+
+- **WHEN** the tools test `a_base_places_branch_over_a_scratch_repository` lands `train/a` on main, submitted by name under `chore(bolt): people sign in with a passkey`, through the pinned sluice
+- **THEN** the first line of the landing commit on main holds that subject
+
+### Requirement: sluice withdraws a submission by its number on its base
+
+The profile SHALL ask withdraw of sluice host on its socket, as `sluice withdraw <id> --branch <base> --as operator --json` run in the repository asks it, and start no `sluice`. It SHALL read the state `withdrawn` as withdrawn, and an answer that is `asked` as asked. Where sluice refuses, it SHALL read the entry by its id: one that left the queue is decided, and any other answer is refused, in sluice's words.
+
+#### Scenario: The ask and its answers
+
+- **WHEN** the unit test `a_withdraw_is_asked_of_sluice_host_on_its_socket` withdraws entry 7 of `main` through a stand-in sluice host that answers in turn `withdrawn`, `withdrawn` with `already`, and `landing` with `asked`
+- **THEN** each ask is `withdraw` with the repository's folder, the number 7, `main`, `operator` and `json`, with no caller; the answers are withdrawn, withdrawn and asked; and no `sluice` was started
+
+#### Scenario: Refusals
+
+- **WHEN** the unit test `a_withdraw_sluice_refuses_is_read_from_its_record` has the stand-in host refuse the withdraw with code 2, once where its record gives entry 7 landed and once where it gives it waiting, and asks once where no sluice host answers
+- **THEN** the first is decided, the second is refused in sluice's words, and the third is refused naming the withdraw
+
+### Requirement: What the subscription heard answers a settle
+
+The sluice profile SHALL keep the last overview that its subscription heard of each repository, and SHALL give what it holds of a branch from it. Where no base of it names the branch, the profile SHALL answer none and ask sluice host nothing. Else it SHALL ask only `status <base> --all`, once for each version of a base. Where the subscription ended or does not follow the repository, nothing SHALL be heard (`flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription`).
+
+#### Scenario: Heard, moved and ended
+
+- **WHEN** the unit test `a_heard_overview_answers_a_settle` has a stand-in sluice host send an overview of 700 bases with `fix/one` queued on `main`, asks what is heard of `fix/one` twice and of `fix/none`, sends one where `main`'s version moved, asks again, and ends the subscription
+- **THEN** the stand-in logs `status` of `main` once for each of the two versions and no `overview`, `fix/none` reads as none with no ask, and after the end nothing is heard
+
+### Requirement: An overview from before flume's own ask is not heard
+
+After a submit, a take, a withdrawal, a push again, an open or a close, whatever sluice host answered, the profile SHALL hear nothing of that repository until sluice host answered an `overview` that flume asked for since. Of two overviews, the one whose versions are later SHALL stand.
+
+#### Scenario: A late overview after a submit
+
+- **WHEN** the unit test `an_overview_from_before_a_submit_is_not_heard` submits `fix/one` to a stand-in sluice host, sends on the subscription an overview from before the submit, reads the branch, and sends that overview once more
+- **THEN** the read asks `overview` and gives the new entry, the overview sent again changes nothing, and the next read hears the entry with no `overview` asked

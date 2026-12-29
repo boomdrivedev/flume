@@ -7,21 +7,22 @@
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, CallerWait, ChartStatus,
     CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus, LastReadStatus, LaunchOrEnd,
-    MessageState, MessageWaits, OwnStatus, OwnTaskStatus, PlaceStatus, PoolStatus, Queued,
-    ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait,
-    SourceStatus, StageStatus, StageWait, StandingFound, StandingStatus, StreamControls,
-    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, UnreadPlace, WaitingPlace,
-    WindowOutcome, Woke,
+    Listed, MessageState, MessageWaits, MessageWaitsUntil, OwnStatus, OwnTaskStatus, PlaceStatus,
+    PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer,
+    SessionWait, SourceStatus, StageStatus, StageWait, StandingFound, StandingStatus,
+    StreamControls, StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, UnreadPlace,
+    WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded,
-    Forecast, Given, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld,
-    Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase, PlaceRead,
-    PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds,
-    SelectorMatch, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld,
-    SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, LAUNCH_SOURCE, OWN_SOURCE,
-    REPO_SOURCE,
+    Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
+    LabelHeld, Layer, LeftOut, LiveProcess, LocalFault, LocalLayer, Made, Memories, MemoriesWay,
+    MergeRequestFacts, Named, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom,
+    PriorityFrom, PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom, Seconds,
+    SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom,
+    StreamHeld, SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, Why,
+    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -48,8 +49,14 @@ fn of_launch(id: Option<&str>) -> String {
     id.map_or(String::new(), |id| format!(" (launch {id})"))
 }
 
-/// The answer as a person reads it.
+/// The answer as a person reads it, on lines of any width.
 pub fn person(answer: &Answer) -> String {
+    person_in(answer, None)
+}
+
+/// The answer as a person reads it on a terminal `width` characters wide,
+/// or on lines of any width where there is none.
+pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
     let mut lines = vec![];
     match answer {
         Answer::Status {
@@ -57,6 +64,10 @@ pub fn person(answer: &Answer) -> String {
             host,
             repositories,
         } => {
+            // Before all else, so whoever wrote the file sees it at once.
+            if let Some(left_out) = &host.configuration.left_out {
+                lines.extend(left_out_lines(left_out));
+            }
             if places.is_empty() {
                 lines.push("no place stands on this host".to_string());
             }
@@ -107,7 +118,48 @@ pub fn person(answer: &Answer) -> String {
                 lines.extend(place_lines(status));
             }
         }
-        Answer::Prompt { place, stage, text } => {
+        Answer::Intent {
+            place,
+            name,
+            words,
+            claims,
+            claims_unread,
+        } => {
+            match words {
+                Some(words) => {
+                    let from = text_from_words(words.from, words.version.as_deref());
+                    lines.push(format!(
+                        "the intent {name}, which {place} serves, its words {from}:"
+                    ));
+                    lines.push(words.text.clone());
+                }
+                None => lines.push(format!(
+                    "the intent {name}, which {place} serves; nobody gave its words"
+                )),
+            }
+            match (claims_unread, claims.is_empty()) {
+                (Some(why), _) => lines.push(format!(
+                    "the claims accepted under it cannot be given: {why}"
+                )),
+                (None, true) => lines.push("no claim is accepted under it".to_string()),
+                (None, false) => {
+                    lines.push("the claims accepted under it:".to_string());
+                    lines.extend(claims.iter().map(|claim| format!("  {claim}")));
+                }
+            }
+        }
+        Answer::Prompt {
+            place,
+            stage,
+            text,
+            standing,
+        } => {
+            if let Some(standing) = standing {
+                lines.push(format!(
+                    "the standing prompt {place}'s {stage} would start with:"
+                ));
+                lines.push(standing.clone());
+            }
             lines.push(format!("the prompt {place}'s {stage} would be sent:"));
             lines.push(text.clone());
         }
@@ -277,6 +329,7 @@ pub fn person(answer: &Answer) -> String {
                  {recipient}'s position"
             ));
         }
+        Answer::Merge { drive, request } => lines.push(merge_line(drive, request)),
         Answer::Launches {
             drive,
             after,
@@ -425,7 +478,7 @@ pub fn person(answer: &Answer) -> String {
                     repository = Some(&place.repository);
                     lines.push(place.repository.clone());
                 }
-                lines.push(format!("  {}", place.line));
+                lines.push(listed_line(place, width));
             }
             lines.push("streams".to_string());
             lines.extend(streams.iter().map(|stream| format!("  {}", stream.line)));
@@ -548,6 +601,47 @@ fn word(value: Value) -> String {
     }
 }
 
+/// The fewest characters of a title that the list cuts it to: fewer say
+/// nothing of the work.
+const SHORTEST_TITLE: usize = 12;
+
+/// A place's line in the list, its title after its name: whole where the
+/// line fits `width`, else cut to the room there, and left out where that is
+/// too little. The name and every other part always stand whole.
+fn listed_line(place: &Listed, width: Option<usize>) -> String {
+    let bare = format!("  {}", place.line);
+    let (Some(title), Some(rest)) = (&place.title, place.line.strip_prefix(&place.name)) else {
+        return bare;
+    };
+    let with = |title: &str| format!("  {} · {title}{rest}", place.name);
+    let room = width.map_or(usize::MAX, |width| {
+        width.saturating_sub(with("").chars().count())
+    });
+    if title.chars().count() <= room {
+        with(title)
+    } else if room >= SHORTEST_TITLE {
+        let cut: String = title.chars().take(room - 1).collect();
+        with(&format!("{}…", cut.trim_end()))
+    } else {
+        bare
+    }
+}
+
+/// What the place's work lands under: its title, with the type before it as
+/// its landing shows it, or what stands in for one; none for a place that
+/// lands nothing and has no title
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+fn title_line(place: &PlaceStatus) -> Option<String> {
+    match (&place.title, &place.subject) {
+        (Some(title), subject) => Some(format!("  Title: {}", subject.as_ref().unwrap_or(title))),
+        (None, Some(subject)) => Some(format!("  No title: lands under its name, as {subject}")),
+        (None, None) if place.lands => {
+            Some("  No title: lands under the merge queue's own words".to_string())
+        }
+        (None, None) => None,
+    }
+}
+
 /// A place's facts under its heading, its one line first
 /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 fn place_lines(place: &PlaceStatus) -> Vec<String> {
@@ -562,6 +656,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         ),
         format!("  {}", place.line.full),
     ];
+    lines.extend(title_line(place));
     // A standing role's place has no branch: its checkouts stand in its
     // branch's line's place.
     let mut facts = if place.checkouts.is_empty() {
@@ -599,9 +694,19 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
             brief.lines().next().unwrap_or_default()
         ));
     }
+    lines.extend(given_lines(place));
     if let Some(params) = &place.params {
         lines.push(format!("  parameters: {params}"));
     }
+    // The rules that its launch named for the work
+    // (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    if !place.rules.is_empty() {
+        lines.push(format!("  rules: {}", place.rules.join(", ")));
+    }
+    // Each entry of a stage's context that nobody gives, none in silence
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    let left_out = place.context_left_out.iter();
+    lines.extend(left_out.map(|entry| format!("  starts without {entry}")));
     lines.extend(copies_lines(place.copies.as_ref(), "  "));
     lines.extend(last_read_line(place.last_read.as_ref(), "  "));
     // The origin its stages that propose name each claim with
@@ -628,6 +733,12 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     } = &place.phase
     {
         lines.extend(session_runs_words(kept).map(|words| format!("  kept {words}")));
+    }
+    if let Phase::Gone {
+        stopped: Some(why), ..
+    } = &place.phase
+    {
+        lines.push(format!("  not yet tidied: {why}"));
     }
     lines.push(stream_line(
         &place.stream,
@@ -1573,6 +1684,43 @@ fn stream_line(stream: &StreamHeld, label: Option<&LabelHeld>, intent: &IntentKe
     )
 }
 
+/// Where a text that a place's agents start with came from, as a person
+/// reads it. Words of an intent that the claims store gave are said to be
+/// the words alone, since the store holds no signals of an intent
+/// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+fn text_from_words(from: TextFrom, version: Option<&str>) -> String {
+    match from {
+        TextFrom::Launch => "from the launch".to_string(),
+        TextFrom::Repository => "from the repository".to_string(),
+        TextFrom::Claims => format!(
+            "from the claims store{}, without the intent's signals, which it does not hold",
+            version.map_or(String::new(), |version| format!(" at {version}"))
+        ),
+    }
+}
+
+/// Where the goals and the intent's words that the place's agents start
+/// with came from, a line each; and that there are no words of its intent
+/// where the place serves a named one and holds none.
+fn given_lines(place: &PlaceStatus) -> Vec<String> {
+    let mut lines = vec![];
+    if let Some(goals) = &place.goals {
+        lines.push(format!(
+            "  goals {}",
+            text_from_words(goals.from, goals.version.as_deref())
+        ));
+    }
+    match (&place.intent_brief, &place.intent) {
+        (Some(words), _) => lines.push(format!(
+            "  words of its intent {}",
+            text_from_words(words.from, words.version.as_deref())
+        )),
+        (None, IntentKey::Launch { .. }) => lines.push("  no words of its intent".to_string()),
+        (None, IntentKey::Base { .. }) => {}
+    }
+    lines
+}
+
 /// The intent a place serves, as a person reads it.
 fn intent_words(intent: &IntentKey) -> String {
     match intent {
@@ -1606,6 +1754,9 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
     lines.extend(agent.own_tasks.iter().map(own_task_line));
     if let Some(own) = &agent.own {
         lines.extend(own_lines(own));
+    }
+    if let Some(held) = &agent.session_contents {
+        lines.extend(contents_lines(held, agent.settings.settings.memories));
     }
     if let Some(conversation) = &agent.conversation {
         lines.push(conversation_line(conversation));
@@ -1681,6 +1832,63 @@ fn setting_line(setting: &str, given: &Given) -> String {
     format!("    {setting} = {elided} ({from})")
 }
 
+/// What an agent's session was started with: each list that holds a name,
+/// each name with the layer that gave it, what was named and not got with
+/// why, or that it holds its person's own setup; and what its program does
+/// with its own notes where flume does not switch them
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+fn contents_lines(held: &Held, memories: Option<Memories>) -> Vec<String> {
+    let named = |named: &Named| format!("{} (from {})", named.name, word(json!(named.from)));
+    let mut lines = vec![];
+    if held.from == Servers::Account {
+        lines.push("    its session holds its person's own setup (account)".to_string());
+    }
+    let plugins: Vec<Named> = held
+        .plugins
+        .iter()
+        .map(|plugin| plugin.named.clone())
+        .collect();
+    for (what, names) in [
+        ("skills", &held.skills),
+        ("tools", &held.tools),
+        ("sub-agents", &held.subagents),
+        ("plugins", &plugins),
+        ("servers", &held.servers),
+    ] {
+        if !names.is_empty() {
+            let names: Vec<String> = names.iter().map(named).collect();
+            lines.push(format!("    {what}: {}", names.join(", ")));
+        }
+    }
+    for missing in &held.missing {
+        let why = match &missing.why {
+            Why::NotFound { looked_in } => format!("not found in {}", looked_in.join(", ")),
+            Why::NotPassed => "not passed, since flume gives its program no list".to_string(),
+            Why::Dropped => "dropped for another of its name".to_string(),
+            Why::NotTakenIn => "not taken in from the person's instruction file".to_string(),
+        };
+        lines.push(format!(
+            "    the {} {}: {why}",
+            missing.what.word(),
+            named(&missing.named)
+        ));
+    }
+    match (held.memories, memories.unwrap_or_default()) {
+        (Some(MemoriesWay::SavesNone), _) => {
+            lines.push("    memories: its program saves none".to_string())
+        }
+        (Some(MemoriesWay::NotPassed), Memories::Off) => lines.push(
+            "    memories: the session may use its program's notes, since flume cannot turn them off"
+                .to_string(),
+        ),
+        (Some(MemoriesWay::NotPassed), Memories::Program) => lines.push(
+            "    memories: not passed, since flume cannot turn its program's notes on".to_string(),
+        ),
+        (Some(MemoriesWay::Switched) | None, _) => {}
+    }
+    lines
+}
+
 /// An agent's own settings beyond their keys: each file a layer named for
 /// its program with the keys left out of it and their owners, how they
 /// were passed, and that they were not read back
@@ -1735,6 +1943,29 @@ fn clock(at: Seconds) -> String {
         .ok()
         .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
         .map_or_else(|| at.to_string(), |at| at.format("%H:%M").to_string())
+}
+
+/// The day and time of day, `2026-12-24 09:41`, at which a message was sent,
+/// in `zone`.
+fn sent_at<Z: chrono::TimeZone>(at: Seconds, zone: &Z) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    in_zone(at, zone, "%Y-%m-%d %H:%M")
+}
+
+/// `at` in `zone`, in the form `form`.
+fn in_zone<Z: chrono::TimeZone>(at: Seconds, zone: &Z, form: &str) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    i64::try_from(at)
+        .ok()
+        .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
+        .map_or_else(
+            || at.to_string(),
+            |at| at.with_timezone(zone).format(form).to_string(),
+        )
 }
 
 /// The current agent's line: its identity, program, said to come from its
@@ -2203,10 +2434,15 @@ fn reading_line(reading: &ReadingStatus) -> String {
 /// line its end carries of what it made
 /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
 fn stage_lines(stage: &StageStatus) -> Vec<String> {
+    // An exit that its kind took reads as the exit and where it went, never
+    // as a failure
+    // (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+    let ran = stage.end.as_ref().and_then(|end| end.ran.as_ref());
     let mut line = format!(
         "  stage {}: {}, started {} times",
         stage.label(),
-        word(json!(stage.state)),
+        ran.and_then(Ran::taken)
+            .unwrap_or_else(|| word(json!(stage.state))),
         stage.starts
     );
     if let Some(group) = &stage.group {
@@ -2364,12 +2600,7 @@ fn hibernation_lines(stage: &StageStatus) -> Vec<String> {
 /// who gave it where it named one, when it was received, and the question
 /// then the answer.
 fn answer_line(answer: &SessionAnswer) -> String {
-    let from = answer
-        .answer
-        .by
-        .as_ref()
-        .map(|by| format!(" from {by}"))
-        .unwrap_or_default();
+    let from = given_by(&answer.answer, "from");
     let received = answer
         .answer
         .session
@@ -2383,15 +2614,21 @@ fn answer_line(answer: &SessionAnswer) -> String {
     )
 }
 
+/// Who gave `answer`, after `word`, where it named one; where it was typed,
+/// for one that the agent recorded; and nothing else.
+fn given_by(answer: &AnswerHeld, word: &str) -> String {
+    match (&answer.typed, &answer.by) {
+        (Some(_), _) => format!(" {word} {}", answer.giver()),
+        (None, Some(by)) => format!(" {word} {by}"),
+        (None, None) => String::new(),
+    }
+}
+
 /// A stop-short's answer on its end's line: when it was taken, who gave
 /// it where it named one, the act it came by, whether it named the key,
 /// and its words.
 fn answered_words(answer: &AnswerHeld) -> String {
-    let by = answer
-        .by
-        .as_ref()
-        .map(|by| format!(" by {by}"))
-        .unwrap_or_default();
+    let by = given_by(answer, "by");
     let keyed = if answer.key.is_some() {
         " naming its key"
     } else {
@@ -2628,14 +2865,31 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
 }
 
 /// A message at an agent's address: its key, who sent it, its first line,
-/// and its state: what it waits on, when its last notice was posted, when
-/// and by what its agent read it, when it was confirmed, and whether it is
-/// expired (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+/// and its state: when one that waits was sent and that it waits until its
+/// agent confirms it, what it waits on, when its last notice was posted,
+/// when and by what its agent read it, when it was confirmed, and whether
+/// it is expired. Each time is in the reader's own zone
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 fn message_line(message: &flume_core::PendingMessage) -> String {
+    message_line_in(message, &chrono::Local)
+}
+
+/// [`message_line`], with its times in `zone`.
+fn message_line_in<Z: chrono::TimeZone>(message: &flume_core::PendingMessage, zone: &Z) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    let clock = |at: Seconds| in_zone(at, zone, "%H:%M");
     let mut state: Vec<String> = vec![];
+    if let Some(until) = message.waits_until {
+        state.push(format!("sent at {}", sent_at(message.at, zone)));
+        state.push(match until {
+            MessageWaitsUntil::Confirmed => "waits until its agent confirms it".to_string(),
+        });
+    }
     if message.state == MessageState::Waiting {
         state.push(match message.waits {
-            Some(waits) => format!("waiting: {}", message_waits_words(waits)),
+            Some(waits) => format!("waiting: {}", message_waits_words(waits, clock)),
             None => "waiting".to_string(),
         });
     }
@@ -2664,8 +2918,9 @@ fn message_line(message: &flume_core::PendingMessage) -> String {
     )
 }
 
-/// What a message that no notice covered waits on, in words.
-fn message_waits_words(waits: MessageWaits) -> String {
+/// What a message that no notice covered waits on, in words, its time as
+/// `clock` gives it.
+fn message_waits_words(waits: MessageWaits, clock: impl Fn(Seconds) -> String) -> String {
     match waits {
         MessageWaits::NextSettle => "the next settle gives the notice".to_string(),
         MessageWaits::NextNotice { at } => format!("the next notice is due at {}", clock(at)),
@@ -2936,6 +3191,20 @@ fn caller_wait_line(stream: &str, waiting: &CallerWait) -> String {
     )
 }
 
+/// A request to merge a base place's branch as a person reads it: its launch
+/// and number, its newest status and the reason, or that none is said yet.
+fn merge_line(drive: &str, request: &MergeRequestFacts) -> String {
+    let (launch, number) = (&request.launch, request.request_number);
+    let says = match request.status() {
+        Some(newest) => match &newest.reason {
+            Some(reason) => format!("{}: {reason}", newest.status.word()),
+            None => newest.status.word().to_string(),
+        },
+        None => format!("no status yet; the store of {drive} holds it, and flume host does it"),
+    };
+    format!("{launch} {number} {says}")
+}
+
 /// A stream's marks for one drive's places: paused, draining, or both,
 /// each by its live control and since when
 /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
@@ -3045,8 +3314,29 @@ fn holding_line(start: &HoldingStart) -> String {
     )
 }
 
+/// A local layer that is not taken: what flume runs by meanwhile and the
+/// file, then each fault with its line, its key and what would be right
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+pub fn left_out_lines(left_out: &LeftOut) -> Vec<String> {
+    let file = left_out.file.as_deref().unwrap_or("config.local.toml");
+    let mut lines = vec![format!(
+        "The host's local layer is not taken: flume runs by the managed layer alone until {file} is right"
+    )];
+    for LocalFault { line, key, words } in &left_out.faults {
+        let at = match (line, key) {
+            (Some(line), Some(key)) => format!("Line {line}, {key}: "),
+            (Some(line), None) => format!("Line {line}: "),
+            (None, Some(key)) => format!("{key}: "),
+            (None, None) => String::new(),
+        };
+        lines.push(format!("  {at}{words}"));
+    }
+    lines
+}
+
 /// The host's local layer: taken, with each value it set and each key
-/// passed over with its pin, or not taken, naming each key or its fault;
+/// passed over with its pin, or not taken, naming each key or its fault,
+/// where [`left_out_lines`] does not say it at the top;
 /// nothing where the host has no local file. A value is as status gives
 /// it, an account's variable `<set>`
 /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
@@ -3075,6 +3365,7 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
             }
             lines
         }
+        LocalLayer::NotTaken { .. } if configuration.left_out.is_some() => vec![],
         LocalLayer::NotTaken { keys, fault } => {
             let mut lines = vec![];
             if !keys.is_empty() {
@@ -3093,6 +3384,12 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
 
 fn tidy_lines(tidy: &Tidied) -> Vec<String> {
     let mut lines = vec![];
+    for landed in &tidy.landed {
+        lines.push(format!(
+            "{} landed as {} before the drop: its work is in, and the place is over because it landed",
+            landed.place, landed.commit
+        ));
+    }
     for place in &tidy.removed {
         lines.push(format!("removed {place}"));
     }
@@ -3158,7 +3455,8 @@ mod tests {
         DecisionHeld, Declared, EndHeld, EndOf, FixCause, FixKind, FixOf, ForecastHeld, Given,
         Handed, Join, Layer, ModeBegan, MoveOn, MoveWhy, NamedBy, Phase, PlaceId, ProfileHeld,
         Reading, ReadyStep, Reserved, SessionClosed, SessionRuns, StageEnd, StageState,
-        StopShortWaited, Strategy, StreamFrom, StreamHeld, Unsettled, View, ViewHeld,
+        StopShortWaited, Strategy, StreamFrom, StreamHeld, TypedHeld, TypedPrompt, Unsettled, View,
+        ViewHeld,
     };
     use flume_seams::{Binding, Part, Revision};
     use std::collections::BTreeMap;
@@ -3285,6 +3583,7 @@ mod tests {
     #[test]
     fn an_agents_pool_with_its_source() {
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:2".into(),
             stage: "code".into(),
@@ -3351,6 +3650,7 @@ mod tests {
     fn status_gives_an_agents_observation() {
         use flume_seams::{Doing, Exit, Observed, Said};
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),
@@ -3435,6 +3735,7 @@ mod tests {
         use flume_seams::{Doing, Said};
         let at_1012 = 10 * 3600 + 12 * 60;
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),
@@ -3505,6 +3806,7 @@ mod tests {
     #[test]
     fn an_agents_account() {
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:2".into(),
             stage: "code".into(),
@@ -3575,6 +3877,7 @@ mod tests {
     #[test]
     fn an_agent_waiting_on_its_own_work_in_the_persons_form() {
         let agent = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),
@@ -3655,6 +3958,7 @@ mod tests {
     #[test]
     fn an_agent_held_in_no_scope_in_the_persons_form() {
         let held = AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),
@@ -4239,6 +4543,69 @@ mod tests {
         );
     }
 
+    /// The place-status spec's "Status gives what a session was started
+    /// with" and "Status gives an agent's memories" in the person's form:
+    /// each name with its layer, one not found and a server dropped, a
+    /// person's own setup as `account`, a program whose notes flume cannot
+    /// switch, and nothing for a start that recorded nothing.
+    #[test]
+    fn what_a_session_was_started_with_in_the_persons_form() {
+        use flume_seams::{Missing, What};
+        let mut agent = in_mode(
+            "edits",
+            Layer::Launch,
+            ModeStatus {
+                passed: "edit-files".into(),
+                entry: None,
+                read_back: true,
+            },
+        );
+        let bare = agent_lines(&agent, "default", "fix");
+        agent.session_contents = Some(Held {
+            skills: vec![Named::new("one", Layer::Kind)],
+            servers: vec![Named::new("own", Layer::Default)],
+            missing: vec![
+                Missing {
+                    what: What::Skill,
+                    named: Named::new("two", Layer::Repository),
+                    why: Why::NotFound {
+                        looked_in: vec!["the repository".into()],
+                    },
+                },
+                Missing {
+                    what: What::Server,
+                    named: Named::new("own", Layer::Repository),
+                    why: Why::Dropped,
+                },
+            ],
+            memories: Some(MemoriesWay::NotPassed),
+            ..Held::default()
+        });
+        let lines = agent_lines(&agent, "default", "fix");
+        for line in [
+            "    skills: one (from kind)",
+            "    servers: own (from default)",
+            "    the skill two (from repository): not found in the repository",
+            "    the server own (from repository): dropped for another of its name",
+            "    memories: the session may use its program's notes, since flume cannot turn them off",
+        ] {
+            assert!(lines.contains(&line.to_string()), "{line}: {lines:#?}");
+        }
+        assert_eq!(lines.len(), bare.len() + 5, "{lines:#?}");
+        agent.session_contents = Some(Held {
+            from: Servers::Account,
+            memories: Some(MemoriesWay::SavesNone),
+            ..Held::default()
+        });
+        let lines = agent_lines(&agent, "default", "fix");
+        for line in [
+            "    its session holds its person's own setup (account)",
+            "    memories: its program saves none",
+        ] {
+            assert!(lines.contains(&line.to_string()), "{line}: {lines:#?}");
+        }
+    }
+
     /// The place-status spec's "A model's table entry" and "An effort's
     /// table entry" in the person's form: the table as written with its
     /// layer, the entry taken and the name passed; a model given whole
@@ -4326,6 +4693,7 @@ mod tests {
     /// mode as `status` gives it.
     fn in_mode(written: &str, layer: Layer, status: ModeStatus) -> AgentStatus {
         AgentStatus {
+            session_contents: None,
             left_in_pane: false,
             identity: "flume:r:fix--one:code:1".into(),
             stage: "code".into(),
@@ -5557,6 +5925,7 @@ mod tests {
                     noticed_at: None,
                     read: None,
                     waits: Some(MessageWaits::NextSettle),
+                    waits_until: Some(MessageWaitsUntil::Confirmed),
                 }],
                 reporting: vec![
                     PlaceId::new("/places/fix--one"),
@@ -5567,15 +5936,62 @@ mod tests {
             }],
             ..HostStatus::default()
         });
+        let message = format!(
+            "      message/east/ops/0a1b2c3d from ops: the nightly job failed; sent at {}, waits until its agent confirms it, waiting: the next settle gives the notice",
+            sent_at(120, &chrono::Local)
+        );
         assert_eq!(
             lines[1..lines.len() - 1],
             [
                 "  0 ends pending for east/ops, its run /places/turn--east-ops",
                 "    messages:",
-                "      message/east/ops/0a1b2c3d from ops: the nightly job failed; waiting: the next settle gives the notice",
+                message.as_str(),
                 "    reporting: fix--one, fix--two",
             ]
         );
+    }
+
+    #[test]
+    fn a_messages_times_are_in_the_readers_zone() {
+        // Sent at 14:02 UTC and read five hours west of it, a message was
+        // sent at 09:02, and in a zone past midnight on the next day. A
+        // confirmed one waits no more.
+        let mut message = flume_core::PendingMessage {
+            key: "message/east/ops/0a1b2c3d".into(),
+            from: Some("ops".into()),
+            at: 1_798_120_920,
+            line: "look".into(),
+            handovers: vec![],
+            expired: false,
+            state: MessageState::Waiting,
+            since: 1_798_120_920,
+            noticed_at: None,
+            read: None,
+            waits: Some(MessageWaits::NextNotice { at: 1_798_121_520 }),
+            waits_until: Some(MessageWaitsUntil::Confirmed),
+        };
+        let zone = |hours: i32| chrono::FixedOffset::east_opt(hours * 3600).unwrap();
+        assert_eq!(
+            message_line_in(&message, &zone(-5)),
+            "message/east/ops/0a1b2c3d from ops: look; sent at 2026-12-24 09:02, waits until its agent confirms it, waiting: the next notice is due at 09:12"
+        );
+        assert_eq!(sent_at(message.at, &zone(10)), "2026-12-25 00:02");
+        let form = serde_json::to_value(&message).unwrap();
+        assert_eq!(
+            (&form["at"], &form["waits_until"]),
+            (&json!(1_798_120_920), &json!("confirmed"))
+        );
+        message.state = MessageState::Confirmed;
+        message.waits = None;
+        message.waits_until = None;
+        assert_eq!(
+            message_line_in(&message, &zone(-5)),
+            "message/east/ops/0a1b2c3d from ops: look; confirmed at 09:02"
+        );
+        assert!(serde_json::to_value(&message)
+            .unwrap()
+            .get("waits_until")
+            .is_none());
     }
 
     #[test]
@@ -5595,7 +6011,10 @@ mod tests {
             noticed_at: None,
             read: None,
             waits: None,
+            waits_until: Some(MessageWaitsUntil::Confirmed),
         };
+        let sent = sent_at(at, &chrono::Local);
+        let noticed = in_zone(at, &chrono::Local, "%H:%M");
         let lines = place_lines(&PlaceStatus {
             agent_address: Some("place/fix--one/0a1b2c3d".into()),
             messages: vec![
@@ -5618,10 +6037,8 @@ mod tests {
             from.map(|from| &lines[from + 1..from + 3]),
             Some(
                 &[
-                    "    message/place/fix--one/0a1b2c3d/1111aaaa from ops: commit lock.rs; noticed at 14:02"
-                        .to_string(),
-                    "    message/place/fix--one/0a1b2c3d/2222bbbb from ops: main has moved; waiting: its stage waits on an answer"
-                        .to_string(),
+                    format!("    message/place/fix--one/0a1b2c3d/1111aaaa from ops: commit lock.rs; sent at {sent}, waits until its agent confirms it, noticed at {noticed}"),
+                    format!("    message/place/fix--one/0a1b2c3d/2222bbbb from ops: main has moved; sent at {sent}, waits until its agent confirms it, waiting: its stage waits on an answer"),
                 ][..]
             ),
             "{lines:?}"
@@ -6477,6 +6894,43 @@ mod tests {
 
     /// A live place of a fix kind, its current stage code, and nothing
     /// else to say.
+    /// place-status's "The person's form": both sources named, the words of
+    /// the claims store said to be without signals, and a named intent with
+    /// no words said so.
+    #[test]
+    fn a_places_goals_and_intent_lines() {
+        let text = |from: TextFrom, version: Option<&str>| flume_core::TextStatus {
+            from,
+            digest: "0".repeat(64),
+            version: version.map(str::to_string),
+        };
+        let mut place = a_place();
+        assert_eq!(given_lines(&place), ["  no words of its intent"]);
+        place.goals = Some(text(TextFrom::Repository, None));
+        place.intent_brief = Some(text(TextFrom::Launch, None));
+        assert_eq!(
+            given_lines(&place),
+            [
+                "  goals from the repository",
+                "  words of its intent from the launch"
+            ]
+        );
+        assert!(place_lines(&place).contains(&"  goals from the repository".to_string()));
+        place.intent_brief = Some(text(TextFrom::Claims, Some("93d0eae827c6")));
+        assert_eq!(
+            given_lines(&place)[1],
+            "  words of its intent from the claims store at 93d0eae827c6, without the intent's signals, which it does not hold"
+        );
+        place.goals = None;
+        place.intent_brief = None;
+        place.intent = IntentKey::Base {
+            repository: "/r".into(),
+            base: "main".into(),
+            digest: "d".into(),
+        };
+        assert!(given_lines(&place).is_empty());
+    }
+
     fn a_place() -> PlaceStatus {
         PlaceStatus {
             place: PlaceId::new("/d/places/1/fix--one"),
@@ -6494,12 +6948,18 @@ mod tests {
             declared: Declared::Flume,
             kind_from: None,
             name: "one".into(),
+            title: None,
+            subject: Some("fix: one".into()),
             branch: "fix/one".into(),
             base: "main".into(),
             base_from: None,
             mark: None,
             brief: None,
+            goals: None,
+            intent_brief: None,
             params: None,
+            rules: vec![],
+            context_left_out: vec![],
             lands: true,
             phase: Phase::Live,
             readiness: Readiness::default(),
@@ -6664,6 +7124,30 @@ mod tests {
             at("  stage stages.test#1/1: delivered, started 1 times").is_some(),
             "{lines:#?}"
         );
+    }
+
+    /// command-stages' "In the person's form".
+    #[test]
+    fn an_exit_that_its_kind_took_reads_as_no_failure() {
+        let mut place = persona_place();
+        let stage = &mut place.stages[0];
+        stage.state = StageState::Exited;
+        stage.end = Some(StageEnd {
+            ran: Some(Ran {
+                exit: Some(4),
+                output: "/f/output.log".into(),
+                went_to: Some("passed".into()),
+            }),
+            ..StageEnd::default()
+        });
+        let lines = place_lines(&place);
+        assert!(
+            lines.contains(
+                &"  stage stages.test#1/1: exited with 4, went to passed, started 1 times".into()
+            ),
+            "{lines:#?}"
+        );
+        assert!(!lines.join("\n").contains("failed"), "{lines:#?}");
     }
 
     #[test]
@@ -7036,6 +7520,8 @@ mod tests {
                 }),
                 by: None,
                 key: None,
+                answers: None,
+                typed: None,
             },
         };
         let stage = StageStatus {
@@ -7077,6 +7563,19 @@ mod tests {
         assert_eq!(
             stage_lines(&from_ops)[2],
             "    answered by message from east/ops, received at 2405: asked Which test covers it?; answered the walkthrough"
+        );
+        // One typed in the agent's terminal names no one.
+        from_ops.answers[1].answer.by = None;
+        from_ops.answers[1].answer.typed = Some(TypedHeld {
+            host: Some("build-host".into()),
+            prompts: vec![TypedPrompt {
+                words: "the walkthrough".into(),
+                at: 2400,
+            }],
+        });
+        assert_eq!(
+            stage_lines(&from_ops)[2],
+            "    answered by message from somebody in the agent's terminal on build-host, received at 2405: asked Which test covers it?; answered the walkthrough"
         );
     }
 
@@ -7543,6 +8042,10 @@ mod tests {
             ],
             not_over: vec![],
             terminal: vec![],
+            landed: vec![flume_core::PlaceLanded {
+                place: PlaceId::new("/d/places/1/train--spring"),
+                commit: flume_seams::Revision::new("c5"),
+            }],
             worktree_claims_kept: vec![flume_core::WorktreeClaimKept {
                 place: PlaceId::new("/d/places/1/fix--two"),
                 words: "no process serves /tmp/flume.sock".into(),
@@ -7551,6 +8054,7 @@ mod tests {
         assert_eq!(
             tidy_lines(&tidy),
             [
+                "/d/places/1/train--spring landed as c5 before the drop: its work is in, and the place is over because it landed",
                 "removed /d/places/1/train--spring",
                 "kept the branch train/spring of /d/places/1/train--spring, the merge queue keeping it: work main lacks",
                 "kept the branch fix/one of /d/places/1/fix--one, 1 commits not landed",
@@ -7587,6 +8091,7 @@ mod tests {
             not_over: vec![],
             terminal: vec![],
             worktree_claims_kept: vec![],
+            landed: vec![],
         };
         assert_eq!(
             tidy_lines(&tidy),
@@ -7607,6 +8112,48 @@ mod tests {
         };
         assert!(place_lines(&kept)
             .contains(&"  kept while its session runs: process 4242, started 9000".to_string()));
+        let stays = PlaceStatus {
+            phase: Phase::Gone {
+                over: flume_seams::Over::Dropped,
+                at: Some(9000),
+                stopped: Some("the branch fix/one stays: git's words".into()),
+            },
+            ..a_place()
+        };
+        assert!(place_lines(&stays)
+            .contains(&"  not yet tidied: the branch fix/one stays: git's words".to_string()));
+    }
+
+    /// place-status's "The title in the person's form".
+    #[test]
+    fn a_places_title_line() {
+        let third = |title: Option<&str>, subject: Option<&str>, lands| {
+            let place = PlaceStatus {
+                title: title.map(str::to_string),
+                subject: subject.map(str::to_string),
+                lands,
+                ..a_place()
+            };
+            place_lines(&place)[2].clone()
+        };
+        let title = Some("Release notes name each piece");
+        assert_eq!(
+            third(title, Some("feat: Release notes name each piece"), true),
+            "  Title: feat: Release notes name each piece"
+        );
+        assert_eq!(
+            third(None, Some("fix: one"), true),
+            "  No title: lands under its name, as fix: one"
+        );
+        assert_eq!(
+            third(None, None, true),
+            "  No title: lands under the merge queue's own words"
+        );
+        assert_eq!(
+            third(title, None, false),
+            "  Title: Release notes name each piece"
+        );
+        assert_eq!(third(None, None, false), "  branch fix/one from main");
     }
 
     #[test]
@@ -7831,6 +8378,7 @@ mod tests {
                 handed: true,
                 sent: Some(4001),
                 ask: None,
+                answers: None,
             },
         };
         let stall = EndStatus {
@@ -7920,6 +8468,8 @@ mod tests {
                     session: None,
                     by: Some("east/ops".into()),
                     key: Some("stage/construct/1/ended-short".parse().unwrap()),
+                    answers: None,
+                    typed: None,
                 }),
                 claim: None,
             },
@@ -8534,6 +9084,33 @@ mod tests {
         );
     }
 
+    /// place-status's "Rules in the person's form": a place with two rules
+    /// gives them on one line in the launch's order, and one with none gives
+    /// no such line.
+    #[test]
+    fn a_places_rules_line() {
+        let place = PlaceStatus {
+            context_left_out: vec!["code: goals, since nobody gives it".into()],
+            rules: vec!["b-rule@2".into(), "a-rule@1".into()],
+            ..a_place()
+        };
+        let lines = place_lines(&place);
+        assert!(
+            lines.contains(&"  rules: b-rule@2, a-rule@1".to_string()),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&"  starts without code: goals, since nobody gives it".to_string()),
+            "{lines:?}"
+        );
+        let bare = place_lines(&a_place());
+        assert!(!bare.iter().any(|line| line.contains("rules:")), "{bare:?}");
+        assert!(
+            !bare.iter().any(|line| line.contains("without")),
+            "{bare:?}"
+        );
+    }
+
     /// place-status's "A stage's reason in the person's form": a code stage
     /// that its kind has wait gives its caller's retry after `waits:`, and one waiting its
     /// turn how many stages ahead of it can start.
@@ -8698,6 +9275,10 @@ mod tests {
                 }],
                 unread: None,
             },
+            RoomWanted::Context {
+                source: "boom".into(),
+                why: "it exited 2:\nno claim has the name a-rule".into(),
+            },
             RoomWanted::Paused {
                 stream: "work".into(),
                 drive: "local".into(),
@@ -8728,6 +9309,7 @@ mod tests {
             lines,
             [
                 "its conversation, which process 4242 still runs",
+                "the text of its context that boom gives, which flume could not read: it exited 2: no claim has the name a-rule",
                 "a pause, the live control ctl-1 paused the stream work for the drive local's places",
                 "room, the stream work at its bound of 5",
                 "room, the stream work's room left, held reserved for operation",
@@ -8738,6 +9320,66 @@ mod tests {
             ]
             .map(|reason| format!("{head} {reason}"))
         );
+    }
+
+    /// host-queue's "The person's form": why a source could not be asked
+    /// stands on the entry's one line, though the command's words stood on
+    /// two.
+    #[test]
+    fn an_unasked_source_in_the_persons_form() {
+        let line = queued_line(&Queued {
+            place: flume_seams::PlaceId::new("/r/places/plan--one"),
+            stage: "propose".into(),
+            stream: "work".into(),
+            label: None,
+            priority: 0,
+            since: Some(5),
+            wants: RoomWanted::Context {
+                source: "boom".into(),
+                why: "it exited 2:\n  no store for the drive\n".into(),
+            },
+        });
+        assert!(
+            line.ends_with(
+                "waits: the text of its context that boom gives, which flume could not read: it exited 2: no store for the drive"
+            ),
+            "{line}"
+        );
+        assert_eq!(line.lines().count(), 1, "{line}");
+    }
+
+    /// place-status's "The person's form": what a start was given for an
+    /// entry of its context stands on a line of its own, whole.
+    #[test]
+    fn a_starts_context_line() {
+        let value = format!(
+            "boom {{\"of\":\"repository\"}}: boom rules, 113446 characters, sha256:{}",
+            "0a".repeat(32)
+        );
+        let agent = with_own(&[("context.2", Layer::Repository, &value, None)], None);
+        let lines = agent_lines(&agent, "work", "change");
+        let line = format!("    context.2 = {value} (from repository)");
+        assert!(lines.contains(&line), "{lines:?}");
+    }
+
+    /// command-line's "For a person": the standing prompt ahead of the
+    /// prompt, and the prompt alone where there is none.
+    #[test]
+    fn the_standing_prompt_in_the_persons_form() {
+        let answer = |standing: Option<&str>| Answer::Prompt {
+            place: flume_seams::PlaceId::new("/r/places/plan--one"),
+            stage: "propose".into(),
+            text: "Plan it.".into(),
+            standing: standing.map(str::to_string),
+        };
+        let prompt = "the prompt /r/places/plan--one's propose would be sent:\nPlan it.";
+        assert_eq!(
+            person(&answer(Some("Every rule."))).trim_end(),
+            format!(
+                "the standing prompt /r/places/plan--one's propose would start with:\nEvery rule.\n{prompt}"
+            )
+        );
+        assert_eq!(person(&answer(None)).trim_end(), prompt);
     }
 
     #[test]
@@ -9265,6 +9907,50 @@ mod tests {
         );
     }
 
+    /// A local layer that is not taken stands first in status, once, with
+    /// its file, line and key, and goes with the fault.
+    #[test]
+    fn a_local_layer_left_out_stands_at_the_top() {
+        let status = |left_out: Option<LeftOut>| {
+            person(&Answer::Status {
+                places: vec![],
+                host: HostStatus {
+                    configuration: HostConfiguration {
+                        local: match left_out {
+                            Some(_) => LocalLayer::NotTaken {
+                                keys: vec!["host.agents".into()],
+                                fault: None,
+                            },
+                            None => LocalLayer::Taken,
+                        },
+                        left_out,
+                        ..HostConfiguration::default()
+                    },
+                    ..HostStatus::default()
+                },
+                repositories: vec![],
+            })
+        };
+        let said = status(Some(LeftOut {
+            file: Some("/c/flume/config.local.toml".into()),
+            faults: vec![LocalFault {
+                line: Some(4),
+                key: Some("host.agents".into()),
+                words: "the local layer may not set it".into(),
+            }],
+        }));
+        assert!(
+            said.starts_with(
+                "The host's local layer is not taken: flume runs by the managed layer alone \
+                 until /c/flume/config.local.toml is right\n  \
+                 Line 4, host.agents: the local layer may not set it\n"
+            ),
+            "{said}"
+        );
+        assert_eq!(said.matches("not taken").count(), 1, "{said}");
+        assert!(!status(None).contains("not taken"));
+    }
+
     #[test]
     fn the_hosts_local_layer() {
         let value = |key: &str, value: &str, layer| ConfigValue {
@@ -9291,6 +9977,7 @@ mod tests {
                     key: "streams.work.bound".into(),
                     pin: "streams.work".into(),
                 }],
+                left_out: None,
             }),
             vec![
                 "  the host's local layer is taken, setting:".to_string(),
@@ -9305,6 +9992,7 @@ mod tests {
                 local: LocalLayer::Taken,
                 values: values[..1].to_vec(),
                 passed_over: vec![],
+                left_out: None,
             }),
             vec!["  the host's local layer is taken, setting nothing".to_string()]
         );
@@ -9316,6 +10004,7 @@ mod tests {
                 },
                 values: values.clone(),
                 passed_over: vec![],
+                left_out: None,
             }),
             vec!["  the host's local layer is not taken: it sets pools.work, streams.work.pool, which the local layer may not set".to_string()]
         );
@@ -9327,6 +10016,7 @@ mod tests {
                 },
                 values: values.clone(),
                 passed_over: vec![],
+                left_out: None,
             }),
             vec!["  the host's local layer is not taken: expected `=` at line 2".to_string()]
         );
@@ -9435,6 +10125,7 @@ mod tests {
             place: PlaceId::new(format!("{repository}/places/{name}")),
             repository: repository.into(),
             name: name.into(),
+            title: None,
             kind: "fix@1".into(),
             stage: stage.map(str::to_string),
             state: rest[0].into(),
@@ -9538,6 +10229,31 @@ mod tests {
              · not running\n  work · no session\n  office · session office · not read\n  trial · \
              session trial · no profile for cmux"
         );
+    }
+
+    /// command-line's "A title beside the name".
+    #[test]
+    fn a_listed_places_title_stands_beside_its_name_where_there_is_room() {
+        let place = Listed {
+            title: Some("A settle reads each place once".into()),
+            ..listed("/r", "fix--one", Some("code"), &["working"])
+        };
+        let whole = "  fix--one · A settle reads each place once · code · working";
+        let long = whole.chars().count();
+        assert_eq!(listed_line(&place, None), whole);
+        assert_eq!(listed_line(&place, Some(long)), whole);
+        let cut = listed_line(&place, Some(long - 10));
+        assert_eq!(cut, "  fix--one · A settle reads each… · code · working");
+        assert!(cut.chars().count() <= long - 10);
+        for narrow in [long - 19, 10, 0] {
+            assert_eq!(
+                listed_line(&place, Some(narrow)),
+                "  fix--one · code · working",
+                "{narrow}"
+            );
+        }
+        let untitled = listed("/r", "fix--one", Some("code"), &["working"]);
+        assert_eq!(listed_line(&untitled, None), "  fix--one · code · working");
     }
 
     #[test]

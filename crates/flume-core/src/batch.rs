@@ -28,7 +28,6 @@ use crate::deliveries::{
 };
 use crate::ends::{carried_item, notice_of};
 use crate::hibernate::hibernation_claimed;
-use crate::joined::SharedState;
 use crate::machine::asks::requests::DeliveriesOwed;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
@@ -129,18 +128,13 @@ pub(crate) enum Carries {
 
 /// The stage's state and the start of `documents` whose identity is
 /// `identity`, as a claim names it.
-fn start_of<'a>(
-    documents: &'a [SharedState],
-    identity: &str,
-) -> Option<(StageState, &'a StartHeld)> {
-    documents.iter().find_map(|held| {
-        held.stages.iter().find_map(|stage| {
-            stage
-                .start
-                .as_ref()
-                .filter(|start| start.identity.to_string() == identity)
-                .map(|start| (stage.state, start))
-        })
+fn start_of<'a>(held: &'a HeldState, identity: &str) -> Option<(StageState, &'a StartHeld)> {
+    held.stages.iter().find_map(|stage| {
+        stage
+            .start
+            .as_ref()
+            .filter(|start| start.identity.to_string() == identity)
+            .map(|start| (stage.state, start))
     })
 }
 
@@ -149,7 +143,6 @@ fn start_of<'a>(
 #[derive(Default)]
 pub(crate) struct Told {
     standing: Option<Standing>,
-    places: Option<Vec<SharedState>>,
 }
 
 /// The agent of a place's live start as one settle tells it, read once and
@@ -175,6 +168,17 @@ impl AgentAt<'_> {
 enum Through<'a> {
     Start(&'a AgentAt<'a>),
     Session(Reached),
+}
+
+/// Whom a settle of one place tells of what waits for them.
+pub(crate) struct Recipients {
+    /// The address of the place's own agent.
+    pub own: Option<String>,
+    /// Each other recipient that a notice carries an end of the place to.
+    pub others: Vec<String>,
+    /// Whether an end of the place stands pending for anyone but its own
+    /// agent, whom a notice, a resume or a wake can reach.
+    pub reaches: bool,
 }
 
 impl Engine {
@@ -213,7 +217,7 @@ impl Engine {
         identity: &Identity,
         carries: Carries,
     ) -> Option<StartBatch> {
-        self.settle_start_claims(&self.every_held());
+        self.settle_start_claims();
         let ended: Vec<Claimed> = self
             .claims_read()
             .iter()
@@ -260,8 +264,9 @@ impl Engine {
     /// the start is live and its prompt not yet received; and otherwise let
     /// go of, recording nothing, as for a start read never begun or ended
     /// before its prompt was received, so the next start carries them, or
-    /// for a claim whose delivery was confirmed meanwhile.
-    fn settle_start_claims(&self, documents: &[SharedState]) {
+    /// for a claim whose delivery was confirmed meanwhile. It reads the place
+    /// of each such start and no other.
+    fn settle_start_claims(&self) {
         let claims = self.claims_read();
         if claims.iter().all(|claim| claim.start.is_none()) {
             return;
@@ -270,7 +275,8 @@ impl Engine {
         let mut let_go: Vec<Claimed> = vec![];
         for claim in claims.iter().filter(|claim| claim.start.is_some()) {
             let start = claim.start.as_deref().unwrap_or_default();
-            match start_of(documents, start) {
+            let held = self.place_where(|held| start_of(held, start).is_some());
+            match held.as_deref().and_then(|held| start_of(held, start)) {
                 Some((_, start)) if start.prompt.received_at.is_some() => {
                     if stands(claim, &owing) && !owing.unread(&claim.drive) {
                         let at = start.prompt.received_at.unwrap_or(claim.at);
@@ -297,13 +303,6 @@ impl Engine {
         self.release_claims(&let_go);
     }
 
-    /// Settles the claims of the starts, where any stands.
-    fn settle_any_start_claims(&self) {
-        if self.claims_read().iter().any(|claim| claim.start.is_some()) {
-            self.settle_start_claims(&self.every_held());
-        }
-    }
-
     /// Writes the place `id` where an end of it has a delivery to record,
     /// so its delivery is committed with that write
     /// (an-ends-delivery-is-committed-with-the-write-that-records-the-end).
@@ -323,31 +322,45 @@ impl Engine {
     /// once each.
     pub(crate) fn hand_batches(&self, place: Option<&PlaceId>) {
         let recipients: Vec<String> = match place {
-            Some(id) => {
-                self.record_owed_deliveries(id);
-                let Some(held) = self.store.read(id).map(|read| read.state) else {
-                    return;
-                };
-                let owing = self.owing();
-                let mut recipients: Vec<String> = vec![];
-                for end in held.ends.iter().filter(|end| end.noticed()) {
-                    for recipient in end.pending(&held.place, &owing) {
-                        if !recipients.contains(&recipient) {
-                            recipients.push(recipient);
-                        }
-                    }
-                }
-                if let Some(address) = Self::address_of(&held) {
-                    if !recipients.contains(&address) {
-                        recipients.push(address);
-                    }
-                }
-                recipients
-            }
+            Some(id) => match self.told_by_settle(id) {
+                Some(of) => of.others.into_iter().chain(of.own).collect(),
+                None => return,
+            },
             None => owed_recipients(&self.owing()),
         };
+        self.hand_batches_to(recipients);
+    }
+
+    /// Whom a settle of the place `id` tells of what waits for them, each
+    /// delivery of its ends recorded first; none where no such place stands.
+    pub(crate) fn told_by_settle(&self, id: &PlaceId) -> Option<Recipients> {
+        self.record_owed_deliveries(id);
+        let held = self.store.read(id)?.state;
+        let own = Self::address_of(&held);
+        let owing = self.owing();
+        let (mut others, mut reaches) = (vec![], false);
+        for end in &held.ends {
+            for recipient in end.pending(&held.place, &owing) {
+                if own.as_ref() == Some(&recipient) {
+                    continue;
+                }
+                reaches = true;
+                if end.noticed() && !others.contains(&recipient) {
+                    others.push(recipient);
+                }
+            }
+        }
+        Some(Recipients {
+            own,
+            others,
+            reaches,
+        })
+    }
+
+    /// Tells each of `recipients` of what waits for it, in order.
+    pub(crate) fn hand_batches_to(&self, recipients: Vec<String>) {
         self.record_answered();
-        self.settle_any_start_claims();
+        self.settle_start_claims();
         let mut told = Told::default();
         for recipient in recipients {
             self.hand_batch(&recipient, &mut told);
@@ -411,16 +424,8 @@ impl Engine {
             }
         }
         if addressed {
-            let places = told.places.get_or_insert_with(|| self.every_held());
-            let id = places
-                .iter()
-                .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
-                .find(|held| Self::address_of(held).as_deref() == Some(recipient))
-                .map(|held| held.place.id.clone());
-            if let Some(id) = id {
-                if let Some(read) = self.store.read(&id) {
-                    self.tell_place(&read.state, recipient, now, last.as_ref(), passed);
-                }
+            if let Some(held) = self.place_at(recipient) {
+                self.tell_place(&held, recipient, now, last.as_ref(), passed);
                 return;
             }
             if of_a_place {
@@ -457,7 +462,7 @@ impl Engine {
         last: Option<&NoticeTimes>,
         passed: bool,
     ) {
-        let Some((_, start)) = held.live_start() else {
+        let Some((index, start)) = held.live_start() else {
             return;
         };
         // What came after a prompt was filled waits for its receipt, since
@@ -467,7 +472,7 @@ impl Engine {
         let ready = held.phase == Phase::Live
             && start.prompt.received_at.is_some()
             && waits_on_answer(held).is_none()
-            && !hibernation_claimed(held)
+            && !hibernation_claimed(held, index)
             && start.handing.is_none_or(|until| now >= until);
         let known = last.is_some_and(|last| last.turn_ended.is_some());
         if !ready || (!passed && known) {
@@ -654,6 +659,9 @@ impl Engine {
                 }
             }
         }
+        // The line reads as typed by whoever sits there, so flume keeps that
+        // it is its own.
+        self.note_sent(id, start, line);
         // A send with no answer may have typed the line, so it stands as
         // sent, and a repeat covers one that did not.
         match self.agent_on(start).send(line) {

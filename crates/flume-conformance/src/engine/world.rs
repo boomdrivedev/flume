@@ -3,6 +3,7 @@
 
 use crate::fake_harness::flumes_own;
 use crate::kept::Kept;
+use flume_core::machine::changes::{differences, unsaid};
 use flume_core::{Defaults, Engine, Watches, WorktreeClaims};
 use flume_fakes::*;
 use flume_seams::*;
@@ -74,6 +75,10 @@ pub struct World {
     /// What flume's log said once of a place that waits, which every engine
     /// of the world shares, as flume host's do.
     pub lapses: Arc<flume_core::LeaseLapses>,
+    /// Each stage that waits since its repository's rules could not be read,
+    /// one memory every engine of the world shares until flume host
+    /// restarts.
+    pub unread_contexts: Mutex<Arc<flume_core::ContextsUnread>>,
     /// The watch on each start's agent's exit, one memory every engine of
     /// the world shares, as flume host gives the engines it builds, until
     /// flume host restarts (an-agent-lives-until-its-machine-sends-its-exit).
@@ -100,10 +105,10 @@ impl Default for World {
 
 impl World {
     /// A repository on `main` binding the fake place, change and merge
-    /// queue, flume's own kinds but change@4 to change@13, chore@2 and fix@2,
-    /// agents run by the fake agent, and the engine's own terminal and the
-    /// fake window by the names the fake host's display gives where nothing
-    /// names one.
+    /// queue, flume's own kinds but change@4 to change@15 and chore and fix
+    /// from version 2, agents run by the fake agent, and the engine's own
+    /// terminal and the fake window by the names the fake host's display
+    /// gives where nothing names one.
     pub fn new() -> World {
         let git = FakeGit::new();
         git.init(REPOSITORY, "main");
@@ -167,6 +172,7 @@ impl World {
         let telemetry = Arc::new(FakeTelemetry::default());
         let worktree_claims = Arc::new(WorktreeClaims::default());
         let lapses = Arc::new(flume_core::LeaseLapses::default());
+        let unread_contexts = Arc::new(flume_core::ContextsUnread::default());
         let watches = Arc::new(Watches::default());
         let engine = Engine::new(
             resolver.clone(),
@@ -183,6 +189,7 @@ impl World {
         .with_claims(claims.clone())
         .with_worktree_claims(worktree_claims.clone())
         .with_lease_lapses(lapses.clone())
+        .with_unread_contexts(unread_contexts.clone())
         .with_watches(watches.clone());
         World {
             git,
@@ -203,6 +210,7 @@ impl World {
             claims,
             worktree_claims,
             lapses,
+            unread_contexts: Mutex::new(unread_contexts),
             watches: Mutex::new(watches),
             submitter: None,
             resolver,
@@ -224,7 +232,7 @@ impl World {
     }
 
     /// A world as `new` makes it holding every version of flume's own
-    /// kinds, change@4 to change@13, chore@2 and fix@2 among them, its fake
+    /// kinds, change@4 to change@15, chore@4 and fix@4 among them, its fake
     /// agent mapping `full`, which those give each stage's agent, to `full`
     /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     pub fn with_every_own_version() -> World {
@@ -265,6 +273,12 @@ impl World {
         .with_claims(self.claims.clone())
         .with_worktree_claims(self.worktree_claims.clone())
         .with_lease_lapses(self.lapses.clone())
+        .with_unread_contexts(
+            self.unread_contexts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        )
         .with_watches(
             self.watches
                 .lock()
@@ -304,6 +318,10 @@ impl World {
             .watches
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(Watches::default());
+        *self
+            .unread_contexts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::default();
     }
 
     /// How many events the store of `local` and the store of the host took,
@@ -315,6 +333,27 @@ impl World {
             host.events().len(),
             host.records().len(),
         )
+    }
+
+    /// flume host starts again, and the place reads from its events as it
+    /// stood, but for what no event says and flume reads again from
+    /// elsewhere, as [`unsaid`] lists it: the last look at an agent, or
+    /// whether an end's delivery is recorded
+    /// (each-event-of-a-place-holds-its-own-facts).
+    pub fn restarts_as_it_stood(&self, place: &PlaceId) -> Result<(), String> {
+        let before = self.held(place).ok_or("no held state")?;
+        self.restart();
+        let mut after = self
+            .held(place)
+            .ok_or("the place's held state was lost in a restart")?;
+        unsaid(&before, &mut after);
+        match differences(&after, &before) {
+            differ if differ.is_empty() => Ok(()),
+            differ => Err(format!(
+                "after a restart the place's events alone say {}",
+                differ.join(", ")
+            )),
+        }
     }
 
     /// flume host starts again after a stop that ended a call at a gate of
@@ -683,7 +722,7 @@ impl World {
 fn newest(kind: &Kind) -> bool {
     matches!(
         (kind.name.as_str(), kind.version),
-        ("change", 4..=13) | ("chore", 2) | ("fix", 2)
+        ("change", 4..=15) | ("chore" | "fix", 2..=4)
     )
 }
 
@@ -704,11 +743,20 @@ pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stag
         makes: vec![],
         repeats: false,
         hibernates: false,
+        standing: None,
+        context: None,
     }
 }
 
-/// A kind of a repository's or a launch's, at version 1.
-pub fn kind(name: &str, lands: bool, stages: Vec<Stage>) -> Kind {
+/// A kind of a repository's or a launch's, at version 1. One that lands
+/// nothing ends in a manual stage where that stage delivers something, so its
+/// place stands for its caller's word at its end and a scenario reads it there;
+/// [`ends_by_itself`] gives the kind that asks for no word
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub fn kind(name: &str, lands: bool, mut stages: Vec<Stage>) -> Kind {
+    if let Some(last) = stages.last_mut().filter(|_| !lands) {
+        last.policy = Policy::Manual;
+    }
     Kind {
         name: name.into(),
         version: 1,
@@ -720,6 +768,7 @@ pub fn kind(name: &str, lands: bool, stages: Vec<Stage>) -> Kind {
         stages,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -728,35 +777,64 @@ pub fn kind(name: &str, lands: bool, stages: Vec<Stage>) -> Kind {
 /// kinds profile gives it: `text` its table spelled alone, which the fake
 /// kinds reads back through weir's crate, landing where `text` says
 /// `lands = true`, and `stages` each stage-template state's parameters by
-/// its path.
+/// its path. Each stage of one that lands nothing is manual, as [`kind`]'s
+/// last is.
 pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Kind {
+    let lands = text.contains("lands = true");
+    let policy = match lands {
+        true => Policy::Auto,
+        false => Policy::Manual,
+    };
     Kind {
         name: name.into(),
         version: 1,
         branch_prefix: name.into(),
         starts_unready: false,
-        lands: text.contains("lands = true"),
+        lands,
         agents: KindSettings::default(),
         label: None,
         stages: vec![],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: Some(KindStatechart {
             title: name.into(),
             text: text.into(),
             stages: stages
                 .into_iter()
-                .map(|(path, stage)| (path.to_string(), stage))
+                .map(|(path, stage)| (path.to_string(), ChartStage { policy, ..stage }))
                 .collect(),
         }),
     }
+}
+
+/// `kind` with each stage that delivers something auto, so a place of one that
+/// lands nothing is over at its end with no caller's word
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done).
+pub fn ends_by_itself(mut kind: Kind) -> Kind {
+    for stage in &mut kind.stages {
+        if !stage.deliverables.is_empty() && !stage.proposes() {
+            stage.policy = Policy::Auto;
+        }
+    }
+    for stage in kind
+        .statechart
+        .iter_mut()
+        .flat_map(|of| of.stages.values_mut())
+    {
+        stage.policy = Policy::Auto;
+    }
+    kind
 }
 
 /// A stage template's parameters: `agents`, joined by all, delivering
 /// `deliverable`, its sessions' prompt `prompt`.
 pub fn chart_stage(agents: ChartAgents, deliverable: Deliverable, prompt: &str) -> ChartStage {
     ChartStage {
+        policy: Policy::Auto,
         command: None,
+        standing: None,
+        context: None,
         agents,
         join: Join::All,
         deliverables: vec![deliverable],
@@ -898,6 +976,16 @@ impl World {
             .iter()
             .find(|held| held.name == stage)
             .map(|held| held.state)
+    }
+
+    /// Has the place `id` kept once its work is over, by a file that nobody
+    /// committed, so its held state is read after its end.
+    pub fn keeps(&self, id: &PlaceId) {
+        let holds = Holds {
+            untracked: vec!["kept.txt".into()],
+            ..Holds::default()
+        };
+        self.place.set_holds(&id.0, holds);
     }
 
     /// The prompt the start under `identity` was opened with.
@@ -1138,7 +1226,9 @@ pub const OFFERED_DRIVE: &str = "drv-offers";
 /// ([`World::keep_clone`]).
 pub const OFFERED: &str = "acme/atlas";
 
-/// One offer of planning's, as `v1.LaunchOffered` gives it: by default
+/// One offer of planning's, as `v1.LaunchOffered` gives it, or as
+/// `v7.LaunchOffered` does where it holds `parameters`, or as
+/// `v9.LaunchOffered` does where it holds `work`: by default
 /// the kind `fix` named `store-drives` in `acme/atlas` on `main`, with a
 /// brief, in no stream named, at priority 0.
 #[derive(Clone, Debug)]
@@ -1155,6 +1245,15 @@ pub struct Offer {
     pub priority: i64,
     pub intent: Option<String>,
     pub hold_submission: bool,
+    /// Version 7's `parameters`, text or null. None in version 1.
+    pub parameters: Option<serde_json::Value>,
+    /// The name of version 9's `planned_work`, a bolt's for a base place and
+    /// else a unit's, whose id [`made_up_work_id`] gives. None in versions 1
+    /// and 7.
+    pub work: Option<String>,
+    /// The commit of version 9's `saved`, saved under lease 1 of
+    /// `launch-saved`.
+    pub saved: Option<String>,
 }
 
 impl Offer {
@@ -1174,29 +1273,54 @@ impl Offer {
             priority: 0,
             intent: None,
             hold_submission: false,
+            parameters: None,
+            work: None,
+            saved: None,
         }
     }
 
-    /// `v1.LaunchOffered` of the offer.
+    /// `v1.LaunchOffered` of the offer, `v7.LaunchOffered` or
+    /// `v9.LaunchOffered`.
     pub fn event(&self) -> Event {
-        Event::read(
-            "v1.LaunchOffered",
-            serde_json::json!({
-                "launch": self.launch,
-                "lease": self.lease,
-                "expires_at": rfc3339_of(self.expires_at),
-                "repository": self.repository,
-                "kind": self.kind,
-                "name": self.name,
-                "brief": self.brief,
-                "base": self.base,
-                "stream": self.stream,
-                "priority": self.priority,
-                "intent": self.intent,
-                "hold_submission": self.hold_submission,
-            }),
-        )
-        .unwrap_or_else(|refused| panic!("an offer that fits its schema: {refused}"))
+        let mut args = serde_json::json!({
+            "launch": self.launch,
+            "lease": self.lease,
+            "expires_at": rfc3339_of(self.expires_at),
+            "repository": self.repository,
+            "kind": self.kind,
+            "name": self.name,
+            "brief": self.brief,
+            "base": self.base,
+            "stream": self.stream,
+            "priority": self.priority,
+            "intent": self.intent,
+            "hold_submission": self.hold_submission,
+        });
+        let name = match &self.parameters {
+            parameters if self.work.is_some() || self.saved.is_some() => {
+                args["parameters"] = parameters.clone().unwrap_or_default();
+                let fields = args.as_object_mut().expect("an object");
+                fields.remove("hold_submission");
+                if let Some(work) = &self.work {
+                    let id = made_up_work_id(work);
+                    let type_ = if self.kind == "train" { "bolt" } else { "unit" };
+                    args["planned_work"] = serde_json::json!({"type": type_, "id": id});
+                }
+                if let Some(head) = &self.saved {
+                    args["saved"] = serde_json::json!({
+                        "head": head, "launch": "launch-saved", "lease": 1, "stage": "code",
+                    });
+                }
+                name_of::<v9::LaunchOffered>()
+            }
+            Some(parameters) => {
+                args["parameters"] = parameters.clone();
+                name_of::<v7::LaunchOffered>()
+            }
+            None => name_of::<v1::LaunchOffered>(),
+        };
+        Event::read(name, args)
+            .unwrap_or_else(|refused| panic!("an offer that fits its schema: {refused}"))
     }
 }
 

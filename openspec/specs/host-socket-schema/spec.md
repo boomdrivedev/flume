@@ -166,7 +166,7 @@ A drive's `id`, in `Drives` and in `Repositories`, SHALL be a string of 1 to 128
 #### Scenario: The socket's versions and names
 
 - **WHEN** the test `the_sockets_versions_and_names_are_weirs` reads the versions and the names that flume-host-socket gives
-- **THEN** the versions are 1 to 8, and the names are `v1.Capacity`, `v2.Drives`, `v2.Repositories`, `v3.DriveRepositories`, `v4.Capacity`, `v4.Spoken`, `v5.Versions`, `v6.DriveFollows`, `v7.DriveFollows`, `v8.DrivePhases` and `v8.Drives`
+- **THEN** the versions are 1 to 10, and the names are `v1.Capacity`, `v2.Drives`, `v2.Repositories`, `v3.DriveRepositories`, `v4.Capacity`, `v4.Spoken`, `v5.Versions`, `v6.DriveFollows`, `v7.DriveFollows`, `v8.DrivePhases`, `v8.Drives`, `v9.Kinds`, `v10.RelayAsked`, `v10.RelayEnded`, `v10.RelayKeys`, `v10.RelayLeft`, `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen` and `v10.Terminals`
 
 ### Requirement: Version 3 holds one drive's registered repositories
 
@@ -402,9 +402,42 @@ The schema of flume host's socket SHALL be `sockets/flume-host/` of the copy of 
 #### Scenario: weir reads the schema
 
 - **WHEN** the test `the_generated_rust_is_what_weir_writes` reads the pinned copy's `sockets/flume-host/` through `weir_schema` in a store's form
-- **THEN** weir refuses nothing, and reads versions 1 to 8
+- **THEN** weir refuses nothing, and reads versions 1 to 10
 
 #### Scenario: No schema folder of flume's own
 
 - **WHEN** the test `the_crate_holds_no_schema_of_its_own` reads `crates/flume-host-socket/`
 - **THEN** it holds no `schema/` folder and no file whose name ends `.schema.json`
+
+### Requirement: Version 9 holds the host's kinds
+
+Version 9 SHALL hold one message, `Kinds`, which names `boomdrive.host.report` and requires `kinds`, at most 256, each requiring `kind`, a whole identity, `hash`, `sha256:` and 64 hex digits, and `label`, 1 to 64 characters or null.
+
+#### Scenario: The message and its examples
+
+- **WHEN** the test `version_nine_holds_the_kinds_alone` reads version 9
+- **THEN** it holds `Kinds` alone, naming `boomdrive.host.report`, and each example passes the check and comes back from its Rust type as the same JSON
+
+#### Scenario: Kinds that read and kinds that do not
+
+- **WHEN** the test `version_nines_kinds_take_their_forms` checks no kind, a kind with no label, a label of 64 characters, names of 64 characters and 256 kinds, then 257 kinds, a kind with no version or version 0, a name or a label of 65 characters, an empty label, a kind with no `label`, a short hash, and a field `drive` beside `kinds`
+- **THEN** the check takes the first five and refuses each of the rest, naming `v9.Kinds` and the place
+
+### Requirement: Version 10 holds the messages of a terminal's relay
+
+Version 10 SHALL hold eight messages: `RelayAsked`, `RelayKeys` and `RelayLeft`, which name `boomdrive.account.write`, and `RelayOffered`, `RelayRefused`, `RelayScreen`, `RelayEnded` and `Terminals`, which name `boomdrive.host.report`.
+
+#### Scenario: The messages and their examples
+
+- **WHEN** the test `version_ten_holds_the_messages_of_a_relay` reads version 10
+- **THEN** it holds the eight alone, each naming its permission, and each example passes the check and comes back from its Rust type as the same JSON
+
+#### Scenario: Parts out of their form
+
+- **WHEN** the test `version_tens_messages_take_their_forms` checks messages each with one part out of its form, a short key, nonce or signature, a place that is no id of the store, a key of another spelling, a reason that is no lowercase words joined by `_` or is over 64 characters, a number below 0 and a sealed line past its limit among them
+- **THEN** the check refuses each, naming the message and the part
+
+#### Scenario: A reason that no list names yet
+
+- **WHEN** the test `a_relays_reasons_can_grow` checks a `RelayRefused` and a `RelayEnded` whose reason is a word that the form does not name
+- **THEN** the check takes each

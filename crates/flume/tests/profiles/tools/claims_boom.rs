@@ -4,8 +4,10 @@
 //! owner, and a scratch repository whose remote `boom repo add` registers
 //! (tools-at-their-pinned-versions,
 //! a-stage-that-proposes-waits-on-the-persons-round-in-boom,
-//! a-reader-keeps-its-own-position). An agent proposes under an origin;
-//! ada notes, sends back and accepts; the agent withdraws; ada notes an
+//! a-reader-keeps-its-own-position,
+//! an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
+//! An agent proposes under an origin;
+//! ada proposes, notes, sends back and accepts; the agent withdraws; ada notes an
 //! accepted version and sends her notes by `boom send --person ada`,
 //! which signs nothing; each as its scenario asks, by boom's own commands.
 //!
@@ -24,7 +26,9 @@ use base64::Engine as _;
 use ed25519_dalek::{Signer as _, SigningKey};
 use flume::profiles::claims::boom::{Boom, KINDS};
 use flume_conformance::scenario::pass_all;
-use flume_conformance::seams::claim_store::{self, ClaimStoreHarness, Made, SendMade, Served};
+use flume_conformance::seams::claim_store::{
+    self, ClaimStoreHarness, IntentMade, Made, SendMade, Served,
+};
 use flume_seams::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256, Sha512};
@@ -320,6 +324,11 @@ cat "$d/sig.$n"
     /// The narrative `the-cache` proposed by an agent under the origin of
     /// `place`: its version, `the-cache@<version>`.
     fn proposed(&self, place: &str) -> (String, String) {
+        self.proposed_by(place, ["--provenance", "run-1"])
+    }
+
+    /// The same, proposed as `by` names its author.
+    fn proposed_by(&self, place: &str, by: [&str; 2]) -> (String, String) {
         let body = self.folder.join("the-cache.md");
         fs::write(&body, BODY).expect("the narrative's body");
         let answer = self.boom(&[
@@ -331,14 +340,61 @@ cat "$d/sig.$n"
             &body.to_string_lossy(),
             "--origin",
             &Harness::origin(place),
-            "--provenance",
-            "run-1",
+            by[0],
+            by[1],
         ]);
         let version = answer["version"]
             .as_str()
             .unwrap_or_else(|| panic!("a proposal with no version: {answer}"))
             .to_string();
         (version.clone(), format!("the-cache@{version}"))
+    }
+
+    /// The intent `name` proposed by an agent with `subject` and, where
+    /// given, `body`: its version.
+    fn intent_proposed(&self, name: &str, subject: &str, body: Option<&str>) -> String {
+        let file = self.folder.join("intent.md");
+        let file_arg = file.to_string_lossy().into_owned();
+        let mut args = vec!["intent", "propose", name, subject, "--provenance", "run-1"];
+        if let Some(body) = body {
+            fs::write(&file, body).expect("the intent's body");
+            args.extend(["--body", &file_arg]);
+        }
+        Harness::version_of(&self.boom(&args))
+    }
+
+    /// The narrative `claim` proposed by an agent under the intent `name`:
+    /// its version, `<claim>@<version>`.
+    fn claim_under(&self, name: &str, claim: &str) -> String {
+        self.narrative(claim, ["--intent", name])
+    }
+
+    /// The narrative `claim` proposed by an agent with the flag and value of
+    /// `under`: its version, `<claim>@<version>`.
+    fn narrative(&self, claim: &str, under: [&str; 2]) -> String {
+        let body = self.folder.join("under.md");
+        fs::write(&body, BODY).expect("the narrative's body");
+        let answer = self.boom(&[
+            "propose",
+            "narrative",
+            claim,
+            claim,
+            "--body",
+            &body.to_string_lossy(),
+            under[0],
+            under[1],
+            "--provenance",
+            "run-1",
+        ]);
+        format!("{claim}@{}", Harness::version_of(&answer))
+    }
+
+    /// The version that a proposal's answer names.
+    fn version_of(answer: &Value) -> String {
+        answer["version"]
+            .as_str()
+            .unwrap_or_else(|| panic!("a proposal with no version: {answer}"))
+            .to_string()
     }
 
     fn key_arg(&self) -> String {
@@ -478,6 +534,18 @@ impl ClaimStoreHarness for Harness {
         }
     }
 
+    fn persons(&self) -> Made {
+        let (_, target) = self.proposed_by("study--persons", ["--key", &self.key_arg()]);
+        Made {
+            origin: Harness::origin("study--persons"),
+            drive: DRIVE.into(),
+            round: RoundRead::Waiting {
+                versions: vec![target],
+            },
+            between: (0, 0),
+        }
+    }
+
     fn accepted(&self) -> Made {
         let (_, target) = self.proposed("study--accepted");
         let from = now();
@@ -523,6 +591,27 @@ impl ClaimStoreHarness for Harness {
         let mut act = act("sent_back", Some("ada"), &answer, &target);
         act.notes = vec![note];
         Harness::ended("study--sent-back", RoundEnd::SentBack, act, from)
+    }
+
+    fn sent_back_behind(&self) -> (String, Made, String) {
+        let (_, target) = self.proposed("study--behind");
+        let from = now();
+        let words = "say it in one page";
+        let answer = self.boom(&[
+            "reject",
+            &target,
+            "--send-back",
+            "--reason",
+            words,
+            "--key",
+            &self.key_arg(),
+        ]);
+        let mut act = act("sent_back", Some("ada"), &answer, &target);
+        act.reason = Some(words.into());
+        let made = Harness::ended("study--behind", RoundEnd::SentBack, act, from);
+        let origin = Harness::origin("study--behind");
+        let waits = self.narrative("another", ["--origin", &origin]);
+        (target, made, waits)
     }
 
     fn withdrawn(&self) -> Made {
@@ -581,14 +670,73 @@ impl ClaimStoreHarness for Harness {
         "nowhere".into()
     }
 
+    fn intent(&self) -> IntentMade {
+        let name = "checkout-is-quick";
+        let version = self.intent_proposed(name, "Checkout takes under a minute.", Some(BODY));
+        self.boom(&["intent", "accept", name, "--key", &self.key_arg()]);
+        let accepted = self.claim_under(name, "the-pages");
+        self.boom(&["accept", &accepted, "--key", &self.key_arg()]);
+        self.claim_under(name, "the-payments");
+        IntentMade {
+            name: name.into(),
+            drive: DRIVE.into(),
+            read: IntentRead::Read {
+                words: Some(IntentWords {
+                    text: format!("Checkout takes under a minute.\n\n{BODY}"),
+                    version,
+                }),
+                claims: vec![accepted],
+            },
+        }
+    }
+
+    fn intent_waiting(&self) -> IntentMade {
+        self.intent_proposed("search-is-quick", "Search answers at once.", None);
+        IntentMade {
+            name: "search-is-quick".into(),
+            drive: DRIVE.into(),
+            read: IntentRead::Read {
+                words: None,
+                claims: vec![],
+            },
+        }
+    }
+
+    fn intent_unreadable(&self) -> (String, String) {
+        ("checkout-is-quick".into(), "nowhere".into())
+    }
+
     fn kinds(&self) -> Vec<String> {
         KINDS.iter().map(|kind| kind.to_string()).collect()
     }
 }
 
 /// The claims-profile spec's "The claim store scenarios against boom", the
-/// sends after a position among them.
+/// sends after a position and an intent's read among them.
 #[test]
 fn the_boom_profile_passes_the_claim_store_scenarios() {
     pass_all("claim store", &claim_store::scenarios(), Harness::new);
+}
+
+/// flume host watches the files that the profile names: an entry of the
+/// store changes them, and a read of a round does not.
+#[test]
+fn an_entry_moves_the_files_of_the_store_and_a_read_does_not() {
+    let harness = Harness::new();
+    let stand = || -> Vec<_> {
+        let files = harness.seam().files(DRIVE).into_iter();
+        let read = files.map(|file| fs::metadata(file).ok());
+        read.map(|read| read.map(|read| (read.len(), read.modified().ok())))
+            .collect()
+    };
+    let before = stand();
+    assert!(before[0].is_some(), "the store's log stands");
+    harness.proposed("study--moves");
+    let proposed = stand();
+    assert_ne!(proposed, before, "an entry changes them");
+    let read = harness
+        .seam()
+        .round(&Harness::origin("study--moves"), DRIVE);
+    assert!(matches!(read, RoundRead::Waiting { .. }), "{read:?}");
+    assert_eq!(stand(), proposed, "a read changes none");
 }

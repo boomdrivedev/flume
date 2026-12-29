@@ -54,9 +54,10 @@ use super::{
 };
 use crate::commands::print::copies_lines;
 use crate::host::process::{parent_executable, program_path};
-use crate::messages::{self, Message, Untaken};
+use crate::messages::{self, Message, Took, Untaken};
 use flume_core::{
-    read_record, variable_digest, Answer, CopiesStatus, Engine, Refresh, RECORD_VARIABLE,
+    question_notes, read_record, variable_digest, Answer, CopiesStatus, Engine, Refresh,
+    RECORD_VARIABLE,
 };
 use flume_seams::{ModeBegan, PlaceId, Secret, StartRecord, Unsettled};
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,15 @@ use std::time::Duration;
 /// The variable Claude Code gives a hook naming the plugin's own
 /// directory.
 pub const PLUGIN_ROOT: &str = "CLAUDE_PLUGIN_ROOT";
+
+/// The event of a prompt submitted, whose hook asks the core by the
+/// prompt's key and never with its words
+/// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+const PROMPTED: &str = "user-prompt-submit";
+
+/// What a prompt of the session's inbox and the word of a task's end begin
+/// with, which no person typed.
+const NOT_TYPED: [&str; 2] = ["<cross-session-message", "<task-notification"];
 
 /// The hooks' events, by the word `flume hook` takes for each and the
 /// event Claude Code names.
@@ -128,6 +138,10 @@ pub fn fragments() -> Vec<(&'static str, String)> {
         (
             "a SessionStart hook's context given the session",
             "case\"SessionStart\":if(Y.additionalContext=e.hookSpecificOutput.additionalContext,".into(),
+        ),
+        (
+            "a UserPromptSubmit hook's context given with the prompt",
+            "case\"UserPromptSubmit\":Y.additionalContext=e.hookSpecificOutput.additionalContext,".into(),
         ),
         (
             "a PreToolUse hook's refusal, its reason the tool's error",
@@ -241,6 +255,13 @@ impl Start {
             agent,
             secret,
         })
+    }
+
+    /// Whether this start's run asked a question, by what flume notes of it
+    /// in the place's own folder.
+    fn asked_a_question(&self) -> bool {
+        self.own()
+            .is_ok_and(|own| Path::new(&question_notes(&own.folder, own.agent)).is_file())
     }
 
     /// Leaves `word` for flume host and tells it so. A file of another start
@@ -366,6 +387,10 @@ pub enum Word {
     Failed {
         failure: Failure,
         last_words: String,
+        /// The transcript's length in bytes when the hook ran; none in the
+        /// word of an earlier flume.
+        #[serde(default)]
+        after: Option<u64>,
     },
     /// The session ended.
     Ended { reason: String },
@@ -377,9 +402,9 @@ pub enum Word {
 
 /// Writes what the message `id` of the start `agent` says to the start's
 /// record in the place's own `folder`, as flume host takes the message in:
-/// written again, it changes nothing more. Whether the core is to take the
-/// account's reading from the record now.
-pub fn take(folder: &str, agent: &str, id: &str, said: &Value) -> Result<bool, Untaken> {
+/// written again, it changes nothing more. What the core is to look at in
+/// the record now.
+pub fn take(folder: &str, agent: &str, id: &str, said: &Value) -> Result<Took, Untaken> {
     let word: Word =
         serde_json::from_value(said.clone()).map_err(|error| Untaken::Unread(error.to_string()))?;
     let record = Record::named(folder, agent);
@@ -404,19 +429,24 @@ pub fn take(folder: &str, agent: &str, id: &str, said: &Value) -> Result<bool, U
         Word::Failed {
             failure,
             last_words,
+            after,
         } => record
             .set_failure(failure)
-            .and_then(|()| record.set_last_words(last_words)),
+            .and_then(|()| record.set_last_words(last_words, *after)),
         Word::Ended { reason } => record.mark_ended(reason),
         Word::Refused { act } => record.refuse(id, act),
         Word::Windows { windows } => {
             return record
                 .keep_windows(windows)
+                .map(|kept| if kept { Took::Windows } else { Took::Older })
                 .map_err(|error| Untaken::Failed(format!("{}: {error}", record.dir().display())));
         }
     };
     written
-        .map(|()| false)
+        .map(|()| match word {
+            Word::Failed { .. } => Took::Failure,
+            _ => Took::Word,
+        })
         .map_err(|error| Untaken::Failed(format!("{}: {error}", record.dir().display())))
 }
 
@@ -450,7 +480,14 @@ pub fn compare(
             Some(_) => {}
         }
     }
-    let counted = program_path(&recorded.program, path).map(|file| wrapper::counted(&file));
+    // The program itself counts where a host's script of its name stands
+    // before it, since a listed start passes over the script.
+    let itself = wrapper::itself(&recorded.program, path).ok().flatten();
+    let counted = program_path(&recorded.program, path).map(|file| {
+        let mut counted = wrapper::counted(&file);
+        counted.extend(itself.iter().flat_map(|file| wrapper::counted(file)));
+        counted
+    });
     if let (Some(counted), Some(ran)) = (counted, ran) {
         let ran = ran.canonicalize().unwrap_or_else(|_| ran.to_path_buf());
         unsettled.program = !counted.contains(&ran);
@@ -702,9 +739,10 @@ fn denied(reason: &str) -> String {
 
 /// What the hook for `event` with `input` needs of the core, which flume
 /// host answers for the hook's process: the status line, what waits on a
-/// session that flume did not start, the refusal of a call to a remote, and
-/// the words that a stop is blocked with. Nothing for each other hook. It
-/// writes nothing.
+/// session that flume did not start, the refusal of a call to a remote,
+/// the words that a stop is blocked with, and the ways to take a prompt
+/// that a person typed while the agent's question is open, by the prompt's
+/// key alone. Nothing for each other hook.
 pub fn answered(
     event: &str,
     input: &str,
@@ -729,6 +767,19 @@ pub fn answered(
             }
             _ => String::new(),
         }),
+        (PROMPTED, Some(agent)) => {
+            let secret = start.secret.as_deref().unwrap_or_default();
+            let words = build()?.prompt_typed(agent, secret, input);
+            Ok(words.map_or_else(String::new, |words| {
+                json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": "UserPromptSubmit",
+                        "additionalContext": words,
+                    }
+                })
+                .to_string()
+            }))
+        }
         ("pre-tool-use", Some(_)) => {
             let input: Value = serde_json::from_str(input).unwrap_or(Value::Null);
             let line = input["tool_input"]["command"].as_str().unwrap_or_default();
@@ -752,7 +803,7 @@ pub fn hook(
     start: &Start,
     build: &dyn Fn() -> Result<Engine, String>,
 ) -> String {
-    hook_asking(event, input, start, &|| {
+    hook_asking(event, input, start, &|input| {
         answered(event, input, start, build)
     })
 }
@@ -760,22 +811,25 @@ pub fn hook(
 /// What the hook for `event` does with `input`, in the start `start`
 /// names: the JSON Claude Code reads, or nothing. What it has to say it
 /// leaves for flume host as a message ([`Word`]), and what it needs of the
-/// core `asks` gives ([`answered`]), or why it gave nothing, which is then
-/// not done. Outside an agent flume started it does nothing, but
+/// core `asks` gives for the input that it is handed ([`answered`]), the
+/// event's own or a submitted prompt's key, or why it gave nothing, which is
+/// then not done. Outside an agent flume started it does nothing, but
 /// SessionStart, which gives the session what waits on it
 /// ([`caller_session_start`]); it never fails.
 pub fn hook_asking(
     event: &str,
     input: &str,
     start: &Start,
-    asks: &dyn Fn() -> Result<String, String>,
+    asks: &dyn Fn(&str) -> Result<String, String>,
 ) -> String {
-    let asked = || {
-        asks().unwrap_or_else(|why| {
+    let asked_of = |input: &str| {
+        asks(input).unwrap_or_else(|why| {
             start.unanswered(why);
             String::new()
         })
     };
+    let given = input;
+    let asked = || asked_of(given);
     if event == status_line::EVENT {
         return match (&start.place, &start.agent) {
             (Some(_), Some(_)) => asked(),
@@ -816,10 +870,12 @@ pub fn hook_asking(
             let _ = ack_started(start, &started);
             String::new()
         }
-        "user-prompt-submit" if !subagent => {
+        PROMPTED if !subagent => {
+            let prompt = as_received(&text("prompt"));
+            let key = digest(&prompt);
             let acked = ack_received(
                 start,
-                &digest(&as_received(&text("prompt"))),
+                &key,
                 input[mode::FIELD].as_str(),
                 &text("session_id"),
                 &text("transcript_path"),
@@ -830,7 +886,11 @@ pub fn hook_asking(
                 Err(Unacked::Mode(words)) => {
                     json!({ "decision": "block", "reason": words }).to_string()
                 }
-                _ => String::new(),
+                _ if NOT_TYPED.iter().any(|sent| prompt.starts_with(sent)) => String::new(),
+                // Only a run that asked a question has one open, so no other
+                // prompt waits on flume host.
+                _ if !start.asked_a_question() => String::new(),
+                _ => asked_of(&key),
             }
         }
         "pre-tool-use" => match input["tool_name"].as_str() {
@@ -917,9 +977,12 @@ pub fn hook_asking(
                     (None, false) => format!("the turn failed: {error}"),
                     (None, true) => "the turn failed".to_string(),
                 };
+                let transcript = text("transcript_path");
                 let left = own.leave(&Word::Failed {
                     failure,
                     last_words: words,
+                    after: (!transcript.is_empty())
+                        .then(|| transcript::length(Path::new(&transcript))),
                 });
                 if let Err(why) = left {
                     start.unanswered(why);
@@ -1091,10 +1154,13 @@ mod tests {
         // native `bin/.claude-wrapped` beside it, and the hook runs as the
         // direct child of that process: that is the program, the
         // terminal's file and the record's alike. A `claude` of another
-        // folder first on PATH, a plain script that runs the program from
-        // another folder, and a process that runs another file are still
-        // another program
+        // folder first on PATH that is no shell script, a shell script with
+        // no other `claude` behind it, and a process that runs another file
+        // are still another program
         // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+        // A host's shell script first on PATH is passed over for the program
+        // behind it, as a listed start passes over it
+        // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
         let scratch =
             std::env::temp_dir().join(format!("flume-hook-program-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&scratch);
@@ -1179,8 +1245,7 @@ mod tests {
             compare(&recorded, &secret, |_| None, Some(ran), path, "a session")
         };
         let found = ran.map(|ran| (ran.canonicalize().ok(), compared(&ran, &hooks)));
-        std::fs::write(scratch.join("other/claude"), "#!/bin/sh\nexit 0\n")
-            .expect("another program");
+        std::fs::copy(&bash, scratch.join("other/claude")).expect("another program");
         let first_another = compared(
             &native,
             &format!("{}:{hooks}", scratch.join("other").display()),
@@ -1192,10 +1257,9 @@ mod tests {
                 package.display()
             ),
         );
-        let a_plain_script = compared(
-            &native,
-            &format!("{}:{packaged}", scratch.join("account/bin").display()),
-        );
+        let account = scratch.join("account/bin").display().to_string();
+        let script_passed_over = compared(&native, &format!("{account}:{packaged}"));
+        let script_alone = compared(&native, &account);
         let runs_another = compared(&bash, &hooks);
         let _ = std::fs::remove_dir_all(&scratch);
 
@@ -1203,7 +1267,8 @@ mod tests {
         assert_eq!(file, Some(native), "the hook's parent runs .claude-wrapped");
         assert_eq!(unsettled, Unsettled::default());
         assert!(first_another.program, "a claude of another folder first");
-        assert!(a_plain_script.program, "a plain script of another folder");
+        assert!(!script_passed_over.program, "a script before the program");
+        assert!(script_alone.program, "a script with no program behind it");
         assert!(runs_another.program, "a process that runs another file");
     }
 }

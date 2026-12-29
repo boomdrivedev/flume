@@ -1,8 +1,8 @@
 use crate::{lock, Log};
 use flume_seams::{
-    Binding, BindingHeld, BindingRead, Charts, HeldFrom, Kind, KindIdentity, KindNamed,
-    KindSettings, KindStatechart, Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged,
-    Revision, Settings, SourceRead,
+    Binding, BindingHeld, BindingRead, Charts, ContextGives, ContextRead, ContextSource, HeldFrom,
+    Kind, KindIdentity, KindNamed, KindSettings, KindStatechart, Kinds, KindsRead, LockEntry,
+    LockRead, PackageRead, Packaged, Revision, Settings, SourceRead,
 };
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -48,6 +48,9 @@ struct KindsState {
     /// test sets one apart from its binding
     /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
     held_bindings: BTreeMap<String, BindingHeld>,
+    /// The sources of context that each repository names; none where a test
+    /// set nothing.
+    contexts: BTreeMap<String, ContextRead>,
     /// The texts read-named refuses, with why.
     unnamed: BTreeMap<String, String>,
     /// Each source's directory, by its path.
@@ -218,6 +221,60 @@ impl FakeKinds {
                 reason: reason.into(),
             },
         );
+    }
+
+    /// The source of context `name` of `repository`: `gives`, with the
+    /// plugin that it comes with.
+    pub fn set_source(
+        &self,
+        repository: &str,
+        name: &str,
+        gives: ContextGives,
+        plugin: Option<&str>,
+    ) {
+        let source = ContextSource {
+            gives,
+            plugin: plugin.map(str::to_string),
+        };
+        let mut state = lock(&self.state);
+        let read = state
+            .contexts
+            .entry(repository.into())
+            .or_insert(ContextRead::Read {
+                sources: BTreeMap::new(),
+            });
+        match read {
+            ContextRead::Read { sources } => {
+                sources.insert(name.into(), source);
+            }
+            ContextRead::CouldNotRead { .. } => {
+                let sources = BTreeMap::from([(name.to_string(), source)]);
+                *read = ContextRead::Read { sources };
+            }
+        }
+    }
+
+    /// The source `name` of `repository` is a command of `words`.
+    pub fn set_command_source(&self, repository: &str, name: &str, words: &[&str]) {
+        let run = words.iter().map(|word| word.to_string()).collect();
+        self.set_source(repository, name, ContextGives::Command { run }, None);
+    }
+
+    /// The source `name` of `repository` is a file that holds `text`.
+    pub fn set_file_source(&self, repository: &str, name: &str, text: &str) {
+        let gives = ContextGives::File {
+            path: format!("{name}.md"),
+            text: text.into(),
+        };
+        self.set_source(repository, name, gives, None);
+    }
+
+    /// `repository`'s sources of context cannot be read, for `reason`.
+    pub fn unreadable_context(&self, repository: &str, reason: &str) {
+        let reason = reason.into();
+        lock(&self.state)
+            .contexts
+            .insert(repository.into(), ContextRead::CouldNotRead { reason });
     }
 
     /// read-named refuses `text`, for `reason`; every other text is read
@@ -429,6 +486,17 @@ impl Kinds for FakeKinds {
                 }
             }
         }
+    }
+
+    fn read_context(&self, repository: &str) -> ContextRead {
+        self.log.push(format!("read_context {repository}"));
+        lock(&self.state)
+            .contexts
+            .get(repository)
+            .cloned()
+            .unwrap_or(ContextRead::Read {
+                sources: BTreeMap::new(),
+            })
     }
 
     /// The held text and the template's, each read through weir-kinds to

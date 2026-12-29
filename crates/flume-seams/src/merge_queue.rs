@@ -143,6 +143,19 @@ pub struct BranchHold {
     pub since: Seconds,
 }
 
+/// withdraw: the entry taken out of its queue, now or before; asked, where
+/// the merge queue takes it out later; decided, where the entry left the
+/// queue by landing or failing first; or refused, in the merge queue's
+/// words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Withdrawal {
+    Withdrawn,
+    Asked,
+    Decided,
+    Refused { reason: String },
+}
+
 /// read-request: whether the merge queue still holds a request that a
 /// submit opened and that it has not taken in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -535,6 +548,19 @@ pub struct SubmissionOf {
     /// The submission's number in its place, from 1, as the event of the
     /// merge queue's answer holds it.
     pub number: u32,
+    /// The one line that the work lands under, a Conventional Commits
+    /// subject, which the merge queue writes as given. None for a base
+    /// place whose launch gave no title. It tells no submission from another
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    pub subject: Option<String>,
+}
+
+impl SubmissionOf {
+    /// Whether `other` is this submission asked again: of the same place,
+    /// launch and number, whatever subject each has.
+    pub fn same_as(&self, other: &SubmissionOf) -> bool {
+        (&self.place, &self.launch, self.number) == (&other.place, &other.launch, other.number)
+    }
 }
 
 /// What launched a place.
@@ -557,6 +583,13 @@ pub enum LaunchedBy {
 /// its caller's whole call
 /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 pub trait MergeQueue: Send + Sync {
+    /// The name of the plugin that the merge queue gives an agent's
+    /// program, none by default
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    fn plugin(&self) -> Option<&str> {
+        None
+    }
+
     /// What `head` names submitted to the place's base, answered once the
     /// merge queue holds it, with no wait on its verdict: the place's
     /// branch at its worktree's head, from the place, or a branch named
@@ -602,6 +635,16 @@ pub trait MergeQueue: Send + Sync {
             })
     }
 
+    /// What the profile's subscription heard of `branch`, submitted to
+    /// `base`: its newest submission as [`MergeQueue::read_submission`]
+    /// gives it, or none where nothing it heard names the branch, for which
+    /// the merge queue is asked nothing. No answer where nothing is heard of
+    /// the repository, as for a profile with no subscription
+    /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+    fn heard(&self, _repository: &str, _base: &str, _branch: &str) -> Option<ReadAcross> {
+        None
+    }
+
     /// The entry `id` of `branch`'s queue, one a conflict named, with its
     /// state, whoever made it: none where the merge queue holds no such
     /// entry, or that it could not be read. It reads that entry alone,
@@ -613,6 +656,20 @@ pub trait MergeQueue: Send + Sync {
         SubmissionRead::CouldNotRead {
             reason: format!(
                 "its merge queue profile cannot read an entry by its id, so #{id} of {branch} is unread"
+            ),
+        }
+    }
+
+    /// The entry `id` of `base`'s queue taken out of it, whoever made it,
+    /// answered with no wait: withdrawn, also where it was before; asked,
+    /// where the merge queue takes it out later; decided, where it landed
+    /// or failed first; or refused, with the words
+    /// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait). A
+    /// profile that cannot withdraw refuses, saying so.
+    fn withdraw(&self, _repository: &str, base: &str, id: &str) -> Withdrawal {
+        Withdrawal::Refused {
+            reason: format!(
+                "its merge queue profile cannot withdraw an entry, so #{id} of {base} stays in its queue"
             ),
         }
     }
@@ -643,6 +700,20 @@ pub trait MergeQueue: Send + Sync {
     /// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
     /// a-host-fetches-only-for-an-act-even-under-load).
     fn base_lives(&self, repository: &str, base: &str) -> BaseLives;
+
+    /// Where `branch`, one that the merge queue opens from `base`, lives:
+    /// as [`MergeQueue::base_lives`] says, and where the host's copy holds
+    /// no ref of it to say so, where the merge queue would open it, read
+    /// from the copy of `base` with no call to a remote. So a computer that
+    /// never held the branch knows where to ask for it
+    /// (a-launch-granted-again-starts-from-its-base). This form takes it to
+    /// live where its base does.
+    fn branch_lives(&self, repository: &str, branch: &str, base: &str) -> BaseLives {
+        match self.base_lives(repository, branch) {
+            BaseLives::Unlanded => self.base_lives(repository, base),
+            lives => lives,
+        }
+    }
 
     /// Where `base`'s revision lives, as the host's copy holds it, with no
     /// call to a remote: what status, a settle and an offer's decision read
@@ -872,6 +943,17 @@ mod tests {
                 assert!(reason.contains("#1206 of main into train/x"), "{reason}");
             }
             other => panic!("the seam's default read the take {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_merge_queue_that_keeps_the_seams_default_withdraws_nothing() {
+        match Required.withdraw("r1", "main", "1205") {
+            Withdrawal::Refused { reason } => {
+                assert!(reason.contains("#1205 of main"), "{reason}");
+                assert!(reason.contains("cannot withdraw"), "{reason}");
+            }
+            other => panic!("the seam's default answered {other:?}"),
         }
     }
 

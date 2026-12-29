@@ -24,6 +24,11 @@ fn settings() -> Settings {
         keep_open: None,
         hibernate_after: None,
         drive_variables: None,
+        memories: Some(Memories::Program),
+        skills: None,
+        tools: None,
+        subagents: None,
+        plugins: None,
     }
 }
 
@@ -103,6 +108,8 @@ fn stage() -> Stage {
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
+        standing: None,
+        context: None,
     }
 }
 
@@ -118,6 +125,7 @@ fn kind() -> Kind {
         label: Some("operation".into()),
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -136,6 +144,7 @@ fn statechart_kind() -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: Some(KindStatechart {
             title: "Persona test".into(),
             text: "[kinds.persona]\ntitle = \"Persona test\"\n".into(),
@@ -143,7 +152,10 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.build".into(),
                     ChartStage {
+                        policy: Policy::Auto,
                         command: None,
+                        standing: None,
+                        context: None,
                         agents: ChartAgents::Entries(vec![settings(), Settings::default()]),
                         join: Join::Count(2),
                         deliverables: vec![Deliverable::Commits],
@@ -155,10 +167,14 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.test".into(),
                     ChartStage {
+                        policy: Policy::Auto,
                         command: None,
+                        standing: None,
+                        context: None,
                         agents: ChartAgents::Rule {
                             rule: "every-file".into(),
                             pattern: Some("personas/*.md".into()),
+                            names: Box::default(),
                         },
                         join: Join::All,
                         deliverables: vec![Deliverable::CommittedReport {
@@ -176,6 +192,23 @@ fn statechart_kind() -> Kind {
 
 /// What a run made: a spike by its address, a preview by the branch
 /// and revision that bring it up, and a line that is no object.
+/// A question asked as a set of one part, whose answers can be picked.
+fn asked_set() -> QuestionSet {
+    let set = serde_json::json!({ "questions": [{
+        "id": "who", "text": "Who may give a refund?", "answer": "one",
+        "options": [
+            { "id": "second", "label": "A second person", "detail": "Anyone else on support." }
+        ]
+    }] });
+    serde_json::from_value(set).expect("a set")
+}
+
+/// A pick in that set.
+fn picked() -> Answers {
+    let answers = serde_json::json!({ "who": { "options": ["second"], "words": "Not alone." } });
+    serde_json::from_value(answers).expect("the answers")
+}
+
 fn made() -> Vec<Made> {
     [
         r#"{"name":"spike","what":"spike","address":"https://forge.example/o/r/tree/spike/x?ref=a%2Fb"}"#,
@@ -277,6 +310,10 @@ pub(crate) fn held() -> HeldState {
             claims_origin: None,
             launch_id: None,
             take_up: None,
+            title: None,
+            goals: None,
+            intent_brief: None,
+            rules: vec![],
             id: PlaceId::new("/r/places/bump--one"),
             repository: "/r".into(),
             address: Some("acme/acme".into()),
@@ -351,6 +388,7 @@ pub(crate) fn held() -> HeldState {
                 head: Some(Revision::new("c3")),
                 report: Some("/s/conclusion.md".into()),
                 words: Some("which design?".into()),
+                set: Some(asked_set()),
                 needs: Some(StopKind::FoundWork),
                 addressee: Some("east/planner".into()),
                 last_words: Some("I could not sign in".into()),
@@ -459,9 +497,12 @@ pub(crate) fn held() -> HeldState {
                     pool_from: Some(PoolFrom::Stream),
                 }),
                 start_record: start_record(),
+                holds: None,
+                standing: None,
                 record: Some("record-1".into()),
                 prompt: prompt(),
                 begun_at: Some(75),
+                inbox: Some(true),
                 first_quiet: Some(100),
                 last_head: Revision::new("c3"),
                 last_head_move: 90,
@@ -536,6 +577,7 @@ pub(crate) fn held() -> HeldState {
                 observed: None,
                 outlives_since: None,
                 ended_quiet_at: None,
+                stop_asked: false,
             }),
             since: Some(120),
             session: None,
@@ -794,6 +836,10 @@ fn a_launch() {
         from_place: Some(PlaceId::new("/r/places/turn--east-ops")),
         drive: Some("drv-a".into()),
         take_up: Some(Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e")),
+        title: Some("A settle reads each place once".into()),
+        goals: Some("Ship the surfaces.\n".into()),
+        intent_brief: Some("The surfaces are quick".into()),
+        rules: vec!["b-rule@2".into(), "a-rule@1".into()],
         priority_from: PriorityFrom::Launch,
         id: Some("unit-7f3a".into()),
     });
@@ -833,6 +879,101 @@ fn a_launchs_id_and_its_take_up_round_trip() {
         over: Over::Dropped,
         words: Some("its caller dropped it".into()),
         head: Some(head),
+    });
+}
+
+#[test]
+fn a_launchs_title_round_trips() {
+    // A launch and a place that hold no title write none, so one kept
+    // before titles reads as one that holds none
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    let title = Some("A settle reads each place once".to_string());
+    let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
+    assert!(json.get("title").is_none(), "{json}");
+    round_trips(Launch::default());
+    round_trips(Launch {
+        title: title.clone(),
+        ..Launch::default()
+    });
+    let mut place = held().place;
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert!(json.get("title").is_none(), "{json}");
+    round_trips(place.clone());
+    place.title = title;
+    round_trips(place);
+}
+
+#[test]
+fn a_places_goals_and_intent_words_round_trip() {
+    // A launch and a place that hold neither write neither, so one kept
+    // before them reads as one that holds none.
+    let none = |json: &serde_json::Value| {
+        assert!(json.get("goals").is_none(), "{json}");
+        assert!(json.get("intent_brief").is_none(), "{json}");
+    };
+    none(&serde_json::to_value(Launch::default()).expect("a launch as JSON"));
+    round_trips(Launch::default());
+    let goals = "# Goals\n\nEach page is quick.\n".to_string();
+    let words = "The checkout is quick\n\nA buyer waits for nothing.".to_string();
+    round_trips(Launch {
+        intent: Some("checkout-is-quick".into()),
+        goals: Some(goals.clone()),
+        intent_brief: Some(words.clone()),
+        ..Launch::default()
+    });
+    let mut place = held().place;
+    none(&serde_json::to_value(&place).expect("a place as JSON"));
+    round_trips(place.clone());
+    place.goals = Some(GivenText {
+        from: TextFrom::Repository,
+        text: goals,
+        version: None,
+    });
+    place.intent_brief = Some(GivenText {
+        from: TextFrom::Claims,
+        text: words,
+        version: Some("93d0eae827c6".into()),
+    });
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert_eq!(json["goals"]["from"], "repository");
+    assert_eq!(json["intent_brief"]["from"], "claims");
+    round_trips(place);
+    assert_eq!(TextFrom::Launch.to_string(), "launch");
+}
+
+/// A launch and a place that name no rule write none, so one kept before
+/// rules reads as one that names none.
+#[test]
+fn a_launchs_rules_round_trip() {
+    let rules = vec!["b-rule@2".to_string(), "a-rule@1".to_string()];
+    let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
+    assert!(json.get("rules").is_none(), "{json}");
+    round_trips(Launch::default());
+    round_trips(Launch {
+        rules: rules.clone(),
+        ..Launch::default()
+    });
+    let mut place = held().place;
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert!(json.get("rules").is_none(), "{json}");
+    round_trips(place.clone());
+    place.rules = rules;
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert_eq!(json["rules"], serde_json::json!(["b-rule@2", "a-rule@1"]));
+    round_trips(place);
+}
+
+/// kinds-profile's "A kind kept by an older flume".
+#[test]
+fn a_kind_kept_with_no_type_reads() {
+    let kept = serde_json::to_value(kind()).expect("a kind as JSON");
+    assert!(kept.get("lands_as").is_none(), "{kept}");
+    let read: Kind = serde_json::from_value(kept).expect("a kind with no type");
+    assert_eq!(read, kind());
+    assert_eq!(read.lands_as, None);
+    round_trips(Kind {
+        lands_as: Some("feat".into()),
+        ..kind()
     });
 }
 
@@ -956,6 +1097,7 @@ fn a_held_state_with_a_command_stage() {
     // of each of the three kinds among its words.
     let mut kind = statechart_kind();
     let command = |program: CommandProgram| ChartStage {
+        policy: Policy::Auto,
         agents: ChartAgents::Entries(vec![]),
         join: Join::All,
         deliverables: vec![],
@@ -966,6 +1108,8 @@ fn a_held_state_with_a_command_stage() {
             program,
             arguments: vec!["--level".into(), "{{params}}".into()],
         }),
+        standing: None,
+        context: None,
     };
     if let Some(chart) = kind.statechart.as_mut() {
         chart.stages.insert(
@@ -1023,6 +1167,7 @@ fn a_held_state_with_a_command_stage() {
         ran: Some(Ran {
             exit: Some(2),
             output: "/r/places/update--one/.flume/ran/a/output.log".into(),
+            went_to: None,
         }),
         ..StageEnd::default()
     });
@@ -1052,9 +1197,26 @@ fn a_held_state_with_a_command_stage() {
     let json = serde_json::to_value(Ran {
         exit: None,
         output: "/o".into(),
+        went_to: None,
     })
     .unwrap();
     assert!(json.get("exit").is_none(), "{json}");
+    assert!(json.get("went_to").is_none(), "{json}");
+    assert_eq!(StageState::Exited.word(), "exited");
+    assert!(StageState::Exited.ends_a_run());
+    assert_eq!(StageState::of_outcome("exited"), None, "no outcome");
+    let taken = Ran {
+        exit: Some(4),
+        output: "/o".into(),
+        went_to: Some("passed".into()),
+    };
+    assert_eq!(
+        taken.taken().as_deref(),
+        Some("exited with 4, went to passed")
+    );
+    let json = serde_json::to_value(&taken).unwrap();
+    assert_eq!(json["went_to"], "passed");
+    round_trips(taken);
 
     // A place with no command stage and no parameters writes no command,
     // no parameters and no run.
@@ -1225,6 +1387,7 @@ fn a_held_state() {
                 made_from: 2,
                 boom: None,
             }),
+            answers: Some(picked()),
         });
     }
     round_trips(taking.clone());
@@ -1265,10 +1428,12 @@ fn a_held_state() {
         Phase::Gone {
             over: Over::Dropped,
             at: None,
+            stopped: None,
         },
         Phase::Gone {
             over: Over::Done,
             at: Some(200),
+            stopped: Some("the branch fix/a stays: git's words".into()),
         },
         Phase::Tidied {
             over: Over::Landed {
@@ -2723,6 +2888,7 @@ fn the_hosts_configuration_and_its_layers() {
             key: "streams.work.priority".into(),
             pin: "streams.work".into(),
         }],
+        left_out: None,
     };
     round_trips(configuration.clone());
     let json = serde_json::to_value(&configuration).unwrap();
@@ -2762,8 +2928,10 @@ impl Agent for Bare {
         &self,
         _folder: &str,
         _settings: &Settings,
+        _standing: Option<&str>,
         _mode: Option<&str>,
         _own: &BTreeMap<String, serde_json::Value>,
+        _holds: &crate::Held,
         _resume: Option<&str>,
         _env: &BTreeMap<String, String>,
         _place: &PlaceRef,
@@ -3387,6 +3555,8 @@ fn two_answers() -> HeldState {
                 }),
                 by: None,
                 key: None,
+                answers: Some(picked()),
+                typed: None,
             },
         ),
         stop_short(
@@ -3402,6 +3572,14 @@ fn two_answers() -> HeldState {
                 }),
                 by: None,
                 key: None,
+                answers: None,
+                typed: Some(TypedHeld {
+                    host: Some("build-host".into()),
+                    prompts: vec![TypedPrompt {
+                        words: "Hello.".into(),
+                        at: 395,
+                    }],
+                }),
             },
         ),
     ];
@@ -3428,6 +3606,7 @@ fn an_answer_being_taken() {
         handed: true,
         sent: Some(510),
         ask: None,
+        answers: None,
     });
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -3460,6 +3639,7 @@ fn an_answer_being_taken() {
         handed: false,
         sent: None,
         ask: None,
+        answers: None,
     };
     assert_eq!(
         serde_json::to_value(&bare).expect("a claim as JSON"),
@@ -3484,12 +3664,17 @@ fn two_answers_in_one_session() {
         json["ends"][0]["answer"],
         serde_json::json!({
             "words": "notes.md",
+            "answers": {"who": {"options": ["second"], "words": "Not alone."}},
             "act": "retry",
             "at": 300,
             "session": {"sent_at": 298, "received_at": 300},
         })
     );
     assert_eq!(json["ends"][1]["answer"]["act"], "message");
+    assert!(
+        json["ends"][1]["answer"].get("answers").is_none(),
+        "no picks"
+    );
     assert!(json["ends"][0].get("claim").is_none(), "none unclaimed");
     assert_ne!(state.ends[0].of.key(), state.ends[1].of.key());
     assert!(!state.ends[0].same(&state.ends[1].of));
@@ -3501,6 +3686,8 @@ fn two_answers_in_one_session() {
         session: None,
         by: None,
         key: None,
+        answers: None,
+        typed: None,
     });
 }
 
@@ -3516,6 +3703,8 @@ fn an_answer_with_who_gave_it_and_its_key() {
         session: None,
         by: Some("east/ops".into()),
         key: Some("stage/construct/1/ended-short".parse().expect("a key")),
+        answers: None,
+        typed: None,
     };
     round_trips(answer.clone());
     let json = serde_json::to_value(&answer).expect("the answer as JSON");
@@ -3999,6 +4188,149 @@ fn settings_take_drive_variables_whole() {
     round_trips(none);
 }
 
+/// The four lists of names read back unchanged, settings that name none
+/// write none, and a kind's and a repository's are added together, the
+/// kind's first and each name once
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[test]
+fn settings_add_their_names_together() {
+    let names = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
+    let kind = Settings {
+        skills: names(&["one"]),
+        tools: names(&["search"]),
+        subagents: names(&["Explore"]),
+        ..Settings::default()
+    };
+    let repository = Settings {
+        skills: names(&["two", "one"]),
+        plugins: names(&["claims"]),
+        ..Settings::default()
+    };
+    round_trips(kind.clone());
+    round_trips(repository.clone());
+    let both = kind.under(&repository);
+    assert_eq!(both.skills, names(&["one", "two"]));
+    assert_eq!(both.tools, names(&["search"]));
+    assert_eq!(both.subagents, names(&["Explore"]));
+    assert_eq!(both.plugins, names(&["claims"]));
+    let bare = serde_json::to_value(settings()).unwrap();
+    for key in ["skills", "tools", "subagents", "plugins"] {
+        assert!(bare.get(key).is_none(), "{key} is written");
+    }
+    assert_eq!(settings().under(&settings()).skills, None);
+}
+
+/// Each of flume's words names its tool and no other word does, in words
+/// that name it and flume's own.
+#[test]
+fn a_tool_is_one_of_flumes_words() {
+    for tool in Tool::ALL {
+        assert_eq!(Tool::from_word(tool.word()), Ok(tool));
+        assert_eq!(serde_json::to_value(tool).unwrap(), tool.word());
+        round_trips(tool);
+    }
+    let refused = Tool::from_word("Bash").unwrap_err();
+    for tool in Tool::ALL {
+        assert!(refused.contains(&format!("`{}`", tool.word())), "{refused}");
+    }
+    assert!(refused.contains("`Bash`"), "{refused}");
+}
+
+/// What a start holds: each thing with its layer, one not found, one not
+/// passed and a server dropped.
+fn session_held() -> Held {
+    let missing = |what, name: &str, from, why| Missing {
+        what,
+        named: Named::new(name, from),
+        why,
+    };
+    Held {
+        from: Servers::Listed,
+        skills: vec![Named::new("one", Layer::Kind)],
+        tools: vec![Named::new("shell", Layer::Default)],
+        subagents: vec![Named::new("Explore", Layer::Repository)],
+        plugins: vec![PluginHeld {
+            named: Named::new("queue", Layer::Repository),
+            folder: "/opt/queue".into(),
+        }],
+        servers: vec![Named::new("flume", Layer::Default)],
+        missing: vec![
+            missing(
+                What::Skill,
+                "two",
+                Layer::Repository,
+                Why::NotFound {
+                    looked_in: vec!["the repository".into(), "the plugin queue".into()],
+                },
+            ),
+            missing(What::Tool, "search", Layer::Kind, Why::NotPassed),
+            missing(What::Server, "flume", Layer::Repository, Why::Dropped),
+            missing(What::Import, "@style.md", Layer::Account, Why::NotTakenIn),
+        ],
+        session_hook: Some("sh '/home/a/hook' session".into()),
+        memories: Some(MemoriesWay::Switched),
+    }
+}
+
+/// A start that recorded what its session holds reads back unchanged, and
+/// one that recorded nothing of it, as an older flume's, writes none.
+#[test]
+fn a_start_with_what_it_holds_round_trips() {
+    let bare = held().stages[0].start.clone().unwrap();
+    let written = serde_json::to_value(&bare).unwrap();
+    assert!(written.get("holds").is_none(), "{written}");
+    round_trips(bare.clone());
+    // A start that had no standing prompt stays apart from one of a flume
+    // that kept none.
+    for text in [None, Some("Each page is quick.\n".to_string())] {
+        round_trips(StartHeld {
+            standing: Some(StandingHeld { text }),
+            ..bare.clone()
+        });
+    }
+    let start = StartHeld {
+        holds: Some(session_held()),
+        ..bare
+    };
+    let written = serde_json::to_value(&start).unwrap();
+    assert_eq!(written["holds"]["skills"][0]["from"], "kind");
+    assert_eq!(written["holds"]["missing"][0]["name"], "two");
+    round_trips(start);
+    round_trips(Held {
+        from: Servers::Account,
+        ..Held::default()
+    });
+}
+
+/// A profile that gives its program no list answers each thing that a layer
+/// named as not passed, and none of the tools that every stage has.
+#[test]
+fn a_profile_with_no_list_passes_nothing() {
+    let contents = Contents {
+        skills: vec![Named::new("one", Layer::Kind)],
+        tools: vec![
+            Named::new("shell", Layer::Default),
+            Named::new("search", Layer::Kind),
+        ],
+        ..Contents::default()
+    };
+    let held = Held::not_passed(&contents);
+    assert!(held.skills.is_empty() && held.tools.is_empty());
+    let missing: Vec<_> = held
+        .missing
+        .iter()
+        .map(|missing| (missing.what, missing.named.name.as_str(), &missing.why))
+        .collect();
+    assert_eq!(
+        missing,
+        [
+            (What::Skill, "one", &Why::NotPassed),
+            (What::Tool, "search", &Why::NotPassed)
+        ]
+    );
+    round_trips(contents);
+}
+
 #[test]
 fn a_role_runs_address() {
     let held = held();
@@ -4036,6 +4368,7 @@ fn a_role_run_as_its_source_declares_it() {
         brief: Some("read the records".into()),
         name: Some("east".into()),
         intent: Some("east-planner".into()),
+        intent_brief: Some("Plan the east.".into()),
         agents: RoleAgents {
             every_stage: Settings {
                 model: Some("opus".into()),
@@ -4054,16 +4387,23 @@ fn a_role_run_as_its_source_declares_it() {
         repositories: Vec::new(),
         kinds: BTreeMap::new(),
     };
-    round_trips(run.clone());
+    round_trips(run);
+    // Each field by name, so that a key added to the entry is given here.
     let bare = RoleRun {
+        source: "acme".into(),
+        repository: "/r".into(),
+        repositories: Vec::new(),
+        kind: "turn".into(),
+        priority: 5,
         base: None,
         brief: None,
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: None,
         answerer: false,
-        ..run
+        kinds: BTreeMap::new(),
     };
     round_trips(bare.clone());
     assert_eq!(
@@ -4093,6 +4433,7 @@ fn a_standing_roles_entry_round_trips() {
         brief: None,
         name: None,
         intent: None,
+        intent_brief: None,
         agents: RoleAgents::default(),
         answers: None,
         answerer: false,
@@ -4153,6 +4494,7 @@ fn what_a_source_declares_for_an_address() {
                     brief: None,
                     name: None,
                     intent: None,
+                    intent_brief: None,
                     agents: RoleAgents::default(),
                     answers: None,
                     answerer: true,
@@ -5065,6 +5407,37 @@ fn a_kind_with_its_stages() {
     assert_eq!(serde_json::to_value(Declared::Host).unwrap(), "host");
 }
 
+/// A stage's context reads back as written, in its order; an empty list
+/// stays apart from none, and a stage with none writes no key for it, so a
+/// kind held before reads as it did.
+#[test]
+fn a_stage_that_lists_its_context() {
+    let asks = ContextEntry::Asks(BTreeMap::from([
+        (CONTEXT_FROM.to_string(), "boom".into()),
+        ("of".to_string(), "work".into()),
+    ]));
+    let lists = Stage {
+        context: Some(vec![ContextEntry::Name("goals".into()), asks.clone()]),
+        ..stage()
+    };
+    round_trips(lists.clone());
+    assert_eq!(
+        serde_json::to_value(&lists).unwrap()["context"],
+        serde_json::json!(["goals", { "from": "boom", "of": "work" }])
+    );
+    assert_eq!(
+        (asks.of(), asks.to_string()),
+        ("boom", r#"boom {"of":"work"}"#.into())
+    );
+    let empty = Stage {
+        context: Some(vec![]),
+        ..stage()
+    };
+    round_trips(empty);
+    let silent = serde_json::to_value(stage()).unwrap();
+    assert_eq!(silent.get("context"), None);
+}
+
 /// A kind whose conversation hibernates, settings giving its hibernate
 /// time `20m` taken whole as `keep_open` is, and a stage that says nothing
 /// of it read as hibernating nothing.
@@ -5079,6 +5452,8 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
         send_back_limit: None,
         repeats: false,
         hibernates: true,
+        standing: None,
+        context: None,
         ..stage()
     };
     let research = Kind {
@@ -5372,8 +5747,32 @@ fn a_binding() {
     round_trips(BindingRead::Read {
         binding: held().place.binding,
     });
+    round_trips(Answered::Printed {
+        text: "a rule\n".into(),
+    });
+    round_trips(Answered::Not {
+        why: "it exited 2".into(),
+    });
     round_trips(BindingRead::CouldNotRead {
         reason: "fetch failed".into(),
+    });
+    let source = |gives, plugin| ContextSource { gives, plugin };
+    let run = vec!["rules".into(), "print-all".into()];
+    let goals = ContextGives::File {
+        path: "GOALS.md".into(),
+        text: "Each page is quick.\n".into(),
+    };
+    round_trips(ContextRead::Read {
+        sources: BTreeMap::from([
+            (
+                "boom".to_string(),
+                source(ContextGives::Command { run }, Some("boom".into())),
+            ),
+            ("goals".to_string(), source(goals, None)),
+        ]),
+    });
+    round_trips(ContextRead::CouldNotRead {
+        reason: "no such repository".into(),
     });
 }
 
@@ -6355,6 +6754,14 @@ fn the_agent_seams_answers() {
             "/state/fix--one/agent/own.json".into(),
             r#"{"line":"a"}"#.into(),
         )]),
+        session: SessionFiles {
+            files: BTreeMap::from([("/state/fix--one/agent/servers.json".into(), "{}".into())]),
+            links: BTreeMap::from([("/state/fix--one/agent/hooks".into(), "/opt/hooks".into())]),
+        },
+        unwritten: Some(Unwritten {
+            names: ["KEY".to_string()].into(),
+            giver: vec!["flume".into(), "ack".into()],
+        }),
         launcher: vec![],
         hold: vec![],
     });
@@ -7334,9 +7741,13 @@ fn a_persons_typed_input() {
         ])
     );
     assert!(serde_json::from_str::<Typed>(r#"{"keys":["hyper+x"]}"#).is_err());
-    round_trips(RelayScreen::Shows {
-        screen: "\u{1b}[1mready\u{1b}[0m".into(),
-    });
+    round_trips(RelayScreen::shows("\u{1b}[1mready\u{1b}[0m"));
+    round_trips(RelayScreen::Shows(ScreenShown {
+        screen: "> ".into(),
+        columns: Some(120),
+        rows: Some(40),
+        cursor: Some(CursorAt { column: 2, row: 0 }),
+    }));
     round_trips(RelayScreen::Gone);
     round_trips(RelayScreen::Unread {
         reason: "slow".into(),

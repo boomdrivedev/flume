@@ -1,0 +1,46 @@
+{
+  "format": "boom-intents/1",
+  "store": "/scratch/boom/stores/boom_dev",
+  "intents": [
+    {
+      "name": "checkout-is-quick",
+      "state": "in_progress",
+      "words": {
+        "version": "93d0eae827c6",
+        "subject": "Checkout takes under a minute."
+      },
+      "waiting": {
+        "version": "5e6f7a8b9c0d",
+        "subject": "Checkout takes under half a minute."
+      },
+      "split_from": null,
+      "claims": [
+        {
+          "claim": "a-page-is-quick",
+          "kind": "invariant",
+          "version": "0a1b2c3d4e5f",
+          "status": "accepted",
+          "intent_version": "93d0eae827c6"
+        },
+        {
+          "claim": "a-page-is-cached",
+          "kind": "decision",
+          "version": "6a7b8c9d0e1f",
+          "status": "proposed",
+          "intent_version": "93d0eae827c6"
+        }
+      ]
+    },
+    {
+      "name": "search-is-quick",
+      "state": "proposed",
+      "words": null,
+      "waiting": {
+        "version": "1f2e3d4c5b6a",
+        "subject": "Search answers at once."
+      },
+      "split_from": null,
+      "claims": []
+    }
+  ]
+}

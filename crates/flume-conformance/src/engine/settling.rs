@@ -117,6 +117,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: opened_and_sent_under_a_watch,
         },
         Scenario {
+            name: "settle: a settle asks the terminal once of its place's agent, and anew before it ends it",
+            cites: &["46", "121", "30"],
+            run: the_terminal_asked_once,
+        },
+        Scenario {
+            name: "settle: a settle reads its place's history once, over one place and over many, and the next settle reads a commit made since",
+            cites: &["46", "25"],
+            run: the_history_read_once,
+        },
+        Scenario {
+            name: "status: a status of one of many places reads the history of that place once, and of no other",
+            cites: &["56", "57"],
+            run: the_history_of_one_of_many,
+        },
+        Scenario {
             name: "settle: a settle repeated changes nothing",
             cites: &["74", "46"],
             run: a_settle_repeated,
@@ -202,9 +217,29 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_landing_while_an_agent_runs,
         },
         Scenario {
-            name: "submit: a drop while the merge queue holds the submission leaves it open in the log, as the merge queue does",
-            cites: &["124", "111"],
+            name: "submit: a drop while the merge queue holds the submission withdraws it, under test or its landing held too, and tells its recipients of the drop alone",
+            cites: &["124", "111", "52"],
             run: a_drop_with_a_submission_queued,
+        },
+        Scenario {
+            name: "submit: a drop of a place whose submission landed in that moment says that it landed, and the place is over as landed",
+            cites: &["113", "52"],
+            run: a_drop_that_a_landing_came_before,
+        },
+        Scenario {
+            name: "submit: a drop while the merge queue cannot be reached is kept, status says that the withdrawal is owed, and a later settle asks it again, after a restart too",
+            cites: &["52", "124"],
+            run: a_drop_whose_withdrawal_is_owed,
+        },
+        Scenario {
+            name: "submit: a drop whose withdrawal the merge queue takes up later keeps the place until the entry is out, and a landing first is told",
+            cites: &["52", "124"],
+            run: a_drop_whose_entry_leaves_later,
+        },
+        Scenario {
+            name: "submit: a drop withdraws nothing where the store refuses the event that begins it",
+            cites: &["52"],
+            run: a_drop_that_the_store_refuses,
         },
         Scenario {
             name: "submit: one settle of two places open on one base steps that base once",
@@ -453,12 +488,17 @@ fn the_record_read_in_the_places_folder(_: &()) -> Outcome {
         Some(StageState::Begun),
         "code, its record read in the place's folder"
     );
+    // Building the start's command and asking what its session holds, before
+    // anything opens, read no record
+    // (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    let reads_none = ["command", "holds"];
     let elsewhere: Vec<String> = world
         .agent
         .log
         .calls()
         .into_iter()
-        .filter(|call| !call.starts_with("command") && !call.ends_with(&format!(" in {folder}")))
+        .filter(|call| !reads_none.contains(&call.split(' ').next().unwrap_or_default()))
+        .filter(|call| !call.ends_with(&format!(" in {folder}")))
         .collect();
     ensure_eq!(
         elsewhere,
@@ -1327,26 +1367,187 @@ fn a_landing_while_a_submit_is_asked(_: &()) -> Outcome {
     Ok(())
 }
 
-/// settling's "A drop while the submission is queued".
-fn a_drop_with_a_submission_queued(_: &()) -> Outcome {
-    let world = World::new();
+/// A fix for ops, delivered and submitted, whose entry the merge queue
+/// holds, under a caller's watch, so a drop settles nothing first: its id,
+/// its id in the store and its entry's.
+fn a_fix_in_the_queue(world: &World) -> Result<(PlaceId, String, String), String> {
     world.queue.plan_submits(vec![Plan::Hold]);
-    let id = super::end_delivery::fix_for_ops(&world, "one")?;
-    deliver_fix(&world, &id);
+    let id = super::end_delivery::fix_for_ops(world, "one")?;
+    deliver_fix(world, &id);
     world.settle(&id);
+    world.keep_watch();
     let held = world.held(&id).ok_or("the place is gone")?;
     let stored = held.trace.as_ref().ok_or("no trace")?.trace.clone();
-    let dropped = world.engine().drop_place(&id, true);
-    ensure!(dropped.refusal().is_none(), "the drop answered {dropped:?}");
+    let entry = held.submission.id.clone().ok_or("no entry")?;
+    Ok((id, stored, entry))
+}
+
+/// The state of the newest entry of the fix's branch.
+fn newest_state(world: &World) -> Result<SubmissionState, String> {
+    let entry = world.queue.submissions(REPOSITORY, "fix/one").pop();
+    Ok(entry.ok_or("the merge queue holds no entry")?.state)
+}
+
+/// What a drop's answer tells of the place's removal.
+fn dropped(world: &World, id: &PlaceId) -> Result<flume_core::Tidied, String> {
+    match world.engine().drop_place(id, true) {
+        flume_core::Answer::Acted {
+            tidy: Some(tidy), ..
+        } => Ok(tidy),
+        other => Err(format!("the drop answered {other:?}")),
+    }
+}
+
+/// Why the dropped place stands, as status reads it.
+fn owed(world: &World, id: &PlaceId) -> Result<String, String> {
+    let status = world.status(id)?;
+    let phase = serde_json::to_string(&status.phase).map_err(|why| why.to_string())?;
+    ensure!(
+        phase.contains("dropped") && phase.contains("still owed"),
+        "status does not say what is owed: {phase}"
+    );
+    Ok(phase)
+}
+
+/// settling's "A drop while the submission is queued".
+fn a_drop_with_a_submission_queued(_: &()) -> Outcome {
+    for held in [false, true] {
+        let world = World::new();
+        let (id, stored, entry) = a_fix_in_the_queue(&world)?;
+        if held {
+            let refused = Plan::Held {
+                words: "GH013: rule violations".into(),
+                recorded: true,
+            };
+            world.queue.decide_entry(REPOSITORY, &entry, refused);
+            world.settle(&id);
+        }
+        let tidy = dropped(&world, &id)?;
+        ensure_eq!(
+            newest_state(&world)?,
+            SubmissionState::Withdrawn,
+            "the entry"
+        );
+        ensure_eq!(tidy.removed, vec![id.clone()], "the places removed");
+        ensure!(tidy.landed.is_empty(), "said as landed: {tidy:?}");
+        ensure_eq!(
+            ends_logged(&world, &stored),
+            vec![
+                ("PlaceEnded".to_string(), "dropped".into()),
+                ("SubmissionEnded".to_string(), "withdrawn".into()),
+            ],
+            "the ends in the log"
+        );
+        let events = world.drive.events();
+        let at = |name: &str, field: &str, word: &str| {
+            events
+                .iter()
+                .position(|event| event.name() == name && event.args()[field] == word)
+        };
+        let begun = at("v10.ActStarted", "kind", "withdraw").ok_or("no withdrawal began")?;
+        let over = at("v10.PlaceEnded", "outcome", "dropped").ok_or("no end")?;
+        ensure!(begun < over, "the withdrawal began after the place's end");
+    }
+    Ok(())
+}
+
+/// settling's "A landing in the moment of the drop".
+fn a_drop_that_a_landing_came_before(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, stored, entry) = a_fix_in_the_queue(&world)?;
+    world.queue.decide_entry(REPOSITORY, &entry, Plan::Land);
+    let tidy = dropped(&world, &id)?;
+    ensure_eq!(
+        tidy.landed
+            .iter()
+            .map(|landed| landed.place.clone())
+            .collect::<Vec<_>>(),
+        vec![id.clone()],
+        "the places said as landed"
+    );
+    ensure_eq!(
+        ends_logged(&world, &stored),
+        vec![
+            ("SubmissionEnded".to_string(), "landed".into()),
+            ("PlaceEnded".to_string(), "landed".into()),
+        ],
+        "the ends in the log"
+    );
+    Ok(())
+}
+
+/// settling's "A drop while the merge queue cannot be reached".
+fn a_drop_whose_withdrawal_is_owed(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, stored, _) = a_fix_in_the_queue(&world)?;
+    world.queue.unreadable("no merge queue answers");
+    let tidy = dropped(&world, &id)?;
+    ensure!(tidy.removed.is_empty(), "the place was removed: {tidy:?}");
     ensure_eq!(
         ends_logged(&world, &stored),
         vec![("PlaceEnded".to_string(), "dropped".into())],
-        "the ends in the log"
+        "the ends in the log while it is owed"
     );
-    let entry = world.queue.submissions(REPOSITORY, "fix/one").pop();
+    let words = owed(&world, &id)?;
     ensure!(
-        entry.is_some_and(|entry| entry.state.open()),
-        "the merge queue ended the submission"
+        words.contains("no merge queue answers"),
+        "the merge queue's words are not said: {words}"
+    );
+    world.settle(&id);
+    owed(&world, &id)?;
+
+    world.restart();
+    world.queue.readable();
+    ensure!(newest_state(&world)?.open(), "the entry left its queue");
+    world.settle(&id);
+    ensure_eq!(
+        newest_state(&world)?,
+        SubmissionState::Withdrawn,
+        "the entry"
+    );
+    ensure!(world.held(&id).is_none(), "the place stands");
+    Ok(())
+}
+
+/// settling's "A withdrawal that the merge queue takes up later".
+fn a_drop_whose_entry_leaves_later(_: &()) -> Outcome {
+    let ends = [(Plan::Withdraw, "withdrawn"), (Plan::Land, "landed")];
+    for (plan, outcome) in ends {
+        let world = World::new();
+        let (id, stored, entry) = a_fix_in_the_queue(&world)?;
+        world.queue.withdraw_later(true);
+        let tidy = dropped(&world, &id)?;
+        ensure!(tidy.removed.is_empty(), "the place was removed: {tidy:?}");
+        owed(&world, &id)?;
+        world.queue.decide_entry(REPOSITORY, &entry, plan);
+        world.settle(&id);
+        ensure!(world.held(&id).is_none(), "the place stands");
+        ensure_eq!(
+            ends_logged(&world, &stored),
+            vec![
+                ("PlaceEnded".to_string(), "dropped".into()),
+                ("SubmissionEnded".to_string(), outcome.into()),
+            ],
+            "the ends in the log"
+        );
+    }
+    Ok(())
+}
+
+/// settling's "A store that refuses the withdrawal's event".
+fn a_drop_that_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _, _) = a_fix_in_the_queue(&world)?;
+    world
+        .drive
+        .refuse_holding("v10.ActStarted", Some("the disk is full"));
+    let reason = refused(&world.engine().drop_place(&id, true))?;
+    ensure!(reason.contains("the disk is full"), "the refusal: {reason}");
+    ensure!(newest_state(&world)?.open(), "the entry left its queue");
+    ensure_eq!(
+        world.held(&id).map(|held| held.phase),
+        Some(Phase::Live),
+        "the place"
     );
     Ok(())
 }
@@ -1363,6 +1564,158 @@ pub fn fix_begun(world: &World, name: &str) -> Result<PlaceId, String> {
 pub fn deliver_fix(world: &World, id: &PlaceId) {
     let name = id.0.rsplit("--").next().unwrap_or_default();
     world.commit(&format!("fix/{name}"), &["fix.rs"]);
+}
+
+/// settling's "An agent that begins to work before its close".
+fn the_terminal_asked_once(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.terminal.log.clear();
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.log.of("state"),
+        vec![format!("state {code}")],
+        "the asks of a settle whose agent works"
+    );
+
+    deliver_fix(&world, &id);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.terminal.log.clear();
+    world.settle(&id);
+    let calls = world.terminal.log.calls();
+    let close = calls
+        .iter()
+        .position(|call| *call == format!("close {code}"))
+        .ok_or("the quiet agent was not closed")?;
+    ensure_eq!(
+        calls[..close]
+            .iter()
+            .filter(|call| **call == format!("state {code}"))
+            .count(),
+        2,
+        "the asks before the close"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Delivered),
+        "the quiet agent's stage"
+    );
+
+    let world = World::new();
+    world.keep_watch();
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.terminal.after_next_state(&code, AgentState::Working);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        0,
+        "closes of an agent that began to work"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "the stage of the agent that began to work"
+    );
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.failures.len(), 0, "failures recorded");
+    Ok(())
+}
+
+/// How many times git was asked for the head of each of `branches`.
+fn heads_read(world: &World, branches: &[&str]) -> Vec<usize> {
+    let heads = world.history.log.of("head");
+    let read = |branch: &&str| {
+        let of = format!("head {REPOSITORY} {branch}");
+        heads.iter().filter(|call| **call == of).count()
+    };
+    branches.iter().map(read).collect()
+}
+
+/// Each question that git, or the change at a head, was asked more than once.
+fn asked_twice(world: &World) -> Vec<String> {
+    let mut calls = world.history.log.calls();
+    calls.extend(world.change.log.calls());
+    calls.sort();
+    let twice = calls.windows(2).filter(|two| two[0] == two[1]);
+    twice.map(|two| two[0].clone()).collect()
+}
+
+/// settling's "One place, many places and a commit between two settles".
+fn the_history_read_once(_: &()) -> Outcome {
+    let clear = |world: &World| {
+        world.history.log.clear();
+        world.change.log.clear();
+    };
+    // A stage whose deliverable, clues and line each ask for the change.
+    let world = World::new();
+    world.keep_watch();
+    let id = world.begun("build", Some(Deliverable::TasksTicked), "one")?;
+    let work = World::identity("build", "one", "work", 1);
+    world.terminal.set_state(&work, AgentState::Working);
+    world.tick("build/one", "one", 1, 2);
+    clear(&world);
+    world.settle(&id);
+    ensure_eq!(heads_read(&world, &["build/one"]), vec![1], "one place");
+    ensure_eq!(asked_twice(&world), Vec::<String>::new(), "asked twice");
+
+    // One engine takes both settles, so what the first read could stay.
+    let head = world.tick("build/one", "one", 2, 2);
+    clear(&world);
+    world.engine.settle(Some(&id));
+    let settled = world.tick("build/one", "one", 1, 2);
+    clear(&world);
+    world.engine.settle(Some(&id));
+    ensure_eq!(heads_read(&world, &["build/one"]), vec![1], "the next pass");
+    let calls = world.change.log.calls();
+    ensure!(
+        calls.iter().any(|call| call.contains(&settled.0))
+            && !calls.iter().any(|call| call.contains(&head.0)),
+        "the second settle read another head than the commit made since: {calls:?}"
+    );
+
+    let world = World::new();
+    world.keep_watch();
+    let names = ["one", "two", "three"];
+    for name in names {
+        let id = fix_begun(&world, name)?;
+        let code = World::identity("fix", name, "code", 1);
+        world.terminal.set_state(&code, AgentState::Working);
+        deliver_fix(&world, &id);
+    }
+    clear(&world);
+    world.engine().settle(None);
+    ensure_eq!(
+        heads_read(&world, &["fix/one", "fix/two", "fix/three"]),
+        vec![1, 1, 1],
+        "each of many places"
+    );
+    Ok(())
+}
+
+/// place-status's "The history of one of many".
+fn the_history_of_one_of_many(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let one = fix_begun(&world, "one")?;
+    for name in ["two", "three"] {
+        fix_begun(&world, name)?;
+    }
+    deliver_fix(&world, &one);
+    world.history.log.clear();
+    let status = world.status(&one)?;
+    ensure_eq!(status.delivered, Some(true), "the place's own commit");
+    ensure_eq!(
+        heads_read(&world, &["fix/one", "fix/two", "fix/three"]),
+        vec![1, 0, 0],
+        "the heads read"
+    );
+    Ok(())
 }
 
 fn two_places_one_base(_: &()) -> Outcome {

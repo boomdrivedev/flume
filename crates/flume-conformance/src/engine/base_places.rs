@@ -2,8 +2,9 @@
 //! merge queue opens and closes and the state flume holds, with no
 //! worktree, whose branch other places are cut from and land on, at any
 //! depth (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more).
-//! It is submitted by name on its caller's retry once none of them is
-//! live (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live),
+//! It is submitted by name on its caller's ask, a retry or a request to
+//! merge ([`super::merge_requests`]), once none of them is live
+//! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live),
 //! its outcome read from the merge queue's record of its branch, and
 //! tidied by the merge queue's close. The kind is the repository's own,
 //! `train`, and nothing of the core reads its name or a depth to tell it.
@@ -91,6 +92,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "base places: a drop of a base place while a change on its branch works is refused naming the change, and the base place stays live",
             cites: &["52", "204"],
             run: a_drop_while_a_change_works,
+        },
+        Scenario {
+            name: "base places: a drop of a base place withdraws its own take and its own submission, each from its queue, and the place is removed",
+            cites: &["52", "204", "212"],
+            run: a_drop_with_a_take_queued,
         },
         Scenario {
             name: "base places: a base place whose submission landed is tidied by the merge queue's close into main, the place seam asked no removal, and no held state stays once its ends are delivered",
@@ -477,7 +483,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 
 /// The repository's kind that lands with no stages, so its places are
 /// base places, naming no kind for its fixes.
-fn train() -> Kind {
+pub(crate) fn train() -> Kind {
     kind("train", true, vec![])
 }
 
@@ -555,7 +561,7 @@ pub(crate) fn spring(world: &World) -> Result<PlaceId, String> {
 
 /// A change named `name` launched on `base` and run to its verify stage,
 /// begun: a place that works on the base.
-fn change_working(world: &World, name: &str, base: &str) -> Result<PlaceId, String> {
+pub(crate) fn change_working(world: &World, name: &str, base: &str) -> Result<PlaceId, String> {
     let id = World::id("change", name);
     launched(&world.engine.launch(&Launch {
         base: base.into(),
@@ -578,7 +584,7 @@ fn change_working(world: &World, name: &str, base: &str) -> Result<PlaceId, Stri
 
 /// A change working on `base` archived, so its next settle submits it,
 /// the merge queue's round lands it and its tidy removes it.
-fn change_lands(world: &World, name: &str) -> Result<(), String> {
+pub(crate) fn change_lands(world: &World, name: &str) -> Result<(), String> {
     let id = World::id("change", name);
     archive(world, name);
     world.settle(&id);
@@ -886,7 +892,7 @@ fn notice_waiting(name: &str, what: &str, key: &str) -> String {
 }
 
 /// A retry of the base place's submission, or its refusal's reason.
-fn retry_submission(world: &World, place: &PlaceId) -> Result<(), String> {
+pub(crate) fn retry_submission(world: &World, place: &PlaceId) -> Result<(), String> {
     match world
         .engine()
         .retry(place, flume_core::Retry::Submission, None, false)
@@ -1281,6 +1287,39 @@ fn a_drop_while_a_change_works(_: &()) -> Outcome {
         Some(Phase::Live),
         "the base place"
     );
+    Ok(())
+}
+
+/// base-places' "A drop while a take is queued", and one while the base
+/// place's own submission is.
+fn a_drop_with_a_take_queued(_: &()) -> Outcome {
+    for taken in [true, false] {
+        let world = World::new();
+        let spring = spring(&world)?;
+        if taken {
+            world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+            take(&world, &spring);
+        } else {
+            world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+            retry_submission(&world, &spring)?;
+        }
+        let held = world.held(&spring).ok_or("no base place")?;
+        let (entry, onto) = match taken {
+            true => (held.take.id.clone(), "train/spring"),
+            false => (held.submission.id.clone(), "main"),
+        };
+        let entry = entry.ok_or("no entry")?;
+        world.queue.log.clear();
+        if let Some(reason) = world.engine().drop_place(&spring, false).refusal() {
+            return Err(format!("the drop was refused: {reason}"));
+        }
+        ensure_eq!(
+            world.queue.log.of("withdraw").first().cloned(),
+            Some(format!("withdraw #{entry} of {onto}")),
+            "the withdrawal"
+        );
+        ensure!(world.held(&spring).is_none(), "the base place stands");
+    }
     Ok(())
 }
 
@@ -1830,7 +1869,7 @@ fn forecast_clear(world: &World) -> Result<(), String> {
 
 /// The fix `number` of `train--spring` run through: its agent commits on
 /// its branch and delivers, and it lands on `train/spring` and is tidied.
-fn mend_lands(world: &World, number: u32) -> Result<(), String> {
+pub(crate) fn mend_lands(world: &World, number: u32) -> Result<(), String> {
     let fix = mend_fix(number);
     let name = format!("spring-{number}");
     world.settle(&fix);

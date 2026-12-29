@@ -20,6 +20,12 @@ pub struct Kind {
     /// ready (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
     pub starts_unready: bool,
     pub lands: bool,
+    /// The type that its places' work lands as, one word such as `feat`, as
+    /// the kind's reader gives it. None when it gives none, as for a kind
+    /// kept before flume read it
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lands_as: Option<String>,
     /// Settings its declaration gives every stage's agent and the stages
     /// it names. A stage's own settings come before those for every stage
     /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
@@ -116,6 +122,23 @@ pub struct ChartStage {
     /// the state names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<StageCommand>,
+    /// The text of the standing instructions of its sessions' agents, read
+    /// beside the declaration as its prompt is, and never filled. None when
+    /// it names none
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<String>,
+    /// What its agent starts with, in the order of its standing prompt; none
+    /// where the stage lists no context, which gives it as little as an
+    /// empty list does
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<Vec<ContextEntry>>,
+    /// Who ends the stage (a-stages-end-takes-the-policy-auto-or-manual): a
+    /// place whose kind lands nothing waits for its caller's word where the
+    /// stage that a region ran last is manual.
+    #[serde(default, skip_serializing_if = "Policy::is_auto")]
+    pub policy: Policy,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
@@ -180,7 +203,15 @@ pub enum ChartAgents {
         rule: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pattern: Option<String>,
+        /// What the stage names for the sessions that the rule gives it,
+        /// and no other setting.
+        #[serde(default, skip_serializing_if = "gives_nothing")]
+        names: Box<Settings>,
     },
+}
+
+fn gives_nothing(names: &Settings) -> bool {
+    *names == Settings::default()
 }
 
 /// How a stage's sessions join: every one, any one, or a count.
@@ -260,6 +291,18 @@ pub struct Stage {
     /// declares nothing.
     #[serde(default)]
     pub hibernates: bool,
+    /// The text of its agent's standing instructions, read beside the
+    /// declaration as its prompt is, and never filled. None when it names
+    /// none
+    /// (an-agents-standing-prompt-holds-the-goals-intent-standing-instructions-and-settings-in-that-order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<String>,
+    /// What its agent starts with, in the order of its standing prompt; none
+    /// where the stage lists no context, which gives it as little as an
+    /// empty list does
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<Vec<ContextEntry>>,
 }
 
 /// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).
@@ -271,6 +314,12 @@ pub enum Policy {
     Auto,
     /// The stage also waits for a person's word.
     Manual,
+}
+
+impl Policy {
+    fn is_auto(&self) -> bool {
+        *self == Policy::Auto
+    }
 }
 
 impl Stage {
@@ -387,6 +436,31 @@ pub struct Settings {
     /// gives none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive_variables: Option<Vec<String>>,
+    /// What the agent's session remembers of earlier ones, taken whole from
+    /// the first layer that gives it
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    /// None when the layer gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memories: Option<crate::Memories>,
+    /// The skills that the agent's session holds, each by its name, one of
+    /// a plugin's as `<plugin>:<name>`. A kind and a repository give it, and
+    /// flume adds their names together, as it does those of the three below
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    /// None when the layer gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<String>>,
+    /// The tools that it holds beside the six of every stage, each by
+    /// flume's own word ([`crate::Tool`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
+    /// The sub-agents that it may start, each by its name, one of a plugin's
+    /// as `<plugin>:<name>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagents: Option<Vec<String>>,
+    /// The plugins that it is given beside those of the tools that its
+    /// repository uses, each by its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugins: Option<Vec<String>>,
 }
 
 /// One program's own settings as one table of a layer gives them, each
@@ -687,7 +761,8 @@ pub const SET: &str = "<set>";
 
 impl Settings {
     /// These settings with `over`'s fields set over them, field by field,
-    /// each taken whole: a model's, an effort's or a mode's table of
+    /// each taken whole but the four lists of names, `skills`, `tools`,
+    /// `subagents` and `plugins`, which are added together, these first: a model's, an effort's or a mode's table of
     /// programs is never merged with another's. Own settings are taken
     /// whole too, `over`'s when they give any. Folding them key by key, each
     /// table's file kept beneath its own keys, is the core's work
@@ -718,8 +793,28 @@ impl Settings {
                 .drive_variables
                 .clone()
                 .or_else(|| self.drive_variables.clone()),
+            memories: over.memories.or(self.memories),
+            skills: joined(&self.skills, &over.skills),
+            tools: joined(&self.tools, &over.tools),
+            subagents: joined(&self.subagents, &over.subagents),
+            plugins: joined(&self.plugins, &over.plugins),
         }
     }
+}
+
+/// Two lists of names added together, `first`'s first and each name once;
+/// none where neither is given.
+fn joined(first: &Option<Vec<String>>, then: &Option<Vec<String>>) -> Option<Vec<String>> {
+    if first.is_none() && then.is_none() {
+        return None;
+    }
+    let mut names: Vec<String> = Vec::new();
+    for name in first.iter().chain(then).flatten() {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    Some(names)
 }
 
 /// Settings given for a kind's agents: for every stage, and for each
@@ -1024,6 +1119,85 @@ pub enum BindingRead {
     CouldNotRead { reason: String },
 }
 
+/// One entry of a stage's `context`
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ContextEntry {
+    /// One text by its name.
+    Name(String),
+    /// What a source is asked: `from` names the source, and the other words
+    /// are the source's own, which flume hands it and never reads.
+    Asks(BTreeMap<String, serde_json::Value>),
+}
+
+/// The word of an entry that names its source, the one word that flume
+/// reads.
+pub const CONTEXT_FROM: &str = "from";
+
+impl ContextEntry {
+    /// The name of its text, or of the source that it asks.
+    pub fn of(&self) -> &str {
+        match self {
+            ContextEntry::Name(name) => name,
+            ContextEntry::Asks(words) => words
+                .get(CONTEXT_FROM)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// A name as it stands; an ask as its source's name and its other words.
+impl std::fmt::Display for ContextEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.of())?;
+        if let ContextEntry::Asks(words) = self {
+            let others: BTreeMap<_, _> = words
+                .iter()
+                .filter(|(word, _)| *word != CONTEXT_FROM)
+                .collect();
+            if let (false, Ok(others)) = (others.is_empty(), serde_json::to_string(&others)) {
+                write!(f, " {others}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A source of context, `[context.<name>]` of a repository.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextSource {
+    pub gives: ContextGives,
+    /// The plugin that it comes with, which a stage that asks it starts
+    /// with, and a stage that does not ask it starts without.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+}
+
+/// What gives the text of a source.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextGives {
+    /// A command by its words, which prints it.
+    Command { run: Vec<String> },
+    /// A file, with its text at the revision that the source was read at.
+    File { path: String, text: String },
+}
+
+/// The sources that a repository names, by their names; or why they could
+/// not be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextRead {
+    Read {
+        sources: BTreeMap<String, ContextSource>,
+    },
+    CouldNotRead {
+        reason: String,
+    },
+}
+
 /// Where a binding held by the repository was read: its default branch
 /// as its remote `origin` was last fetched, or its own branch when it has
 /// no `origin` or holds no copy of origin's.
@@ -1105,6 +1279,16 @@ pub trait Kinds: Send + Sync {
     fn read_binding_held(&self, _repository: &str) -> BindingHeld {
         BindingHeld::CouldNotRead {
             reason: "its kinds profile reads no binding the repository holds".into(),
+        }
+    }
+
+    /// The sources of context that the repository names, each file with its
+    /// text, read where and as [`Kinds::read_binding`] reads its binding,
+    /// with no call to a remote, so no work in a place changes what the
+    /// next agent starts with. A profile that reads none refuses.
+    fn read_context(&self, _repository: &str) -> ContextRead {
+        ContextRead::CouldNotRead {
+            reason: "its kinds profile reads no source of context".into(),
         }
     }
 

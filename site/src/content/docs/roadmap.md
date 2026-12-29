@@ -67,16 +67,10 @@ behaves as the rest of this site says.
   the kind format reading `repeat`.
 
 - **Prompts in layers.**
-  Each agent starts with a standing prompt in the system prompt. It
-  holds the repository's goals, from a file `[prompt] goals` names or
-  from the launch, then the intent's brief. Then come the stage's
-  standing instructions, from a new `standing` field of the stage, the
-  same byte for byte for every agent of the stage, and its settings'
-  instructions. Its
-  first message holds the brief and the place's facts, and last the
-  words of this run. Fresh agents then read the stable layers from the
-  prompt cache, and status gives how much of each agent's input came
-  from it. It waits on the kind format reading `standing`.
+  An agent's first message holds the brief and the place's facts, and
+  last the words of this run, so what differs least comes first there
+  too. Status gives how much of each agent's input came from the prompt
+  cache.
 
 - **Kinds as shareable packages.**
   A kind is named `<source>/<name>@<version>`, as in `flume/change@2`,

@@ -33,9 +33,9 @@ Where the merge queue refuses a place's claim, or cannot be reached, the launch 
 - **WHEN** the resident's test `a_refused_worktree_claim_is_said_once` has flume host's settles meet a merge queue that refuses one place's claim with the same words three times, then with other words
 - **THEN** flume host's error stream holds two lines, each naming the place and that refusal's words
 
-### Requirement: flume host claims each live place at its start, and a refused claim again at each settle
+### Requirement: flume host claims each live place at its start, and a refused claim again each minute
 
-When flume host starts, it SHALL claim the worktree of each live place with a worktree, so a place made before this release is claimed. After each settle it runs, it SHALL claim again each place whose claim was refused since it started. A claim taken, or not offered, SHALL not be asked again while flume host runs.
+When flume host starts, it SHALL claim the worktree of each live place with a worktree, so a place made before this release is claimed. At each look over the host, once a minute, it SHALL claim again each place whose claim was refused since it started. A claim taken, or not offered, SHALL not be asked again while flume host runs.
 
 #### Scenario: Each live place claimed at flume host's start
 
@@ -138,3 +138,64 @@ Where flume host's client gets no answer to a submitter's act, its error SHALL d
 
 - **WHEN** the unit test `a_client_with_no_answer_says_it_is_not_known_yet` asks for a submit on a socket that takes the ask and closes
 - **THEN** the client's error is one of no answer, and the words logged for it say `not known yet`
+
+### Requirement: A place is submitted under its type and its title
+
+flume SHALL submit each place but a base place under the subject `<type>: <title>`. The title SHALL be the one that its launch gave, else the place's name with a space for each dash. The type SHALL be the one that its kind lands as, else `chore`. A take SHALL give no subject, and flume SHALL take no subject from a commit, a brief or an agent's words (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: A title given and a name in words
+
+- **WHEN** the scenario "titles: a place is submitted under its type and its title" submits, onto the default branch, a place of a kind that lands as `feat` titled `Release notes name each piece of work`, one of that kind named `a-settle-reads-each-place-once` with no title, and one titled `Tidy the docs` of a kind that gives no type
+- **THEN** the merge queue is given `feat: Release notes name each piece of work`, `feat: a settle reads each place once` and `chore: Tidy the docs`
+
+#### Scenario: A base place and its takes
+
+- **WHEN** the scenario "titles: a take of a base place gives no subject" takes the base into a base place whose launch gave a title
+- **THEN** the merge queue takes the base once, and is given no submission and no subject for it
+
+#### Scenario: A place launched by an older flume
+
+- **WHEN** the scenario "titles: a place launched before titles lands under its name" submits a place whose kept launch holds no title and whose kept kind holds no type
+- **THEN** the subject is `chore: ` and its name in words
+
+### Requirement: A fix of a base that is not released lands as a chore
+
+A place whose type is `fix` and whose base is not the repository's default branch SHALL be submitted as `chore`, since no release holds what it mends. Every other type SHALL stay on any base. Where the default branch cannot be read, the type SHALL stay and the submission SHALL go on (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: One fix on each base
+
+- **WHEN** the scenario "titles: a fix of a bolt lands as a chore" submits a place of a kind that lands as `fix` onto the default branch, one of that kind onto `bolt/spring`, and one of a kind that lands as `feat` onto `bolt/spring`
+- **THEN** their types are `fix`, `chore` and `feat`
+
+#### Scenario: A default branch that cannot be read
+
+- **WHEN** the scenario "titles: an unread default branch holds no submission" submits a fix onto `bolt/spring` while the default branch cannot be read
+- **THEN** the place is submitted once, as `fix`
+
+### Requirement: A title with a type of its own keeps it
+
+A title that starts with a Conventional type of its own SHALL be the whole subject, whatever the place's kind and base: lowercase letters, a scope in parentheses or none, `!` or none, a colon, a space and a description (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: Titles with a type and titles that only look like it
+
+- **WHEN** the unit test `a_title_with_a_type_of_its_own_is_the_whole_subject` makes the subject of a chore titled `fix: a git host with a hole is no longer used`, of a fix onto a bolt titled `fix(gate)!: count each run once`, and of chores titled `Review cards: first pass`, `feat:no space` and `Fix: one`
+- **THEN** the first two subjects are their titles, and the others are their titles after `chore: `
+
+### Requirement: A base place is submitted under the title of its launch
+
+flume SHALL submit a base place whose launch gave a title under the subject `chore(bolt): <title>`, whatever type its kind lands as, whatever its base is and whichever ask of its caller submits it. A title that starts with a type of its own SHALL be the whole subject. A base place whose launch gave no title SHALL be submitted with no subject, and never under its name (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: A title that names no type
+
+- **WHEN** the scenario "titles: a base place is submitted under its launch's title" retries the submission of a base place onto the default branch, and asks by number for the merge of another onto a branch that is not the default one, each titled `People sign in with a passkey`, of a kind that lands as `feat`
+- **THEN** the merge queue is given `chore(bolt): People sign in with a passkey` for each
+
+#### Scenario: A title with a type of its own
+
+- **WHEN** the same scenario retries the submission of a base place titled `feat: People sign in with a passkey`
+- **THEN** the merge queue is given that title as the whole subject
+
+#### Scenario: No title
+
+- **WHEN** the scenario "titles: a base place with no title gives no subject" retries the submission of a base place whose launch gave no title, of a kind that lands as `feat`
+- **THEN** the submission gives no subject

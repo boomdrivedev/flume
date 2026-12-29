@@ -70,12 +70,11 @@ Status SHALL give a stop-short's words and whether it needs an answer or found w
 
 Status SHALL read each fact of a deliverable, a change or a submission
 from its seam when asked, at one head per place, keeping none between
-asks but a base's records with their version until it moves and the
-merge queue's part as last read, and SHALL start, send and write
-nothing (57, 58; flume-reads-sluices-records-on-sluice-hosts-socket).
+asks but a base's records with their version until it moves, the merge
+queue's part as last read and the parts `flume host` keeps, and SHALL start, send and write
+nothing (flume-reads-sluices-records-on-sluice-hosts-socket).
 It SHALL read its places side by side, ask each repository's merge
-queue once for all its places, and read each live agent once (58, 99,
-139, C.6).
+queue once for all its places, and read each live agent once.
 
 #### Scenario: A change ticked between two asks
 
@@ -89,19 +88,25 @@ queue once for all its places, and read each live agent once (58, 99,
 
 ### Requirement: One status takes one reading of the places
 
-One status SHALL read every place of this host once for the whole answer, whatever the count of base places, and SHALL keep that reading for no other ask (status-reads-each-fact-where-it-lives-and-changes-nothing).
+One whole read of status SHALL read every place of this host once for the whole answer, whatever the count of base places, and SHALL keep that reading for no other ask but in the parts that `flume host` keeps (flume-host-answers-status-from-the-status-it-keeps, status-reads-each-fact-where-it-lives-and-changes-nothing).
 
 #### Scenario: Several base places in one status
 
 - **WHEN** status is asked of three base places together, one with a fix on its branch, then of that one alone, then of it again once another fix was launched on its branch, then of a landed place kept for its pending end
 - **THEN** each ask reads every place once, and the third gives both fixes on the branch (56, 58, 203)
 
+#### Scenario: The history of one of many
+
+- **WHEN** the engine scenario "status: a status of one of many places reads the history of that place once, and of no other" asks the status of one of three fixes, which holds a commit
+- **THEN** the head of its branch is read once, the heads of the other two are not read, and it reads delivered (56, 57)
+
 ### Requirement: One status takes one reading of each terminal
 
-One status SHALL read each terminal once for all that it gives of it:
+One read of status SHALL read each terminal once for all that it gives of it:
 what the terminal keeps, wherever the answer names it, and where it shows
 each place's clues and each base's count, whatever the count of places and
 of bases. It SHALL keep that reading for no other ask
+but in the parts that `flume host` keeps
 (status-reads-each-fact-where-it-lives-and-changes-nothing).
 
 #### Scenario: Many bases in one status
@@ -1033,7 +1038,7 @@ With a place, status SHALL give its agent's address and each message there in th
 #### Scenario: A message in each state
 
 - **WHEN** the engine scenario `place status: status gives each message at a place's address` asks status of a begun fix, its agent working and giving no channel, with one message confirmed, one noticed twice and unread, and one waiting
-- **THEN** status gives the three in that order, the second with the later notice's time, and the third waiting on its agent's work
+- **THEN** status gives the three in that order, each with when it was sent, the second with the later notice's time, the third waiting on its agent's work, and the last two alone waiting until their agent confirms them
 
 #### Scenario: A message behind a standing notice
 
@@ -1043,7 +1048,16 @@ With a place, status SHALL give its agent's address and each message there in th
 #### Scenario: The person's form
 
 - **WHEN** the unit test `status_gives_a_places_messages` writes the person's form of a place with a message from `ops` noticed at 14:02 and one waiting on its stage's answer
-- **THEN** the form gives, under the place, the first noticed at 14:02 with its first line, and the second naming that the stage waits on an answer
+- **THEN** the form gives, under the place, the first noticed at 14:02 with its first line, and the second naming that the stage waits on an answer, each with when it was sent and that it waits until its agent confirms it
+
+### Requirement: Status says when a message was sent and until when it waits
+
+Status SHALL give each unconfirmed message at an address with when it was sent and that it waits until its agent confirms it, `at` and `waits_until`, `confirmed`, in the machine's form. The person's form SHALL say both, and give each time of a message in the reader's local time (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+
+#### Scenario: The reader's local time
+
+- **WHEN** the unit test `a_messages_times_are_in_the_readers_zone` writes a message sent at 14:02 UTC for a reader five hours west of UTC
+- **THEN** the line says that it was sent at 09:02 with its day, and that it waits until its agent confirms it
 
 ### Requirement: Status gives each message left at a place that ended
 
@@ -1171,3 +1185,119 @@ Status SHALL give each place's id in flume's store as `store_id`: its trace's id
 
 - **WHEN** status is asked of a place launched over the fakes naming a drive that the fake host's attachments name
 - **THEN** its `drive` is that drive, and the fake store of that drive holds the place under its `store_id`
+
+### Requirement: Status gives the size of each text that a start was given
+
+For each entry of its stage's context, status SHALL give among a start's settings `context.<n>`, by its place in the list and from the layer that gives it: the entry, the command where one gave it, the number of characters of the text and its SHA-256. For an entry that was left out it SHALL say so and why. Status SHALL run no command, and SHALL give nothing of a text.
+
+#### Scenario: What arrived
+
+- **WHEN** the engine scenario "stage context: status gives each entry's size" starts a stage that lists the launch's goals and a source whose command prints a known text
+- **THEN** the first gives `goals, <n> characters, sha256:<digest>` from the launch, the second `boom: rules print, <n> characters, sha256:<digest>` from the repository, and no command is run for status
+
+#### Scenario: The person's form
+
+- **WHEN** the unit test `a_starts_context_line` forms an agent's settings with such an entry
+- **THEN** a line gives `context.2 = ` with those words and `(from repository)`
+
+### Requirement: Status names each entry of a context that nobody gives
+
+Status and a launch's answer SHALL name, for each stage of a place, each entry of its context that nobody gives, with why. The person's form SHALL give each on a line `starts without <stage>: <entry>, since <why>`.
+
+#### Scenario: An entry nobody gives
+
+- **WHEN** the engine scenario "stage context: an entry that nobody gives" launches a kind that lists goals and a source, where nobody gives either
+- **THEN** the launch's answer and status name both
+
+#### Scenario: Three places of one repository
+
+- **WHEN** the engine scenario "stage context: a status reads a repository's sources once" asks for the status of a place whose stage lists nothing, and then of three more whose stage lists a source
+- **THEN** the first ask reads no sources, and the second reads them once
+
+### Requirement: Status gives a place's title and what it lands under
+
+Status SHALL give the title that a place's launch gave as `title`, and the subject that its submission gives as `subject`. A place with no title SHALL have no `title`. A place whose kind lands nothing, and a base place with no title, SHALL have no `subject`. One status SHALL read each repository's default branch once at most, and only where a subject turns on it (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: What each place lands under
+
+- **WHEN** the scenario "titles: status gives each place's title and the subject it lands under, and the list its title" asks for the status of a fix onto the default branch, a fix onto `bolt/spring` and a base place, each titled, of a fix and a base place with no title, and of a titled place of a kind that lands nothing
+- **THEN** the subjects are the title after `fix: `, `chore: ` and `chore(bolt): `, `fix: a word kept`, none and none, each title is given as the launch gave it, and the default branch is read once
+
+### Requirement: Status prints a place's title near its top
+
+The person's form of status SHALL give one line under the place's own: `Title: ` with its subject, or with its title alone where it lands nothing; and with no title, what it lands under instead, its name or the merge queue's own words. A place that lands nothing and has no title SHALL have no such line (`flume-lands-a-place-under-its-title-and-its-kinds-type`).
+
+#### Scenario: The title in the person's form
+
+- **WHEN** the unit test `a_places_title_line` forms a titled place, a place that lands under its name, a base place with no title, and a titled place that lands nothing
+- **THEN** the line under each one's own is `Title: feat: Release notes name each piece`, `No title: lands under its name, as fix: one`, `No title: lands under the merge queue's own words` and `Title: Release notes name each piece`
+
+### Requirement: Status gives the rules of a place
+
+Status SHALL give the rules that a place's launch named, each as `<name>@<version>` in the launch's order, and none where it named none. The person's form SHALL give them on one line, `rules:`. Status SHALL run no command of the repository's.
+
+#### Scenario: Rules in status
+
+- **WHEN** the engine scenario "piece rules: status names them" launches a place with two rules and one with none, of a kind whose stage asks a command, and asks status
+- **THEN** status gives the first place's two rules in order and the second none, and status runs no command
+
+#### Scenario: Rules in the person's form
+
+- **WHEN** the unit test `a_places_rules_line` forms a place with the rules `b-rule@2` and `a-rule@1`, and one with none
+- **THEN** the first's lines give `rules: b-rule@2, a-rule@1`, and the second's give no such line
+
+### Requirement: Status says where a place's goals and its intent's words came from
+
+Status SHALL give, for a place's goals and for its intent's words, where each came from, the launch, the repository or the claims store, and the SHA-256 of its text, and neither where the place has none. For words that the claims store gave it SHALL give the version of the intent that they are.
+
+#### Scenario: The sources
+
+- **WHEN** the engine scenario "standing prompt: status names each source" reads the status of a place with the repository's goals and the launch's words, and of one with neither whose launch named an intent
+- **THEN** the first gives `repository` and `launch`, each with its text's digest, and the second gives neither
+
+### Requirement: Status tells a person where the goals and the intent's words came from
+
+The person's form of status SHALL name the sources of a place's goals and of its intent's words. It SHALL say of the store's words that they are without the intent's signals, which the store does not hold. It SHALL say so where a place serves a named intent and holds no words of it.
+
+#### Scenario: The person's form
+
+- **WHEN** the unit test `a_places_goals_and_intent_lines` forms the lines of both places
+- **THEN** the first's name both sources, and the second's say that there are no words of its intent
+
+#### Scenario: Words from the claims store
+
+- **WHEN** the same test forms the lines of a place whose intent's words the claims store gave
+- **THEN** they name the store and the words' version, and say that the words are without the intent's signals
+
+### Requirement: Status gives what a session was started with
+
+Status SHALL give with an agent what its session was started with, as its start recorded it: the skills, tools, sub-agents, plugins and servers, each with the layer that named it, each name that was not found, and each server dropped for another of its name; or `account` where it holds its person's setup. The JSON form SHALL hold it as `session_contents`, and the person's form SHALL say it in a few lines.
+
+#### Scenario: A name not found
+
+- **WHEN** status is asked of a place whose code agent was started with the skill `one`, while the skill `two` was named by the repository and not found
+- **THEN** `session_contents` gives `one` from `kind` and `two` as not found, and the person's form names both
+
+#### Scenario: A server dropped
+
+- **WHEN** the repository gives a server of the name of flume's own
+- **THEN** `session_contents` gives flume's server and names the repository's as dropped
+
+#### Scenario: A start of an older flume
+
+- **WHEN** status is asked of an agent whose start recorded nothing of this
+- **THEN** its JSON holds no `session_contents`
+
+### Requirement: Status gives an agent's memories
+
+Status SHALL give with an agent its `memories` and the layer that gave it, in both forms. Where its program saves no such notes, or flume knows no way to turn them on and off for it, status SHALL say which.
+
+#### Scenario: Off by default
+
+- **WHEN** status is asked of a place whose code agent was started where no layer gives `memories`
+- **THEN** it gives `memories` `"off"` from `default`
+
+#### Scenario: A program that flume knows no way for
+
+- **WHEN** `memories` is `"off"`, and the agent's profile knows no way to turn its program's notes off
+- **THEN** status says that the session may use its program's notes, since flume cannot turn them off

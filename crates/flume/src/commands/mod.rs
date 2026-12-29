@@ -19,7 +19,7 @@ pub mod relay;
 use crate::git::ChildCall;
 use asked::{Caller, CommandAsk};
 use clap::{Args, CommandFactory, Parser, Subcommand};
-use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
+use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, MergeAsk, Retry, WaitFor};
 use flume_seams::limits::Address;
 use flume_seams::{
     read_span, AgentState, EndKey, Identity, Launch, PlaceId, Reading, Revision, Secret, StopKind,
@@ -34,6 +34,20 @@ use weir_bounded::Halt;
 /// The priorities that flume's store holds: whole numbers up to 2^53 - 1,
 /// above and below zero.
 const PRIORITIES: std::ops::RangeInclusive<i64> = -9_007_199_254_740_991..=9_007_199_254_740_991;
+
+/// The numbers that a request to merge can have: from 1, as large as flume's
+/// store holds.
+const REQUESTS: std::ops::RangeInclusive<i64> = 1..=9_007_199_254_740_991;
+
+/// The commit that `text` names by its full id: 40 hexadecimal digits, or 64
+/// of a repository of SHA-256.
+fn full_commit(text: &str) -> Result<Revision, String> {
+    let full = matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit());
+    match full {
+        true => Ok(Revision::new(text.to_ascii_lowercase())),
+        false => Err("a commit's full id is 40 hexadecimal digits, or 64".into()),
+    }
+}
 
 /// The variable an agent flume started is named in
 /// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
@@ -140,8 +154,18 @@ enum Command {
         #[arg(id = "address", value_name = "REPOSITORY")]
         repository: String,
     },
-    /// The exact prompt a stage would be sent at its next start.
+    /// The exact prompt a stage would be sent at its next start, and the
+    /// standing prompt its agent would start with, apart from it.
     Prompt { place: String, stage: String },
+    /// The intent that a place serves: its name, its words as the place
+    /// keeps them, and the claims accepted under it now. An agent that is
+    /// unsure what its work is for runs it with no place. It changes
+    /// nothing.
+    Intent {
+        /// The place; the one that `$FLUME_PLACE` names where none is
+        /// given.
+        place: Option<String>,
+    },
     /// Message a place's agent or a role's address, `<stream>/<role>`: the
     /// words wait at the agent's address, whatever the agent does, a notice
     /// of one line tells it that something waits, and it reads them whole by
@@ -181,8 +205,20 @@ enum Command {
     },
     /// End the place's agent and nothing else.
     Stop(Forced),
-    /// End a conversation, which then counts as delivered.
-    Finish(Forced),
+    /// End a conversation, or a stage that stopped short on a question and
+    /// owes nothing more; either then counts as delivered. A stage whose
+    /// deliverable does not exist is refused without `--owes-nothing`.
+    Finish {
+        #[command(flatten)]
+        forced: Forced,
+        /// Say that this stage owes nothing: where its deliverable does not
+        /// exist, it ends with none made, never as delivered, its end
+        /// naming who said so, and the place goes on from the head as it
+        /// stands. A file that git tracks with an uncommitted change still
+        /// refuses the finish.
+        #[arg(long)]
+        owes_nothing: bool,
+    },
     /// Give up the place's work.
     Drop(Forced),
     /// Declare complete the work of a place whose kind does not land.
@@ -271,11 +307,19 @@ enum Command {
     },
     /// From an agent flume started: its stage cannot deliver without an
     /// answer, or found work, its end going to the place's recipients, or
-    /// to the role `--to` names alone.
+    /// to the role `--to` names alone. A question whose answers can be
+    /// picked, or that has more than one part, is asked with `--set`.
+    #[command(after_long_help = SET_HELP)]
     Needs {
         /// The stage found work a stage before its own must do again.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "set")]
         found: bool,
+        /// The question as a set of parts, in place of the words: a file
+        /// that holds its JSON, or `-` for standard input. Whoever answers
+        /// picks an option, sets a number or writes their own words. A set
+        /// that nobody could answer is refused, naming what to mend.
+        #[arg(long, value_name = "FILE")]
+        set: Option<PathBuf>,
         /// The role the words are for, one the stage's prompt lists: a
         /// role alone, `<role>`, is the place's own stream's, and an
         /// address, `<stream>/<role>`, any stream's. The end goes to that
@@ -283,7 +327,28 @@ enum Command {
         /// prompt did not list is refused, naming those it did.
         #[arg(long, value_name = "ROLE OR ADDRESS")]
         to: Option<String>,
-        words: String,
+        #[arg(required_unless_present = "set", conflicts_with = "set")]
+        words: Option<String>,
+    },
+    /// From an agent flume started, whose question is open: record what a
+    /// person typed in its terminal as the answer. flume reads the words of
+    /// each prompt named from the session itself, and the stage goes on. An
+    /// accept, a send back, a drop, a plan's yes and a start are never
+    /// taken here: each takes the person's own signature, on the page of the
+    /// work.
+    #[command(after_long_help = ANSWERS_HELP)]
+    Answered {
+        /// The question's key, as it came with the prompt.
+        question: String,
+        /// The key of a prompt that the answer is taken from, as it came
+        /// with the prompt; named once for each.
+        #[arg(long = "prompt", value_name = "KEY", required = true)]
+        prompts: Vec<String>,
+        /// For a question asked with `--set`: a file that holds the JSON of
+        /// the answers, or `-` for standard input. Words given for a part
+        /// must stand in the prompts named, as the person typed them.
+        #[arg(long, value_name = "FILE")]
+        answers: Option<PathBuf>,
     },
     /// Set the place's priority.
     Priority {
@@ -402,6 +467,43 @@ enum Command {
         /// The drive whose store is read; it may be left out on a host that
         /// serves one drive, and is refused naming each drive where the host
         /// serves more.
+        #[arg(long, value_name = "DRIVE")]
+        drive: Option<String>,
+    },
+    /// Ask for the merge of a base place's branch, or take the ask back, by
+    /// the place's launch and a number of the caller's own. The same number
+    /// asked again is the same request, so asking twice merges once; a new
+    /// try takes the next number. flume submits the branch to its merge
+    /// queue only while it stands at `--head` and no place on it is still
+    /// working. It answers with the request and each status it has: queued,
+    /// merged, blocked, head-changed, rejected, failed or canceled. It exits
+    /// 0 once the drive's store holds the ask, whatever the status, and 1
+    /// where the store did not take it.
+    Merge {
+        /// The id of the base place's launch, as its caller gave it.
+        #[arg(value_name = "LAUNCH")]
+        launch: String,
+        /// The request's number, from 1, which the caller counts for the
+        /// launch.
+        #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(i64).range(REQUESTS))]
+        number: i64,
+        /// The commit that the caller judged, by its full id: the branch is
+        /// merged only while it stands there.
+        #[arg(
+            long,
+            value_name = "COMMIT",
+            required_unless_present = "cancel",
+            conflicts_with = "cancel",
+            value_parser = full_commit
+        )]
+        head: Option<Revision>,
+        /// Take the request back: its submission is withdrawn from the merge
+        /// queue where it has not landed.
+        #[arg(long)]
+        cancel: bool,
+        /// The drive whose store holds the request; it may be left out on a
+        /// host that serves one drive, and is refused naming each drive
+        /// where the host serves more.
         #[arg(long, value_name = "DRIVE")]
         drive: Option<String>,
     },
@@ -558,6 +660,21 @@ enum Ack {
         #[arg(last = true, required = true, value_name = "PROGRAM")]
         command: Vec<String>,
     },
+    /// The variables of an account's settings file given to a start's
+    /// program: `names`, read from `settings` as this process begins, each
+    /// where its environment does not hold it, and in no file of flume's;
+    /// this process then becomes the program.
+    Given {
+        /// The account's settings file.
+        #[arg(long, value_name = "FILE")]
+        settings: PathBuf,
+        /// The names, joined by commas.
+        #[arg(long, value_delimiter = ',', value_name = "NAMES")]
+        names: Vec<String>,
+        /// The program and then its arguments, after `--`.
+        #[arg(last = true, required = true, value_name = "PROGRAM")]
+        command: Vec<String>,
+    },
     /// A printed start's lease, held while its command runs: refused,
     /// running nothing, where the secret is not its start's; else the lease
     /// written in the place's own folder, its command run as the one child,
@@ -607,10 +724,32 @@ struct LaunchArgs {
     /// named.
     #[arg(long)]
     base: Option<String>,
+    /// The line that the work lands under, after the type that its kind
+    /// lands as, for a reader of the release notes: one line of 1 to 200
+    /// characters. The place's name in words where none is given. A title
+    /// with a type of its own, such as `fix: `, keeps it. The title of a
+    /// base place, one whose kind has no stages, lands after the type
+    /// `chore(bolt)` instead; a base place with no title lands under the
+    /// merge queue's own line.
+    #[arg(long, value_name = "TITLE")]
+    title: Option<String>,
     #[arg(long, conflicts_with = "brief_file")]
     brief: Option<String>,
     #[arg(long, value_name = "FILE")]
     brief_file: Option<PathBuf>,
+    /// The goals, which each agent starts with whose stage lists `goals` in
+    /// its `context`; the text of the file that `[context.goals]` of the
+    /// repository's `.config/flume.toml` names, where none are given.
+    #[arg(
+        long,
+        value_name = "TEXT",
+        allow_hyphen_values = true,
+        conflicts_with = "goals_file"
+    )]
+    goals: Option<String>,
+    /// A file that holds the goals, read once, at the launch.
+    #[arg(long, value_name = "FILE")]
+    goals_file: Option<PathBuf>,
     /// A file of parameters the launch carries, read whole: flume keeps
     /// it in the place's own folder as `params`, and reads, rewrites and
     /// runs no word of it. A command stage's `{{params}}` is that file's
@@ -621,6 +760,16 @@ struct LaunchArgs {
     /// A declaration of kinds the launch carries.
     #[arg(long, value_name = "FILE")]
     kinds: Option<PathBuf>,
+    /// A rule that the work must keep, `<name>@<version>`, once for each, in
+    /// the order that a source gets them. flume hands their names to the
+    /// command of each source that a stage's `context` asks,
+    /// `[context.<name>]` of the repository's `.config/flume.toml` or of the
+    /// host's settings, and puts what it prints in what the agent starts
+    /// with. While a command fails, no agent of such a stage starts: the
+    /// stage waits, `flume status` gives the command's words, and flume asks
+    /// again each minute. flume takes no rule from the brief's words.
+    #[arg(long, value_name = "NAME@VERSION")]
+    rule: Vec<String>,
     /// A recipient of the place's ends: a terminal's session by its name,
     /// or a role's address, `<stream>/<role>`, of any stream, whose run is
     /// woken for them. A name no pane holds is sent no notice: its ends,
@@ -666,6 +815,19 @@ struct LaunchArgs {
     /// where none is named.
     #[arg(long)]
     intent: Option<String>,
+    /// The words of that intent, and its signals where you have them, which
+    /// each agent starts with whose stage lists `intent` in its `context`; what the claims store that the
+    /// repository binds holds for the intent's name where none are given.
+    #[arg(
+        long,
+        value_name = "TEXT",
+        allow_hyphen_values = true,
+        conflicts_with = "intent_brief_file"
+    )]
+    intent_brief: Option<String>,
+    /// A file that holds the words of the intent, read once, at the launch.
+    #[arg(long, value_name = "FILE")]
+    intent_brief_file: Option<PathBuf>,
     /// The drive whose store holds the place, by its id: the place takes
     /// it where an attachment of the host names it, and the host's own
     /// drive, `local`, otherwise.
@@ -855,8 +1017,12 @@ where
 {
     let own = OwnCalls::over(&crate::host::config::flume_state);
     let built = own.build(build);
+    let args = words_of(args);
+    if Cli::try_parse_from(&args).is_ok_and(|cli| cli.command.runs_by_settings()) {
+        says_left_out();
+    }
     run_in(
-        words_of(args),
+        args,
         &Caller::of_process(env),
         &built,
         &|| own.calls(),
@@ -874,6 +1040,21 @@ where
                 .and_then(|socket| crate::served::command_at(&socket, ask, &shows))
         }),
     )
+}
+
+/// Says on the error stream that the host's local layer is not taken,
+/// where it is not, with its file, line and key, so the output stays the
+/// command's answer alone. A managed layer that refuses is the command's own
+/// refusal to say.
+pub(crate) fn says_left_out() {
+    use std::io::Write as _;
+    let Ok(config) = crate::host::config::HostConfig::of_host() else {
+        return;
+    };
+    if let Some(left_out) = &config.configuration.left_out {
+        let lines = print::left_out_lines(left_out).join("\n");
+        let _ = writeln!(std::io::stderr(), "{lines}");
+    }
 }
 
 /// Says on the error stream that the command still waits, in flume host's
@@ -925,8 +1106,8 @@ fn run_asked(
         Err(error) => return Ok(unparsed(&error)),
     };
     if let Command::Hook { event } = &cli.command {
-        // What a hook needs of the core, which writes nothing; the hook's
-        // own process read its input.
+        // What a hook needs of the core; the hook's own process read its
+        // input.
         let input = caller.text(Path::new(HOOKS_INPUT)).unwrap_or_default();
         return crate::profiles::hook_answered(event, &input, build).map(|text| Outcome {
             text,
@@ -943,6 +1124,69 @@ fn run_asked(
 
 /// The file that an ask of a hook gives its input under.
 const HOOKS_INPUT: &str = "/dev/stdin";
+
+/// The file that `flume needs --set` or `flume answered --answers` names,
+/// `-` its standard input.
+fn set_file(named: &Path) -> &Path {
+    match named == Path::new("-") {
+        true => Path::new("/dev/stdin"),
+        false => named,
+    }
+}
+
+/// The form of a set of questions, for the agent that asks one
+/// (a-question-has-one-form-in-each-store-and-on-each-page).
+const SET_HELP: &str = r#"A set of questions (--set) is a JSON object, its parts answered at once:
+
+  {
+    "questions": [
+      {
+        "id": "who", "text": "Who may give a refund over £500?", "answer": "one",
+        "options": [
+          { "id": "second", "label": "A second person", "detail": "Anyone else on support says yes first." },
+          { "id": "lead", "label": "The team's lead", "detail": "The lead of support says yes first." }
+        ],
+        "advice": { "option": "second", "why": "A second person is there on each shift." }
+      },
+      {
+        "id": "days", "text": "Within how many days?", "answer": "number",
+        "least": 1, "most": 90, "unit": "days", "only_if": { "question": "who", "option": "second" }
+      }
+    ]
+  }
+
+Each question has a `text`, and what of these it needs:
+  id           its name, words in lower case joined by hyphens; each question has one, or none has
+  answer       `one` or `several` of its options, a `number`, or `words`, as where it is left out
+  optional     true where it can stay empty
+  only_if      the option of another question that must be picked before this one is asked
+  one, several `options`, each with an `id`, a `label`, a `detail`, and `writes`; `advice`, an `option` and `why`
+  several      `least` and `most`, how many to pick
+  number       `least`, `most`, `unit`, `start`, and `writes`
+  words        `takes` (`email`, `link` or `date`), `long`, `draft`, and `suggestions`, each a `text` and where it is `from`
+
+`writes` lists what the design book then holds: a `claim`, its `paragraph` and the `words`, and the `context` of a new claim.
+Beside `questions`, `view` names an artifact of the work that shows them, such as mockups.
+A person can always answer in their own words."#;
+
+/// The form of the answers to a set of questions, for the agent that
+/// records what a person typed
+/// (words-typed-to-an-agent-answer-its-question-only-once-the-agent-records-them).
+const ANSWERS_HELP: &str = r#"Where the question was asked in words, give no --answers: the prompts named are the answer, whole.
+
+Where it was asked with a set (--set), the answers (--answers) are a JSON object, one entry for each part answered, by the `id` of the part, or by its number, from 1, where the parts have no `id`:
+
+  {
+    "who": { "options": ["second"], "words": "A second person, but not on a weekend." },
+    "days": { "number": 14 }
+  }
+
+An entry holds at least one of these:
+  options      the `id` of each option that the person picked
+  number       the number that they gave
+  words        their own words for the part, as they typed them, never yours
+
+Leave out a part that they did not answer. An answer that does not fit the set is refused, and the question stays open."#;
 
 /// What the hook of the words `args` with `input` needs of the core, as
 /// flume host answers it through `asks`, or why it did not.
@@ -1003,7 +1247,7 @@ impl Command {
             | Command::Message { .. }
             | Command::Answer { .. }
             | Command::Stop(_)
-            | Command::Finish(_)
+            | Command::Finish { .. }
             | Command::Drop(_)
             | Command::Done(_)
             | Command::Hibernate(_)
@@ -1013,6 +1257,7 @@ impl Command {
             | Command::Tidy { .. }
             | Command::Settle { .. }
             | Command::Needs { .. }
+            | Command::Answered { .. }
             | Command::Priority { .. }
             | Command::Wait { .. }
             | Command::Inbox { .. }
@@ -1022,7 +1267,9 @@ impl Command {
             | Command::List { .. }
             | Command::Clone { .. }
             | Command::Prompt { .. }
-            | Command::Launches { .. } => true,
+            | Command::Intent { .. }
+            | Command::Launches { .. }
+            | Command::Merge { .. } => true,
             Command::Status { .. }
             | Command::Store
             | Command::Open { .. }
@@ -1034,16 +1281,77 @@ impl Command {
         }
     }
 
+    /// Whether the host's settings can change what the command does: each
+    /// that starts an agent, or that lets a stage that waits start one. The
+    /// rest read or write records alone, and `flume status` says of the
+    /// settings itself.
+    fn runs_by_settings(&self) -> bool {
+        match self {
+            Command::Launch(_)
+            | Command::Message { .. }
+            | Command::Answer { .. }
+            | Command::Stop(_)
+            | Command::Finish { .. }
+            | Command::Drop(_)
+            | Command::Done(_)
+            | Command::Hibernate(_)
+            | Command::Resume { .. }
+            | Command::Take { .. }
+            | Command::Retry { .. }
+            | Command::Tidy { .. }
+            | Command::Settle { .. }
+            | Command::Priority { .. }
+            | Command::Wake { .. }
+            | Command::Open { .. } => true,
+            Command::Needs { .. }
+            | Command::Answered { .. }
+            | Command::Wait { .. }
+            | Command::Inbox { .. }
+            | Command::Confirm { .. }
+            | Command::Kinds { .. }
+            | Command::List { .. }
+            | Command::Clone { .. }
+            | Command::Prompt { .. }
+            | Command::Intent { .. }
+            | Command::Launches { .. }
+            | Command::Merge { .. }
+            | Command::Status { .. }
+            | Command::Store
+            | Command::Relay { .. }
+            | Command::Mcp
+            | Command::Hook { .. }
+            | Command::Ack { .. }
+            | Command::Host { .. } => false,
+        }
+    }
+
     /// The files that the command reads as text, each with what it is as a
     /// refusal names it.
     fn texts(&self) -> Vec<(&'static str, &Path)> {
-        let Command::Launch(args) = self else {
-            return vec![];
+        let args = match self {
+            Command::Launch(args) => args,
+            Command::Needs { set, .. } => {
+                let set = set.as_deref().map(set_file);
+                return set
+                    .map(|file| ("the set of questions", file))
+                    .into_iter()
+                    .collect();
+            }
+            Command::Answered { answers, .. } => {
+                let answers = answers.as_deref().map(set_file);
+                return answers
+                    .map(|file| ("the answers", file))
+                    .into_iter()
+                    .collect();
+            }
+            _ => return vec![],
         };
         // A brief given as words is taken in place of its file.
         let brief = args.brief_file.as_deref().filter(|_| args.brief.is_none());
         [
             ("the brief", brief),
+            ("the goals", args.goals_file.as_deref()),
+            ("the intent's words", args.intent_brief_file.as_deref()),
             ("the parameters", args.params_file.as_deref()),
         ]
         .into_iter()
@@ -1150,9 +1458,9 @@ fn run_in(
             if crate::profiles::hook_reads_input(event) {
                 let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
             }
-            let (text, unanswered) = crate::profiles::hook(event, &input, &|| match asks {
-                Some(asks) => hook_asked(&args, caller, &input, asks),
-                None => crate::profiles::hook_answered(event, &input, build),
+            let (text, unanswered) = crate::profiles::hook(event, &input, &|input| match asks {
+                Some(asks) => hook_asked(&args, caller, input, asks),
+                None => crate::profiles::hook_answered(event, input, build),
             });
             // A hook that flume host did not answer says so once. What it
             // had to say stands in the place's folder, and it still exits 0
@@ -1179,6 +1487,11 @@ fn run_in(
                 }
                 Ack::Launched { command } => return launch_command(command),
                 Ack::Leased { command } => return ack_leased(command),
+                Ack::Given {
+                    settings,
+                    names,
+                    command,
+                } => return ack_given(settings, names, command),
                 Ack::Exited { code } => return ack_exited(*code),
             };
             if let Some(why) = unanswered {
@@ -1277,13 +1590,28 @@ fn run_in(
     answered(&answer, cli.json)
 }
 
+/// How many characters wide the terminal is that standard output goes to;
+/// none where it goes to none, or to one that gives no width.
+fn terminal_width() -> Option<usize> {
+    let mut size = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: TIOCGWINSZ writes one winsize where it is given one, and
+    // `size` outlives the call.
+    let read = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) };
+    (read == 0 && size.ws_col > 0).then_some(usize::from(size.ws_col))
+}
+
 /// The answer printed for a person, or as its JSON with `--json`, and its
 /// exit.
 fn answered(answer: &Answer, json: bool) -> Outcome {
     let text = if json {
         answer.to_json()
     } else {
-        print::person(answer)
+        print::person_in(answer, terminal_width())
     };
     Outcome {
         text,
@@ -1365,15 +1693,42 @@ fn act(
     let named = |place: &str| place::place(place, given, &caller.folder, &holds);
     let maybe = |place: &Option<String>| place.as_deref().map(named).transpose();
     Ok(match &cli.command {
-        Command::Needs { found, to, words } => {
+        Command::Needs {
+            found,
+            set,
+            to,
+            words,
+        } => {
             let identity = from_agent(env, AGENT)?;
             let secret = from_agent(env, SECRET)?;
+            if let Some(file) = set {
+                let set = caller
+                    .text(set_file(file))
+                    .map_err(|error| format!("the set of questions {}: {error}", file.display()))?;
+                return Ok(build()?.needs_set(&identity, &secret, &set, to.as_deref()));
+            }
+            let words = words.as_deref().unwrap_or_default();
             let kind = if *found {
                 StopKind::FoundWork
             } else {
                 StopKind::NeedsAnswer
             };
             build()?.needs_to(&identity, &secret, words, kind, to.as_deref())
+        }
+        Command::Answered {
+            question,
+            prompts,
+            answers,
+        } => {
+            let identity = from_agent(env, AGENT)?;
+            let secret = from_agent(env, SECRET)?;
+            let answers = answers.as_deref().map(|file| {
+                caller
+                    .text(set_file(file))
+                    .map_err(|error| format!("the answers {}: {error}", file.display()))
+            });
+            let answers = answers.transpose()?;
+            build()?.answered(&identity, &secret, question, prompts, answers.as_deref())
         }
         Command::Launch(args) => {
             let launch = launch_of(args, caller, given, &calls()?)?;
@@ -1401,6 +1756,15 @@ fn act(
         Command::Prompt { place, stage } => {
             let place = named(place)?;
             build()?.prompt(&place, stage)
+        }
+        Command::Intent { place } => {
+            let place = match place {
+                Some(place) => named(place)?,
+                None => here(env).ok_or(
+                    "no place is named, and FLUME_PLACE is not set: name the place whose intent to give",
+                )?,
+            };
+            build()?.intent(&place)
         }
         Command::Message {
             target,
@@ -1445,7 +1809,16 @@ fn act(
             let core = build()?;
             core.stop_by(&place, forced.force, core.giver(here(env).as_ref()))
         }
-        Command::Finish(forced) => build_for(forced, &named, build, Engine::finish)?,
+        Command::Finish {
+            forced,
+            owes_nothing,
+        } => {
+            let act = match owes_nothing {
+                true => Engine::finish_owing_nothing,
+                false => Engine::finish,
+            };
+            build_for(forced, &named, build, act)?
+        }
         Command::Drop(forced) => build_for(forced, &named, build, Engine::drop_place)?,
         Command::Done(forced) => build_for(forced, &named, build, Engine::done)?,
         Command::Hibernate(forced) => build_for(forced, &named, build, Engine::hibernate)?,
@@ -1567,6 +1940,17 @@ fn act(
             core.inbox(&recipient, place.as_ref(), *confirm)
         }
         Command::Launches { after, drive } => build()?.launches(drive.as_deref(), *after),
+        Command::Merge {
+            launch,
+            number,
+            head,
+            cancel: _,
+            drive,
+        } => {
+            // The parser takes exactly one of `--head` and `--cancel`.
+            let ask = head.clone().map_or(MergeAsk::Cancel, MergeAsk::At);
+            build()?.merge(launch, *number, &ask, drive.as_deref())
+        }
         Command::Confirm { keys, recipient } => {
             let core = build()?;
             let recipient = recipient_of(&core, env, recipient)?;
@@ -1696,6 +2080,7 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
         key,
         by: core.giver(here(env).as_ref()),
         made: None,
+        answers: None,
     }
 }
 
@@ -1845,6 +2230,31 @@ fn launch_command(command: &[String]) -> Outcome {
     }
 }
 
+/// This process become `command`'s program with each of `names` that the
+/// account's settings file `settings` gives and this environment does not
+/// hold, since a value of that file goes into no file of flume's
+/// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+fn ack_given(settings: &Path, names: &[String], command: &[String]) -> Outcome {
+    use std::os::unix::process::CommandExt;
+    let refused = |reason: String, code: u8| Outcome {
+        text: format!("refused: {reason}"),
+        usage: false,
+        code,
+    };
+    let Some((program, args)) = command.split_first() else {
+        return refused("flume ack given names no program".into(), LAUNCH_REFUSED);
+    };
+    let given = match crate::profiles::account_variables(settings) {
+        Ok(given) => given,
+        Err(reason) => return refused(reason, LAUNCH_REFUSED),
+    };
+    let error = std::process::Command::new(program)
+        .args(args)
+        .envs(given.iter().filter(|(name, _)| names.contains(name)))
+        .exec();
+    refused(format!("{program} could not be run: {error}"), 127)
+}
+
 /// A printed start's lease held while `command` runs, the start's record's
 /// file, which only its identity and secret open, read before anything
 /// runs; the place settled at the
@@ -1958,9 +2368,9 @@ fn host_settles(core: &Engine, env: &Env<'_>, answer: &Answer) {
 /// command runs only in an agent flume started
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
 fn from_agent(env: &Env<'_>, name: &str) -> Result<String, String> {
-    env(name).filter(|value| !value.is_empty()).ok_or_else(|| {
-        format!("flume needs runs only in an agent flume started, and {name} is not set")
-    })
+    env(name)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("this runs only in an agent flume started, and {name} is not set"))
 }
 
 /// The launch the words give, in the repository the command runs in.
@@ -1990,15 +2400,21 @@ fn launch_at(
     repository: String,
     base: String,
 ) -> Result<Launch, String> {
-    let brief = match (&args.brief, &args.brief_file) {
-        (Some(brief), _) => Some(brief.clone()),
-        (None, Some(file)) => Some(
-            caller
-                .text(file)
-                .map_err(|error| format!("the brief {}: {error}", file.display()))?,
-        ),
-        (None, None) => None,
+    let text = |what: &str, text: &Option<String>, file: &Option<PathBuf>| match (text, file) {
+        (Some(text), _) => Ok(Some(text.clone())),
+        (None, Some(file)) => caller
+            .text(file)
+            .map(Some)
+            .map_err(|error| format!("{what} {}: {error}", file.display())),
+        (None, None) => Ok(None),
     };
+    let brief = text("the brief", &args.brief, &args.brief_file)?;
+    let goals = text("the goals", &args.goals, &args.goals_file)?;
+    let intent_brief = text(
+        "the intent's words",
+        &args.intent_brief,
+        &args.intent_brief_file,
+    )?;
     let params = args
         .params_file
         .as_ref()
@@ -2051,6 +2467,10 @@ fn launch_at(
             .map(PlaceId::new),
         drive: args.drive.clone(),
         take_up: args.take_up.clone().map(Revision::new),
+        title: args.title.clone(),
+        goals,
+        intent_brief,
+        rules: args.rule.clone(),
         priority_from: flume_seams::PriorityFrom::Launch,
         id: args.id.clone(),
     })
@@ -2148,6 +2568,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// caller-acts' "The option on the command line": a finish says that its
+    /// stage owes nothing only where it is told so.
+    #[test]
+    fn finish_reads_that_a_stage_owes_nothing() {
+        use clap::Parser;
+        let read = |words: &[&str]| {
+            let cli = Cli::try_parse_from(words).expect("the words parse");
+            let Command::Finish {
+                forced,
+                owes_nothing,
+            } = cli.command
+            else {
+                panic!("not a finish: {words:?}");
+            };
+            (forced.place, forced.force, owes_nothing)
+        };
+        assert_eq!(
+            read(&["flume", "finish", "fix--one", "--owes-nothing"]),
+            ("fix--one".to_string(), false, true)
+        );
+        assert_eq!(
+            read(&["flume", "finish", "fix--one", "--force"]),
+            ("fix--one".to_string(), true, false)
+        );
+    }
+
     /// command-line's "A drive named on the command line": the launch the
     /// core is given names the drive `--drive` gives, and none with no
     /// `--drive`.
@@ -2211,6 +2657,123 @@ mod tests {
         assert_eq!(none.take_up, None);
     }
 
+    /// command-line's "Rules on the command line": the launch the core is
+    /// given names each `--rule`, as given and in the order given, and none
+    /// with no `--rule`
+    /// (a-plan-and-a-brief-name-each-rule-that-their-work-must-keep).
+    #[test]
+    fn launch_passes_its_rules_to_the_core() {
+        use clap::Parser;
+        let launched = |more: &[&str]| {
+            let words = ["flume", "launch", "--kind", "fix", "--name", "one"];
+            let cli = Cli::try_parse_from(words.iter().chain(more)).expect("the words parse");
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {more:?}");
+            };
+            launch_at(
+                args,
+                &Caller::of_process(&|_| None),
+                "/r".into(),
+                "main".into(),
+            )
+            .expect("a launch")
+        };
+        assert_eq!(
+            launched(&["--rule", "b-rule@2", "--rule", "a-rule@1"]).rules,
+            ["b-rule@2", "a-rule@1"]
+        );
+        assert_eq!(launched(&[]).rules, Vec::<String>::new());
+    }
+
+    /// command-line's "A title on the command line": the launch the core is
+    /// given has the title that `--title` gives, as given, and none with no
+    /// `--title` (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[test]
+    fn launch_passes_its_title_to_the_core() {
+        use clap::Parser;
+        let launched = |more: &[&str]| {
+            let words = ["flume", "launch", "--kind", "fix", "--name", "one"];
+            let cli = Cli::try_parse_from(words.iter().chain(more)).expect("the words parse");
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {more:?}");
+            };
+            launch_at(
+                args,
+                &Caller::of_process(&|_| None),
+                "/r".into(),
+                "main".into(),
+            )
+            .expect("a launch")
+        };
+        let title = "A settle reads each place once";
+        assert_eq!(launched(&["--title", title]).title.as_deref(), Some(title));
+        assert_eq!(launched(&[]).title, None);
+    }
+
+    /// command-line's "What the help says of a base place": the help of
+    /// `--title` and the description of the `launch` tool's `title`
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[test]
+    fn a_titles_help_says_what_a_base_place_lands_under() {
+        use clap::CommandFactory;
+        let cli = Cli::command();
+        let help = cli
+            .find_subcommand("launch")
+            .and_then(|launch| launch.get_arguments().find(|of| of.get_id() == "title"))
+            .and_then(|title| title.get_long_help().or(title.get_help()))
+            .expect("the help of --title")
+            .to_string();
+        let tools = mcp::tools();
+        let described = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .and_then(|launch| launch["inputSchema"]["properties"]["title"]["description"].as_str())
+            .expect("the description of title");
+        for said in [help.as_str(), described] {
+            let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+            for words in [
+                "lands after the type `chore(bolt)`",
+                "a base place with no title lands under the merge queue's own line",
+            ] {
+                assert!(said.contains(words), "{words:?} is not in: {said}");
+            }
+        }
+    }
+
+    /// command-line's "What the help says of a rule": the help of `--rule`
+    /// and the description of the `launch` tool's `rule`
+    /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
+    #[test]
+    fn a_rules_help_says_who_gets_its_name() {
+        use clap::CommandFactory;
+        let cli = Cli::command();
+        let help = cli
+            .find_subcommand("launch")
+            .and_then(|launch| launch.get_arguments().find(|of| of.get_id() == "rule"))
+            .and_then(|rule| rule.get_long_help().or(rule.get_help()))
+            .expect("the help of --rule")
+            .to_string();
+        let tools = mcp::tools();
+        let described = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .and_then(|launch| launch["inputSchema"]["properties"]["rule"]["description"].as_str())
+            .expect("the description of rule");
+        for said in [help.as_str(), described] {
+            let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+            for words in [
+                "hands their names to the command of each source that a stage's `context` asks",
+                "While a command fails, no agent of such a stage starts: the stage waits",
+            ] {
+                assert!(said.contains(words), "{words:?} is not in: {said}");
+            }
+        }
+    }
+
     /// command-line's "An id on the command line": the launch the core is
     /// given has the id that `--id` gives, and none with no `--id`.
     #[test]
@@ -2232,6 +2795,77 @@ mod tests {
         };
         assert_eq!(launched(&["--id", "try-1"]).id.as_deref(), Some("try-1"));
         assert_eq!(launched(&[]).id, None);
+    }
+
+    /// command-line's "Goals and words on the command line" and "A file that
+    /// cannot be read"
+    /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+    #[test]
+    fn launch_passes_its_goals_and_its_intents_words() {
+        let asked = |more: &[&str]| {
+            let words = ["flume", "launch", "--kind", "fix", "--name", "one"];
+            let cli = Cli::try_parse_from(words.iter().chain(more))?;
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {more:?}");
+            };
+            let caller = Caller::of_process(&|_| None);
+            Ok::<_, clap::Error>(launch_at(args, &caller, "/r".into(), "main".into()))
+        };
+        let given = |more: &[&str]| {
+            let launch = asked(more).expect("words flume takes").expect("a launch");
+            (launch.goals, launch.intent_brief)
+        };
+        let scratch = Scratch::new("launch-texts");
+        let file = |name: &str, text: &str| {
+            let path = scratch.path(name);
+            std::fs::write(&path, text).expect("a file of the launch's");
+            path.to_string_lossy().into_owned()
+        };
+        let (goals, words) = ("- Each page is quick.\n", "Checkout is quick.\n\nSignals.");
+        let texts = (Some(goals.to_string()), Some(words.to_string()));
+        assert_eq!(
+            given(&[
+                "--intent",
+                "ship",
+                "--goals",
+                goals,
+                "--intent-brief",
+                words
+            ]),
+            texts
+        );
+        let (goals_file, words_file) = (file("goals.md", goals), file("intent.md", words));
+        assert_eq!(
+            given(&[
+                "--intent",
+                "ship",
+                "--goals-file",
+                &goals_file,
+                "--intent-brief-file",
+                &words_file,
+            ]),
+            texts
+        );
+        assert_eq!(given(&[]), (None, None));
+        for beside in [
+            ["--goals", goals, "--goals-file", &goals_file],
+            ["--intent-brief", words, "--intent-brief-file", &words_file],
+        ] {
+            assert!(asked(&beside).is_err(), "{beside:?}");
+        }
+        let none = scratch.path("none.md").to_string_lossy().into_owned();
+        for (flag, what) in [
+            ("--goals-file", "the goals"),
+            ("--intent-brief-file", "the intent's words"),
+        ] {
+            let refused = asked(&[flag, &none])
+                .expect("words flume takes")
+                .expect_err("a file that is not there");
+            assert!(
+                refused.contains(what) && refused.contains(&none),
+                "{refused}"
+            );
+        }
     }
 
     /// command-line's "A command's git": a command's core, built with a
@@ -2477,6 +3111,100 @@ mod tests {
             assert!(outcome.usage, "{words:?}: {}", outcome.text);
             assert!(outcome.text.contains("--repository"), "{}", outcome.text);
         }
+    }
+
+    #[test]
+    fn a_set_is_asked_in_place_of_words() {
+        // The words, a set, and one of the two alone; a set asks, so it is no
+        // found.
+        let read = |words: &[&str]| {
+            Cli::try_parse_from(["flume", "needs"].iter().chain(words)).map(|cli| cli.command)
+        };
+        for words in [
+            ["--set", "asked.json"].as_slice(),
+            ["--set", "-", "--to", "ops"].as_slice(),
+        ] {
+            let command = read(words).unwrap_or_else(|why| panic!("{words:?}: {why}"));
+            assert!(
+                matches!(command, Command::Needs { words: None, .. }),
+                "{words:?}"
+            );
+        }
+        for words in [
+            [].as_slice(),
+            ["--set", "asked.json", "which design?"].as_slice(),
+            ["--found", "--set", "asked.json"].as_slice(),
+        ] {
+            assert!(read(words).is_err(), "{words:?} was taken");
+        }
+        // Only the command's own process can read its standard input.
+        let command = read(&["--set", "-"]).unwrap_or_else(|why| panic!("{why}"));
+        let named: Vec<&Path> = command.texts().into_iter().map(|(_, file)| file).collect();
+        assert_eq!(named, [Path::new("/dev/stdin")]);
+    }
+
+    #[test]
+    fn needs_help_gives_a_set_that_flume_takes() {
+        // The set that the help shows is one that an agent can ask as it is.
+        let shown = SET_HELP
+            .split_once("\n\n")
+            .and_then(|(_, rest)| rest.split_once("\n\n"));
+        let (set, _) = shown.expect("a set in the help");
+        flume_seams::QuestionSet::read(set).unwrap_or_else(|why| panic!("{why}"));
+    }
+
+    #[test]
+    fn a_typed_answer_names_its_prompts() {
+        // One prompt, and several with the answers to a set; and an answer
+        // taken from no prompt, which is none that a person typed.
+        let read = |words: &[&str]| {
+            let named = ["flume", "answered", "stage/code/1/ended-short"];
+            Cli::try_parse_from(named.iter().chain(words)).map(|cli| cli.command)
+        };
+        let two = ["--prompt", "aa", "--prompt", "bb", "--answers", "-"];
+        for (words, count) in [(["--prompt", "aa"].as_slice(), 1), (two.as_slice(), 2)] {
+            let command = read(words).unwrap_or_else(|why| panic!("{words:?}: {why}"));
+            assert!(
+                matches!(&command, Command::Answered { prompts, .. } if prompts.len() == count),
+                "{words:?}"
+            );
+        }
+        assert!(read(&[]).is_err(), "an answer from no prompt was taken");
+        let command = read(&two).unwrap_or_else(|why| panic!("{why}"));
+        let named: Vec<&Path> = command.texts().into_iter().map(|(_, file)| file).collect();
+        assert_eq!(named, [Path::new("/dev/stdin")]);
+    }
+
+    #[test]
+    fn answered_help_gives_answers_that_flume_takes() {
+        // The answers that the help shows fit the set that the help of
+        // `flume needs` shows.
+        let json = |help: &'static str| {
+            let from = help.find("\n  {").expect("JSON in the help");
+            let rest = &help[from..];
+            &rest[..rest.find("\n  }").expect("its end") + 4]
+        };
+        let set = flume_seams::QuestionSet::read(json(SET_HELP));
+        let answers: flume_seams::Answers =
+            serde_json::from_str(json(ANSWERS_HELP)).expect("the answers");
+        let taken = set.and_then(|set| set.takes(&answers));
+        assert_eq!(taken, Ok(()));
+    }
+
+    #[test]
+    fn answered_outside_an_agent_builds_nothing() {
+        let words = [
+            "flume",
+            "answered",
+            "stage/code/1/ended-short",
+            "--prompt",
+            "aa",
+        ];
+        let outcome = run(words, &|_| None, &|| panic!("the core is built"), &|| {
+            panic!("flume host is reached")
+        });
+        assert_eq!(outcome.code, 1, "{}", outcome.text);
+        assert!(outcome.text.contains(AGENT), "{}", outcome.text);
     }
 
     #[test]

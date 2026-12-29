@@ -1,4 +1,4 @@
-//! The merge queue seam's scenarios: submit, read, step and inbox
+//! The merge queue seam's scenarios: submit, withdraw, read, step and inbox
 //! (the-merge-queue-seam-submits-and-reads-and-holds-no-wait), where the
 //! base lives (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin),
 //! a base place's branch opened, closed and submitted by name, its base
@@ -60,6 +60,15 @@ pub trait MergeQueueHarness {
 
     /// The merge queue cannot be read.
     fn unreadable(&self);
+
+    /// Whether the seam hears the merge queue by a subscription here; one
+    /// that does not hears nothing of any branch.
+    fn hears(&self) -> bool {
+        false
+    }
+
+    /// Nothing is heard from now on, as once the subscription ended.
+    fn hear_nothing(&self) {}
 
     /// Another branch the merge queue keeps, not the place's base and
     /// holding a submission of its own, that the merge queue refuses to
@@ -277,6 +286,16 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             run: read_entry_until_decided::<H>,
         },
         Scenario {
+            name: "merge queue: withdraw takes an open entry out, and again changes nothing",
+            cites: &["203"],
+            run: withdraw_takes_an_open_entry_out::<H>,
+        },
+        Scenario {
+            name: "merge queue: withdraw of a landed entry says it was decided",
+            cites: &["203"],
+            run: withdraw_of_a_landed_entry::<H>,
+        },
+        Scenario {
             name: "merge queue: step drives the base's queue one round, or says it moves on its own",
             cites: &["125", "124"],
             run: step_drives_a_round::<H>,
@@ -290,6 +309,11 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             name: "merge queue: read-submission gives the newest of a branch, whoever made it",
             cites: &["99", "63", "71"],
             run: read_gives_the_newest::<H>,
+        },
+        Scenario {
+            name: "merge queue: what was heard of a branch is what read-submission gives",
+            cites: &["99", "124"],
+            run: heard_as_read::<H>,
         },
         Scenario {
             name: "merge queue: read-submission asked of two branches at once gives each its own newest, in the order asked, and one of them alone the same",
@@ -599,6 +623,48 @@ fn read_entry_until_decided<H: MergeQueueHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
+/// withdraw of a submission that the queue holds, twice, and the entry read
+/// by its id after
+/// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
+fn withdraw_takes_an_open_entry_out<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, head) = harness.place();
+    harness.will_hold();
+    let submission = submitted(harness, &place, &head)?;
+    let seam = harness.seam();
+    for ask in ["the first withdraw", "the withdraw again"] {
+        ensure_eq!(
+            seam.withdraw(&place.repository, &place.base, &submission.id),
+            Withdrawal::Withdrawn,
+            ask
+        );
+    }
+    let entry = found(seam.read_entry(&place.repository, &place.base, &submission.id))?;
+    ensure_eq!(entry.id, submission.id, "the entry read");
+    ensure_eq!(entry.state, SubmissionState::Withdrawn, "the entry's state");
+    Ok(())
+}
+
+/// withdraw of a submission that landed, which stays landed.
+fn withdraw_of_a_landed_entry<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, head) = harness.place();
+    let submission = submitted(harness, &place, &head)?;
+    decided(harness, &place)?;
+    let seam = harness.seam();
+    ensure_eq!(
+        seam.withdraw(&place.repository, &place.base, &submission.id),
+        Withdrawal::Decided,
+        "the withdraw of a landed entry"
+    );
+    let entry = found(seam.read_entry(&place.repository, &place.base, &submission.id))?;
+    let landed = found(seam.read_submission(&place.repository, &place.branch))?;
+    ensure!(
+        matches!(entry.state, SubmissionState::Landed { .. }),
+        "the entry reads {entry:?} after it landed"
+    );
+    ensure_eq!(entry.state, landed.state, "the entry read by its id");
+    Ok(())
+}
+
 fn step_drives_a_round<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     ensure!(
@@ -662,6 +728,42 @@ fn read_gives_the_newest<H: MergeQueueHarness>(harness: &H) -> Outcome {
         submission.state.open(),
         "a hand's open submission read {submission:?}"
     );
+    Ok(())
+}
+
+/// What was heard of a branch with an open entry, of one landed by a hand
+/// and of one submitted nowhere, and then with nothing heard
+/// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+fn heard_as_read<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, _) = harness.place();
+    let seam = harness.seam();
+    let heard = |branch: &str| seam.heard(&place.repository, &place.base, branch);
+    let nowhere = format!("{}-none", place.branch);
+    if harness.hears() {
+        harness.open_submission(&place);
+        for landed in [false, true] {
+            if landed {
+                decided(harness, &place)?;
+            }
+            let read = seam.read_submission(&place.repository, &place.branch);
+            let state = found(read.clone())?.state;
+            ensure_eq!(
+                matches!(state, SubmissionState::Landed { .. }),
+                landed,
+                "whether the entry landed"
+            );
+            ensure_eq!(heard(&place.branch), Some(read), "what was heard");
+        }
+        ensure_eq!(
+            heard(&nowhere),
+            Some(SubmissionRead::None.into()),
+            "what was heard of a branch submitted nowhere"
+        );
+        harness.hear_nothing();
+    }
+    for branch in [&place.branch, &nowhere] {
+        ensure_eq!(heard(branch), None, "what was heard with nothing heard");
+    }
     Ok(())
 }
 

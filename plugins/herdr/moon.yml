@@ -19,6 +19,6 @@ tasks:
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock', '/.prototools']
     tags: [check-fast]
   install:
-    command: 'sh tests/install.sh'
-    inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/install.sh', 'tests/config.sh', '/devenv.nix', '/devenv.lock', '/.prototools']
-    tags: [check-tools]
+    script: 'sh ../../tests/pinned.sh herdr && sh tests/install.sh'
+    inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/install.sh', 'tests/config.sh', '/tests/pinned.sh', '/devenv.nix', '/devenv.lock', '/.prototools']
+    tags: [check-tools, devenv]

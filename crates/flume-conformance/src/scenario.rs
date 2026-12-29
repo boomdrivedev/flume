@@ -30,6 +30,19 @@ impl<H: ?Sized> Scenario<H> {
     }
 }
 
+/// What `scenario` comes to over a fresh harness. One that panics failed
+/// with the panic's words, so the scenarios after it run and are named too.
+fn ran<H>(scenario: &Scenario<H>, fresh: impl Fn() -> H) -> Outcome {
+    let run = std::panic::AssertUnwindSafe(|| (scenario.run)(&fresh()));
+    std::panic::catch_unwind(run).unwrap_or_else(|panic| {
+        let words = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied());
+        Err(format!("it panicked: {}", words.unwrap_or("with no words")))
+    })
+}
+
 /// Runs each scenario over a fresh harness, and gives each failure with
 /// the scenario's name. A scenario in which a place would change as no event
 /// says fails, whatever it comes to.
@@ -38,7 +51,7 @@ pub fn failures<H>(scenarios: &[Scenario<H>], fresh: impl Fn() -> H) -> Vec<(Str
         .iter()
         .filter_map(|scenario| {
             flume_fakes::unsaid_changes();
-            let came = (scenario.run)(&fresh());
+            let came = ran(scenario, &fresh);
             let unsaid = flume_fakes::unsaid_changes();
             came.and_then(|()| match unsaid.is_empty() {
                 true => Ok(()),
@@ -87,13 +100,13 @@ pub fn pass_all_side_by_side<H>(
         let workers: Vec<_> = (0..at_once.clamp(1, scenarios.len().max(1)))
             .map(|_| {
                 scope.spawn(|| {
-                    let mut ran = vec![];
+                    let mut given = vec![];
                     loop {
                         let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(scenario) = scenarios.get(index) else {
-                            break ran;
+                            break given;
                         };
-                        ran.push((index, (scenario.run)(&fresh())));
+                        given.push((index, ran(scenario, &fresh)));
                     }
                 })
             })
@@ -166,9 +179,12 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             makes: vec![],
             repeats: false,
             hibernates: false,
+            standing: None,
+            context: None,
         }],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     };
     HeldState {
@@ -177,6 +193,10 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             claims_origin: None,
             launch_id: None,
             take_up: None,
+            title: None,
+            goals: None,
+            intent_brief: None,
+            rules: vec![],
             notes_of: None,
             id: id.clone(),
             repository: repository.into(),

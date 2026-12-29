@@ -4,7 +4,7 @@ use flume_seams::{
     CopiesRead, Forecast, Halted, Host, Inbox, LandsOn, LastRead, LaunchedBy, MergeQueue, Owed,
     PassedOver, PlaceRef, ReadAcross, RepositoryRead, RequestRead, Revision, Seconds, Stepped,
     Submission, SubmissionOf, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead,
-    Submitted, WorktreeClaimed, WorktreeReleased,
+    Submitted, Withdrawal, WorktreeClaimed, WorktreeReleased,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -24,6 +24,7 @@ pub fn a_submission() -> SubmissionOf {
         place: "01jh0000000000000000000000".into(),
         launch: LaunchedBy::Caller { launch: None },
         number: 1,
+        subject: None,
     }
 }
 
@@ -227,7 +228,17 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// with the priority it was given, ` at <priority>` at its end, and each
 /// entry's record gives its head and its priority
 /// (a-submission-carries-its-places-priority).
+///
+/// It hears each repository's records as they stand, as a profile with a
+/// subscription does, unless a test has it hear nothing; while it cannot be
+/// read it hears nothing either. It logs a read of what was heard as `heard
+/// <branch>`, and beside it `status <base>` only where the records of a base
+/// that the branch was submitted to moved since they were last read so,
+/// since that alone asks the merge queue. `asks` gives each call that asked
+/// it (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 pub struct FakeMergeQueue {
+    /// The plugin that it names, as scripted once.
+    plugin: std::sync::OnceLock<String>,
     git: Arc<FakeGit>,
     state: Mutex<QueueState>,
     /// What runs once just before the next release of a worktree's claim
@@ -313,6 +324,8 @@ struct QueueState {
     /// The words every read of an entry by its id fails with, none while
     /// each is answered.
     entries_unread: Option<String>,
+    /// Whether a withdraw of an open entry is asked and not done at once.
+    withdraws_later: bool,
     /// What the next takes come to, in order; each one not planned
     /// lands.
     takes: VecDeque<Plan>,
@@ -344,6 +357,11 @@ struct QueueState {
     /// Each read of a repository for status, by its repository and its
     /// bound.
     bounds: Vec<(String, Instant)>,
+    /// It hears nothing, as a merge queue with no subscription.
+    hears_nothing: bool,
+    /// The records of each base as they were last read of what was heard, by
+    /// repository and base.
+    heard_at: BTreeMap<(String, String), Vec<Submission>>,
     /// A halted submit or take makes its entry all the same.
     halted_makes: bool,
     /// A submit at the head of the branch's newest entry, open still, is
@@ -354,8 +372,14 @@ struct QueueState {
 }
 
 impl FakeMergeQueue {
+    /// It names `plugin` as the one that it gives an agent's program.
+    pub fn names_plugin(&self, plugin: &str) {
+        self.plugin.get_or_init(|| plugin.to_string());
+    }
+
     pub fn new(git: Arc<FakeGit>) -> FakeMergeQueue {
         FakeMergeQueue {
+            plugin: Default::default(),
             git,
             state: Mutex::default(),
             before_release: Mutex::default(),
@@ -366,6 +390,25 @@ impl FakeMergeQueue {
             clock: Mutex::default(),
             log: Log::default(),
         }
+    }
+
+    /// It hears nothing from now on, until [`FakeMergeQueue::hear_again`].
+    pub fn hear_nothing(&self) {
+        lock(&self.state).hears_nothing = true;
+    }
+
+    /// It hears each repository's records again.
+    pub fn hear_again(&self) {
+        lock(&self.state).hears_nothing = false;
+    }
+
+    /// Each call in its log that asked the merge queue something: not what
+    /// was heard, nor what the host's own copy or its policy answers.
+    pub fn asks(&self) -> Vec<String> {
+        let silent = ["heard", "base_held", "base_lives", "lands_on"];
+        let mut calls = self.log.calls();
+        calls.retain(|call| !silent.contains(&call.split(' ').next().unwrap_or_default()));
+        calls
     }
 
     /// The host's copy still holds `base` at `revision`, which its remote
@@ -511,6 +554,14 @@ impl FakeMergeQueue {
     /// and every other call answers; none answers them again.
     pub fn refuse_entry_reads(&self, words: Option<&str>) {
         lock(&self.state).entries_unread = words.map(str::to_string);
+    }
+
+    /// Every withdraw of an open entry answers asked from now on, the entry
+    /// left in the queue until the test lets it go with
+    /// [`FakeMergeQueue::decide_entry`]; or, where not `later`, takes it out
+    /// at once again.
+    pub fn withdraw_later(&self, later: bool) {
+        lock(&self.state).withdraws_later = later;
     }
 
     /// Each worktree's claim it holds, by its place's location, with its
@@ -1468,7 +1519,7 @@ impl FakeMergeQueue {
             SubmitHead::Branch { revision, .. } => revision,
         };
         let numbered = queue.numbered.iter().flatten();
-        let mut numbered = numbered.filter(|(made_as, _)| made_as == of);
+        let mut numbered = numbered.filter(|(made_as, _)| made_as.same_as(of));
         if let Some((_, submission)) = numbered.next().cloned() {
             return match submission.head.as_ref() == Some(at) {
                 true => Submitted::Submitted { submission },
@@ -1597,6 +1648,10 @@ impl FakeMergeQueue {
 }
 
 impl MergeQueue for FakeMergeQueue {
+    fn plugin(&self) -> Option<&str> {
+        self.plugin.get().map(String::as_str)
+    }
+
     fn submit(
         &self,
         place: &PlaceRef,
@@ -1691,6 +1746,43 @@ impl MergeQueue for FakeMergeQueue {
             .collect()
     }
 
+    fn heard(&self, repository: &str, base: &str, branch: &str) -> Option<ReadAcross> {
+        self.log.push(format!("heard {branch}"));
+        let mut queue = lock(&self.state);
+        if queue.hears_nothing || queue.unreadable.is_some() {
+            return None;
+        }
+        let own = queue
+            .submissions
+            .get(&(repository.to_string(), branch.to_string()));
+        let mut bases: BTreeSet<String> = own
+            .into_iter()
+            .flatten()
+            .map(|submission| submission.target.clone())
+            .collect();
+        if !bases.is_empty() {
+            bases.insert(base.to_string());
+        }
+        for base in bases {
+            let records: Vec<Submission> = queue
+                .submissions
+                .iter()
+                .filter(|((at, _), _)| at == repository)
+                .flat_map(|(_, all)| all.iter().filter(|one| one.target == base))
+                .cloned()
+                .collect();
+            let key = (repository.to_string(), base);
+            if queue.heard_at.get(&key) != Some(&records) {
+                // A base with no record yet has none to ask for.
+                if !records.is_empty() {
+                    self.log.push(format!("status {}", key.1));
+                }
+                queue.heard_at.insert(key, records);
+            }
+        }
+        Some(Self::newest_of(&queue, repository, branch))
+    }
+
     /// The seam's own form while it answers, whatever the bound, which it
     /// keeps for the test; its last whole read while it is silent.
     fn read_repository(
@@ -1754,6 +1846,50 @@ impl MergeQueue for FakeMergeQueue {
                 }
                 SubmissionRead::Found { submission }
             })
+    }
+
+    /// The entry `id` of `base`'s queue taken out where it is open or its
+    /// landing is held, logged as `withdraw #<id> of <base>`; asked and left
+    /// where a test has it so; decided where it left the queue first, and
+    /// refused where the queue holds no such entry or cannot be read.
+    fn withdraw(&self, repository: &str, base: &str, id: &str) -> Withdrawal {
+        self.log.push(format!("withdraw #{id} of {base}"));
+        let (entry, later) = {
+            let queue = lock(&self.state);
+            if let Some(reason) = &queue.unreadable {
+                return Withdrawal::Refused {
+                    reason: reason.clone(),
+                };
+            }
+            let entry = queue
+                .submissions
+                .iter()
+                .filter(|((at, _), _)| at == repository)
+                .flat_map(|(_, all)| all.iter())
+                .find(|submission| submission.target == base && submission.id == id)
+                .cloned();
+            (entry, queue.withdraws_later)
+        };
+        let Some(entry) = entry else {
+            return Withdrawal::Refused {
+                reason: format!("{base} has no entry #{id}"),
+            };
+        };
+        match entry.state {
+            SubmissionState::Withdrawn => Withdrawal::Withdrawn,
+            SubmissionState::Waiting
+            | SubmissionState::UnderTest
+            | SubmissionState::Held { .. } => {
+                if later {
+                    return Withdrawal::Asked;
+                }
+                self.set_state(repository, &entry, SubmissionState::Withdrawn);
+                Withdrawal::Withdrawn
+            }
+            SubmissionState::Landed { .. }
+            | SubmissionState::Failed { .. }
+            | SubmissionState::Conflict { .. } => Withdrawal::Decided,
+        }
     }
 
     /// The take `id` of `base` into `branch`, whoever made it, as

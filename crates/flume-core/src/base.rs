@@ -6,8 +6,8 @@
 //! queue opens its branch at its launch and closes it at its tidy, at
 //! flume's asking (a-base-places-branch-is-the-merge-queues-to-make-and-close).
 //! Other places name its branch as their base, are cut there and land
-//! there, at any depth. It is submitted by name on its caller's retry
-//! once none of them is live
+//! there, at any depth. It is submitted by name on its caller's ask, a
+//! retry or a request to merge, once none of them is live
 //! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live),
 //! and its outcome is read from the merge queue's record of its branch.
 
@@ -78,9 +78,12 @@ pub(crate) fn submission_in_flight(held: &HeldState) -> bool {
 
 /// The places of `every` of `place`'s repository whose base is its branch
 /// that are being made or live.
-pub(crate) fn on_branch_in(every: &[SharedState], place: &PlaceRecord) -> Vec<PlaceId> {
+pub(crate) fn on_branch_in<'a>(
+    every: impl IntoIterator<Item = &'a SharedState>,
+    place: &PlaceRecord,
+) -> Vec<PlaceId> {
     every
-        .iter()
+        .into_iter()
         .filter(|other| {
             matches!(other.phase, Phase::Making { .. } | Phase::Live)
                 && other.place.repository == place.repository
@@ -159,7 +162,10 @@ impl Engine {
     /// worktree, no readiness and no start; or, where the merge queue
     /// refuses, the launch refused with its words and the held state
     /// removed, nothing else made
-    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing). A branch that the
+    /// launch takes up stands with what landed on it, so nothing is asked of
+    /// the merge queue for it
+    /// (a-launch-granted-again-starts-from-its-base).
     pub(crate) fn open_base_place(
         &self,
         held: &HeldState,
@@ -167,7 +173,13 @@ impl Engine {
     ) -> Result<HeldState, String> {
         let place = &held.place;
         let id = &place.id;
-        let revision = match queue.open(&place.repository, &place.branch, &place.base) {
+        let opened = match &place.take_up {
+            Some(_) => BranchOpened::Made {
+                revision: place.base_revision.clone(),
+            },
+            None => queue.open(&place.repository, &place.branch, &place.base),
+        };
+        let revision = match opened {
             BranchOpened::Made { revision } => revision,
             BranchOpened::Refused { reason } => {
                 return Err(self.refuse_launch(

@@ -94,6 +94,8 @@ type DuringSend = Box<dyn FnOnce() + Send>;
 struct TerminalState {
     agents: BTreeMap<String, Running>,
     comes_up: AgentState,
+    /// Whether an agent opened from now on works once it was sent a text.
+    works_once_sent: bool,
     sends: bool,
     /// Whether it holds what it opened at all.
     holds: bool,
@@ -112,6 +114,8 @@ struct TerminalState {
     /// The answer of each send to an agent, where a test scripted one.
     send_answers: Option<Sent>,
     open_refusal: Option<String>,
+    /// What the terminal answers for its session's hook.
+    session_hook: Option<Result<String, String>>,
     /// The next open or run left unanswered with these words.
     open_unanswered: Option<String>,
     /// Each open or run left unanswered, by its identity, until a test
@@ -221,47 +225,50 @@ struct LeftOpen {
     session: Option<String>,
 }
 
-/// What each watch not yet done hears now, kept for good, and the wake of
-/// each that heard its exit or lost its sender, which the caller calls
-/// with no lock held.
+/// What each watch not yet done hears now, as [`hear_at`] reads one: the
+/// wakes to call.
 fn hear(state: &mut TerminalState, now: Seconds) -> Vec<Wake> {
-    let mut wakes = vec![];
-    for at in 0..state.armed.len() {
-        if state.armed[at].heard.is_some() {
-            continue;
-        }
-        let key = state.armed[at].key.clone();
-        let run = state.armed[at].run;
-        let heard = if state.lost.contains(&key) {
-            Some(Heard::Lost {
-                why: FAKE_LOST.into(),
-            })
-        } else if let Some(left) = state.unanswered.get(&key) {
-            Some(Heard::Lost {
-                why: left.why.clone(),
-            })
-        } else {
-            let alive = run.is_some_and(|run| {
-                state.agents.get(&key).is_some_and(|running| {
-                    running.run == run
-                        && (running.no_program || running.read(now) != AgentState::Stopped)
-                })
-            });
-            if alive || state.held_exits.contains(&key) {
-                None
-            } else {
-                let exit = run
-                    .and_then(|run| state.exits.get(&(key.clone(), run)).cloned())
-                    .unwrap_or(Exit::Ended);
-                Some(Heard::Exited { exit })
-            }
-        };
-        if let Some(heard) = heard {
-            state.armed[at].heard = Some(heard);
-            wakes.push(state.armed[at].wake.clone());
-        }
+    (0..state.armed.len())
+        .filter_map(|at| hear_at(state, at, now))
+        .collect()
+}
+
+/// What the watch numbered `at` hears now, kept for good, and its wake where
+/// it heard its exit or lost its sender just now, which the caller calls with
+/// no lock held. It reads that watch and its agent alone.
+fn hear_at(state: &mut TerminalState, at: usize, now: Seconds) -> Option<Wake> {
+    let armed = &state.armed[at];
+    if armed.heard.is_some() {
+        return None;
     }
-    wakes
+    let key = &armed.key;
+    let heard = if state.lost.contains(key) {
+        Heard::Lost {
+            why: FAKE_LOST.into(),
+        }
+    } else if let Some(left) = state.unanswered.get(key) {
+        Heard::Lost {
+            why: left.why.clone(),
+        }
+    } else {
+        let alive = armed.run.is_some_and(|run| {
+            state.agents.get(key).is_some_and(|running| {
+                running.run == run
+                    && (running.no_program || running.read(now) != AgentState::Stopped)
+            })
+        });
+        if alive || state.held_exits.contains(key) {
+            return None;
+        }
+        let exit = armed
+            .run
+            .and_then(|run| state.exits.get(&(key.clone(), run)).cloned())
+            .unwrap_or(Exit::Ended);
+        Heard::Exited { exit }
+    };
+    let armed = &mut state.armed[at];
+    armed.heard = Some(heard);
+    Some(armed.wake.clone())
 }
 
 /// One watch of the fake's, by its number.
@@ -275,13 +282,13 @@ struct FakeWatch {
 impl Watch for FakeWatch {
     /// What it heard for good; else no sender yet while its run lives
     /// with none scripted, held back while its exit is, and nothing while
-    /// its run lives. Each read is logged `heard <identity>`, so a test
-    /// counts the reads of one act.
+    /// its run lives. It reads no other watch. Each read is logged `heard
+    /// <identity>`, so a test counts the reads of one act.
     fn heard(&self) -> Heard {
         let now = self.host.now();
-        let (heard, wakes) = {
+        let (heard, wake) = {
             let mut state = lock(&self.state);
-            let wakes = hear(&mut state, now);
+            let wake = hear_at(&mut state, self.at, now);
             let armed = &state.armed[self.at];
             self.log.push(format!("heard {}", armed.key));
             let heard = match &armed.heard {
@@ -289,9 +296,9 @@ impl Watch for FakeWatch {
                 None if state.no_sender.contains(&armed.key) => Heard::NotYet,
                 None => Heard::Nothing,
             };
-            (heard, wakes)
+            (heard, wake)
         };
-        for wake in wakes {
+        if let Some(wake) = wake {
             wake();
         }
         heard
@@ -420,6 +427,10 @@ struct Running {
     no_program: bool,
     state: AgentState,
     schedule: Vec<(Seconds, AgentState)>,
+    /// The state it reads once its state was asked once more.
+    after_next: Option<AgentState>,
+    /// Whether it works once it is sent its first text.
+    works_once_sent: bool,
     carried: bool,
     command: AgentCommand,
     at: OpenIn,
@@ -440,6 +451,8 @@ impl Running {
             no_program: false,
             state,
             schedule: vec![],
+            after_next: None,
+            works_once_sent: false,
             carried: false,
             command,
             at: OpenIn::Own,
@@ -471,6 +484,7 @@ impl FakeTerminal {
             state: Arc::new(Mutex::new(TerminalState {
                 agents: BTreeMap::new(),
                 comes_up: AgentState::Waiting,
+                works_once_sent: false,
                 sends: true,
                 holds: true,
                 send_refused: None,
@@ -480,6 +494,7 @@ impl FakeTerminal {
                 during_close: None,
                 send_answers: None,
                 open_refusal: None,
+                session_hook: None,
                 open_unanswered: None,
                 unanswered: BTreeMap::new(),
                 close_refused: BTreeSet::new(),
@@ -531,6 +546,14 @@ impl FakeTerminal {
         lock(&self.state).comes_up = state;
     }
 
+    /// Each agent opened from now on comes up waiting and works from the first
+    /// text that it is sent, as one does that takes its prompt.
+    pub fn works_once_sent(&self) {
+        let mut state = lock(&self.state);
+        state.comes_up = AgentState::Waiting;
+        state.works_once_sent = true;
+    }
+
     pub fn set_state(&self, agent: &Identity, state: AgentState) {
         self.changing(|terminal| {
             if let Some(running) = terminal.agents.get_mut(&agent.to_string()) {
@@ -545,6 +568,14 @@ impl FakeTerminal {
     pub fn schedule(&self, agent: &Identity, at: Seconds, state: AgentState) {
         if let Some(running) = lock(&self.state).agents.get_mut(&agent.to_string()) {
             running.schedule.push((at, state));
+        }
+    }
+
+    /// The agent reads `state` once its state was asked once more, as one
+    /// that began to work just after flume read it.
+    pub fn after_next_state(&self, agent: &Identity, state: AgentState) {
+        if let Some(running) = lock(&self.state).agents.get_mut(&agent.to_string()) {
+            running.after_next = Some(state);
         }
     }
 
@@ -845,6 +876,15 @@ impl FakeTerminal {
         lock(&self.state).runs.insert(part.into(), answer);
     }
 
+    /// The hook that tells the terminal its agent's state, from now, or why
+    /// it cannot be given; none until a test calls it.
+    pub fn hook_is(&self, hook: Result<&str, &str>) {
+        lock(&self.state).session_hook = Some(match hook {
+            Ok(command) => Ok(command.into()),
+            Err(words) => Err(words.into()),
+        });
+    }
+
     pub fn refuse_opens(&self, reason: &str) {
         lock(&self.state).open_refusal = Some(reason.into());
     }
@@ -1027,9 +1067,7 @@ impl FakeTerminal {
     pub fn relay_screens(&self, screens: &[&str]) {
         lock(&self.state)
             .relay_reads
-            .extend(screens.iter().map(|screen| RelayScreen::Shows {
-                screen: screen.to_string(),
-            }));
+            .extend(screens.iter().map(|screen| RelayScreen::shows(*screen)));
     }
 
     /// The next read of a relay, after those scripted before it, is
@@ -1078,6 +1116,7 @@ impl FakeTerminal {
                 reason: format!("no agent runs under {key}"),
             };
         }
+        let mut works = false;
         if let Some(running) = state.agents.get_mut(&key) {
             if !running.typed.is_empty() {
                 running.typed.clear();
@@ -1086,8 +1125,13 @@ impl FakeTerminal {
             if std::mem::take(&mut running.leaves_typed) {
                 running.typed.push_str(text);
             }
+            works = std::mem::take(&mut running.works_once_sent);
         }
         state.sent.push((key, text.into()));
+        drop(state);
+        if works {
+            self.set_state(agent, AgentState::Working);
+        }
         Sent::Sent
     }
 
@@ -1151,7 +1195,7 @@ impl Relay for FakeRelay<'_> {
         state
             .relay_reads
             .pop_front()
-            .unwrap_or(RelayScreen::Shows { screen })
+            .unwrap_or(RelayScreen::shows(screen))
     }
 
     fn typed(&mut self, input: &Typed) -> Result<(), String> {
@@ -1283,6 +1327,7 @@ impl FakeTerminal {
         running.run = state.run_count;
         running.ran = ran;
         running.carried = carried;
+        running.works_once_sent = state.works_once_sent && !ran;
         running.at = at.clone();
         running.folder = Some(folder.to_string());
         if let Opened::Held { screen } = &answer {
@@ -1311,6 +1356,15 @@ impl Terminal for FakeTerminal {
             Some(words) => Err(words.clone()),
             None => Ok(()),
         }
+    }
+
+    /// The hook scripted, or why it cannot be given; none otherwise.
+    fn session_hook(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+    ) -> Result<Option<String>, String> {
+        lock(&self.state).session_hook.clone().transpose()
     }
 
     /// A watch on `agent`'s run current now, logged `watch <identity>`,
@@ -1445,7 +1499,15 @@ impl Terminal for FakeTerminal {
         if !self.holds_agents() {
             return AgentState::Unknown;
         }
-        self.read(&agent.to_string())
+        let state = self.read(&agent.to_string());
+        let next = lock(&self.state)
+            .agents
+            .get_mut(&agent.to_string())
+            .and_then(|running| running.after_next.take());
+        if let Some(next) = next {
+            self.set_state(agent, next);
+        }
+        state
     }
 
     /// Whether it holds its agents, as scripted: true until
