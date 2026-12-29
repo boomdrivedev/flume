@@ -170,6 +170,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_round_that_waits_on_nothing,
         },
         Scenario {
+            name: "proposing stages: A retry after a round starts afresh: draft waited on its round and ended short with no round of its own, and its caller's retry starts it with a fresh agent that holds no round, the wait of the start before it over; and it proposes a@1 and waits on a round of its own, whose accept ends it delivered",
+            cites: &["42", "212"],
+            run: a_retry_after_a_round_starts_afresh,
+        },
+        Scenario {
             name: "proposing stages: A resumed agent that proposes nothing: draft was sent back, and its resumed agent goes quiet having proposed nothing while the fake claim store answers the same send back again, and draft is not resumed a second time and ends short as a stuck stage past its quiet limit",
             cites: &["42", "213"],
             run: a_resumed_agent_that_proposes_nothing,
@@ -1557,6 +1562,50 @@ fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
             && notices[0].contains(&format!("draft found no round of its own on {PAPER}"))
             && world.noticed(CALLER, "clear: flume retry paper--cache") == 1,
         "the notices of draft's end: {notices:?}"
+    );
+    Ok(())
+}
+
+/// How many waits on a round the drive's store holds begun, and how many of
+/// them stand open.
+fn round_waits(world: &World) -> (usize, usize) {
+    let events = world.drive.events();
+    let ids = |name: &str, of: fn(&Value) -> bool| -> Vec<String> {
+        let named = events.iter().filter(|event| event.name() == name);
+        let args = named.map(|event| event.args()).filter(of);
+        args.map(|args| args["wait_id"].to_string()).collect()
+    };
+    let begun = ids("v10.WaitBegan", |args| args["waiting_on"] == "round");
+    let ended = ids("v10.WaitEnded", |_| true);
+    let open = begun.iter().filter(|id| !ended.contains(id)).count();
+    (begun.len(), open)
+}
+
+fn a_retry_after_a_round_starts_afresh(_: &()) -> Outcome {
+    let world = World::new();
+    let id = draft_with_no_round(&world)?;
+    world.host.advance(60);
+    let retry = flume_core::Retry::Stage("draft".into());
+    taken(&world.engine.retry(&id, retry, None, false))?;
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (draft.state, draft.starts, draft.round, round_waits(&world)),
+        (StageState::Begun, 2, None, (1, 0)),
+        "draft's state, its starts, its round, and the waits on a round begun and open"
+    );
+    let at = delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    waits_on_its_round(&world, &id, at, 2)?;
+    ensure_eq!(round_waits(&world), (2, 1), "the waits on a round");
+    accepted_now(&world, &id, PAPER);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "draft"),
+            delivered_ends(&world, &id)?,
+            round_waits(&world)
+        ),
+        (Some(StageState::Delivered), 1, (2, 0)),
+        "draft once ada accepted, its ends delivered, and the waits on a round"
     );
     Ok(())
 }
