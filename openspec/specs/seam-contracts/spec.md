@@ -1976,6 +1976,20 @@ The held state SHALL hold an end `of` `outlives`, with its stage, its start's nu
 - **WHEN** the unit test `an_outlives_end_reads_back` writes and reads such an end of `code`'s start 2 and one of the stage `talk/ease`, and the unit test `a_key_in_another_form_is_refused` reads `outlives/construct`, `outlives//1` and `outlives/construct/01`
 - **THEN** each end reads back unchanged, the first keys as `outlives/code/2`, the second key names the stage `talk/ease`, and each of the three other keys is refused naming the forms a key takes
 
+### Requirement: Git's history gives the refs of many branches in one read
+
+Git's history SHALL give, for each branch asked, the repository's own ref and each remote's as the host's copy holds them, with their commits, from one read of the repository. A branch with no ref SHALL have none, and one with a ref that cannot be read SHALL be left out. The read SHALL call no remote and start no git process (`flumes-reads-start-no-git-process`).
+
+#### Scenario: The refs of three branches
+
+- **WHEN** a repository holds a branch that its fetched `origin` holds two commits on, and another cut from it, and both and a branch that it lacks are asked
+- **THEN** the first has its own ref and origin's, each at its commit, the second its own alone, and the third none
+
+#### Scenario: A torn ref
+
+- **WHEN** the unit test `the_refs_of_each_branch_from_one_read` asks a clone for a branch whose ref names no commit beside one that reads
+- **THEN** the one that reads is given, and the torn one is left out
+
 ### Requirement: Git's history compares two revisions' files
 
 Git's history SHALL give the newest commit that two revisions both hold, and whether two revisions hold the same files, each file's path, content and mode. Each SHALL answer none where it cannot be read, call no remote and start no git process (`flumes-reads-start-no-git-process`).

@@ -16,6 +16,12 @@
 //! hears its store (news-from-outside-wakes-a-tool-and-decides-nothing,
 //! each-wait-names-whom-or-what-it-waits-on).
 //!
+//! A base place waits for its merge queue's word that a branch moved. A branch
+//! that a hand moved gives none, so flume host's look reads the branches of
+//! those places each minute, once for each repository, and wakes each place
+//! whose branch or base stands elsewhere than when flume host last read it
+//! ([`Engine::moved_by_hand`]).
+//!
 //! What an agent says writes no event of its place, so a place whose agent's
 //! word was taken in is woken for it ([`Engine::word_taken`]).
 //!
@@ -31,7 +37,9 @@ use crate::joined::SharedState;
 use crate::pending::{moved_by_its_merge_queue, pending, BaseRead, Pending};
 use crate::submit::{submits_again_at, REQUEST_AGAIN};
 use crate::Engine;
-use flume_seams::{HeldState, Owing, Phase, PlaceId, PlaceRecord, Seconds, StageState};
+use flume_seams::{
+    BranchRefs, HeldState, History, Owing, Phase, PlaceId, PlaceRecord, Seconds, StageState,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -167,6 +175,23 @@ struct Entry {
     woken: bool,
     round: Round,
     time: Time,
+    /// Where the branch and the base of a base place stood when flume host last
+    /// read them, before the settle that the read began.
+    stood: Option<Stood>,
+}
+
+/// The refs of a base place's branch, and those of its base.
+type Stood = (BranchRefs, BranchRefs);
+
+/// The refs that one read of each repository gave, by the repository and the
+/// branch.
+type RefsRead = BTreeMap<String, BTreeMap<String, BranchRefs>>;
+
+/// Where the branch and the base of `place` stand, as `read` gives them; none
+/// where either was not read.
+fn stands_at(read: &RefsRead, place: &PlaceRecord) -> Option<Stood> {
+    let of = read.get(&place.repository)?;
+    Some((of.get(&place.branch)?.clone(), of.get(&place.base)?.clone()))
 }
 
 /// What is known of the person's round that a place's stage waits on.
@@ -334,6 +359,7 @@ impl Entry {
             woken: false,
             round: Round::Unread,
             time: Time::Unknown,
+            stood: None,
         }
     }
 
@@ -620,21 +646,80 @@ impl Engine {
 
     /// The places that `changes` of their merge queue can move: those on a
     /// branch that moved whose submission is in flight, and the base places
-    /// of such a branch. It reads held state alone. The merge queue of each
+    /// of such a branch, chosen from held state alone. The merge queue of each
     /// repository that `changes` holds whole is heard from now on, so a place
-    /// whose submission is in flight there waits for its change.
+    /// whose submission is in flight there waits for its change. Where the
+    /// branches of those base places stand is read before any of their settles
+    /// begins, so the look finds what moved after it and nothing before.
     pub fn moved_by(&self, changes: &QueueChanges) -> Vec<PlaceId> {
         let whole = changes
             .0
             .iter()
             .filter(|(_, moved)| **moved == Moved::Whole);
         let read: Vec<String> = whole.map(|(repository, _)| repository.clone()).collect();
+        // First, so a place that comes meanwhile is woken, and not only read.
+        self.keep_refs(|_, held| changes.move_place(held));
         let every = self.known().into_iter();
         let moved = every
             .filter(|held| changes.move_place(held))
             .map(|held| held.place.id.clone())
             .collect();
         self.store.wakes().hears(|hears| hears.extend(read));
+        moved
+    }
+
+    /// The base places whose branch or base moved with no word of their merge
+    /// queue, as by a hand, each to be settled now: those that stand elsewhere
+    /// than when flume host last read them. It reads the refs of each
+    /// repository whose merge queue is heard once, as the host's copy holds
+    /// them, opens no worktree and calls no remote. A place that no settle
+    /// read yet has its own ring, and one whose merge queue nobody hears is
+    /// settled each minute
+    /// (a-settle-reads-only-the-places-where-something-is-pending,
+    /// residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+    pub(crate) fn moved_by_hand(&self) -> Vec<PlaceId> {
+        self.keep_refs(|hears, held| hears.contains(&held.place.repository))
+    }
+
+    /// Reads where the branches of the live base places stand that `of` holds
+    /// of, given the repositories that are heard, and keeps it. It gives the
+    /// places that stand elsewhere than was kept, or that nothing was kept of,
+    /// but for those that no settle read yet. What could not be read is kept as
+    /// it was, so the next look compares with it.
+    fn keep_refs(&self, of: impl Fn(&BTreeSet<String>, &HeldState) -> bool) -> Vec<PlaceId> {
+        let mut asked: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        {
+            let memory = self.store.wakes().lock();
+            let held = memory.places.values().map(|entry| &entry.held);
+            for held in held.filter(|held| live_base(held) && of(&memory.hears, held)) {
+                let place = &held.place;
+                let branches = asked.entry(place.repository.clone()).or_default();
+                branches.extend([place.branch.clone(), place.base.clone()]);
+            }
+        }
+        // Out of the lock, as git is read.
+        let read: RefsRead = asked
+            .into_iter()
+            .filter_map(|(repository, branches)| {
+                let refs = self.history.refs_held(&repository, &branches).ok()?;
+                Some((repository, refs))
+            })
+            .collect();
+        let mut moved = vec![];
+        let mut memory = self.store.wakes().lock();
+        let Memory { places, hears, .. } = &mut *memory;
+        for entry in places.values_mut() {
+            if !live_base(&entry.held) || !of(hears, &entry.held) {
+                continue;
+            }
+            let Some(stands) = stands_at(&read, &entry.held.place) else {
+                continue;
+            };
+            if entry.stood.as_ref() != Some(&stands) && entry.settled.is_some() {
+                moved.push(entry.held.place.id.clone());
+            }
+            entry.stood = Some(stands);
+        }
         moved
     }
 

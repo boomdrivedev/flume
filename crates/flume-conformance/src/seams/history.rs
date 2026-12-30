@@ -4,6 +4,7 @@
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub trait HistoryHarness {
     type Seam: History + ?Sized;
@@ -130,6 +131,11 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             cites: &["25", "111"],
             run: a_revision_the_repository_lacks::<H>,
         },
+        Scenario {
+            name: "history: the refs of each branch asked, the repository's own and origin's as the host's copy holds it, from one read, and none of a branch it lacks",
+            cites: &["9", "126"],
+            run: the_refs_of_each_branch::<H>,
+        },
     ]
 }
 
@@ -177,6 +183,29 @@ fn a_branch_at_origin_held<H: HistoryHarness>(harness: &H) -> Outcome {
         harness.seam().origin_held(&repository, "trial"),
         OriginBranch::Lacks,
         "a branch the copy holds none of"
+    );
+    Ok(())
+}
+
+/// seam-contracts' "The refs of three branches".
+fn the_refs_of_each_branch<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, branch, first) = harness.branch();
+    harness.cut(&repository, "work", &first);
+    let ahead = harness.origin_ahead(&repository, &branch);
+    harness.fetched(&repository);
+    let own = |branch: &str| (format!("refs/heads/{branch}"), first.clone());
+    let origins = (format!("refs/remotes/{ORIGIN}/{branch}"), ahead);
+    let asked = [branch.as_str(), "work", "lacking"].map(str::to_string);
+    ensure_eq!(
+        harness
+            .seam()
+            .refs_held(&repository, &BTreeSet::from(asked)),
+        Ok(BTreeMap::from([
+            (branch.clone(), BTreeMap::from([own(&branch), origins])),
+            ("work".to_string(), BTreeMap::from([own("work")])),
+            ("lacking".to_string(), BTreeMap::new()),
+        ])),
+        "the refs of each branch"
     );
     Ok(())
 }

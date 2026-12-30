@@ -2,7 +2,8 @@
 //! git process (flumes-reads-start-no-git-process): a branch's head, a
 //! commit since a start, the commits since, the newest commit touching a
 //! path and a path in a commit since, each as git's default
-//! simplification of history reads it, the repository's common git
+//! simplification of history reads it, the refs of many branches at once,
+//! the repository's common git
 //! directory, its default branch as the host's copy holds it, origin's
 //! URL as configured, a revision's files, the newest commit that two
 //! revisions both hold, whether two hold the same files, and a branch
@@ -15,7 +16,8 @@
 //! a-host-fetches-only-for-an-act-even-under-load).
 
 use crate::git::{valid_branch, Reader, REMOTE};
-use flume_seams::{History, OriginBranch, Revision, Touch};
+use flume_seams::{BranchRefs, History, OriginBranch, Revision, Touch};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The core's reading of git's history, in flume's own process, with no
 /// git process and no call to a remote.
@@ -58,6 +60,23 @@ impl History for GitHistory {
             Ok(None) => OriginBranch::Lacks,
             Err(reason) => OriginBranch::Refused { reason },
         }
+    }
+
+    fn refs_held(
+        &self,
+        repository: &str,
+        branches: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, BranchRefs>, String> {
+        let read = Reader::at(repository).refs_of(branches)?;
+        let revisions = |refs: BTreeMap<String, String>| {
+            let refs = refs.into_iter();
+            refs.map(|(name, commit)| (name, Revision::new(commit)))
+                .collect()
+        };
+        Ok(read
+            .into_iter()
+            .map(|(branch, refs)| (branch, revisions(refs)))
+            .collect())
     }
 
     /// `remote.origin.url` as the configuration holds it, where `git

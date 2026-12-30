@@ -18,7 +18,8 @@
 
 use crate::lock;
 use flume_seams::{
-    ChangeRead, History, Identity, OriginBranch, PlaceRecord, Revision, StartHeld, Touch,
+    BranchRefs, ChangeRead, History, Identity, OriginBranch, PlaceRecord, Revision, StartHeld,
+    Touch,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -215,6 +216,14 @@ impl History for HistoryOnce {
 
     fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch {
         self.git.origin_held(repository, branch)
+    }
+
+    fn refs_held(
+        &self,
+        repository: &str,
+        branches: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, BranchRefs>, String> {
+        self.git.refs_held(repository, branches)
     }
 
     fn origin_url(&self, repository: &str) -> Option<String> {

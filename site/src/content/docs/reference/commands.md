@@ -1147,11 +1147,15 @@ once and no other: a change in the merge queue the places on the branch
 that changed, and an agent's end the agent's place. A place that waits
 for a time, as one whose agent works waits a minute, is settled as that
 time comes. A place whose settle still runs is passed over then. A stage
-that waits for room starts as room comes free.
+that waits for room starts as room comes free. A place whose work is over
+and that is kept for files nobody committed is not settled: flume host
+reads its folder once a minute, and removes the place once nothing there
+keeps it, or as you ask for its `flume tidy`.
 
 Every `<bound>`, a minute by default, flume host looks over all places in
 its memory. A look finds what moved and nobody announced, and flume's log
-then names the place and what was missed.
+then names the place and what was missed. A look also settles each base
+place whose branch or base was moved by hand, which no event tells of.
 
 Each settle of a place runs in the place's own task, so a place whose
 settle waits on the merge queue or another tool holds no other place and

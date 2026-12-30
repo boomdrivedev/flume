@@ -141,7 +141,7 @@ pub(crate) fn pending(
         }
         Phase::Tidied { .. } | Phase::Live => {}
     }
-    if held.ends.iter().any(|end| handing(held, end, owing)) {
+    if hands_on(held, owing) {
         return Some(Pending::Handing);
     }
     if held.phase != Phase::Live {
@@ -209,6 +209,11 @@ fn base_moved(held: &HeldState, base: &BaseRead, now: Seconds) -> bool {
         || (take.fix_waits && base.on_branch == 0)
         || held.contested.is_some()
         || wait_moved(held, base.on_branch, now)
+}
+
+/// Whether any end of `held` waits to be handed on by a settle of its place.
+pub(crate) fn hands_on(held: &HeldState, owing: &Owing) -> bool {
+    held.ends.iter().any(|end| handing(held, end, owing))
 }
 
 /// Whether `end` of `held` waits to be handed on by a settle of its

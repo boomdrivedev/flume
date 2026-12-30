@@ -18,7 +18,9 @@
 //! in the merge queue can move. A change that it hears names its branch,
 //! and flume host settles the places on that branch and no others
 //! ([`flume_core::QueueChanges`]). A place whose merge queue is not heard is
-//! settled each minute instead (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+//! settled each minute instead, and a base place that is heard, whose branch
+//! or base a hand moved with no word, at the look that finds it
+//! (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 //! It watches the files of each store of claims that a place's round waits
 //! in, and settles the places that wait there as the store moves
 //! ([`ClaimFiles`]; news-from-outside-wakes-a-tool-and-decides-nothing).
@@ -119,7 +121,7 @@
 use crate::commands::{Build, BuildOver};
 use crate::host::files;
 use crate::kept_status::{Changes, Named};
-use flume_core::{ClaimsAt, QueueChanges};
+use flume_core::{ClaimsAt, QueueChanges, Woken};
 use flume_seams::{
     AgentEnd, CommittedDeliveries, DriveStore, DriveStores, Ends, Halted, HostRecords,
     NoHostRecords, PlaceId, Seconds, HOST_STORE,
@@ -878,7 +880,8 @@ impl Watch {
     /// settle that ran says so once it ends, naming the place, so a reader
     /// of flume host's lines knows the place's steps are taken. A settle
     /// that found no file free gives its turn back, and is tried again after
-    /// a wait.
+    /// a wait. A place that is over and kept for what lies in its folder is
+    /// read there in the same turn and not settled, and says nothing.
     fn begin(&self, id: PlaceId, began: Began, stepped: flume_core::Stepped) {
         let (settlings, build, tasks, say) = (
             self.settlings.clone(),
@@ -903,7 +906,7 @@ impl Watch {
                 let (place, build, given) = (id.clone(), build.clone(), stepped.clone());
                 let settled = core(&tasks, move || {
                     let core = build()?.with_stepped(given);
-                    Ok::<_, String>(core.settle_beside(&place).is_some())
+                    Ok::<_, String>(core.settle_beside(&place))
                 })
                 .await;
                 if let Err(words) | Ok(Err(words)) = &settled {
@@ -919,19 +922,23 @@ impl Watch {
                     }
                 }
                 (short, pause) = (None, AGAIN);
-                // One that another command's settle held did nothing.
-                if !matches!(settled, Ok(Ok(false))) {
+                // One that another command's settle held did nothing, and a
+                // place that its folder still keeps as it did is as it was.
+                let same = Woken::Kept { changed: false };
+                if !matches!(&settled, Ok(Ok(did)) if did.is_none_or(|did| did == same)) {
                     changes.tell([Named::Settled(id.0.clone())]);
                 }
                 drop(turn);
                 match &settled {
-                    Ok(Ok(true)) => say(&format!("settled {id} in its own task")),
-                    Ok(Ok(false)) => {}
+                    Ok(Ok(Some(Woken::Settled))) => {
+                        say(&format!("settled {id} in its own task"));
+                    }
+                    Ok(Ok(_)) => {}
                     Err(words) | Ok(Err(words)) => {
                         say(&format!("the settle of {id} was not asked: {words}"));
                     }
                 }
-                if !matches!(settled, Ok(Ok(true))) {
+                if !matches!(settled, Ok(Ok(Some(_)))) {
                     owed.lock()
                         .unwrap_or_else(|held| held.into_inner())
                         .insert(id.clone());
@@ -1014,7 +1021,9 @@ impl Settles for Watch {
         if let Some(begun) = &begun {
             self.settlings.at_once(begun.at_once);
             let stepped = flume_core::Stepped::default();
-            for id in self.take_owed() {
+            let mut woken = self.take_owed();
+            woken.extend(begun.places.iter().cloned());
+            for id in woken {
                 self.wake(&id, &stepped);
             }
         }
@@ -8554,6 +8563,259 @@ mod tests {
                 }
                 assert_eq!(faults(&world), Vec::<String>::new(), "minute {minute}");
             }
+        });
+    }
+
+    /// The place `mend--<name>` on `base` of the first repository, its landing
+    /// held by its merge queue, so it waits on its caller.
+    fn a_held_landing(
+        world: &flume_conformance::engine::world::World,
+        base: &str,
+        name: &str,
+    ) -> flume_seams::PlaceId {
+        use flume_conformance::engine::world::{launch, launched, REPOSITORY};
+        world.queue.moves_on_its_own();
+        world.queue.plan_submits(vec![flume_fakes::Plan::Held {
+            words: "push declined".into(),
+            recorded: true,
+        }]);
+        let launch = flume_seams::Launch {
+            base: base.into(),
+            ..launch("mend", name, Some("do it"))
+        };
+        let id = launched(&world.engine.launch(&launch)).expect("its launch");
+        let id = id.place;
+        world.settle(&id);
+        delivers(world, "mend", name, &format!("{name}.rs"));
+        world.settle(&id);
+        world.queue.run_round(REPOSITORY, base);
+        world.settle(&id);
+        let held = world.held(&id).expect("the place");
+        assert!(held.submission.landing_refused, "{:?}", held.submission);
+        id
+    }
+
+    /// `watch` hears the first reading of each of `repositories`, and settles
+    /// what that wakes.
+    async fn hears_first(watch: &Watch, repositories: &[&str]) {
+        let mut first = QueueChanges::default();
+        for repository in repositories {
+            first.whole(repository);
+        }
+        watch.heard(&first).await.expect("the first readings");
+        settles_end(watch).await;
+    }
+
+    /// The settling spec's scenario "Many places that wait".
+    #[test]
+    fn a_quiet_minute_settles_none_of_many_places_that_wait() {
+        use flume_conformance::engine::world::{World, REPOSITORY};
+        let world = Arc::new(World::new());
+        declares_trains(&world, REPOSITORY);
+        for number in 0..26 {
+            a_held_landing(&world, "main", &format!("held-{number}"));
+        }
+        for number in 0..96 {
+            a_train(&world, REPOSITORY, &format!("base-{number}"));
+        }
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch).await;
+            hears_first(&watch, &[REPOSITORY]).await;
+            let settles = || {
+                let said = lines.lock().unwrap();
+                said.iter()
+                    .filter(|line| line.starts_with("settled "))
+                    .count()
+            };
+            let before = settles();
+            assert!(before >= 26 + 96, "each settles at the start: {before}");
+            world.history.log.clear();
+            world.host.advance(60);
+            pass(&watch).await;
+            assert_eq!(settles(), before, "a minute in which nothing moves");
+            let read = world.history.log.of("refs_held");
+            assert_eq!(
+                read,
+                vec![format!("refs_held {REPOSITORY}")],
+                "one read of the repository"
+            );
+        });
+    }
+
+    /// The settling spec's scenarios "Five minutes of a kept place" and "A
+    /// kept place whose tidy is asked".
+    #[test]
+    fn a_kept_place_costs_one_read_of_its_folder_a_minute_and_no_settle() {
+        use flume_conformance::engine::world::REPOSITORY;
+        use flume_seams::{Holds, Kept, Phase};
+        let (world, spring, _) = two_trains(true);
+        let holds = |file: &str| Holds {
+            untracked: vec![file.into()],
+            ..Holds::default()
+        };
+        let kept = ["emptied", "asked"].map(|name| {
+            let id = works_on(&world, REPOSITORY, "spring", name);
+            let location = world.held(&id).expect("the work").place.location;
+            world.place.set_holds(&location, holds("scratch.txt"));
+            let dropped = world.engine().drop_place(&id, true);
+            assert!(dropped.refusal().is_none(), "{dropped:?}");
+            world.settle(&id);
+            (id, location)
+        });
+        let of = world.clone();
+        let keeps = move |id: &flume_seams::PlaceId, file: &str| {
+            let phase = of.held(id).expect("the kept place").phase;
+            assert!(
+                matches!(&phase, Phase::Over { kept: Some(Kept::Holds { holds }), .. }
+                    if holds.untracked == [file]),
+                "{phase:?}"
+            );
+        };
+        for (id, _) in &kept {
+            keeps(id, "scratch.txt");
+        }
+        let works = works_on(&world, REPOSITORY, "spring", "works");
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch).await;
+            hears_first(&watch, &[REPOSITORY, OTHER]).await;
+            let reads = |location: &str| {
+                let read = world.place.log.of("read");
+                let of_it = format!("read {location}");
+                read.iter().filter(|line| **line == of_it).count()
+            };
+            let settles = |id| settled(&lines, id);
+            world.place.log.clear();
+            let before = (settles(&works), settles(&spring));
+            for minute in 1..=5 {
+                // The host looks, and other places settle, within the minute.
+                for _ in 0..3 {
+                    world.host.advance(20);
+                    hears(&watch, REPOSITORY, "train/spring").await;
+                    settles_end(&watch).await;
+                    pass(&watch).await;
+                }
+                for (id, location) in &kept {
+                    assert_eq!(reads(location), minute, "{id} in minute {minute}");
+                    assert_eq!(settles(id), 0, "{id} in minute {minute}");
+                }
+            }
+            assert!(settles(&works) >= before.0 + 5, "the place at work");
+            assert!(settles(&spring) >= before.1 + 15, "the base place");
+
+            // What keeps it is another file now, and its state names that one.
+            let [(emptied, folder), (asked, other)] = &kept;
+            world.place.set_holds(folder, holds("notes.txt"));
+            world.host.advance(60);
+            pass(&watch).await;
+            keeps(emptied, "notes.txt");
+            assert_eq!(settles(emptied), 0, "it holds a file still");
+
+            world.place.set_holds(folder, Holds::default());
+            world.place.set_holds(other, Holds::default());
+            let tidied = world.engine().tidy(Some(asked));
+            assert!(tidied.refusal().is_none(), "{tidied:?}");
+            assert!(!world.place.exists(other), "at once, as its tidy is asked");
+            assert!(world.place.exists(folder), "until its minute's read");
+            world.host.advance(60);
+            pass(&watch).await;
+            assert_eq!(settles(emptied), 1, "its folder is empty");
+            assert!(!world.place.exists(folder), "gone within the minute");
+        });
+    }
+
+    /// The settling spec's scenario "A held landing goes on".
+    #[test]
+    fn a_held_landing_that_goes_on_settles_its_place_at_once() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, _, summer) = two_trains(false);
+        let held = a_held_landing(&world, "train/spring", "held");
+        let other = a_held_landing(&world, "main", "other");
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch).await;
+            hears_first(&watch, &[REPOSITORY, OTHER]).await;
+            let counts = || [&held, &other, &summer].map(|id| settled(&lines, id));
+            let before = counts();
+            world
+                .queue
+                .push_again(REPOSITORY, "mend/held")
+                .expect("its held landing");
+            hears(&watch, REPOSITORY, "train/spring").await;
+            settles_end(&watch).await;
+            assert_eq!(counts(), [before[0] + 1, before[1], before[2]]);
+            let phase = world.held(&held).map(|held| held.phase);
+            assert_ne!(phase, Some(flume_seams::Phase::Live), "it read its landing");
+        });
+    }
+
+    /// The settling spec's scenarios "A base moved by hand" and "A base moved
+    /// with its merge queue's word".
+    #[test]
+    fn a_base_moved_by_hand_settles_its_base_place_within_the_minute() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, summer) = two_trains(false);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch).await;
+            hears_first(&watch, &[REPOSITORY, OTHER]).await;
+            let counts = || [&spring, &summer].map(|id| settled(&lines, id));
+            assert_eq!(counts(), [2, 2], "at the start");
+            for (branch, settles) in [("main", 3), ("train/spring", 4)] {
+                world.commit(branch, &["by-hand.rs"]);
+                world.host.advance(30);
+                pass(&watch).await;
+                assert_eq!(counts(), [settles, 2], "{branch} moved with no word");
+                pass(&watch).await;
+                assert_eq!(counts(), [settles, 2], "{branch} stands where it did");
+            }
+            let fetched = world.commit("elsewhere", &["fetched.rs"]);
+            world.git.set_origin(REPOSITORY, "main", &fetched);
+            pass(&watch).await;
+            assert_eq!(counts(), [5, 2], "the copy of origin's main moved");
+
+            world.commit("main", &["landed.rs"]);
+            hears(&watch, REPOSITORY, "main").await;
+            settles_end(&watch).await;
+            assert_eq!(counts(), [6, 2], "at once, by the word");
+            pass(&watch).await;
+            assert_eq!(counts(), [6, 2], "the look settles it no second time");
+        });
+    }
+
+    /// The settling spec's scenario "A restart in between": what moved while
+    /// flume host did not run is read as it starts, its memory empty.
+    #[test]
+    fn a_restart_loses_no_base_moved_by_hand_and_no_held_landing() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, _) = two_trains(false);
+        let held = a_held_landing(&world, "main", "held");
+        on_host(|tasks| async move {
+            let before = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            pass(&before).await;
+            hears_first(&before, &[REPOSITORY, OTHER]).await;
+            drop(before);
+            world.commit("main", &["by-hand.rs"]);
+            world
+                .queue
+                .push_again(REPOSITORY, "mend/held")
+                .expect("its held landing");
+
+            let states = Arc::new(flume_core::HeldStates::default());
+            let anew = world.clone();
+            let cores: Build = Arc::new(move || Ok(anew.engine().with_held_states(states.clone())));
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(cores, 60, say, tasks.clone());
+            pass(&watch).await;
+            assert_eq!(settled(&lines, &spring), 1, "the base place");
+            assert_eq!(settled(&lines, &held), 1, "the held landing");
+            let phase = world.held(&held).map(|held| held.phase);
+            assert_ne!(phase, Some(flume_seams::Phase::Live), "it read its landing");
         });
     }
 

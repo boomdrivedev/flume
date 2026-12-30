@@ -1,5 +1,5 @@
 use crate::{lock, Log};
-use flume_seams::{History, OriginBranch, RemoteHead, Revision, Touch, ORIGIN};
+use flume_seams::{BranchRefs, History, OriginBranch, RemoteHead, Revision, Touch, ORIGIN};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -391,6 +391,38 @@ impl FakeGit {
         }
     }
 
+    /// The refs of each of `branches` as the host's copy holds them, one whose
+    /// head no read gives left out.
+    fn refs_held(
+        &self,
+        repository: &str,
+        branches: &BTreeSet<String>,
+    ) -> BTreeMap<String, BranchRefs> {
+        let state = lock(&self.state);
+        let refs = |branch: &String| -> BranchRefs {
+            let own = state
+                .branches
+                .get(&(repository.to_string(), branch.clone()))
+                .map(|head| (format!("refs/heads/{branch}"), head.clone()));
+            let copies = state
+                .copies
+                .iter()
+                .filter(|((at, _, of), _)| at == repository && of == branch)
+                .map(|((_, remote, _), head)| {
+                    (format!("refs/remotes/{remote}/{branch}"), head.clone())
+                });
+            own.into_iter().chain(copies).collect()
+        };
+        branches
+            .iter()
+            .filter(|branch| {
+                let key = (repository.to_string(), (*branch).clone());
+                !state.heads_unread.contains(&key)
+            })
+            .map(|branch| (branch.clone(), refs(branch)))
+            .collect()
+    }
+
     pub fn delete_branch(&self, repository: &str, branch: &str) {
         lock(&self.state)
             .branches
@@ -634,6 +666,15 @@ impl History for FakeHistory {
     fn origin_held(&self, repository: &str, branch: &str) -> OriginBranch {
         self.log.push(format!("origin_held {repository} {branch}"));
         self.git.origin_held(repository, branch)
+    }
+
+    fn refs_held(
+        &self,
+        repository: &str,
+        branches: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, BranchRefs>, String> {
+        self.log.push(format!("refs_held {repository}"));
+        Ok(self.git.refs_held(repository, branches))
     }
 
     /// The URL [`FakeGit::set_origin_url`] left; unlogged, since every

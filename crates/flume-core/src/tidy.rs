@@ -30,6 +30,9 @@
 //! The end of a dropped place whose launch the drive offers at a newer lease
 //! removes no branch, of whatever kind the place is: the newer lease goes on
 //! from it (a-launch-granted-again-starts-from-its-base).
+//! While a place is kept for what lies in its folder, flume host reads that
+//! folder once a minute and settles nothing of the place, until the read shows
+//! nothing left to keep it (a-settle-reads-only-the-places-where-something-is-pending).
 //! Nothing is removed while the merge queue cannot be read. Every hold
 //! of its starts ends before anything of it is removed, and an end that
 //! leaves a process keeps it, named with the host's words
@@ -67,6 +70,7 @@ use crate::machine::asks::requests::{TidyKept, WorktreeGone};
 use crate::machine::asks::runs::StartEnds;
 use crate::machine::going::Going;
 use crate::machine::words::{without_secrets, Known};
+use crate::pending::hands_on;
 use crate::start::Starts;
 use crate::take::being_asked;
 use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
@@ -130,6 +134,48 @@ impl Engine {
             tidy.taken_back.retain(|taken| &taken.place == id);
         }
         Answer::Tidied { tidy }
+    }
+
+    /// Reads the folder of the place `id` where it is over and kept for what
+    /// lies there, and nothing else of it is left to do: whether what keeps it
+    /// changed, which is recorded, while something keeps it. None for any other
+    /// place, and where the read shows nothing left to keep it, so the place is
+    /// to be settled. A folder that cannot be read keeps the place, named so,
+    /// and its next settle tries again
+    /// (a-settle-reads-only-the-places-where-something-is-pending,
+    /// flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
+    pub(crate) fn still_kept(&self, id: &PlaceId) -> Option<bool> {
+        self.end_left_opens(id);
+        self.end_closes_owed(id);
+        let held = self.store.read(id)?.state;
+        let Phase::Over {
+            kept: Some(was @ Kept::Holds { .. }),
+            ..
+        } = &held.phase
+        else {
+            return None;
+        };
+        let taken = held.ends.iter().any(|end| end.claim.is_some());
+        if held.live_start().is_some() || taken || hands_on(&held, &self.owing()) {
+            return None;
+        }
+        let place = &held.place;
+        let seam = self.bound(place).ok()?.place;
+        self.store.wakes().settles(id, self.host.now());
+        let why = if place.standing_role() {
+            self.checkouts_hold(place, seam.as_ref())?
+        } else {
+            match seam.read(&place.place_ref()) {
+                PlaceRead::Live { holds, .. } if holds.any() => Kept::Holds { holds },
+                PlaceRead::CouldNotRead { reason } => Kept::Unreadable { reason },
+                PlaceRead::Live { .. } | PlaceRead::Gone => return None,
+            }
+        };
+        let changed = why != *was;
+        if changed {
+            self.keep(id, why, &mut Tidied::default());
+        }
+        Some(changed)
     }
 
     /// Tidies the place if its work is over; true when it changed

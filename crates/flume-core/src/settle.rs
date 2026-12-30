@@ -55,6 +55,17 @@ pub struct WatchBegun {
     pub at_once: usize,
 }
 
+/// What flume host did for a place that woke, in the place's own task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Woken {
+    /// It settled the place.
+    Settled,
+    /// It read the folder of a place that is over and kept for what lies
+    /// there, and settled nothing, since something still keeps it. `changed`
+    /// where what keeps it is not what was held.
+    Kept { changed: bool },
+}
+
 /// An engine's hold on one place's settle, which lets go of the host's
 /// lock over it once dropped, where it took one.
 pub(crate) struct Settling<'a> {
@@ -156,8 +167,9 @@ impl Engine {
     /// reads every place once, and from then on only those that did not read,
     /// and works out from memory when each place wakes ([`Engine::ring`]).
     /// It says first what moved a place and nobody announced, as a fault.
-    /// So it names no place to settle: flume host settles each place that its
-    /// clock rings for in the place's own task, [`Engine::settle_beside`], no
+    /// It names one kind of place to settle: a base place whose branch or base
+    /// a hand moved ([`Engine::moved_by_hand`]). flume host settles those, and
+    /// each place that its clock rings for, in the place's own task, [`Engine::settle_beside`], no
     /// more at once than the host's settings give, so a place whose settle
     /// waits on another tool holds no other place and not the watch. It ends
     /// the look with [`Engine::end_look`] (places-are-independent,
@@ -169,7 +181,7 @@ impl Engine {
             self.know_every();
             self.times_again();
             self.wake_the_hosts_queues();
-            (vec![], vec![])
+            (self.moved_by_hand(), vec![])
         })
     }
 
@@ -226,9 +238,16 @@ impl Engine {
     /// over (flume-host-decides-each-places-events-in-turn).
     /// The room that it frees wakes the seats' own queue, which starts what
     /// waits, so it looks over no other place for that.
-    pub fn settle_beside(&self, id: &PlaceId) -> Option<Tidied> {
+    /// A place that is over and kept for what lies in its folder costs one
+    /// read of that folder, and is settled only where the read shows nothing
+    /// left to keep it ([`Engine::still_kept`]).
+    pub fn settle_beside(&self, id: &PlaceId) -> Option<Woken> {
         let settling = self.settling(id, false)?;
-        Some(self.settle_held(id, Some(settling), Tells::Everyone))
+        if let Some(changed) = self.still_kept(id) {
+            return Some(Woken::Kept { changed });
+        }
+        self.settle_held(id, Some(settling), Tells::Everyone);
+        Some(Woken::Settled)
     }
 
     /// Ends the watch's settle `begun` once each place it read pending is
