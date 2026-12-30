@@ -1401,7 +1401,7 @@ fn the_next_round(_: &()) -> Outcome {
         "draft"
     );
     ensure_eq!(
-        said_of_rounds(&world, "v10.WaitBegan", "round_start_boom_entry"),
+        said_of_rounds(&world, "v10.WaitStarted", "review_start_boom_entry"),
         vec![Some(10), Some(14)],
         "the entries of Boom's log that draft's two rounds began at"
     );
@@ -1616,7 +1616,9 @@ fn round_waits(world: &World) -> (usize, usize) {
         let args = named.map(|event| event.args()).filter(of);
         args.map(|args| args["wait_id"].to_string()).collect()
     };
-    let begun = ids("v10.WaitBegan", |args| args["waiting_on"] == "round");
+    let begun = ids("v10.WaitStarted", |args| {
+        args["waiting_on"] == "claims_review"
+    });
     let ended = ids("v10.WaitEnded", |_| true);
     let open = begun.iter().filter(|id| !ended.contains(id)).count();
     (begun.len(), open)
@@ -2162,7 +2164,7 @@ fn said_of_rounds(world: &World, name: &str, field: &str) -> Vec<Option<u64>> {
     let mut said = vec![];
     for event in world.drive.events() {
         let args = event.args();
-        if event.name() == "v10.WaitBegan" && args["waiting_on"] == "round" {
+        if event.name() == "v10.WaitStarted" && args["waiting_on"] == "claims_review" {
             rounds.push(args["wait_id"].clone());
         }
         if event.name() == name && rounds.contains(&args["wait_id"]) {
@@ -2200,8 +2202,8 @@ fn started_again_with(world: &World, change: impl Fn(&mut Kind)) -> Outcome {
         if let Some(written) = written {
             args["kind_file"] = written.as_str().into();
         }
-        if event.name() == "v10.WaitBegan" && args["waiting_on"] == "round" {
-            args["round_start_boom_entry"] = 1_798_469_120.into();
+        if event.name() == "v10.WaitStarted" && args["waiting_on"] == "claims_review" {
+            args["review_start_boom_entry"] = 1_798_469_120.into();
         }
         Event::read(event.name(), args).expect("the event as the earlier flume wrote it")
     });
@@ -2270,7 +2272,7 @@ fn a_place_stalled_for_its_done_is_over_at_the_first_look(_: &()) -> Outcome {
         "the ends of draft, the stalls and the ends of the place"
     );
     ensure_eq!(
-        said_of_rounds(&world, "v10.WaitEnded", "round_end_boom_entry"),
+        said_of_rounds(&world, "v10.WaitEnded", "review_end_boom_entry"),
         vec![Some(25)],
         "the accept that ended the round"
     );

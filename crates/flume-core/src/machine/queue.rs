@@ -13,7 +13,7 @@ use super::turn::Turn;
 use crate::deliveries::{owed_deliveries, StoreEvents};
 use crate::held::{record_ends, refresh_waiting, room_waits};
 use crate::joined::{At, Changed, HeldStates, SharedState, Writes};
-use flume_events::v10::ActResult;
+use flume_events::v10::CallOutcome;
 use flume_seams::{host_store, HeldState, Phase, Seconds};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -157,10 +157,10 @@ impl Standing {
     /// what it changes found it: `done`, or not. It leaves the same acts to
     /// the place's settle as [`Standing::left`].
     fn found(&self, act: &OpenAct, cause: &str, done: bool, words: &str) -> Option<Changed> {
-        let settled = matches!(act.kind.as_str(), "hand_words" | "close_agent");
+        let settled = matches!(act.kind.as_str(), "send_message" | "close_agent");
         let result = match done {
-            true => ActResult::Done,
-            false => ActResult::Failed,
+            true => CallOutcome::Done,
+            false => CallOutcome::Failed,
         };
         (!(settled && act.given) || act.prompt)
             .then(|| self.act_ended(cause, &act.id, result, words))
@@ -174,11 +174,11 @@ impl Standing {
     fn past_limit(&self, act: &OpenAct, after: Duration) -> Option<Changed> {
         let goes_on = matches!(
             act.kind.as_str(),
-            "open_agent" | "close_agent" | "hand_words"
+            "open_agent" | "close_agent" | "send_message"
         );
         (!goes_on || act.prompt).then(|| {
             let words = format!("it took more than {} s", after.as_secs());
-            self.act_ended(&act.id, &act.id, ActResult::TimedOut, &words)
+            self.act_ended(&act.id, &act.id, CallOutcome::TimedOut, &words)
         })
     }
 
@@ -186,7 +186,7 @@ impl Standing {
     /// `result` and `words`. Its state is then what the next settle of the
     /// place reads the truth of
     /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
-    fn act_ended(&self, cause: &str, id: &str, result: ActResult, words: &str) -> Changed {
+    fn act_ended(&self, cause: &str, id: &str, result: CallOutcome, words: &str) -> Changed {
         self.turned(cause, |turn| turn.act_ended(id, result, Some(words)))
     }
 
@@ -428,11 +428,11 @@ impl Places {
             materials: materials.clone(),
         };
         let begun = |event: &flume_seams::Event| {
-            let flume_seams::Event::ActStarted(of) = event else {
+            let flume_seams::Event::ExternalCallStarted(of) = event else {
                 return None;
             };
             let mut open = changed.state.acts.iter();
-            open.find(|open| open.id == *of.act_id).map(act_of)
+            open.find(|open| open.id == *of.call_id).map(act_of)
         };
         let mut decision = Decision::new();
         let mut acts = vec![];

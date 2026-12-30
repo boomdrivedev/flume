@@ -1393,18 +1393,18 @@ impl World {
     }
 
     /// Each decline the offered drive's store's copy holds, settled or
-    /// not, by its launch, its lease's number, its host, its lack and its
+    /// not, by its launch, its lease's number, its host, its reason and its
     /// words.
     pub fn declines(&self) -> Vec<(String, i64, String, String, String)> {
         self.offers_drive()
             .events()
             .into_iter()
             .filter_map(|event| match &event {
-                Event::LaunchDeclined(decline) => Some((
+                Event::V10LaunchDeclined(decline) => Some((
                     decline.launch.0.clone(),
                     decline.lease,
                     decline.host.clone(),
-                    event.args()["lack"]
+                    event.args()["reason"]
                         .as_str()
                         .unwrap_or_default()
                         .to_string(),

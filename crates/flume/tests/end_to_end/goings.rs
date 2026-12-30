@@ -111,7 +111,11 @@ fn dropped_during(
         let dropped = drops.join().expect("the drop");
         assert!(dropped.refusal().is_none(), "the drop: {dropped:?}");
         assert_eq!(removes, 0, "the removes while the {} ran", late.kind);
-        assert_eq!(acts(&during, "remove_place"), vec![], "the removals begun");
+        assert_eq!(
+            acts(&during, "remove_worktree"),
+            vec![],
+            "the removals begun"
+        );
         assert!(
             open.last().is_some_and(|act| !ended(act)),
             "the {} was not open as the place was dropped: {open:?}",
@@ -135,16 +139,16 @@ fn dropped_during(
         event.name() == "v10.PlaceEnded"
     });
     let over = at(&own, "the act's end", |event| {
-        event.name() == "v10.ActEnded" && event.args()["act_id"] == act.0.as_str()
+        event.name() == "v10.ExternalCallFinished" && event.args()["call_id"] == act.0.as_str()
     });
     let removal = at(&own, "the removal's start", |event| {
-        event.name() == "v10.ActStarted" && event.args()["kind"] == "remove_place"
+        event.name() == "v10.ExternalCallStarted" && event.args()["call_type"] == "remove_worktree"
     });
     assert!(
         dropped < over && over < removal,
         "the drop, the act's end and the removal stand at {dropped}, {over} and {removal}"
     );
-    let removals = acts(&own, "remove_place");
+    let removals = acts(&own, "remove_worktree");
     let done = Some(("done".to_string(), String::new()));
     assert_eq!(removals.len(), 1, "the removals: {removals:?}");
     assert_eq!(removals[0].2, done, "how the removal ended");
@@ -175,7 +179,7 @@ fn a_take_that_ends_after_a_drop_is_recorded_before_the_place_goes() {
             of.commit("main", &["CHANGELOG.md"]);
             let gate = of.queue.hold_takes();
             let late = Late {
-                kind: "take_base",
+                kind: "merge_base_branch",
                 removes: |world| world.queue.log.count("close"),
                 outcome: "done",
             };
@@ -253,7 +257,7 @@ fn an_end_that_nobody_confirmed_is_found_after_its_place_went_and_flume_host_beg
                 let dropped = engine().drop_place(&id, true);
                 assert!(dropped.refusal().is_none(), "the drop: {dropped:?}");
                 engine().settle(None);
-                let removals = acts(&events(&engine(), &place).0, "remove_place");
+                let removals = acts(&events(&engine(), &place).0, "remove_worktree");
                 assert_eq!(removals.len(), 1, "the removals: {removals:?}");
                 assert!(removals[0].2.is_some(), "the removal did not end");
                 (place, waiting(&engine()))
@@ -325,7 +329,7 @@ fn a_refused_launch_and_a_drop_at_one_moment_end_the_place_once() {
                     event.name() == "v10.PlaceEnded"
                 });
                 assert_eq!(own[end].args()["outcome"], "refused", "how it ended");
-                let made = acts(&own, "create_place");
+                let made = acts(&own, "create_worktree");
                 let outcome = made[0].2.as_ref().map(|(outcome, _)| outcome.as_str());
                 assert_eq!(outcome, Some("failed"), "how the making ended");
                 let gone = host.iter().filter(|name| *name == "v1.PlaceUnregistered");
@@ -351,20 +355,24 @@ fn a_making_past_its_limit_ends_timed_out() {
             halted(|| engine().launch(&launch("fix", "one", Some("x")))).expect("the make is asked")
         });
         assert_eq!(ran.await, NEVER_ANSWERS);
-        let begun = queued.acts("create_place").await;
+        let begun = queued.acts("create_worktree").await;
         let [(_, MAKES, None)] = &begun[..] else {
             panic!("no one making is open, with its limit: {begun:?}");
         };
         tokio::time::sleep(Duration::from_secs(MAKES - 10)).await;
-        assert_eq!(queued.acts("create_place").await, begun, "before its limit");
+        assert_eq!(
+            queued.acts("create_worktree").await,
+            begun,
+            "before its limit"
+        );
         tokio::time::sleep(Duration::from_secs(20)).await;
-        let mut past = queued.acts("create_place").await;
+        let mut past = queued.acts("create_worktree").await;
         for _ in 0..100 {
             if past != begun {
                 break;
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
-            past = queued.acts("create_place").await;
+            past = queued.acts("create_worktree").await;
         }
         let ended = past[0].2.as_ref().map(|(outcome, _)| outcome.as_str());
         assert_eq!(ended, Some("timed_out"), "the making past its limit");

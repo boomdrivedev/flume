@@ -1372,12 +1372,12 @@ The write that makes a place's work over as landed SHALL give the place's open s
 
 ### Requirement: A drop takes the place's work out of the merge queue
 
-Before a drop writes the place's end, flume SHALL ask the merge queue to withdraw each entry it holds of the place: its submission, waiting, under test or its landing held, each earlier one with no end, and a base place's own take. The withdrawal SHALL begin by its event, `ActStarted` of the kind `withdraw`, and a store that refuses it SHALL refuse the drop. Where the submission landed first, the place SHALL be over as landed, and the drop's answer SHALL say so.
+Before a drop writes the place's end, flume SHALL ask the merge queue to withdraw each entry it holds of the place: its submission, waiting, under test or its landing held, each earlier one with no end, and a base place's own take. The withdrawal SHALL begin by its event, `ExternalCallStarted` of the kind `withdraw`, and a store that refuses it SHALL refuse the drop. Where the submission landed first, the place SHALL be over as landed, and the drop's answer SHALL say so.
 
 #### Scenario: A drop while the submission is queued
 
 - **WHEN** a caller drops a fix whose submission the merge queue holds, and in another run one whose landing the forge refused
-- **THEN** the withdrawal's `ActStarted` stands before `PlaceEnded` dropped, the entry reads withdrawn, the log holds `SubmissionEnded` withdrawn, and the place is removed
+- **THEN** the withdrawal's `ExternalCallStarted` stands before `PlaceEnded` dropped, the entry reads withdrawn, the log holds `SubmissionEnded` withdrawn, and the place is removed
 
 #### Scenario: A landing in the moment of the drop
 
@@ -1405,7 +1405,7 @@ While flume's own submit or take of a dropped place still runs, the drop's answe
 #### Scenario: A drop while a take is being asked
 
 - **WHEN** a caller drops a base place while the merge queue has not answered its take, and the merge queue then answers
-- **THEN** the log holds `PlaceEnded` dropped, then the take's `ActEnded` done, then one removal, which ends done
+- **THEN** the log holds `PlaceEnded` dropped, then the take's `ExternalCallFinished` done, then one removal, which ends done
 
 ### Requirement: A dropped place's submission is given its end
 
@@ -1437,12 +1437,12 @@ Flume SHALL end each run of a place whose work is over, one that hibernates amon
 #### Scenario: A base place that lands while a take is queued
 
 - **WHEN** a base place's branch lands by a hand while the merge queue holds its take, and the take then fails
-- **THEN** the base place is kept until the take failed, the log holds `TakeEnded` failed, nothing is launched, and the place is tidied
+- **THEN** the base place is kept until the take failed, the log holds `BaseMergeEnded` failed, nothing is launched, and the place is tidied
 
 #### Scenario: A base place that lands after a take was cut off
 
 - **WHEN** a stop of Flume cuts off a base place's second take before the merge queue gets it, and the branch lands by a hand
-- **THEN** the log holds that take's `TakeEnded` with no record, and the place is tidied
+- **THEN** the log holds that take's `BaseMergeEnded` with no record, and the place is tidied
 
 #### Scenario: A base place that lands while its take is a request
 

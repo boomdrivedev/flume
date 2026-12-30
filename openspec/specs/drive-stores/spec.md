@@ -365,12 +365,12 @@ A caller's change of a live place's priority SHALL be one `PlacePriorityChanged`
 
 ### Requirement: A wait for room begins in the store with the write that makes it
 
-A write that leaves a stage of a live or making place waiting for room, whose wait the store does not hold open, SHALL commit `RoomWaitBegan`, with the stage and the time the stage came to wait (`flumes-store-records-each-wait-for-room-and-each-priority`).
+A write that leaves a stage of a live or making place waiting for room, whose wait the store does not hold open, SHALL commit `StageStartDelayed`, with the stage and the time the stage came to wait (`flumes-store-records-each-wait-for-room-and-each-priority`).
 
 #### Scenario: A stage that comes to wait
 
 - **WHEN** over the fakes, on a host of one agent, a fix runs and a second fix is launched
-- **THEN** the fake drive store's log holds the commit of `RoomWaitBegan` of the second fix's code stage in the write of its wait, its time is the `since` that status gives the stage, and the store gives the stage's wait open
+- **THEN** the fake drive store's log holds the commit of `StageStartDelayed` of the second fix's code stage in the write of its wait, its time is the `since` that status gives the stage, and the store gives the stage's wait open
 
 ### Requirement: A wait the store does not take is not written
 
@@ -378,7 +378,7 @@ Where the store refuses the commit of a wait's begin or end, flume SHALL write n
 
 #### Scenario: A begin the store refuses
 
-- **WHEN** over the fakes, on a host of one agent whose fake drive store refuses each commit that holds `v10.RoomWaitBegan`, a fix runs and a second fix is launched, and then a settle runs once the store takes those commits again
+- **WHEN** over the fakes, on a host of one agent whose fake drive store refuses each commit that holds `v10.StageStartDelayed`, a fix runs and a second fix is launched, and then a settle runs once the store takes those commits again
 - **THEN** after the launch the store holds no wait of the second fix's code stage, and after the settle the store gives its wait open and status gives the stage waiting for room
 
 ### Requirement: A repeated wait or change of priority commits nothing
@@ -530,7 +530,7 @@ flume host's `drives` ask SHALL answer each drive whose store is open, and SHALL
 
 ### Requirement: A store as the cloud speaks it is given each decline
 
-flume host SHALL commit `v5.LaunchDeclined` for an open offer it cannot take to each store that speaks version 5, a store as the cloud speaks it among them, once for each lack of each lease (`a-host-declines-an-offer-once-for-each-lack-it-names`, `a-launch-is-offered-only-to-hosts-that-can-take-it`).
+flume host SHALL commit `v10.LaunchDeclined` for an open offer it cannot take to each store that speaks version 10, a store as the cloud speaks it among them, once for each thing in the way of each lease (`a-host-declines-an-offer-once-for-each-lack-it-names`, `a-launch-is-offered-only-to-hosts-that-can-take-it`).
 
 #### Scenario: A store of the versions the cloud speaks
 
@@ -539,20 +539,20 @@ flume host SHALL commit `v5.LaunchDeclined` for an open offer it cannot take to 
 
 ### Requirement: A retry ends a wait before its fresh run
 
-Where the store holds a stage's wait open, a retry of the stage SHALL commit `RoomWaitEnded` of that wait, at the retry's time, before its fresh run's `StageStarted` or `RoomWaitBegan` (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
+Where the store holds a stage's wait open, a retry of the stage SHALL commit `StageStartDelayEnded` of that wait, at the retry's time, before its fresh run's `StageStarted` or `StageStartDelayed` (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
 
 #### Scenario: A retry that ends a wait
 
 - **WHEN** over the fakes, on a full host, a caller retries a code stage that waits for room with words, then again with other words, and the first fix lands
-- **THEN** the store gives the stage three waits, the first ended at the first retry, the second begun then and ended at the second, the third begun at the second retry; each `RoomWaitEnded` is committed before the next `RoomWaitBegan`, the two retries' ends before the stage's `StageStarted`; and one agent opens, given the second retry's words and not the first's
+- **THEN** the store gives the stage three waits, the first ended at the first retry, the second begun then and ended at the second, the third begun at the second retry; each `StageStartDelayEnded` is committed before the next `StageStartDelayed`, the two retries' ends before the stage's `StageStarted`; and one agent opens, given the second retry's words and not the first's
 
-### Requirement: No decline is committed to a store without version 5
+### Requirement: No decline is committed to a store without version 10
 
-flume SHALL commit no `v5.LaunchDeclined` to a store that does not speak version 5, and SHALL take and launch the offers of that store all the same (`flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds`).
+flume SHALL commit no `v10.LaunchDeclined` to a store that does not speak version 10, and SHALL take the offers of that store all the same (`flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds`).
 
-#### Scenario: A store of every version but 5
+#### Scenario: A store of every version but 10
 
-- **WHEN** the engine scenario `a_store_of_no_version_five_is_given_no_decline` opens the fake drive store speaking every version but 5, brings an offer of a repository the fake host has no clone of and one of a repository it has a clone of, and flume host decides the store's offers
+- **WHEN** the engine scenario `a_store_of_no_version_ten_is_given_no_decline` opens the fake drive store speaking every version but 10, brings an offer of a repository the fake host has no clone of and one of a repository it has a clone of, and flume host decides the store's offers
 - **THEN** the store holds no decline, and holds the host's take of the second offer
 
 ### Requirement: No delivery is recorded in a store without version 4
@@ -579,7 +579,7 @@ Where the store refuses a start's `StageStarted` and then the begin of the stage
 
 #### Scenario: A start whose wait the store refuses too
 
-- **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted` and of `RoomWaitBegan`, a retry starts a fix's held code stage, a fix's failed submission starts its fix round, and a statechart kind launches its one session, and then a settle of each place runs once the store takes commits again
+- **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted` and of `StageStartDelayed`, a retry starts a fix's held code stage, a fix's failed submission starts its fix round, and a statechart kind launches its one session, and then a settle of each place runs once the store takes commits again
 - **THEN** after each refusal nothing opened, the stage stands not reached and the store holds no wait of it, and the retry answers the store's words; after the settle its agent has opened and the store holds its run, and the fix round's agent holds the merge queue's words
 
 ### Requirement: A start the store refuses whole keeps what it was to carry
@@ -588,7 +588,7 @@ A stage whose start and whose wait the store both refuse SHALL keep what its sta
 
 #### Scenario: A lost conversation's retry the store refuses whole
 
-- **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted` and of `RoomWaitBegan`, a caller retries a lost talk with words, then again with none, and then a settle runs once the store takes commits again
+- **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted` and of `StageStartDelayed`, a caller retries a lost talk with words, then again with none, and then a settle runs once the store takes commits again
 - **THEN** each retry answers the store's words and opens nothing; after the settle one agent has opened, which carries the lost start's conversation and is given the first retry's words
 
 #### Scenario: A retry beside an agent left in its pane that the store refuses whole
@@ -621,12 +621,12 @@ A wait's key SHALL be its reason as status writes it, its stage or `submission`,
 
 ### Requirement: The write that ends a wait for room commits its end first
 
-Where the store holds a stage's wait open, the write that leaves the stage waiting for room no more SHALL first commit `RoomWaitEnded`, with the stage and the write's time, whether the stage started, its place's work is over, or it left the wait otherwise. A stage that waits again SHALL begin a new wait with its own time.
+Where the store holds a stage's wait open, the write that leaves the stage waiting for room no more SHALL first commit `StageStartDelayEnded`, with the stage and the write's time, whether the stage started, its place's work is over, or it left the wait otherwise. A stage that waits again SHALL begin a new wait with its own time.
 
 #### Scenario: A wait that ends in a start
 
 - **WHEN** over the fakes, on a host of one agent, a second fix's code stage waits for room, and the first fix lands
-- **THEN** one write commits the second fix's `RoomWaitEnded` and `StageStarted`, in that order, and the store gives the stage's one wait ended
+- **THEN** one write commits the second fix's `StageStartDelayEnded` and `StageStarted`, in that order, and the store gives the stage's one wait ended
 
 #### Scenario: A stage that waits again
 

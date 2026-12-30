@@ -77,13 +77,14 @@ fn outcomes(world: &World, kind: &str) -> Vec<Option<String>> {
     let events = world.drive.events();
     let text =
         |event: &Event, key: &str| event.args()[key].as_str().unwrap_or_default().to_string();
-    let begun = events
-        .iter()
-        .filter(|event| event.name() == "v10.ActStarted" && text(event, "kind") == kind);
+    let begun = events.iter().filter(|event| {
+        event.name() == "v10.ExternalCallStarted" && text(event, "call_type") == kind
+    });
     begun
         .map(|act| {
             let ends = |event: &&Event| {
-                event.name() == "v10.ActEnded" && text(event, "act_id") == text(act, "act_id")
+                event.name() == "v10.ExternalCallFinished"
+                    && text(event, "call_id") == text(act, "call_id")
             };
             events.iter().find(ends).map(|end| text(end, "outcome"))
         })
@@ -95,10 +96,16 @@ fn a_removals_end_that_the_store_refuses(_: &()) -> Outcome {
     let id = world.begun("build", Some(Deliverable::Commits), "one")?;
     let stopped = world.engine().stop(&id, true);
     ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
-    world.drive.refuse_holding("v10.ActEnded", Some(FULL));
+    world
+        .drive
+        .refuse_holding("v10.ExternalCallFinished", Some(FULL));
     world.engine().drop_place(&id, true);
     ensure!(!world.place.exists(&id.0), "the worktree stands");
-    ensure_eq!(outcomes(&world, "remove_place"), vec![None], "the removals");
+    ensure_eq!(
+        outcomes(&world, "remove_worktree"),
+        vec![None],
+        "the removals"
+    );
     let of = world.engine().places_of_drive(LOCAL_DRIVE)?;
     ensure_eq!(
         of.len(),
@@ -106,14 +113,14 @@ fn a_removals_end_that_the_store_refuses(_: &()) -> Outcome {
         "the places registered while its end is refused"
     );
 
-    world.drive.refuse_holding("v10.ActEnded", None);
+    world.drive.refuse_holding("v10.ExternalCallFinished", None);
     for _ in 0..2 {
         world.engine().settle(None);
         world.confirm_all();
     }
     world.engine().settle(None);
     ensure_eq!(
-        outcomes(&world, "remove_place"),
+        outcomes(&world, "remove_worktree"),
         vec![Some("done".to_string())],
         "the removals once the store takes their ends"
     );
@@ -190,12 +197,14 @@ fn ends_refused(world: &World, launch: &Launch, said: &str) -> Outcome {
 fn a_closes_end_that_the_store_refuses(_: &()) -> Outcome {
     let world = World::new();
     let id = world.begun("build", Some(Deliverable::Commits), "one")?;
-    world.drive.refuse_holding("v10.ActEnded", Some(FULL));
+    world
+        .drive
+        .refuse_holding("v10.ExternalCallFinished", Some(FULL));
     world.engine().stop(&id, true);
     ensure_eq!(world.terminal.log.count("close"), 1, "the agents closed");
     ensure_eq!(outcomes(&world, "close_agent"), vec![None], "the closes");
 
-    world.drive.refuse_holding("v10.ActEnded", None);
+    world.drive.refuse_holding("v10.ExternalCallFinished", None);
     world.settle(&id);
     ensure_eq!(
         outcomes(&world, "close_agent"),
@@ -259,7 +268,7 @@ fn a_letting_go_that_the_store_refuses(_: &()) -> Outcome {
     world.engine().settle(None);
     let of = world.engine().places_of_drive(LOCAL_DRIVE)?;
     ensure_eq!(of, Vec::<String>::new(), "the places registered after");
-    let removals = outcomes(&world, "remove_place");
+    let removals = outcomes(&world, "remove_worktree");
     ensure!(
         removals.iter().all(|end| end.as_deref() == Some("done")),
         "the removals: {removals:?}"
@@ -463,7 +472,9 @@ fn a_landed_fix_that_stops_reading_has_landed(_: &()) -> Outcome {
 fn a_closes_end_said_after_the_next_start(_: &()) -> Outcome {
     let world = World::new();
     let id = world.begun("build", Some(Deliverable::Commits), "one")?;
-    world.drive.refuse_holding("v10.ActEnded", Some(FULL));
+    world
+        .drive
+        .refuse_holding("v10.ExternalCallFinished", Some(FULL));
     world.engine().stop(&id, true);
     let retried = world
         .engine()
@@ -471,7 +482,7 @@ fn a_closes_end_said_after_the_next_start(_: &()) -> Outcome {
     let opened = world.terminal.log.count("open");
     ensure_eq!(opened, 2, format!("the agents opened: {retried:?}"));
     ensure_eq!(world.terminal.log.count("close"), 1, "the agents closed");
-    world.drive.refuse_holding("v10.ActEnded", None);
+    world.drive.refuse_holding("v10.ExternalCallFinished", None);
     world.settle(&id);
     let closes = outcomes(&world, "close_agent");
     ensure_eq!(

@@ -101,10 +101,20 @@ impl From<&v1::Answers> for Answers {
     fn from(answers: &v1::Answers) -> Answers {
         let each = answers.iter().map(|(part, gave)| {
             let options = gave.options.iter().map(|id| v10::PartId(id.0.clone()));
+            let steps = gave.steps.iter().map(|id| v10::PartId(id.0.clone()));
+            let files = gave.files.iter().map(|file| v10::AnswerFile {
+                name: file.name.clone(),
+                sha256: file.sha256.clone(),
+                size: file.size,
+                type_: file.type_.clone(),
+            });
             let gave = v10::Answer {
                 options: options.collect(),
                 number: gave.number,
                 words: gave.words.clone(),
+                steps: steps.collect(),
+                failed: gave.failed.as_ref().map(|id| v10::PartId(id.0.clone())),
+                files: files.collect(),
             };
             (part.clone(), gave)
         });

@@ -8,9 +8,9 @@
 //! holds (an-expired-offer-is-neither-launched-nor-acted-on). It takes an
 //! offer whose launch's own resolution finds nothing lacking, by
 //! `v1.LeaseTaken` under a new place's id and the host's id, and declines
-//! one it cannot take by `v5.LaunchDeclined`, naming the first thing it
-//! lacks, once for each lack, its words giving the cause first where the
-//! lack's word names a thing that the host has, and last when it looks again
+//! one it cannot take by `v10.LaunchDeclined`, naming the first thing in the
+//! way, once for each thing, its words giving that thing first where the host
+//! lacks nothing, and last when it looks again
 //! (a-host-declines-an-offer-once-for-each-lack-it-names). It launches a
 //! place only from its take that is settled and the first of its lease in
 //! the store's settled order, while the lease is live by its clock
@@ -191,11 +191,11 @@ impl Engine {
     /// store's guard takes no second take of a lease by the host
     /// (every-act-of-flume-is-safe-to-repeat). Where the resolution, or
     /// the stream's room, finds a lack, it declines the offer by
-    /// `v5.LaunchDeclined` with the first lack and its words, where the
-    /// store speaks version 5 and the host's newest decline of the lease
-    /// names another lack or there is none, the words naming what stands in
-    /// the way ([`Cause`]) and when the offer is looked at again; a store that does not speak
-    /// version 5 is given no decline
+    /// `v10.LaunchDeclined` with the first lack and its words, where the
+    /// store speaks version 10 and no decline of the lease by the host names
+    /// the same thing, the words naming what stands in the way ([`Cause`]) and
+    /// when the offer is looked at again; a store that does not speak version
+    /// 10 is given no decline
     /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
     /// It launches a place from each settled take of the host's that is
     /// the first of its launch's newest lease, while the lease is live and
@@ -320,10 +320,11 @@ impl Engine {
                     }
                 }
                 Err(lacking) => {
-                    let again = offer
-                        .newest()
-                        .and_then(|newest| newest.newest_decline_by(host))
-                        .is_some_and(|newest| newest.lack == lacking.lack.word());
+                    let again = offer.newest().is_some_and(|newest| {
+                        newest
+                            .declines_by(host)
+                            .any(|before| lacking.was_told_by(before))
+                    });
                     if again || lacking.passes || !drive.speaks(DECLINES) {
                         decided
                             .left

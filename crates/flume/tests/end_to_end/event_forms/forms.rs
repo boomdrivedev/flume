@@ -63,8 +63,8 @@ pub fn shapes() -> [(&'static str, String); 4] {
 /// The definitions whose text flume makes itself, or takes from an event of
 /// the cloud that is held to the same bound, and the numbers.
 const OF_ONE_LENGTH: [&str; 18] = [
-    "act_id",
     "bool",
+    "call_id",
     "cause_id",
     "control_id",
     "count",
@@ -87,6 +87,10 @@ const OF_ONE_LENGTH: [&str; 18] = [
 /// and `local!`).
 const OF_EVERY_EVENT: [&str; 5] = ["at", "cause", "lease", "place", "place_id"];
 
+/// The events of a launch, which are of no place: the cloud writes an offer,
+/// and a decline is of an offer that made none (flume-core's offers).
+const OF_A_LAUNCH: [&str; 2] = ["LaunchDeclined", "LaunchOffered"];
+
 #[derive(Default)]
 struct Field {
     definition: String,
@@ -103,7 +107,8 @@ impl Forms {
         for version in [v10::SCHEMA, host::v1::SCHEMA] {
             let json = |text: &str| serde_json::from_str::<Value>(text).expect("a schema");
             let shared = version.shared.map(json).expect("the shared definitions");
-            for (event, file) in version.files {
+            let of_a_place = |event: &&str| !OF_A_LAUNCH.contains(event);
+            for (event, file) in version.files.iter().filter(|(event, _)| of_a_place(event)) {
                 let written = Field {
                     asks: vec![Says::Written],
                     ..Field::default()

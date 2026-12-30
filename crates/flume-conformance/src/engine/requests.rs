@@ -1342,7 +1342,7 @@ const CLOSE_ALONE: fn(&str) -> bool =
     |why| why.contains(" ended, which is recorded, but not the end of its close: ");
 
 /// The event that ends an act of a place.
-const ACT_ENDED: &str = "v10.ActEnded";
+const ACT_ENDED: &str = "v10.ExternalCallFinished";
 
 /// Asks each request whose act runs before the store refuses its record, and
 /// gives each whose asker is not refused with the store's words.

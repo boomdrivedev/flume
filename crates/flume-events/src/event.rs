@@ -13,9 +13,9 @@ impl Event {
     /// control, for a delivery's four events of version 4, which name
     /// their place, if any, through a delivery's key alone
     /// (weir-delivery-alone-spells-a-deliverys-records), for version 9's
-    /// four, for a host's decline of version 5, which names a launch and no
-    /// place, for an account's reading of version 6, and for an offer of
-    /// version 7.
+    /// four, for a host's decline of versions 5 and 10, which names a launch
+    /// and no place, for an account's reading of version 6, and for an offer
+    /// of versions 7 and 10.
     pub fn place(&self) -> Option<&str> {
         match self {
             Event::PlaceLaunched(event) => Some(&event.place),
@@ -39,8 +39,8 @@ impl Event {
             Event::V9PlaceEnded(event) => Some(&event.place),
             Event::V9PlaceLaunched(event) => Some(&event.place),
             Event::AccountChanged(event) => Some(&event.place_id),
-            Event::ActEnded(event) => Some(&event.place_id),
-            Event::ActStarted(event) => Some(&event.place_id),
+            Event::ExternalCallFinished(event) => Some(&event.place_id),
+            Event::ExternalCallStarted(event) => Some(&event.place_id),
             Event::AgentDialogClosed(event) => Some(&event.place_id),
             Event::AgentDialogOpened(event) => Some(&event.place_id),
             Event::AmendmentKept(event) => Some(&event.place_id),
@@ -58,7 +58,7 @@ impl Event {
             Event::FinishRequested(event) => Some(&event.place_id),
             Event::FixEnded(event) => Some(&event.place_id),
             Event::FixLaunched(event) => Some(&event.place_id),
-            Event::ForecastChanged(event) => Some(&event.place_id),
+            Event::MergeForecastChanged(event) => Some(&event.place_id),
             Event::LandingRefused(event) => Some(&event.place_id),
             Event::MoveClaimed(event) => Some(&event.place_id),
             Event::MoveApplied(event) => Some(&event.place_id),
@@ -69,28 +69,28 @@ impl Event {
             Event::WorktreeRemoved(event) => Some(&event.place_id),
             Event::PlaceProblemFound(event) => Some(&event.place_id),
             Event::PlaceStreamChanged(event) => Some(&event.place_id),
-            Event::PlaceTidied(event) => Some(&event.place_id),
+            Event::PlaceCleanedUp(event) => Some(&event.place_id),
             Event::PromptReceived(event) => Some(&event.place_id),
             Event::PromptSent(event) => Some(&event.place_id),
             Event::V10QuestionAnswered(event) => Some(&event.place_id),
             Event::V10QuestionAsked(event) => Some(&event.place_id),
-            Event::ReadinessStepFinished(event) => Some(&event.place_id),
+            Event::SetupStepFinished(event) => Some(&event.place_id),
             Event::RetryRequested(event) => Some(&event.place_id),
             Event::RoleWakeFailed(event) => Some(&event.place_id),
             Event::RoleWakeFailureEnded(event) => Some(&event.place_id),
-            Event::V10RoomWaitBegan(event) => Some(&event.place_id),
-            Event::V10RoomWaitEnded(event) => Some(&event.place_id),
-            Event::SessionAdded(event) => Some(&event.place_id),
+            Event::StageStartDelayed(event) => Some(&event.place_id),
+            Event::StageStartDelayEnded(event) => Some(&event.place_id),
+            Event::StageSessionAdded(event) => Some(&event.place_id),
             Event::SessionClosed(event) => Some(&event.place_id),
-            Event::SessionIdled(event) => Some(&event.place_id),
+            Event::SessionWentIdle(event) => Some(&event.place_id),
             Event::SessionKeptOpen(event) => Some(&event.place_id),
             Event::V10StageEnded(event) => Some(&event.place_id),
             Event::StageEntered(event) => Some(&event.place_id),
-            Event::StageHibernated(event) => Some(&event.place_id),
-            Event::StageLimitPassed(event) => Some(&event.place_id),
+            Event::SessionHibernated(event) => Some(&event.place_id),
+            Event::StageTimeLimitPassed(event) => Some(&event.place_id),
             Event::StageRecovered(event) => Some(&event.place_id),
-            Event::StageRefused(event) => Some(&event.place_id),
-            Event::StageResumed(event) => Some(&event.place_id),
+            Event::StageStartRefused(event) => Some(&event.place_id),
+            Event::SessionResumed(event) => Some(&event.place_id),
             Event::V10StageStarted(event) => Some(&event.place_id),
             Event::StageStopped(event) => Some(&event.place_id),
             Event::StageStuck(event) => Some(&event.place_id),
@@ -99,12 +99,12 @@ impl Event {
             Event::SubmissionBlocked(event) => Some(&event.place_id),
             Event::SubmissionEnded(event) => Some(&event.place_id),
             Event::SubmissionQueued(event) => Some(&event.place_id),
-            Event::SubmissionRequested(event) => Some(&event.place_id),
-            Event::TakeEnded(event) => Some(&event.place_id),
-            Event::TakeQueued(event) => Some(&event.place_id),
+            Event::WorkBecameReadyToSubmit(event) => Some(&event.place_id),
+            Event::BaseMergeEnded(event) => Some(&event.place_id),
+            Event::BaseMergeQueued(event) => Some(&event.place_id),
             Event::TakeRequested(event) => Some(&event.place_id),
             Event::TransitionApplied(event) => Some(&event.place_id),
-            Event::WaitBegan(event) => Some(&event.place_id),
+            Event::WaitStarted(event) => Some(&event.place_id),
             Event::WaitChanged(event) => Some(&event.place_id),
             Event::WaitEnded(event) => Some(&event.place_id),
             Event::WaitLimitPassed(event) => Some(&event.place_id),
@@ -128,6 +128,8 @@ impl Event {
             | Event::V9Confirmation(_)
             | Event::V9Known(_)
             | Event::V9LaunchOffered(_)
+            | Event::V10LaunchOffered(_)
+            | Event::V10LaunchDeclined(_)
             | Event::MergeCancelRequested(_)
             | Event::MergeRequested(_) => None,
         }

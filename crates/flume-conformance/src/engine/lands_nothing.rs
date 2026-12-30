@@ -357,7 +357,7 @@ fn a_kind_that_lands(_: &()) -> Outcome {
 fn waited_and_ended(world: &World) -> Vec<&'static str> {
     const NAMES: [&str; 5] = [
         "v10.StageEnded",
-        "v10.WaitBegan",
+        "v10.WaitStarted",
         "v10.WaitStalled",
         "v10.WaitEnded",
         "v10.PlaceEnded",
@@ -444,7 +444,7 @@ fn a_place_that_waited_before(_: &()) -> Outcome {
             let id = begun(&world, &kind)?;
             delivers(&world, &id, &kind);
             waits(&world, &id, Waits::Delivered)?;
-            let mut told = vec!["v10.StageEnded", "v10.WaitBegan"];
+            let mut told = vec!["v10.StageEnded", "v10.WaitStarted"];
             if stalled {
                 world.host.advance(STALL_AFTER);
                 world.settle(&id);
@@ -538,7 +538,7 @@ fn a_place_with_no_wait_before(_: &()) -> Outcome {
             ended |= event.name() == "v10.StageEnded";
             let after = [
                 "v10.TransitionApplied",
-                "v10.WaitBegan",
+                "v10.WaitStarted",
                 "v10.QuestionAsked",
             ];
             ended && after.contains(&event.name())

@@ -1337,7 +1337,7 @@ The drive store seam SHALL say whether its store's commit takes events of a vers
 
 #### Scenario: A store as the cloud speaks it
 
-- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it which versions it speaks, and commits to it a `v4.Delivery`, a `v5.LaunchDeclined`, a `v3.PlaceLaunched` and a `v8.StageStarted` of that place
+- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it which versions it speaks, and commits to it a `v4.Delivery`, a `v10.LaunchDeclined`, a `v3.PlaceLaunched` and a `v8.StageStarted` of that place
 - **THEN** it speaks each version flume-events gives and not the next, takes all four, gives the delivery among its delivery events after 0, and gives the one place, with its stream, its priority and its run
 
 ### Requirement: The types of an unread report
@@ -1553,7 +1553,7 @@ The drive store seam SHALL give each live control that its store holds, in the s
 
 ### Requirement: The drive store gives each launch's offers, takes and declines
 
-The drive store seam SHALL give, for each launch that its settled events offer: its newest offer's facts, its newest lease's number and the newest expiry offered at it, each settled take of each lease in the store's order with its place, host and time, and each settled decline with its host, lack and words; or why the store cannot be read. A store that wraps another SHALL forward it, and the socket's client SHALL refuse it, since flume host alone reads offers.
+The drive store seam SHALL give, for each launch that its settled events offer: its newest offer's facts, its newest lease's number and the newest expiry offered at it, each settled take of each lease in the store's order with its place, host and time, and each settled decline with its host, reason and words; or why the store cannot be read. A store that wraps another SHALL forward it, and the socket's client SHALL refuse it, since flume host alone reads offers.
 
 #### Scenario: Offers, takes and declines over the fake and the profile
 

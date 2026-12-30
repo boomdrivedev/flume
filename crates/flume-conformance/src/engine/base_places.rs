@@ -3510,7 +3510,7 @@ fn take_ends(world: &World, stored: &str) -> Vec<serde_json::Value> {
     let events = world.drive.events();
     events
         .iter()
-        .filter(|event| event.place() == Some(stored) && event.name().ends_with(".TakeEnded"))
+        .filter(|event| event.place() == Some(stored) && event.name().ends_with(".BaseMergeEnded"))
         .map(|event| event.args()["outcome"].clone())
         .collect()
 }

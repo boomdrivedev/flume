@@ -1144,7 +1144,7 @@ fn found_work_sends_the_stage_back_with_its_words(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.sent_backs(),
-        vec![(Some("main.build".into()), "found_work".into(), 1)],
+        vec![(Some("main.build".into()), "later_stage".into(), 1)],
         "the work sent back, as the events say it"
     );
     // The transition alone says which stage found it.

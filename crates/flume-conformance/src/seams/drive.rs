@@ -419,7 +419,7 @@ fn offers_takes_and_declines_in_settled_order<H: DriveStoreHarness>(harness: &H)
         .map(|decline| {
             (
                 decline.host.as_str(),
-                decline.lack.as_str(),
+                decline.reason.as_str(),
                 decline.words.as_str(),
             )
         })
@@ -894,7 +894,7 @@ fn a_question_under_two_ids<H: DriveStoreHarness>(harness: &H) -> Outcome {
 /// seam-contracts' "A store as the cloud speaks it": the store as the
 /// harness opens it speaks each version that flume-events gives and not the
 /// next; it takes a lone `v4.Delivery`, gives it among its delivery events
-/// after 0 and holds no place for it, takes a host's `v5.LaunchDeclined`,
+/// after 0 and holds no place for it, takes a host's `v10.LaunchDeclined`,
 /// and takes a `v3.PlaceLaunched` and a `v8.StageStarted` of that place,
 /// which it gives with its stream, its priority and its run
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,

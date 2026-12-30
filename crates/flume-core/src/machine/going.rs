@@ -8,14 +8,14 @@ use super::queue::Standing;
 use super::state::OpenAct;
 use super::turn::Turn;
 use crate::joined::Changed;
-use flume_events::v10::{ActKind, ActResult};
+use flume_events::v10::{CallOutcome, CallType};
 use flume_seams::{Phase, Revision};
 
 /// How long the removal of a place may run.
 const REMOVES: u64 = 60 * 60;
 
 /// The kind of the act that removes a place.
-const REMOVAL: &str = "remove_place";
+const REMOVAL: &str = "remove_worktree";
 
 /// One step of a place's going.
 #[derive(Clone, Debug)]
@@ -70,7 +70,7 @@ impl Standing {
                 }
                 self.turned(cause, |turn| {
                     for act in &state.acts {
-                        turn.act_ended(&act.id, ActResult::Failed, Some(why));
+                        turn.act_ended(&act.id, CallOutcome::Failed, Some(why));
                     }
                     turn.refuse(why, head.as_ref());
                 })
@@ -101,7 +101,7 @@ impl Standing {
                 }
                 self.turned(cause, |turn| {
                     self.end_left(turn, &state.acts);
-                    turn.act_started(ActKind::RemovePlace, None, REMOVES);
+                    turn.act_started(CallType::RemoveWorktree, None, REMOVES);
                 })
             }
             Going::Stopped { why } => {
@@ -109,7 +109,7 @@ impl Standing {
                     return Ok(None);
                 };
                 self.turned(cause, |turn| {
-                    turn.act_ended(&act.id, ActResult::Failed, Some(why));
+                    turn.act_ended(&act.id, CallOutcome::Failed, Some(why));
                 })
             }
             Going::Ended if state.acts.is_empty() => {
@@ -123,7 +123,7 @@ impl Standing {
                         (state.acts.iter().cloned()).partition(|act| act.kind == REMOVAL);
                     self.end_left(turn, &left);
                     for act in removal {
-                        turn.act_ended(&act.id, ActResult::Done, None);
+                        turn.act_ended(&act.id, CallOutcome::Done, None);
                     }
                 })
             }
@@ -169,11 +169,11 @@ impl Standing {
         for act in acts {
             let (result, words) = match self.past(act) {
                 true => (
-                    ActResult::TimedOut,
+                    CallOutcome::TimedOut,
                     format!("it took more than {} s", act.limit),
                 ),
                 false => (
-                    ActResult::Failed,
+                    CallOutcome::Failed,
                     "nobody was left to say how it ended".to_string(),
                 ),
             };

@@ -1193,13 +1193,13 @@ impl Places {
             Event::RoomWaitBegan(began) => {
                 self.wait_began(&began.place, &began.stage, &began.began_at);
             }
-            Event::V10RoomWaitBegan(began) => {
+            Event::StageStartDelayed(began) => {
                 self.wait_began(&began.place_id, &began.stage, &began.at);
             }
             Event::RoomWaitEnded(ended) => {
                 self.wait_ended(&ended.place, &ended.stage, &ended.ended_at);
             }
-            Event::V10RoomWaitEnded(ended) => {
+            Event::StageStartDelayEnded(ended) => {
                 self.wait_ended(&ended.place_id, &ended.stage, &ended.at);
             }
             Event::StageStarted(_) | Event::V8StageStarted(_) | Event::V10StageStarted(_) => {
@@ -1415,14 +1415,16 @@ impl Places {
             | Event::V9Known(_)
             | Event::MoveSigned(_)
             | Event::V9LaunchOffered(_)
+            | Event::V10LaunchOffered(_)
+            | Event::V10LaunchDeclined(_)
             | Event::MergeCancelRequested(_)
             | Event::MergeRequested(_)
             | Event::MergeStatusChanged(_)
             | Event::V9PlaceEnded(_)
             | Event::V9PlaceLaunched(_)
             | Event::AccountChanged(_)
-            | Event::ActEnded(_)
-            | Event::ActStarted(_)
+            | Event::ExternalCallFinished(_)
+            | Event::ExternalCallStarted(_)
             | Event::AgentDialogClosed(_)
             | Event::AgentDialogOpened(_)
             | Event::AmendmentReceived(_)
@@ -1438,30 +1440,30 @@ impl Places {
             | Event::FinishRequested(_)
             | Event::FixEnded(_)
             | Event::FixLaunched(_)
-            | Event::ForecastChanged(_)
+            | Event::MergeForecastChanged(_)
             | Event::LandingRefused(_)
             | Event::MoveClaimed(_)
             | Event::MoveApplied(_)
             | Event::WorktreeCreated(_)
             | Event::WorktreeRemoved(_)
             | Event::PlaceProblemFound(_)
-            | Event::PlaceTidied(_)
+            | Event::PlaceCleanedUp(_)
             | Event::PromptReceived(_)
             | Event::PromptSent(_)
-            | Event::ReadinessStepFinished(_)
+            | Event::SetupStepFinished(_)
             | Event::RetryRequested(_)
             | Event::RoleWakeFailed(_)
             | Event::RoleWakeFailureEnded(_)
-            | Event::SessionAdded(_)
+            | Event::StageSessionAdded(_)
             | Event::SessionClosed(_)
-            | Event::SessionIdled(_)
+            | Event::SessionWentIdle(_)
             | Event::SessionKeptOpen(_)
             | Event::StageEntered(_)
-            | Event::StageHibernated(_)
-            | Event::StageLimitPassed(_)
+            | Event::SessionHibernated(_)
+            | Event::StageTimeLimitPassed(_)
             | Event::StageRecovered(_)
-            | Event::StageRefused(_)
-            | Event::StageResumed(_)
+            | Event::StageStartRefused(_)
+            | Event::SessionResumed(_)
             | Event::StageStopped(_)
             | Event::StageStuck(_)
             | Event::StartSettingsDiffered(_)
@@ -1469,12 +1471,12 @@ impl Places {
             | Event::SubmissionBlocked(_)
             | Event::SubmissionEnded(_)
             | Event::SubmissionQueued(_)
-            | Event::SubmissionRequested(_)
-            | Event::TakeEnded(_)
-            | Event::TakeQueued(_)
+            | Event::WorkBecameReadyToSubmit(_)
+            | Event::BaseMergeEnded(_)
+            | Event::BaseMergeQueued(_)
             | Event::TakeRequested(_)
             | Event::TransitionApplied(_)
-            | Event::WaitBegan(_)
+            | Event::WaitStarted(_)
             | Event::WaitChanged(_)
             | Event::WaitEnded(_)
             | Event::WaitLimitPassed(_)

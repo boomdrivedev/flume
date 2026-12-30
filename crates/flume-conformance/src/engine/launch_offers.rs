@@ -77,9 +77,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_declined_offer_is_taken_once_it_can_be,
         },
         Scenario {
-            name: "launch offers: a_store_of_no_version_five_is_given_no_decline: a store speaking every version but 5 is given no decline, and the host takes the offer it can run there",
+            name: "launch offers: a_store_of_no_version_ten_is_given_no_decline: a store speaking every version but 10 is given no decline, and the host takes the offer it can run there",
             cites: &["102"],
-            run: a_store_of_no_version_five_is_given_no_decline,
+            run: a_store_of_no_version_ten_is_given_no_decline,
         },
         Scenario {
             name: "launch offers: a_store_as_the_cloud_speaks_it_is_given_a_decline: a store speaking the versions flume-events lists, given an offer of a repository the host keeps no clone of and decided twice, holds one decline of its lease naming the host and repository, and no take",
@@ -588,7 +588,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
             "a branch that flume kept",
             |world| kept_by_hand(world, None).map(drop),
             |_| {},
-            "repository",
+            "blocked",
             "a branch is in the way, and the repository is here",
             "fix/store-drives that flume kept",
         ),
@@ -600,7 +600,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
                 Ok(())
             },
             |_| {},
-            "repository",
+            "blocked",
             "a branch is in the way, and the repository is here",
             "flume did not make it",
         ),
@@ -608,7 +608,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
             "a saved commit",
             |_| Ok(()),
             |offer| offer.saved = Some("5598233e9f0c2b3a5598233e9f0c2b3a5598233e".into()),
-            "repository",
+            "blocked",
             "its saved commit cannot be fetched, and the repository is here",
             "5598233e9f0c2b3a5598233e9f0c2b3a5598233e",
         ),
@@ -621,7 +621,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
                 Ok(())
             },
             |_| {},
-            "repository",
+            "blocked",
             "its base cannot be used, and the repository is here",
             "no such base",
         ),
@@ -632,7 +632,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
                 Ok(())
             },
             |_| {},
-            "repository",
+            "blocked",
             "the repository's settings for flume cannot be used, and the repository is here",
             "a bad table",
         ),
@@ -659,7 +659,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
                 Ok(())
             },
             |offer| offer.kind = "change".into(),
-            "kind",
+            "blocked",
             "a change of its name is in the way or could not be read, and the kind is here",
             "already holds a change named store-drives",
         ),
@@ -805,7 +805,7 @@ fn a_stream_with_a_stage_waiting_has_no_room(_: &()) -> Outcome {
     Ok(())
 }
 
-/// launch-offers' "The same lack, then room".
+/// launch-offers' "The same thing, then room".
 fn a_declined_offer_is_taken_once_it_can_be(_: &()) -> Outcome {
     let world = World::new();
     with_work(&world);
@@ -833,8 +833,8 @@ fn a_declined_offer_is_taken_once_it_can_be(_: &()) -> Outcome {
     Ok(())
 }
 
-/// drive-stores' "A store of every version but 5".
-fn a_store_of_no_version_five_is_given_no_decline(_: &()) -> Outcome {
+/// drive-stores' "A store of every version but 10".
+fn a_store_of_no_version_ten_is_given_no_decline(_: &()) -> Outcome {
     let world = World::new();
     world.offers_drive().speak(&every_version_but(DECLINES));
     world.keep_clone();
@@ -2179,7 +2179,7 @@ fn another_computer_takes_a_base_place_up(_: &()) -> Outcome {
             let declines = world.declines();
             ensure!(
                 matches!(declines.as_slice(), [(_, 2, _, lack, words)]
-                    if lack == "repository" && words.contains("train/spring")),
+                    if lack == "blocked" && words.contains("train/spring")),
                 "the declines: {declines:?}"
             );
         }
@@ -2351,7 +2351,7 @@ fn a_branch_of_other_work_moves_aside(_: &()) -> Outcome {
             let declines = world.declines();
             ensure!(
                 matches!(declines.as_slice(), [(_, 1, _, lack, words)]
-                    if lack == "repository" && words.contains(branch)),
+                    if lack == "blocked" && words.contains(branch)),
                 "the declines: {declines:?}"
             );
             continue;
@@ -2391,7 +2391,7 @@ fn an_offer_of_no_planned_work_moves_nothing(_: &()) -> Outcome {
         let declines = world.declines();
         ensure!(
             matches!(declines.as_slice(), [(_, 1, _, lack, words)]
-                if lack == "repository" && words.contains(&head.0)),
+                if lack == "blocked" && words.contains(&head.0)),
             "the declines: {declines:?}"
         );
         let now = world.git.branch_head(REPOSITORY, "fix/store-drives");
@@ -2459,7 +2459,7 @@ fn a_branch_of_no_work_of_the_drive_is_never_moved(_: &()) -> Outcome {
         let declines = world.declines();
         ensure!(
             matches!(declines.as_slice(), [(launch, 1, _, lack, words)]
-                if launch == "launch-b" && lack == "repository"
+                if launch == "launch-b" && lack == "blocked"
                     && words.contains(branch) && words.contains(&head.0)),
             "{left_by}: the declines: {declines:?}"
         );
@@ -2609,7 +2609,7 @@ fn an_offer_of_a_saved_commit_is_declined(_: &()) -> Outcome {
     let declines = world.declines();
     ensure!(
         matches!(declines.as_slice(), [(launch, 1, _, lack, words)]
-            if launch == "launch-b" && lack == "repository" && words.contains(saved)),
+            if launch == "launch-b" && lack == "blocked" && words.contains(saved)),
         "the declines: {declines:?}"
     );
     let now = world.git.branch_head(REPOSITORY, "fix/store-drives");

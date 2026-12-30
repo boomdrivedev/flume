@@ -81,9 +81,9 @@ use crate::amendments::{holds_the_end, refuses_submission};
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::machine::asks::merges::{
     After, BackInQueue, BranchHoldRead, Claimed, EarlierEnd, EarlierEnded, InboxRead, InboxUnread,
-    LandingHeld, LeftTakeEnded, MadeBeforeTheEnd, NewerFollowed, NoAnswer, NothingHeld, OverWith,
-    ReadAfterRefusal, RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn,
-    UnheldEnded, VerdictGiven, WorkFound, WorkOver, GONE,
+    LandingHeld, LeftBaseMergeEnded, MadeBeforeTheEnd, NewerFollowed, NoAnswer, NothingHeld,
+    OverWith, ReadAfterRefusal, RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered,
+    TakenIn, UnheldEnded, VerdictGiven, WorkFound, WorkOver, GONE,
 };
 use crate::machine::words::{check_name, of_host};
 use crate::start::Starts;
@@ -746,7 +746,7 @@ impl Engine {
             }
         };
         let was = held.take.clone();
-        match self.ask(&place.id, LeftTakeEnded { was, verdict }) {
+        match self.ask(&place.id, LeftBaseMergeEnded { was, verdict }) {
             Some(true) => None,
             _ => Some("the take's end was not written".into()),
         }

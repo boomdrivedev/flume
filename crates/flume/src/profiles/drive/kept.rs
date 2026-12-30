@@ -50,7 +50,12 @@ pub(super) fn rule_of(name: &str) -> Rule {
     ];
     let ends = [name_of::<v1::StageEnded>(), name_of::<v2::StageEnded>()];
     let makes_id = [name_of::<v1::QuestionAsked>(), name_of::<v1::MoveMade>()];
-    let offers = [name_of::<v1::LaunchOffered>(), name_of::<v1::LeaseTaken>()];
+    let offers = [
+        name_of::<v1::LaunchOffered>(),
+        name_of::<v1::LeaseTaken>(),
+        name_of::<v10::LaunchOffered>(),
+        name_of::<v10::LaunchDeclined>(),
+    ];
     let version = name.split('.').next().unwrap_or_default();
     let names = if version == "v10" {
         "place_id"

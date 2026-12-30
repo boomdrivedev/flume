@@ -1,7 +1,7 @@
 # launch-offers Specification
 
 ## Purpose
-What flume host does with each launch that the cloud's planning offers in a drive's store: which offers are open, the take and its settled order, the place it launches, the decline and its lack, the lease's renewal, its expiry by the host's clock, and its replacement.
+What flume host does with each launch that the cloud's planning offers in a drive's store: which offers are open, the take and its settled order, the place it launches, the decline and its reason, the lease's renewal, its expiry by the host's clock, and its replacement.
 
 ## Requirements
 
@@ -188,21 +188,21 @@ flume host SHALL find an offer's repository only at the host's one clone of it, 
 
 ### Requirement: A host declines an offer naming the first thing it lacks
 
-flume host SHALL decline an open offer it cannot take by committing `v5.LaunchDeclined` with the launch, the lease's number, the host's id, the first lack the launch's own resolution finds, words that say why, and the time: `repository`, no clone it can launch in; `kind`, a kind flume cannot run there or whose input the offer lacks; `stream`, no stream it can run; `room`, no room (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+flume host SHALL decline an open offer it cannot take by committing `v10.LaunchDeclined` with the first thing in the way as its `reason`, and words that say why: `repository`, no clone it can launch in; `kind`, a kind flume cannot run there, or an offer it cannot run as it is; `stream`, no stream it can run; `blocked`, something else in the way of a host that has the repository and the kind; `room`, no room (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
 
 #### Scenario: Each lack
 
 - **WHEN** the engine scenario `a_host_declines_naming_the_first_thing_it_lacks` brings an offer of a repository the fake host has no clone of, one of a kind that no lock records, one naming a stream the host does not declare, one whose stream has no room, and one of no clone naming no declared stream
 - **THEN** the store holds one decline of each, naming `repository`, `kind`, `stream`, `room` and `repository` in turn, the kind's naming the lock
 
-### Requirement: A decline says its cause apart from its lack
+### Requirement: A decline says its cause apart from its reason
 
-Where the host has the thing that the lack's word names and something else stands in the way, a decline's words SHALL open with that cause, and the decline SHALL carry the nearest of the four words: `repository` for a branch, a saved commit, a base, settings, a folder or a merge queue, and `kind` for a change of the name, the name itself or a hold. flume host's log SHALL name a thing as lacking only where the host lacks it (`a-wait-or-a-failure-shows-where-the-person-acted`).
+Where the host lacks nothing and something else stands in the way, a decline's words SHALL open with that cause. Its `reason` SHALL be `blocked` for a branch, a saved commit, a base, settings, a folder, a merge queue or a change of the name, and `kind` for the name itself or a hold. flume host's log SHALL name a thing as lacking only where the host lacks it (`a-wait-or-a-failure-shows-where-the-person-acted`).
 
 #### Scenario: Each cause of a decline
 
 - **WHEN** the engine scenario `a_decline_says_each_cause_apart` brings an offer for each cause of its table: no clone, a kept branch, a branch flume did not make, a saved commit, a base and a binding that do not read, no such kind, a change of the name on the base, a name that makes no place, a hold, no such stream, a full stream and a stage that waits before it
-- **THEN** each is declined once for the lack its row names, its words open with its cause and say when flume looks again, and the log says "lacking" only of a clone, a kind, a stream and room that are not there
+- **THEN** each is declined once for the reason its row names, its words open with its cause and say when flume looks again, and the log says "lacking" only of a clone, a kind, a stream and room that are not there
 
 ### Requirement: An offer that waits says when it is looked at again
 
@@ -222,11 +222,11 @@ A stream SHALL have room for an offer where no stage waits for room in it, and t
 - **WHEN** the engine scenario `a_stream_with_a_stage_waiting_has_no_room` gives the stream `work` a bound of one agent, launches two places there so one stage waits for room, and brings an offer naming `work`
 - **THEN** the host declines it naming `room`
 
-### Requirement: A host declines a lease again only where its lack changes
+### Requirement: A host declines a lease once for each thing in the way
 
-flume host SHALL commit a decline of a lease only where its newest decline of that lease names another lack, or it holds none. Once it lacks nothing, it SHALL take the offer (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+flume host SHALL commit a decline of a lease only where no decline of its own of that lease names the same thing, also where two things come and go in turn. No room SHALL be one thing, whatever its words, and other details in the words SHALL make no new decline. Once nothing is in the way, it SHALL take the offer (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
 
-#### Scenario: The same lack, then room
+#### Scenario: The same thing, then room
 
 - **WHEN** the engine scenario `a_declined_offer_is_taken_once_it_can_be` declines an offer for `room`, decides the offers again with the stream still full, then ends the stream's running agent and decides them again
 - **THEN** the store holds one decline of the lease and then the host's take of it

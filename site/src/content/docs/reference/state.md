@@ -173,7 +173,7 @@ caller gave the launch, and when it was launched. A launch that makes no
 place commits its `PlaceEnded`, with the `outcome` `refused`. A
 drop or a done commits `dropped` or `done` before flume ends the place's
 agent. A drop that has something to withdraw from the merge queue
-commits that act, an `ActStarted` of the kind `withdraw`, before it asks,
+commits that act, an `ExternalCallStarted` of the kind `withdraw`, before it asks,
 and a submission that left the queue after the drop has its
 `SubmissionEnded` after the `PlaceEnded`. A landing commits `landed`, with the commit that landed, and a
 role's run that is done commits `done`, each when flume reads it. A
@@ -188,7 +188,7 @@ within its stage, its account and stream, and whether it runs its kind's
 command. `AgentOpened`, `AgentStarted`, `PromptSent` and `PromptReceived`
 follow as each is so. `AgentStarted` gives `inbox`: whether an answer
 reaches the agent's session with nothing typed in its terminal. A resume goes on with its run and
-commits `StageResumed`. An end of a run is a `StageEnded`: the run's id,
+commits `SessionResumed`. An end of a run is a `StageEnded`: the run's id,
 the end's number within its run, its `outcome`, its words and its head. A
 run kept open for an answer ends once for each stop-short. Where the
 store refuses a run, flume opens nothing: the stage stays as it stood,
@@ -199,7 +199,7 @@ each has an event of its own.
 
 A caller's change of a place's priority commits `PlacePriorityChanged`,
 and a live control's move of the place `PlaceStreamChanged`. A stage that
-waits for room commits `RoomWaitBegan`, and `RoomWaitEnded` once it
+waits for room commits `StageStartDelayed`, and `StageStartDelayEnded` once it
 leaves the wait: it started, its place's work is over, or it left in
 another way. A stage that waits again begins a new wait. Where the store
 refuses any of them, flume changes nothing and gives the store's words.
@@ -286,12 +286,14 @@ and go with it.
 
 ### Launches the cloud offers
 
-Version 5 holds a host's decline of a launch the cloud offers,
-`LaunchDeclined`: the `launch`, the `lease`'s number, the `host`, the
-first thing it `lack`s, `repository`, `kind`, `stream` or `room`, flume's
-`words` for why, from 1 to 1,000 characters, and `at`. It names no
-place, and goes into the store's event log and into no table. A host
-declines each offer it cannot take, once for each lack it names.
+Version 10 holds a host's decline of a launch the cloud offers,
+`LaunchDeclined`: the `launch`, the `lease`'s number, the `host`, its
+`reason`, the first thing in the way, `repository`, `kind`, `stream`,
+`blocked` or `room`, flume's `words` for why, from 1 to 1,000 characters,
+and `at`. It names no place, and goes into the store's event log and into
+no table. A host declines each offer it cannot take, once for each thing
+in the way. flume also reads a decline of version 5, which calls the
+reason its `lack` and has no `blocked`.
 
 The cloud's planning offers each launch of a drive in the drive's store
 by `LaunchOffered`: the `launch`, the `lease`'s number and its
@@ -301,7 +303,8 @@ is held. In version 7 it also holds the launch's `parameters`, text or
 null, which flume keeps byte for byte for the kind's command stages and
 never reads. In version 9 it holds no hold, and can hold the
 `planned_work`, the unit or the bolt of the plan that the launch runs, and
-`saved`, a saved commit to go on from. It offers it again at the same number with a later expiry for
+`saved`, a saved commit to go on from. In version 10 it also names the
+`elaboration` that the launch runs, or null. It offers it again at the same number with a later expiry for
 each renewal of a taken lease, and at the next number once a lease
 lapses. flume host reads each launch's offers, takes and declines from
 its store's log, of every writer, planning's and each host's, in the
@@ -321,28 +324,31 @@ says it once in its log, and `flume status` gives it among the offers
 that wait, until it expires or a later offer of its launch stands in for
 it. Of an open
 offer, flume host makes the launch's own resolution, writing nothing,
-and the first thing it lacks, in this order: `repository`, no bare
+and the first thing in the way, in this order: `repository`, no bare
 repository at `<clones>/<owner>/<name>/<name>.git` under the root
-[`[host] clones`](/reference/configuration/) names, or none named,
-or no binding or base the clone gives; `kind`, a kind flume cannot run
-there or whose input the offer lacks; `stream`, a stream the host does
-not declare or whose multiplexer flume does not carry; and `room`, a
+[`[host] clones`](/reference/configuration/) names, or none named;
+`kind`, a kind flume cannot run there or an offer it cannot run as it is,
+by its input, its name or a hold that it asks for; `stream`, a stream the
+host does not declare or whose multiplexer flume does not carry;
+`blocked`, something else in the way of a host that has the repository
+and the kind, such as a branch or a change of the same name, a commit
+that cannot be fetched or settings that cannot be read; and `room`, a
 stage waiting for room in the stream, or its agents running not under
-the host's bound and the stream's. Where it lacks nothing, it takes the
+the host's bound and the stream's. Where nothing is in the way, it takes the
 offer by `LeaseTaken`: the `launch`, the `lease`'s number, a new
-`place`'s id, its `host` and `at`, once for each number. Where it lacks
-one, it declines the offer by `LaunchDeclined`, once for each lack it
-names, and takes it once it lacks nothing. flume fetches no saved commit
-yet, so it declines an offer that names one, for its `repository`.
+`place`'s id, its `host` and `at`, once for each number. Where something
+is, it declines the offer by `LaunchDeclined`, once for each thing, and
+takes it once nothing is in the way. flume fetches no saved commit yet,
+so it declines an offer that names one, as `blocked`.
 
-The four words name no thing that stands in the way of a host that has the
-repository and the kind, such as a branch that already stands under the
-place's name. Such a decline carries the nearest word, and its `words` open
-with the cause: "a branch is in the way, and the repository is here". They
-end with when flume host looks again: about every 60 seconds, and at each
-change of the drive's offers. Once nothing is in the way and the lease still
-stands, it takes the launch with no new offer. So a branch that a person
-renames or removes frees the launch within about a minute.
+Where the host has the repository and the kind and something else is in
+the way, such as a branch that already stands under the place's name,
+the decline's `words` open with the cause: "a branch is in the way, and
+the repository is here". They end with when flume host looks again:
+about every 60 seconds, and at each change of the drive's offers. Once
+nothing is in the way and the lease still stands, it takes the launch
+with no new offer. So a branch that a person renames or removes frees
+the launch within about a minute.
 
 A launch at a newer lease, and a later launch of the same planned work
 under the same kind and name, goes on from the branch that this computer

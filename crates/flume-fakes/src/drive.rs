@@ -1,5 +1,5 @@
 use crate::{lock, Log};
-use flume_events::v10::ActKind;
+use flume_events::v10::CallType;
 use flume_seams::host_store as host;
 use flume_seams::{
     delivery_of, unanswered_of, CommittedDeliveries, ControlFacts, Controls, DriveStore,
@@ -144,7 +144,7 @@ struct DriveState {
     commits: Vec<(Vec<Event>, bool)>,
     /// Where flume host stops beside the next act of a kind, where a test
     /// set it, with the act once it began.
-    stop: Option<(ActKind, StopAt, Option<String>)>,
+    stop: Option<(CallType, StopAt, Option<String>)>,
     /// Whether flume host stopped beside an act and is not back: what the
     /// stopped run still lets go of as it unwinds reaches no store.
     stopped: bool,
@@ -169,17 +169,17 @@ impl DriveState {
             return false;
         };
         let begins = events.iter().find_map(|event| match event {
-            Event::ActStarted(of) if discriminant(&of.kind) == discriminant(kind) => {
-                Some(of.act_id.to_string())
+            Event::ExternalCallStarted(of) if discriminant(&of.call_type) == discriminant(kind) => {
+                Some(of.call_id.to_string())
             }
             _ => None,
         });
         let stops = match (*at, taken) {
             (StopAt::BeforeItsEvent, false) | (StopAt::BeforeItsRun, true) => begins.is_some(),
             (StopAt::BeforeItsEnd, false) => events.iter().any(|event| match event {
-                Event::ActEnded(of) => began.as_deref() == Some(of.act_id.as_str()),
+                Event::ExternalCallFinished(of) => began.as_deref() == Some(of.call_id.as_str()),
                 // A removal's worktree is written gone before the act ends.
-                Event::WorktreeRemoved(of) => began.as_deref() == Some(of.act_id.as_str()),
+                Event::WorktreeRemoved(of) => began.as_deref() == Some(of.call_id.as_str()),
                 _ => false,
             }),
             _ => false,
@@ -252,7 +252,7 @@ impl FakeDriveStore {
 
     /// flume host stops at `at` beside the next act of `kind`: the commit
     /// there ends its caller through [`Halted::end`].
-    pub fn stop_beside(&self, kind: ActKind, at: StopAt) {
+    pub fn stop_beside(&self, kind: CallType, at: StopAt) {
         lock(&self.state).stop = Some((kind, at, None));
     }
 
@@ -523,7 +523,7 @@ fn left_open(held: &[&Event], commit: &[Event]) {
         let (Some(place), Some(ending)) = (event.place(), named(event)) else {
             continue;
         };
-        if ending != "PlaceEnded" && ending != "PlaceTidied" {
+        if ending != "PlaceEnded" && ending != "PlaceCleanedUp" {
             continue;
         }
         let mut dropped = false;
@@ -534,7 +534,7 @@ fn left_open(held: &[&Event], commit: &[Event]) {
                 "PlaceEnded" => dropped = args["outcome"] == "dropped",
                 "SubmissionQueued" => {
                     open.retain(|_, earlier| {
-                        !["queue_entry", "queue_request_id"]
+                        !["merge_queue_number", "queue_request_id"]
                             .iter()
                             .any(|key| !args[*key].is_null() && args[*key] == earlier[*key])
                     });
@@ -543,23 +543,23 @@ fn left_open(held: &[&Event], commit: &[Event]) {
                 "SubmissionEnded" => {
                     open.remove(&format!("submission {}", args["submission_number"]));
                 }
-                "TakeQueued" if ending == "PlaceTidied" => {
-                    open.insert(format!("take {}", args["take_number"]), args);
+                "BaseMergeQueued" if ending == "PlaceCleanedUp" => {
+                    open.insert(format!("take {}", args["base_merge_number"]), args);
                 }
-                "TakeEnded" => {
-                    open.remove(&format!("take {}", args["take_number"]));
+                "BaseMergeEnded" => {
+                    open.remove(&format!("take {}", args["base_merge_number"]));
                 }
-                "ActStarted" if ending == "PlaceTidied" => {
-                    open.insert(format!("act {}", args["act_id"]), args);
+                "ExternalCallStarted" if ending == "PlaceCleanedUp" => {
+                    open.insert(format!("act {}", args["call_id"]), args);
                 }
-                "StageStarted" if ending == "PlaceTidied" => {
+                "StageStarted" if ending == "PlaceCleanedUp" => {
                     open.insert(format!("run {}", args["run_id"]), args);
                 }
                 "StageEnded" | "StageStopped" => {
                     open.remove(&format!("run {}", args["run_id"]));
                 }
-                "ActEnded" => {
-                    open.remove(&format!("act {}", args["act_id"]));
+                "ExternalCallFinished" => {
+                    open.remove(&format!("act {}", args["call_id"]));
                 }
                 _ => {}
             }

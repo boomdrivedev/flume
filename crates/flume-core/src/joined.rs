@@ -429,7 +429,7 @@ pub struct Writes {
 fn over(events: &[Event]) -> bool {
     events.iter().any(|event| match event {
         Event::V10PlaceEnded(ended) => matches!(ended.outcome, v10::Ended::Refused),
-        Event::WorktreeRemoved(_) | Event::PlaceTidied(_) => true,
+        Event::WorktreeRemoved(_) | Event::PlaceCleanedUp(_) => true,
         _ => false,
     })
 }

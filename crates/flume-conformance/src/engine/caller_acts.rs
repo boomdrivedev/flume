@@ -2490,7 +2490,7 @@ fn a_question_asked_again_that_owes_nothing(_: &()) -> Outcome {
     let open: Vec<String> = events
         .iter()
         .filter_map(|event| match event {
-            Event::WaitBegan(began) => Some(began.wait_id.to_string()),
+            Event::WaitStarted(began) => Some(began.wait_id.to_string()),
             _ => None,
         })
         .filter(|wait| super::drive_store::wait_ended_at(&events, wait).is_none())

@@ -4671,7 +4671,7 @@ fn a_tidy_not_written(_: &()) -> Outcome {
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
     let kept = PlaceId::new(format!("{}@{}", id.0, world.host.now()));
-    let tidied = "v10.PlaceTidied";
+    let tidied = "v10.PlaceCleanedUp";
     world
         .drive
         .refuse_holding(tidied, Some("refused by the test"));

@@ -332,6 +332,15 @@ Version 5 SHALL hold `LaunchDeclined`, naming `boomdrive.host.report`, and a `sh
 - **WHEN** the test `launch_declined_holds_a_declines_facts` reads `v5.LaunchDeclined`'s schema and holds its examples to it
 - **THEN** it requires exactly those six fields, each example passes, and an instance whose lack is `money`, whose lease is 0, whose words are empty, whose host is null or that names a `place` is each refused
 
+### Requirement: Version 10's decline names its reason
+
+`v10.LaunchDeclined` SHALL hold the fields of `v5.LaunchDeclined`, with `reason` in the place of `lack`: one of `repository`, `kind`, `stream`, `blocked` and `room`. flume SHALL write a decline in version 10 alone, and SHALL read both (`each-event-of-a-place-holds-its-own-facts`).
+
+#### Scenario: A host's decline as it is written
+
+- **WHEN** the drive store scenario `a store speaks the versions it was opened with` commits a host's decline of an offer
+- **THEN** the store takes it as `v10.LaunchDeclined`
+
 ### Requirement: flume-events gives each event's name by its generated type
 
 `flume-events` SHALL give the name `v<N>.<Name>` of each event from the type that weir's generator writes for it, in a constant context, so a reader names an event by its type and a type that the definition no longer holds fails the reader's build. It SHALL spell no name of its own (`a-reader-names-each-event-by-its-stores-generated-definition`).
@@ -393,11 +402,11 @@ flume SHALL know `v9.MoveSigned`, a member's signed claim of a move, and SHALL d
 
 ### Requirement: Version 10 holds every event of a place
 
-Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store. Each SHALL be a closed object that holds `place_id`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
+Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store, and `LaunchOffered` and `LaunchDeclined`, which name a launch and no place. Each of a place SHALL be a closed object that holds `place_id`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
 
 #### Scenario: The events of version 10
 - **WHEN** the test `version_10_holds_the_designs_events` reads the generated names of version 10
-- **THEN** they are the 70 names of the design's list, and each holds the four shared fields
+- **THEN** they are the 74 names of its list, and each but `LaunchOffered` and `LaunchDeclined` holds the four shared fields
 
 ### Requirement: Version 10 holds a question's set and its answers
 
@@ -451,12 +460,12 @@ An event of version 10 SHALL be marked skippable only where a reader that passes
 
 ### Requirement: An act's start and end are two events with one id
 
-`ActStarted` SHALL hold an act's id, its kind, its stage and run where it has them, its limit and the file of what it was given, where it has one. `ActEnded` SHALL hold the same id, and whether the act was done, failed, reached its limit or did not start, with its words.
+`ExternalCallStarted` SHALL hold an act's `call_id`, its `call_type`, its stage and run where it has them, its limit and the file of what it was given, where it has one. `ExternalCallFinished` SHALL hold the same id, and whether the act was done, failed, reached its limit or did not start, with its words.
 
 #### Scenario: An act that ended
 
 - **WHEN** an act of a place begins and ends over the fakes
-- **THEN** the store holds one `ActStarted` and one `ActEnded` of one id, and the place reads with no act open
+- **THEN** the store holds one `ExternalCallStarted` and one `ExternalCallFinished` of one id, and the place reads with no act open
 
 ### Requirement: The store keeps each event of a place, and the fold gives its meaning
 

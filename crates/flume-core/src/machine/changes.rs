@@ -124,7 +124,7 @@ pub fn launch<'a>(
         turn.checkout_added(at, checkout, from);
         turn.checkout_registered(at, &checkout.repository, &checkout.folder);
     }
-    turn.act_started(v10::ActKind::CreatePlace, None, MAKES);
+    turn.act_started(v10::CallType::CreateWorktree, None, MAKES);
     if let Some(chart) = &next.chart {
         turn.transition("start", &chart.state);
     }
@@ -207,8 +207,8 @@ fn made(turn: &mut Turn, next: &HeldState) {
             turn.readiness_step(&act, step);
         }
         let result = match next.readiness.failed() {
-            Some(_) => v10::ActResult::Failed,
-            None => v10::ActResult::Done,
+            Some(_) => v10::CallOutcome::Failed,
+            None => v10::CallOutcome::Done,
         };
         turn.act_ended(&act, result, None);
     }
@@ -289,7 +289,7 @@ fn chart(turn: &mut Turn, next: &HeldState) {
         let held = was.stages.get(path).cloned().unwrap_or_default();
         if stage.send_backs != held.send_backs {
             let words = chart.words.clone().or_else(|| taken_words(next));
-            let source = v10::SentBackSource::FoundWork;
+            let source = v10::SentBackSource::LaterStage;
             let to = goes_to(Some(path));
             count += 1;
             turn.sent_back(source, to.as_deref(), count, words.as_deref());
@@ -387,7 +387,7 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
     let claimed = held.hibernated.is_none() && stage.state != StageState::Hibernating;
     if let Some(of) = start.hibernated.as_ref().filter(|_| claimed) {
         let given = Hibernates { why: of.why };
-        turn.act_given(v10::ActKind::CloseAgent, Some(index), CLOSES, Some(&given));
+        turn.act_given(v10::CallType::CloseAgent, Some(index), CLOSES, Some(&given));
     }
     stands(turn, next, index);
 }
@@ -422,11 +422,11 @@ fn claims(turn: &mut Turn, next: &HeldState) {
         }
         // One whose words were taken ends after its answer.
         let let_go = was.is_some() && end.answer.is_none();
-        if let Some(act) = turn.open_given(&run_id, "hand_words").filter(|_| let_go) {
-            turn.act_ended(&act, v10::ActResult::Failed, None);
+        if let Some(act) = turn.open_given(&run_id, "send_message").filter(|_| let_go) {
+            turn.act_ended(&act, v10::CallOutcome::Failed, None);
         }
         if let Some(claim) = &end.claim {
-            turn.act_given(v10::ActKind::HandWords, Some(index), HANDS, Some(claim));
+            turn.act_given(v10::CallType::SendMessage, Some(index), HANDS, Some(claim));
         }
     }
 }
@@ -449,9 +449,9 @@ fn answers_over(turn: &mut Turn, next: &HeldState) {
         }
         let index = next.stages.iter().position(|held| held.name == *stage);
         let run_id = index.and_then(|index| turn.run_id(index, *start).map(str::to_string));
-        let act = run_id.and_then(|run_id| turn.open_given(&run_id, "hand_words"));
+        let act = run_id.and_then(|run_id| turn.open_given(&run_id, "send_message"));
         if let Some(act) = act {
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         }
     }
 }
@@ -470,17 +470,17 @@ fn prompts_over(turn: &mut Turn) {
         let start = stage.and_then(|stage| stage.start.as_ref());
         match (stage, start) {
             (_, Some(start)) if start.prompt.received_at.or(start.begun_at).is_some() => {
-                Some(v10::ActResult::Done)
+                Some(v10::CallOutcome::Done)
             }
             (Some(stage), Some(_)) if stage.state.running() => None,
-            _ => Some(v10::ActResult::Failed),
+            _ => Some(v10::CallOutcome::Failed),
         }
     });
 }
 
 /// Ends each act that hands a start its prompt with what `ends` gives for its
 /// run; one for which it gives none goes on.
-fn end_prompts(turn: &mut Turn, ends: impl Fn(Option<&str>) -> Option<v10::ActResult>) {
+fn end_prompts(turn: &mut Turn, ends: impl Fn(Option<&str>) -> Option<v10::CallOutcome>) {
     for (act, run_id) in turn.prompts_open() {
         if let Some(result) = ends(run_id.as_deref()) {
             turn.act_ended(&act, result, None);
@@ -506,9 +506,9 @@ fn closed(turn: &mut Turn, next: &HeldState, index: usize) {
         || end.is_some_and(|closed| closed.ended_at.is_some());
     if !hibernated {
         let words = next.failures.get(turn.failures.len()).map(String::as_str);
-        turn.act_ended(&act, v10::ActResult::Failed, words);
+        turn.act_ended(&act, v10::CallOutcome::Failed, words);
     } else if over {
-        turn.act_ended(&act, v10::ActResult::Done, None);
+        turn.act_ended(&act, v10::CallOutcome::Done, None);
     }
 }
 
@@ -604,13 +604,13 @@ fn end_core(stage: &StageHeld) -> Option<EndCore<'_>> {
 /// What the run itself went through, from `was` to `start`.
 fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld) {
     if was.opening.is_none() && start.opening.is_some() {
-        turn.act_started(v10::ActKind::OpenAgent, Some(index), OPENS);
+        turn.act_started(v10::CallType::OpenAgent, Some(index), OPENS);
     }
     let opens = was.opening.is_some() && start.opening.is_none();
     if let Some(act) = turn.open(index, "open_agent").filter(|_| opens) {
         let result = match start.named {
-            true => v10::ActResult::Done,
-            false => v10::ActResult::Failed,
+            true => v10::CallOutcome::Done,
+            false => v10::CallOutcome::Failed,
         };
         if start.named {
             turn.agent_opened(&act, index);
@@ -643,27 +643,29 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
     let own = turn.current_run(index).map(str::to_string);
     let own = |run_id: Option<&str>| run_id == own.as_deref();
     for attempt in sent..start.prompt.sendings.len() {
-        end_prompts(turn, |run_id| own(run_id).then_some(v10::ActResult::Failed));
+        end_prompts(turn, |run_id| {
+            own(run_id).then_some(v10::CallOutcome::Failed)
+        });
         turn.prompt_sent(index, &start.prompt.text, attempt + 1, start.prompt.carried);
         let given = Sending {
             sending: attempt + 1,
         };
-        turn.act_given(v10::ActKind::HandWords, Some(index), HANDS, Some(&given));
+        turn.act_given(v10::CallType::SendMessage, Some(index), HANDS, Some(&given));
     }
     let taken = sent == start.prompt.sendings.len()
         && was.prompt.sendings.last() != start.prompt.sendings.last();
     if taken {
-        end_prompts(turn, |run_id| own(run_id).then_some(v10::ActResult::Done));
+        end_prompts(turn, |run_id| own(run_id).then_some(v10::CallOutcome::Done));
     }
     if was.prompt.received_at.is_none() && start.prompt.received_at.is_some() {
         turn.prompt_received(index);
     }
     if was.handing.is_none() && start.handing.is_some() {
-        turn.act_started(v10::ActKind::HandWords, Some(index), HANDS);
+        turn.act_started(v10::CallType::SendMessage, Some(index), HANDS);
     }
     if was.handing.is_some() && start.handing.is_none() {
-        if let Some(act) = turn.open(index, "hand_words") {
-            turn.act_ended(&act, v10::ActResult::Done, None);
+        if let Some(act) = turn.open(index, "send_message") {
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         }
     }
     if was.last_head != start.last_head || was.last_head_move != start.last_head_move {
@@ -751,9 +753,9 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         _ => None,
     };
     if turn.submission.submitting && !ours.submitting {
-        let act = turn.act_of("submit", None, v10::ActKind::Submit, SUBMITS);
+        let act = turn.act_of("submit", None, v10::CallType::Submit, SUBMITS);
         if refused.is_some() {
-            turn.act_ended(&act, v10::ActResult::Failed, refused);
+            turn.act_ended(&act, v10::CallOutcome::Failed, refused);
         } else if counted {
             turn.submission_queued(
                 &act,
@@ -762,15 +764,15 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
                 ours.request.clone(),
                 ours.before.clone(),
             );
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         } else if let Some(unanswered) = ours
             .unanswered
             .as_ref()
             .filter(|_| ours.unanswered != turn.submission.unanswered)
         {
-            turn.act_ended(&act, v10::ActResult::TimedOut, Some(&unanswered.words));
+            turn.act_ended(&act, v10::CallOutcome::TimedOut, Some(&unanswered.words));
         } else {
-            turn.act_ended(&act, v10::ActResult::Failed, None);
+            turn.act_ended(&act, v10::CallOutcome::Failed, None);
         }
     } else if !ours.submitting && refused.is_none() {
         let held = &turn.submission;
@@ -779,7 +781,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             || (ours.request != held.request && ours.request.is_some())
             || (held.verdict.is_some() && ours.verdict.is_none() && ours.submits == held.submits);
         if moved {
-            let act = turn.act_started(v10::ActKind::Submit, None, SUBMITS);
+            let act = turn.act_started(v10::CallType::Submit, None, SUBMITS);
             // The end of the one that it takes the place of was read first.
             earlier_told(turn, next);
             turn.submission_queued(
@@ -789,7 +791,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
                 ours.request.clone(),
                 ours.before.clone(),
             );
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         }
     }
     if let Some(verdict) = ours
@@ -816,10 +818,12 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         }
         _ => None,
     };
-    let asked = turn.open_act("take_base", None).map(|act| act.id.clone());
+    let asked = turn
+        .open_act("merge_base_branch", None)
+        .map(|act| act.id.clone());
     if refused.is_some() {
         if let Some(act) = asked {
-            turn.act_ended(&act, v10::ActResult::Failed, refused);
+            turn.act_ended(&act, v10::CallOutcome::Failed, refused);
         }
     } else if counted || (take.id != turn.take.id && take.id.is_some()) {
         // A take that flume found in the merge queue was asked by no act of
@@ -837,11 +841,11 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             take.revision.as_ref(),
         );
         if let Some(act) = asked {
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         }
     } else if take.cut_off && !turn.take.cut_off {
         if let Some(act) = asked {
-            turn.act_ended(&act, v10::ActResult::Failed, None);
+            turn.act_ended(&act, v10::CallOutcome::Failed, None);
         }
     }
     if let Some(verdict) = take
@@ -864,7 +868,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         );
     }
     if let Some(words) = take.held.as_ref().filter(|_| turn.take.held != take.held) {
-        turn.landing_refused(v10::LandingOf::Take, words);
+        turn.landing_refused(v10::LandingOf::BaseMerge, words);
     }
 }
 
@@ -879,7 +883,7 @@ fn sent_back(turn: &mut Turn, next: &HeldState, failed: bool) {
     }
     let source = match failed {
         true => v10::SentBackSource::Submission,
-        false => v10::SentBackSource::FoundWork,
+        false => v10::SentBackSource::LaterStage,
     };
     let back = fix_round_of(next).map(|index| &next.stages[index]);
     let named = back.map(|stage| stage.name.clone());
@@ -902,7 +906,7 @@ fn acts(turn: &mut Turn, next: &HeldState) {
             before: ours.before.clone(),
             own: taken_in.filter(|_| unnamed).map(|one| one.id.clone()),
         };
-        turn.act_given(v10::ActKind::Submit, None, SUBMITS, Some(&given));
+        turn.act_given(v10::CallType::Submit, None, SUBMITS, Some(&given));
         // The submission that this one takes the place of may have ended.
         earlier_ended(turn, next);
     }
@@ -911,7 +915,7 @@ fn acts(turn: &mut Turn, next: &HeldState) {
             before: next.take.before.clone(),
             own: None,
         };
-        turn.act_given(v10::ActKind::TakeBase, None, TAKES, Some(&given));
+        turn.act_given(v10::CallType::MergeBaseBranch, None, TAKES, Some(&given));
     }
     if let Some(words) = &ours.waiting {
         let refused = ours.landing_refused && !turn.submission.landing_refused;
@@ -1350,7 +1354,7 @@ fn over(turn: &mut Turn, next: &HeldState) {
         // The withdrawal that the drop began is over: what the merge queue
         // did not take out, the place's open submission or take says.
         if let Some(act) = turn.open_act("withdraw", None).map(|act| act.id.clone()) {
-            turn.act_ended(&act, v10::ActResult::Done, None);
+            turn.act_ended(&act, v10::CallOutcome::Done, None);
         }
         let said = next.ends.iter().rev().find_map(|end| match &end.of {
             EndOf::Nothing { words, head } => Some((words, head, true)),
@@ -1389,7 +1393,7 @@ fn over(turn: &mut Turn, next: &HeldState) {
     // A tidied place that still owes an outcome stands on, its removal over.
     if matches!(next.phase, Phase::Tidied { .. }) && !matches!(turn.phase, Phase::Tidied { .. }) {
         let act = turn.place_act(PlaceAct::Remove);
-        turn.act_ended(&act, v10::ActResult::Done, None);
+        turn.act_ended(&act, v10::CallOutcome::Done, None);
         turn.tidied();
     }
 }
@@ -1451,7 +1455,7 @@ fn waits(turn: &mut Turn, next: &HeldState) {
         turn.wait(Wait {
             question,
             on: match (on.why, role) {
-                (Waits::Stopped, _) => "stop",
+                (Waits::Stopped, _) => "restart_after_stop",
                 (_, Some(_)) => "agent",
                 (_, None) => "person",
             },
@@ -1564,7 +1568,7 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
         let id = turn
             .waits
             .iter()
-            .find(|wait| wait.on == "round" && wait.stage.as_deref() == Some(&name))
+            .find(|wait| wait.on == "claims_review" && wait.stage.as_deref() == Some(&name))
             .map(|wait| wait.id.clone());
         if was == stage.round {
             // The accept that resumed an agent cut off ends its stage too, and
@@ -1594,7 +1598,7 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
         let id = match stood {
             Some(id) => id,
             None => turn.wait(Wait {
-                on: "round",
+                on: "claims_review",
                 stage: Some(name),
                 since: round.since,
                 words: crate::round::why_it_waits(round),

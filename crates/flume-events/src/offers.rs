@@ -1,13 +1,15 @@
 //! What flume's store gives of each launch that planning offers: the fold
 //! of `v1.LaunchOffered`, `v7.LaunchOffered`, `v9.LaunchOffered`,
-//! `v1.LeaseTaken` and `v5.LaunchDeclined`, in the order the store gives them, into one [`OfferFacts`] for each launch
+//! `v10.LaunchOffered`, `v1.LeaseTaken`, `v5.LaunchDeclined` and
+//! `v10.LaunchDeclined`, in the order the store gives them, into one
+//! [`OfferFacts`] for each launch
 //! (a-launch-is-offered-only-to-hosts-that-can-take-it,
 //! one-host-at-a-time-holds-a-launchs-numbered-lease,
 //! planning-renews-a-taken-lease-while-its-host-is-alive). The drive store
 //! gives the events in its settled order, so the first take of a lease that
 //! the fold gives is the first that every host of the drive reads.
 
-use crate::{v1, v5, v7, v9, Event};
+use crate::{v1, v10, v7, v9, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -25,7 +27,7 @@ pub fn made_up_work_id(name: &str) -> String {
 }
 
 /// The unit or the bolt of the drive's plan that a launch runs, as
-/// `v9.LaunchOffered` gives it: its type, `unit` or `bolt`, and its id in
+/// `v9.LaunchOffered` and `v10.LaunchOffered` give it: its type, `unit` or `bolt`, and its id in
 /// Rollway's store.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannedWorkFacts {
@@ -35,7 +37,7 @@ pub struct PlannedWorkFacts {
 }
 
 /// The saved commit that an offer names to go on from, as
-/// `v9.LaunchOffered` gives it: the commit, and the launch and the lease's
+/// `v9.LaunchOffered` and `v10.LaunchOffered` give it: the commit, and the launch and the lease's
 /// number that it was saved under.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedFacts {
@@ -45,12 +47,14 @@ pub struct SavedFacts {
 }
 
 /// A launch as planning's newest offer gives it, `v1.LaunchOffered`'s,
-/// `v7.LaunchOffered`'s or `v9.LaunchOffered`'s facts: the lease's number and expiry, the repository's `owner/name`, the
+/// `v7.LaunchOffered`'s, `v9.LaunchOffered`'s or `v10.LaunchOffered`'s facts: the lease's number and expiry, the repository's `owner/name`, the
 /// kind's identity, the place's name, the brief, the base, the stream, the
 /// priority, the intent and whether its submission is held; and the
 /// parameters, byte for byte, which version 1 cannot give and flume never
-/// reads (a-launch-carries-parameters-that-flume-never-reads). Version 9
-/// alone gives the planned work and the saved commit, and has no hold.
+/// reads (a-launch-carries-parameters-that-flume-never-reads). Versions 9
+/// and 10 alone give the planned work and the saved commit, and have no hold,
+/// and version 10 alone gives the elaboration that the launch runs, by its id
+/// in Rollway's store.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfferedFacts {
     pub lease: i64,
@@ -69,6 +73,8 @@ pub struct OfferedFacts {
     pub planned_work: Option<PlannedWorkFacts>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saved: Option<SavedFacts>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elaboration: Option<String>,
 }
 
 impl From<&v1::LaunchOffered> for OfferedFacts {
@@ -88,6 +94,7 @@ impl From<&v1::LaunchOffered> for OfferedFacts {
             parameters: None,
             planned_work: None,
             saved: None,
+            elaboration: None,
         }
     }
 }
@@ -109,6 +116,7 @@ impl From<&v7::LaunchOffered> for OfferedFacts {
             parameters: offered.parameters.clone(),
             planned_work: None,
             saved: None,
+            elaboration: None,
         }
     }
 }
@@ -137,6 +145,36 @@ impl From<&v9::LaunchOffered> for OfferedFacts {
                 launch: saved.launch.0.clone(),
                 lease: saved.lease,
             }),
+            elaboration: None,
+        }
+    }
+}
+
+impl From<&v10::LaunchOffered> for OfferedFacts {
+    fn from(offered: &v10::LaunchOffered) -> OfferedFacts {
+        OfferedFacts {
+            lease: offered.lease,
+            expires_at: offered.expires_at.0.clone(),
+            repository: offered.repository.clone(),
+            kind: offered.kind.clone(),
+            name: offered.name.clone(),
+            brief: offered.brief.clone(),
+            base: offered.base.clone(),
+            stream: offered.stream.clone(),
+            priority: offered.priority,
+            intent: offered.intent.clone(),
+            hold_submission: false,
+            parameters: offered.parameters.clone(),
+            planned_work: offered.planned_work.as_ref().map(|work| PlannedWorkFacts {
+                type_: word(&work.type_),
+                id: work.id.clone(),
+            }),
+            saved: offered.saved.as_ref().map(|saved| SavedFacts {
+                head: saved.head.0.clone(),
+                launch: saved.launch.0.clone(),
+                lease: saved.lease,
+            }),
+            elaboration: offered.elaboration.clone(),
         }
     }
 }
@@ -157,13 +195,15 @@ pub struct TakeFacts {
     pub at: String,
 }
 
-/// A host's decline of a lease, as `v5.LaunchDeclined` gives it: the host,
-/// the first thing it lacks, flume's words for why, and when.
+/// A host's decline of a lease, as `v5.LaunchDeclined` and
+/// `v10.LaunchDeclined` give it: the host, the first thing in the way,
+/// flume's words for it, and when.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclineFacts {
     pub host: String,
-    /// `repository`, `kind`, `stream` or `room`.
-    pub lack: String,
+    /// `repository`, `kind`, `stream`, `blocked` or `room`; version 5 calls
+    /// it the lack, and has no `blocked`.
+    pub reason: String,
     pub words: String,
     pub at: String,
 }
@@ -195,12 +235,11 @@ impl NumberFacts {
         self.takes.first()
     }
 
-    /// The newest decline of the lease by `host`.
-    pub fn newest_decline_by(&self, host: &str) -> Option<&DeclineFacts> {
+    /// Each decline of the lease by `host`, in the store's order.
+    pub fn declines_by<'a>(&'a self, host: &'a str) -> impl Iterator<Item = &'a DeclineFacts> {
         self.declines
             .iter()
-            .rev()
-            .find(|decline| decline.host == host)
+            .filter(move |decline| decline.host == host)
     }
 }
 
@@ -328,13 +367,14 @@ impl Offers {
 
     /// The fold of one event:
     ///
-    /// - `v1.LaunchOffered`, `v7.LaunchOffered` or `v9.LaunchOffered`, one
-    ///   launch's offers in each form alike, makes its number's lease where none is held,
+    /// - `v1.LaunchOffered`, `v7.LaunchOffered`, `v9.LaunchOffered` or
+    ///   `v10.LaunchOffered`, one launch's offers in each form alike, makes its number's lease where none is held,
     ///   sets the number's expiry to its own, and where its number is at
     ///   least the launch's newest, makes it the newest and its facts the
     ///   offer's.
     /// - `v1.LeaseTaken` pushes its take to its number's takes.
-    /// - `v5.LaunchDeclined` pushes its decline to its number's declines.
+    /// - `v5.LaunchDeclined` or `v10.LaunchDeclined` pushes its decline to
+    ///   its number's declines.
     ///
     /// Every other event changes nothing.
     pub fn apply(&mut self, event: &Event) {
@@ -342,6 +382,7 @@ impl Offers {
             Event::LaunchOffered(offered) => self.offer(&offered.launch, offered.into()),
             Event::V7LaunchOffered(offered) => self.offer(&offered.launch, offered.into()),
             Event::V9LaunchOffered(offered) => self.offer(&offered.launch, offered.into()),
+            Event::V10LaunchOffered(offered) => self.offer(&offered.launch, offered.into()),
             Event::LeaseTaken(taken) => {
                 let launch = self.launch_mut(&taken.launch);
                 number_mut(&mut launch.leases, taken.lease)
@@ -352,17 +393,26 @@ impl Offers {
                         at: taken.at.0.clone(),
                     });
             }
-            Event::LaunchDeclined(declined) => {
-                let launch = self.launch_mut(&declined.launch);
-                number_mut(&mut launch.leases, declined.lease)
-                    .declines
-                    .push(DeclineFacts {
-                        host: declined.host.clone(),
-                        lack: word(&declined.lack),
-                        words: declined.words.clone(),
-                        at: declined.at.0.clone(),
-                    });
-            }
+            Event::LaunchDeclined(declined) => self.decline(
+                &declined.launch,
+                declined.lease,
+                DeclineFacts {
+                    host: declined.host.clone(),
+                    reason: word(&declined.lack),
+                    words: declined.words.clone(),
+                    at: declined.at.0.clone(),
+                },
+            ),
+            Event::V10LaunchDeclined(declined) => self.decline(
+                &declined.launch,
+                declined.lease,
+                DeclineFacts {
+                    host: declined.host.clone(),
+                    reason: word(&declined.reason),
+                    words: declined.words.clone(),
+                    at: declined.at.0.clone(),
+                },
+            ),
             _ => {}
         }
     }
@@ -385,6 +435,14 @@ impl Offers {
         &self.unread
     }
 
+    /// The fold of one decline of the lease `number` of `launch`, whatever its
+    /// version.
+    fn decline(&mut self, launch: &str, number: i64, facts: DeclineFacts) {
+        number_mut(&mut self.launch_mut(launch).leases, number)
+            .declines
+            .push(facts);
+    }
+
     /// The fold of one offer of `launch`, whatever its version.
     fn offer(&mut self, launch: &str, facts: OfferedFacts) {
         self.unread.retain(|of| {
@@ -405,8 +463,11 @@ impl Offers {
     /// the store's copy holds, its own unsettled events among them: `events`
     /// but each `v1.LeaseTaken` of a lease that the copy, or the batch
     /// before it, holds a take of by the same host, and each
-    /// `v5.LaunchDeclined` of a lease that the copy holds a take of by the
-    /// same host, or whose newest decline by that host names the same lack
+    /// `v10.LaunchDeclined` of a lease that the copy holds a take of by the
+    /// same host, or that the host declined before for the same thing: for the
+    /// same reason, and for `kind` and `blocked`, each of which holds more
+    /// than one thing, in the same words. Whether other words of those two
+    /// name another thing is for who declines to say
     /// (every-act-of-flume-is-safe-to-repeat,
     /// a-host-declines-an-offer-once-for-each-lack-it-names). Every other
     /// event passes.
@@ -418,15 +479,18 @@ impl Offers {
                 Event::LeaseTaken(take) => working
                     .held(&take.launch, take.lease)
                     .is_some_and(|held| held.takes.iter().any(|by| by.host == take.host)),
-                Event::LaunchDeclined(decline) => working
+                Event::V10LaunchDeclined(decline) => working
                     .held(&decline.launch, decline.lease)
                     .is_some_and(|held| {
+                        let reason = word(&decline.reason);
+                        let of_many = matches!(reason.as_str(), "kind" | "blocked");
                         held.takes
                             .iter()
                             .any(|by| by.host.as_deref() == Some(decline.host.as_str()))
-                            || held
-                                .newest_decline_by(&decline.host)
-                                .is_some_and(|newest| newest.lack == word(&decline.lack))
+                            || held.declines_by(&decline.host).any(|before| {
+                                before.reason == reason
+                                    && (!of_many || before.words == decline.words)
+                            })
                     }),
                 _ => false,
             };
@@ -511,28 +575,28 @@ pub fn lease_taken_event(
     Event::LeaseTaken(taken)
 }
 
-/// `v5.LaunchDeclined` of the lease `number` of `launch`, by `host`, naming
-/// `lack` and `words`, at `at`. The words are cut to the thousand
+/// `v10.LaunchDeclined` of the lease `number` of `launch`, by `host`, for
+/// `reason`, with `words`, at `at`. The words are cut to the thousand
 /// characters the schema holds.
 pub fn launch_declined_event(
     launch: &str,
     number: i64,
     host: &str,
-    lack: &str,
+    reason: &str,
     words: &str,
     at: &str,
 ) -> Event {
     let words: String = words.chars().take(1000).collect();
-    let declined: v5::LaunchDeclined = serde_json::from_value(json!({
+    let declined: v10::LaunchDeclined = serde_json::from_value(json!({
         "launch": launch,
         "lease": number,
         "host": host,
-        "lack": lack,
+        "reason": reason,
         "words": words,
         "at": at,
     }))
     .expect("a decline's facts make a LaunchDeclined");
-    Event::LaunchDeclined(declined)
+    Event::V10LaunchDeclined(declined)
 }
 
 #[cfg(test)]
@@ -623,18 +687,18 @@ mod tests {
         let second = one.newest().expect("lease 2");
         assert_eq!(second.number, 2);
         assert!(second.takes.is_empty());
-        let lacks: Vec<&str> = second
-            .declines
-            .iter()
-            .map(|decline| decline.lack.as_str())
+        let declines: Vec<(&str, &str)> = second
+            .declines_by("a")
+            .map(|decline| (decline.reason.as_str(), decline.words.as_str()))
             .collect();
-        assert_eq!(lacks, ["room", "stream"]);
-        let newest = second.newest_decline_by("a").expect("a's decline");
         assert_eq!(
-            (newest.lack.as_str(), newest.words.as_str()),
-            ("stream", "no stream work")
+            declines,
+            [
+                ("room", "a stage waits for room"),
+                ("stream", "no stream work")
+            ]
         );
-        assert!(second.newest_decline_by("b").is_none());
+        assert_eq!(second.declines_by("b").count(), 0);
 
         let two = &offers[1];
         assert_eq!(two.lease, 1);
@@ -817,9 +881,9 @@ mod tests {
     }
 
     /// The guard against a repeated take or decline: a host's second take
-    /// of a lease is not taken, nor a decline naming the lack its newest
-    /// decline names, nor a decline of a lease it took; another lack,
-    /// another host's take and another lease pass
+    /// of a lease is not taken, nor a decline for the reason of an earlier one
+    /// of its own, nor a decline of a lease it took; another reason, another
+    /// host's take and another lease pass
     /// (every-act-of-flume-is-safe-to-repeat).
     #[test]
     fn a_repeated_take_or_decline_is_not_taken() {

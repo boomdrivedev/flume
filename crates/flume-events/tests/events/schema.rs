@@ -332,7 +332,7 @@ fn the_store_as_the_cloud_speaks_it() {
     assert_eq!(flume_events::VERSIONS, folders().as_slice());
     assert_eq!(flume_events::DELIVERIES, 4);
     assert!(flume_events::VERSIONS.contains(&flume_events::DELIVERIES));
-    assert_eq!(flume_events::DECLINES, 5);
+    assert_eq!(flume_events::DECLINES, 10);
     assert!(flume_events::VERSIONS.contains(&flume_events::DECLINES));
     assert_eq!(
         flume_events::MAKERS,
@@ -418,12 +418,10 @@ fn the_schemas_versions_and_names_are_weirs() {
 }
 
 /// The events of version 10, as the design of the change
-/// `flume-decides-each-change-of-a-place-in-one-function` lists them, and
-/// the two of a place's amendments.
-const TEN: [&str; 72] = [
+/// `flume-decides-each-change-of-a-place-in-one-function` lists them, the two
+/// of a place's amendments, and a launch's offer and its decline.
+const TEN: [&str; 74] = [
     "AccountChanged",
-    "ActEnded",
-    "ActStarted",
     "AgentDialogClosed",
     "AgentDialogOpened",
     "AgentOpened",
@@ -431,6 +429,8 @@ const TEN: [&str; 72] = [
     "AmendmentKept",
     "AmendmentReceived",
     "AnswerReceived",
+    "BaseMergeEnded",
+    "BaseMergeQueued",
     "BaseRevisionChanged",
     "BranchHeadMoved",
     "CheckoutAdded",
@@ -438,58 +438,60 @@ const TEN: [&str; 72] = [
     "CheckoutMoved",
     "ConversationCarryFailed",
     "DecisionAnswered",
+    "ExternalCallFinished",
+    "ExternalCallStarted",
     "FinishRequested",
     "FixEnded",
     "FixLaunched",
-    "ForecastChanged",
     "LandingRefused",
+    "LaunchDeclined",
+    "LaunchOffered",
+    "MergeForecastChanged",
     "MoveApplied",
     "MoveClaimed",
+    "PlaceCleanedUp",
     "PlaceEnded",
     "PlaceLaunched",
     "PlacePriorityChanged",
     "PlaceProblemFound",
     "PlaceStreamChanged",
-    "PlaceTidied",
     "PromptReceived",
     "PromptSent",
     "QuestionAnswered",
     "QuestionAsked",
-    "ReadinessStepFinished",
     "RetryRequested",
     "RoleWakeFailed",
     "RoleWakeFailureEnded",
-    "RoomWaitBegan",
-    "RoomWaitEnded",
-    "SessionAdded",
     "SessionClosed",
-    "SessionIdled",
+    "SessionHibernated",
     "SessionKeptOpen",
+    "SessionResumed",
+    "SessionWentIdle",
+    "SetupStepFinished",
     "StageEnded",
     "StageEntered",
-    "StageHibernated",
-    "StageLimitPassed",
     "StageRecovered",
-    "StageRefused",
-    "StageResumed",
+    "StageSessionAdded",
+    "StageStartDelayEnded",
+    "StageStartDelayed",
+    "StageStartRefused",
     "StageStarted",
     "StageStopped",
     "StageStuck",
+    "StageTimeLimitPassed",
     "StartSettingsDiffered",
     "StopRequested",
     "SubmissionBlocked",
     "SubmissionEnded",
     "SubmissionQueued",
-    "SubmissionRequested",
-    "TakeEnded",
-    "TakeQueued",
     "TakeRequested",
     "TransitionApplied",
-    "WaitBegan",
     "WaitChanged",
     "WaitEnded",
     "WaitLimitPassed",
     "WaitStalled",
+    "WaitStarted",
+    "WorkBecameReadyToSubmit",
     "WorkSentBack",
     "WorktreeCreated",
     "WorktreeRemoved",
@@ -580,7 +582,9 @@ fn version_10_holds_the_designs_events() {
         assert_eq!(names(&files), listed, "{}", store.schema);
         for (name, file) in &files {
             assert_eq!(file["additionalProperties"], false, "{name} is not closed");
-            for field in shared {
+            // An offer and its decline name a launch, and no place.
+            let of_a_launch = ["LaunchDeclined", "LaunchOffered"].contains(&name.as_str());
+            for field in shared.iter().filter(|_| !of_a_launch) {
                 assert!(
                     file["required"]
                         .as_array()
@@ -659,7 +663,7 @@ fn version_10_marks_only_the_designs_events_skippable() {
             "v10.CheckoutMoveFailed",
             "v10.RoleWakeFailed",
             "v10.RoleWakeFailureEnded",
-            "v10.StageLimitPassed",
+            "v10.StageTimeLimitPassed",
         ]
     );
     assert_eq!(
