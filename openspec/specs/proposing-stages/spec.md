@@ -663,7 +663,7 @@ A retry of a stage that ended short with no answer to the notes SHALL go on with
 
 ### Requirement: A retry of a crashed talk goes on in its session
 
-A retry of an open elaboration's talk that was lost, also one that delivers claims, SHALL go on in its session, as a lost conversation's does: after its agent's crash, a restart of its computer, a refused start, or the end of its agent while it asked, as its account was spent. Its prompt SHALL give what the person did in the round that the agent has not heard of, the notes that got no answer, and the retry's words last, each once. An act SHALL count as told once a start is made (`a-lost-stage-waits-for-its-caller`).
+A retry of an open elaboration's talk that was lost, also one that delivers claims, SHALL go on in its session: after its agent's crash, a restart of its computer, a refused start, or its agent's end while it asked, as at a spent account. Its prompt SHALL give the person's acts in the round that the agent has not heard of, the notes with no answer, and the retry's words last, each once. An act SHALL count as told once a start is made (`a-lost-stage-waits-for-its-caller`).
 
 #### Scenario: A talk of claims lost in its turn
 
