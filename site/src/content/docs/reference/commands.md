@@ -1102,7 +1102,8 @@ that waits for room starts as room comes free.
 
 Every `<bound>`, a minute by default, flume host looks over all places in
 its memory. A look finds what moved and nobody announced, and flume's log
-then names the place and what was missed.
+then names the place and what was missed. A look also settles each base
+place whose branch or base was moved by hand, which no event tells of.
 
 Each settle of a place runs in the place's own task, so a place whose
 settle waits on the merge queue or another tool holds no other place and

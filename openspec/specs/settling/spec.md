@@ -433,6 +433,11 @@ a-settle-reads-only-the-places-where-something-is-pending).
 - **WHEN** the unit test `a_take_the_merge_queue_made_is_read_as_its_change_is_heard` has the fake merge queue make a take in conflict after a landing, with no work on the branch and with work on it, and the branch's change is heard
 - **THEN** the base place holds the conflict; with no work it launches the fix, and with work the fix waits and is launched once the work ends
 
+#### Scenario: A held landing goes on
+
+- **WHEN** the unit test `a_held_landing_that_goes_on_settles_its_place_at_once` pushes the held landing of one of two places again, and flume host hears its branch
+- **THEN** that place settles at once and reads its landing, and the place that lands on another branch does not settle
+
 ### Requirement: Each change heard is kept by its branch until it is served
 
 Each change heard SHALL be kept by its repository and its branch until flume
@@ -537,6 +542,34 @@ SHALL settle at once where a place on its branch came, went or ended
 
 - **WHEN** the unit test `a_subscription_held_again_settles_each_base_place_once` ends the subscription of flume host over two repositories whose base places have work on them
 - **THEN** both repositories are followed, and once it is held again each base place is settled once
+
+### Requirement: A look settles a base place whose branch a hand moved
+
+At each look, flume host SHALL read once, for each repository whose merge queue
+it hears, the refs of its live base places' branches and bases in the host's
+copy. It SHALL settle each base place whose refs differ from those it last
+read, and no other for it. The read SHALL open no worktree and call no remote
+(residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+
+#### Scenario: Many places that wait
+
+- **WHEN** the unit test `a_quiet_minute_settles_none_of_many_places_that_wait` holds 26 places whose landing is held and 96 base places, their merge queue heard, and a minute passes in which nothing moves
+- **THEN** no place settles, and the refs of the one repository are read once
+
+#### Scenario: A base moved by hand
+
+- **WHEN** the unit test `a_base_moved_by_hand_settles_its_base_place_within_the_minute` moves the base, the branch and origin's copy of the base of one of two base places, each with no word
+- **THEN** the next look settles that base place once for each, and the other never
+
+#### Scenario: A base moved with its merge queue's word
+
+- **WHEN** the same test moves the base and flume host hears it
+- **THEN** the base place settles at once, and the next look settles it no second time
+
+#### Scenario: A restart in between
+
+- **WHEN** the unit test `a_restart_loses_no_base_moved_by_hand_and_no_held_landing` moves a base by hand and lets a held landing land while flume host does not run
+- **THEN** its first look and ring settle the base place and the held landing's place once each
 
 ### Requirement: The seats of the host have a queue of their own
 

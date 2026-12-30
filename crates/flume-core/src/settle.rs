@@ -156,8 +156,9 @@ impl Engine {
     /// reads every place once, and from then on only those that did not read,
     /// and works out from memory when each place wakes ([`Engine::ring`]).
     /// It says first what moved a place and nobody announced, as a fault.
-    /// So it names no place to settle: flume host settles each place that its
-    /// clock rings for in the place's own task, [`Engine::settle_beside`], no
+    /// It names one kind of place to settle: a base place whose branch or base
+    /// a hand moved ([`Engine::moved_by_hand`]). flume host settles those, and
+    /// each place that its clock rings for, in the place's own task, [`Engine::settle_beside`], no
     /// more at once than the host's settings give, so a place whose settle
     /// waits on another tool holds no other place and not the watch. It ends
     /// the look with [`Engine::end_look`] (places-are-independent,
@@ -169,7 +170,7 @@ impl Engine {
             self.know_every();
             self.times_again();
             self.wake_the_hosts_queues();
-            (vec![], vec![])
+            (self.moved_by_hand(), vec![])
         })
     }
 
