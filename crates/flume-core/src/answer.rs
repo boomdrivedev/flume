@@ -1480,6 +1480,10 @@ pub struct WaitingPlace {
     /// where the move answers none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_short: Option<StopShortWaited>,
+    /// Whether `flume finish` may end the stage whose question it waits on,
+    /// where what stands is right as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finishes: bool,
 }
 
 /// The role a stop-short named, in the words status gives it: handed to

@@ -1543,6 +1543,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                         key: "stage/construct/1/ended-short".parse().expect("a key"),
                         addressee: Some("east/ops".into()),
                     }),
+                    finishes: false,
                 }],
                 messages: vec![CollectedMessage {
                     key: "message/east/planner/0a1b2c3d".into(),

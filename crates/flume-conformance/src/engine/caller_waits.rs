@@ -618,7 +618,7 @@ fn the_answerer_is_the_recipient(_: &()) -> Outcome {
         .and_then(|held| held.stages[0].start.clone())
         .map(|start| start.prompt.text)
         .unwrap_or_default();
-    let question = "flume: change--plan (one of two designs) construct needs an answer, its agent kept open for the answer until 1003600 [stage/construct/1/ended-short]; read: flume inbox";
+    let question = "flume: change--plan (one of two designs) construct needs an answer, its agent kept open for the answer until 1003600 [stage/construct/1/ended-short]; to answer: flume retry change--plan --words \"<answer>\"; where what stands is right as it is: flume finish change--plan; read: flume inbox";
     ensure!(
         prompt.contains(question),
         "the answerer's run's first prompt: {prompt}"

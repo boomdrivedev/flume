@@ -73,7 +73,7 @@ happens:
 | `<stage> delivered` | the stage's deliverable exists and its agent is quiet |
 | `<stage> finished` | a conversation, or a `manual` stage that waited on its question, ended by `flume finish` |
 | `<stage> finished with no deliverable made` | a stage that waited on its question, ended by `flume finish --owes-nothing`; its words name who said that it owes nothing |
-| `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer |
+| `<stage> needs an answer` | the agent stopped short with a question, in its words, and until when its agent is kept open for the answer; the inbox adds both ways on, `flume retry <place> --words "<answer>"` and, where what stands is right as it is, `flume finish <place>` |
 | `<stage> found work` | the agent stopped short with work a stage before its own must do again, in its words; where it waits on an answer, until when its agent is kept open for the answer |
 | `<stage> never begun` | the agent never said it started, or never took its prompt; one that says so later goes on, its stage begun |
 | `<stage> agent outlives its start` | the start closed never begun, and past the stage's limit its agent is not quiet, or the terminal has not answered whether it runs; it holds its room, and flume does not end it ([an agent that outlives its start](#an-agent-that-outlives-its-start)) |

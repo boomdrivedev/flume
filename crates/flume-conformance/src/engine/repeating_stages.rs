@@ -751,7 +751,7 @@ fn a_retry_after_a_stop_short(_: &()) -> Outcome {
     );
     ensure!(
         world.terminal.notices("ops").contains(&world.told_of(&format!(
-            "flume: change--plan (plan it) code on group 2. Two needs an answer, its agent kept open for the answer until {} [stage/code/2/ended-short]; read: flume inbox",
+            "flume: change--plan (plan it) code on group 2. Two needs an answer, its agent kept open for the answer until {} [stage/code/2/ended-short]; to answer: flume retry change--plan --words \"<answer>\"; where what stands is right as it is: flume finish change--plan; read: flume inbox",
             asked + flume_core::KEEP_OPEN
         ), "ops")),
         "the notice of the stop-short: {:?}",
