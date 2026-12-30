@@ -827,7 +827,7 @@ impl Boom {
         origin: &'a str,
         correlation: Option<&'a str>,
     ) -> Result<Vec<[&'a str; 2]>, String> {
-        let by_origin = Some(["--origin", origin]).filter(|_| correlation != Some(origin));
+        let by_origin = (correlation != Some(origin)).then_some(["--origin", origin]);
         let by_id = match correlation {
             Some(id) if self.by_correlation()? => Some(["--correlation", id]),
             _ => None,

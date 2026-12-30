@@ -644,7 +644,7 @@ pub fn stage_of(world: &World, id: &PlaceId, stage: &str) -> Result<StageHeld, S
 /// quiet, settled, while the fake claim store answers `round` on its origin:
 /// the time draft began to wait.
 pub fn delivered_draft(world: &World, id: &PlaceId, round: RoundRead) -> Result<Seconds, String> {
-    world.answers(&id, round);
+    world.answers(id, round);
     world.commit("paper/cache", &["draft.md"]);
     world.host.advance(60);
     let at = world.host.now();
@@ -2559,7 +2559,7 @@ fn sent_back_now(world: &World, id: &PlaceId) {
     world.terminal.works_once_sent();
     world.host.advance(60);
     world.answers(
-        &id,
+        id,
         FakeClaimStore::sent_back("ada", 14, world.host.now(), &["a@1"], two_notes()),
     );
     world.settle(id);
@@ -3054,7 +3054,7 @@ pub fn talking_in(
 /// minute on, and the place settles.
 pub fn round_ends(world: &World, id: &PlaceId, end: impl Fn(Seconds) -> RoundRead) {
     world.host.advance(60);
-    world.answers(&id, end(world.host.now()));
+    world.answers(id, end(world.host.now()));
     world.settle(id);
 }
 
@@ -3321,8 +3321,8 @@ pub fn untold(world: &World, id: &PlaceId) -> Result<Vec<(String, Vec<String>)>,
 }
 
 fn the_next_words_tell_of_an_answer(_: &()) -> Outcome {
-    let ends: [(&str, fn(Seconds) -> RoundRead); 2] =
-        [("accepted", accepted), ("dropped", dropped)];
+    type Ends = fn(Seconds) -> RoundRead;
+    let ends: [(&str, Ends); 2] = [("accepted", accepted), ("dropped", dropped)];
     for (act, end) in ends {
         let world = World::new();
         let id = asleep(&world)?;
