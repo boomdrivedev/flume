@@ -86,6 +86,9 @@ in
     # The design models, in Allium: Allium has no formatter; models:typecheck
     # runs its checker over each model.
     "*.allium"
+    # The drawing of the structure: root:lint-structure checks its format with
+    # LikeC4's own formatter.
+    "*.c4"
   ];
 
   programs.rustfmt.enable = true;
