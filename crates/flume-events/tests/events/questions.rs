@@ -95,7 +95,7 @@ fn a_set_that_the_form_refuses_says_what_to_mend() {
         ),
         (
             json!({ "questions": [{ "text": "Who?", "answer": "Any one" }] }),
-            "`words`, `one`, `several` or `number`",
+            "`words`, `one`, `several`, `number` or `steps`",
         ),
         (
             json!({ "questions": [{ "text": "Who?", "html": "<b>" }] }),
@@ -517,6 +517,92 @@ fn an_answers_text_names_each_part_that_has_none() {
     let empty = asked(&[bare("Why?"), bare("How?")]).expect("a set");
     let text = empty.answer_text(&answers(json!({})));
     assert_eq!(text, "Why? Left empty.\nHow? Left empty.");
+}
+
+/// A part of three steps to do.
+fn mail() -> Value {
+    json!({
+        "id": "mail", "text": "Move the mail.", "answer": "steps",
+        "steps": [
+            { "id": "record", "text": "Add the record.", "link": "https://dns.example.com" },
+            { "id": "check", "text": "Check it.", "command": "dig mx example.com" },
+            { "id": "send", "text": "Send one mail." }
+        ]
+    })
+}
+
+/// A file named `name`, as an answer holds it.
+fn file(name: &str) -> Value {
+    json!({ "name": name, "type": "image/png", "size": 48213, "sha256": "f0".repeat(32) })
+}
+
+/// question-moves' "An answer holds steps and files".
+#[test]
+fn an_answer_with_steps_and_files_reads_as_text() {
+    let set = asked(&[mail(), note()]).unwrap_or_else(|why| panic!("{why}"));
+    let gave = answers(json!({ "mail": {
+        "steps": ["record"], "failed": "check", "words": "It prints nothing.",
+        "files": [file("terminal.png")]
+    } }));
+    assert_eq!(set.takes(&gave), Ok(()));
+    let digest = "f0".repeat(32);
+    assert_eq!(
+        set.answer_text(&gave),
+        format!(
+            "Move the mail. It prints nothing.\n\
+             - done: Add the record.\n\
+             - did not work: Check it.\n\
+             - not done: Send one mail.\n\
+             - the file terminal.png (image/png, 48213 bytes, SHA-256 {digest})\n\
+             What else counts? Left empty."
+        )
+    );
+    let text = set.text();
+    assert!(text.contains("- Step 2: Check it. `dig mx example.com`"), "{text}");
+    let of_mail = |of: Value| json!({ "mail": of });
+    for (of, naming) in [
+        (json!({ "steps": ["post"] }), "no step `post`"),
+        (json!({ "steps": ["send", "send"] }), "`send` done twice"),
+        (json!({ "failed": "check" }), "no words"),
+        (
+            json!({ "steps": ["check"], "failed": "check", "words": "No." }),
+            "both done and failed",
+        ),
+        (json!({ "options": ["check"] }), "takes no option"),
+    ] {
+        untaken(&set, of_mail(of), &["`mail`", naming]);
+    }
+    // Four files in the whole answer, on a part of any kind.
+    let two = json!([file("a.png"), file("b.png")]);
+    let four = json!({ "mail": { "steps": ["record"], "files": two }, "note": { "files": two } });
+    assert_eq!(set.takes(&answers(four.clone())), Ok(()));
+    let mut five = four;
+    five["note"]["files"] = json!([file("a.png"), file("b.png"), file("c.png")]);
+    untaken(&set, five, &["5 files"]);
+    // Steps of a part that has none, and a part of steps with none.
+    untaken(&set, json!({ "mail": { "words": "Done." }, "note": { "steps": ["a"] } }), &["`note` takes no step"]);
+    refused(&[but(mail(), |part| part["steps"] = Value::Null)], &["/questions/0"]);
+    refused(&[json!({ "text": "Do it.", "answer": "steps" })], &["no `steps`"]);
+}
+
+/// question-moves' "A set asked again": what it replies to and the question
+/// that it follows stand together.
+#[test]
+fn a_set_asked_again_replies_and_follows() {
+    let replies = json!([{ "asked": "Does it cost a day?", "words": "An hour at most." }]);
+    let read = |set: Value| QuestionSet::read(&set.to_string());
+    let again = json!({ "questions": [who()], "replies": replies, "follows": "q-1" });
+    let set = read(again.clone()).unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(set.follows(), Some("q-1"));
+    let said: Vec<_> = set.replies().collect();
+    assert_eq!(said, [("Does it cost a day?", "An hour at most.")]);
+    assert!(set.text().starts_with("You asked: Does it cost a day? An hour at most.\n"));
+    for alone in ["replies", "follows"] {
+        let mut set = again.clone();
+        set.as_object_mut().expect("a set").remove(alone);
+        let why = read(set).expect_err("one stands alone");
+        assert!(why.contains("`replies` and `follows` stand together"), "{why}");
+    }
 }
 
 /// A part behind an option of one whose `answer` flume does not know is

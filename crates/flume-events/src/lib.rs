@@ -128,11 +128,17 @@ fn event_of(name: &str) -> Option<&str> {
     name.split_once('.').map(|(_, event)| event)
 }
 
+mod elaborations;
 mod event;
 mod merges;
 mod offers;
 mod places;
 mod questions;
+
+pub use elaborations::{
+    close_requests_of, member_messages_of, CloseFacts, CloseRequestFacts, MemberMessageAnswerFacts,
+    MemberMessageFacts, SaidFacts, SignedFacts,
+};
 
 pub use merges::{
     merge_cancel_requested_event, merge_requested_event, MergeRequestFacts, MergeRequests,
@@ -145,7 +151,7 @@ pub use offers::{
 };
 
 pub use places::{
-    unanswered_of, AmendedClaim, Amendment, AnswerFacts, ControlActFacts, ControlAnswerFacts,
+    unanswered_of, AmendedClaim, Amendment, AnswerFacts, AskedBackFacts, ClosedFacts, ControlActFacts, ControlAnswerFacts,
     ControlFacts, Controls, EndedFacts, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
     MoveFacts, PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, Runs,
     StageFacts,
