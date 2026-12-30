@@ -10,6 +10,7 @@ use crate::machine::decide::{Decides, Step};
 use crate::open_sessions::last_answer;
 use crate::reading::lines_from;
 use crate::start::Starts;
+use crate::talk_round::{sleeps, talks};
 use flume_seams::*;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1073,7 +1074,7 @@ fn current_start<'a>(
         .filter(|start| &start.identity == identity)
 }
 
-/// A turn of the place's agent ended: a running conversation that its kind
+/// A turn of the place's agent ended: a running conversation that flume
 /// hibernates has its quiet started again.
 #[derive(Clone, Debug)]
 pub(crate) struct TurnEnded;
@@ -1085,9 +1086,7 @@ impl Decides for TurnEnded {
         let Some(index) = held.current else {
             return Step::Keep(());
         };
-        let declared = held.declared(index);
-        let talks = declared.talk() || crate::talk_round::open_claims(held, index);
-        if !(talks && declared.hibernates) {
+        if !(talks(held, index) && sleeps(held, index)) {
             return Step::Keep(());
         }
         match held.stages[index].start.as_mut() {

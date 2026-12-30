@@ -40,6 +40,7 @@ use crate::reading::{find_group, reads_change};
 use crate::settings::program_name;
 use crate::start::Starts;
 use crate::subject::{subject_by, turns_on_default};
+use crate::talk_round::sleeps;
 use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, AnswerStatus, Bound, ChartStageStatus,
     ChartStatus, CheckoutStatus, CopiesStatus, DegradedPart, EffortStatus, EndStatus, Engine,
@@ -868,11 +869,11 @@ impl Engine {
                 conversation: declared.talk(),
                 group: change.and_then(|change| group_status(held, index, change)),
                 answers: session_answers(held, index),
-                hibernates: declared.hibernates,
+                hibernates: sleeps(held, index),
                 hibernate_after: stage
                     .start
                     .as_ref()
-                    .filter(|_| declared.hibernates)
+                    .filter(|_| sleeps(held, index))
                     .and_then(|start| start.from.get("hibernate_after").cloned()),
                 hibernated: stage
                     .start

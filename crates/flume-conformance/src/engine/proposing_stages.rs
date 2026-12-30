@@ -434,6 +434,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_that_answered_a_message_is_idle,
         },
         Scenario {
+            name: "proposing stages: A talk sleeps whatever its kind says: draft, which delivers claims, and conclude, which delivers nothing, each the talk of an open elaboration whose kind does not hibernate it, go quiet with nothing proposed; each stands idle with no notice, sleeps an hour on with its agent ended, and wakes in its session at a message",
+            cites: &["109", "212", "213"],
+            run: a_talk_sleeps_whatever_its_kind_says,
+        },
+        Scenario {
             name: "proposing stages: A quiet talk that delivers claims: the talk of research, of a place of an elaboration, delivers claims, proposed none, asks nothing and has been quiet for 31 minutes; it runs still, it reads as open and idle since it went quiet, no stop check sends it back and nobody gets a notice; past its hibernate time it sleeps and reads the same, and a message wakes it in its session",
             cites: &["32", "109", "212"],
             run: a_quiet_talk_that_delivers_claims,
@@ -3819,6 +3824,63 @@ fn a_quiet_talk_that_delivers_claims(_: &()) -> Outcome {
         (1, Some("s-1")),
         "talk's resume once a message came, and its session"
     );
+    Ok(())
+}
+
+fn a_talk_sleeps_whatever_its_kind_says(_: &()) -> Outcome {
+    for claims in [true, false] {
+        let world = World::new();
+        let (id, stage, who) = match claims {
+            true => {
+                carrying(&world);
+                let id = drafting_in(&world, paper(false), Some(ELABORATION))?;
+                (id, "draft", draft_of(1))
+            }
+            false => (
+                talking_in(&world, false, Some(ELABORATION))?,
+                "conclude",
+                conclude_of(1),
+            ),
+        };
+        world.answers(&id, FakeClaimStore::waiting(&[]));
+        world.terminal.set_state(&who, AgentState::Waiting);
+        // The hour that flume gives where no layer gives another.
+        for (wait, state) in [
+            (60, StageState::Begun),
+            (31 * 60, StageState::Begun),
+            (60 * 60, StageState::Hibernating),
+        ] {
+            world.host.advance(wait);
+            world.settle(&id);
+            world.settle(&id);
+            let of = world.status(&id)?.elaboration.ok_or("no elaboration")?;
+            let talk = stage_of(&world, &id, stage)?;
+            let runs = talk.start.is_some_and(|start| !start.exited());
+            ensure_eq!(
+                (talk.state, of.stands, runs),
+                (
+                    state,
+                    flume_core::ElaborationStands::Idle,
+                    state == StageState::Begun,
+                ),
+                format!("{stage} after {wait} seconds more, and whether its agent runs")
+            );
+        }
+        let short = world.held(&id).ok_or("no held state")?.ends;
+        let short = short.iter().filter(
+            |end| matches!(&end.of, EndOf::Stage { state, .. } if *state == StageState::EndedShort),
+        );
+        ensure_eq!(short.count(), 0, "the ends that say that it ended short");
+        world.restarts_as_it_stood(&id)?;
+        world.terminal.comes_up(AgentState::Working);
+        world.message(&id, "ops", "is that all?")?;
+        let start = stage_of(&world, &id, stage)?.start.ok_or("no start")?;
+        ensure_eq!(
+            (start.identity.resume, start.start_record.session.as_deref()),
+            (1, Some("s-1")),
+            format!("{stage}'s resume once a message came, and its session")
+        );
+    }
     Ok(())
 }
 

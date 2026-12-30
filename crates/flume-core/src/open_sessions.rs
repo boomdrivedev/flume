@@ -38,7 +38,7 @@ use crate::acts::{asked, Answering, Taking};
 use crate::machine::asks::requests::{LeftInPane, SessionAnswered, SessionEnded, SessionLetGo};
 use crate::reading::AgentReading;
 use crate::start::Starts;
-use crate::talk_round::talks;
+use crate::talk_round::{sleeps, talks};
 use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 
@@ -197,7 +197,7 @@ impl Engine {
     fn let_go(&self, id: &PlaceId, held: &HeldState, kept: &Kept) -> bool {
         let start = &kept.start;
         let reading = self.read_agent(id, start);
-        let hibernates = held.declared(kept.index).hibernates;
+        let hibernates = sleeps(held, kept.index);
         let Some(by) = self.let_go_by(id, kept, &reading, hibernates) else {
             return false;
         };
@@ -220,7 +220,7 @@ impl Engine {
     /// account spent, by its own
     /// record or the host's documents, an account past its pool's
     /// threshold not among them; or its time passed, which hibernates it
-    /// where its stage's kind `hibernates` it. None while it is still
+    /// where flume `hibernates` its stage. None while it is still
     /// kept open.
     fn let_go_by(
         &self,

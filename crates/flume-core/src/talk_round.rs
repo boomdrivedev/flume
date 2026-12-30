@@ -150,6 +150,13 @@ pub(crate) fn elaborates(held: &HeldState, index: usize) -> bool {
     talks(held, index) && !ends_by_its_round(held)
 }
 
+/// Whether flume hibernates the stage at `index`: its kind says so, or it is
+/// the talk of an open elaboration, which sleeps whatever its kind says
+/// (an-elaborations-talk-hibernates-once-idle-past-its-prompt-caches-lifetime).
+pub(crate) fn sleeps(held: &HeldState, index: usize) -> bool {
+    held.declared(index).hibernates || elaborates(held, index)
+}
+
 /// The index of the talk of `held`, or of its stage of claims in an open
 /// elaboration, that goes on and whose rounds a settle reads: it has started
 /// and nothing finished it, whatever its agent does. None where a stage of the

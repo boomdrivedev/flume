@@ -33,7 +33,7 @@ A settle SHALL hibernate the running conversation of a stage whose kind hibernat
 
 #### Scenario: A stage whose kind does not hibernate it
 
-- **WHEN** a conversation of a kind that does not declare it hibernates is quiet for a day
+- **WHEN** a conversation of a kind that does not declare it hibernates, of no open elaboration, is quiet for a day
 - **THEN** it is never hibernated, and runs as a conversation does (109, 212)
 
 #### Scenario: Two settles at once

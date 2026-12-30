@@ -599,12 +599,21 @@ In an open elaboration, a stage that took a round and whose agent then goes quie
 
 ### Requirement: A stage of claims is the talk of its open elaboration
 
-A stage that delivers claims in a place of an open elaboration SHALL be that elaboration's talk (`a-conversation-ends-only-on-its-callers-finish`). It SHALL have no quiet limit, no working limit and no stop check, also before it proposed anything. Once its agent is quiet with nothing that waits, it SHALL read as open and idle since then, and SHALL hibernate past its hibernate time where its kind hibernates it. The elaboration's close SHALL end it so, and no finish.
+A stage that delivers claims in a place of an open elaboration SHALL be that elaboration's talk (`a-conversation-ends-only-on-its-callers-finish`). It SHALL have no quiet limit, no working limit and no stop check, also before it proposed anything. Once its agent is quiet with nothing that waits, it SHALL read as open and idle since then, and SHALL hibernate past its hibernate time, whatever its kind says. The elaboration's close SHALL end it so, and no finish.
 
 #### Scenario: A quiet talk that delivers claims
 
 - **WHEN** the talk of `research--cache`, of `elb-1`, delivers claims, proposed none, asks nothing and has been quiet for 31 minutes, and later past its hibernate time
 - **THEN** it runs still, reads as idle since it went quiet, is not sent back by the stop check and gives no notice, and later it sleeps, reads as idle, and wakes in its session at a message
+
+### Requirement: A talk of an open elaboration sleeps whatever its kind says
+
+flume SHALL hibernate the talk of an open elaboration, also one that delivers claims, as a stage whose kind hibernates it: idle past its hibernate time, at the end of the time that its agent is kept open for an answer, or at its caller's word. Its session SHALL be kept, and its next words SHALL wake it (`an-elaborations-talk-hibernates-once-idle-past-its-prompt-caches-lifetime`).
+
+#### Scenario: A kind that does not hibernate its talk
+
+- **WHEN** draft, which delivers claims, and in another run conclude, which delivers nothing, each the talk of `elb-1` whose kind does not hibernate it, goes quiet with nothing proposed, and an hour passes
+- **THEN** it stands idle with no notice, then sleeps with its agent ended, and wakes in its session at a message
 
 ### Requirement: A send back is owed an answer
 

@@ -2502,11 +2502,12 @@ pub struct StageStatus {
     /// order it took them, each with the question it answered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<SessionAnswer>,
-    /// Whether its kind hibernates the stage; false, written by no field,
+    /// Whether flume hibernates the stage, as its kind says or as the talk of
+    /// an open elaboration; false, written by no field,
     /// where it does not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hibernates: bool,
-    /// For a stage whose kind hibernates it, its current start's
+    /// For a stage that flume hibernates, its current start's
     /// `hibernate_after` as written, with the layer it came from, flume's
     /// own hour named `default`; none before its first start.
     #[serde(default, skip_serializing_if = "Option::is_none")]

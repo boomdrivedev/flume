@@ -38,7 +38,7 @@ use crate::open_sessions::last_answer;
 use crate::reading::{repeats_on, AgentReading, Facts};
 use crate::round::answers_messages;
 use crate::start::Starts;
-use crate::talk_round::{open_claims, talks};
+use crate::talk_round::{open_claims, sleeps, talks};
 use crate::{Engine, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
 
@@ -154,7 +154,7 @@ impl Engine {
             return true;
         }
         if declared.talk() {
-            return declared.hibernates && self.idle(id, &start, &reading);
+            return sleeps(&held, index) && self.idle(id, &start, &reading);
         }
         let mut facts = self.facts(&held, &bound, Some(index));
         let lost = self.lost_in_turn(&held, index, &start, false);
@@ -394,7 +394,7 @@ impl Engine {
     }
 
     /// A running conversation whose kind hibernates it, or the talk of an open
-    /// elaboration that delivers claims, read as `reading`
+    /// elaboration whatever its kind says ([`sleeps`]), read as `reading`
     /// reads its agent: quiet, asking nothing, no own work running and no
     /// message being handed to it, its quiet kept in its start's
     /// `first_quiet` from flume's first reading of it so and cleared
@@ -433,11 +433,11 @@ impl Engine {
             }
             (true, Some(since)) => since,
         };
-        let declared = self.store.read(id).and_then(|read| {
+        let hibernates = self.store.read(id).and_then(|read| {
             let index = read.state.index_of(&start.identity)?;
-            Some(read.state.declared(index).hibernates)
+            Some(sleeps(&read.state, index))
         });
-        if declared != Some(true) {
+        if hibernates != Some(true) {
             return false;
         }
         let due = hibernate_after(start).is_some_and(|after| now.saturating_sub(since) >= after);

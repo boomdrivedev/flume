@@ -43,6 +43,7 @@ use crate::machine::closing::not_ended;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
 use crate::start::{Start, StartReason};
+use crate::talk_round::sleeps;
 use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 use serde::{Deserialize, Serialize};
@@ -72,7 +73,8 @@ struct Due {
 
 impl Engine {
     /// The caller's hibernate of the place's current stage: taken for a
-    /// stage whose kind hibernates it with a live agent, running or kept
+    /// stage whose kind hibernates it, or the talk of an open elaboration,
+    /// with a live agent, running or kept
     /// open for its answer, its agent ended once quiet, one not quiet
     /// only when `force`; refused, naming the place, for a stage whose
     /// kind does not hibernate it and for a place with no live agent, and
@@ -90,7 +92,7 @@ impl Engine {
         }
         let index = held.current.unwrap_or(0);
         let declared = (index < held.stages.len()).then(|| held.declared(index));
-        if !declared.is_some_and(|stage| stage.hibernates) {
+        if !declared.is_some_and(|_| sleeps(&held, index)) {
             let stage = declared.map_or("", |stage| stage.name.as_str());
             return Answer::refused(format!(
                 "the place {place}'s kind {} does not hibernate its stage {stage} (212)",

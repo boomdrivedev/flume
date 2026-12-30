@@ -77,7 +77,8 @@ that no elaboration started, a stage of claims ends short instead, and a retry
 goes on in its session with the notes.
 
 However long the talk is quiet, also before it proposed anything, it's idle:
-flume never reports it stuck, and ends it only at the close.
+flume never reports it stuck, and ends it only at the close. Its agent sleeps
+meanwhile, whatever its kind says, and wakes at the next words.
 
 Where the agent crashes, or its computer starts again, the talk reads lost, and
 `flume retry` goes on in its session, whatever the talk delivers. The agent gets
