@@ -130,7 +130,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
-use tokio::time::{sleep, sleep_until, Instant};
+use tokio::time::{sleep, sleep_until, timeout, Instant};
 use tokio_util::sync::CancellationToken;
 use weir_bounded::Halt;
 use weir_resident::children::Children;
@@ -2252,6 +2252,10 @@ pub struct DriveLead {
     /// drives of its held places. They attach the store of each drive, and
     /// name the host's id for it.
     accounts: Option<crate::host::attach::Accounts>,
+    /// The host's copies of its accounts' ledgers, which the relays read too,
+    /// none for a lead whose host is not attached: they say whose key signed
+    /// a member's message.
+    ledgers: Option<Arc<crate::host::relays::member::Ledgers>>,
     opening: tokio::sync::Mutex<()>,
     /// Each store that the lead opened, by its drive.
     drives: tokio::sync::Mutex<BTreeMap<String, Led>>,
@@ -2367,6 +2371,7 @@ impl DriveLead {
             tasks,
             opened,
             accounts: None,
+            ledgers: None,
             opening: tokio::sync::Mutex::new(()),
             drives: tokio::sync::Mutex::new(BTreeMap::new()),
             host: tokio::sync::Mutex::new(None),
@@ -2418,6 +2423,78 @@ impl DriveLead {
     pub fn with_accounts(mut self, accounts: crate::host::attach::Accounts) -> DriveLead {
         self.accounts = Some(accounts);
         self
+    }
+
+    /// The lead that checks each member's message against `ledgers`.
+    pub fn with_ledgers(mut self, ledgers: Arc<crate::host::relays::member::Ledgers>) -> DriveLead {
+        self.ledgers = Some(ledgers);
+        self
+    }
+
+    /// What the host's copy of the ledger of `drive`'s account says of the
+    /// signature of each of `sent`, by its id.
+    async fn signatures(
+        &self,
+        drive: &str,
+        sent: &[flume_seams::MemberMessageFacts],
+    ) -> BTreeMap<String, flume_core::Signature> {
+        use flume_core::Signature;
+        if sent.is_empty() {
+            return BTreeMap::new();
+        }
+        let members = sent.iter().map(|sent| sent.by.clone()).collect();
+        let within = crate::host::relays::CHECKED_WITHIN;
+        let keys = timeout(within, self.keys_of(drive, members)).await;
+        let keys = keys.unwrap_or_else(|_| {
+            Err(format!(
+                "the ledger did not answer within {} seconds",
+                within.as_secs()
+            ))
+        });
+        let found = |sent: &flume_seams::MemberMessageFacts| match &keys {
+            Err(why) => Signature::Unread(why.clone()),
+            Ok(keys) => {
+                let of = keys.get(&sent.by).map_or(&[][..], Vec::as_slice);
+                match crate::host::member_messages::signed(drive, of, sent) {
+                    Ok(()) => Signature::Holds,
+                    Err(why) => Signature::Fails(why),
+                }
+            }
+        };
+        sent.iter()
+            .map(|sent| (sent.id.clone(), found(sent)))
+            .collect()
+    }
+
+    /// The keys that stand now for each of `members` in the ledger of
+    /// `drive`'s account, or why they cannot be read.
+    async fn keys_of(
+        &self,
+        drive: &str,
+        members: BTreeSet<String>,
+    ) -> Result<BTreeMap<String, Vec<weir_ledger::StandingKey>>, String> {
+        let (Some(accounts), Some(ledgers)) = (&self.accounts, &self.ledgers) else {
+            return Err("this computer is attached to no account".into());
+        };
+        let attached = accounts.account_of(drive)?.ok_or_else(|| {
+            format!("this computer is attached to no account that holds the drive {drive}")
+        })?;
+        ledgers.standing(&attached, members).await
+    }
+
+    /// Does the members' messages of `drive`: those of an open place here are
+    /// checked against the account's ledger, and then each is done.
+    async fn member_messages(&self, drive: &str) -> Result<flume_core::MemberMessagesDone, String> {
+        let (build, of) = (self.build.clone(), drive.to_string());
+        let open = core(&self.tasks, move || build()?.member_messages_open(&of)).await??;
+        let signatures = self.signatures(drive, &open).await;
+        let accounts = self.accounts.as_ref();
+        let host = accounts.and_then(|accounts| accounts.host_of(drive));
+        let (build, of) = (self.build.clone(), drive.to_string());
+        core(&self.tasks, move || {
+            build()?.answer_member_messages(&of, host.as_deref(), &signatures)
+        })
+        .await?
     }
 
     /// Opens flume's store of the host, `flume_host`, into its slot where
@@ -3050,6 +3127,15 @@ impl Keeps for DriveLead {
             match closes {
                 Ok(done) => {
                     if !done.left.is_empty() {
+                        self.merging().insert(drive.clone());
+                    }
+                    refused.extend(done.refused);
+                }
+                Err(why) => refused.push(why),
+            }
+            match self.member_messages(&drive).await {
+                Ok(done) => {
+                    if !done.left.is_empty() {
                         self.merging().insert(drive);
                     }
                     refused.extend(done.refused);
@@ -3291,13 +3377,20 @@ pub async fn serves<Q: Subscribes>(
     let changes = opened.changes.clone();
     // Before any core is built, so none changes a place beside its queue.
     opened.queues.serve();
+    // The host's copies of its accounts' ledgers, each opened once: the
+    // relays and the lead read them.
+    let ledgers = Arc::new(crate::host::relays::member::Ledgers::of(
+        folders.clone(),
+        tasks.clone(),
+    ));
     let keeps = DriveLead::new(
         build.clone(),
         folders.clone(),
         tasks.clone(),
         opened.clone(),
     )
-    .with_accounts(accounts.clone());
+    .with_accounts(accounts.clone())
+    .with_ledgers(ledgers.clone());
     keeps.open_host().await.map_err(|why| {
         format!(
             "flume's store of the host, {}, did not open, so flume host does not serve: {why}",
@@ -3451,13 +3544,7 @@ pub async fn serves<Q: Subscribes>(
         let versions =
             crate::host::socket::HostVersions::of(crate::version::own().map(str::to_string));
         // The relays of agents' terminals to members' pages.
-        let relays = crate::host::relays::Relays::new(
-            cores.clone(),
-            Arc::new(crate::host::relays::member::Ledgers::of(
-                folders.clone(),
-                tasks.clone(),
-            )),
-        );
+        let relays = crate::host::relays::Relays::new(cores.clone(), ledgers);
         tasks.spawn(move |_| async move {
             crate::host::socket::carry(
                 cores,

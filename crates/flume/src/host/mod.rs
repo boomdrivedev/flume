@@ -43,6 +43,7 @@ pub mod history;
 pub mod hold;
 mod locks;
 pub mod mark;
+pub(crate) mod member_messages;
 pub mod process;
 pub mod relays;
 pub mod repositories;

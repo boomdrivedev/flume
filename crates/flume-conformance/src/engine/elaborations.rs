@@ -6,6 +6,7 @@
 //! 30 for what an agent starts with.
 
 use super::account_pools::{account, pool};
+use super::messages;
 use super::proposing_stages::{
     accepted, cache_of, conclude_of, delivered_draft, draft_of, drafting_in, over_end, paper,
     round_ends, stage_of, study, studying_in, talking_in, untold, withdrawals, ELABORATION,
@@ -16,7 +17,7 @@ use super::selected::PLACE_LAUNCHED;
 use super::statecharts;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{close_cause, ClosesDone, ElaborationStands};
+use flume_core::{close_cause, ClosesDone, ElaborationStands, MemberMessagesDone, Signature};
 use flume_fakes::{CallType, FakeAgent, FakeClaimStore, StopAt, CLAIMS_VARIABLE, STOPS};
 use flume_seams::*;
 use serde_json::json;
@@ -93,6 +94,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "elaborations: status of an elaboration: once ada accepted a@1 while conclude sleeps, status gives the place idle since the accept with a@1 accepted and not told, and once she closed elb-1, while publish runs, closed by ada and when",
             cites: &["2"],
             run: status_of_an_elaboration,
+        },
+        Scenario {
+            name: "elaborations: a member's message: ada's new words of one signal and words of their own, sent to a place of elb-1 whose talk hibernates, resume the talk's session with one message that holds both, and read again after a restart they are answered done once; one whose signature does not hold, and one to a place that was closed, are answered not done with why, and no agent gets them",
+            cites: &["14"],
+            run: a_members_message,
+        },
+        Scenario {
+            name: "elaborations: a member's message that waits: while the account's keys cannot be read, and while the place cannot be, it has no answer, the log says why once, and a later read does it; one for another computer's place, and one whose place does not stand yet, are left",
+            cites: &["14"],
+            run: a_members_message_waits,
         },
     ]
 }
@@ -846,6 +857,203 @@ fn status_of_an_elaboration(_: &()) -> Outcome {
         (of.stands, of.since, of.closed_by),
         (ElaborationStands::Closed, Some(at), Some("ada".to_string())),
         "how it stands, since when, and who closed it"
+    );
+    Ok(())
+}
+
+const GO_ON: &str = "019b6a10-0010-7c44-a155-6e7f8091a2b3";
+const AGAIN: &str = "019b6a14-9400-7d55-b266-7f8091a2b3c4";
+
+/// The message `id` of ada to the launch `launch`, as the cloud writes it, whose
+/// signature a test's ledger judges.
+fn sent(id: &str, launch: &str) -> Result<Event, String> {
+    Event::read(
+        "v10.MemberMessageSent",
+        json!({ "message_id": id, "launch_id": launch,
+                "said": [{ "signal": "palette/dlv-1#1", "words": "The shop closes at noon." }],
+                "words": "Go on with what a page shows.", "by": ADA,
+                "envelope": { "payloadType": "application/vnd.in-toto+json", "payload": "e30=",
+                              "signatures": [{ "keyid": format!("SHA256:{}", "a".repeat(43)),
+                                               "sig": "e30=" }] },
+                "at": "2026-12-29T14:00:00Z" }),
+    )
+    .map_err(|why| why.to_string())
+}
+
+/// flume host doing the members' messages as its lead does, each signature
+/// found as `found`, none refused.
+fn does_messages(world: &World, found: &Signature) -> Result<MemberMessagesDone, String> {
+    let open = world.engine().member_messages_open(LOCAL_DRIVE)?;
+    let found = open.into_iter().map(|sent| (sent.id, found.clone()));
+    let done = world
+        .engine()
+        .answer_member_messages(LOCAL_DRIVE, None, &found.collect())?;
+    ensure_eq!(done.refused, Vec::<String>::new(), "the answers refused");
+    Ok(done)
+}
+
+/// The keys of the messages to agents that hold ada's words.
+fn told(world: &World) -> Result<Vec<String>, String> {
+    let messages = messages::messages(world)?.into_iter();
+    Ok(messages
+        .filter(|of| of.message.contains("Go on with what a page shows."))
+        .map(|of| of.key)
+        .collect())
+}
+
+/// Each answer to the message `id` that the store holds.
+fn answers_of(world: &World, id: &str) -> Vec<Event> {
+    let mut events = world.drive.events();
+    events.retain(|event| {
+        event.name() == "v10.MemberMessageAnswered" && event.args()["message_id"] == id
+    });
+    events
+}
+
+/// The message `id` has one answer, not done, which says `why`.
+fn not_done(world: &World, id: &str, why: &str) -> Outcome {
+    let answers = answers_of(world, id);
+    ensure_eq!(answers.len(), 1, "the answers");
+    let args = answers[0].args();
+    ensure_eq!(args["done"], json!(false), "whether it was done");
+    let words = args["words"].as_str().unwrap_or_default();
+    ensure!(words.contains(why), "the answer says not {why}: {words}");
+    Ok(())
+}
+
+fn a_members_message(_: &()) -> Outcome {
+    let world = World::new();
+    let id = concluding(&world)?;
+    let launch = launch_of(&world, &id)?;
+    if let Some(why) = world.engine().hibernate(&id, false).refusal() {
+        return Err(format!("the hibernate was refused: {why}"));
+    }
+    reads(&world, &id, "conclude", StageState::Hibernating)?;
+    world.drive.commit(&[sent(GO_ON, &launch)?])?;
+    let done = does_messages(&world, &Signature::Holds)?;
+    ensure_eq!(done.answered.len(), 1, "the messages answered");
+    world.settle(&id);
+    let talk = stage_read(&world, &id, "conclude")?;
+    ensure!(
+        talk.state != StageState::Hibernating,
+        "the talk still hibernates"
+    );
+    let carried = talk.start.and_then(|start| start.conversation);
+    ensure!(
+        carried.is_some_and(|of| of.carried),
+        "the talk's session was not resumed"
+    );
+    let of = messages::messages(&world)?;
+    let of: Vec<_> = of.iter().filter(|of| of.key.contains(GO_ON)).collect();
+    ensure_eq!(of.len(), 1, "the messages recorded");
+    for part in [
+        "palette/dlv-1#1",
+        "The shop closes at noon.",
+        "Go on with what a page shows.",
+    ] {
+        ensure!(of[0].message.contains(part), "it lacks {part}");
+    }
+    world.restart();
+    ensure_eq!(
+        does_messages(&world, &Signature::Holds)?,
+        MemberMessagesDone::default(),
+        "the same message read again"
+    );
+    let answers = answers_of(&world, GO_ON);
+    ensure_eq!(answers.len(), 1, "the answers");
+    ensure_eq!(
+        answers[0].args()["done"],
+        json!(true),
+        "whether it was done"
+    );
+
+    // One whose signature does not hold.
+    let recorded = told(&world)?;
+    world.drive.commit(&[sent(AGAIN, &launch)?])?;
+    does_messages(&world, &Signature::Fails("no key signed it".into()))?;
+    not_done(&world, AGAIN, "no key signed it")?;
+    ensure_eq!(
+        told(&world)?,
+        recorded,
+        "the messages after a bad signature"
+    );
+
+    // A place that was closed.
+    let world = World::new();
+    let id = concluding(&world)?;
+    let launch = launch_of(&world, &id)?;
+    closes(&world, &id, true, Some(ADA))?;
+    world.drive.commit(&[sent(GO_ON, &launch)?])?;
+    does_messages(&world, &Signature::Holds)?;
+    not_done(&world, GO_ON, "was closed")?;
+    published(&world, &id);
+    over_end(&world, &id)?;
+    world.drive.commit(&[sent(AGAIN, &launch)?])?;
+    does_messages(&world, &Signature::Holds)?;
+    not_done(&world, AGAIN, &launch)?;
+    ensure_eq!(told(&world)?, Vec::<String>::new(), "the messages recorded");
+    Ok(())
+}
+
+fn a_members_message_waits(_: &()) -> Outcome {
+    let world = World::new();
+    let id = concluding(&world)?;
+    let launch = launch_of(&world, &id)?;
+    world.drive.commit(&[sent(GO_ON, &launch)?])?;
+    let unread = Signature::Unread("the ledger is behind its head".into());
+    for _ in 0..2 {
+        let done = does_messages(&world, &unread)?;
+        ensure_eq!(done.left, vec![GO_ON.to_string()], "the messages left");
+    }
+    ensure_eq!(answers_of(&world, GO_ON).len(), 0, "the answers");
+    ensure_eq!(told(&world)?, Vec::<String>::new(), "the messages recorded");
+    let said = |world: &World, why: &str| {
+        let lines = world.host.logged.calls().into_iter();
+        lines.filter(|line| line.contains(why)).count()
+    };
+    ensure_eq!(
+        said(&world, "the ledger is behind its head"),
+        1,
+        "the log's lines of why"
+    );
+    let done = does_messages(&world, &Signature::Holds)?;
+    ensure_eq!(done.answered.len(), 1, "the messages answered later");
+    ensure_eq!(told(&world)?.len(), 1, "the messages recorded later");
+
+    // A place whose records do not read.
+    let place = world.engine().places_of_drive(LOCAL_DRIVE)?.remove(0);
+    let why = "an event of a later flume";
+    world.drives.host().unreadable_place(&place, Some(why));
+    world.restart();
+    world.drive.commit(&[sent(AGAIN, &launch)?])?;
+    for _ in 0..2 {
+        let done = does_messages(&world, &Signature::Holds)?;
+        ensure_eq!(done.left, vec![AGAIN.to_string()], "the messages left");
+    }
+    ensure_eq!(answers_of(&world, AGAIN).len(), 0, "the answers");
+    let what = format!("the message {AGAIN}");
+    ensure_eq!(said(&world, &what), 1, "the log's lines of the place");
+    world.drives.host().unreadable_place(&place, None);
+    let done = does_messages(&world, &Signature::Holds)?;
+    ensure_eq!(
+        done.answered.len(),
+        1,
+        "the messages answered once it reads"
+    );
+
+    // A place of another host, and a launch with no place yet.
+    let other = World::new();
+    let id = concluding(&other)?;
+    let launch = launch_of(&other, &id)?;
+    let world = World::new();
+    world.drive.commit_as_another_host(&other.drive.events());
+    world
+        .drive
+        .commit(&[sent(GO_ON, &launch)?, sent(AGAIN, "lch-to-come")?])?;
+    ensure_eq!(
+        does_messages(&world, &Signature::Holds)?,
+        MemberMessagesDone::default(),
+        "messages of no place here"
     );
     Ok(())
 }

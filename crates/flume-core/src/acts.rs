@@ -1842,9 +1842,16 @@ impl Engine {
             Ok(key) => key,
             Err(why) => return Answer::refused(why),
         };
-        // A message to a hibernating stage resumes it, what waits at its
-        // address the resumed agent's prompt
-        // (a-resume-goes-on-with-the-hibernating-stages-own-session).
+        self.message_told(held, &key);
+        self.messaged(place, key)
+    }
+
+    /// Has the agent of `held` go on with the message `key`, recorded at its
+    /// address: a message to a hibernating stage resumes it, what waits at its
+    /// address the resumed agent's prompt
+    /// (a-resume-goes-on-with-the-hibernating-stages-own-session).
+    pub(crate) fn message_told(&self, held: &HeldState, key: &str) {
+        let place = &held.place.id;
         if let Some(index) = hibernating(held) {
             let resumed = self.resume_stage(place, index, ResumedBy::Message, None, Resuming::Any);
             if let Err(why) = resumed {
@@ -1855,7 +1862,6 @@ impl Engine {
         } else if self.attended() {
             self.settle_place(place);
         }
-        self.messaged(place, key)
     }
 
     /// Messages the agent whose address is `address`, a place's own, as

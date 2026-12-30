@@ -455,6 +455,21 @@ of a place the store does not hold is the store's error, and flume host
 says it once while it stands. A tidied place stays registered while it
 holds one, as it does for its pending ends.
 
+### Members' messages
+
+`MemberMessageSent` is a member's message to the agent of an open
+elaboration: its `message_id`, the `launch_id` that runs the elaboration,
+the new words `said`, each with its signal, the member's own `words`, `by`,
+and the `envelope`, DSSE's, of the in-toto statement that the member signed.
+flume host does each that has no answer and whose launch's place is this
+computer's. The statement must name the store's drive, the launch and the
+message, with the digest of `said` and `words`, and its signature must be of
+a key that stands for `by` in the account's ledger. flume host then keeps one
+message at the agent's address and answers `MemberMessageAnswered`: `done`,
+`words`, the `host`'s id for the drive, or null, and `at`. A message that no
+agent will get is answered not done, with why. One whose place is still being
+made, or whose ledger or place cannot be read, has no answer yet.
+
 ### Live controls
 
 A member who holds `boomdrive.hosts.manage` for the drive asks a live

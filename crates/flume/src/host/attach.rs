@@ -472,6 +472,13 @@ impl Accounts {
         })
     }
 
+    /// The attachment whose account holds the drive `drive`, none where no
+    /// file names it; or the words naming each file that does not read.
+    pub fn account_of(&self, drive: &str) -> Result<Option<super::socket::Attached>, String> {
+        let found = attaching(&self.folder, drive)?;
+        Ok(found.map(|(path, _)| super::socket::Attached::of(self, &path)))
+    }
+
     /// The host's own id for the drive `drive`, as the file that attaches
     /// its store names it; none where no file attaches it.
     pub fn host_of(&self, drive: &str) -> Option<String> {

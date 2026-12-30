@@ -960,6 +960,22 @@ session](#the-answer-in-its-session)). Once that agent is let go, the
 stage waits on a retry, which status names, and the message waits for
 the session the retry starts.
 
+### A member's message
+
+A member of the account can send a message to the agent of an open
+[elaboration](/guides/elaborations/) from its page, such as by "Go on". It
+holds the new words that they hand on, each with the signal that brought
+it, and words of their own. An agent works from it, so the member signs it,
+and `flume host` checks what was signed, whole, by a key that stands for the
+member in this computer's own copy of the account's ledger. Then the message
+waits at the agent's address as any other does, and an agent that sleeps
+wakes for it. It answers no question.
+
+flume answers each message once. A message whose signature does not hold, or
+whose elaboration was closed or whose place ended, reaches no agent, and the
+page shows why. While the ledger cannot be read, the message waits, and
+`flume.log` says why once.
+
 ## An amendment of the unit
 
 A unit rests on claims. Where a person accepts a newer version of one

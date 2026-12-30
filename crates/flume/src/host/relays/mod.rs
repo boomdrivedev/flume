@@ -55,7 +55,7 @@ const CHECKED_EVERY: Duration = Duration::from_secs(60);
 
 /// How long the check of a member takes at most, the opening of the
 /// ledger's copy and the take of its head among it.
-const CHECKED_WITHIN: Duration = Duration::from_secs(2 * TRY_FOR.as_secs());
+pub(crate) const CHECKED_WITHIN: Duration = Duration::from_secs(2 * TRY_FOR.as_secs());
 
 /// The most lines of a page that wait for the terminal to take the ones
 /// before. A page that sends more ends its relay.
