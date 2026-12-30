@@ -190,9 +190,10 @@ fn a_branch_at_origin_held<H: HistoryHarness>(harness: &H) -> Outcome {
 /// seam-contracts' "The refs of three branches".
 fn the_refs_of_each_branch<H: HistoryHarness>(harness: &H) -> Outcome {
     let (repository, branch, first) = harness.branch();
-    harness.cut(&repository, "work", &first);
     let ahead = harness.origin_ahead(&repository, &branch);
     harness.fetched(&repository);
+    // Cut once origin was made, so origin holds none of it.
+    harness.cut(&repository, "work", &first);
     let own = |branch: &str| (format!("refs/heads/{branch}"), Ok(first.clone()));
     let origins = (format!("refs/remotes/{ORIGIN}/{branch}"), Ok(ahead));
     let asked = [branch.as_str(), "work", "lacking"].map(str::to_string);
