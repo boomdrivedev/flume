@@ -894,10 +894,13 @@ impl Engine {
         // A stage whose start went on with a session and was refused: this
         // retry goes on with that session, and with the words that it was to
         // be given (a-resume-goes-on-with-the-hibernating-stages-own-session).
-        // So does one whose agent stopped with no answer to the person's notes.
+        // So does one whose agent stopped with no answer to the person's notes,
+        // and a talk whose session was not carried before.
         let refused_resume = index.and_then(|index| {
             let refused = self.refused_resume(&held, index);
-            refused.or_else(|| self.unanswered_resume(&held, index))
+            refused
+                .or_else(|| self.unanswered_resume(&held, index))
+                .or_else(|| self.gone_resume(&held, index))
         });
         // Each agent that runs in the place is ended first, as a stop ends
         // one: a simple kind's place's one agent, and each of a statechart
@@ -986,7 +989,10 @@ impl Engine {
             _ => None,
         };
         let kept = match goes_on {
-            Some((at, cause)) => self.keep_resume(place, at, cause, asked_words.as_deref()),
+            Some((at, cause)) => {
+                let told = refused_resume.as_ref().is_some_and(|kept| kept.told);
+                self.keep_resume(place, at, cause, asked_words.as_deref(), told)
+            }
             None => self.forget_resume(place),
         };
         if let Err(why) = kept {

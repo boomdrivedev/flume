@@ -85,8 +85,9 @@ Where the agent crashes, or its computer starts again, the talk reads lost, and
 answer where the agent's account was spent while it asked. The agent gets
 what you did in the round meanwhile, the notes that it didn't answer, and your
 words. Where that session can't go on, the talk ends short and says why, and no
-new agent starts. One more `flume retry` starts a new one, with the notes and the
-words that waited.
+new agent starts. One more `flume retry` tries the session again, such as after
+the reset of its account. Where it still can't go on, that retry starts a new
+agent, with the notes and the words that waited.
 
 [In an elaboration](/guides/kinds/#in-an-elaboration) has the whole table.
 

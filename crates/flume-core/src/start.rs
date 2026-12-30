@@ -1064,7 +1064,10 @@ impl Engine {
         // (a-lost-stage-waits-for-its-caller).
         let gone = after.as_ref().filter(|after| {
             let settled = asked || !after.carry;
-            settled && resume.is_none() && crate::uncarried::stops(&read.state, index, after)
+            settled
+                && resume.is_none()
+                && crate::uncarried::stops(&read.state, index, after)
+                && !self.asked_anew(id, after)
         });
         if let Some(after) = gone.filter(|_| session.is_none()) {
             let not = conversation.as_ref().and_then(|of| of.why.as_deref());

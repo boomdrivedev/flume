@@ -702,12 +702,17 @@ A retry of an open elaboration's talk that was lost, also one that delivers clai
 
 ### Requirement: A crashed talk whose session is gone says so
 
-Where the session of an open elaboration's talk cannot be carried at its retry, or its carried start does not begin, no new agent SHALL start. The talk SHALL end short, its words beginning "The session of this talk does not go on", with why and the command that starts a new agent. The retry SHALL answer those words where it reads it. The next retry SHALL start the talk anew, with the words and the notes that the session was to be given.
+Where the session of an open elaboration's talk cannot be carried at its retry, or its carried start does not begin, no new agent SHALL start. The talk SHALL end short, its words beginning "The session of this talk does not go on", with why and the command that starts a new agent. The retry SHALL answer those words where it reads it. The next retry SHALL try a session that was not carried once more, and else start the talk anew, with the words and the notes that wait.
 
 #### Scenario: No transcript
 
 - **WHEN** draft, and in another run conclude, which delivers nothing, each of `elb-1`, was lost, its transcript cannot be read, and it is retried with words
 - **THEN** the retry answers so, the talk ends short with those words, a restart and later settles start no agent, and one more retry starts a new agent with the first retry's words
+
+#### Scenario: Its account is usable again
+
+- **WHEN** draft's account is spent, no other account reaches its session, a retry ends draft short so, and draft is retried once more, after the account's reset and in another run before it
+- **THEN** its session goes on under that account after the reset, and a new agent starts before it, each with the words that waited
 
 #### Scenario: A carried start that ends first
 

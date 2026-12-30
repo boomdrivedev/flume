@@ -62,6 +62,11 @@ pub(crate) struct ResumeKept {
     /// The words that it was to be given; none for one of a message alone,
     /// which waits at its agent's address.
     pub words: Option<String>,
+    /// Whether the caller was told that the session of this talk does not go
+    /// on. The next retry tries it once more, since its account can be usable
+    /// again, and starts the talk anew where it still does not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub told: bool,
 }
 
 /// What a hibernate of a place's current stage finds: the stage's index
@@ -262,7 +267,13 @@ impl Engine {
         // stage resumes only once its agent's exit is recorded
         // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
         self.record(place);
-        self.keep_resume(place, index, CarryCause::Hibernated, words.as_deref())?;
+        self.keep_resume(
+            place,
+            index,
+            CarryCause::Hibernated,
+            words.as_deref(),
+            false,
+        )?;
         let room = self.host.room();
         let order = self.queue().next_order();
         let woken = self.ask_or_why(
@@ -302,13 +313,15 @@ impl Engine {
 
     /// Keeps in the place's own folder that the stage at `index` goes on in the
     /// session of its last start, for `cause` and with `words`, before that is
-    /// asked, so a start that is then refused loses neither.
+    /// asked, so a start that is then refused loses neither; and whether its
+    /// caller was `told` before that the session does not go on.
     pub(crate) fn keep_resume(
         &self,
         place: &PlaceId,
         index: usize,
         cause: CarryCause,
         words: Option<&str>,
+        told: bool,
     ) -> Result<(), String> {
         let read = self.store.read(place);
         let start = read.and_then(|read| read.state.stages.get(index)?.start.clone());
@@ -319,6 +332,7 @@ impl Engine {
             start: start.identity,
             cause,
             words: words.map(Into::into),
+            told,
         };
         self.write_resume(place, &kept)
     }
@@ -365,6 +379,7 @@ impl Engine {
             start: start.identity.clone(),
             cause: CarryCause::Hibernated,
             words: self.notes_owed(held),
+            told: false,
         })
     }
 

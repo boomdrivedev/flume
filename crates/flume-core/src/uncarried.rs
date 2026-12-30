@@ -11,8 +11,9 @@
 //! kind's counted.
 //!
 //! The talk of an open elaboration is not started afresh so: where its session
-//! does not go on, it ends short and says so, and a further retry starts it
-//! anew ([`stops`], a-lost-stage-waits-for-its-caller).
+//! does not go on, it ends short and says so. A further retry tries a session
+//! that was not carried once more, since its account can be usable again, and
+//! else starts the talk anew ([`stops`], a-lost-stage-waits-for-its-caller).
 
 use crate::hibernate::ResumeKept;
 use crate::machine::asks::runs::{SessionGone, UncarriedRead, WaitsAgain};
@@ -153,17 +154,30 @@ impl Engine {
             starts.contains(&&kept.start)
         });
         let words = words.map(Into::into).or(kept.and_then(|kept| kept.words));
+        // The session was not carried, and no start of it was made, so a later
+        // retry can find that it goes on.
+        let again = after.carry && after.start == start.identity;
         self.write_resume(
             id,
             &ResumeKept {
                 start: start.identity.clone(),
                 cause: after.cause,
                 words,
+                told: again,
             },
         )?;
+        let run = crate::ends::clear_command(held, name);
+        let next = match again {
+            true => format!("Run `{run}` to try the session once more. Where it still does not go on, that starts {name} with a new agent."),
+            false => format!("To start {name} with a new agent, run `{run}`."),
+        };
+        let account = start.account.as_ref().filter(|_| again);
+        let waits = match account.map(|account| self.spent_now(account)) {
+            Some(Ok(true)) => " The account that the session ran under is spent, so wait for its reset to go on with the session.",
+            _ => "",
+        };
         let says = format!(
-            "{SESSION_GONE}, since {why}. No new agent was started. To start {name} with a new agent, run `{}`. That agent gets the notes and the words that wait, and nothing else that was said.",
-            crate::ends::clear_command(held, name)
+            "{SESSION_GONE}, since {why}. No new agent was started.{waits} {next} A new agent gets the notes and the words that wait, and nothing else that was said."
         );
         let origin = held.place.claims_origin.clone();
         let end = StageEnd {
@@ -177,6 +191,24 @@ impl Engine {
             Some(true) => Ok(says),
             _ => Err(format!("the place {id} moved before {name} ended")),
         }
+    }
+
+    /// The session that a retry of the talk at `index` tries once more, where
+    /// flume ended the talk short since that session was not carried.
+    pub(crate) fn gone_resume(&self, held: &HeldState, index: usize) -> Option<ResumeKept> {
+        let stage = &held.stages[index];
+        stage.end.as_ref().filter(|end| session_gone(end))?;
+        let start = stage.start.as_ref().filter(|start| start.exited())?;
+        let kept = self.resume_kept(&held.place.id)?;
+        let tries = stage.state == StageState::EndedShort && kept.told;
+        (tries && kept.start == start.identity).then_some(kept)
+    }
+
+    /// Whether the caller of `id` was told that the session of `after` does not
+    /// go on, and asked again: its talk then starts anew where it still does not.
+    pub(crate) fn asked_anew(&self, id: &PlaceId, after: &CarryFrom) -> bool {
+        let kept = self.resume_kept(id);
+        kept.is_some_and(|kept| kept.told && kept.start == after.start)
     }
 
     /// The words that the session of the talk at `index` was to be given, where
@@ -207,7 +239,7 @@ impl Engine {
             return words;
         }
         let stage = &held.stages[index];
-        let left = self.words_left(held, index);
+        let left = self.words_left(held, index).filter(|_| resumes.is_none());
         // With words of its own, a retry takes the place of the one before it.
         let unread = || {
             let kept = stage.untaken.as_ref()?.words.clone();

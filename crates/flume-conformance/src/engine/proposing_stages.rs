@@ -549,6 +549,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_talk_whose_account_is_spent_while_it_asks,
         },
         Scenario {
+            name: "proposing stages: A talk whose other account does not reach its session: draft, of an open elaboration, asked as its account was spent, and its answer finds no account that reaches the session, so draft ends short in flume's words; a retry after the account's reset goes on in the session under that account, with the question and the answer, and a retry before it starts a new agent",
+            cites: &["42", "49", "145"],
+            run: a_session_that_is_reached_again,
+        },
+        Scenario {
             name: "proposing stages: A crashed stage of claims that is no talk: draft, of a place of no elaboration, was lost in its turn, and a retry starts it with a fresh agent that goes on with no session",
             cites: &["45", "49"],
             run: a_crashed_stage_of_claims_that_is_no_talk,
@@ -4785,6 +4790,45 @@ fn a_talk_whose_account_is_spent_while_it_asks(_: &()) -> Outcome {
         on("work", "work-2"),
         "the account that draft goes on under"
     );
+    Ok(())
+}
+
+fn a_session_that_is_reached_again(_: &()) -> Outcome {
+    for resets in [true, false] {
+        let world = World::new();
+        let id = spent_while_asking(&world, false)?;
+        let why = refused(&retried(&world, &id, Some("the host's store")))?;
+        ensure!(
+            why.contains(super::account_pools::UNREACHED) && why.contains("wait for its reset"),
+            "the answer of the retry: {why}"
+        );
+        stands_with_its_session_gone(&world, &id, "draft", &draft_of(2))?;
+        if resets {
+            world.host.advance(3 * 60 * 60);
+        }
+        taken(&retried(&world, &id, None))?;
+        let start = stage_of(&world, &id, "draft")?.start.ok_or("no start")?;
+        let (session, account) = match resets {
+            true => (Some("s-1"), "work-1"),
+            false => (None, "work-2"),
+        };
+        ensure_eq!(
+            (
+                &start.identity,
+                start.start_record.session.as_deref(),
+                account_of(&world, &id, "draft"),
+            ),
+            (&draft_of(2), session, on("work", account)),
+            format!("draft's start, its session and its account, after the reset: {resets}")
+        );
+        let prompt = world.prompt(&id, &draft_of(2)).ok_or("its prompt")?;
+        super::kept_words::in_order(&prompt, &[WHICH_STORE, "the host's store"])?;
+        ensure_eq!(
+            prompt.matches("the host's store").count(),
+            1,
+            "how often the prompt gives the answer"
+        );
+    }
     Ok(())
 }
 
