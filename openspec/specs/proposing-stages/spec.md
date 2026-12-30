@@ -629,6 +629,54 @@ A retry of a stage that ended short with no answer to the notes SHALL go on with
 - **WHEN** draft ended short with no answer to ada's notes, and its caller retries it with no words
 - **THEN** draft's own session resumes, and its prompt gives both notes
 
+### Requirement: A retry of a crashed talk goes on in its session
+
+A retry of an open elaboration's talk that was lost, also one that delivers claims, SHALL go on in its session, as a lost conversation's does: after its agent's crash, a restart of its computer or a refused start. Its prompt SHALL give what the person did in the round that the agent has not heard of, the notes that got no answer, and the retry's words last, each once (`a-lost-stage-waits-for-its-caller`).
+
+#### Scenario: A talk of claims lost in its turn
+
+- **WHEN** draft, which delivers claims in `elb-1`, is lost in its turn on ada's notes, by a crash and in another run by a restart of its computer, and is retried with words
+- **THEN** draft's session goes on, its prompt ada's notes and then the retry's words
+
+#### Scenario: The round moved while it was lost
+
+- **WHEN** draft was lost while `a@1` waited, ada drops `a@1`, and draft is retried with words
+- **THEN** its session goes on, its prompt names the drop and then the retry's words
+
+#### Scenario: Its retry was refused
+
+- **WHEN** the terminal refuses the program at that retry, flume host starts again, and draft is retried with no words
+- **THEN** the same session goes on, with the notes and the first retry's words
+
+#### Scenario: An agent brought back in its pane
+
+- **WHEN** the terminal brings draft's agent back bare after a restart, and draft is retried
+- **THEN** that agent is left in its pane, draft waits while it stands, and then goes on in its session
+
+#### Scenario: A talk that was cut off again
+
+- **WHEN** draft was cut off again after the accept that resumed it, and is retried
+- **THEN** its session goes on
+
+#### Scenario: A stage of claims that is no talk
+
+- **WHEN** draft, of a place of no elaboration, is lost in its turn and retried
+- **THEN** a fresh agent starts, with no session
+
+### Requirement: A crashed talk whose session is gone says so
+
+Where the session of an open elaboration's talk cannot be carried at its retry, or its carried start does not begin, no new agent SHALL start. The talk SHALL end short, its words beginning "The session of this talk does not go on", with why and the command that starts a new agent. The retry SHALL answer those words where it reads it. The next retry SHALL start the talk anew, with the words and the notes that the session was to be given.
+
+#### Scenario: No transcript
+
+- **WHEN** draft, and in another run conclude, which delivers nothing, each of `elb-1`, was lost, its transcript cannot be read, and it is retried with words
+- **THEN** the retry answers so, the talk ends short with those words, a restart and later settles start no agent, and one more retry starts a new agent with the first retry's words
+
+#### Scenario: A carried start that ends first
+
+- **WHEN** the program finds no such session as draft is retried
+- **THEN** draft ends short with those words, and only one more retry starts a new agent
+
 ### Requirement: A talk that did not answer a send back stays open
 
 A send back that a talk of an open elaboration did not answer SHALL end nothing, also where the talk delivers claims. Once its agent is quiet, status and the place's line SHALL say that the notes are not answered, and a retry that is not forced SHALL send its agent the same notes once more, as a message, and end no agent.

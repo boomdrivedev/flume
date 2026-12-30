@@ -136,6 +136,20 @@ pub(crate) fn open_claims(held: &HeldState, index: usize) -> bool {
     held.declared(index).proposes() && !ends_by_its_round(held)
 }
 
+/// Whether the stage at `index` is a talk: one with no deliverable, or the
+/// stage of claims of an open elaboration ([`open_claims`]).
+pub(crate) fn talks(held: &HeldState, index: usize) -> bool {
+    held.declared(index).talk() || open_claims(held, index)
+}
+
+/// Whether the stage at `index` is the talk of an open elaboration, which can
+/// hold weeks of work: flume starts it anew only where its caller asks for that
+/// once it was told that its session does not go on
+/// (a-lost-stage-waits-for-its-caller).
+pub(crate) fn elaborates(held: &HeldState, index: usize) -> bool {
+    talks(held, index) && !ends_by_its_round(held)
+}
+
 /// The index of the talk of `held`, or of its stage of claims in an open
 /// elaboration, that goes on and whose rounds a settle reads: it has started
 /// and nothing finished it, whatever its agent does. None where a stage of the
@@ -792,6 +806,11 @@ impl Engine {
                 read.untold.extend(new);
             }
         })
+    }
+
+    /// Each act that the agent of `held` is still to hear of, the oldest first.
+    pub(crate) fn untold(&self, held: &HeldState) -> Vec<RoundAct> {
+        self.talk_read(&held.place.id).untold
     }
 
     /// The words of a resume told the agent of `id` of `acts`, so none of them

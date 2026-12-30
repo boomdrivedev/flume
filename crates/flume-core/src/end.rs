@@ -38,7 +38,7 @@ use crate::open_sessions::last_answer;
 use crate::reading::{repeats_on, AgentReading, Facts};
 use crate::round::answers_messages;
 use crate::start::Starts;
-use crate::talk_round::open_claims;
+use crate::talk_round::{open_claims, talks};
 use crate::{Engine, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
 
@@ -84,7 +84,7 @@ impl Engine {
             // person's, sent nothing and never ended by a settle; its
             // caller's stop, drop or done ends it
             // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-            if declared.talk() {
+            if talks(&held, index) {
                 return false;
             }
             return self.end_foreign(id, &start, &reading);
@@ -142,7 +142,7 @@ impl Engine {
             let stands = self.stands(id, &start) != AgentState::Stopped;
             // An agent the terminal brought back in a conversation's pane is
             // left there, sent nothing: a person may be at it.
-            let left = stands && declared.talk();
+            let left = stands && talks(&held, index);
             let end = StageEnd {
                 left_in_pane: left,
                 ..self.read_out(&held, &start, false)
@@ -509,7 +509,7 @@ impl Engine {
         if self.stands(id, &start) == AgentState::Stopped {
             return false;
         }
-        if held.declared(index).talk() {
+        if talks(&held, index) {
             return self
                 .ask(
                     id,
@@ -580,7 +580,7 @@ impl Engine {
                 continue;
             }
             let identity = &start.identity;
-            let why = if held.declared(at).talk() {
+            let why = if talks(held, at) {
                 Some("in its conversation's pane".to_string())
             } else if !self.read_agent(id, start).quiet_as(stands) {
                 Some("not quiet".to_string())

@@ -391,6 +391,9 @@ pub fn what_ended(of: &EndOf) -> String {
                 StageState::EndedShort if crate::round::gave_no_answer(end) => {
                     format!("{stage} stopped without an answer to the notes, ended short by flume")
                 }
+                StageState::EndedShort if crate::uncarried::session_gone(end) => {
+                    format!("{stage}'s session does not go on, ended short by flume")
+                }
                 StageState::EndedShort if end.no_round_on.is_some() => format!(
                     "{stage} found no round of its own on {}, ended short by flume",
                     end.no_round_on.as_deref().unwrap_or_default()

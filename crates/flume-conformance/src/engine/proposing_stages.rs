@@ -489,6 +489,46 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_refused_resume_keeps_its_session,
         },
         Scenario {
+            name: "proposing stages: A crashed talk goes on in its session: the agent of draft, which delivers claims in an open elaboration, is lost in its turn on ada's notes, by a crash and in another run by a restart of its computer, and a retry with words starts draft's session again, its prompt ada's notes and then the retry's words; no fresh agent starts",
+            cites: &["45", "49"],
+            run: a_crashed_talk_of_claims_goes_on,
+        },
+        Scenario {
+            name: "proposing stages: A crashed talk hears of the round as it stands now: draft, of an open elaboration, was lost in its turn while a@1 waited, and ada then drops a@1; a retry goes on in its session, its prompt the drop and then the retry's words, and status names no answer as not told",
+            cites: &["45", "49"],
+            run: a_crashed_talk_hears_of_the_round,
+        },
+        Scenario {
+            name: "proposing stages: A refused retry of a crashed talk: draft, of an open elaboration, was lost, and the terminal refuses the program at its retry with words; flume host starts again, and the next retry goes on in the same session, its prompt ada's notes and then the first retry's words",
+            cites: &["45", "49"],
+            run: a_refused_retry_of_a_crashed_talk,
+        },
+        Scenario {
+            name: "proposing stages: A crashed talk whose session is gone: draft, which delivers claims, and conclude, which delivers nothing, each of an open elaboration, were lost and their session cannot be carried; a retry is refused saying so and starts no agent, the stage ends short in flume's words, a restart and later settles start none, and one more retry starts a new agent with what the first was to give",
+            cites: &["45", "49"],
+            run: a_crashed_talk_whose_session_is_gone,
+        },
+        Scenario {
+            name: "proposing stages: A carried start of a crashed talk that does not begin: the program finds no such session as draft, of an open elaboration, is retried with words; draft ends short in flume's words that its session does not go on, no third start opens until one more retry, and that one gives the first retry's words",
+            cites: &["45", "49"],
+            run: a_carried_start_of_a_crashed_talk,
+        },
+        Scenario {
+            name: "proposing stages: A talk of claims that its terminal brought back bare: after a restart of its computer draft's pane holds an agent that is not flume's; draft is lost with that agent left in its pane, a retry waits beside it, and once it exits draft goes on in its session",
+            cites: &["45", "49"],
+            run: a_talk_of_claims_brought_back_bare,
+        },
+        Scenario {
+            name: "proposing stages: A talk that was cut off again goes on at a retry: draft, of an open elaboration, resumed by the accept of a@1, is lost in its turn again and ends short cut off, and its caller's retry goes on in its session",
+            cites: &["45", "49"],
+            run: a_talk_cut_off_again_goes_on,
+        },
+        Scenario {
+            name: "proposing stages: A crashed stage of claims that is no talk: draft, of a place of no elaboration, was lost in its turn, and a retry starts it with a fresh agent that goes on with no session",
+            cites: &["45", "49"],
+            run: a_crashed_stage_of_claims_that_is_no_talk,
+        },
+        Scenario {
             name: "proposing stages: a talk of an elaboration waits: conclude proposed a@1 and is quiet, and status and the place's line say that the place waits on the person, with a@1; a message reaches conclude under its first start; and once ada accepted a@1 the place is open and idle since then",
             cites: &["32", "56"],
             run: a_talk_of_an_elaboration_waits,
@@ -4225,6 +4265,304 @@ fn a_refused_resume_keeps_its_session(_: &()) -> Outcome {
             "the tool is here again",
         ],
     )
+}
+
+/// How flume's words begin where the session of a talk does not go on.
+const SESSION_GONE: &str = "The session of this talk does not go on";
+
+/// The agent `who` of `stage` is gone in the middle of its turn, and the settle
+/// after it reads the stage lost.
+fn lost_in_its_turn(world: &World, id: &PlaceId, stage: &str, who: &Identity) -> Outcome {
+    world.agent.set_turn(who, TurnRead::UnderWay);
+    world.terminal.kill(who);
+    world.host.advance(60);
+    world.settle(id);
+    ensure_eq!(
+        world.stage_state(id, stage),
+        Some(StageState::Lost),
+        format!("{stage} once its agent was gone")
+    );
+    Ok(())
+}
+
+/// Its caller's retry of the place's stage, with `words` where some are given.
+fn retried(world: &World, id: &PlaceId, words: Option<&str>) -> Answer {
+    let words = words.map(str::to_string);
+    let current = flume_core::Retry::Current;
+    world.engine().retry(id, current, words, false)
+}
+
+/// The start `who` of `stage` is the one that stands, and goes on in the session
+/// s-1: its prompt.
+fn goes_on(world: &World, id: &PlaceId, stage: &str, who: &Identity) -> Result<String, String> {
+    let start = stage_of(world, id, stage)?.start.ok_or("no start")?;
+    ensure_eq!(
+        (&start.identity, start.start_record.session.as_deref()),
+        (who, Some("s-1")),
+        format!("{stage}'s start, and its session")
+    );
+    world
+        .prompt(id, who)
+        .ok_or("the prompt of its start".to_string())
+}
+
+fn a_crashed_talk_of_claims_goes_on(_: &()) -> Outcome {
+    for restarts in [false, true] {
+        let world = World::new();
+        let id = sent_back_in_an_elaboration(&world)?;
+        world.settle(&id);
+        let who = draft_resumed(1, 1);
+        if restarts {
+            world.agent.set_turn(&who, TurnRead::UnderWay);
+            world.terminal.forget_all();
+            world.restart();
+        }
+        lost_in_its_turn(&world, &id, "draft", &who)?;
+        taken(&retried(&world, &id, Some("the power is back")))?;
+        let prompt = goes_on(&world, &id, "draft", &draft_of(2))?;
+        super::kept_words::in_order(
+            &prompt,
+            &[
+                "say why it is read once",
+                "say what a drive is",
+                "the power is back",
+            ],
+        )?;
+        ensure!(
+            !prompt.contains("Draft cache."),
+            "the prompt is a fresh agent's: {prompt}"
+        );
+        ensure_eq!(
+            prompt.matches("say why it is read once").count(),
+            1,
+            "how often the prompt gives the first note"
+        );
+    }
+    Ok(())
+}
+
+fn a_crashed_talk_hears_of_the_round(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting_again(&world)?;
+    lost_in_its_turn(&world, &id, "draft", &draft_resumed(1, 1))?;
+    round_ends(&world, &id, dropped);
+    ensure_eq!(
+        (world.stage_state(&id, "draft"), untold(&world, &id)?.len()),
+        (Some(StageState::Lost), 1),
+        "draft once ada dropped a@1, and the answers not told"
+    );
+    taken(&retried(&world, &id, Some("take the other way")))?;
+    let prompt = goes_on(&world, &id, "draft", &draft_of(2))?;
+    super::kept_words::in_order(
+        &prompt,
+        &["- dropped by ada in entry 14: a@1", "take the other way"],
+    )?;
+    ensure_eq!(untold(&world, &id)?, vec![], "the answers not told");
+    Ok(())
+}
+
+fn a_refused_retry_of_a_crashed_talk(_: &()) -> Outcome {
+    let world = World::new();
+    let id = sent_back_in_an_elaboration(&world)?;
+    world.settle(&id);
+    lost_in_its_turn(&world, &id, "draft", &draft_resumed(1, 1))?;
+    world
+        .terminal
+        .refuse_kind("agent", "agent is not installed");
+    refused(&retried(&world, &id, Some("the power is back")))?;
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Refused),
+        "draft while the terminal starts no agent"
+    );
+    world.restarts_as_it_stood(&id)?;
+    world.terminal.start_kind("agent");
+    taken(&retried(&world, &id, None))?;
+    let prompt = goes_on(&world, &id, "draft", &draft_of(2))?;
+    super::kept_words::in_order(
+        &prompt,
+        &[
+            "say why it is read once",
+            "say what a drive is",
+            "the power is back",
+        ],
+    )
+}
+
+/// `stage` ended short in flume's words that its session does not go on, and
+/// the start `next` was not made, a restart and two settles later too.
+fn stands_with_its_session_gone(
+    world: &World,
+    id: &PlaceId,
+    stage: &str,
+    next: &Identity,
+) -> Outcome {
+    for restarts in [false, true] {
+        if restarts {
+            world.restarts_as_it_stood(id)?;
+            world.host.advance(60);
+            world.settle(id);
+            world.settle(id);
+        }
+        let held = stage_of(world, id, stage)?;
+        let words = held.end.and_then(|end| end.words).unwrap_or_default();
+        ensure!(words.starts_with(SESSION_GONE), "{stage}'s end: {words}");
+        ensure!(words.contains("flume retry"), "{stage}'s end: {words}");
+        ensure_eq!(
+            (held.state, world.terminal.opened(next).is_none()),
+            (StageState::EndedShort, true),
+            format!("{stage}'s state, and whether no new agent started")
+        );
+    }
+    Ok(())
+}
+
+fn a_crashed_talk_whose_session_is_gone(_: &()) -> Outcome {
+    for claims in [true, false] {
+        let world = World::new();
+        let (id, stage, who, next) = match claims {
+            true => (
+                sent_back_in_an_elaboration(&world)?,
+                "draft",
+                draft_resumed(1, 1),
+                draft_of(2),
+            ),
+            false => (
+                talking_in(&world, true, Some(ELABORATION))?,
+                "conclude",
+                conclude_of(1),
+                conclude_of(2),
+            ),
+        };
+        world.settle(&id);
+        lost_in_its_turn(&world, &id, stage, &who)?;
+        let gone = "its conversation's transcript cannot be read";
+        world
+            .agent
+            .carry_to(FakeAgent::LOGIN, Carry::No { why: gone.into() });
+        let why = refused(&retried(&world, &id, Some("the power is back")))?;
+        ensure!(
+            why.contains(SESSION_GONE) && why.contains(gone),
+            "the retry's answer: {why}"
+        );
+        stands_with_its_session_gone(&world, &id, stage, &next)?;
+
+        taken(&retried(&world, &id, None))?;
+        let start = stage_of(&world, &id, stage)?.start.ok_or("no start")?;
+        ensure_eq!(
+            (&start.identity, start.start_record.session.as_deref()),
+            (&next, None),
+            format!("{stage}'s start at one more retry, and its session")
+        );
+        let prompt = world.prompt(&id, &next).ok_or("the new agent's prompt")?;
+        if claims {
+            super::kept_words::in_order(
+                &prompt,
+                &["say why it is read once", "the power is back"],
+            )?;
+        }
+        ensure_eq!(
+            prompt.matches("the power is back").count(),
+            1,
+            "how often the new agent is given the first retry's words"
+        );
+    }
+    Ok(())
+}
+
+fn a_carried_start_of_a_crashed_talk(_: &()) -> Outcome {
+    let world = World::new();
+    let id = sent_back_in_an_elaboration(&world)?;
+    world.settle(&id);
+    lost_in_its_turn(&world, &id, "draft", &draft_resumed(1, 1))?;
+    world.agent.carried_starts_end();
+    taken(&retried(&world, &id, Some("the power is back")))?;
+    world.host.advance(60);
+    world.settle(&id);
+    stands_with_its_session_gone(&world, &id, "draft", &draft_of(3))?;
+
+    taken(&retried(&world, &id, None))?;
+    let start = stage_of(&world, &id, "draft")?.start.ok_or("no start")?;
+    ensure_eq!(
+        (&start.identity, start.start_record.session.as_deref()),
+        (&draft_of(3), None),
+        "draft's start at one more retry, and its session"
+    );
+    let prompt = world.prompt(&id, &draft_of(3)).ok_or("its prompt")?;
+    super::kept_words::in_order(&prompt, &["say why it is read once", "the power is back"])
+}
+
+fn a_talk_of_claims_brought_back_bare(_: &()) -> Outcome {
+    let world = World::new();
+    let id = sent_back_in_an_elaboration(&world)?;
+    world.settle(&id);
+    let who = draft_resumed(1, 1);
+    world.agent.set_turn(&who, TurnRead::UnderWay);
+    let closed = world.terminal.log.count("close");
+    world.terminal.forget_all();
+    world.agent.bring_back_bare(&who);
+    world.restart();
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (draft.state, draft.end.map(|end| end.left_in_pane)),
+        (StageState::Lost, Some(true)),
+        "draft, and whether the agent was left in its pane"
+    );
+    taken(&retried(&world, &id, None))?;
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "draft"),
+            world.terminal.opened(&draft_of(2)).is_none(),
+            world.terminal.log.count("close") - closed,
+        ),
+        (Some(StageState::WaitingForRoom), true, 0),
+        "draft beside that agent, whether none started, and the agents closed"
+    );
+    world.terminal.kill(&who);
+    world.host.advance(60);
+    world.settle(&id);
+    goes_on(&world, &id, "draft", &draft_of(2)).map(drop)
+}
+
+fn a_talk_cut_off_again_goes_on(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = drafting_in(&world, paper(false), Some(ELABORATION))?;
+    world.answers(&id, FakeClaimStore::waiting(&["a@1"]));
+    lost_in_its_turn(&world, &id, "draft", &draft_of(1))?;
+    world.terminal.works_once_sent();
+    accepted_now(&world, &id);
+    world.settle(&id);
+    let resumed = draft_resumed(1, 1);
+    world.agent.set_turn(&resumed, TurnRead::UnderWay);
+    world.terminal.kill(&resumed);
+    world.host.advance(60);
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    let words = draft.end.and_then(|end| end.words).unwrap_or_default();
+    ensure!(
+        words.contains("cut off again") && words.contains("goes on with its session"),
+        "draft's end: {words}"
+    );
+    taken(&retried(&world, &id, None))?;
+    goes_on(&world, &id, "draft", &draft_of(2)).map(drop)
+}
+
+fn a_crashed_stage_of_claims_that_is_no_talk(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = drafting(&world, false)?;
+    lost_in_its_turn(&world, &id, "draft", &draft_of(1))?;
+    taken(&retried(&world, &id, None))?;
+    let start = stage_of(&world, &id, "draft")?.start.ok_or("no start")?;
+    ensure_eq!(
+        (&start.identity, start.start_record.session.as_deref()),
+        (&draft_of(2), None),
+        "draft's start once it was retried, and its session"
+    );
+    Ok(())
 }
 
 fn a_talk_of_an_elaboration_waits(_: &()) -> Outcome {

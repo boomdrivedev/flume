@@ -79,6 +79,7 @@ happens:
 | `<stage> agent outlives its start` | the start closed never begun, and past the stage's limit its agent is not quiet, or the terminal has not answered whether it runs; it holds its room, and flume does not end it ([an agent that outlives its start](#an-agent-that-outlives-its-start)) |
 | `<stage> lost` | the agent stopped with nothing delivered; a conversation's goes on in its session at a retry ([a lost conversation](#a-lost-conversation)) |
 | `<stage> idle, ended short by flume` | the agent stayed quiet past the stage's limit with nothing delivered and nothing said, so flume ended the stage short needing an answer, in its words; the inbox adds `clear: flume retry <place>`, the one command that clears it, and the agent is kept open for an answer as for a stop-short |
+| `<stage>'s session does not go on, ended short by flume` | a retry of an elaboration's lost talk could not go on in its session; its words say why, and one more retry starts a new agent |
 | `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered |
 | `submission landed <commit>` | the merge queue landed the place's work |
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
@@ -811,6 +812,11 @@ they sent is lost. A drop or a done of the place keeps its worktree
 while a process runs its conversation, `kept while its session runs`,
 naming the process. A retry of a lost stage that is not a conversation
 starts afresh from what its place holds.
+
+The talk of an open [elaboration](/guides/elaborations/) is a conversation here,
+also where it delivers claims. Where its session can't go on, flume starts no
+new agent at that retry: the talk ends short and says why, and one more retry
+starts it anew.
 
 ## An agent that outlives its start
 

@@ -38,6 +38,7 @@ use crate::acts::{asked, Answering, Taking};
 use crate::machine::asks::requests::{LeftInPane, SessionAnswered, SessionEnded, SessionLetGo};
 use crate::reading::AgentReading;
 use crate::start::Starts;
+use crate::talk_round::talks;
 use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 
@@ -200,7 +201,7 @@ impl Engine {
         let Some(by) = self.let_go_by(id, kept, &reading, hibernates) else {
             return false;
         };
-        let conversation = held.declared(kept.index).talk();
+        let conversation = talks(held, kept.index);
         let left = conversation && self.bare(id, start, &reading).is_some();
         self.ask(
             id,
@@ -291,7 +292,7 @@ impl Engine {
         }
         let reading = self.read_agent(id, start);
         if let Some(stands) = self.bare(id, start, &reading) {
-            if held.declared(kept.index).talk() {
+            if talks(&held, kept.index) {
                 // An agent the terminal brought back in a conversation's
                 // pane is left there, sent nothing and never ended by a
                 // settle: a person may be at it

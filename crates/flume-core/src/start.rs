@@ -1060,6 +1060,23 @@ impl Engine {
             None => self.left_holds(id, &read.state.stages[index]),
         }
         .or(copies);
+        // Its caller is told, and flume starts it anew only at a further ask
+        // (a-lost-stage-waits-for-its-caller).
+        let gone = after.as_ref().filter(|after| {
+            let settled = asked || !after.carry;
+            settled && resume.is_none() && crate::uncarried::stops(&read.state, index, after)
+        });
+        if let Some(after) = gone.filter(|_| session.is_none()) {
+            let not = conversation.as_ref().and_then(|of| of.why.as_deref());
+            let why = not.unwrap_or(CARRIES_NONE);
+            let words = words.as_deref();
+            let ended = self.end_session_gone(id, &read.state, index, after, words, why);
+            return Err(match ended {
+                Ok(words) => Start::Over(words),
+                Err(why) => Start::Unrecorded(why),
+            }
+            .into());
+        }
         let fresh = if lost {
             Some(then_words(StartReason::Lost.words(), words.as_deref()))
         } else if hibernated {

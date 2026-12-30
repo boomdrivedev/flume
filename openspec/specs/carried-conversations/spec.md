@@ -34,12 +34,13 @@ start, read under the room lock after the account is chosen (145, 146,
 ### Requirement: Only a start after a spent agent or a lost conversation carries one
 
 No start but the one that follows an agent stopped at its account's
-usage limit, the one a caller's retry makes of a conversation's stage
-reported lost, and a resume of a hibernating stage SHALL carry a
-conversation, and each SHALL carry only that agent's. A retry of any
+usage limit, the one a caller's retry makes of a lost conversation's
+stage, and a resume of a hibernating stage SHALL carry a
+conversation, each only that agent's. A retry of any
 other stage, a hibernating one among them, a fix round, a start after
 one begun without its settings and every start of another stage SHALL
-carry none (30, 49, 146, 212, 213).
+carry none (30, 49, 146, 212, 213). An open elaboration's
+stage of claims counts as a conversation.
 
 #### Scenario: A retry carries nothing
 
@@ -111,7 +112,8 @@ its record, SHALL not be delivered: its agent SHALL be ended once quiet
 and the stage started afresh at once, carrying nothing, counting no
 bound and waiting on no caller, its words those its cause gives, a spent
 agent's with what its stage was told before after them, or a lost conversation's with the retry's after them, and status
-saying why (35, 49, 112, 146, 161).
+saying why (35, 49, 112, 146, 161). An open elaboration's talk SHALL
+end short instead.
 
 #### Scenario: No such conversation
 
@@ -207,10 +209,10 @@ record names (30, 45, 49, 161, 179).
 Where the profile answers that its program cannot carry a lost
 conversation to the account the start takes, or offers no carry, the
 stage SHALL start afresh with its prompt as for any retry, flume's words
-that its earlier agent was lost and its conversation could not be
-carried, and that what it committed and left is in the place, standing
-before the retry's words as its words. Status SHALL say why, naming any
-variable by its name alone (49, 56, 179; core.30).
+that its earlier agent was lost, its conversation could not be
+carried and what it left is in the place standing before the retry's. Status SHALL say why, naming any
+variable by its name alone (49, 56, 179; core.30). An open elaboration's
+talk SHALL end short instead.
 
 #### Scenario: Its transcript gone
 

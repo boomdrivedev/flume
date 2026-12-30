@@ -21,7 +21,7 @@ family!(
     // Its prompt.
     AgentStarted, PromptReceived, BegunAfter, SendingClaimed, SendingTaken, FailureAdded,
     // A stage that starts afresh, or resumes.
-    WaitsAgain, UncarriedRead, UnsettledRead, ResumeWaits,
+    WaitsAgain, UncarriedRead, SessionGone, UnsettledRead, ResumeWaits,
     // What a settle reads of its agent.
     AgentRead, IdleOver, IdleBegun, ReadOut, AgentsWaiting, ObservationsRecorded, UnreadReported,
     OwnWorkReported, OutlivesBegun, OutlivesReported, SessionReadAgain,

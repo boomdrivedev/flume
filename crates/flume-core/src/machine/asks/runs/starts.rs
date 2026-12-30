@@ -1312,6 +1312,47 @@ impl Decides for UncarriedRead {
     }
 }
 
+/// The session of the talk at `index`, which waits for room to go on after
+/// `after`, does not go on: it ends short as `end` says
+/// (a-lost-stage-waits-for-its-caller). It answers whether it was ended now.
+#[derive(Clone, Debug)]
+pub(crate) struct SessionGone {
+    pub index: usize,
+    pub after: CarryFrom,
+    pub end: StageEnd,
+}
+
+impl Decides for SessionGone {
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        let ends: Vec<EndKey> = held.ends.iter().map(|end| end.of.end_key()).collect();
+        let stage = &mut held.stages[self.index];
+        let carry = stage.room.as_ref().and_then(|room| room.carry.as_ref());
+        if stage.state != StageState::WaitingForRoom || carry != Some(&self.after) {
+            return Step::Keep(false);
+        }
+        // An end of its own beside the question that the same start stopped with.
+        if let Some(start) = stage.start.as_mut() {
+            let key = |answered| EndKey::Stage {
+                stage: stage.name.clone(),
+                start: start.n,
+                state: StageState::EndedShort,
+                answered,
+            };
+            while ends.contains(&key(start.answered)) {
+                start.answered += 1;
+            }
+        }
+        stage.room = None;
+        stage.wait_recorded = None;
+        stage.untaken = None;
+        stage.state = StageState::EndedShort;
+        stage.end = Some(self.end.clone());
+        Step::Write(true)
+    }
+}
+
 /// The agent of the start numbered `start`, of the stage at `index`, was
 /// read begun without its settings, as `unsettled` says. It is recorded
 /// once. The answer is the place's state then, and whether the stage's

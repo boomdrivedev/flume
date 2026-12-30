@@ -79,6 +79,13 @@ goes on in its session with the notes.
 However long the talk is quiet, also before it proposed anything, it's idle:
 flume never reports it stuck, and ends it only at the close.
 
+Where the agent crashes, or its computer starts again, the talk reads lost, and
+`flume retry` goes on in its session, whatever the talk delivers. The agent gets
+what you did in the round meanwhile, the notes that it didn't answer, and your
+words. Where that session can't go on, the talk ends short and says why, and no
+new agent starts. One more `flume retry` starts a new one, with the notes and the
+words that waited.
+
 [In an elaboration](/guides/kinds/#in-an-elaboration) has the whole table.
 
 ## The talk goes on

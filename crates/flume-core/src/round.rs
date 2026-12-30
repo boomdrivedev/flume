@@ -178,6 +178,17 @@ pub(crate) fn gave_no_answer(end: &StageEnd) -> bool {
     end.no_round_on.is_some() && end.words.as_ref().is_some_and(said)
 }
 
+/// Why the session of a stage does not go on by itself whose agent was cut off
+/// again after the accept that resumed it.
+const CUT_OFF_AGAIN: &str = "it was cut off again after that accept resumed it";
+
+/// Whether `end` is that of a stage that flume ended short since its agent was
+/// cut off again, whose session is there still.
+pub(crate) fn cut_off_again(end: &StageEnd) -> bool {
+    let said = |words: &String| words.contains(CUT_OFF_AGAIN);
+    cut_off(end) && end.words.as_ref().is_some_and(said)
+}
+
 /// What the agent of `stage` had proposed before it was cut off, where the
 /// stage waits for room to go on in that agent's session alone; none for any
 /// other.
@@ -337,7 +348,8 @@ impl Engine {
             RoundEnd::Dropped => ends,
             RoundEnd::SentBack => !stopped,
             RoundEnd::Accepted => {
-                let ended = stage.end.as_ref().is_some_and(cut_off) && took(stage, entry);
+                let stands = |end| cut_off(end) || crate::uncarried::session_gone(end);
+                let ended = stage.end.as_ref().is_some_and(stands) && took(stage, entry);
                 (came && ends) || !(came || stopped || ended)
             }
         });
@@ -622,8 +634,7 @@ impl Engine {
         };
         let proposed = acts_words(acts);
         if took(&held.stages[index], entry) {
-            let why = "it was cut off again after that accept resumed it";
-            return self.end_cut_off(id, held, index, &proposed, why);
+            return self.end_cut_off(id, held, index, &proposed, CUT_OFF_AGAIN);
         }
         let words = accepted_words(&by, acts);
         let taken = Resuming::CutOff { entry, proposed };
@@ -663,8 +674,13 @@ impl Engine {
         };
         let origin = self.round_named(held);
         let stage = &held.stages[index].name;
+        // Its session is there still, and the retry of a talk goes on with it.
+        let again = match why == CUT_OFF_AGAIN && open_claims(held, index) {
+            true => "goes on with its session".to_string(),
+            false => format!("starts {stage} again with a fresh agent"),
+        };
         let words = format!(
-            "flume ended {stage} short: {WAS_CUT_OFF}, and its session does not go on, since {why}. What it had proposed on {origin} is decided and stands: {proposed}. More may be missing. To clear it, run `{}`, which starts {stage} again with a fresh agent.",
+            "flume ended {stage} short: {WAS_CUT_OFF}, and its session does not go on, since {why}. What it had proposed on {origin} is decided and stands: {proposed}. More may be missing. To clear it, run `{}`, which {again}.",
             crate::ends::clear_command(held, stage)
         );
         let end = StageEnd {

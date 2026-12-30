@@ -28,6 +28,7 @@ use crate::question_moves::MemberMove;
 use crate::reading::{tree_at, Facts};
 use crate::start::{headed, Start, Starts};
 use crate::status::{merge_queue_by, waiting_on};
+use crate::talk_round::{elaborates, talks};
 use crate::{Act, Answer, Engine, PlaceLanded, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
 use std::time::{Duration, Instant};
@@ -448,7 +449,7 @@ impl Engine {
             return Ok(None);
         };
         let held = read.state;
-        if held.declared(index).talk() {
+        if talks(&held, index) {
             return Ok(None);
         }
         let stage = &held.stages[index];
@@ -859,7 +860,7 @@ impl Engine {
         // any process that runs its session, are left as they are
         // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
         let lost = index
-            .filter(|&index| held.declared(index).talk() && carries_lost(&held.stages[index]))
+            .filter(|&index| talks(&held, index) && carries_lost(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
         // A conversation closed never begun, or not started since, whose
@@ -868,7 +869,7 @@ impl Engine {
         // conversation, and its start waits while that agent stands
         // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
         let left = index
-            .filter(|&index| held.declared(index).talk() && left_beside(&held.stages[index]))
+            .filter(|&index| talks(&held, index) && left_beside(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
         // A quiet talk that did not answer the notes of a send back is sent
@@ -947,17 +948,17 @@ impl Engine {
             (Some(key), Some(words)) => Some(given_words(&held, key, answering.act(), &words)),
             (_, words) => words,
         };
-        // Any other session that is started again is given the notes that no
-        // agent answered yet.
-        let runs = |index: &usize| {
-            let declared = held.declared(*index);
-            declared.talk() || declared.proposes()
+        // The talk of an elaboration hears of the round as it stands now.
+        let untold = match index.filter(|&index| elaborates(&held, index)) {
+            Some(_) => self.untold(&held),
+            None => vec![],
         };
-        let words = match index.filter(runs).filter(|_| refused_resume.is_none()) {
-            Some(_) => match self.notes_owed(&held) {
-                Some(notes) => Some(crate::start::then_words(notes, words.as_deref())),
-                None => words,
-            },
+        let words = match index {
+            Some(index) => {
+                let resumes = refused_resume.as_ref();
+                let resumes = resumes.and_then(|kept| kept.words.as_deref());
+                self.words_again(&held, index, resumes, &untold, words)
+            }
             None => words,
         };
         let given = words.is_some();
@@ -1001,8 +1002,9 @@ impl Engine {
                         cause: kept.cause,
                         carry: true,
                         why: None,
-                        resumed_by: (kept.cause == CarryCause::Hibernated)
-                            .then_some(ResumedBy::Caller),
+                        // None says that a retry goes on with it, and no
+                        // resume ([`crate::uncarried::stops`]).
+                        resumed_by: None,
                     }),
                     ..RoomWait::default()
                 })
@@ -1048,6 +1050,9 @@ impl Engine {
             Ok(taken) => taken == Some(true),
             Err(why) => return refused(why),
         };
+        if !untold.is_empty() {
+            self.told_in_a_resume(place, &untold);
+        }
         let Some(index) = index else {
             return match self.submit_asked(place, held.submission.submits) {
                 Submitted::Made => self.acted(Act::Retry, place),
@@ -2786,6 +2791,8 @@ pub(crate) fn asked_back_words(words: &str, id: &str) -> String {
 /// conversation as a lost one's: the stage reported lost, or its agent
 /// kept open for its answer let go ended, or an agent the terminal brought
 /// back bare left in its pane, either lost with its terminal or its host.
+/// So does a talk that flume ended short since its agent was cut off again
+/// after the accept that resumed it.
 /// So does one that waits already to carry its last start's conversation
 /// as a lost one's, its earlier retry's, or that stands not reached with
 /// that wait refused by the store.
@@ -2800,11 +2807,11 @@ fn carries_lost(stage: &StageHeld) -> bool {
             .is_some_and(|(carry, start)| {
                 carry.cause == CarryCause::Lost && carry.start == start.identity
             }),
-        StageState::EndedShort => stage
-            .end
-            .as_ref()
-            .and_then(|end| end.closed)
-            .is_some_and(|closed| closed.by == ClosedBy::AgentEnded || closed.left_in_pane),
+        StageState::EndedShort => stage.end.as_ref().is_some_and(|end| {
+            let closed =
+                |closed: SessionClosed| closed.by == ClosedBy::AgentEnded || closed.left_in_pane;
+            crate::round::cut_off_again(end) || end.closed.is_some_and(closed)
+        }),
         _ => false,
     }
 }

@@ -318,9 +318,22 @@ impl Engine {
             cause,
             words: words.map(Into::into),
         };
-        let text = serde_json::to_string(&kept).map_err(|why| why.to_string())?;
+        self.write_resume(place, &kept)
+    }
+
+    /// Writes `kept` in the own folder of `place`.
+    pub(crate) fn write_resume(&self, place: &PlaceId, kept: &ResumeKept) -> Result<(), String> {
+        let text = serde_json::to_string(kept).map_err(|why| why.to_string())?;
         let path = format!("{}/{RESUME}", self.store.folder(place));
         self.store.write_file(place, &path, &text)
+    }
+
+    /// What [`Engine::keep_resume`] kept of the place, none where it kept
+    /// nothing.
+    pub(crate) fn resume_kept(&self, place: &PlaceId) -> Option<ResumeKept> {
+        let path = format!("{}/{RESUME}", self.store.folder(place));
+        let text = self.store.read_file(place, &path)?;
+        serde_json::from_str(&text).ok()
     }
 
     /// The resume of the stage at `index` of `held` that was refused, whose
@@ -332,10 +345,7 @@ impl Engine {
         if stage.state != StageState::Refused || !start.exited() {
             return None;
         }
-        let id = &held.place.id;
-        let path = format!("{}/{RESUME}", self.store.folder(id));
-        let text = self.store.read_file(id, &path)?;
-        let kept: ResumeKept = serde_json::from_str(&text).ok()?;
+        let kept = self.resume_kept(&held.place.id)?;
         (kept.start == start.identity).then_some(kept)
     }
 
