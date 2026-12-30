@@ -539,6 +539,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_talk_cut_off_again_goes_on,
         },
         Scenario {
+            name: "proposing stages: A talk whose account is spent while it asks: draft, of an open elaboration, waits on its answer as its account is spent, and its agent is let go; the answer goes on in draft's session under the pool's other account, its prompt the question and the answer",
+            cites: &["42", "49", "145"],
+            run: a_talk_whose_account_is_spent_while_it_asks,
+        },
+        Scenario {
             name: "proposing stages: A crashed stage of claims that is no talk: draft, of a place of no elaboration, was lost in its turn, and a retry starts it with a fresh agent that goes on with no session",
             cites: &["45", "49"],
             run: a_crashed_stage_of_claims_that_is_no_talk,
@@ -4683,6 +4688,64 @@ fn a_talk_cut_off_again_goes_on(_: &()) -> Outcome {
     );
     taken(&retried(&world, &id, None))?;
     goes_on(&world, &id, "draft", &draft_of(2)).map(drop)
+}
+
+/// The question that draft asks before its account is spent.
+const WHICH_STORE: &str = "Which store holds the log?";
+
+/// The paper place `cache` of an elaboration, on the first of two accounts,
+/// whose draft asked [`WHICH_STORE`] and was let go as that account was spent
+/// for two hours. `reached` says whether the other account reaches its session.
+fn spent_while_asking(world: &World, reached: bool) -> Result<PlaceId, String> {
+    let own = Carry::Yes {
+        session: "s-1".into(),
+    };
+    let other = match reached {
+        true => own.clone(),
+        false => Carry::No {
+            why: super::account_pools::UNREACHED.into(),
+        },
+    };
+    super::account_pools::fill_first_at_homes(world);
+    let home = super::account_pools::home;
+    world.agent.set_session(&draft_of(1), "s-1");
+    world.agent.carry_to(&home("work-1"), own);
+    world.agent.carry_to(&home("work-2"), other);
+    let id = drafting_in(world, paper(false), Some(ELABORATION))?;
+    let who = draft_of(1);
+    let needs = StopKind::NeedsAnswer;
+    super::open_sessions::stops_short(world, &id, 0, &who, WHICH_STORE, needs)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.settle(&id);
+    let until = world.host.now() + 2 * 60 * 60;
+    super::account_pools::spent(world, "work", "work-1", until);
+    world.settle(&id);
+    let draft = stage_of(world, &id, "draft")?;
+    let closed = draft.end.and_then(|end| end.closed);
+    ensure_eq!(
+        (
+            draft.state,
+            closed.map(|closed| (closed.by, closed.ended_at.is_some())),
+        ),
+        (StageState::EndedShort, Some((ClosedBy::AccountSpent, true)),),
+        "draft once its account was spent, and how its agent was let go"
+    );
+    Ok(id)
+}
+
+fn a_talk_whose_account_is_spent_while_it_asks(_: &()) -> Outcome {
+    let world = World::new();
+    let id = spent_while_asking(&world, true)?;
+    world.restarts_as_it_stood(&id)?;
+    taken(&retried(&world, &id, Some("the host's store")))?;
+    let prompt = goes_on(&world, &id, "draft", &draft_of(2))?;
+    super::kept_words::in_order(&prompt, &[WHICH_STORE, "the host's store"])?;
+    ensure_eq!(
+        account_of(&world, &id, "draft"),
+        on("work", "work-2"),
+        "the account that draft goes on under"
+    );
+    Ok(())
 }
 
 fn a_crashed_stage_of_claims_that_is_no_talk(_: &()) -> Outcome {

@@ -873,8 +873,13 @@ impl Engine {
         // ended. An agent that the terminal brought back in its pane, and
         // any process that runs its session, are left as they are
         // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-        let lost = index
-            .filter(|&index| talks(&held, index) && carries_lost(&held.stages[index]))
+        // So does the talk of an open elaboration whose agent was let go while
+        // it asked, which is ended first where it still runs.
+        let conversation =
+            index.filter(|&index| talks(&held, index) && carries_lost(&held.stages[index]));
+        let let_go = index.filter(|&index| conversation.is_none() && let_go_asking(&held, index));
+        let lost = conversation
+            .or(let_go)
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
         // A conversation closed never begun, or not started since, whose
@@ -903,7 +908,7 @@ impl Engine {
         let entry = index.and_then(|at| entry_at(&held, at));
         let keeps = |held: &HeldState, at: usize| {
             if Some(at) == index {
-                return lost.is_some() || left.is_some() || refused_resume.is_some();
+                return conversation.is_some() || left.is_some() || refused_resume.is_some();
             }
             held.chart.is_some() && entry.is_some() && entry_at(held, at) == entry
         };
@@ -2815,6 +2820,18 @@ fn carries_lost(stage: &StageHeld) -> bool {
         }),
         _ => false,
     }
+}
+
+/// Whether the stage at `index` is the talk of an open elaboration whose agent
+/// flume let go while it waited on its answer, since its account was spent or
+/// its time passed: its retry goes on with that session, as a lost one's does
+/// (a-lost-stage-waits-for-its-caller).
+fn let_go_asking(held: &HeldState, index: usize) -> bool {
+    let stage = &held.stages[index];
+    let closed = stage.end.as_ref().and_then(|end| end.closed);
+    stage.state == StageState::EndedShort
+        && closed.is_some_and(|of| matches!(of.by, ClosedBy::AccountSpent | ClosedBy::Time))
+        && elaborates(held, index)
 }
 
 /// Whether an agent the terminal brought back was left for a person in the

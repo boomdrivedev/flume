@@ -658,7 +658,7 @@ A retry of a stage that ended short with no answer to the notes SHALL go on with
 
 ### Requirement: A retry of a crashed talk goes on in its session
 
-A retry of an open elaboration's talk that was lost, also one that delivers claims, SHALL go on in its session, as a lost conversation's does: after its agent's crash, a restart of its computer or a refused start. Its prompt SHALL give what the person did in the round that the agent has not heard of, the notes that got no answer, and the retry's words last, each once (`a-lost-stage-waits-for-its-caller`).
+A retry of an open elaboration's talk that was lost, also one that delivers claims, SHALL go on in its session, as a lost conversation's does: after its agent's crash, a restart of its computer, a refused start, or the end of its agent while it asked, as its account was spent. Its prompt SHALL give what the person did in the round that the agent has not heard of, the notes that got no answer, and the retry's words last, each once (`a-lost-stage-waits-for-its-caller`).
 
 #### Scenario: A talk of claims lost in its turn
 
@@ -684,6 +684,11 @@ A retry of an open elaboration's talk that was lost, also one that delivers clai
 
 - **WHEN** draft was cut off again after the accept that resumed it, and is retried
 - **THEN** its session goes on
+
+#### Scenario: Its account is spent while it asks
+
+- **WHEN** draft waits on its answer, its account is spent and its agent is let go, and its caller retries it with the answer
+- **THEN** its session goes on under the pool's other account, its prompt the question and then the answer
 
 #### Scenario: A stage of claims that is no talk
 
