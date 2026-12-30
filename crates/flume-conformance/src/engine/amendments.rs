@@ -495,13 +495,27 @@ fn a_store_that_is_behind(_: &()) -> Outcome {
     let id = fix_for(&world, "one", &["ops"])?;
     let before: Vec<u32> = VERSIONS.iter().copied().filter(|of| *of < 10).collect();
     world.drive.speak(&before);
-    match world.engine().amend(&id, &amendment('a', None)) {
-        Err(Unanswered::Fault(why)) => {
-            ensure!(why.contains(LOCAL_DRIVE) && why.contains("10"), "{why}");
+    let events = world.drive.events();
+    // The store stays behind through each ask and each settle, and the
+    // agent works on.
+    for _ in 0..2 {
+        match world.engine().amend(&id, &amendment('a', None)) {
+            Err(Unanswered::Fault(why)) => {
+                ensure!(why.contains(LOCAL_DRIVE) && why.contains("10"), "{why}");
+            }
+            other => return Err(format!("the answer: {other:?}")),
         }
-        other => return Err(format!("the answer: {other:?}")),
+        settles(&world, &id, 2);
+        let status = world.status(&id)?;
+        ensure_eq!(status.amendments, vec![], "status's amendments");
+        ensure_eq!(kept_at(&world, &id), vec![], "the amendments kept");
+        ensure_eq!(world.drive.events(), events, "the events of the store");
+        let state = world.stage_state(&id, "code");
+        ensure_eq!(state, Some(StageState::Begun), "the code stage");
+        ensure_eq!(world.terminal.log.count("open"), 1, "the agents opened");
+        ensure_eq!(world.terminal.log.count("close"), 0, "the agents closed");
     }
-    ensure_eq!(kept_at(&world, &id), vec![], "the amendments kept");
+    // Its next move is a write, which the store takes once it caught up.
     world.drive.speak(VERSIONS);
     world.queue.plan_submits(vec![Plan::Hold]);
     deliver_fix(&world, &id);

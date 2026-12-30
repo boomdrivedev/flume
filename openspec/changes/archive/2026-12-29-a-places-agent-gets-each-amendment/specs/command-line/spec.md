@@ -11,9 +11,14 @@
 - **WHEN** the end-to-end test `amend_keeps_a_whole_amendment_and_answers_in_the_published_form` amends a running place two times with one file whose `made_by` and `follows` name ids
 - **THEN** both print `{"answer":"kept","queued":false}` and exit 0, and `flume status <place> --json` gives in `amendments` the file's object once, equal to it
 
+#### Scenario: Work in the merge queue
+
+- **WHEN** the end-to-end test `amend_says_that_queued_work_can_land_without_it` amends a place whose submission the merge queue holds open, once with `--json` and once without
+- **THEN** the first prints `{"answer":"kept","queued":true}`, the second says that no agent has the amendment and that the work is in the merge queue and can land without it, and each exits 0
+
 #### Scenario: Work that ended
 
-- **WHEN** the same test amends a place that was dropped and is still held
+- **WHEN** the test `amend_keeps_a_whole_amendment_and_answers_in_the_published_form` amends a place that was dropped and is still held
 - **THEN** it prints `{"answer":"refused","reason":"ended"}` and exits 1
 
 #### Scenario: A place with no unit

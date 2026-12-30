@@ -85,8 +85,8 @@ Where the drive's store does not take the version that holds `AmendmentKept`, Fl
 
 #### Scenario: A store that is behind
 
-- **WHEN** the engine scenario `amendments: a store that does not take the events keeps none` amends a place whose fake drive store takes the versions before that one alone
-- **THEN** the amendment is refused naming the drive and the version, status gives no amendment, and the place's next stage starts
+- **WHEN** the engine scenario `amendments: a store that does not take the events keeps none` amends a running place two times, each time with settles after it, while its fake drive store takes the versions before that one alone, and the store then takes them all
+- **THEN** each ask is refused naming the drive and the version; while the store is behind, status gives no amendment, the store holds no new event and the same agent runs on; and once the store takes them all, the place is submitted
 
 ### Requirement: A running agent gets an amendment as a message
 

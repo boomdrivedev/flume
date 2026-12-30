@@ -151,6 +151,49 @@ fn amend_keeps_a_whole_amendment_and_answers_in_the_published_form() {
 }
 
 #[test]
+fn amend_says_that_queued_work_can_land_without_it() {
+    // The merge queue holds the submission open, so the work stays queued
+    // for both forms of the answer.
+    let host = Host::new("amend-queued");
+    let kinds = kinds_file(&host, true);
+    let repository = repository("amend-queued", Some(HOLDING_QUEUE));
+    let log = host.scratch.path("queue.log");
+    let env = [(QUEUE_LOG, log.to_str().expect("the record's path"))];
+    let run = |words: &[&str]| host.stand_in(&repository.dir, words, &env);
+    let launched = run(&[
+        "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+    ]);
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    commit_in(&place, "code.txt");
+    let settles = host.flume_host_settles_of(&place);
+    host.end_agent(&place, "code", 1);
+    host.until_flume_host_settled(
+        &place,
+        settles,
+        || held_of(&host, &place)["submission"]["submits"].as_u64() == Some(1),
+        Duration::from_secs(30),
+    );
+
+    let file = host.scratch.path("amendment.json");
+    let amend = |given: &Value, more: &[&str]| {
+        std::fs::write(&file, given.to_string()).expect("the amendment");
+        let file = file.to_str().expect("a path");
+        run(&[&["amend", "fix--one", "--amendment", file], more].concat())
+    };
+    let ran = amend(&amendment("a", None), &["--json"]);
+    let queued = json!({"answer": "kept", "queued": true});
+    assert_eq!(answered(&ran, 0), queued);
+    let ran = amend(&amendment("b", Some("a")), &[]);
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    let printed = format!(
+        "kept the amendment {}: no agent has it: the work is in the merge queue and can land without it",
+        "b".repeat(32)
+    );
+    assert!(ran.text.contains(&printed), "{}", ran.text);
+}
+
+#[test]
 fn a_refusal_with_no_published_reason_is_flumes_own_answer() {
     // A place that flume does not hold is no fault of the amendment, so the
     // answer is flume's own, whose one key is `refused`.
