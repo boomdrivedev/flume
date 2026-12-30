@@ -161,12 +161,12 @@ flume host SHALL say in its log, once while it stays so, each offer, take or dec
 
 ### Requirement: An offer that names a saved commit is never begun anew in silence
 
-flume host SHALL decline an offer that names a saved commit, naming `repository` and, in its words, the commit, since flume fetches no saved commit yet. It SHALL start no place for it (`a-launch-granted-again-starts-from-its-base`).
+flume host SHALL decline an offer that names a saved commit, naming `blocked` and, in its words, the commit, since flume fetches no saved commit yet. It SHALL start no place for it (`a-launch-granted-again-starts-from-its-base`).
 
 #### Scenario: An offer that names a saved commit
 
 - **WHEN** the engine scenario `an_offer_of_a_saved_commit_is_declined` brings an offer of version 9 whose `saved` names a commit, on a host that keeps a branch of the same work
-- **THEN** the host declines it naming `repository` and the commit, launches nothing, and the kept branch stands as it stood
+- **THEN** the host declines it naming `blocked` and the commit, launches nothing, and the kept branch stands as it stood
 
 ### Requirement: A launch from a won take that flume refuses ends refused
 
@@ -206,7 +206,7 @@ flume host SHALL decline an open offer it cannot take by committing `v10.LaunchD
 
 ### Requirement: A decline says its cause apart from its reason
 
-Where the host lacks nothing and something else stands in the way, a decline's words SHALL open with that cause. Its `reason` SHALL be `blocked` for a branch, a saved commit, a base, settings, a folder, a merge queue or a change of the name, and `kind` for the name itself or a hold. flume host's log SHALL name a thing as lacking only where the host lacks it (`a-wait-or-a-failure-shows-where-the-person-acted`).
+Where something other than a lack is in the way, a decline's words SHALL open with it. Its `reason` SHALL be `blocked` for a branch, a saved commit, a base, settings, a folder, a merge queue, a change of the name or an older place that stands; `kind` for the name, a hold, or a kind that is here and cannot run; and `stream` for one that is here and runs no agent. flume host's log SHALL name a thing as lacking only where the host lacks it (`a-wait-or-a-failure-shows-where-the-person-acted`).
 
 #### Scenario: Each cause of a decline
 
@@ -240,6 +240,35 @@ flume host SHALL commit a decline of a lease only where no decline of its own of
 - **WHEN** the engine scenario `a_declined_offer_is_taken_once_it_can_be` declines an offer for `room`, decides the offers again with the stream still full, then ends the stream's running agent and decides them again
 - **THEN** the store holds one decline of the lease and then the host's take of it
 
+#### Scenario: Two things in turn
+
+- **WHEN** the engine scenario `a_lease_is_declined_once_for_each_thing` has a kept branch and a base that does not read stand in an offer's way in turn, twice, with a restart between, and in another run a change of the name on the base and then one that does not read
+- **THEN** the store holds two declines in each run, both `blocked`, one opening with each thing
+
+### Requirement: A failure that stays is declined
+
+A failure that says nothing of the launch, a merge queue or a branch that cannot be read, and an older place that still stands, SHALL be declined as `blocked` once it stood in an offer's way at each look for ten minutes, by flume host's memory, also over the launch's next lease (`a-host-declines-an-offer-once-for-each-lack-it-names`). Until then flume host SHALL leave the offer.
+
+#### Scenario: A merge queue that stays away
+
+- **WHEN** the engine scenario `a_failure_that_stays_is_declined` looks at an offer each minute while the merge queue cannot be read, then while its stream is full, then while the queue is away again, and then with nothing in the way
+- **THEN** the store holds no decline before ten minutes, then one of the queue and one for `room`, and then the host's take of the lease
+
+#### Scenario: A merge queue that read in between
+
+- **WHEN** the engine scenario `a_failure_that_went_stands_anew` has the queue away for nine minutes, back for one look with the stream full, and away again
+- **THEN** it is declined once it was away for ten minutes the second time
+
+#### Scenario: A failure over two leases
+
+- **WHEN** the engine scenario `a_failure_stands_over_two_leases` has the lease run out while the queue is away, and the launch offered at its next lease two minutes later
+- **THEN** the next lease is declined ten minutes after the queue was first found away
+
+#### Scenario: An old place that stays
+
+- **WHEN** the engine scenario `an_old_place_that_stays_is_declined` offers a launch at lease 2 while its place holds a file that is not committed, for twelve minutes, and then the file goes
+- **THEN** lease 2 is declined once, naming the file, and its place is launched once the file is gone
+
 ### Requirement: A lease's expiry is the newest offered at its number
 
 flume host SHALL read a lease's expiry as the newest expiry that the store offers its launch at the lease's number, so each renewal that planning makes moves it. flume host SHALL commit no renewal of its own (`planning-renews-a-taken-lease-while-its-host-is-alive`).
@@ -265,7 +294,7 @@ While its lease's expiry is at or before the host's clock, a place SHALL start n
 
 ### Requirement: A replaced lease drops its place
 
-Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`). While an older place of the launch cannot be dropped or stands untidied, flume host SHALL leave the newer lease, and SHALL say in its log and in status what it waits on.
+Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`). While an older place of the launch cannot be dropped or stands untidied, flume host SHALL leave the newer lease, saying what it waits on in its log and in status.
 
 #### Scenario: An offer at the next number
 
@@ -444,7 +473,7 @@ An offer's decision SHALL record no default branch. Where the offer names no bas
 
 ### Requirement: An offer waits while the merge queue cannot be read
 
-While the merge queue cannot be read for an offer's branch, flume host SHALL leave the offer untaken and undeclined, and SHALL leave a settled take with no place and no end. A settled take SHALL be left so too while the host's fetcher refuses the head of its base or the record of the repository's default branch; a base that its remote lacks SHALL end it refused. Each later look SHALL decide it again under its lease, and flume host's log SHALL say once why it waits.
+While the merge queue cannot be read for an offer's branch, flume host SHALL leave the offer untaken, and undeclined for its first ten minutes, and SHALL leave a settled take with no place and no end. A settled take SHALL be left so too while the host's fetcher refuses the head of its base or the record of the repository's default branch; a base that its remote lacks SHALL end it refused. Each later look SHALL decide it again under its lease, and flume host's log SHALL say once why it waits.
 
 #### Scenario: The merge queue away for some minutes
 
