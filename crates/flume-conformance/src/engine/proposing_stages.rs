@@ -1905,7 +1905,13 @@ fn a_round_of_an_earlier_place_of_the_same_name(_: &()) -> Outcome {
             draft.round.is_none(),
             world.stage_state(&id, "review"),
         ),
-        (StageState::Begun, true, true, Some(StageState::NotReached)),
+        // Idle for a day, the talk of an open elaboration sleeps.
+        (
+            StageState::Hibernating,
+            true,
+            true,
+            Some(StageState::NotReached),
+        ),
         "draft's state, whether it has no end and holds no round, and review"
     );
     let stands = world.status(&id)?.elaboration.map(|of| of.stands);
@@ -3036,6 +3042,7 @@ fn a_drop_takes_back_a_talks_drafts(_: &()) -> Outcome {
 fn an_earlier_place_with_unread_ends_holds_no_drafts(_: &()) -> Outcome {
     let world = World::new();
     let first = drafting_in(&world, paper(false), Some(ELABORATION))?;
+    lost_in_its_turn(&world, &first, "draft", &draft_of(1))?;
     dropped_now(&world, &first)?;
     world.settle(&first);
     let phase = world.held(&first).map(|held| held.phase);
@@ -3323,11 +3330,12 @@ fn the_origin_kept(_: &()) -> Outcome {
     world.settle(&id);
     world.host.advance(60);
     world.settle(&id);
-    // The first settle reads what draft proposed, then the round that it
-    // waits on; the second reads the round again.
+    // The first settle reads the rounds of the talk that goes on, what draft
+    // proposed, and then the round that it waits on; the second reads the
+    // round again.
     ensure_eq!(
         world.claim_store.log.of("round"),
-        vec![format!("round {ELABORATION} local"); 3],
+        vec![format!("round {ELABORATION} local"); 4],
         "the reads of the round"
     );
     Ok(())
@@ -3831,6 +3839,7 @@ fn a_quiet_talk_that_delivers_claims(_: &()) -> Outcome {
     let mut research = super::world::research_that_hibernates();
     research.stages[0].deliverables = vec![Deliverable::Claims];
     declaring(&world, vec![research]);
+    world.terminal.works_once_sent();
     launched(
         &world
             .engine
@@ -3972,7 +3981,7 @@ fn a_cut_off_agent_of_an_elaboration_stands_idle(_: &()) -> Outcome {
 /// works again, woken by a message that it confirmed.
 fn drafting_again(world: &World) -> Result<PlaceId, String> {
     let id = drafted_for_an_elaboration(world)?;
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     world.message(&id, "ops", "say more of the cache")?;
     world.confirm_every(&world.address(&id)?);
     world.host.advance(60);
@@ -4101,7 +4110,7 @@ fn a_send_back_while_a_stage_of_claims_asks(_: &()) -> Outcome {
 /// ada sent back with two notes, and whose session works on them.
 fn sent_back_in_an_elaboration(world: &World) -> Result<PlaceId, String> {
     let id = drafted_for_an_elaboration(world)?;
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     round_ends(world, &id, noted);
     ensure_eq!(
         stage_of(world, &id, "draft")?.start.map(|of| of.identity),
@@ -4182,12 +4191,18 @@ fn what_answers_a_send_back(_: &()) -> Outcome {
             (StageState::Hibernating, None),
             format!("draft's state and end after {by}")
         );
-        ensure_eq!(unanswered(world, id)?, Vec::<String>::new(), "after {by}");
+        ensure_eq!(
+            unanswered(world, id)?,
+            Vec::<String>::new(),
+            format!("after {by}")
+        );
         Ok(())
     };
 
     let world = World::new();
     let id = sent_back_in_an_elaboration(&world)?;
+    // The round of a@1 can still be read once b@1 waits.
+    world.claim_store.answer_on("a@1", noted(world.host.now()));
     world.claim_store.propose_in("b@1", 16);
     world.answers(&id, FakeClaimStore::waiting(&["b@1"]));
     ends_its_turn(&world, &id, 1);
@@ -4268,11 +4283,13 @@ fn a_talk_of_claims_that_did_not_answer(_: &()) -> Outcome {
 fn an_older_proposal_is_no_answer(_: &()) -> Outcome {
     let world = World::new();
     let id = drafted_for_an_elaboration(&world)?;
-    world.terminal.comes_up(AgentState::Working);
+    world.terminal.works_once_sent();
     // b@1 stands in Boom before draft is told of the send back in entry 14.
     world.claim_store.propose_in("b@1", 15);
     world.claim_store.give_sends("local", vec![], 15);
     round_ends(&world, &id, noted);
+    // The round of a@1 can still be read once b@1 waits.
+    world.claim_store.answer_on("a@1", noted(world.host.now()));
     world.answers(&id, FakeClaimStore::waiting(&["b@1"]));
     world.restarts_as_it_stood(&id)?;
     ends_its_turn(&world, &id, 1);
@@ -4863,7 +4880,10 @@ fn sleeping_on_its_question(world: &World) -> Result<(PlaceId, String), String> 
     world.host.advance(21 * 24 * 60 * 60);
     world.settle(&id);
     let held = world.held(&id).ok_or("no held state")?;
-    let asked = held.ends.last().ok_or("no end of draft")?;
+    // Its stall is an end of its own, which asks nothing.
+    let mut ends = held.ends.iter();
+    let asked = ends.find(|end| matches!(end.of, EndOf::Stage { .. }));
+    let asked = asked.ok_or("no end of draft")?;
     Ok((id, asked.of.end_key().to_string()))
 }
 
@@ -4951,8 +4971,9 @@ fn a_commands_retry_of_a_talk_that_sleeps(_: &()) -> Outcome {
             );
             world.host.set_bound(None);
         }
-        let Answer::Acted { left, .. } = retried(&world, &id, None) else {
-            return Err("the retry was refused".into());
+        let left = match retried(&world, &id, None) {
+            Answer::Acted { left, .. } => left,
+            other => return Err(format!("the retry answered {other:?}, waits: {waits}")),
         };
         ensure_eq!(
             left,
