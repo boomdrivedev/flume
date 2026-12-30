@@ -2526,7 +2526,7 @@ impl Cause {
             }
             Cause::Name => "its name cannot be used, whatever its kind",
             Cause::Hold => "it asks for a hold, which flume has for no kind",
-            Cause::Input => "the launch does not bring what its kind asks for",
+            Cause::Input => "the kind is here, and the launch does not bring what it asks for",
             Cause::Unbound => {
                 "the kind is here, and its repository binds no profile that it needs"
             }
