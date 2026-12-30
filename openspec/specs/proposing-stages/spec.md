@@ -629,6 +629,15 @@ The agent that was given a send back SHALL owe it one answer: a new version, a q
 - **WHEN** draft, of `elb-1`, proposes `b@1`, in another run withdraws `a@1` itself, and in a third asks a question that is answered, and then ends its turn
 - **THEN** draft does not end short, and status names nothing as not answered
 
+### Requirement: A version from before the telling answers no notes
+
+A version SHALL answer a send back only where the agent proposed it after it was told of the notes: in an entry above the last one that the claim store held as flume sent them. Where that entry could not be read, the send back's own entry SHALL count (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+
+#### Scenario: Proposed between the send back and the telling
+
+- **WHEN** ada sends back `a@1` in entry 14, draft of `elb-1` proposes `b@1` in entry 15 and is told after that, and it ends its turn with nothing more
+- **THEN** status names `a@1` as not answered, a retry sends the notes again, and `c@1` of entry 16 answers them
+
 ### Requirement: A retry gives the notes that got no answer again
 
 A retry of a stage that ended short with no answer to the notes SHALL go on with its own session, its prompt the same notes and then the retry's words. Each other session of claims that a retry starts while an answer is owed SHALL be given the notes too.

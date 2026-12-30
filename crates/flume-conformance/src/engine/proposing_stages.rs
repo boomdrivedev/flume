@@ -474,6 +474,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: what_answers_a_send_back,
         },
         Scenario {
+            name: "proposing stages: An older proposal answers no notes: draft, the talk of an open elaboration, proposed b@1 in entry 15, before it was told of ada's send back of a@1 in entry 14, and ends its turn with nothing more; status says that the notes on a@1 are not answered, a retry sends them again, and c@1 of entry 16 answers them",
+            cites: &["32", "213"],
+            run: an_older_proposal_is_no_answer,
+        },
+        Scenario {
             name: "proposing stages: A talk that did not answer a send back: conclude, a talk of an elaboration, reads ada's notes and goes quiet; it stays open and idle, status says that the notes are not answered, a retry sends it the same notes once more under its first start, and once a@2 waits status says it no more",
             cites: &["32", "213"],
             run: a_talk_that_did_not_answer,
@@ -4198,6 +4203,41 @@ fn a_talk_of_claims_that_did_not_answer(_: &()) -> Outcome {
         unanswered(&world, &id)?,
         Vec::<String>::new(),
         "once b@1 waits"
+    );
+    Ok(())
+}
+
+fn an_older_proposal_is_no_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafted_for_an_elaboration(&world)?;
+    world.terminal.comes_up(AgentState::Working);
+    // b@1 stands in Boom before draft is told of the send back in entry 14.
+    world.claim_store.propose_in("b@1", 15);
+    world.claim_store.give_sends("local", vec![], 15);
+    round_ends(&world, &id, noted);
+    world.answers(&id, FakeClaimStore::waiting(&["b@1"]));
+    world.restarts_as_it_stood(&id)?;
+    ends_its_turn(&world, &id, 1);
+    ensure_eq!(
+        unanswered(&world, &id)?,
+        vec!["a@1".to_string()],
+        "what draft did not answer, with b@1 proposed before it was told"
+    );
+
+    taken(
+        &world
+            .engine()
+            .retry(&id, flume_core::Retry::Current, None, false),
+    )?;
+    world.settle(&id);
+    world.confirm_every(&world.address(&id)?);
+    world.claim_store.propose_in("c@1", 16);
+    world.answers(&id, FakeClaimStore::waiting(&["b@1", "c@1"]));
+    ends_its_turn(&world, &id, 2);
+    ensure_eq!(
+        unanswered(&world, &id)?,
+        Vec::<String>::new(),
+        "once c@1 waits"
     );
     Ok(())
 }

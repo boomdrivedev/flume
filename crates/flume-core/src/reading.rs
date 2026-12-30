@@ -428,6 +428,13 @@ impl Engine {
         if !held.declared(index).proposes() {
             return None;
         }
+        self.last_boom_entry(held)
+    }
+
+    /// Boom's last log entry on the place's drive now, or the words of a read
+    /// that could not run; none where the place's binding names no claims
+    /// profile.
+    pub(crate) fn last_boom_entry(&self, held: &HeldState) -> Option<BoomEntry> {
         let profile = held.place.binding.claims.as_deref()?;
         let drive = crate::drive::drive_of(&held.place);
         let after = self

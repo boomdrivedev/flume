@@ -85,6 +85,11 @@ struct TalkRead {
 struct AnswerOwed {
     /// The entry of the send back.
     entry: u64,
+    /// Boom's last entry as the agent was told: a version proposed up to it
+    /// answers nothing, since its agent did not know the notes. None where it
+    /// was not read, and then the send back's own entry counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last: Option<u64>,
     /// When the agent was told of it.
     at: Seconds,
     /// The versions that were sent back.
@@ -529,8 +534,13 @@ impl Engine {
         };
         let sent_back = |act: &&RoundAct| act.act == newest.act;
         let versions = acts.iter().filter(sent_back);
+        let last = match self.last_boom_entry(held) {
+            Some(BoomEntry::Read { entry }) => Some(entry),
+            _ => None,
+        };
         let owed = AnswerOwed {
             entry: newest.entry,
+            last,
             at: self.host.now(),
             versions: versions.flat_map(|act| act.versions.clone()).collect(),
             words: words.to_string(),
@@ -557,9 +567,10 @@ impl Engine {
             || match last {
                 RoundRead::CouldNotRead { reason } => return Err(reason.clone()),
                 RoundRead::Waiting { versions } => {
+                    let told = owed.last.max(Some(owed.entry));
                     let mut newer = false;
                     for version in versions {
-                        newer |= claims.proposed_in(version, &held.place.drive)? > owed.entry;
+                        newer |= Some(claims.proposed_in(version, &held.place.drive)?) > told;
                     }
                     newer
                 }
