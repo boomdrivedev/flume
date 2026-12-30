@@ -1167,6 +1167,112 @@ agents = [{}]
     }
 }
 
+/// kinds-profile's "A package": a package whose kind holds a key that its
+/// form lacks is refused, in each format, naming the package, its file, the
+/// key and the closest one.
+#[test]
+fn a_package_with_a_key_its_kind_lacks_is_refused() {
+    let scratch = Scratch::new("packaged-unknown-key");
+    let kinds_dir = scratch.path("kinds/acme");
+    write_package(
+        &kinds_dir,
+        "bump@1",
+        &reviewing("bump", 1, "polcy = \"manual\"\n"),
+        &[("prompts/code.md", "{{brief}}")],
+    );
+    write_package(
+        &kinds_dir,
+        "lint@1",
+        &charting("lint", 1, "commits", "auto").replacen(
+            "title = \"Chart\"",
+            "title = \"Chart\"\nlables = \"x\"",
+            1,
+        ),
+        &[("prompts/build.md", "{{brief}}")],
+    );
+    for (name, key) in [
+        (
+            "bump",
+            "kinds.bump.stages[0].polcy: is no key of kinds.bump.stages[0]; the closest is policy",
+        ),
+        (
+            "lint",
+            "kinds.lint.lables: is no key of kinds.lint; the closest is label",
+        ),
+    ] {
+        let file = kinds_dir.join(format!("{name}@1")).join("kind.toml");
+        assert_eq!(
+            package_refused(&kinds_dir, name, 1),
+            format!("the package acme/{name}@1 at {}: {key}", file.display())
+        );
+    }
+}
+
+/// The kind `bump` with a misspelled key on its own table and one on its
+/// stage's.
+const MISSPELLED: &str = r#"[kinds.bump]
+brnch = "bump"
+
+[[kinds.bump.stages]]
+name = "code"
+prompt = "prompts/bump-code.md"
+deliverables = ["commits"]
+agents = [{}]
+polcy = "manual"
+"#;
+
+/// How [`MISSPELLED`] is refused, after the file and its revision.
+const MISSPELLED_REFUSED: &str = "could not be read: \
+    kinds.bump.brnch: is no key of kinds.bump; the closest is branch; \
+    kinds.bump.stages[0].polcy: is no key of kinds.bump.stages[0]; the closest is policy";
+
+/// kinds-profile's "A launch of a kind with a misspelled key".
+#[test]
+fn a_misspelled_key_refuses_the_launch_and_makes_nothing() {
+    let reason = launch_refused("misspelled-key", MISSPELLED, "bump");
+    assert!(
+        reason.contains(&format!(" declares in {DECLARATION} at "))
+            && reason.contains(MISSPELLED_REFUSED),
+        "{reason}"
+    );
+}
+
+/// kinds-profile's "Status of a repository with a misspelled key": the
+/// repository's kinds are refused in one entry, and flume's own stand beside
+/// it as they did.
+#[test]
+fn status_names_a_misspelled_key_of_a_repositorys_kinds() {
+    let repository = Repository::new("misspelled-status");
+    repository.write(DECLARATION, MISSPELLED);
+    repository.write(".config/prompts/bump-code.md", "{{brief}}");
+    let head = repository.commit("a misspelled key");
+    let world = World::new();
+    base_at(&world, &repository.name(), &head);
+    let status = engine(&world, Arc::new(Weir)).repository(&repository.name());
+    let declared: Vec<_> = status
+        .kinds
+        .iter()
+        .filter(|kind| kind.kind.starts_with("repo/"))
+        .collect();
+    let [declared] = declared[..] else {
+        panic!("one entry for the repository's kinds: {declared:?}");
+    };
+    let refused = declared.refused.as_deref().expect("the kinds refused");
+    assert!(
+        refused.contains(&format!(" declares in {DECLARATION} at {head} "))
+            && refused.contains(MISSPELLED_REFUSED),
+        "{refused}"
+    );
+    assert!(
+        status
+            .kinds
+            .iter()
+            .any(|kind| kind.kind == "flume/fix@4" && kind.lands == Some(true)),
+        "flume's own kinds: {:?}",
+        status.kinds
+    );
+}
+
 #[test]
 fn an_elaboration_section_is_ignored() {
     let scratch = Scratch::new("elaboration");

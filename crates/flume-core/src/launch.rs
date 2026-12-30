@@ -72,6 +72,7 @@ use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::machine::decide::Decides;
 use crate::own::Table;
 use crate::reading::reads_change;
+use crate::repository::kinds_unread;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
 use crate::standing::{Standing, StandingHere};
 use crate::subject::{refused_elaboration, refused_title};
@@ -186,9 +187,11 @@ impl Engine {
                 agents,
             } => (kinds, settings, *agents),
             KindsRead::CouldNotRead { reason } => {
-                return Err(format!(
-                    "the kinds {} declares at {revision} could not be read: {reason}",
-                    launch.repository
+                return Err(kinds_unread(
+                    kinds.as_ref(),
+                    &launch.repository,
+                    revision,
+                    &reason,
                 ))
             }
         };

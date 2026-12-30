@@ -1272,9 +1272,12 @@ commit it on their base.
 ## The kind format
 
 Each kind is a table under `[kinds]`, its stages an array of tables in
-order. flume ignores every table and key it does not know, so a file
-can carry another tool's sections, and refuses a declaration whose
-known fields fail, naming every field that does.
+order. flume refuses a declaration whose fields fail, naming every field
+that does, and one that holds a key the form does not have, naming the key
+and the closest one. `doc` and `note` stand in each table of a kind, for
+words to a person, and a table for another tool is passed over, unless its
+name is close to one of the form's
+([a stage's fields](/guides/kinds/#a-stages-fields)).
 
 ### A kind
 
