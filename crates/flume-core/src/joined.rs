@@ -434,6 +434,28 @@ fn over(events: &[Event]) -> bool {
     })
 }
 
+/// The number of the newest lease of its launch that the place `state` took,
+/// which each event of it names from then on. A place of an elaboration alone
+/// takes a newer one in its own id, and its take is no event of its own, so
+/// the drive's offers say it. Where they cannot be read, the next look at them
+/// says it ([`Joined::goes_on_under`]).
+fn take_up_lease(drive: &dyn DriveStore, state: &mut PlaceState) {
+    let Some(lease) = state.lease.as_mut() else {
+        return;
+    };
+    if state.held.place.elaboration.is_none() {
+        return;
+    }
+    let Ok(Some(offer)) = drive.offer_of(&lease.launch) else {
+        return;
+    };
+    let mut taken = offer.leases.iter().rev();
+    let own = taken.find(|of| of.first_take().is_some_and(|take| take.place == state.id));
+    if let Some(of) = own {
+        lease.number = lease.number.max(of.number);
+    }
+}
+
 /// The materials of one place, which its events name.
 struct Materials {
     store: Arc<dyn Store>,
@@ -898,6 +920,7 @@ impl Joined {
         let Some(mut state) = built else {
             return Ok(None);
         };
+        take_up_lease(drive.as_ref(), &mut state);
         let seen = before.as_ref().map(|kept| kept.version);
         // What the process remembers of the place, from the turn whose events
         // now stand, or from the last read.
@@ -1181,6 +1204,27 @@ impl Joined {
 
     /// Forgets the place `id`, which its queue let go of, and removes the
     /// folder of its materials.
+    /// The place `id` goes on under the lease `number` of its launch, which it
+    /// took, so each later event of it names that number.
+    pub(crate) fn goes_on_under(&self, id: &str, number: i64) {
+        let mut all = self.kept.lock();
+        let Some(kept) = all.get_mut(id) else {
+            return;
+        };
+        if kept
+            .state
+            .lease
+            .as_ref()
+            .is_some_and(|of| of.number < number)
+        {
+            let mut state = PlaceState::clone(&kept.state);
+            if let Some(lease) = state.lease.as_mut() {
+                lease.number = number;
+            }
+            kept.state = Arc::new(state);
+        }
+    }
+
     pub(crate) fn forget_place(&self, id: &str) {
         self.store.remove(&PlaceId::new(id));
         self.kept.forget(id);

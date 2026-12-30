@@ -60,10 +60,14 @@ impl Engine {
         // The next agent of the launch goes on from the drafts, so a store
         // that cannot be read keeps no newer lease waiting either.
         // An elaboration that was closed has no next agent.
-        match closed
-            .then_some(Ok(false))
-            .unwrap_or_else(|| self.launch_goes_on(place))
-        {
+        let goes_on = match closed {
+            true => Ok(false),
+            false => match self.launch_goes_on(place) {
+                Ok(false) => self.elaboration_moves_on(place),
+                read => read,
+            },
+        };
+        match goes_on {
             Ok(true) => return None,
             Ok(false) => {}
             Err(why) => return owed(&why),
