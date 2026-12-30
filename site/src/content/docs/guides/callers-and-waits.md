@@ -87,6 +87,7 @@ happens:
 | `earlier submission <n> <outcome>, submission <n+1> made since` | a submission before the place's last one landed, failed, conflicted or was withdrawn, and moves the place no more |
 | `stalled: <move>` | the place waited on its caller past its bound |
 | `dropped`, `done` | the place was dropped, or declared done; sent as no notice, it waits for each recipient that is no role's address ([the end of a place's work](#the-end-of-a-places-work)) |
+| `its run failed: <why>` | a command's run failed, and its kind, which lands nothing, ends there; it stands in place of `done`, is keyed `over/done` as that is, and names the run, its exit and where its output lies |
 | `nothing was left to do` | the place held no change against its base, so flume submitted nothing and its work is over as `done`; its words name the base, its revision and the last commit of the place's branch |
 
 Each end is a **delivery** to each of its recipients, recorded once in

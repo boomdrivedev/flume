@@ -13,6 +13,7 @@ use crate::base::queue_has;
 use crate::clues::word;
 use crate::held::waiting_now;
 use crate::joined::SharedState;
+use crate::machine::asks::runs::over_failed;
 use crate::reading::reads_change;
 use crate::start::Starts;
 use crate::status::{group_status, session_wait};
@@ -309,7 +310,8 @@ fn its_agent(held: &HeldState, identity: &Identity) -> bool {
 /// merge queue: `submitted` is said only while the merge queue has the
 /// place's submission, as the last settle left it, and `landed` is
 /// flume's own record of the work over, which the merge queue's
-/// record moves at the next settle; a stage waiting for room while a
+/// record moves at the next settle; `failed` is said in place of `done`
+/// where a run that failed took the place to its kind's end; a stage waiting for room while a
 /// process runs the conversation its start would carry reads `waiting on
 /// its session`, as the last settle left its wait; the list gives a place
 /// the same words. A place whose stop-short's answer is being taken reads
@@ -333,6 +335,7 @@ pub(crate) fn state_words(
             return match over {
                 Over::Landed { .. } => "landed",
                 Over::Dropped => "dropped",
+                Over::Done if over_failed(held) => "failed",
                 Over::Done => "done",
             }
             .into();
