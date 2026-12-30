@@ -526,18 +526,16 @@ impl Engine {
             .and_then(|bound| bound.merge_queue)
             .filter(|_| !place.branch.is_empty())
             .map(|merge_queue| merge_queue.checks(&place.place_ref()));
-        // A stage that proposes is told its origin and its wait on the
+        // A stage that proposes is told what names its claims and its wait on the
         // person's round just before the way to stop short, wherever its
         // template puts that way
         // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-        let proposing = place
-            .claims_origin
-            .as_deref()
-            .filter(|_| stage.proposes() || stage.talk())
-            .map(|origin| match stage.proposes() {
-                true => crate::prompt::proposing_text(origin),
-                false => crate::prompt::talk_text(origin),
-            });
+        let tells = stage.proposes() || stage.talk();
+        let by = tells.then(|| self.proposed_by(held)).flatten();
+        let proposing = by.map(|by| match stage.proposes() {
+            true => crate::prompt::proposing_text(&by),
+            false => crate::prompt::talk_text(&by),
+        });
         // An agent that starts with the words of its intent is told how to read the
         // intent again
         // (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
@@ -909,7 +907,7 @@ impl Engine {
         };
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
             with_drive(&mut env, &resolution.resolved, account, place, stage_name)?;
-            if let Some(correlation) = correlation_of(&read.state) {
+            if let Some(correlation) = self.correlation_given(&read.state) {
                 env.insert(CORRELATION_VARIABLE.to_string(), correlation);
             }
             Ok((resolution, terminal, opens_in))
@@ -2128,15 +2126,6 @@ impl Engine {
         self.record_of(id, Some(identity));
         written.map(drop)
     }
-}
-
-/// The correlation id of what the agents of the place `held` propose: the
-/// elaboration that it runs, else the place's own id in flume's store. None
-/// for a place that names no trace, which the store does not hold
-/// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
-fn correlation_of(held: &HeldState) -> Option<String> {
-    let place = || crate::drive::store_id(held.trace.as_ref());
-    held.place.elaboration.clone().or_else(place)
 }
 
 /// The variables of a command's run that its start's record takes as

@@ -638,8 +638,8 @@ impl Engine {
         }
     }
 
-    /// The person's round on the origin that the place `held` holds keeps,
-    /// read once through the claims profile its binding names, or why it
+    /// The person's round on what the place `held` proposed, by the origin
+    /// that it keeps and its correlation id, read once through the claims profile its binding names, or why it
     /// cannot be read.
     pub(crate) fn round_of(&self, held: &HeldState, bound: &Bound) -> RoundRead {
         let place = &held.place;
@@ -647,7 +647,10 @@ impl Engine {
             (None, _) => RoundRead::CouldNotRead {
                 reason: "the place keeps no origin of its claims".into(),
             },
-            (Some(origin), Some(claims)) => claims.round(origin, &place.drive),
+            (Some(origin), Some(claims)) => {
+                let correlation = crate::proposed::correlation_of(held);
+                claims.round(origin, correlation.as_deref(), &place.drive)
+            }
             (Some(_), None) => RoundRead::CouldNotRead {
                 reason: format!(
                     "{} binds no claims profile to read the round through",

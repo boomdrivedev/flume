@@ -4707,7 +4707,9 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
         origin,
         vec![FakeClaimStore::waiting(&["a@1"]), accepted.clone()],
     );
-    let reads: Vec<RoundRead> = (0..3).map(|_| claims.round(origin, "local")).collect();
+    let reads: Vec<RoundRead> = (0..3)
+        .map(|_| claims.round(origin, None, "local"))
+        .collect();
     assert_eq!(
         reads,
         vec![
@@ -4725,7 +4727,7 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
 
     claims.cannot_read(Some("the store cannot be opened"));
     assert_eq!(
-        claims.round(origin, "local"),
+        claims.round(origin, None, "local"),
         RoundRead::CouldNotRead {
             reason: "the store cannot be opened".into()
         },
@@ -4733,7 +4735,7 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
     );
     claims.cannot_read(None);
     assert_eq!(
-        claims.round(origin, "local"),
+        claims.round(origin, None, "local"),
         accepted,
         "the scripted round once it reads again"
     );
@@ -4741,7 +4743,7 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
     // An origin it holds no round of waits on no version; an origin it is
     // given for a place, and a refusal, are named as given.
     assert_eq!(
-        claims.round("elaboration:acme/other", "local"),
+        claims.round("elaboration:acme/other", None, "local"),
         FakeClaimStore::waiting(&[])
     );
     assert_eq!(

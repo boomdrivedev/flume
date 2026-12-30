@@ -2262,7 +2262,7 @@ fn a_newer_try_keeps_the_drafts(_: &()) -> Outcome {
             "{launch}: the withdrawals"
         );
         ensure_eq!(
-            world.claim_store.round(PAPER, &held.place.drive),
+            world.claim_store.round(PAPER, None, &held.place.drive),
             round,
             "{launch}: what waits"
         );

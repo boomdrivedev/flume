@@ -44,12 +44,17 @@ A read of the sends that could not run SHALL leave the drive's position and owed
 
 ### Requirement: Each send launches one place for each origin flume keeps
 
-flume SHALL group each send's notes by the origin of the version each is on, and owe one launch for each origin its drive's notes keep. A note whose version names no origin, or one the notes do not keep, SHALL launch nothing. One write SHALL record the read's last entry as the position, with each owed launch, before any launch is made.
+flume SHALL group each send's notes by the origin of the version each is on, and owe one launch for each origin its drive's notes keep. A note on a version that carries a correlation id in place of an origin SHALL count under the kept origin of the place whose launch, in the drive's store, gives that id. A note whose version names neither, or one of no kept place, SHALL launch nothing. One write SHALL record the read's last entry as the position, with each owed launch, before any launch is made.
 
 #### Scenario: Notes on two origins and on none
 
 - **WHEN** ada's send in entry 3712 holds two notes on `elaboration:acme/study--cache`, one on `elaboration:acme/study--wire`, one on `elaboration:beta/plan--x`, which the notes do not keep, and one on a version of no origin, and the read gives 3720 as the last entry
 - **THEN** one place is launched for `study--cache` with its two notes, one for `study--wire` with its note, nothing for the others, and the position is 3720
+
+#### Scenario: A note on a version of a correlation id
+
+- **WHEN** ada's send in entry 3712 holds a note on a version of the id of `study--cache`, and one on a version of an id that no kept place has
+- **THEN** one place is launched, for `study--cache` with its one note, and it names the origin that the drive's notes keep
 
 #### Scenario: A send flume launches nothing for
 

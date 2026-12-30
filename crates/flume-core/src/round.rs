@@ -55,6 +55,7 @@ use crate::machine::asks::charts::{NoRoundOfItsOwn, RoundFound, RoundNoted};
 use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::runs::Resuming;
 use crate::open_sessions::agent_asks;
+use crate::proposed::ProposedBy;
 use crate::Engine;
 use flume_seams::*;
 
@@ -426,13 +427,15 @@ impl Engine {
         acts: &[RoundAct],
         entry: u64,
     ) -> bool {
-        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
+        let Some(by) = self.proposed_by(held) else {
+            return false;
+        };
         let proposed = acts_words(acts);
         if took(&held.stages[index], entry) {
             let why = "it was cut off again after that accept resumed it";
             return self.end_cut_off(id, held, index, &proposed, why);
         }
-        let words = accepted_words(origin, acts);
+        let words = accepted_words(&by, acts);
         let taken = Resuming::CutOff { entry, proposed };
         match self.resume_stage(id, index, ResumedBy::Round, Some(words), taken) {
             Ok(()) => true,
@@ -493,8 +496,10 @@ impl Engine {
         acts: &[RoundAct],
         entry: u64,
     ) -> bool {
-        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
-        let words = sent_back_words(origin, acts);
+        let Some(by) = self.proposed_by(held) else {
+            return false;
+        };
+        let words = sent_back_words(&by, acts);
         let taken = Resuming::Round { entry };
         match self.resume_stage(id, index, ResumedBy::Round, Some(words), taken) {
             Ok(()) => true,
@@ -564,25 +569,27 @@ pub(crate) fn take_at_the_end(held: &mut HeldState, index: usize, entry: u64) ->
 /// the person's own words on lines of their own, each note with its claim
 /// and version, its paragraph, its words and its selected words between
 /// the words before and after them, and that the agent proposes new
-/// versions under the same origin that do what the person asks and answer
+/// versions named as `by` says that do what the person asks and answer
 /// each note, and then stops
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). Where the
 /// round has more than one act, the versions that a person's words are on
 /// stand before them.
-pub(crate) fn sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
+pub(crate) fn sent_back_words(by: &ProposedBy, acts: &[RoundAct]) -> String {
     format!(
-        "{}\n\nPropose new versions under the origin {origin} that do what the person asks, answer each note there is with one of them, and then stop.",
-        round_words(origin, acts)
+        "{}\n\nPropose new versions {} that do what the person asks, answer each note there is with one of them, and then stop.",
+        round_words(&by.origin, acts),
+        by.how()
     )
 }
 
 /// The words of the message by which a send back reaches the agent of a talk
 /// that goes on: [`sent_back_words`], but that the talk goes on
 /// (a-stages-end-takes-the-policy-auto-or-manual).
-pub(crate) fn talk_sent_back_words(origin: &str, acts: &[RoundAct]) -> String {
+pub(crate) fn talk_sent_back_words(by: &ProposedBy, acts: &[RoundAct]) -> String {
     format!(
-        "{}\n\nPropose new versions under the origin {origin} that do what the person asks, and answer each note there is with one of them. This talk goes on.",
-        round_words(origin, acts)
+        "{}\n\nPropose new versions {} that do what the person asks, and answer each note there is with one of them. This talk goes on.",
+        round_words(&by.origin, acts),
+        by.how()
     )
 }
 
@@ -636,10 +643,11 @@ fn round_words(origin: &str, acts: &[RoundAct]) -> String {
 
 /// The words that a stage whose agent was cut off resumes with, once the
 /// person accepted what it had proposed: each act of the round, that they
-/// hold, and that the agent proposes what is left under the same origin, or
+/// hold, and that the agent proposes what is left named as `by` says, or
 /// ends its turn where nothing is
 /// (flume-reads-a-proposing-stages-round-at-each-settle-through-its-claims-seam).
-pub(crate) fn accepted_words(origin: &str, acts: &[RoundAct]) -> String {
+pub(crate) fn accepted_words(by: &ProposedBy, acts: &[RoundAct]) -> String {
+    let origin = &by.origin;
     let mut words = format!(
         "You were cut off before you came to the end of your work. The person's round on {origin} ended since, and what you had proposed was accepted:\n"
     );
@@ -647,7 +655,8 @@ pub(crate) fn accepted_words(origin: &str, acts: &[RoundAct]) -> String {
         words.push_str(&format!("\n- {}", act_words(act)));
     }
     words.push_str(&format!(
-        "\n\nThose versions stand: do not propose them again. Propose what is left of your work under the origin {origin}, and then stop. Where nothing is left, end your turn, and your stage is done."
+        "\n\nThose versions stand: do not propose them again. Propose what is left of your work {}, and then stop. Where nothing is left, end your turn, and your stage is done.",
+        by.how().trim_end_matches(',')
     ));
     words
 }

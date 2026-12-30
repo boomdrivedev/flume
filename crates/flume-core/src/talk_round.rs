@@ -193,7 +193,7 @@ impl Engine {
         else {
             return;
         };
-        if let Err(why) = self.tell_talk(&held, index, origin) {
+        if let Err(why) = self.tell_talk(&held, index) {
             if self.reading.says_once(&format!("{origin} {why}")) {
                 self.log(&format!(
                     "the person's round on {origin} was not read whole for the talk of {id}, and is read again: {why}"
@@ -206,7 +206,7 @@ impl Engine {
 
     /// [`Engine::read_talks_rounds`] for the talk at `index`, or why it is to be
     /// done again.
-    fn tell_talk(&self, held: &HeldState, index: usize, origin: &str) -> Result<(), String> {
+    fn tell_talk(&self, held: &HeldState, index: usize) -> Result<(), String> {
         let drive = &held.place.drive;
         let mut known = self.talk_read(&held.place.id);
         let round = held.stages[index].round.as_ref();
@@ -224,7 +224,7 @@ impl Engine {
         };
         let read = rounds_ended(claims.as_ref(), drive, &known.waits, last)?;
         for acts in &read.ended {
-            self.tell_send_back(held, index, origin, taken, acts)?;
+            self.tell_send_back(held, index, taken, acts)?;
         }
         // Kept only once each message is recorded, so none is lost between.
         if read.waits != known.waits {
@@ -249,7 +249,7 @@ impl Engine {
         self.store.write_file(id, &path, &text)
     }
 
-    /// Records the message of the round on `origin` that `acts` ended, at the
+    /// Records the message of the round that `acts` ended, at the
     /// address of the agent of the talk at `index`, where one of them sent
     /// something back after the round `taken` and the message is not recorded
     /// yet.
@@ -257,7 +257,6 @@ impl Engine {
         &self,
         held: &HeldState,
         index: usize,
-        origin: &str,
         taken: Option<u64>,
         acts: &[RoundAct],
     ) -> Result<(), String> {
@@ -271,7 +270,10 @@ impl Engine {
         if self.read_store(HOST_STORE)?.holds(&key) {
             return Ok(());
         }
-        let words = talk_sent_back_words(origin, acts);
+        let Some(by) = self.proposed_by(held) else {
+            return Ok(());
+        };
+        let words = talk_sent_back_words(&by, acts);
         self.record_under(key, &address, Some(FLUME), &words)?;
         Ok(())
     }

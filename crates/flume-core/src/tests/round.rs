@@ -8,6 +8,14 @@ const ORIGIN: &str = "elaboration:acme/paper--cache";
 /// The last line of the words of every send back.
 const LAST: &str = "Propose new versions under the origin elaboration:acme/paper--cache that do what the person asks, answer each note there is with one of them, and then stop.";
 
+/// The place of `ORIGIN` where its store of claims takes no correlation id.
+fn by_origin() -> ProposedBy {
+    ProposedBy {
+        origin: ORIGIN.into(),
+        correlation: None,
+    }
+}
+
 /// ada's send back of `version` in `entry`, with `reason` and `notes`.
 fn sent_back(entry: u64, version: &str, reason: Option<&str>, notes: Vec<RoundNote>) -> RoundAct {
     RoundAct {
@@ -34,7 +42,7 @@ fn a_send_back_with_words_and_no_note_gives_the_words_on_lines_of_their_own() {
         vec![],
     )];
     assert_eq!(
-        sent_back_words(ORIGIN, &acts),
+        sent_back_words(&by_origin(), &acts),
         format!(
             "The person's round on {ORIGIN} ended: your proposal was sent back.\n\n\
              - sent back by ada in entry 14: a@1\n\n\
@@ -49,7 +57,7 @@ fn a_send_back_with_words_and_no_note_gives_the_words_on_lines_of_their_own() {
 fn a_send_back_with_a_note_and_no_words_gives_the_note_alone() {
     for reason in [None, Some(" \n")] {
         let acts = [sent_back(14, "a@1", reason, vec![a_note()])];
-        let words = sent_back_words(ORIGIN, &acts);
+        let words = sent_back_words(&by_origin(), &acts);
         assert!(!words.contains("The person's words:"), "{words}");
         assert!(
             words.ends_with(&format!(
@@ -71,7 +79,7 @@ fn a_send_back_with_words_and_a_note_gives_the_words_before_the_note() {
         vec![a_note()],
     )];
     assert_eq!(
-        sent_back_words(ORIGIN, &acts),
+        sent_back_words(&by_origin(), &acts),
         format!(
             "The person's round on {ORIGIN} ended: your proposal was sent back.\n\n\
              - sent back by ada in entry 14: a@1\n\n\
@@ -90,7 +98,7 @@ fn the_words_of_two_send_backs_each_name_the_versions_they_are_on() {
         sent_back(14, "a@1", Some("say it in one page"), vec![]),
         sent_back(15, "b@1", Some("name the cache"), vec![]),
     ];
-    let words = sent_back_words(ORIGIN, &acts);
+    let words = sent_back_words(&by_origin(), &acts);
     assert!(
         words.contains(
             "The person's words:\n\nOn a@1:\nsay it in one page\n\nOn b@1:\nname the cache\n\n"
@@ -106,7 +114,7 @@ fn the_words_of_an_accept_that_resumes_a_cut_off_agent_name_each_act_and_what_to
         ..sent_back(12, "a@1", None, vec![])
     };
     assert_eq!(
-        accepted_words(ORIGIN, &[accepted]),
+        accepted_words(&by_origin(), &[accepted]),
         "You were cut off before you came to the end of your work. The person's round on elaboration:acme/paper--cache ended since, and what you had proposed was accepted:\n\n\
          - accepted by ada in entry 12: a@1\n\n\
          Those versions stand: do not propose them again. Propose what is left of your work under the origin elaboration:acme/paper--cache, and then stop. Where nothing is left, end your turn, and your stage is done."
@@ -116,7 +124,7 @@ fn the_words_of_an_accept_that_resumes_a_cut_off_agent_name_each_act_and_what_to
 #[test]
 fn the_words_of_a_send_back_in_a_talk_say_that_the_talk_goes_on() {
     let acts = [sent_back(14, "a@1", None, vec![a_note()])];
-    let words = talk_sent_back_words(ORIGIN, &acts);
+    let words = talk_sent_back_words(&by_origin(), &acts);
     assert!(
         words.ends_with(
             "- a@1, paragraph 2: say why it is read once\n\n\

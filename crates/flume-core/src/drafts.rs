@@ -12,6 +12,7 @@
 //! whose launch goes on at a newer lease, or in a later try of its work, keeps
 //! its drafts for the next agent.
 
+use crate::proposed::correlation_of;
 use crate::Engine;
 use flume_seams::*;
 
@@ -37,7 +38,7 @@ impl Engine {
                 "the withdrawal of what waits on {origin} is still owed, and the next settle asks it again: {why}"
             ))
         };
-        let read = claims.round(origin, &place.drive);
+        let read = claims.round(origin, correlation_of(held).as_deref(), &place.drive);
         let waits = match &read {
             RoundRead::Ended { .. } => return None,
             RoundRead::Waiting { versions } if versions.is_empty() => return None,

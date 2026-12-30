@@ -186,12 +186,18 @@ fn proposed_words(round: &RoundRead) -> Vec<String> {
 /// The brief of the place launched for `owed`, the notes sent on what the
 /// earlier place `earlier` proposed under `origin`, which proposed
 /// `proposed`: one line asking for new versions that answer each note
-/// under the new place's own origin, then each note, then the earlier
+/// as `own` says, for the new place, then each note, then the earlier
 /// place and its origin with what it proposed, each written whole.
-fn brief_of(earlier: &str, origin: &str, owed: &NotesLaunch, proposed: &[String]) -> String {
+fn brief_of(
+    earlier: &str,
+    origin: &str,
+    owed: &NotesLaunch,
+    proposed: &[String],
+    own: &str,
+) -> String {
     let notes: Vec<String> = owed.notes.iter().map(note_words).collect();
     format!(
-        "{} sent notes on what {earlier} proposed under {origin}: propose new versions of the claims that answer each note, under this place's own origin.\n\n{}\n\n{earlier} proposed under {origin}, as the claim store's last round on it gives:\n{}",
+        "{} sent notes on what {earlier} proposed under {origin}: propose new versions of the claims that answer each note, {own}.\n\n{}\n\n{earlier} proposed under {origin}, as the claim store's last round on it gives:\n{}",
         owed.person,
         notes.join("\n"),
         proposed.join("\n")
@@ -366,7 +372,13 @@ impl Engine {
             .and_then(|read| read.position)
             .unwrap_or(0);
         let read = match self.resolver.claims(profile) {
-            Some(claims) => claims.sends(drive, after),
+            Some(claims) => match claims.sends(drive, after) {
+                SendsRead::Read { last, sends } => self
+                    .with_origins_kept(drive, notes, sends)
+                    .map(|sends| SendsRead::Read { last, sends })
+                    .unwrap_or_else(|reason| SendsRead::CouldNotRead { reason }),
+                unread => unread,
+            },
             None => SendsRead::CouldNotRead {
                 reason: format!("no claims profile is named {profile}"),
             },
@@ -403,6 +415,70 @@ impl Engine {
                 });
             }
         }
+    }
+
+    /// `sends` with each note on a version of a correlation id on the origin
+    /// that `notes` keep of the place of that id, since a launch owed is kept
+    /// by the origin. A store of claims that names a version by such an id
+    /// gives it no origin. Or why flume's store of `drive` cannot be read,
+    /// and then nothing of the read counts.
+    fn with_origins_kept(
+        &self,
+        drive: &str,
+        notes: &DriveNotes,
+        mut sends: Vec<NotesSent>,
+    ) -> Result<Vec<NotesSent>, String> {
+        let mut unknown: Vec<&mut String> = sends
+            .iter_mut()
+            .flat_map(|sent| &mut sent.notes)
+            .filter_map(|note| note.origin.as_mut())
+            .filter(|origin| !notes.origins.contains_key(*origin))
+            .collect();
+        if unknown.is_empty() {
+            return Ok(sends);
+        }
+        let places = self.drives.store(drive).places()?;
+        for (origin, kept) in &notes.origins {
+            let Some(id) = self.correlation_kept(drive, &places, origin, kept)? else {
+                continue;
+            };
+            for named in unknown.iter_mut().filter(|named| ***named == id) {
+                (**named).clone_from(origin);
+            }
+        }
+        Ok(sends)
+    }
+
+    /// The correlation id of what the place that `kept` holds proposed under
+    /// `origin`, as its launch in flume's store of `drive` gives it, whose
+    /// places are `places`, the newest launch of that origin; none where the
+    /// store holds none. Or why
+    /// the store cannot be read. The place's document can be gone
+    /// (flumes-store-keeps-each-place-after-its-document-goes).
+    fn correlation_kept(
+        &self,
+        drive: &str,
+        places: &[PlaceFacts],
+        origin: &str,
+        kept: &OriginKept,
+    ) -> Result<Option<String>, String> {
+        let store = self.drives.store(drive);
+        let of_the_name = |facts: &&PlaceFacts| {
+            facts.launch.name == kept.name && facts.launch.repository == kept.address
+        };
+        let mut places: Vec<&PlaceFacts> = places.iter().filter(of_the_name).collect();
+        places.sort_by(|one, other| other.launch.launched_at.cmp(&one.launch.launched_at));
+        for facts in places {
+            let events = store.events_of(&facts.id)?;
+            let launched = events.iter().find_map(|event| match event {
+                Event::V10PlaceLaunched(of) => Some(of),
+                _ => None,
+            });
+            if let Some(of) = launched.filter(|of| of.claims_origin.0.as_deref() == Some(origin)) {
+                return Ok(Some(of.elaboration.clone().unwrap_or(facts.id.clone())));
+            }
+        }
+        Ok(None)
     }
 
     /// Makes each launch owed on `drive`, a refused one aside.
@@ -664,12 +740,18 @@ impl Engine {
         owed: &NotesLaunch,
     ) -> Option<String> {
         let claims = self.resolver.claims(&kept.profile)?;
-        let proposed = proposed_words(&claims.round(origin, drive));
+        let places = self.drives.store(drive).places().ok()?;
+        let correlation = self.correlation_kept(drive, &places, origin, kept).ok()?;
+        let proposed = proposed_words(&claims.round(origin, correlation.as_deref(), drive));
         if proposed.is_empty() {
             return None;
         }
         let earlier = format!("{}--{}", kept.kind, kept.name);
-        Some(brief_of(&earlier, origin, owed, &proposed))
+        let own = match claims.takes_correlation() {
+            true => "as this place's own",
+            false => "under this place's own origin",
+        };
+        Some(brief_of(&earlier, origin, owed, &proposed, own))
     }
 }
 

@@ -340,6 +340,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_origin_kept,
         },
         Scenario {
+            name: "proposing stages: A store that takes a correlation id: draft's agent is given the place's own id as BOOM_CORRELATION and told to give no origin, a@1 waits under that id alone, and its accept ends draft",
+            cites: &["56"],
+            run: a_store_that_takes_a_correlation_id,
+        },
+        Scenario {
+            name: "proposing stages: An older store: draft's agent is given no BOOM_CORRELATION and told the origin, and the accept of a@1 under the origin ends draft",
+            cites: &["56"],
+            run: an_older_store_is_given_no_id,
+        },
+        Scenario {
             name: "proposing stages: An open talk is told of a send back: conclude, a talk at work, proposed a@1, and ada sends it back with two notes; the next settle records one message at conclude's address, which gives both notes word for word, each with a@1, and says that the talk goes on; conclude goes on in its session, and no later settle, nor one after flume host starts again, records another",
             cites: &["24", "213"],
             run: an_open_talk_is_told_of_a_send_back,
@@ -2737,7 +2747,7 @@ fn a_drop_leaves_what_a_person_proposed(_: &()) -> Outcome {
     let drive = world.held(&id).ok_or("no held state")?.place.drive;
     dropped_now(&world, &id)?;
     ensure_eq!(
-        world.claim_store.round(PAPER, &drive),
+        world.claim_store.round(PAPER, None, &drive),
         FakeClaimStore::waiting(&["b@1"]),
         "what waits after the drop"
     );
@@ -2852,6 +2862,65 @@ fn status_of_a_waiting_round(_: &()) -> Outcome {
         status.claims_origin.as_deref(),
         Some(ORIGIN),
         "the place's origin"
+    );
+    Ok(())
+}
+
+/// The `BOOM_CORRELATION` that draft's first agent was given, and its prompt.
+fn draft_given(world: &World, id: &PlaceId) -> Result<(Option<String>, String), String> {
+    let (command, _) = world
+        .terminal
+        .opened(&draft_of(1))
+        .ok_or("no agent opened")?;
+    let given = command.env.get(flume_core::CORRELATION_VARIABLE).cloned();
+    let prompt = world.prompt(id, &draft_of(1)).ok_or("draft's prompt")?;
+    Ok((given, prompt))
+}
+
+fn a_store_that_takes_a_correlation_id(_: &()) -> Outcome {
+    let world = World::new();
+    world.claim_store.take_correlation();
+    let id = drafting(&world, false)?;
+    let own = world.status(&id)?.store_id.ok_or("no store_id")?;
+    let (given, prompt) = draft_given(&world, &id)?;
+    ensure_eq!(given, Some(own.clone()), "the agent's BOOM_CORRELATION");
+    ensure!(
+        prompt.contains(&format!("give none the origin {PAPER}")),
+        "draft's prompt does not say to give no origin: {prompt}"
+    );
+    let waiting = FakeClaimStore::waiting(&["a@1"]);
+    world.claim_store.answer(&own, waiting.clone());
+    delivered_draft(&world, &id, waiting)?;
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Hibernating),
+        "draft while its round goes on"
+    );
+    accepted_now(&world, &id, &own);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Delivered),
+        "draft once accepted"
+    );
+    Ok(())
+}
+
+fn an_older_store_is_given_no_id(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    let (given, prompt) = draft_given(&world, &id)?;
+    ensure_eq!(given, None, "the agent's BOOM_CORRELATION");
+    ensure!(
+        prompt.contains(&format!("under the origin {PAPER}"))
+            && !prompt.contains(flume_core::CORRELATION_VARIABLE),
+        "draft's prompt: {prompt}"
+    );
+    delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    accepted_now(&world, &id, PAPER);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Delivered),
+        "draft once accepted"
     );
     Ok(())
 }

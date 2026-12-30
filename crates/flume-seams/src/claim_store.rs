@@ -37,10 +37,20 @@ pub trait ClaimStore: Send + Sync {
     /// (a-places-drive-is-the-one-its-launch-names).
     fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed;
 
-    /// The person's round on `origin`, read once on the drive `drive`,
-    /// with no wait on its end
+    /// Whether the store names what a place proposes by the correlation id
+    /// that its agent's environment holds, and takes no origin of an
+    /// elaboration beside it. False for an older store, which knows no such
+    /// id, and for one that cannot be asked, since a store that takes the id
+    /// takes an origin alone too. A store is asked with nothing written
+    /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+    fn takes_correlation(&self) -> bool;
+
+    /// The person's round on what one place proposed, read once on the drive
+    /// `drive`, with no wait on its end: the versions of `correlation`, where
+    /// one is given and the store takes one, and those of `origin`, which a
+    /// place that began under an older store named
     /// (a-persons-round-on-a-batch-ends-in-accept-send-back-or-drop).
-    fn round(&self, origin: &str, drive: &str) -> RoundRead;
+    fn round(&self, origin: &str, correlation: Option<&str>, drive: &str) -> RoundRead;
 
     /// The person's round on `version` alone, a `<name>@<version>` as a round
     /// names it, or on the newer draft that took its place, read once on the drive
@@ -261,7 +271,8 @@ pub struct SentNote {
     /// The words selected in the paragraph, none where it is on the
     /// whole paragraph.
     pub selected: Option<SelectedWords>,
-    /// The origin of the version it is on, as the store names origins,
-    /// none where that version names none.
+    /// The origin of the version it is on, as the store names origins, else
+    /// the correlation id that the version carries; none where that version
+    /// names neither.
     pub origin: Option<String>,
 }

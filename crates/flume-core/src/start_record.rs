@@ -42,8 +42,8 @@ pub const RECORD_VARIABLE: &str = "FLUME_RECORD";
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 pub const RECIPIENT_VARIABLE: &str = "FLUME_RECIPIENT";
 
-/// The variable giving each agent the correlation id that boom writes on
-/// each version it proposes: the elaboration that its place runs, else the
+/// The variable giving each agent, but one whose store of claims takes none,
+/// the correlation id that boom writes on each version it proposes: the elaboration that its place runs, else the
 /// place's own id
 /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
 pub const CORRELATION_VARIABLE: &str = "BOOM_CORRELATION";

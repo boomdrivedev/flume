@@ -25,7 +25,9 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// The claim store seam as a test scripts it
 /// (a-fake-is-proved-by-its-seams-suite-alone). It names the origin a
 /// test gives for a place, else `elaboration:acme/<place>`, or refuses
-/// with the words it is given. It answers each origin's reads in turn
+/// with the words it is given. It takes no correlation id until a test says
+/// so, and then a round scripted under a read's id answers the read, which is
+/// logged by the id. It answers each origin's reads in turn
 /// with the rounds a test scripts, the last answered again, and an origin
 /// with none scripted as waiting on no version, as a store that holds no
 /// version of it answers. It answers a read of the round on one version with
@@ -70,6 +72,7 @@ struct ClaimsState {
     files: BTreeMap<String, Vec<PathBuf>>,
     proposed: BTreeMap<String, u64>,
     persons: BTreeSet<String>,
+    takes_correlation: bool,
 }
 
 impl Default for FakeClaimStore {
@@ -109,6 +112,12 @@ impl FakeClaimStore {
     /// The origin the fake names for `place` where a test names none.
     pub fn origin_of(place: &str) -> String {
         format!("elaboration:{CLAIMS_REPOSITORY}/{place}")
+    }
+
+    /// The fake takes a correlation id from now, as a newer store does: a
+    /// round scripted under the id of a read answers it.
+    pub fn take_correlation(&self) {
+        lock(&self.state).takes_correlation = true;
     }
 
     /// The fake names `origin` for `place` from now.
@@ -375,9 +384,16 @@ impl ClaimStore for FakeClaimStore {
             .unwrap_or_else(|| OriginNamed::Named(FakeClaimStore::origin_of(place)))
     }
 
-    fn round(&self, origin: &str, drive: &str) -> RoundRead {
-        self.log.push(format!("round {origin} {drive}"));
+    fn takes_correlation(&self) -> bool {
+        lock(&self.state).takes_correlation
+    }
+
+    fn round(&self, origin: &str, correlation: Option<&str>, drive: &str) -> RoundRead {
         let mut state = lock(&self.state);
+        let origin = correlation
+            .filter(|id| state.takes_correlation && state.rounds.contains_key(*id))
+            .unwrap_or(origin);
+        self.log.push(format!("round {origin} {drive}"));
         if let Some(reason) = &state.unreadable {
             return RoundRead::CouldNotRead {
                 reason: reason.clone(),

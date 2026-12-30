@@ -8,6 +8,7 @@
 //! flume's own prompt vocabulary, not fields of the kind format
 //! (flume-defines-no-field-of-the-kind-format).
 
+use crate::proposed::ProposedBy;
 use flume_seams::limits::List;
 use flume_seams::{
     Agent, Amendment, AmendmentHeld, AnsweringRole, ChartSession, GroupHeld, Identity, PromptPart,
@@ -233,24 +234,52 @@ pub(crate) fn amendments_text(amendments: &[&AmendmentHeld]) -> Option<String> {
 }
 
 /// The words a stage that proposes is given after its own text and before
-/// the way to stop short: the origin each claim it proposes names, and
-/// that flume then waits on the person's round on that origin and brings
+/// the way to stop short: what names each claim it proposes, and
+/// that flume then waits on the person's round on them and brings
 /// a send back to this session with the person's notes
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-pub(crate) fn proposing_text(origin: &str) -> String {
+pub(crate) fn proposing_text(by: &ProposedBy) -> String {
+    let origin = &by.origin;
+    let (names, on, answer) = match by.correlation {
+        None => (
+            format!("This stage proposes claims under the origin {origin}: name that origin on each claim you propose."),
+            format!("on {origin}"),
+            "under the same origin",
+        ),
+        Some(_) => (format!("This stage proposes claims. {}", by_variable(origin)), "on them".into(), "the same way"),
+    };
     format!(
-        "This stage proposes claims under the origin {origin}: name that origin on each claim you propose. Once you have proposed them and are done, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version under the same origin."
+        "{names} Once you have proposed them and are done, flume waits on the person's round {on}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version {answer}."
+    )
+}
+
+/// The words that tell an agent whose store of claims takes a correlation id
+/// how each claim it proposes is named, and that the store refuses `origin`
+/// beside it.
+fn by_variable(origin: &str) -> String {
+    format!(
+        "`{}` of your environment names each claim that you propose: give none the origin {origin}, which the store of claims refuses beside it.",
+        crate::CORRELATION_VARIABLE
     )
 }
 
 /// The words a talk is given at the same place where its place keeps an
-/// origin: what a claim it proposes names, how it learns of the person's
+/// origin: what names a claim it proposes, how it learns of the person's
 /// answers while it goes on, and that the talk, once its
 /// caller finishes it, waits on the person's round while one still waits
 /// (a-stages-end-takes-the-policy-auto-or-manual).
-pub(crate) fn talk_text(origin: &str) -> String {
+pub(crate) fn talk_text(by: &ProposedBy) -> String {
+    let origin = &by.origin;
+    let (names, on, answer) = match by.correlation {
+        None => (
+            format!("A claim that you propose names the origin {origin}."),
+            format!("on {origin}"),
+            "under the same origin",
+        ),
+        Some(_) => (by_variable(origin), "on them".into(), "the same way"),
+    };
     format!(
-        "A claim that you propose names the origin {origin}. While this talk goes on, a round that the person ends with a send back reaches you as a message with their notes, and you answer each note with a new version under the same origin; nothing tells you of an accept or a drop, which you read in the store of claims. Where one still waits once this talk is finished, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume then brings the send back to this session in the same way."
+        "{names} While this talk goes on, a round that the person ends with a send back reaches you as a message with their notes, and you answer each note with a new version {answer}; nothing tells you of an accept or a drop, which you read in the store of claims. Where one still waits once this talk is finished, flume waits on the person's round {on}, keeping this session; where the person sends your proposal back, flume then brings the send back to this session in the same way."
     )
 }
 

@@ -58,6 +58,30 @@ The boom profile SHALL read a round by `boom wait --origin <origin> --timeout 0s
 - **WHEN** the stand-in boom exits 3 with a `boom-not-run/1` answer, and then boom is on no folder of `PATH`
 - **THEN** each read is one that could not run, the first with boom's words and the second naming boom
 
+### Requirement: A round is found by the place's correlation id where boom takes one
+
+The boom profile SHALL read from `boom wait --help`, once for each build of boom, whether boom takes `--correlation`. A round SHALL be read from one that does by the place's correlation id and by its origin too, and from an older boom by the origin alone. It SHALL go on while a version of either waits, and else be the last that ended, with the acts of both where they were one round (`a-version-names-the-intents-it-serves-beside-its-correlation-id`).
+
+#### Scenario: A boom that takes a correlation id
+
+- **WHEN** the help of the stand-in boom names `--correlation`, a version of the place's id was accepted, none names its origin, and the round is read twice
+- **THEN** each read ended accepted, and the stand-in recorded `wait --help` once, and at each read `wait` with `--correlation` and then with `--origin`
+
+#### Scenario: An older boom's round
+
+- **WHEN** the help of the stand-in boom names no `--correlation`, and the round is read with a correlation id
+- **THEN** the stand-in recorded `wait` with `--origin` alone
+
+#### Scenario: A place that began under an older boom
+
+- **WHEN** a boom that takes a correlation id gives, in turn, an accept under the origin and nothing under the id, a version that waits under the id, one that waits under each, and a send back under the id after the accept under the origin
+- **THEN** the round ended accepted, then waits on the one, then on both, and then ended sent back, with the accept too only where the version sent back was proposed before it
+
+#### Scenario: A boom that cannot be asked
+
+- **WHEN** `boom wait --help` exits 1, and then 0
+- **THEN** the round is a read that could not run and the profile says that boom takes no id, and then boom is asked again
+
 ### Requirement: The round on one version is boom wait's answer too
 
 The boom profile SHALL read the round on one version by `boom wait --timeout 0s --json -- <version>` on the place's drive, as it reads the round on an origin. The tools layer SHALL hold that read to the pinned boom too, on a version sent back while another of its origin waits.
@@ -148,12 +172,17 @@ The tree SHALL pin boom 0.51.0, and the tools layer SHALL hold the boom profile 
 
 ### Requirement: The sends are boom sends' answer
 
-The boom profile SHALL read the sends by `boom sends --after <entry> --json` on the drive, named with `--drive`. Exit 0 with a `boom-sends/1` answer SHALL give its `head` as the last entry and each send with its entry, person, time and notes, a note's origin the `reference` of its `elaboration`, or none where that is null. Any other exit or answer SHALL be a read that could not run, with boom's words.
+The boom profile SHALL read the sends by `boom sends --after <entry> --json` on the drive, named with `--drive`. Exit 0 with a `boom-sends/1` answer SHALL give its `head` as the last entry and each send with its entry, person, time and notes, a note's origin the `reference` of its `elaboration`, else its `correlation`, or none where it has neither. Any other exit or answer SHALL be a read that could not run, with boom's words.
 
 #### Scenario: A send of two notes
 
 - **WHEN** the stand-in boom exits 0 with a `boom-sends/1` answer whose `head` is 3720, holding ada's send in entry 3712 of a note on paragraph 2 of `a@1`, whose `elaboration` gives the reference `elaboration:acme/study--cache`, and a note with selected words whose `elaboration` is null
 - **THEN** the read gives the last entry 3720 and the send with entry 3712, ada, its time and both notes, the first with the origin `elaboration:acme/study--cache`, the second with no origin and its selected words, the words before them and after them; and the stand-in recorded `sends`, `--after` with the position, `--json` and `--drive` with the drive
+
+#### Scenario: A note on a version of a correlation id
+
+- **WHEN** the stand-in boom gives a note whose `elaboration` is null and whose `correlation` is `8582483ba23ccfa3592caa6cab768bee`
+- **THEN** the note's origin is that id
 
 #### Scenario: No send after the position
 

@@ -70,6 +70,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: notes_on_two_origins_and_on_none,
         },
         Scenario {
+            name: "sent notes: A note on a version of a correlation id: ada's send in entry 3712 holds a note on a version of the id of study--cache and one on a version of an id that no kept place has, and one place is launched for study--cache with its note, its launch owed under the origin that the notes keep",
+            cites: &["203"],
+            run: a_note_on_a_version_of_a_correlation_id,
+        },
+        Scenario {
             name: "sent notes: A send flume launches nothing for: a send holds notes only on origins the drive's notes do not keep, and nothing is launched, and the position moves to the read's last entry",
             cites: &["203"],
             run: a_send_flume_launches_nothing_for,
@@ -579,6 +584,47 @@ fn notes_on_two_origins_and_on_none(_: &()) -> Outcome {
     let notes = notes_of(&world, "local");
     ensure_eq!(notes.reads["claims"].position, Some(3720), "the position");
     ensure_eq!(notes.launches, vec![], "the launches owed");
+    Ok(())
+}
+
+fn a_note_on_a_version_of_a_correlation_id(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    world.claim_store.take_correlation();
+    let id = launched_study(&world, "cache", "main")?;
+    let own = world.status(&id)?.store_id.ok_or("no store_id")?;
+    world.claim_store.give_sends(
+        "local",
+        vec![send_of(
+            3712,
+            vec![
+                note_on(Some(&own), "a", 2, "say why"),
+                note_on(
+                    Some("4bf92f3577b34da6a3ce929d0e0e4736"),
+                    "x",
+                    1,
+                    "elsewhere",
+                ),
+            ],
+        )],
+        3720,
+    );
+    let read = FakeClaimStore::accepted("ada", 12, world.host.now(), &["a@1"]);
+    world.claim_store.answer(&own, read);
+    world.host.advance(60);
+    watch(&world)?;
+    let new = World::id("study", "cache-notes-3712");
+    ensure_eq!(
+        launched_for_notes(&world),
+        vec![(new.clone(), 3712, 1)],
+        "the places launched for notes"
+    );
+    let of = world.held(&new).and_then(|held| held.place.notes_of);
+    ensure_eq!(
+        of.map(|of| of.origin),
+        Some(ORIGIN.to_string()),
+        "the origin that the new place answers"
+    );
     Ok(())
 }
 

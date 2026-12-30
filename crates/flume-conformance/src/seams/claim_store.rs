@@ -237,7 +237,7 @@ fn a_version_withdrawn_for_its_author<H: ClaimStoreHarness>(harness: &H) -> Outc
         VersionWithdrawal::Withdrawn,
         "the withdrawal"
     );
-    let read = seam.round(&made.origin, &made.drive);
+    let read = seam.round(&made.origin, None, &made.drive);
     let RoundRead::Ended {
         end: RoundEnd::Dropped,
         acts,
@@ -267,7 +267,7 @@ fn a_version_withdrawn_for_its_author<H: ClaimStoreHarness>(harness: &H) -> Outc
         "a second withdrawal"
     );
     ensure_eq!(
-        seam.round(&made.origin, &made.drive),
+        seam.round(&made.origin, None, &made.drive),
         read,
         "the round after the second"
     );
@@ -407,7 +407,7 @@ fn an_origin_is_refused<H: ClaimStoreHarness>(harness: &H) -> Outcome {
 
 /// The read of the round `made` once, held to what the harness made.
 fn read_as_made(seam: &(impl ClaimStore + ?Sized), made: Made) -> Outcome {
-    as_made(seam.round(&made.origin, &made.drive), made)
+    as_made(seam.round(&made.origin, None, &made.drive), made)
 }
 
 /// `read`, a read of the round `made`, held to what the harness made: the
@@ -464,7 +464,7 @@ fn the_round_on_one_version<H: ClaimStoreHarness>(harness: &H) -> Outcome {
         versions: vec![waits.clone()],
     };
     ensure_eq!(
-        seam.round(&made.origin, &drive),
+        seam.round(&made.origin, None, &drive),
         waiting,
         "the round on the origin"
     );
@@ -540,7 +540,7 @@ fn a_round_dropped<H: ClaimStoreHarness>(harness: &H) -> Outcome {
 
 fn a_read_that_cannot_run<H: ClaimStoreHarness>(harness: &H) -> Outcome {
     let (origin, drive) = harness.unreadable();
-    match harness.seam().round(&origin, &drive) {
+    match harness.seam().round(&origin, None, &drive) {
         RoundRead::CouldNotRead { reason } => {
             ensure!(
                 !reason.trim().is_empty(),
