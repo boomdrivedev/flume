@@ -27,6 +27,9 @@ pub const NAMES: &[&str] = &[
     "v8.DrivePhases",
     "v8.Drives",
     "v9.Kinds",
+    "v10.Amendment",
+    "v10.AmendmentAnswered",
+    "v10.Amendments",
     "v10.RelayAsked",
     "v10.RelayEnded",
     "v10.RelayKeys",
@@ -87,6 +90,9 @@ pub enum Event {
     DrivePhases(v8::DrivePhases),
     V8Drives(v8::Drives),
     Kinds(v9::Kinds),
+    Amendment(v10::Amendment),
+    AmendmentAnswered(v10::AmendmentAnswered),
+    Amendments(v10::Amendments),
     RelayAsked(v10::RelayAsked),
     RelayEnded(v10::RelayEnded),
     RelayKeys(v10::RelayKeys),
@@ -156,6 +162,21 @@ impl ::std::convert::From<v9::Kinds> for Event {
         Event::Kinds(event)
     }
 }
+impl ::std::convert::From<v10::Amendment> for Event {
+    fn from(event: v10::Amendment) -> Self {
+        Event::Amendment(event)
+    }
+}
+impl ::std::convert::From<v10::AmendmentAnswered> for Event {
+    fn from(event: v10::AmendmentAnswered) -> Self {
+        Event::AmendmentAnswered(event)
+    }
+}
+impl ::std::convert::From<v10::Amendments> for Event {
+    fn from(event: v10::Amendments) -> Self {
+        Event::Amendments(event)
+    }
+}
 impl ::std::convert::From<v10::RelayAsked> for Event {
     fn from(event: v10::RelayAsked) -> Self {
         Event::RelayAsked(event)
@@ -215,6 +236,9 @@ impl Event {
             Event::DrivePhases(_) => "v8.DrivePhases",
             Event::V8Drives(_) => "v8.Drives",
             Event::Kinds(_) => "v9.Kinds",
+            Event::Amendment(_) => "v10.Amendment",
+            Event::AmendmentAnswered(_) => "v10.AmendmentAnswered",
+            Event::Amendments(_) => "v10.Amendments",
             Event::RelayAsked(_) => "v10.RelayAsked",
             Event::RelayEnded(_) => "v10.RelayEnded",
             Event::RelayKeys(_) => "v10.RelayKeys",
@@ -240,6 +264,9 @@ impl Event {
             Event::DrivePhases(_) => 8,
             Event::V8Drives(_) => 8,
             Event::Kinds(_) => 9,
+            Event::Amendment(_) => 10,
+            Event::AmendmentAnswered(_) => 10,
+            Event::Amendments(_) => 10,
             Event::RelayAsked(_) => 10,
             Event::RelayEnded(_) => 10,
             Event::RelayKeys(_) => 10,
@@ -266,6 +293,9 @@ impl Event {
             Event::DrivePhases(event) => ::serde_json::to_value(event),
             Event::V8Drives(event) => ::serde_json::to_value(event),
             Event::Kinds(event) => ::serde_json::to_value(event),
+            Event::Amendment(event) => ::serde_json::to_value(event),
+            Event::AmendmentAnswered(event) => ::serde_json::to_value(event),
+            Event::Amendments(event) => ::serde_json::to_value(event),
             Event::RelayAsked(event) => ::serde_json::to_value(event),
             Event::RelayEnded(event) => ::serde_json::to_value(event),
             Event::RelayKeys(event) => ::serde_json::to_value(event),
@@ -394,6 +424,21 @@ impl Event {
             "v9.Kinds" => {
                 ::serde_json::from_value(args).map(Event::Kinds).map_err(|_| unread())
             }
+            "v10.Amendment" => {
+                ::serde_json::from_value(args)
+                    .map(Event::Amendment)
+                    .map_err(|_| unread())
+            }
+            "v10.AmendmentAnswered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::AmendmentAnswered)
+                    .map_err(|_| unread())
+            }
+            "v10.Amendments" => {
+                ::serde_json::from_value(args)
+                    .map(Event::Amendments)
+                    .map_err(|_| unread())
+            }
             "v10.RelayAsked" => {
                 ::serde_json::from_value(args)
                     .map(Event::RelayAsked)
@@ -492,6 +537,15 @@ impl Event {
             }
             Event::V8Drives(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::Kinds(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::Amendment(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::AmendmentAnswered(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::Amendments(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
             Event::RelayAsked(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }

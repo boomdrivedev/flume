@@ -8,7 +8,10 @@
 //! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
 //! a-gate-test-asserts-no-real-time-bound).
 
-use crate::common::{relays_of_no_place, stopped, KeyRead};
+#[path = "cloud_amendments.rs"]
+mod amendments;
+
+use crate::common::{cores_of_no_place, relays_of_no_place, stopped, KeyRead};
 use flume::commands::Build;
 use flume::host::attach::{labels, Accounts, AUTH_SCHEME};
 use flume::host::config::HostConfig;
@@ -22,7 +25,7 @@ use flume_conformance::seams::kinds::hash_of;
 use flume_core::{
     Answer, HeldKind, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage,
 };
-use flume_fakes::{kind_identity, FakeDriveStore, FakeInbox, HOST_LOCK};
+use flume_fakes::{kind_identity, FakeDriveStore, FakeInbox, Plan, HOST_LOCK};
 use flume_seams::inbox::Inbox;
 use flume_seams::*;
 use futures::StreamExt as _;
@@ -935,6 +938,7 @@ impl ScratchHost {
             versions,
             kinds,
             relays: relays_of_no_place(),
+            cores: cores_of_no_place(),
         };
         let scope = self.tasks.scope();
         let attached = Attached::of(&self.accounts, &self.host_toml(account));

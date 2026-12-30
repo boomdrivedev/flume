@@ -1061,6 +1061,35 @@ impl<'a> Turn<'a> {
         );
     }
 
+    pub fn amendment_kept(&mut self, amendment: &Amendment) {
+        drive!(
+            self,
+            AmendmentKept {
+                amendment: v10::UnitAmendment::from(amendment)
+            }
+        );
+    }
+
+    /// The agent of the run `start` of the stage at `index` has the
+    /// amendment `id`.
+    pub fn amendment_received(&mut self, index: usize, start: u32, id: &str, by: AmendmentBy) {
+        let Some(run_id) = self.state.run_id(index, start).map(str::to_string) else {
+            return;
+        };
+        let by = match by {
+            AmendmentBy::Message => v10::AmendmentReceivedBy::Message,
+            AmendmentBy::Prompt => v10::AmendmentReceivedBy::Prompt,
+        };
+        drive!(
+            self,
+            AmendmentReceived {
+                run_id: run_id,
+                amendment_id: id.to_string(),
+                by: by,
+            }
+        );
+    }
+
     pub fn stream_changed(&mut self, stream: &StreamHeld) {
         let selector = stream.selector.as_ref().map(|of| v10::SelectorOrNoneInner {
             kind: of.kind.clone().into(),

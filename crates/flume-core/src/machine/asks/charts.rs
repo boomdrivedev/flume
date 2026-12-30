@@ -1,5 +1,6 @@
 //! Statecharts, rounds, batches and standing roles.
 
+use crate::amendments::holds_the_end;
 use crate::atoms;
 use crate::chart::{commands_delivered, conflict_told, passed};
 use crate::machine::asks::runs::{at_its_end, end_run};
@@ -98,6 +99,9 @@ impl Decides for ChartTicked {
         } else {
             conflict
         };
+        if *next != self.from {
+            chart.again = None;
+        }
         chart.state = next.clone();
         chart.decisions.clone_from(&self.decisions);
         let turned = over && !chart.over;
@@ -225,7 +229,7 @@ impl Decides for ChartTicked {
         // caller's word, its end committed with this write; where the store
         // refuses it, nothing of the tick is written, and the next settle
         // ticks again.
-        if at_its_end(held) && !self.ending {
+        if at_its_end(held) && !holds_the_end(held) && !self.ending {
             end_run(held, self.kept.clone(), now);
         }
         Step::Write(Some(started))

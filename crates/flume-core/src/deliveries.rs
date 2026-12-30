@@ -1088,6 +1088,7 @@ impl Engine {
         });
         if confirmed.iter().any(|key| key.moved) {
             self.forget_read_notices(recipient);
+            self.confirmed_at(recipient);
         }
         let again = if unread {
             "; the same command can run again"
@@ -1226,6 +1227,9 @@ impl Engine {
             .any(|((_, by), answer)| *by != DeliveredBy::Notice && answer.is_ok())
         {
             self.forget_read_notices(recipient);
+        }
+        if confirms {
+            self.confirmed_at(recipient);
         }
         answers
     }

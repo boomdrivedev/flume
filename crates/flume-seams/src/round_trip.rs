@@ -550,6 +550,8 @@ pub(crate) fn held() -> HeldState {
                     passed: Some("--own /state/places/x/agent/own.json".into()),
                 }),
                 answered: 0,
+                amendments: vec!["4f0d6b7c8a914e3f9c2b1a0d5e6f7081".into()],
+                carries: vec![1],
                 hibernated: None,
                 resumes: vec![],
                 handing: None,
@@ -658,6 +660,35 @@ pub(crate) fn held() -> HeldState {
             start: 1,
             at: 4,
             unsettled: unsettled(),
+        }],
+        amendments: vec![AmendmentHeld {
+            amendment: Amendment {
+                id: "4f0d6b7c8a914e3f9c2b1a0d5e6f7081".into(),
+                follows: Some("0a1b2c3d4e5f60718293a4b5c6d7e8f9".into()),
+                made_by: None,
+                claims: vec![AmendedClaim {
+                    claim: "a-lock-is-one-files@5ae0c91b7d24".into(),
+                    replaces: "a-lock-is-one-files@4f0d6b7c8a91".into(),
+                }],
+                words: "Lock the file, and not its folder.".into(),
+                change: "Take the lock on the file.".into(),
+            },
+            kept_at: 6,
+            queued: true,
+            receipts: vec![
+                AmendmentReceipt {
+                    stage: "code".into(),
+                    start: 1,
+                    by: AmendmentBy::Message,
+                    at: 7,
+                },
+                AmendmentReceipt {
+                    stage: "review".into(),
+                    start: 2,
+                    by: AmendmentBy::Prompt,
+                    at: 9,
+                },
+            ],
         }],
         uncarried: vec![UncarriedStart {
             stage: "code".into(),
@@ -1025,6 +1056,7 @@ fn a_statechart_places_held_state() {
     };
     chart.stages = vec![session(1, "personas/a.md"), session(2, "personas/b.md")];
     chart.chart = Some(ChartHeld {
+        again: Some("test#1/1".into()),
         state: ObjectHeld {
             regions: BTreeMap::from([
                 ("stages".into(), "test".into()),
@@ -1304,6 +1336,7 @@ fn the_waiting_move_and_the_stall_bound() {
         Waits::ForgeRefused,
         Waits::Decision,
         Waits::Failed,
+        Waits::Amendment,
     ] {
         round_trips(why);
     }
@@ -1376,6 +1409,7 @@ fn a_held_state() {
     let mut taking = held();
     if let Some(end) = taking.ends.first_mut() {
         end.claim = Some(AnswerClaim {
+            amendments: vec![],
             by: Some("east/ops".into()),
             key: None,
             at: 500,
@@ -3600,6 +3634,7 @@ fn an_answer_being_taken() {
     let mut state = two_answers();
     state.ends[1].answer = None;
     state.ends[1].claim = Some(AnswerClaim {
+        amendments: vec![],
         by: Some("east/ops".into()),
         key: Some("stage/code/2/ended-short/1".parse().expect("a key")),
         at: 500,
@@ -3633,6 +3668,7 @@ fn an_answer_being_taken() {
     // A claim that names no host, command, words or act, handed and sent
     // nothing, writes when it was made and until when it holds alone.
     let bare = AnswerClaim {
+        amendments: vec![],
         by: None,
         key: None,
         at: 500,

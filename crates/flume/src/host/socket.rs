@@ -153,6 +153,16 @@
 //! ends with it, and as flume host stops each one's end is sent before the
 //! close.
 //!
+//! Version 10 carries the amendments of a unit too, which
+//! [`super::amendments`] takes
+//! (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+//! flume host says once on each connection, after `v10.Terminals`, by
+//! `v10.Amendments` that this computer takes them. The cloud sends each as a
+//! `v10.Amendment`, those of a connection taken in the order that they came,
+//! and flume host answers each by its id with `v10.AmendmentAnswered`. A
+//! cloud that names version 10 and does not know `v10.Amendments` closes the
+//! socket with `1008`, as for any frame that it does not take.
+//!
 //! Its tasks are weir-resident's, its waits tokio's, and the core's calls
 //! run through [`Tasks::core`]
 //! (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate,
@@ -160,6 +170,7 @@
 //! seam: this module holds the code that reaches it, and the core gives the
 //! capacity and the host's set alone (code-outside-a-profile-names-no-tool).
 
+use super::amendments::{self, amendments_frame, Taker};
 use super::attach::{account_files, Accounts};
 use super::follows::Follows;
 use super::relays::{terminals_frame, Asked, Desk, Relays};
@@ -613,6 +624,8 @@ pub enum Told {
     },
     /// `v10.RelayLeft`: the page left the relay of this id.
     RelayLeft(String),
+    /// `v10.Amendment`: an amendment of a place's unit, whole.
+    Amendment(Box<amendments::Sent>),
     /// A message that flume host does not take, with the words that name it.
     NotTaken(String),
 }
@@ -621,7 +634,8 @@ pub enum Told {
 /// holding one JSON object with exactly `id`, `name` and `args`, its id a
 /// string of 1 to 128 characters, its name `v2.Drives`,
 /// `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows`, `v8.Drives`,
-/// `v10.RelayAsked`, `v10.RelayKeys` or `v10.RelayLeft`, and its args passing its version's file; one of any other name is
+/// `v10.RelayAsked`, `v10.RelayKeys`, `v10.RelayLeft` or `v10.Amendment`,
+/// and its args passing its version's file; one of any other name is
 /// [`Told::NotTaken`]. Else the words of the check it failed, which hold
 /// none of the frame's text but its message's name.
 pub fn told_of(text: &str) -> Result<Told, String> {
@@ -652,6 +666,7 @@ pub fn told_of(text: &str) -> Result<Told, String> {
         v10::RelayAsked::NAME,
         v10::RelayKeys::NAME,
         v10::RelayLeft::NAME,
+        v10::Amendment::NAME,
     ];
     if !taken.contains(&name) {
         let (last, others) = taken.split_last().unwrap_or((&"", &[]));
@@ -684,6 +699,12 @@ pub fn told_of(text: &str) -> Result<Told, String> {
         let left: v10::RelayLeft =
             serde_json::from_value(object["args"].clone()).map_err(unread)?;
         return Ok(Told::RelayLeft(left.relay.0));
+    }
+    if name == v10::Amendment::NAME {
+        // serde's words can quote a value of the amendment.
+        let sent: v10::Amendment = serde_json::from_value(object["args"].clone())
+            .map_err(|_| format!("its {name} does not read"))?;
+        return Ok(Told::Amendment(Box::new(amendments::Sent::of(sent))));
     }
     if name == v7::DriveFollows::NAME {
         let told: v7::DriveFollows =
@@ -1342,9 +1363,11 @@ impl HostKinds {
 
 /// What each socket follows of the host beside its capacity: its versions
 /// ([`HostVersions::follow`]) and its kinds ([`HostKinds::follow`]), and
-/// the host's relays, whose bound every socket shares.
+/// the host's relays, whose bound every socket shares, and the cores that
+/// keep the amendments the cloud sends.
 #[derive(Clone)]
 pub struct HostReports {
+    pub cores: Build,
     pub versions: watch::Receiver<Option<SentVersions>>,
     pub kinds: watch::Receiver<Option<Value>>,
     pub relays: Relays,
@@ -1628,10 +1651,17 @@ impl Talk<'_> {
     /// `host.toml` through the core's calls, the time a write left known as flume host's own; a
     /// `v4.Spoken` kept by the connection alone, writing no file; a
     /// `v7.DriveFollows` handed to the keeper of the drives' follows,
-    /// writing no file; a relay's ask, keys and end given to `desk`; any
+    /// writing no file; a relay's ask, keys and end given to `desk`; an
+    /// amendment given to `taker`, once the cloud named version 10; any
     /// other frame left unread and said in one line, a message that flume
     /// host does not take once on a connection.
-    async fn take(&self, reported: &mut Reported, desk: &mut Desk, told: Result<Told, String>) {
+    async fn take(
+        &self,
+        reported: &mut Reported,
+        desk: &mut Desk,
+        taker: &Taker,
+        told: Result<Told, String>,
+    ) {
         match told {
             Ok(Told::Drives(drives)) => {
                 self.drives(reported, drives, Stores::OfTheFile).await;
@@ -1652,6 +1682,12 @@ impl Talk<'_> {
                 sealed,
             }) => desk.keys(&relay, number, sealed),
             Ok(Told::RelayLeft(relay)) => desk.left(&relay),
+            Ok(Told::Amendment(sent)) if reported.speaks_ten() => taker.sent(*sent),
+            Ok(Told::Amendment(sent)) => {
+                let why = "the cloud did not name version 10 on this connection";
+                let words = amendments::unanswered(self.attached, &sent, why);
+                (self.say)(&line(self.clock, &words));
+            }
             // A cloud sends some of these again for each drive, so each
             // name is said once for the connection.
             Ok(Told::NotTaken(why)) => self.once(reported, &self.left_unread(&why)),
@@ -1943,8 +1979,9 @@ fn kinds_due(
 /// it has not sent; once it names version 9, the host's kinds of `reports`
 /// ([`kinds_due`]) at that `v4.Spoken`, after the versions, and at each
 /// change of them; once it names version 10, that the host relays
-/// terminals, at that `v4.Spoken` alone, after the kinds; each frame that a
-/// relay of the connection sends; each frame of the cloud's read, a `v2.Drives` with the read after it ([`after_drives`]), which is
+/// terminals and that it takes amendments, at that `v4.Spoken` alone, after
+/// the kinds; each frame that a relay of the connection sends; the answer of
+/// each amendment that the cloud sent; each frame of the cloud's read, a `v2.Drives` with the read after it ([`after_drives`]), which is
 /// kept in its place where it is a `v8.Drives` that reads and is else
 /// handled next as any other; and once the cloud has sent a `v2.Drives`,
 /// the repositories due ([`Reported::due`]) after each `v2.Drives` or
@@ -1965,9 +2002,12 @@ async fn connection(
         versions,
         kinds,
         relays,
+        cores,
     } = reports;
     let mut desk = Desk::new(relays, attached, talk.tasks, talk.say, talk.clock);
-    // Whether this connection has sent a `v10.Terminals`.
+    let mut taker = Taker::new(cores, attached, talk.tasks, talk.say, talk.clock);
+    // Whether this connection has sent a `v10.Terminals` and the
+    // `v10.Amendments` after it.
     let mut told_terminals = false;
     let mut reported = Reported::new();
     talk.named(&mut reported).await;
@@ -2049,7 +2089,7 @@ async fn connection(
                             }
                         }
                     }
-                    talk.take(&mut reported, &mut desk, told).await;
+                    talk.take(&mut reported, &mut desk, &taker, told).await;
                     // Nothing goes on a socket whose end is read: a send
                     // that fails there would hide the end's own meaning.
                     if ahead.as_ref().is_some_and(ends) {
@@ -2068,6 +2108,7 @@ async fn connection(
                     if reported.speaks_ten() && !told_terminals {
                         told_terminals = true;
                         due.push(terminals_frame());
+                        due.push(amendments_frame());
                     }
                     if let Err(why) = send_all(socket, due).await {
                         return Closed::Dropped(why);
@@ -2131,6 +2172,11 @@ async fn connection(
                 Err(_) => holding = false,
             },
             frame = desk.next() => {
+                if let Err(why) = send(socket, Message::text(frame)).await {
+                    return Closed::Dropped(why);
+                }
+            }
+            frame = taker.next() => {
                 if let Err(why) = send(socket, Message::text(frame)).await {
                     return Closed::Dropped(why);
                 }
@@ -2467,6 +2513,7 @@ pub async fn carry(
                         versions: versions.follow(),
                         kinds: kinds.follow(),
                         relays: relays.clone(),
+                        cores: build.clone(),
                     };
                     let given = repositories.follow();
                     let (on, said, handed) = (scope.clone(), say.clone(), follows.clone());

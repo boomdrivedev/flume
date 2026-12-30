@@ -727,6 +727,15 @@ pub struct PlaceStatus {
     /// after it.
     #[serde(default)]
     pub uncarried: Vec<UncarriedStart>,
+    /// Each amendment of the place in the order kept, each the published
+    /// form whole and nothing else
+    /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<Amendment>,
+    /// For each of `amendments`, in the same order, the agents that have it,
+    /// and what one that no agent has waits for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amendments_held: Vec<crate::amendments::AmendmentStatus>,
     /// Every end of the place, with whom it was delivered to and when,
     /// and for whom it stands pending
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).

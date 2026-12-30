@@ -8,7 +8,7 @@ use super::{now, own, reads};
 use crate::real_stores::RealStores;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::machine::words::Known;
-use flume_core::{Joined, Writes};
+use flume_core::{amendments::AmendmentAnswer, Joined, Writes};
 use flume_fakes::{commit, not_begun};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
@@ -179,6 +179,8 @@ pub const NEVER: &[Never] = &[
     // changes.rs, `waits`: a stall names the answerer and no more.
     never("WaitStalled", "/question_id", &["empty"]),
     never("WaitStalled", "/answerer_unknown_reason", &["largest"]),
+    // amendments.rs, `past_its_form`: an amendment names a claim at least.
+    never("AmendmentKept", "/amendment/claims", &["empty"]),
     // changes.rs: each problem has its words.
     never("PlaceProblemFound", "/error_text", &["empty"]),
     never("AgentRead", "/exited/kind", &["signal"]),
@@ -430,6 +432,7 @@ fn charted(held: &mut HeldState) {
         words: None,
         over: false,
         decisions: vec![],
+        again: None,
     });
 }
 
@@ -1042,6 +1045,7 @@ pub fn every(forms: &Forms) -> Vec<Case> {
     sessions(&mut table);
     asks(&mut table);
     merges(&mut table);
+    amendments(&mut table);
     of_the_computer(&mut table);
     documents(&mut table);
     table.cases
@@ -2476,12 +2480,16 @@ fn starts(t: &mut Table) {
         };
         start(h).conversation.insert(of)
     }
+    // A claim that goes on with a conversation names the starts whose
+    // conversation it is (amendments.rs, `carried`).
+    let goes_on = |h: &mut HeldState| {
+        conversation(h).carried = true;
+        start(h).carries = vec![1];
+    };
     t.launch("/earlier_conversation", Empty, BEGUN, |h| {
         start(h).conversation = None
     });
-    t.launch("/earlier_conversation", Given, BEGUN, |h| {
-        conversation(h).carried = true
-    });
+    t.launch("/earlier_conversation", Given, BEGUN, goes_on);
     t.launch_words("/earlier_conversation/reason", BEGUN, CARRIES, |h, w| {
         conversation(h).cause = of(w)
     });
@@ -2489,7 +2497,7 @@ fn starts(t: &mut Table) {
         "/earlier_conversation/carry_failure_reason",
         Empty,
         BEGUN,
-        |h| conversation(h).carried = true,
+        goes_on,
     );
     t.launch_text(
         "/earlier_conversation/carry_failure_reason",
@@ -3766,6 +3774,119 @@ fn merges(t: &mut Table) {
     t.turn("/reason", Empty, FIXED, dropped);
     t.text("/reason", FIXED, |h, s| {
         h.fixes[0].ended = FixEnded::Refused { reason: s }
+    });
+}
+
+/// An amendment of one claim that follows none, by the id that `digit` makes.
+fn amendment(digit: &str) -> Amendment {
+    Amendment {
+        id: digit.repeat(32),
+        follows: None,
+        made_by: None,
+        claims: vec![AmendedClaim {
+            claim: "a-lock-is-one-files@5ae0c91b7d24".into(),
+            replaces: "a-lock-is-one-files@4f0d6b7c8a91".into(),
+        }],
+        words: "Lock the file.".into(),
+        change: "Take the lock on the file.".into(),
+    }
+}
+
+/// Amends the place with each of `given`, by the door of flume's command and
+/// of the cloud alike. What is kept must read back whole from the events.
+fn amends(real: &RealStores, place: &PlaceId, given: &[Amendment]) -> Result<(), String> {
+    let mut kept = vec![];
+    for of in given {
+        let told = real.engine().amend(place, of);
+        let told = told.map_err(|why| why.words().to_string())?;
+        if matches!(told.answer, AmendmentAnswer::Kept { .. }) {
+            kept.push(of.clone());
+        }
+    }
+    let held = real.restarted().held(place).ok_or("no place")?.state;
+    let read: Vec<_> = held.amendments.into_iter().map(|of| of.amendment).collect();
+    match read == kept {
+        true => Ok(()),
+        false => Err("its events alone say other amendments".into()),
+    }
+}
+
+fn amendments(t: &mut Table) {
+    use Says::{Empty, Given};
+    t.event = "AmendmentKept";
+    // Each on a place of its own, which the amendments of no other case reach.
+    fn amended(t: &mut Table, field: &'static str, says: Says, given: Vec<Amendment>) {
+        let act = move |real: &RealStores, place: &PlaceId| amends(real, place, &given);
+        t.act(field, says, act).launched = Some(Box::new(|_| {}));
+    }
+    let follows = Amendment {
+        follows: Some(amendment("a").id),
+        ..amendment("b")
+    };
+    let made = Amendment {
+        made_by: Some("c".repeat(32)),
+        ..amendment("a")
+    };
+    amended(t, "/amendment/follows", Empty, vec![amendment("a")]);
+    amended(
+        t,
+        "/amendment/follows",
+        Given,
+        vec![amendment("a"), follows],
+    );
+    amended(t, "/amendment/made_by", Empty, vec![amendment("a")]);
+    amended(t, "/amendment/made_by", Given, vec![made]);
+    type Sets = fn(&mut Amendment, String);
+    let texts: [(&'static str, Sets); 2] = [
+        ("/amendment/words", |of, s| of.words = s),
+        ("/amendment/change", |of, s| of.change = s),
+    ];
+    for (field, set) in texts {
+        for (says, words, _) in t.texts(field) {
+            let mut given = amendment("a");
+            set(&mut given, words);
+            amended(t, field, says, vec![given]);
+        }
+    }
+    let versions: [(&'static str, Sets); 2] = [
+        ("/amendment/claims/*/claim", |of, s| of.claims[0].claim = s),
+        ("/amendment/claims/*/replaces", |of, s| {
+            of.claims[0].replaces = s
+        }),
+    ];
+    for (field, set) in versions {
+        // A claim's version ends its name.
+        const VERSION: &str = "@5ae0c91b7d24";
+        let sized = t.sizes(field).into_iter();
+        let sized = sized.map(|(says, size)| (says, "n".repeat(size - VERSION.len()) + VERSION));
+        let shaped = shapes().map(|(what, text)| (Says::Shaped(what), text));
+        for (says, text) in sized.chain(shaped) {
+            let mut given = amendment("a");
+            set(&mut given, text);
+            amended(t, field, says, vec![given]);
+        }
+    }
+
+    t.event = "AmendmentReceived";
+    const AMENDED: Base = Base {
+        launch: begun,
+        turns: &[|h| {
+            h.amendments.push(AmendmentHeld {
+                amendment: amendment("a"),
+                kept_at: now(),
+                queued: false,
+                receipts: vec![],
+            })
+        }],
+    };
+    t.words("/by", AMENDED, &["message", "prompt"], |h, w| {
+        let receipt = AmendmentReceipt {
+            stage: stage(h).name.clone(),
+            start: 1,
+            by: of(w),
+            at: now(),
+        };
+        h.amendments[0].receipts.push(receipt);
     });
 }
 

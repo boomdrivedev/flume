@@ -12,6 +12,8 @@
 //! submission and recording each step for a caller's watch. Every answer
 //! read back is read through flume's own binary where the scenario allows.
 
+#[path = "amendments.rs"]
+mod amendments;
 #[path = "../profiles/long_names.rs"]
 mod long_names;
 #[path = "../profiles/session_addresses.rs"]
@@ -244,9 +246,17 @@ impl MergeQueue for StandInQueue {
     fn copies(&self, _repository: &str) -> CopiesRead {
         CopiesRead::Read { copies: vec![] }
     }
-    fn open(&self, _repository: &str, _branch: &str, _base: &str) -> BranchOpened {
-        BranchOpened::Refused {
-            reason: "the stand-in queue opens nothing".into(),
+    /// The branch made in the repository at its base. It runs in flume
+    /// host's process, whose home stays, so it takes no helper of the tests'.
+    fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
+        let _ = Command::new("git")
+            .args(["-C", repository, "branch", branch, base])
+            .status();
+        match self.base_held(repository, branch) {
+            BaseRevision::At { revision } => BranchOpened::Made { revision },
+            other => BranchOpened::Refused {
+                reason: format!("{other:?}"),
+            },
         }
     }
     fn close(&self, _repository: &str, _branch: &str, _into: &str) -> BranchClosed {

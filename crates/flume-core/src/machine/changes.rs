@@ -147,7 +147,7 @@ fn first(next: &HeldState) -> &'static str {
     }
 }
 
-/// The place's own record: its priority, its stream, and the revisions that
+/// The place's own record: its priority, its amendments, its stream, and the revisions that
 /// it and its checkouts stand at.
 fn record(turn: &mut Turn, next: &HeldState) {
     if turn.place.id != next.place.id {
@@ -156,6 +156,10 @@ fn record(turn: &mut Turn, next: &HeldState) {
     }
     if (turn.priority, &turn.priority_from) != (next.priority, &next.priority_from) {
         turn.priority_changed(next.priority, &next.priority_from);
+    }
+    let known = turn.amendments.len();
+    for of in next.amendments.iter().skip(known) {
+        turn.amendment_kept(&of.amendment);
     }
     if turn.place.stream != next.place.stream {
         turn.stream_changed(&next.place.stream);
@@ -1046,6 +1050,7 @@ fn start_file(start: &StartHeld) -> StartFile {
         boom: start.boom.clone(),
         prompt: start.prompt.text.clone(),
         carried: start.prompt.carried,
+        amendments: start.amendments.clone(),
     }
 }
 
@@ -1192,7 +1197,8 @@ fn reported(turn: &mut Turn, next: &HeldState) {
 }
 
 /// The facts beside the stages: the fixes and the forecast of a base place,
-/// the accounts, the roles, the moves of members, and what this computer
+/// the accounts, the roles, the moves of members, the runs whose agents have
+/// an amendment, and what this computer
 /// alone keeps.
 fn beside(turn: &mut Turn, next: &HeldState) {
     if let Some(forecast) = &next.forecast {
@@ -1228,6 +1234,14 @@ fn beside(turn: &mut Turn, next: &HeldState) {
     for of in next.unsettled.iter().skip(known) {
         if let Some(index) = at_run(next, &of.stage, of.start) {
             turn.settings_differed(index, &of.unsettled);
+        }
+    }
+    for (at, of) in next.amendments.iter().enumerate() {
+        let known = turn.amendments.get(at).map_or(0, |of| of.receipts.len());
+        for receipt in of.receipts.iter().skip(known) {
+            if let Some(index) = at_run(next, &receipt.stage, receipt.start) {
+                turn.amendment_received(index, receipt.start, &of.amendment.id, receipt.by);
+            }
         }
     }
     let known = turn.uncarried.len();

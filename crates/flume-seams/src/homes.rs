@@ -404,6 +404,16 @@ pub const HOMES: &[Fact] = &[
     row(344, "StartHeld", "stop_asked", Home::Drive, "StopRequested.run_id", ""),
     row(348, "StartHeld", "holds", Home::Material, "StageStarted.start_file", ""),
     row(349, "StartHeld", "standing", Home::Material, "StageStarted.start_file", ""),
+    row(363, "AmendmentHeld", "amendment", Home::Drive, "AmendmentKept.amendment", "2"),
+    row(364, "AmendmentHeld", "kept_at", Home::Drive, "AmendmentKept.at", "2"),
+    row(365, "AmendmentHeld", "queued", Home::WorkedOut, "the submission's state at the AmendmentKept", "2"),
+    row(356, "AmendmentReceipt", "stage", Home::Drive, "StageStarted.stage of the run", "2"),
+    row(357, "AmendmentReceipt", "start", Home::Drive, "AmendmentReceived.run_id", "2"),
+    row(358, "AmendmentReceipt", "by", Home::Drive, "AmendmentReceived.by", "2"),
+    row(359, "AmendmentReceipt", "at", Home::Drive, "AmendmentReceived.at", "2"),
+    row(360, "StartHeld", "amendments", Home::Material, "StageStarted.start_file; StageResumed.start_file", "2"),
+    row(361, "StartHeld", "carries", Home::WorkedOut, "StageStarted.earlier_conversation, and what the start before it carried", "2"),
+    row(362, "ChartHeld", "again", Home::WorkedOut, "a RetryRequested after the run's end, before a SubmissionRequested, an ActStarted of a submit or a TransitionApplied", "2"),
     row(352, "StartHeld", "inbox", Home::Drive, "AgentStarted.inbox", "2"),
 ];
 

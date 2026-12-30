@@ -374,9 +374,7 @@ impl Engine {
                     continue;
                 }
             }
-            messages.push(Self::collected_message(
-                delivery, expired, recipient, &owing,
-            ));
+            messages.push(self.collected_message(delivery, expired, recipient, &owing));
         }
         let mut left_owed: Vec<(usize, String)> = vec![];
         if confirms {

@@ -167,6 +167,10 @@ impl Engine {
             return self.wait_on_round(id, index, &start, true).unwrap_or(false);
         }
         if facts.delivered && reading.quiet() {
+            let limit = declared.quiet_limit.unwrap_or(QUIET_LIMIT);
+            if self.awaits_confirm(&held, index, &start, limit) {
+                return false;
+            }
             if self.close_agent(id, &start).is_err() {
                 return false;
             }

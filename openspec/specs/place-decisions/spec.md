@@ -107,12 +107,21 @@ Only the commit of the store SHALL check an event against its schema and refuse 
 
 ### Requirement: A store refuses a secret and a path
 
-The commit SHALL refuse an event that holds the secret of a live start or a value shaped as a credential, in either store, and an event of a drive that holds a path of the computer. The refusal SHALL name the event and the field and SHALL NOT repeat the value.
+The commit SHALL refuse an event that holds the secret of a live start or a value shaped as a credential, in either store, and an event of a drive that holds a path of the computer. An amendment's words are the one exception for a path. The refusal SHALL name the event and the field and SHALL NOT repeat the value.
 
 #### Scenario: Each store
 
 - **WHEN** the test `each_store_refuses_a_secret_and_a_path` commits events with a secret and with a path to a store of a drive and to the store of the host
 - **THEN** each secret is refused in both, each path in the drive's store, and no refusal holds the value
+
+### Requirement: An amendment's words keep a path in a drive's store
+
+The commit SHALL take a path of the computer in the words of an amendment and in what it says to change, in `v10.AmendmentKept`, and SHALL refuse a secret there all the same. No words that Flume writes by itself, such as an error or a command's output, SHALL have this exception.
+
+#### Scenario: A path in an amendment's words
+
+- **WHEN** the unit test `an_amendments_words_may_name_a_path` checks `v10.AmendmentKept` for a drive's store with a path in its words, in what to change and in a claim, and with a token and a start's secret beside the path
+- **THEN** the first two are taken, each other is refused by its field, and no refusal holds the value
 
 ### Requirement: Outside words are cleaned before they are decided on
 
@@ -324,7 +333,7 @@ Flume SHALL hold one table, to read by, that names for each fact of a place's st
 #### Scenario: Every fact has a home
 
 - **WHEN** the test `each_fact_of_a_place_has_one_home` compares the table with every field of a place's state
-- **THEN** each field has one row and each row names a field: 323 rows for the facts of a state, and 8 for facts that events alone say
+- **THEN** each field has one row and each row names a field, those of an amendment and of its receipts among them, and the 8 rows for facts that events alone say are apart
 
 ### Requirement: A place of an older Flume keeps each of its waits
 

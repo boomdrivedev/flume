@@ -47,6 +47,7 @@ pub fn wait_word(why: Waits) -> &'static str {
         Waits::Unsubmitted => "waiting on its caller",
         Waits::Decision => "waiting on a decision",
         Waits::Failed => "command failed",
+        Waits::Amendment => "waiting for an agent to take an amendment",
     }
 }
 

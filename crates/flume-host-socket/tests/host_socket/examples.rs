@@ -162,6 +162,14 @@ fn each_example_reads_through_its_type_and_its_schema() {
             holds::<v10::RelayScreen>("v10", "RelayScreen"),
         ),
         ("v10.Terminals", holds::<v10::Terminals>("v10", "Terminals")),
+        ("v10.Amendment", holds::<v10::Amendment>("v10", "Amendment")),
+        // Its type gives `not_kept` the reasons of `refused`, so its
+        // examples are held in `amendments`.
+        ("v10.AmendmentAnswered", 1),
+        (
+            "v10.Amendments",
+            holds::<v10::Amendments>("v10", "Amendments"),
+        ),
     ];
     for (name, count) in held {
         assert!(count >= 1, "{name} gives no example");

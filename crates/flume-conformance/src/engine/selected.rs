@@ -36,6 +36,12 @@ pub const QUESTION_ASKED: &str = name_of::<v10::QuestionAsked>();
 /// The answer of a place's question.
 pub const QUESTION_ANSWERED: &str = name_of::<v10::QuestionAnswered>();
 
+/// An amendment kept with a place.
+pub const AMENDMENT_KEPT: &str = name_of::<v10::AmendmentKept>();
+
+/// A run whose agent has an amendment.
+pub const AMENDMENT_RECEIVED: &str = name_of::<v10::AmendmentReceived>();
+
 /// A delivery.
 pub const DELIVERY: &str = name_of::<v4::Delivery>();
 
@@ -57,6 +63,8 @@ pub const SELECTED: &[&str] = &[
     ROOM_WAIT_ENDED,
     QUESTION_ASKED,
     QUESTION_ANSWERED,
+    AMENDMENT_KEPT,
+    AMENDMENT_RECEIVED,
     DELIVERY,
     HANDOVER,
 ];
@@ -112,6 +120,8 @@ mod tests {
                 "v10.RoomWaitEnded",
                 "v10.QuestionAsked",
                 "v10.QuestionAnswered",
+                "v10.AmendmentKept",
+                "v10.AmendmentReceived",
                 "v4.Delivery",
                 "v4.Handover",
             ]

@@ -1601,7 +1601,8 @@ fn a_signed_move_that_the_sync_brings() {
 /// drive-store-profile's "A place of the older forms through its next acts":
 /// a place whose launch is `v1.PlaceLaunched` and whose run 1 is
 /// `v1.StageStarted` takes that run's end, a change of its priority, a wait
-/// for room, its run 2 as `v8.StageStarted` and its end, and after each the
+/// for room, its run 2 as `v8.StageStarted`, an amendment that its agent
+/// has, and its end, and after each the
 /// tables give the fold's place
 /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
 #[test]
@@ -1642,6 +1643,16 @@ fn a_place_of_the_older_forms_takes_its_next_acts() {
             }
             Event::read(name, args).expect("the event in its older form")
         };
+        // An event of an amendment, of this place and its run 2.
+        let run_id = second.run_id.clone();
+        let amended = |name: &str| {
+            let mut example = examples_in(10, name).remove(0);
+            example["place_id"] = PLACE.into();
+            if name == "AmendmentReceived" {
+                example["run_id"] = run_id.clone().into();
+            }
+            Event::read(&format!("v10.{name}"), example).expect("an event")
+        };
         let events = [
             earlier(
                 name_of::<v1::PlaceLaunched>(),
@@ -1658,6 +1669,8 @@ fn a_place_of_the_older_forms_takes_its_next_acts() {
             place.wait_began_event("code", "2026-11-30T10:01:00Z"),
             place.started_event("code", &second, Runs::Agent),
             place.wait_ended_event("code", "2026-11-30T10:02:00Z"),
+            amended("AmendmentKept"),
+            amended("AmendmentReceived"),
             place.ended_event().expect("its end"),
         ];
         let given = kit
@@ -1692,15 +1705,17 @@ fn a_place_of_the_older_forms_takes_its_next_acts() {
             .map(|run| (run.run, run.ends.len()))
             .collect();
         assert_eq!(runs, [(1, 1), (2, 0)], "its runs, each with its ends");
+        assert_eq!(given.amendments.len(), 1, "its amendment");
         assert_eq!(given.ended, place.ended, "its end");
     });
 }
 
 /// The events of version 10 that the fold reads of a place, in an order that
 /// it reads them in, between its launch and its end.
-const FOLDED: [&str; 8] = [
+const FOLDED: [&str; 9] = [
     "PlacePriorityChanged",
     "PlaceStreamChanged",
+    "AmendmentKept",
     "RoomWaitBegan",
     "RoomWaitEnded",
     "StageStarted",
@@ -1906,6 +1921,12 @@ fn a_place_reads_as_places_gives_it_in_version_10() {
             .map(|run| (run.run, run.ends.len()))
             .collect();
         assert_eq!(runs, [(1, 4), (2, 0)], "its runs, each with its ends");
+        let follows = first.amendments.iter().map(|of| of.follows.as_deref());
+        assert_eq!(
+            follows.collect::<Vec<_>>(),
+            [None, Some(first.amendments[0].id.as_str())],
+            "its amendments, in their order"
+        );
         let questions: Vec<_> = first
             .questions
             .iter()

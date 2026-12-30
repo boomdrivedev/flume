@@ -77,6 +77,7 @@
 //! place moves
 //! (a-key-the-tree-does-not-bear-out-holds-the-branch).
 
+use crate::amendments::{holds_the_end, refuses_submission};
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::machine::asks::merges::{
     After, BackInQueue, BranchHoldRead, Claimed, EarlierEnd, EarlierEnded, InboxRead, InboxUnread,
@@ -915,7 +916,10 @@ impl Engine {
         let ours = &held.submission;
         let place = &held.place;
         let ending = crate::lock(&self.ending).contains(&place.id);
-        if ours.due && !ending && held.live_start().is_none() {
+        // One that waits until an agent has an amendment asks the merge queue
+        // for nothing, but where a submit that was cut off may stand there.
+        let waits = !ours.cut_off && holds_the_end(held);
+        if ours.due && !ending && !waits && held.live_start().is_none() {
             // One that got no answer is asked again only after a while.
             if submits_again_at(ours).is_some_and(|at| self.host.now() < at) {
                 return false;
@@ -984,6 +988,10 @@ impl Engine {
     /// place's open entry was taken in from, that entry stays the place's
     /// submission; and a refusal is read against the base's records
     /// again, as [`Engine::refused_at_submit`] reads it.
+    ///
+    /// A place with an amendment that no agent has is not submitted, and its
+    /// work is not over as done: it waits on its caller's retry of a stage
+    /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
     ///
     /// The same read says what became of the place's submission before this
     /// one, where flume holds no verdict of it: the claim's write tells the
@@ -1107,6 +1115,9 @@ impl Engine {
             if lapsed {
                 return Err(past());
             }
+        }
+        if let Some(why) = refuses_submission(&held) {
+            return Err(why);
         }
         let earlier = match self
             .previous(&held, queue.as_ref(), newest.as_ref())

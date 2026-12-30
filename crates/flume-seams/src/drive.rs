@@ -13,12 +13,13 @@ use crate::Seconds;
 pub use flume_events::host as host_store;
 pub use flume_events::{
     launch_declined_event, lease_taken_event, merge_cancel_requested_event, merge_requested_event,
-    name_of, unanswered_of, unclassed, v1, v10, v2, v3, v4, v5, v7, v8, v9, AnswerFacts, Answers,
-    ControlActFacts, ControlAnswerFacts, ControlFacts, Controls, DeclineFacts, EndedFacts, Event,
-    HoldFacts, LaunchFacts, LeaseFacts, MergeRequestFacts, MergeRequests, MergeStatusFacts,
-    MergeStatusWord, MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers,
-    PlaceFacts, Places, QuestionFacts, QuestionSet, RoomWaitFacts, RunEndFacts, RunFacts, Runs,
-    StageFacts, TakeFacts, UnreadFacts, DECLINES, DELIVERIES, MERGES, NAMES, VERSIONS,
+    name_of, unanswered_of, unclassed, v1, v10, v2, v3, v4, v5, v7, v8, v9, AmendedClaim,
+    Amendment, AnswerFacts, Answers, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
+    DeclineFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MergeRequestFacts,
+    MergeRequests, MergeStatusFacts, MergeStatusWord, MoveAnswerFacts, MoveFacts, NumberFacts,
+    OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts, QuestionSet,
+    RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts, TakeFacts, UnreadFacts, DECLINES,
+    DELIVERIES, MERGES, NAMES, VERSIONS,
 };
 
 /// The delivery events that a computer's own copy of a store committed.

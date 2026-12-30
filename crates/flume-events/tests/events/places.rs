@@ -1803,3 +1803,40 @@ fn an_agents_start_says_whether_its_session_has_an_inbox() {
         }
     }
 }
+
+/// command-line's "flume store gives each place's amendments": the store's
+/// places hold each amendment whole and in the store's order, the first
+/// record of an id alone, and the same after the place ended.
+#[test]
+fn the_fold_keeps_each_amendment_whole_in_order() {
+    let mut kept = examples(10, "AmendmentKept");
+    let mut again = kept[0].clone();
+    if let Event::AmendmentKept(of) = &mut again {
+        of.amendment.words = "Other words under an id that stands.".into();
+    }
+    kept.push(again);
+    let mut events = vec![launched("fix/store-drives", "2026-11-30T09:15:00Z")];
+    events.extend(kept.iter().cloned());
+    events.extend(examples(10, "AmendmentReceived"));
+    let mut places = Places::of(&events);
+    let expected: Vec<Value> = kept[..kept.len() - 1]
+        .iter()
+        .filter(|event| event.place() == Some(PLACE))
+        .map(|event| event.args()["amendment"].clone())
+        .collect();
+    assert!(!expected.is_empty(), "no example amends the place");
+    assert_eq!(
+        serde_json::to_value(&the_place(&places).amendments).unwrap(),
+        json!(expected)
+    );
+    places.apply(&event(
+        "v1.PlaceEnded",
+        json!({ "outcome": "dropped", "commit": null, "ended_at": "2026-11-30T10:00:00Z" }),
+    ));
+    let place = the_place(&places);
+    assert!(place.ended.is_some());
+    assert_eq!(
+        serde_json::to_value(&place.amendments).unwrap(),
+        json!(expected)
+    );
+}

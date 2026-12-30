@@ -418,8 +418,9 @@ fn the_schemas_versions_and_names_are_weirs() {
 }
 
 /// The events of version 10, as the design of the change
-/// `flume-decides-each-change-of-a-place-in-one-function` lists them.
-const TEN: [&str; 70] = [
+/// `flume-decides-each-change-of-a-place-in-one-function` lists them, and
+/// the two of a place's amendments.
+const TEN: [&str; 72] = [
     "AccountChanged",
     "ActEnded",
     "ActStarted",
@@ -427,6 +428,8 @@ const TEN: [&str; 70] = [
     "AgentDialogOpened",
     "AgentOpened",
     "AgentStarted",
+    "AmendmentKept",
+    "AmendmentReceived",
     "AnswerReceived",
     "BaseRevisionChanged",
     "BranchHeadMoved",
@@ -592,6 +595,55 @@ fn version_10_holds_the_designs_events() {
         .filter_map(|name| name.strip_prefix("v10."))
         .collect();
     assert_eq!(ten, TEN);
+}
+
+/// drive-store-schema's "The two events of an amendment": the pinned copy
+/// holds the amendment whole and the agent that has it, neither of them
+/// skippable, and each example comes back from its type as the same JSON.
+#[test]
+fn the_pinned_store_holds_the_amendments_events() {
+    let events = version(10);
+    let expected: [(&str, &[&str]); 2] = [
+        (
+            "AmendmentKept",
+            &["place_id", "lease", "amendment", "cause", "at"],
+        ),
+        (
+            "AmendmentReceived",
+            &[
+                "place_id",
+                "lease",
+                "run_id",
+                "amendment_id",
+                "by",
+                "cause",
+                "at",
+            ],
+        ),
+    ];
+    for (name, fields) in expected {
+        let event = events
+            .iter()
+            .find(|event| event.name == name)
+            .unwrap_or_else(|| panic!("version 10 holds no {name}"));
+        assert_eq!(event.permission.as_deref(), Some("boomdrive.host.report"));
+        assert_eq!(required(event), fields, "{name}'s required fields");
+        let full = format!("v10.{name}");
+        assert!(!flume_events::SKIPPABLE.contains(&full.as_str()), "{name}");
+        let examples = event.schema["examples"].as_array().expect("the examples");
+        assert!(!examples.is_empty(), "no example of {name}");
+        for example in examples {
+            let read = flume_events::Event::read(&full, example.clone())
+                .unwrap_or_else(|why| panic!("{example}: {why}"));
+            assert_eq!(read.place(), example["place_id"].as_str());
+            let written = match &read {
+                flume_events::Event::AmendmentKept(kept) => serde_json::to_value(kept),
+                flume_events::Event::AmendmentReceived(had) => serde_json::to_value(had),
+                other => panic!("{full} reads as {other:?}"),
+            };
+            assert_eq!(&written.expect("the type writes it"), example);
+        }
+    }
 }
 
 /// drive-store-schema's "The skippable events": a reader that does not know

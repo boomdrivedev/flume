@@ -10,6 +10,7 @@ pub mod agent_modes;
 pub mod agent_processes;
 pub mod agent_programs;
 pub mod agent_settings;
+pub mod amendments;
 pub mod answers;
 pub mod base_places;
 pub mod batches;
@@ -118,6 +119,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(goings::scenarios());
     every.extend(deliveries::scenarios());
     every.extend(answers::scenarios());
+    every.extend(amendments::scenarios());
     every.extend(places::scenarios());
     every.extend(host_queue::scenarios());
     every.extend(agent_settings::scenarios());

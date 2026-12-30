@@ -411,6 +411,16 @@ impl Decides for SubmissionClaimed {
         if held.phase != Phase::Live || !(self.retried || held.submission.due) {
             return Step::Keep(None);
         }
+        // In the one write from which the work is in the merge queue, so an
+        // amendment is kept before it, and is checked here, or after it, and
+        // is answered as queued
+        // (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+        if crate::amendments::holds_the_end(held) {
+            return Step::Keep(None);
+        }
+        if let Some(chart) = &mut held.chart {
+            chart.again = None;
+        }
         let prior = held.submission.clone();
         // The submission before, where no settle wrote its verdict
         // meanwhile: its end told by this write where it is known.
@@ -832,7 +842,10 @@ impl OverWith {
                 words,
                 head,
             } => {
-                if !(*retried || held.submission.due) || held.live_start().is_some() {
+                if !(*retried || held.submission.due)
+                    || held.live_start().is_some()
+                    || crate::amendments::holds_the_end(held)
+                {
                     return false;
                 }
                 held.submission.cut_off = false;
