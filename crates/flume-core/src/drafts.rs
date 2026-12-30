@@ -161,7 +161,8 @@ impl Engine {
 
     /// Whether another place runs the elaboration of the dropped `place`, or is
     /// to run it, so what stands in the claim store is that one's to go on
-    /// from; or why the drive's offers cannot be read.
+    /// from; or why the drive's offers cannot be read. One whose work is over runs
+    /// nothing, also where its document is kept for ends that nobody read.
     fn elaboration_goes_on(&self, place: &PlaceRecord) -> Result<bool, String> {
         if place.elaboration.is_none() {
             return Ok(false);
@@ -170,7 +171,7 @@ impl Engine {
             held.place.id != place.id
                 && held.place.drive == place.drive
                 && held.place.elaboration == place.elaboration
-                && !matches!(held.phase, Phase::Over { .. })
+                && matches!(held.phase, Phase::Making { .. } | Phase::Live)
         });
         Ok(stands || self.elaboration_moves_on(place)?)
     }

@@ -391,6 +391,15 @@ Where the elaboration stays open, such a drop SHALL withdraw the place's drafts 
 - **WHEN** conclude of `elb-1` went quiet with `a@1`, works again and proposes `b@1`, flume host starts again, and its caller drops the place
 - **THEN** `b@1` alone is withdrawn
 
+### Requirement: A place whose work is over runs no elaboration
+
+A place whose work is over SHALL NOT count as one that runs the elaboration, also where it was removed and its document stands for ends that nobody read. Only one that is being made or is live SHALL hold back what a drop takes back.
+
+#### Scenario: An earlier place with an unread end
+
+- **WHEN** the first place of `elb-1` was dropped and nobody read its end, and a caller drops the second one, whose draft proposed `b@1`
+- **THEN** `b@1` is withdrawn
+
 ### Requirement: A drop leaves what a person noted
 
 Where a person wrote a note on a version that waits, sent or not, a drop SHALL leave the version, since their words hang on it, and flume's log SHALL say so once. The place SHALL be removed all the same. While the claim store cannot say whether a version has a note, its withdrawal SHALL be owed.

@@ -354,6 +354,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_drop_takes_back_a_talks_drafts,
         },
         Scenario {
+            name: "proposing stages: An earlier place holds back no drafts: the first place of an elaboration was dropped, and its document stands for an end that nobody read; the caller drops the second one, whose draft proposed b@1, and b@1 is withdrawn",
+            cites: &["17"],
+            run: an_earlier_place_with_unread_ends_holds_no_drafts,
+        },
+        Scenario {
             name: "proposing stages: A round that the person dropped withdraws nothing: ada drops a@1 while draft waits on its round, and the place is dropped and removed with no withdrawal asked",
             cites: &["52"],
             run: a_round_that_the_person_dropped_withdraws_nothing,
@@ -3000,6 +3005,34 @@ fn a_drop_takes_back_a_talks_drafts(_: &()) -> Outcome {
         asked.len() == 1 && asked[0].contains("b@1"),
         "the withdrawals: {asked:?}"
     );
+    Ok(())
+}
+
+fn an_earlier_place_with_unread_ends_holds_no_drafts(_: &()) -> Outcome {
+    let world = World::new();
+    let first = drafting_in(&world, paper(false), Some(ELABORATION))?;
+    dropped_now(&world, &first)?;
+    world.settle(&first);
+    let phase = world.held(&first).map(|held| held.phase);
+    ensure!(
+        matches!(phase, Some(Phase::Tidied { .. })),
+        "the first place, whose end nobody read: {phase:?}"
+    );
+
+    let again = Launch {
+        name: "again".into(),
+        ..cache_of("paper", Some(ELABORATION))
+    };
+    launched(&world.engine.launch(&again))?;
+    let id = World::id("paper", "again");
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Begun),
+        "draft of the second place"
+    );
+    world.answers(&id, FakeClaimStore::waiting(&["b@1"]));
+    ensure_eq!(taken_back(&world, &id)?, vec!["b@1"], "what the drop took");
     Ok(())
 }
 
