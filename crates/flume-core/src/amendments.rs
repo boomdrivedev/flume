@@ -98,6 +98,15 @@ impl Amended {
     }
 }
 
+/// What the amendment of a place of a drive's store came to, and the place
+/// on this computer that keeps it, whose settle tells its agent; none where
+/// none does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AmendedPlace {
+    pub place: Option<PlaceId>,
+    pub amended: Amended,
+}
+
 /// Why an amendment has no answer: the fault is the computer's, and the same
 /// amendment later can be kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -777,6 +786,89 @@ impl Engine {
     pub fn amendments_of(&self, place: &PlaceId) -> Vec<AmendmentStatus> {
         let read = self.store.read(place);
         read.map(|read| statuses(&read.state)).unwrap_or_default()
+    }
+
+    /// Keeps `amendment` with the place whose id in the store of `drive` is
+    /// `store_id`, as [`Engine::amend`] does. For a place that this computer
+    /// holds no more it answers what the drive's store says: kept where the
+    /// store keeps that id with the place, landed, or ended, also where the
+    /// store has no such place.
+    pub fn amend_in_drive(
+        &self,
+        drive: &str,
+        store_id: &str,
+        amendment: &Amendment,
+    ) -> Result<AmendedPlace, Unanswered> {
+        let every = self.every_held();
+        let held = every.iter().find(|held| {
+            crate::drive::drive_of(&held.place) == drive
+                && crate::drive::store_id(held.trace.as_ref()).as_deref() == Some(store_id)
+        });
+        if let Some(held) = held {
+            let place = held.place.id.clone();
+            match self.amend(&place, amendment) {
+                // It went since it was read.
+                Err(Unanswered::NoPlace(_)) => {}
+                told => {
+                    let amended = told?;
+                    let kept = matches!(amended.answer, AmendmentAnswer::Kept { .. });
+                    return Ok(AmendedPlace {
+                        place: kept.then_some(place),
+                        amended,
+                    });
+                }
+            }
+        }
+        let amended = self.amended_in_store(drive, store_id, &amendment.id)?;
+        Ok(AmendedPlace {
+            place: None,
+            amended,
+        })
+    }
+
+    /// The answer to the amendment `id` of the place `store_id`, which this
+    /// computer does not hold, from what the store of `drive` says of it. A
+    /// place whose work goes on has none, since it runs elsewhere.
+    fn amended_in_store(
+        &self,
+        drive: &str,
+        store_id: &str,
+        id: &str,
+    ) -> Result<Amended, Unanswered> {
+        let over = |reason: WorkEnded, why: String| Amended {
+            answer: AmendmentAnswer::Refused { reason },
+            why: Some(why),
+        };
+        let facts = self.drives.store(drive).place(store_id);
+        let Some(facts) = facts.map_err(Unanswered::Fault)? else {
+            let why = format!("the store of the drive {drive} has no place {store_id}");
+            return Ok(over(WorkEnded::Ended, why));
+        };
+        if facts.amendments.iter().any(|of| of.id == id) {
+            let stored = self.store.stored(drive, store_id);
+            let stored = stored.map_err(Unanswered::Fault)?;
+            let kept = stored.iter().flat_map(|held| &held.amendments);
+            let mut kept = kept.filter(|of| of.amendment.id == id);
+            return match kept.next() {
+                Some(of) => Ok(Amended::kept(of.queued)),
+                None => Err(Unanswered::Fault(format!(
+                    "the place {store_id} does not read from the store of the drive {drive}"
+                ))),
+            };
+        }
+        match facts.ended {
+            Some(ended) if ended.outcome == "landed" => {
+                let why = format!("the work of the place {store_id} landed");
+                Ok(over(WorkEnded::Landed, why))
+            }
+            Some(_) => {
+                let why = format!("the work of the place {store_id} ended");
+                Ok(over(WorkEnded::Ended, why))
+            }
+            None => Err(Unanswered::NoPlace(format!(
+                "the work of the place {store_id} goes on, and this computer does not hold it"
+            ))),
+        }
     }
 
     /// Keeps `amendment` with the place, for flume's command and for the

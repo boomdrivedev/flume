@@ -37,12 +37,17 @@
 
 ### Requirement: A fault of the computer gets no answer
 
-Where a fault of the computer and not of the amendment keeps flume host from taking it, as a store that refuses the commit or a full disk, or the cloud did not name version 10 in `v4.Spoken`, it SHALL send no answer and SHALL say one line with the place, the id and why, and no words of the amendment. The socket SHALL stay open, and an amendment sent again on a later connection SHALL be taken anew.
+Where a fault of the computer and not of the amendment keeps flume host from taking it, as a store that refuses the commit, or the work of the place goes on and this host does not hold it, or the cloud did not name version 10 in `v4.Spoken`, it SHALL send no answer and SHALL say one line with the place, the id and why, and no words of the amendment. The socket SHALL stay open, and an amendment sent again on a later connection SHALL be taken anew.
 
 #### Scenario: A store that refuses the commit
 
 - **WHEN** the test `an_amendment_the_store_refuses_gets_no_answer` has the drive's store refuse the commit, and later take it when the amendment is sent again
 - **THEN** no answer is sent the first time and one line names the place and the id, and the second time the answer is `kept`
+
+#### Scenario: A place on another computer
+
+- **WHEN** the test `an_amendment_of_a_place_elsewhere_gets_no_answer` has the cloud send an amendment of a place that the drive's store holds, whose work goes on and which another host made
+- **THEN** no answer is sent, and one line names the place and says that this computer does not hold it
 
 ### Requirement: The host says that it takes amendments
 

@@ -1508,14 +1508,15 @@ The cloud sends an amendment of a place's unit as
 the place by its id in the drive's store. flume host keeps it as
 [`flume amend`](#flume-amend) does, those of one connection in the order
 that they came, and answers each on that connection by its id, as
-`{"id": …, "name": "v10.AmendmentAnswered", "args": {"id": …, "answer": {"answer": "kept", "queued": false}}}`.
+`{"id": …, "name": "v10.AmendmentAnswered", "args": {"drive": …, "place": …, "amendment_id": …, "answer": {"answer": "kept", "queued": false}, "at": …}}`.
 It answers `kept` only once the drive's store holds the amendment, and
 one sent again in the same way. For a place that the computer holds no
 more, it answers from what the drive's store holds of it: `kept`,
 `refused` with `landed`, or `refused` with `ended`. One that is not kept
 stops none after it. A fault of the computer, as a store that takes no
-event, and an amendment of a drive that the account's `host.toml` does
-not name, get no answer: one line names the place and the amendment's id
+event, an amendment of a drive that the account's `host.toml` does not
+name, and one of a place whose work goes on and that this computer does
+not hold, get no answer: one line names the place and the amendment's id
 and why, and the cloud sends the amendment again on a later connection.
 No line holds an amendment's words.
 

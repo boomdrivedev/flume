@@ -909,6 +909,15 @@ impl Joined {
         Ok(Some(self.kept.keep_read(&of.id, version, state, seen)))
     }
 
+    /// The state of the place `id` as the events of the store of `drive`
+    /// alone give it, whether or not this computer registers it; none where
+    /// that store has no launch of it.
+    pub(crate) fn stored(&self, drive: &str, id: &str) -> Result<Option<HeldState>, String> {
+        let events = self.drives.store(drive).events_of(id)?;
+        let built = PlaceState::build(drive, &events, &[], &self.materials(id));
+        Ok(built.map(|state| state.held))
+    }
+
     /// The place's state from its events; none for a place that this
     /// computer does not register, one with no launch in its drive's store,
     /// or while a store cannot be read.

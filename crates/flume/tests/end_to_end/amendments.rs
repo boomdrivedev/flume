@@ -159,7 +159,10 @@ fn a_refusal_with_no_published_reason_is_flumes_own_answer() {
     let answer = answered(&ran, 1);
     let keys: Vec<&String> = answer.as_object().expect("an object").keys().collect();
     assert_eq!(keys, ["refused"], "{answer}");
-    assert!(answer["refused"]["refusal"]["reason"].is_string(), "{answer}");
+    assert!(
+        answer["refused"]["refusal"]["reason"].is_string(),
+        "{answer}"
+    );
 }
 
 #[test]

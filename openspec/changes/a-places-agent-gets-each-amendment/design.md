@@ -148,7 +148,7 @@ No region moves, so Flume decides no transition. Where the session stops short, 
 
 ### 11. The cloud's amendment
 
-`told_of` takes `v10.Amendment` and gives it to flume host's core, by the drive and the place's id in that drive's store. The answer, `v10.AmendmentAnswered`, goes back on the same connection. For a place that the host holds no more, the core reads that place in the drive's store: `kept` where the store has the id, `landed` where it landed, and `ended` otherwise, a place that the store does not have among them.
+`told_of` takes `v10.Amendment` and gives it to flume host's core, by the drive and the place's id in that drive's store. The answer, `v10.AmendmentAnswered`, goes back on the same connection. For a place that the host holds no more, the core reads that place in the drive's store: `kept` where the store has the id, `landed` where it landed, and `ended` otherwise, a place that the store does not have among them. A place whose work goes on in the store and that this host does not hold gets no answer, only a line: its work has not ended, and only the computer that holds it can say that it is kept.
 
 A fault of the amendment itself is answered `not_kept` with its reason, and logged with the place, the id and the longer explanation. The amendments after it go on.
 
