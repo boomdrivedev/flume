@@ -8,6 +8,17 @@ pub use flume_seams::{Act, WaitingOn, Waits};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The session that a retry left as it started its stage anew: the stage, the
+/// id of the session where its program's record gives one, and whether its
+/// resume waited for room, else it slept. Its transcript is kept.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionLeft {
+    pub stage: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    pub waited_for_room: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[allow(clippy::large_enum_variant)] // One answer lives at a time.
@@ -74,6 +85,10 @@ pub enum Answer {
         tidy: Option<Tidied>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<String>,
+        /// The session of a sleeping conversation that a retry left, none
+        /// where it left none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left: Option<SessionLeft>,
     },
     /// The places a settle read, and what its tidies did.
     Settled { places: Vec<PlaceId>, tidy: Tidied },

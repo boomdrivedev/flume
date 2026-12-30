@@ -136,34 +136,34 @@ impl Engine {
             ))
         };
         let index = hibernating(&held).or(held.current).unwrap_or(0);
-        // A base place has no stage.
-        let Some(stage) = held.stages.get(index) else {
-            return nothing();
-        };
-        if held.phase == Phase::Live && stage.state == StageState::Hibernating {
-            return match self.resume_stage(
-                place,
-                index,
-                ResumedBy::Caller,
-                Some(StartReason::Woken.words()),
-                Resuming::Any,
-            ) {
-                Ok(()) => self.acted(Act::Resume, place),
-                Err(reason) => Answer::refused(reason),
-            };
+        match self.resume_asleep(&held, index, Resuming::Any) {
+            Some(Ok(())) => self.acted(Act::Resume, place),
+            Some(Err(reason)) => Answer::refused(reason),
+            None => nothing(),
         }
-        // One asleep on its question is woken with it still open: it goes on
-        // only with its answer.
-        if hibernated_waiting(&held) == Some(index) {
+    }
+
+    /// Resumes the stage at `index` of `held` at its caller's word, where it
+    /// sleeps, or where its agent sleeps on its question, which stays open: it
+    /// goes on only with its answer. `with` is recorded in the same write. None
+    /// where nothing of the stage sleeps.
+    pub(crate) fn resume_asleep(
+        &self,
+        held: &HeldState,
+        index: usize,
+        with: Resuming,
+    ) -> Option<Result<(), String>> {
+        let stage = held.stages.get(index)?;
+        let words = if held.phase == Phase::Live && stage.state == StageState::Hibernating {
+            StartReason::Woken.words()
+        } else if hibernated_waiting(held) == Some(index) {
             let question = stage.end.as_ref().and_then(|end| end.words.as_deref());
-            let words = woken_asking(question.unwrap_or_default());
-            let by = ResumedBy::Caller;
-            return match self.resume_stage(place, index, by, Some(words), Resuming::Any) {
-                Ok(()) => self.acted(Act::Resume, place),
-                Err(reason) => Answer::refused(reason),
-            };
-        }
-        nothing()
+            woken_asking(question.unwrap_or_default())
+        } else {
+            return None;
+        };
+        let place = &held.place.id;
+        Some(self.resume_stage(place, index, ResumedBy::Caller, Some(words), with))
     }
 
     /// The answer `words` to the stop-short the place's stage at `index`
@@ -354,15 +354,22 @@ impl Engine {
 
     /// The resume of the stage at `index` of `held` that was refused, whose
     /// session its next retry goes on with; none for a stage that is not
-    /// refused, or whose last start was no resume's.
+    /// refused, or whose last start was no resume's. So is one that an earlier
+    /// retry has wait for room, to go on with a session that slept or that did
+    /// not go on before.
     pub(crate) fn refused_resume(&self, held: &HeldState, index: usize) -> Option<ResumeKept> {
         let stage = &held.stages[index];
         let start = stage.start.as_ref()?;
-        if stage.state != StageState::Refused || !start.exited() {
+        let carry = stage.room.as_ref().and_then(|room| room.carry.as_ref());
+        // A resume names who resumed it, and a retry of one names nobody.
+        let retried = stage.state == StageState::WaitingForRoom
+            && carry.is_some_and(|carry| carry.carry && carry.resumed_by.is_none());
+        if !(retried || stage.state == StageState::Refused) || !start.exited() {
             return None;
         }
         let kept = self.resume_kept(&held.place.id)?;
-        (kept.start == start.identity).then_some(kept)
+        let goes_on = !retried || kept.told || kept.cause == CarryCause::Hibernated;
+        (goes_on && kept.start == start.identity).then_some(kept)
     }
 
     /// The session that a retry of the stage at `index` of `held` goes on with,
@@ -691,6 +698,14 @@ pub(crate) fn hibernated_waiting(held: &HeldState) -> Option<usize> {
     let closed = stage.end.as_ref()?.closed?;
     let ended = stage.start.as_ref().is_some_and(StartHeld::exited);
     (closed.by == ClosedBy::Hibernated && closed.ended_at.is_some() && ended).then_some(index)
+}
+
+/// Whether the resume of the stage at `index` stands and waits for room.
+pub(crate) fn resume_waits(held: &HeldState, index: usize) -> bool {
+    let stage = &held.stages[index];
+    let carry = stage.room.as_ref().and_then(|room| room.carry.as_ref());
+    stage.state == StageState::WaitingForRoom
+        && carry.is_some_and(|carry| carry.carry && carry.cause == CarryCause::Hibernated)
 }
 
 /// Whether the place is at the stage at `index`, and its start's

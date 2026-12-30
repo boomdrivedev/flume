@@ -732,7 +732,10 @@ agent's prompt.
 A retry with `--words` naming a stage whose agent hibernated waiting on
 its answer is that answer: it resumes the agent's session with the
 question and the words, its starts unchanged. A retry of any other
-hibernating stage starts it afresh, carrying no conversation.
+hibernating stage starts it afresh, carrying no conversation. Where that
+stage is a talk, or its resume waited for room, the answer names the session
+that was left, which `flume resume` would have gone on with, and the
+transcript of that session is kept.
 
 A retry with `--ask-back` ends the question with no answer and gives your
 words to the agent, in its session as an answer goes. The agent is told

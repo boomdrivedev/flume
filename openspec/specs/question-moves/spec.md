@@ -305,7 +305,7 @@ Where flume ended a stage short itself, for its quiet agent or for finding no ro
 
 ### Requirement: A member's move runs the act of flume's own command
 
-flume host SHALL do a move through the act its own command runs: `answer` as `flume retry <place> <stage> --words <words> --answers <key>` for a stop-short and as `flume answer <place> <region> <words>` for a decision, each given by the move's `by`; `retry` as `flume retry` naming the wait's stage, or its submission; and `drop` as `flume drop <place>`, unforced.
+flume host SHALL do a move through the act its own command runs: `answer` as `flume retry <place> <stage> --words <words> --answers <key>` for a stop-short and as `flume answer <place> <region> <words>` for a decision, each given by the move's `by`; `retry` as `flume retry` naming the wait's stage, or its submission, but as `flume resume` for an elaboration's talk that sleeps; and `drop` as `flume drop <place>`, unforced.
 
 #### Scenario: A member's answer to a stop-short
 

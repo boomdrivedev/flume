@@ -170,6 +170,7 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             status,
             tidy,
             key,
+            left,
         } => {
             // Who drops sees first what the drop takes back of the claim store.
             let taken = tidy.iter().flat_map(|tidy| &tidy.taken_back);
@@ -177,6 +178,9 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             lines.push(format!("{} {place}", word(json!(act))));
             if let Some(key) = key {
                 lines.push(format!("  recorded as {key}, for its agent's address"));
+            }
+            if let Some(left) = left {
+                lines.push(session_left_line(left, place));
             }
             if let Some(status) = status {
                 lines.extend(place_lines(status));
@@ -1440,6 +1444,21 @@ fn stall_taken_words(of: &EndOf, taken: Option<&AnswerTake>) -> String {
     format!(
         "; its answer is being taken, {}",
         flume_core::take_words(&taken.take)
+    )
+}
+
+/// The session that a retry of `place` left, and what would have gone on with
+/// it.
+fn session_left_line(left: &flume_core::SessionLeft, place: &flume_seams::PlaceId) -> String {
+    let session = left.session.as_deref().map(|id| format!(" {id}"));
+    let session = session.unwrap_or_default();
+    let instead = match left.waited_for_room {
+        true => "its resume waited for room, and with no retry it would have gone on".to_string(),
+        false => format!("it slept, and flume resume {place} would have gone on with it"),
+    };
+    format!(
+        "  left the session{session} of {}, whose transcript is kept: {instead}",
+        left.stage
     )
 }
 

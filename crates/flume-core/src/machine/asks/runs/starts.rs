@@ -1399,6 +1399,8 @@ pub(crate) enum Resuming {
     Any,
     /// Nothing, only while the stage hibernates.
     Hibernating,
+    /// The member's move that asked for it.
+    Moved(MemberMove),
     /// The answer to the stop-short that the hibernated agent waits on.
     Answered(Box<HibernatedAnswer>),
     /// The person's round that sent the stage back, taken at `entry`, its
@@ -1429,6 +1431,10 @@ impl Resuming {
         match self {
             Resuming::Any => true,
             Resuming::Hibernating => held.stages[index].state == StageState::Hibernating,
+            Resuming::Moved(made) => {
+                take_move(held, Some(made));
+                true
+            }
             Resuming::Answered(answered) => answered.record(held, index),
             Resuming::Round { entry } | Resuming::CutOff { entry, .. } => {
                 crate::round::take(held, index, *entry, now)

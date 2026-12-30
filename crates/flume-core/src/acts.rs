@@ -13,7 +13,9 @@ use crate::context::{ContextUnread, ContextWanted, StartContext};
 use crate::drafts::{BY_A_MEMBER, BY_ITS_CALLER};
 use crate::drive::{held_questions, Asked, HeldQuestion};
 use crate::ends::tidied_in;
-use crate::hibernate::{hibernated_waiting, hibernating, hibernation_claimed, ResumeKept};
+use crate::hibernate::{
+    hibernated_waiting, hibernating, hibernation_claimed, resume_waits, ResumeKept,
+};
 use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::machine::asks::merges::OverWith;
@@ -29,7 +31,9 @@ use crate::reading::{tree_at, Facts};
 use crate::start::{headed, Start, Starts};
 use crate::status::{merge_queue_by, waiting_on};
 use crate::talk_round::{elaborates, talks};
-use crate::{Act, Answer, Engine, PlaceLanded, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
+use crate::{
+    Act, Answer, Engine, PlaceLanded, SessionLeft, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN,
+};
 use flume_seams::*;
 use std::time::{Duration, Instant};
 
@@ -858,10 +862,18 @@ impl Engine {
             match self.tell_again(&held, index, words.as_deref()) {
                 Ok(Some(key)) => {
                     self.message_told(&held, &key);
-                    return self.acted(Act::Retry, place);
+                    return self.move_taken(place, answering.made.as_ref());
                 }
                 Ok(None) => {}
                 Err(why) => return Answer::refused(why),
+            }
+        }
+        // A member's page asks for the resume of a talk that sleeps by the
+        // move of a retry, and never for a new agent
+        // (a-resume-goes-on-with-the-hibernating-stages-own-session).
+        if let (Some(index), Some(made), None) = (index, &answering.made, &words) {
+            if let Some(answer) = self.resumed_for_a_member(&held, index, made) {
+                return answer;
             }
         }
         if let Some(reason) = self.working(place, index) {
@@ -988,6 +1000,8 @@ impl Engine {
             (Some(at), None, Some(_)) => Some((at, CarryCause::Lost)),
             _ => None,
         };
+        let asleep = index.filter(|_| goes_on.is_none());
+        let asleep = asleep.and_then(|index| self.left_asleep(&held, index));
         let kept = match goes_on {
             Some((at, cause)) => {
                 let told = refused_resume.as_ref().is_some_and(|kept| kept.told);
@@ -1083,18 +1097,85 @@ impl Engine {
                         held.stages[index].name
                     ));
                 }
-                Ok(Some(_)) => return self.acted(Act::Retry, place),
+                Ok(Some(_)) => return self.retried(place, asleep),
                 Err(why) => return refused(why),
             }
         }
         let start = self.start_stage(place, index, asked_words);
         if sets_up && self.started_first(place, index, &start) {
-            return self.acted(Act::Retry, place);
+            return self.retried(place, asleep);
         }
         match came_to(start, place, &held.stages[index].name) {
-            Ok(()) => self.acted(Act::Retry, place),
+            Ok(()) => self.retried(place, asleep),
             Err(reason) => refused(reason),
         }
+    }
+
+    /// The answer to a retry taken, which `left` the session of a sleeping
+    /// conversation.
+    fn retried(&self, place: &PlaceId, left: Option<SessionLeft>) -> Answer {
+        let mut answer = self.acted(Act::Retry, place);
+        if let Answer::Acted { left: said, .. } = &mut answer {
+            *said = left;
+        }
+        answer
+    }
+
+    /// The session that a retry leaves as it starts the stage at `index` of
+    /// `held` anew: that of a conversation that sleeps, or whose resume waits
+    /// for room.
+    fn left_asleep(&self, held: &HeldState, index: usize) -> Option<SessionLeft> {
+        let stage = &held.stages[index];
+        let waited_for_room = resume_waits(held, index);
+        let sleeps = stage.state == StageState::Hibernating
+            || hibernated_waiting(held) == Some(index)
+            || waited_for_room;
+        let start = stage
+            .start
+            .as_ref()
+            .filter(|_| sleeps && talks(held, index))?;
+        let folder = self.store.folder(&held.place.id);
+        let agent = self.agent(&start.program);
+        Some(SessionLeft {
+            stage: stage.name.clone(),
+            session: agent.and_then(|agent| agent.conversation(&folder, &start.identity)),
+            waited_for_room,
+        })
+    }
+
+    /// The answer to a retry that did what it asked with no start of its own,
+    /// the member's move `made` that it runs taken.
+    fn move_taken(&self, place: &PlaceId, made: Option<&MemberMove>) -> Answer {
+        let made = made.cloned();
+        let taken = made.map(|made| self.ask_or_why(place, MoveTaken { made: Some(made) }));
+        match taken {
+            Some(Err(why)) => Answer::refused(why),
+            _ => self.acted(Act::Retry, place),
+        }
+    }
+
+    /// What the retry that a member's move `made` asks with no words does to
+    /// the talk of an open elaboration at `index` that sleeps: its resume. One
+    /// whose resume stands already, or whose agent is kept open on its
+    /// question, goes on as it is. None for any other stage.
+    fn resumed_for_a_member(
+        &self,
+        held: &HeldState,
+        index: usize,
+        made: &MemberMove,
+    ) -> Option<Answer> {
+        if !elaborates(held, index) {
+            return None;
+        }
+        let place = &held.place.id;
+        if resume_waits(held, index) || self.kept_open_at(held, index).is_some() {
+            return Some(self.move_taken(place, Some(made)));
+        }
+        let resumed = self.resume_asleep(held, index, Resuming::Moved(made.clone()))?;
+        Some(match resumed {
+            Ok(()) => self.acted(Act::Retry, place),
+            Err(why) => Answer::refused(why),
+        })
     }
 
     /// Ends the place's agent and nothing else: the stage neither ends nor
@@ -1263,6 +1344,7 @@ impl Engine {
                     ..Tidied::default()
                 }),
                 key: None,
+                left: None,
             };
         }
         self.give_up(place, force, Act::Drop, (Over::Dropped, words), made)
@@ -1312,6 +1394,7 @@ impl Engine {
                 status: None,
                 tidy: Some(only(tidy, place)),
                 key: None,
+                left: None,
             };
         };
         if read.state.phase == Phase::Live {
@@ -1377,6 +1460,7 @@ impl Engine {
                 .map(|read| self.place_status(&read.state)),
             tidy: Some(only(tidy, place)),
             key: None,
+            left: None,
         }
     }
 
@@ -1992,6 +2076,7 @@ impl Engine {
                 status,
                 tidy,
                 key: Some(key),
+                left: None,
             },
             answer => answer,
         }
@@ -2326,6 +2411,7 @@ impl Engine {
                 .map(|read| self.place_status_by(&read.state, until)),
             tidy: None,
             key: None,
+            left: None,
         }
     }
 }

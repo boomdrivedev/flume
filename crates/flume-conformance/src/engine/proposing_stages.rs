@@ -554,6 +554,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_session_that_is_reached_again,
         },
         Scenario {
+            name: "proposing stages: Try again on a talk that sleeps: draft, of an open elaboration, sleeps for three weeks on its question, and a member's retry resumes it in the same session, its start the same and its question open; with no room it waits for it, a second press starts nothing beside it, and once there is room the one resume goes on; and one whose transcript is gone starts afresh, flume's words saying so",
+            cites: &["49", "212", "213"],
+            run: try_again_on_a_talk_that_sleeps,
+        },
+        Scenario {
+            name: "proposing stages: A command's retry of a talk that sleeps: flume retry with no words starts the sleeping talk of an open elaboration anew, and so it does where its resume waits for room, and the answer names the session it left and whether its resume waited",
+            cites: &["49", "213"],
+            run: a_commands_retry_of_a_talk_that_sleeps,
+        },
+        Scenario {
             name: "proposing stages: A crashed stage of claims that is no talk: draft, of a place of no elaboration, was lost in its turn, and a retry starts it with a fresh agent that goes on with no session",
             cites: &["45", "49"],
             run: a_crashed_stage_of_claims_that_is_no_talk,
@@ -4827,6 +4837,137 @@ fn a_session_that_is_reached_again(_: &()) -> Outcome {
             prompt.matches("the host's store").count(),
             1,
             "how often the prompt gives the answer"
+        );
+    }
+    Ok(())
+}
+
+/// draft, a talk of an open elaboration in the session s-1, asks and sleeps
+/// for three weeks: its place, and the key of its question.
+fn sleeping_on_its_question(world: &World) -> Result<(PlaceId, String), String> {
+    carrying(world);
+    let id = drafting_in(world, paper(false), Some(ELABORATION))?;
+    let who = draft_of(1);
+    let needs = StopKind::NeedsAnswer;
+    super::open_sessions::stops_short(world, &id, 0, &who, WHICH_STORE, needs)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.settle(&id);
+    world.host.advance(flume_core::KEEP_OPEN);
+    world.settle(&id);
+    let end = stage_of(world, &id, "draft")?.end.ok_or("no end")?;
+    ensure_eq!(
+        end.closed.map(|closed| closed.by),
+        Some(ClosedBy::Hibernated),
+        "how draft's agent was let go"
+    );
+    world.host.advance(21 * 24 * 60 * 60);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("no held state")?;
+    let asked = held.ends.last().ok_or("no end of draft")?;
+    Ok((id, asked.of.end_key().to_string()))
+}
+
+fn try_again_on_a_talk_that_sleeps(_: &()) -> Outcome {
+    use super::question_moves::{answer_moves, answered_done, answered_not_done, make_on};
+    use super::question_moves::{question, taken_now};
+    for room in [true, false] {
+        let world = World::new();
+        let (id, key) = sleeping_on_its_question(&world)?;
+        if !room {
+            world.host.set_bound(Some(0));
+        }
+        let first = make_on(&world, &id, &key, "retry", None, 1)?;
+        answer_moves(&world)?;
+        answered_done(&world, &first)?;
+        if !room {
+            let waits = stage_of(&world, &id, "draft")?;
+            ensure_eq!(waits.state, StageState::WaitingForRoom, "draft, no room");
+            let second = make_on(&world, &id, &key, "retry", None, 2)?;
+            answer_moves(&world)?;
+            answered_not_done(&world, &second, &[])?;
+            ensure_eq!(
+                stage_of(&world, &id, "draft")?,
+                waits,
+                "draft after the second press"
+            );
+            world.host.set_bound(None);
+            world.engine().settle(None);
+        }
+        let prompt = goes_on(&world, &id, "draft", &draft_resumed(1, 1))?;
+        ensure!(
+            prompt.contains(WHICH_STORE),
+            "the resume's prompt: {prompt}"
+        );
+        ensure_eq!(
+            (
+                stage_of(&world, &id, "draft")?.starts,
+                world.prompt(&id, &draft_of(2)),
+                question(&world, &id, &key)?.answer,
+                taken_now(&world, &id, &key)?.contains(&"answer".to_string()),
+            ),
+            (1, None, None, true),
+            format!("draft's starts, a second start and its open question, room: {room}")
+        );
+    }
+
+    let world = World::new();
+    let (id, key) = sleeping_on_its_question(&world)?;
+    let gone = "its transcript is gone, cleaned after thirty days";
+    world
+        .agent
+        .carry_to(FakeAgent::LOGIN, Carry::No { why: gone.into() });
+    let made = make_on(&world, &id, &key, "retry", None, 1)?;
+    answer_moves(&world)?;
+    answered_done(&world, &made)?;
+    let start = stage_of(&world, &id, "draft")?.start.ok_or("no start")?;
+    let why = start.conversation.and_then(|of| of.why);
+    ensure_eq!(
+        (
+            &start.identity,
+            start.start_record.session.as_deref(),
+            why.as_deref(),
+        ),
+        (&draft_of(2), None, Some(gone)),
+        "draft's start where its transcript is gone, its session, and why"
+    );
+    Ok(())
+}
+
+fn a_commands_retry_of_a_talk_that_sleeps(_: &()) -> Outcome {
+    for waits in [false, true] {
+        let world = World::new();
+        carrying(&world);
+        let id = drafting_in(&world, paper(false), Some(ELABORATION))?;
+        world.terminal.set_state(&draft_of(1), AgentState::Waiting);
+        world.settle(&id);
+        taken(&world.engine().hibernate(&id, false))?;
+        if waits {
+            world.host.set_bound(Some(0));
+            taken(&world.engine().resume(&id))?;
+            ensure_eq!(
+                world.stage_state(&id, "draft"),
+                Some(StageState::WaitingForRoom),
+                "draft while the host has no room"
+            );
+            world.host.set_bound(None);
+        }
+        let Answer::Acted { left, .. } = retried(&world, &id, None) else {
+            return Err("the retry was refused".into());
+        };
+        ensure_eq!(
+            left,
+            Some(flume_core::SessionLeft {
+                stage: "draft".into(),
+                session: Some("s-1".into()),
+                waited_for_room: waits,
+            }),
+            "the session that the answer says was left"
+        );
+        let start = stage_of(&world, &id, "draft")?.start.ok_or("no start")?;
+        ensure_eq!(
+            (&start.identity, start.start_record.session.as_deref()),
+            (&draft_of(2), None),
+            format!("draft's start, its resume waiting: {waits}")
         );
     }
     Ok(())

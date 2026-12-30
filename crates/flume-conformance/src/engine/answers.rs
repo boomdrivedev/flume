@@ -1470,6 +1470,11 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                 status: Some(place_status()),
                 tidy: Some(tidied()),
                 key: Some("message/place/fix--one/0a1b2c3d/1111aaaa".into()),
+                left: Some(flume_core::SessionLeft {
+                    stage: "talk".into(),
+                    session: Some("s-1".into()),
+                    waited_for_room: false,
+                }),
             },
         ),
         (

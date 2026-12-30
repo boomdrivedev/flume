@@ -131,6 +131,7 @@ impl Engine {
                 ..Tidied::default()
             }),
             key: None,
+            left: None,
         }
     }
 }
