@@ -114,7 +114,9 @@ pub use merge_requests::{MergeAsk, MergesDone};
 pub use observe::{HostStarted, Look, Watches};
 pub use offers::{looks_again, LeaseLapses, OffersDecided, LOOKS_AGAIN};
 pub use own::shaped_as_credential;
-pub use parts::{Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts};
+pub use parts::{
+    FinishedAsked, Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts,
+};
 pub use prompt::{
     group_name, standing_prompt, way_to_stop_short, AMENDED, INTENT_AGAIN, KINDS_WORDS,
     LAYERS_APART, ONE_WAY_TO_ASK, WORDS_GIVEN,

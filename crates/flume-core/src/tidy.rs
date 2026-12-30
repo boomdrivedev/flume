@@ -37,6 +37,11 @@
 //! terminal made for the place is tidied, and kept where what flume did
 //! not make holds it
 //! (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
+//! A landed place whose branch got a commit after the landing, whose change
+//! the base lacks, is kept whole, the commit named. The head that landed is
+//! the one that the merge queue's record gives, and the branch is read there
+//! and then, never from the status that flume host keeps
+//! (flume-host-answers-status-from-the-status-it-keeps).
 //! A place whose kind holds a conversation is kept while a process runs
 //! its last conversation start's session. A place read gone is removed
 //! all the same, so its location holds nothing of it. flume host's claim
@@ -211,6 +216,7 @@ impl Engine {
                     }
                 }
             }
+            let mut newest = None;
             if let (true, Some(queue)) = (place.kind.lands, &bound.merge_queue) {
                 match self.read_over(&held, queue.as_ref()) {
                     SubmissionRead::CouldNotRead { reason } => {
@@ -226,7 +232,8 @@ impl Engine {
                             return self.keep(id, Kept::Teardown { step, words }, tidied);
                         }
                     }
-                    _ => {}
+                    SubmissionRead::Found { submission } => newest = Some(submission),
+                    SubmissionRead::None => {}
                 }
             }
             if let Some((_, start)) = held.live_start() {
@@ -292,6 +299,12 @@ impl Engine {
             if place.standing_role() {
                 if let Some(why) = self.checkouts_hold(place, bound.place.as_ref()) {
                     return self.keep(id, why, tidied);
+                }
+            }
+            if let (Over::Landed { .. }, false, Some(newest)) = (&over, base, &newest) {
+                if let Some(words) = self.made_since_landing(place, newest) {
+                    let step = AFTER_LANDING.into();
+                    return self.keep(id, Kept::Teardown { step, words }, tidied);
                 }
             }
             // Every hold of the place ends before anything of it is
@@ -607,6 +620,23 @@ impl Engine {
         held.any().then_some(Kept::Holds { holds: held })
     }
 
+    /// The words that say what a commit made after the landing holds of the
+    /// landed `place`, whose branch's newest submission is `newest`: its branch
+    /// stands past the head that landed, and its base lacks a change of it.
+    /// None where the branch holds nothing more, and where the merge queue's
+    /// record gives no head, since the branch alone is kept then.
+    fn made_since_landing(&self, place: &PlaceRecord, newest: &Submission) -> Option<String> {
+        let landed = matches!(newest.state, SubmissionState::Landed { .. });
+        let offered = newest.head.as_ref()?;
+        let head = self.kept_head(place)?;
+        (!landed || head != *offered).then(|| {
+            format!(
+                "the branch {} stands at {head}, made after its landing, and {} lacks its change",
+                place.branch, place.base
+            )
+        })
+    }
+
     /// The head of the branch that flume would keep of the place now, since
     /// it holds a change that its base lacks, as the place seam judges it:
     /// a base place's too, which the merge queue keeps for work that has not
@@ -783,6 +813,10 @@ const PROCESSES_LEFT: &str = "the end of its agents' processes";
 /// The step of a landed place's removal that what the merge queue holds of
 /// it still keeps it at.
 const STILL_QUEUED: &str = "the merge queue's end of it";
+
+/// The step of a landed place's removal that a commit made after its landing
+/// keeps it at.
+const AFTER_LANDING: &str = "a commit made after its landing";
 
 /// The step of a dropped place's removal that what the merge queue has not
 /// withdrawn of it keeps it at.

@@ -313,7 +313,9 @@ as read at 2:10 PM
 
 `flume status <place>` reads that place anew. With `--json` the place
 carries `read_at`, in seconds since 1970. Before flume removes a worktree or
-a branch, it reads git again, whatever the status says.
+a branch, it reads git again, whatever the status says. A commit made on the
+branch of a landed place after its landing keeps the place until the base
+holds its change.
 
 The host part gives the agents running, the bound, the room and the
 queue, with the starts behind each count, `holding` with `--json`: each

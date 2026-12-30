@@ -24,8 +24,8 @@
 //! folder. flume host then reads that place again and the host's own part,
 //! and no other place but one whose agent the host's part shows started or
 //! ended. It reads every part at its start and once a minute, but that of a
-//! place whose work is over, which stands as read until something names the
-//! place. It puts each answer together from the parts
+//! place whose work is over: its git is read at the first ask that shows it, and
+//! again only when a change or an ask names the place. It puts each answer together from the parts
 //! (flume-host-answers-status-from-the-status-it-keeps).
 
 use crate::base::{base_place, submission_open};

@@ -23,10 +23,11 @@
 //! the place of no part that was read after it began
 //! (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
 //!
-//! The part of a place whose work is over ([`PlacePart::rests`]) is read once
-//! it is over and once at flume host's start. After that, no read of every
-//! place and no ask of every place reads its git. A change that names the
-//! place has it read again, and so has each ask that names it. The settle that
+//! The start and each round read what flume holds of a finished place, one
+//! whose work is over ([`PlacePart::finished`]), and its agents, and open
+//! neither its worktree nor its branch. The first ask that shows it reads its
+//! git, and what it read is kept. A change that names the place has the next
+//! such ask read it again, and an ask that names it always does. The settle that
 //! tries its tidy again is no such change ([`Named::Settled`]). The tidy goes
 //! by no part: it reads git itself before it removes anything
 //! (a-branch-goes-only-when-its-base-holds-each-change-of-it).
@@ -34,8 +35,8 @@
 use crate::profiles::store::state_dir::{folder_name, HOST_FOLDER, PLACES};
 use crate::served::Asked;
 use flume_core::{
-    Answer, Form, HeldStates, PartsAsked, PlacePart, PlacesAsked, Remembered, RepositoryAsked,
-    StatusParts,
+    Answer, FinishedAsked, Form, HeldStates, PartsAsked, PlacePart, PlacesAsked, Remembered,
+    RepositoryAsked, StatusParts,
 };
 use flume_seams::PlaceId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -377,7 +378,7 @@ struct Kept {
     answers: BTreeMap<Asked, (Answer, Instant)>,
 }
 
-/// Whose ask of a status it is.
+/// Whom a read of the parts is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Asker {
     /// A client's own ask, which has a place that it names read anew though
@@ -385,6 +386,9 @@ enum Asker {
     Client,
     /// A subscription that looks again after a change or a round.
     Again,
+    /// The start and each round of flume host, which read no git of a finished
+    /// place.
+    Round,
 }
 
 /// Who names a repository.
@@ -459,6 +463,11 @@ impl Kept {
         if self.holds.is_none() || moved.contains(&Named::Everything) {
             return PartsAsked {
                 host: true,
+                finished: match (asker, only) {
+                    (Asker::Round, _) => FinishedAsked::None,
+                    (_, Some(only)) => FinishedAsked::Of(only),
+                    (_, None) => FinishedAsked::Each,
+                },
                 ..every(repositories)
             };
         }
@@ -480,7 +489,12 @@ impl Kept {
             Some((repository.clone(), asked))
         });
         // What an ask of another place left of a place is read with it.
-        asked.extend(self.parts.due(only.as_ref()).cloned());
+        // A round leaves the git of a finished one to the ask that shows it.
+        let due = self.parts.due(only.as_ref()).filter(|id| {
+            let part = self.parts.places.get(*id);
+            asker != Asker::Round || part.is_some_and(|part| !part.finished())
+        });
+        asked.extend(due.cloned());
         if let Some(only) = only.as_ref().filter(|_| asker == Asker::Client) {
             let places = self.parts.places.iter();
             let over = places.filter(|(_, part)| part.rests() && part.shows(only));
@@ -489,6 +503,10 @@ impl Kept {
         PartsAsked {
             places: PlacesAsked::These(asked),
             only,
+            finished: match asker {
+                Asker::Round => FinishedAsked::None,
+                Asker::Client | Asker::Again => FinishedAsked::Each,
+            },
             repositories: repositories.collect(),
             host: true,
         }
@@ -541,8 +559,11 @@ impl Kept {
         } = parts;
         places.retain(|id, _| !later(&self.places, id));
         for (id, part) in &mut places {
-            let rested = rested.get(id).is_some_and(|was| Arc::ptr_eq(was, part));
-            if let Some(kept) = self.parts.places.get(id).filter(|_| rested) {
+            let was = rested.get(id).filter(|was| was.of_one_read(part));
+            let (Some(was), Some(kept)) = (was, self.parts.places.get(id)) else {
+                continue;
+            };
+            if !kept.of_one_read(was) {
                 *part = kept.clone();
             }
         }
@@ -568,12 +589,13 @@ impl Kept {
     }
 }
 
-/// A read of every place, and of each of `repositories` whole.
+/// A round's read of every place, and of each of `repositories` whole.
 fn every(repositories: &BTreeSet<String>) -> PartsAsked {
     let repositories = repositories.iter().cloned();
     PartsAsked {
         places: PlacesAsked::Every,
         only: None,
+        finished: FinishedAsked::None,
         repositories: repositories
             .map(|repository| (repository, RepositoryAsked::Whole))
             .collect(),
@@ -803,8 +825,8 @@ impl Keeper {
         }
     }
 
-    /// One read of every part, but those of the places whose work is over that
-    /// no change names, beside those that the asks wait for. It holds
+    /// One read of every part, but of the git of each finished place, beside
+    /// those that the asks wait for. It holds
     /// their turn only to take what it read, with the parts that changes
     /// named meanwhile and the host's part read from them all.
     async fn round<R: Reads>(&self, reads: &R) {
@@ -1257,7 +1279,8 @@ pub(crate) mod tests {
         found.expect("the place in the list").clone()
     }
 
-    /// The scenarios "200 finished places", "A commit by hand in a landed
+    /// The scenarios "200 finished places and nobody asks", "The first ask of
+    /// every place", "A commit by hand in a landed
     /// place" and "What names a landed place".
     #[test]
     fn a_place_whose_work_is_over_is_read_again_only_by_its_name() {
@@ -1272,18 +1295,28 @@ pub(crate) mod tests {
 
             clear(world);
             host.keeper.first(&*host.reads).await;
-            let each: Vec<String> = names
+            host.keeper.round(&*host.reads).await;
+            host.keeper.round(&*host.reads).await;
+            assert_eq!(reads_of_fixes(world), none, "nobody asked");
+            // The first ask that shows each reads it, the one named alone and
+            // then the others.
+            host.keeper.status(&*host.reads, &named(&places[0])).await;
+            assert_eq!(heads_of_fixes(world), [head_of("fix/l000")]);
+            clear(world);
+            let first = host.status(&[]).await.0;
+            assert_eq!(first.len(), 201);
+            let others: Vec<String> = names[1..]
                 .iter()
                 .map(|name| head_of(&format!("fix/{name}")))
                 .collect();
-            assert_eq!(heads_of_fixes(world), each, "each once at the start");
+            assert_eq!(heads_of_fixes(world), others, "each other once");
             clear(world);
             host.keeper.round(&*host.reads).await;
             host.keeper.round(&*host.reads).await;
             let list = host.status(&[]).await.0;
             host.status(&[]).await;
             assert_eq!(list.len(), 201);
-            assert_eq!(reads_of_fixes(world), none, "nobody named one");
+            assert_eq!(reads_of_fixes(world), none, "each was read already");
             let start = world.host.now();
             assert_eq!(of(&list, &places[0]).read_at, Some(start));
             assert_eq!(of(&list, &open).read_at, None, "its work goes on");
@@ -1296,7 +1329,7 @@ pub(crate) mod tests {
             world.host.advance(600);
             host.keeper.round(&*host.reads).await;
             let list = host.status(&[]).await.0;
-            assert_eq!(of(&list, &places[0]).head, old, "as read at the start");
+            assert_eq!(of(&list, &places[0]).head, old, "as read before");
             assert_eq!(of(&list, &places[0]).read_at, Some(start));
             assert_eq!(reads_of_fixes(world), none);
             let ask = named(&places[0]);
@@ -1313,8 +1346,8 @@ pub(crate) mod tests {
             host.keeper.status(&*host.reads, &ask).await;
             assert_eq!(heads_of_fixes(world), [head_of("fix/l000")], "read anew");
 
-            // A settle that tried the tidy again names it not; a change does,
-            // also for the round.
+            // A settle that tried the tidy again names it not. A change does,
+            // and the round after it leaves the read to the next ask.
             clear(world);
             host.changes.tell([Named::Settled(places[1].0.clone())]);
             host.status(&[]).await;
@@ -1326,6 +1359,7 @@ pub(crate) mod tests {
             clear(world);
             host.changes.tell([Named::Place(places[2].0.clone())]);
             host.keeper.round(&*host.reads).await;
+            assert_eq!(reads_of_fixes(world), none, "a round opens none");
             host.status(&[]).await;
             assert_eq!(heads_of_fixes(world), [head_of("fix/l002")]);
         });
@@ -1357,7 +1391,7 @@ pub(crate) mod tests {
                 ["plain", "commit", "file"].map(|name| landed(&world, name));
             let host = Host::over(world, kit.tasks());
             let world = &host.world;
-            host.keeper.first(&*host.reads).await;
+            host.status(&[]).await;
 
             // By hand, and with no word of it: the files that kept them go,
             // the one gets a commit and the other another file.
@@ -1381,7 +1415,17 @@ pub(crate) mod tests {
             let head = |branch: &str| world.git.branch_head(REPOSITORY, branch);
             assert!(!world.place.exists(&plain.0));
             assert_eq!(head("fix/plain"), None, "its base holds its change");
-            assert_eq!(head("fix/commit"), Some(late), "the commit is kept");
+            assert_eq!(head("fix/commit"), Some(late.clone()));
+            assert!(world.place.exists(&commit.0), "the commit keeps the place");
+            let phase = world.held(&commit).expect("it is kept").phase;
+            let Phase::Over {
+                kept: Some(Why::Teardown { words, .. }),
+                ..
+            } = phase
+            else {
+                panic!("not kept for its commit: {phase:?}");
+            };
+            assert!(words.contains(&late.0), "{words}");
             assert!(world.place.exists(&file.0), "the file keeps the place");
             let phase = world.held(&file).expect("it is kept").phase;
             let Phase::Over {
@@ -1397,6 +1441,12 @@ pub(crate) mod tests {
                 let read = calls.iter().any(|call| call.contains(&place.0));
                 assert!(read, "the tree of {place} was not read: {calls:?}");
             }
+
+            // Once the base holds the commit's change, the place goes.
+            world.git.apply(&late);
+            world.settle(&commit);
+            assert!(!world.place.exists(&commit.0));
+            assert_eq!(head("fix/commit"), None);
         });
     }
 

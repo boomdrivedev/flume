@@ -1019,12 +1019,12 @@ Where the merge queue does not answer within a status answer's bound, status SHA
 
 ### Requirement: Status says when a finished place was read
 
-Status SHALL give a place whose work is over, with no agent, question or submission of it open, `read_at`: when its facts were read, in seconds since 1970. A person SHALL read it as `as read at` with the time of day in the computer's zone, and the day where that is not today. Every other place SHALL have no `read_at` (`flume-host-answers-status-from-the-status-it-keeps`).
+Status SHALL give a place whose work is over, with no agent, question or submission of it open, `read_at`: when its git was read, in seconds since 1970. A person SHALL read it as `as read at` with the time of day in the computer's zone, and the day where that is not today. Every other place SHALL have no `read_at` (`flume-host-answers-status-from-the-status-it-keeps`).
 
 #### Scenario: The time in the status
 
-- **WHEN** the unit test `a_place_whose_work_is_over_is_read_again_only_by_its_name` asks the status of every place, and that of a landed place by its name 600 seconds after flume host's start
-- **THEN** the first gives that place the time of the start and a delivered place none, and the second gives the time of the ask
+- **WHEN** the unit test `a_place_whose_work_is_over_is_read_again_only_by_its_name` asks the status of every place, and that of a landed place by its name 600 seconds later
+- **THEN** the first gives that place the time of its read and a delivered place none, and the second gives the time of the ask
 
 #### Scenario: The time printed for a person
 
