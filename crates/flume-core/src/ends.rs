@@ -20,6 +20,7 @@ use crate::acts::unanswered_start;
 use crate::answer::and_list;
 use crate::joined::SharedState;
 use crate::machine::asks::requests::{KeptForEnds, StillPending};
+use crate::machine::asks::runs::RUN_FAILED;
 use crate::message::{is_message_key, sent, shown};
 use crate::prompt::group_name;
 use crate::{Engine, Tidied};
@@ -458,6 +459,13 @@ pub fn what_ended(of: &EndOf) -> String {
             "still waits in the merge queue: {branch} is held, because the check {check} read {file}, and the tested files do not hold it as the check read it. Nobody's work is blamed. This work goes on by itself once a change of {branch} ends the hold"
         ),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
+        // A run that failed is never called done, so its last line names
+        // the failure.
+        EndOf::Over {
+            over: Over::Done,
+            words: Some(words),
+            ..
+        } if words.starts_with(RUN_FAILED) => words.clone(),
         EndOf::Over {
             over,
             words: Some(words),

@@ -94,6 +94,15 @@ Once the last stage of a kind that lands nothing delivered, or was finished by i
 - **WHEN** such a place's store holds the end of its last stage, and no wait after it, as an earlier version of flume that stopped there left it, and a caller's watch settles the host
 - **THEN** that settle makes its work over as `done`, once
 
+### Requirement: A run that failed at its kind's end is told as failed
+
+Where a kind that lands nothing takes `failed` to its end, and a command's run that a top region ran last failed, the words of the place's end SHALL be `its run failed: ` and that run's words. The inbox, a wait and status SHALL give them with no `done` before them. The end SHALL stay keyed `over/done`, its outcome `done` (`a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
+
+#### Scenario: A failed run whose kind ends there
+
+- **WHEN** the move of a kind that lands nothing reads `failed` to its final state, and its run exits 2, for the recipient `ops`
+- **THEN** the place is over with no caller's word, `ops` collects `main.move#1/1 failed` and then `its run failed: ` with the run's name, its exit 2 and its output's path, status gives the same last end, and the line's state is `failed`
+
 ### Requirement: A stage's last words are in the store before its place is over
 
 The good end of a place's last stage, with its agent's last words, SHALL be committed to the store of the place's drive before the place's end, and the place SHALL not be over while the store refuses that commit. A drive that is out of reach SHALL get both later, in that order, though the place is gone (`an-act-is-done-only-after-its-event-is-committed`).
