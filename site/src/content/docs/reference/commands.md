@@ -20,6 +20,7 @@ sidebar:
 | `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. |
 | `flume drop <place>` | Give up the place's work, and tidy it. |
 | `flume done <place>` | Declare complete the work of a place whose kind does not land, and tidy it, where its last stage is `manual` or before its end. |
+| `flume amend <place> …` | Give a place's work an amendment: a claim that rests under its unit got a newer version, and the unit's words changed with it; whole from a file with `--amendment <file>`, or a person's own by its arguments. |
 | `flume priority <place> <n>` | Set the place's priority in the host's queue. |
 | `flume tidy [<place>]` | Remove what is over, for one place or every place. |
 | `flume settle [<place>]` | Move a place, or every place, on; with `--every <time>`, the places where something is pending, as a watch over the host. |
@@ -889,6 +890,86 @@ the base place's submission is open or its fix is live, and once its
 work is over. Asked while a take is open, it answers that take and
 submits nothing.
 
+## `flume amend`
+
+```sh
+flume amend <place> --amendment <file> [--json]
+flume amend <place> --claim <name>@<version> --replaces <name>@<version> --change <words> [--id <id>] <words>
+```
+
+Gives a place's work an amendment. A claim that rests under the place's
+unit got a newer version, and the unit's words changed with it. flume
+keeps the amendment with the place, whole and in the order that they
+come, and gives it to the place's agents ([an amendment of the
+unit](/guides/callers-and-waits/#an-amendment-of-the-unit)).
+
+`--amendment` takes a whole one from a file, or from standard input for
+`-`, and keeps it as it is. It holds exactly these fields:
+
+```json
+{
+  "id": "5f0c91b7d245ae0c91b7d245ae0c91b7",
+  "follows": null,
+  "made_by": null,
+  "claims": [{ "claim": "a-lock-is-one-files@5ae0c91b7d24", "replaces": "a-lock-is-one-files@4f0d6b7c8a91" }],
+  "words": "The unit's new words, whole.",
+  "change": "What to change in the work."
+}
+```
+
+- `id`: 32 lowercase hexadecimal digits, made at random.
+- `follows`: the id of the amendment before it, or `null` for the first.
+- `made_by`: the planning run that made it, by its place's id in flume's
+  store, or `null` for a person's own.
+- `claims`: at least one claim, each with its newer version and the
+  version that this replaces, as the claim's name, `@` and 12
+  hexadecimal digits.
+- `words` and `change`: 1 to 8000 characters each.
+
+The other form is a person's own. Its last argument is the unit's new
+words, whole. `--claim` and `--replaces` repeat, in pairs. flume draws
+the id, unless `--id` gives it, and has the amendment follow the newest
+one that the place keeps. Its answer gives the id and says which agent
+gets the amendment next. Where the merge queue has the work, it says
+that the work can land without the amendment:
+
+```console
+$ flume amend fix--parser --claim a-lock-is-one-files@5ae0c91b7d24 --replaces a-lock-is-one-files@4f0d6b7c8a91 --change "Take the lock on the file." "Lock the file, and not its folder."
+kept the amendment 5f0c91b7d245ae0c91b7d245ae0c91b7: no agent has it: it waits for the running agent's confirm
+```
+
+The command refuses an amendment past this form before it asks flume
+host. It names the field or the argument with its limit, and never
+repeats the value. The same id again writes nothing and gets the same
+answer, so the command is safe to run again.
+
+With `--json`, both forms print the published answer alone, and nothing
+of the amendment's words:
+
+| Answer | Exit | What it says |
+|---|---|---|
+| `{"answer":"kept","queued":false}` | 0 | flume keeps it with the place. With `queued` `true` the work was in the merge queue as it was kept, so it can land without the amendment |
+| `{"answer":"refused","reason":"landed"}` | 1 | the place's work landed; `ended` where its work ended in another way |
+| `{"answer":"not_kept","reason":"secret_in_words"}` | 1 | the amendment itself keeps flume from holding it, and the same id never gets another answer until its fault is gone |
+
+The reasons of `not_kept` are:
+
+- `secret_in_words` and `secret_in_change`: the words hold a secret, or a
+  value shaped as one;
+- `path_in_words` and `path_in_change`: they hold a path of the computer;
+- `no_agent`: the place runs no agent of a unit, as a base place, a
+  role's place or a kind of commands alone;
+- `follows`: it follows an amendment that the place does not keep;
+- `other`: any other fault of the amendment.
+
+Without `--json` the command explains the reason, and flume's log does
+too. Neither repeats the value.
+
+What is no fault of the amendment, a place that flume does not hold or a
+store that takes no event, is flume's own refusal,
+`{"refused":{"refusal":{"reason":…}}}`, with exit 1. The two differ in
+their top key.
+
 ## `flume priority`
 
 ```sh
@@ -1416,9 +1497,27 @@ agent's terminal goes, when the 8 hours pass, when the member's key no
 longer stands, or when flume host stops. Where the cloud names version 10,
 flume host says once on each connection that this computer relays
 terminals, as `{"id": …, "name": "v10.Terminals", "args": {"relays": true}}`.
+It says too that it takes [amendments](#flume-amend), as
+`{"id": …, "name": "v10.Amendments", "args": {"takes": true}}`.
 It reads the computer's key from its credential store again for each ask.
 While the store is locked it refuses the ask and says why in one line, and
 once the store is open the next ask is answered.
+
+The cloud sends an amendment of a place's unit as
+`{"id": …, "name": "v10.Amendment", "args": {"drive": …, "place": …, "amendment": {…}}}`,
+the place by its id in the drive's store. flume host keeps it as
+[`flume amend`](#flume-amend) does, those of one connection in the order
+that they came, and answers each on that connection by its id, as
+`{"id": …, "name": "v10.AmendmentAnswered", "args": {"id": …, "answer": {"answer": "kept", "queued": false}}}`.
+It answers `kept` only once the drive's store holds the amendment, and
+one sent again in the same way. For a place that the computer holds no
+more, it answers from what the drive's store holds of it: `kept`,
+`refused` with `landed`, or `refused` with `ended`. One that is not kept
+stops none after it. A fault of the computer, as a store that takes no
+event, and an amendment of a drive that the account's `host.toml` does
+not name, get no answer: one line names the place and the amendment's id
+and why, and the cloud sends the amendment again on a later connection.
+No line holds an amendment's words.
 
 The cloud also sends each drive's follows of other drives' releases
 that stand, one drive at a time and whole, as
@@ -1455,8 +1554,8 @@ settings differ.
 flume host leaves unread each frame of the cloud's that it does not
 take: one that is not text holding one JSON object with exactly `id`,
 `name` and `args`, one that names a message other than `v2.Drives`,
-`v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows` or `v8.Drives`,
-as `v6.DriveFollows`, which the cloud sends no more, and
+`v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows`, `v8.Drives`,
+`v10.RelayAsked`, `v10.RelayKeys`, `v10.RelayLeft` or `v10.Amendment`, as `v6.DriveFollows`, which the cloud sends no more, and
 `v8.DrivePhases`, or one whose `args` its schema refuses. It says one line for each, naming the account and
 the check it failed, and the socket stays open.
 
@@ -1477,7 +1576,8 @@ and why:
 - no statement can be signed for the account, as for a key the
   credential store does not keep;
 - the cloud closes the socket with `1008`, for a frame it does not
-  take;
+  take, as an older cloud does at `v10.Amendments` ([an older
+  cloud](/guides/callers-and-waits/#an-older-cloud));
 - the cloud closes the socket with `1000`, as it does once a newer
   connection of the host replaced this one.
 
@@ -1634,7 +1734,7 @@ members' moves, the live controls and the requests to merge. With or without `--
 the document:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "merge_requests": [{"launch": "spring-7", "request_number": 1, "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "at": "…", "canceled": false, "open": false, "statuses": [{"status": "queued", "place": "4bf9…", "active_places": [], "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "reason": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": [], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
+{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […], "amendments": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "merge_requests": [{"launch": "spring-7", "request_number": 1, "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "at": "…", "canceled": false, "open": false, "statuses": [{"status": "queued", "place": "4bf9…", "active_places": [], "head": "056c3fe5cfcbc85096f914c1e68d74ea88856225", "reason": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": [], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
 ```
 
 A host that is not attached serves `local` alone, so the document printed holds
@@ -1677,7 +1777,10 @@ Each place's `id` is its id in the store, the `store_id` that
 and base, and when it was launched. Its `ended` gives why its work
 ended, `landed`, `dropped`, `done` or `refused`, the commit that landed,
 and when flume read or took it, and is `null` while its work goes on.
-The store keeps a place once it is tidied. The command
+Its `amendments` gives each [amendment](#flume-amend) of its unit whole,
+in the order kept, as `flume status` gives them. The store keeps a place
+once it is tidied, so it gives the amendments of a place that was removed
+too. The command
 builds no core and opens no store. Where no flume host answers on its socket, it is
 refused, naming the socket and the host's service manager.
 

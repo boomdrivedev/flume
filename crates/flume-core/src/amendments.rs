@@ -166,6 +166,15 @@ fn unfit(amendment: &Amendment, known: &Known) -> Option<(NotKept, String)> {
         .then(|| (NotKept::Other, said("claims or ids", secret)))
 }
 
+/// The amendment's `id` as a line can name it: none that is no id.
+fn id_in_form(id: &str) -> &str {
+    let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    match id.len() == 32 && id.bytes().all(hex) {
+        true => id,
+        false => "whose id is not in its form",
+    }
+}
+
 /// The published form's first refusal of `amendment`, which names the place
 /// in it and no value.
 fn past_its_form(amendment: &Amendment) -> Option<String> {
@@ -763,6 +772,13 @@ impl Engine {
         }
     }
 
+    /// Who has each amendment that the place keeps, in the order kept; none
+    /// for a place that the host does not hold.
+    pub fn amendments_of(&self, place: &PlaceId) -> Vec<AmendmentStatus> {
+        let read = self.store.read(place);
+        read.map(|read| statuses(&read.state)).unwrap_or_default()
+    }
+
     /// Keeps `amendment` with the place, for flume's command and for the
     /// cloud alike, and gives the published answer. An id that the place
     /// holds writes nothing and gets the answer that it got. A fault of the
@@ -795,6 +811,12 @@ impl Engine {
             ))
         })?;
         let answer = answer.ok_or_else(|| Unanswered::NoPlace(self.no_place(place)))?;
+        if let (AmendmentAnswer::NotKept { .. }, Some(why)) = (answer.answer, &answer.why) {
+            self.log(&format!(
+                "the place {place} does not keep the amendment {}: {why}",
+                id_in_form(&amendment.id)
+            ));
+        }
         if matches!(answer.answer, AmendmentAnswer::Kept { .. }) {
             self.settle_amendments(place);
             if self.attended() {

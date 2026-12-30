@@ -3145,29 +3145,35 @@ fn conversation_line(conversation: &Conversation) -> String {
 /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 const LEFT_IN_PANE: &str = "    brought back by the terminal in its start's pane after its stage was lost, and left there: flume sends it nothing, and only its caller's stop, drop or done ends it";
 
+/// The agents that have the amendment, or that none has it and what it waits
+/// for.
+pub(super) fn amendment_goes(held: &AmendmentStatus) -> String {
+    let agents = held.agents.iter().map(|agent| {
+        let by = match agent.by {
+            AmendmentBy::Message => "a message",
+            AmendmentBy::Prompt => "its prompt",
+        };
+        format!("{} {} by {by}", agent.stage, agent.run)
+    });
+    let agents: Vec<String> = agents.collect();
+    match (agents.is_empty(), &held.waits_for) {
+        (false, _) => format!("had by {}", agents.join(", ")),
+        (true, Some(waits)) => format!("no agent has it: {}", waits.words()),
+        (true, None) => "no agent has it".into(),
+    }
+}
+
 /// Each amendment of the place in the order kept: its id, the first line of
 /// the unit's new words, and the agents that have it or what it waits for
 /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
 fn amendment_lines(place: &PlaceStatus) -> Vec<String> {
     let line = |(of, held): (&Amendment, &AmendmentStatus)| {
-        let agents = held.agents.iter().map(|agent| {
-            let by = match agent.by {
-                AmendmentBy::Message => "a message",
-                AmendmentBy::Prompt => "its prompt",
-            };
-            format!("{} {} by {by}", agent.stage, agent.run)
-        });
-        let agents: Vec<String> = agents.collect();
-        let who = match (agents.is_empty(), &held.waits_for) {
-            (false, _) => format!("had by {}", agents.join(", ")),
-            (true, Some(waits)) => format!("no agent has it: {}", waits.words()),
-            (true, None) => "no agent has it".into(),
-        };
         let first = of.words.lines().find(|line| !line.trim().is_empty());
         format!(
-            "  amendment {}: {}; {who}",
+            "  amendment {}: {}; {}",
             of.id,
-            first.unwrap_or_default().trim()
+            first.unwrap_or_default().trim(),
+            amendment_goes(held)
         )
     };
     place

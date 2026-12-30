@@ -911,6 +911,57 @@ session](#the-answer-in-its-session)). Once that agent is let go, the
 stage waits on a retry, which status names, and the message waits for
 the session the retry starts.
 
+## An amendment of the unit
+
+A unit rests on claims. Where a person accepts a newer version of one
+while the unit's work goes on, the unit's words change, and the work must
+follow. `flume amend <place>` gives the place that change as an
+**amendment**: the claims with their newer versions, the unit's new words
+whole, and what to change
+([`flume amend`](/reference/commands/#flume-amend)). A drive's cloud can
+send one too, and flume treats both alike.
+
+flume keeps each amendment with the place, in the order that they came,
+and sees that an agent gets it:
+
+| The place | Who gets the amendment, and when |
+|---|---|
+| an agent works | that agent, as a message with a notice, and it has the amendment once it confirms the message |
+| no agent has started, or one starts later | each agent that starts, at the end of its prompt, all of them in their order |
+| its stage waits on your answer | the agent that takes the answer, at the end of it |
+| its stage hibernates | the agent, once something else resumes it: an amendment wakes no one |
+| its last stage delivered a moment ago | that agent, which flume keeps open until it confirms, at most the stage's quiet limit |
+| the merge queue has the work | nobody, unless the work comes back: it can land without the amendment, and the answer says `queued` |
+
+An amendment answers no question and starts no agent. A place is not
+submitted, and its work is not done, before an agent has each amendment.
+Where the work is delivered and no agent is left to take one, the place
+waits on you: status names the retry that gives it to a fresh agent, and
+the place is submitted once that agent delivers. This holds also for a
+statechart place whose run ended, which takes one such retry.
+
+```console
+$ flume status fix--parser
+  amendment 5f0c91b7d245ae0c91b7d245ae0c91b7: Lock the file, and not its folder.; no agent has it: it waits for the caller's retry of a stage
+```
+
+An amendment cannot be changed or taken back. Where its words were
+wrong, give a newer one with the right words: the newest words stand, and
+an agent gets both in their order.
+
+### An older cloud
+
+flume host tells each cloud that speaks version 10 that it takes
+amendments. A cloud from before amendments does not know that message and
+closes the connection. flume host then says one line that names the
+account and `1008`, and opens no connection for that account until it
+starts again. The places on the computer go on, but the drive's cloud
+hears nothing of them, and they hear nothing of it.
+
+So put this flume on a computer only once its drive's cloud takes
+amendments. If it came first, have the cloud replaced, and then restart
+flume host, which mends it.
+
 ## A message to a role
 
 `flume message <stream>/<role> <words>` leaves your words at a role's
