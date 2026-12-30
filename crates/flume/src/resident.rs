@@ -4885,6 +4885,7 @@ mod tests {
                 stream: Some(flume_seams::DEFAULT_STREAM.into()),
                 priority: Some(0),
                 launch_id: None,
+                elaboration: None,
             },
         )
     }
@@ -5129,6 +5130,8 @@ mod tests {
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
             answers: None,
+            picked: None,
+            said: vec![],
         }
     }
 

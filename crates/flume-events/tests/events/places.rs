@@ -924,6 +924,7 @@ fn a_places_facts_past_a_limit_make_their_event() {
         hold: None,
         answer: None,
         set: None,
+        asked_back: None,
     };
     let asked = facts.asked_event(&question);
     assert_eq!(asked.name(), "v1.QuestionAsked");

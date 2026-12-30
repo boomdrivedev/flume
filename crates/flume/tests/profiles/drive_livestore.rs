@@ -221,6 +221,7 @@ fn launched_on(id: &str, branch: &str) -> PlaceFacts {
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
             launch_id: None,
+            elaboration: None,
         },
     )
 }
@@ -957,6 +958,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
             hold: None,
             answer: None,
             set: None,
+            asked_back: None,
         };
         let made = MoveFacts {
             id: "019ad3b0-1a00-7b11-8c22-3d44e55f6071".into(),
@@ -968,6 +970,8 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
             answers: None,
+            picked: None,
+            said: vec![],
         };
         let committing = drive.clone();
         let (asked, refused, unanswered) = kit
@@ -2193,6 +2197,8 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
             answers: None,
+            picked: None,
+            said: vec![],
         };
         let answer = |done: bool, words: Option<&str>| flume_seams::MoveAnswerFacts {
             done,
@@ -2269,6 +2275,8 @@ fn a_move_committed_wakes_the_wait_on_the_moves() {
             made_at: "2026-11-30T09:30:00Z".into(),
             answer: None,
             answers: None,
+            picked: None,
+            said: vec![],
         };
         let commit = |events: Vec<Event>| {
             let asked = drive.clone();

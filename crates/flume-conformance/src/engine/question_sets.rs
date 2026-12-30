@@ -114,6 +114,8 @@ fn pick(
         by: MEMBER.into(),
         made_at: "2026-12-28T09:30:00Z".into(),
         answer: None,
+        picked: None,
+        said: vec![],
     };
     world.drive.commit(&[stored.made_event(&made)])?;
     Ok(made.id)

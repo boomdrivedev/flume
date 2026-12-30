@@ -459,6 +459,7 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         stream: None,
         priority: None,
         launch_id: status.launch_id.clone(),
+        elaboration: None,
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
     facts.stream = Some(status.stream.name.clone());

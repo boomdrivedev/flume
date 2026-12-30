@@ -116,6 +116,7 @@ fn question_of(
         set: None,
         hold: None,
         answer,
+        asked_back: None,
     }
 }
 

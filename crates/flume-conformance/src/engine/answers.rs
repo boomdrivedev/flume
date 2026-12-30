@@ -1417,6 +1417,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                     stream: Some("work".into()),
                     priority: Some(5),
                     launch_id: Some("unit-7f3a".into()),
+                    elaboration: None,
                 },
                 end: Some(EndedFacts {
                     outcome: "dropped".into(),
@@ -1592,6 +1593,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                             stream: Some("work".into()),
                             priority: Some(5),
                             launch_id: Some("unit-7f3a".into()),
+                            elaboration: None,
                         }),
                     },
                     LaunchRead {

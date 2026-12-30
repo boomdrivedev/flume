@@ -270,6 +270,8 @@ pub(super) fn make(
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
         answers: None,
+        picked: None,
+        said: vec![],
     };
     world.drive.commit(&[stored.made_event(&made)])?;
     Ok(id)
@@ -649,6 +651,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
             launch_id: None,
+            elaboration: None,
         },
     );
     let asked = QuestionFacts {
@@ -662,6 +665,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
         hold: None,
         answer: None,
         set: None,
+        asked_back: None,
     };
     elsewhere.questions = vec![asked.clone()];
     let launch = elsewhere.launched_event().ok_or("no launch")?;
@@ -1331,6 +1335,8 @@ fn a_move_in_an_attached_drives_store(_: &()) -> Outcome {
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
         answers: None,
+        picked: None,
+        said: vec![],
     };
     attached.commit(&[stored.made_event(&made)])?;
     for drive in world.drives.drives()? {

@@ -2671,6 +2671,7 @@ mod tests {
                 stream: Some(flume_seams::DEFAULT_STREAM.into()),
                 priority: Some(0),
                 launch_id: None,
+                elaboration: None,
             },
         )
     }
