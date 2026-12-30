@@ -140,6 +140,15 @@ Flume host SHALL ask again as the seats first wake with room for the stage, 60 s
 - **WHEN** the unit test `a_wait_on_a_source_is_due_a_minute_after_its_read` asks 45 seconds after a failed ask, and again 75 seconds after it
 - **THEN** the first answers 15 seconds, and the second rings the clock at once, and only once
 
+### Requirement: Each waiting stage asks its source for itself
+
+Where several stages wait on one source, Flume host SHALL ask it for each of them, each by its own 60 seconds, and SHALL give no stage another's answer or failure. The command runs in each place's own folder, under that place's drive, with the stage's entry and the rules that its launch named, so its answer can differ by stage and by place.
+
+#### Scenario: Three stages wait on one source
+
+- **WHEN** the engine scenario "stage context: each waiting stage asks its source for itself" has the stages of three places of one repository, each launched with a rule of its own, wait on one failing source, and settles 30 seconds and a minute after
+- **THEN** the first settle runs no command, and the second runs one for each place, in its folder and with its rule
+
 ### Requirement: What could mend a source has it asked at once
 
 A stage that waits on a source SHALL have it asked again before its 60 seconds end, at the seats' next wake, where the sources of its repository or its host read other than at the ask that failed, or a message came for the place. A retry SHALL ask at once. No other settle SHALL ask it before then.

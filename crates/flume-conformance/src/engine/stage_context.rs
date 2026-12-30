@@ -74,6 +74,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: what_could_mend_a_source,
         },
         Scenario {
+            name: "stage context: each waiting stage asks its source for itself",
+            cites: &["28"],
+            run: each_waiting_stage_asks_for_itself,
+        },
+        Scenario {
             name: "stage context: status gives each source's file and program",
             cites: &["28", "56"],
             run: each_sources_file_and_program,
@@ -829,6 +834,42 @@ fn what_could_mend_a_source(_: &()) -> Outcome {
     launched_or_acted(&world.engine().retry(&id, Retry::Current, words, false))?;
     let prompt = prompt_of(&world, &id, &code("plan", "one", 1))?;
     ensure!(prompt.contains("mind the tabs"), "the words: {prompt}");
+    Ok(())
+}
+
+/// stage-context's "Three stages wait on one source".
+fn each_waiting_stage_asks_for_itself(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    world.place.fail_answer(COMMAND, NO_STORE);
+    let names = ["one", "two", "three"];
+    for name in names {
+        let asked = Launch {
+            rules: vec![format!("{name}-rule@1")],
+            ..launch("plan", name, Some(BRIEF))
+        };
+        launched(&world.engine().launch(&asked))?;
+    }
+    ensure_eq!(commands(&world), 3, "the commands at first");
+    world.host.advance(30);
+    world.engine().settle(None);
+    ensure_eq!(commands(&world), 3, "the commands 30 seconds after");
+    world.host.advance(30);
+    world.engine().settle(None);
+    let ran = world.place.log.of("answer");
+    ensure_eq!(ran.len(), 6, "the commands a minute after");
+    let inputs = world.place.answer_inputs();
+    for name in names {
+        let folder = format!("answer {} rules print", World::id("plan", name));
+        let rule = format!("{name}-rule@1");
+        ensure_eq!(
+            (
+                ran.iter().filter(|line| **line == folder).count(),
+                inputs.iter().filter(|input| input.contains(&rule)).count(),
+            ),
+            (2, 2),
+            format!("the commands in the folder of {name}, and those with its rules")
+        );
+    }
     Ok(())
 }
 
