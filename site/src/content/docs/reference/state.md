@@ -352,6 +352,12 @@ nothing is in the way and the lease still stands, it takes the launch
 with no new offer. So a branch that a person renames or removes frees
 the launch within about a minute.
 
+A failure that can pass by itself, such as a merge queue that cannot be
+read, and an older place of the launch that still stands on the host,
+only show in the log and in `flume status` at first. Once one of them
+stood in the way for ten minutes, the host declines the offer for it, as
+`blocked`.
+
 A launch at a newer lease, and a later launch of the same planned work
 under the same kind and name, goes on from the branch that this computer
 kept of the earlier one, at its head. It waits while the earlier place

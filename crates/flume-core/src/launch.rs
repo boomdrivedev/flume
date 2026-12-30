@@ -1031,6 +1031,7 @@ impl Engine {
                 })?,
         };
         let kind_lacks = |words: String| Lack::Kind.of(words);
+        let unfit = |words: String| Cause::Unfit.of(words);
         let Resolved {
             kind,
             declared,
@@ -1045,7 +1046,7 @@ impl Engine {
         // (a-launch-answers-without-waiting-on-an-agent).
         let sources = match lists_context(&kind) {
             true => self.sources_of(repository).map_err(|reason| {
-                Cause::Settings.of(format!(
+                Cause::Sources.of(format!(
                     "the sources of context of {repository} could not be read: {reason}"
                 ))
             })?,
@@ -1073,24 +1074,24 @@ impl Engine {
             .and_then(|read| read.state.place.intent_brief.clone())
             .or_else(|| given_text(&launch.intent_brief, TextFrom::Launch));
         if intent_brief.is_some() && launch.intent.is_none() {
-            return Err(kind_lacks(format!(
+            return Err(Cause::Input.of(format!(
                 "the launch of {} gives the words of an intent and names no intent: name it too",
                 launch.name
             )));
         }
         limits::PlaceName::asked("the launch's name", &kind.name, &launch.name)
             .map_err(|words| Cause::Name.of(words))?;
-        Self::runs(&kind, &from.identity).map_err(kind_lacks)?;
-        context_runs(&kind, &from.identity.to_string(), &sources).map_err(kind_lacks)?;
+        Self::runs(&kind, &from.identity).map_err(unfit)?;
+        context_runs(&kind, &from.identity.to_string(), &sources).map_err(unfit)?;
         // Here and not where a file of kinds is read: an unfit one stops its
         // own launches alone.
-        doors::kind(&kind).map_err(kind_lacks)?;
-        let chart = self.chart_runs(&kind, &from.identity).map_err(kind_lacks)?;
+        doors::kind(&kind).map_err(unfit)?;
+        let chart = self.chart_runs(&kind, &from.identity).map_err(unfit)?;
         if let Some(address) = role {
             if let Some(reason) =
                 crate::standing_role::refused(address, &kind, &from.identity, checkouts.is_some())
             {
-                return Err(kind_lacks(reason));
+                return Err(unfit(reason));
             }
         }
         let fixes_as = if crate::base::base_place(&kind) {
@@ -1101,11 +1102,11 @@ impl Engine {
                 &base_revision,
                 change.is_some(),
             )
-            .map_err(kind_lacks)?
+            .map_err(unfit)?
         } else {
             None
         };
-        no_stage_lacking(&kind, &launch.settings, &repository_settings).map_err(kind_lacks)?;
+        no_stage_lacking(&kind, &launch.settings, &repository_settings).map_err(unfit)?;
         // Every layer's own settings that the launch read are checked
         // before anything is made or held, and kept as checked. The host's
         // are checked as each stage's agent is resolved below
@@ -1118,29 +1119,29 @@ impl Engine {
                     .map(|own| (stage.clone(), own))
             })
             .collect::<Result<BTreeMap<_, _>, _>>()
-            .map_err(kind_lacks)?;
+            .map_err(unfit)?;
         let every_stage = self
             .own_checked(&launch.every_stage, &Table::every_stage(Layer::Launch))
-            .map_err(kind_lacks)?;
+            .map_err(unfit)?;
         let repository_settings = self
             .own_checked_kind(&repository_settings, Layer::Repository)
-            .map_err(kind_lacks)?;
+            .map_err(unfit)?;
         let repository_agents = self
             .own_checked(
                 &repository_agents,
                 &Table::new(Layer::Repository, "for every kind"),
             )
-            .map_err(kind_lacks)?;
-        let kind = self.own_checked_declaration(&kind).map_err(kind_lacks)?;
+            .map_err(unfit)?;
+        let kind = self.own_checked_declaration(&kind).map_err(unfit)?;
         let named = format!("the kind {}", from.identity);
         if kind.lands && merge_queue.is_none() {
-            return Err(kind_lacks(format!(
+            return Err(Cause::Unbound.of(format!(
                 "{named} lands, and {repository} binds no merge queue for it to land through"
             )));
         }
         let reads = reads_change(&kind);
         if reads && change.is_none() {
-            return Err(kind_lacks(format!(
+            return Err(Cause::Unbound.of(format!(
                 "{named} reads a change, and {repository} binds no change profile"
             )));
         }
@@ -1154,7 +1155,7 @@ impl Engine {
             &drive,
             &format!("{}--{}", kind.name, launch.name),
         )
-        .map_err(kind_lacks)?;
+        .map_err(unfit)?;
         let prompts = kind
             .stages
             .iter()
@@ -1169,7 +1170,7 @@ impl Engine {
             }));
         for (stage, prompt) in prompts {
             if launch.brief.is_none() && crate::prompt::asks(prompt, PromptPart::Brief) {
-                return Err(kind_lacks(format!(
+                return Err(Cause::Input.of(format!(
                     "the stage {stage} asks for the brief, and the launch gives none"
                 )));
             }
@@ -1186,7 +1187,7 @@ impl Engine {
                     .is_some_and(|command| command.words().any(|word| word.contains(PARAMS_PART)))
             });
             if let Some(path) = asks {
-                return Err(kind_lacks(format!(
+                return Err(Cause::Input.of(format!(
                     "the kind {} is here, and the launch brought no parameters: its command stage {path} asks for them, {PARAMS_PART} (223)",
                     from.identity
                 )));
@@ -1202,9 +1203,9 @@ impl Engine {
                 };
                 let state =
                     weir_engine::start(&charts.chart, &charts.templates, time_at(self.host.now()))
-                        .map_err(|refusal| kind_lacks(unstarted(refusal)))?;
+                        .map_err(|refusal| unfit(unstarted(refusal)))?;
                 let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &state)
-                    .map_err(|refusal| kind_lacks(unstarted(refusal)))?;
+                    .map_err(|refusal| unfit(unstarted(refusal)))?;
                 Some(ChartHeld {
                     again: None,
                     state: ObjectHeld::of(&state),
@@ -1328,7 +1329,7 @@ impl Engine {
                 }
                 ChangeRead::Read { .. } => {}
                 ChangeRead::CouldNotRead { reason } => {
-                    return Err(Cause::Change.of(format!(
+                    return Err(Cause::ChangeUnread.of(format!(
                         "the change {} could not be read: {reason}",
                         launch.name
                     )))
@@ -1342,7 +1343,7 @@ impl Engine {
                     && other.name == launch.name
                     && reads_change(&other.kind)
             }) {
-                return Err(Cause::Change.of(format!(
+                return Err(Cause::ChangeLive.of(format!(
                     "the live place {} has the change name {}",
                     other.state.place.id, launch.name
                 )));
@@ -1358,12 +1359,13 @@ impl Engine {
         // resolver does not carry runs no agent. So the launch is refused
         // before anything is made
         // (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
-        self.stream_terminal(&stream.name).map_err(stream_lacks)?;
+        let stream_unfit = |words: String| Cause::StreamUnfit.of(words);
+        self.stream_terminal(&stream.name).map_err(stream_unfit)?;
         // One that is named by what no event could hold is refused here too,
         // and every other stream goes on.
         if let Some(declared) = self.host_streams().get(&stream.name) {
             if let Some(unfit) = self.stream_unfit(&stream.name, declared) {
-                return Err(stream_lacks(unfit));
+                return Err(stream_unfit(unfit));
             }
         }
         // The place's own submission is the one that is none of an earlier
@@ -2361,7 +2363,9 @@ impl Lack {
     }
 }
 
-/// What stands in the way of a launch where the host lacks nothing. A decline
+/// What stands in the way of a launch where the host lacks nothing, one for
+/// each thing that is cleared by itself, since a lease is declined once for
+/// each (a-host-declines-an-offer-once-for-each-lack-it-names). A decline
 /// has one word for several of these, [`Cause::lack`], and flume's words say
 /// the cause first, apart from a missing repository, a missing kind and no
 /// room (a-launch-is-offered-only-to-hosts-that-can-take-it).
@@ -2380,33 +2384,58 @@ pub enum Cause {
     Saved,
     /// The base is none that a place can start from now, or was not read.
     Base,
-    /// The repository's binding or its sources could not be read or bound.
+    /// The repository's binding could not be read or bound.
     Settings,
+    /// The repository's sources of context could not be read.
+    Sources,
     /// The place's folder could not be found.
     Folder,
     /// The merge queue could not say what was last submitted of the branch.
     Submission,
-    /// A change of the name exists, is being worked on or was not read.
+    /// The base already holds a change of the name.
     Change,
+    /// A live place works on a change of the name.
+    ChangeLive,
+    /// Whether the base holds a change of the name was not read.
+    ChangeUnread,
+    /// An older place of the launch, or of an earlier try of its work, still
+    /// stands on this computer.
+    Earlier,
     /// The launch's name makes no place or no branch.
     Name,
     /// The offer asks for its submission to be held.
     Hold,
+    /// The kind asks for what the offer does not bring.
+    Input,
+    /// The kind needs a profile that the repository does not bind.
+    Unbound,
+    /// The kind cannot run with what it, the repository and the host declare.
+    Unfit,
+    /// The stream is declared, and can run no agent.
+    StreamUnfit,
 }
 
 impl Cause {
-    const ALL: [Cause; 11] = [
+    const ALL: [Cause; 19] = [
         Cause::Branch,
         Cause::BranchUnread,
         Cause::Elsewhere,
         Cause::Saved,
         Cause::Base,
         Cause::Settings,
+        Cause::Sources,
         Cause::Folder,
         Cause::Submission,
         Cause::Change,
+        Cause::ChangeLive,
+        Cause::ChangeUnread,
+        Cause::Earlier,
         Cause::Name,
         Cause::Hold,
+        Cause::Input,
+        Cause::Unbound,
+        Cause::Unfit,
+        Cause::StreamUnfit,
     ];
 
     /// The cause that the words of one of flume's own declines open with, or
@@ -2429,10 +2458,15 @@ impl Cause {
             | Cause::Saved
             | Cause::Base
             | Cause::Settings
+            | Cause::Sources
             | Cause::Folder
             | Cause::Submission
-            | Cause::Change => Lack::Blocked,
-            Cause::Name | Cause::Hold => Lack::Kind,
+            | Cause::Change
+            | Cause::ChangeLive
+            | Cause::ChangeUnread
+            | Cause::Earlier => Lack::Blocked,
+            Cause::Name | Cause::Hold | Cause::Input | Cause::Unbound | Cause::Unfit => Lack::Kind,
+            Cause::StreamUnfit => Lack::Stream,
         }
     }
 
@@ -2449,13 +2483,29 @@ impl Cause {
             Cause::Settings => {
                 "the repository's settings for flume cannot be used, and the repository is here"
             }
+            Cause::Sources => {
+                "the repository's sources of context cannot be read, and the repository is here"
+            }
             Cause::Folder => "its folder could not be found, and the repository is here",
             Cause::Submission => "its merge queue could not be read, and the repository is here",
-            Cause::Change => {
-                "a change of its name is in the way or could not be read, and the kind is here"
-            },
+            Cause::Change => "a change of its name is in the way, and the kind is here",
+            Cause::ChangeLive => {
+                "a live place works on a change of its name, and the kind is here"
+            }
+            Cause::ChangeUnread => {
+                "a change of its name could not be read, and the kind is here"
+            }
+            Cause::Earlier => {
+                "an earlier place of its work still stands on this computer, and the repository is here"
+            }
             Cause::Name => "its name cannot be used, whatever its kind",
             Cause::Hold => "it asks for a hold, which flume has for no kind",
+            Cause::Input => "the launch does not bring what its kind asks for",
+            Cause::Unbound => {
+                "the kind is here, and its repository binds no profile that it needs"
+            }
+            Cause::Unfit => "the kind is here, and cannot run as it is set up",
+            Cause::StreamUnfit => "the stream is here, and can run no agent",
         }
     }
 
@@ -2475,7 +2525,10 @@ pub struct Lacking {
     pub lack: Lack,
     pub words: String,
     /// Whether it says nothing of the launch, but of something that could
-    /// not be read now. What flume launches by itself is then asked again.
+    /// not be read now. What flume launches by itself is then asked again, and
+    /// an offer is declined for it only once it stood for [`STANDS_AFTER`].
+    ///
+    /// [`STANDS_AFTER`]: crate::offers::STANDS_AFTER
     pub passes: bool,
     /// What stands in the way where the host lacks nothing, or none where it
     /// lacks what `lack` names.

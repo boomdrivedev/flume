@@ -473,8 +473,8 @@ impl Offers {
     /// before it, holds a take of by the same host, and each
     /// `v10.LaunchDeclined` of a lease that the copy holds a take of by the
     /// same host, or that the host declined before for the same thing: for the
-    /// same reason, and for `kind` and `blocked`, each of which holds more
-    /// than one thing, in the same words. Whether other words of those two
+    /// same reason, and for `kind`, `stream` and `blocked`, each of which holds
+    /// more than one thing, in the same words. Whether other words of those
     /// name another thing is for who declines to say
     /// (every-act-of-flume-is-safe-to-repeat,
     /// a-host-declines-an-offer-once-for-each-lack-it-names). Every other
@@ -491,7 +491,7 @@ impl Offers {
                     .held(&decline.launch_id, *decline.lease_number)
                     .is_some_and(|held| {
                         let reason = word(&decline.reason);
-                        let of_many = matches!(reason.as_str(), "kind" | "blocked");
+                        let of_many = matches!(reason.as_str(), "kind" | "stream" | "blocked");
                         held.takes
                             .iter()
                             .any(|by| by.host.as_deref() == Some(decline.host.as_str()))
@@ -889,8 +889,8 @@ mod tests {
     }
 
     /// The guard against a repeated take or decline: a host's second take
-    /// of a lease is not taken, nor a decline for the reason of an earlier one
-    /// of its own, nor a decline of a lease it took; another reason, another
+    /// of a lease is not taken, nor a decline for the thing of an earlier one
+    /// of its own, nor a decline of a lease it took; another thing, another
     /// host's take and another lease pass
     /// (every-act-of-flume-is-safe-to-repeat).
     #[test]
@@ -911,11 +911,10 @@ mod tests {
             launch_declined_event("one", 2, "b", "room", "still no room", at),
             launch_declined_event("one", 2, "b", "stream", "no stream", at),
             launch_declined_event("one", 1, "a", "room", "no room", at),
+            launch_declined_event("one", 2, "b", "stream", "it runs no agent", at),
+            launch_declined_event("one", 2, "b", "stream", "no stream", at),
         ];
         let taken = copy.admit(&batch);
-        assert_eq!(
-            taken,
-            [batch[1].clone(), batch[2].clone(), batch[5].clone()]
-        );
+        assert_eq!(taken, [1, 2, 5, 7].map(|at: usize| batch[at].clone()));
     }
 }

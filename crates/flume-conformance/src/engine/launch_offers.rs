@@ -142,6 +142,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_launch_refused_after_its_take_ends_refused,
         },
         Scenario {
+            name: "launch offers: a_lease_is_declined_once_for_each_thing: a branch and a base that does not read, which come and go in turn, are declined once each, also after a restart, and so are a change of the name on the base and one that does not read",
+            cites: &["102"],
+            run: a_lease_is_declined_once_for_each_thing,
+        },
+        Scenario {
+            name: "launch offers: a_failure_that_stays_is_declined: a merge queue that cannot be read is declined as blocked once it stood for ten minutes, once whatever its words, and the offer is taken under its lease once nothing is in the way",
+            cites: &["4", "102"],
+            run: a_failure_that_stays_is_declined,
+        },
+        Scenario {
+            name: "launch offers: a_failure_that_went_stands_anew: a merge queue that reads for one look stands for ten minutes anew before it is declined",
+            cites: &["4", "102"],
+            run: a_failure_that_went_stands_anew,
+        },
+        Scenario {
+            name: "launch offers: a_failure_stands_over_two_leases: a merge queue that cannot be read while the offer's lease runs out and planning offers its next one is declined at that one, ten minutes after it was first found",
+            cites: &["4", "102"],
+            run: a_failure_stands_over_two_leases,
+        },
+        Scenario {
+            name: "launch offers: an_old_place_that_stays_is_declined: a newer lease that an older place with files not committed keeps waiting is declined as blocked after ten minutes, naming the file, and launched once it is gone",
+            cites: &["52", "102"],
+            run: an_old_place_that_stays_is_declined,
+        },
+        Scenario {
             name: "launch offers: while the merge queue cannot be read, an offer is neither taken nor declined and a settled take ends in nothing, each said once; once it reads, the take launches its one place",
             cites: &["4", "102"],
             run: an_offer_waits_for_the_merge_queue,
@@ -257,7 +282,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_offer_withdrawn_or_tried_again_starts_nothing,
         },
         Scenario {
-            name: "launch offers: an offer that names a saved commit is declined for its repository, naming the commit, and begins nothing",
+            name: "launch offers: an offer that names a saved commit is declined as blocked, naming the commit, and begins nothing",
             cites: &["102"],
             run: an_offer_of_a_saved_commit_is_declined,
         },
@@ -670,7 +695,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
             },
             |offer| offer.kind = "change".into(),
             "blocked",
-            "a change of its name is in the way or could not be read, and the kind is here",
+            "a change of its name is in the way, and the kind is here",
             "already holds a change named store-drives",
         ),
         (
@@ -1281,6 +1306,189 @@ fn the_store_gives_every_writers_takes(_: &()) -> Outcome {
         vec![Some(OTHER_HOST.to_string()), Some(HOST_ID.to_string())],
         "the lease's takes"
     );
+    Ok(())
+}
+
+/// The reason and the words of each decline that the offered drive's store
+/// holds, in order.
+fn told(world: &World) -> Vec<(String, String)> {
+    let declines = world.declines().into_iter();
+    declines
+        .map(|(_, _, _, reason, words)| (reason, words))
+        .collect()
+}
+
+/// launch-offers' "Two things in turn".
+fn a_lease_is_declined_once_for_each_thing(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    kept_by_hand(&world, None)?;
+    let main = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
+    for (round, why) in ["no such base", "another error"].into_iter().enumerate() {
+        let revision = main.clone();
+        world
+            .queue
+            .set_base(REPOSITORY, "main", BaseRevision::At { revision });
+        world.decide_offers()?;
+        let reason = why.into();
+        world
+            .queue
+            .set_base(REPOSITORY, "main", BaseRevision::Refused { reason });
+        world.decide_offers()?;
+        if round == 0 {
+            world.restart();
+        }
+    }
+    let declines = told(&world);
+    ensure!(
+        matches!(declines.as_slice(), [(first, branch), (second, base)]
+            if first == "blocked" && branch.starts_with("a branch is in the way")
+                && second == "blocked" && base.starts_with("its base cannot be used")),
+        "the declines: {declines:?}"
+    );
+
+    let world = World::new();
+    world.keep_clone();
+    let main = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    let facts = ChangeFacts {
+        archived: true,
+        ..ChangeFacts::default()
+    };
+    world.change.set(REPOSITORY, &main, "store-drives", facts);
+    world.bring_offer(&offer(&world, "launch-a", |offer| {
+        offer.kind = "change".into();
+    }));
+    world.decide_offers()?;
+    world.change.unreadable(REPOSITORY);
+    world.decide_offers()?;
+    world.decide_offers()?;
+    let declines = told(&world);
+    ensure!(
+        matches!(declines.as_slice(), [(_, held), (_, unread)]
+            if held.starts_with("a change of its name is in the way")
+                && unread.starts_with("a change of its name could not be read")),
+        "the declines of a change: {declines:?}"
+    );
+    Ok(())
+}
+
+/// Looks at the offers now and each minute after, `count` times in all, and
+/// leaves the clock a minute past the last look: the count of the declines
+/// that the store then holds.
+fn each_minute(world: &World, count: usize) -> Result<usize, String> {
+    for _ in 0..count {
+        let decided = world.decide_offers()?;
+        world.offers_drive().settle();
+        ensure!(decided.taken.is_empty(), "taken: {decided:?}");
+        world.host.advance(60);
+    }
+    Ok(world.declines().len())
+}
+
+/// An offer of a fix into the stream `work`, whose one agent runs, at a lease
+/// of two hours.
+fn into_full_work(world: &World) -> Outcome {
+    with_work(world);
+    placed(world, "work", "research", "busy", 0)?;
+    world.bring_offer(&offer(world, "launch-a", |offer| {
+        offer.stream = Some("work".into());
+        offer.expires_at += 90 * 60;
+    }));
+    Ok(())
+}
+
+/// launch-offers' "A merge queue that stays away".
+fn a_failure_that_stays_is_declined(_: &()) -> Outcome {
+    let world = World::new();
+    into_full_work(&world)?;
+    world.queue.unreadable("the merge queue is away");
+    ensure_eq!(each_minute(&world, 10)?, 0, "the declines before");
+    ensure_eq!(each_minute(&world, 1)?, 1, "the declines at ten minutes");
+    let (reason, words) = told(&world).remove(0);
+    ensure_eq!(reason, "blocked", "the reason");
+    ensure!(
+        words.starts_with("its merge queue could not be read")
+            && words.contains("the merge queue is away"),
+        "the words: {words}"
+    );
+    world.queue.unreadable("another error");
+    ensure_eq!(each_minute(&world, 3)?, 1, "the declines in other words");
+
+    // The stream is full once the queue reads, which is another thing.
+    world.queue.readable();
+    ensure_eq!(each_minute(&world, 2)?, 2, "the declines with no room");
+    ensure_eq!(told(&world)[1].0, "room", "the second reason");
+    world.queue.unreadable("the merge queue is away");
+    ensure_eq!(each_minute(&world, 12)?, 2, "the declines once it is back");
+
+    world.queue.readable();
+    let busy = World::identity("research", "busy", "work", 1);
+    world.terminal.kill(&busy);
+    world.engine().settle(None);
+    let decided = world.decide_offers()?;
+    ensure_eq!(decided.taken.len(), 1, format!("the takes: {decided:?}"));
+    ensure_eq!(world.declines().len(), 2, "the declines at the end");
+    Ok(())
+}
+
+/// launch-offers' "A merge queue that read in between".
+fn a_failure_that_went_stands_anew(_: &()) -> Outcome {
+    let world = World::new();
+    into_full_work(&world)?;
+    world.queue.unreadable("the merge queue is away");
+    ensure_eq!(each_minute(&world, 9)?, 0, "the declines before");
+    world.queue.readable();
+    ensure_eq!(each_minute(&world, 1)?, 1, "the declines for room");
+    world.queue.unreadable("the merge queue is away");
+    ensure_eq!(each_minute(&world, 10)?, 1, "the declines while it is new");
+    ensure_eq!(each_minute(&world, 1)?, 2, "the declines at ten minutes");
+    Ok(())
+}
+
+/// launch-offers' "A failure over two leases".
+fn a_failure_stands_over_two_leases(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    world.queue.unreadable("the merge queue is away");
+    let first = Offer::new("launch-a", 1, world.host.now() + 5 * 60);
+    world.bring_offer(&first);
+    ensure_eq!(each_minute(&world, 7)?, 0, "the declines of lease 1");
+    granted_again(&world, &first);
+    ensure_eq!(each_minute(&world, 3)?, 0, "the declines before");
+    ensure_eq!(each_minute(&world, 1)?, 1, "the declines at ten minutes");
+    ensure_eq!(world.declines()[0].1, 2, "the lease declined");
+    Ok(())
+}
+
+/// launch-offers' "An old place that stays".
+fn an_old_place_that_stays_is_declined(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let offer = Offer::new("launch-a", 1, half_an_hour(&world));
+    let id = launched_from(&world, &offer)?;
+    let holds = Holds {
+        uncommitted: vec!["notes.md".into()],
+        ..Holds::default()
+    };
+    world.place.set_holds(&id.0, holds);
+    granted_again(&world, &offer);
+    ensure_eq!(each_minute(&world, 10)?, 0, "the declines before");
+    ensure_eq!(each_minute(&world, 3)?, 1, "the declines after");
+    let declines = world.declines();
+    ensure!(
+        matches!(declines.as_slice(), [(_, 2, _, reason, words)]
+            if reason == "blocked"
+                && words.starts_with("an earlier place of its work still stands")
+                && words.contains("notes.md")),
+        "the declines: {declines:?}"
+    );
+
+    world.place.set_holds(&id.0, Holds::default());
+    world.engine().settle(None);
+    let (launched, left) = looks(&world)?;
+    ensure_eq!(launched, 1, format!("the places, left {left:?}"));
+    ensure_eq!(world.declines().len(), 1, "the declines at the end");
     Ok(())
 }
 
