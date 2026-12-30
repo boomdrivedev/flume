@@ -96,25 +96,19 @@ impl From<&Answers> for v10::Answers {
     }
 }
 
-/// Version 1 has the form word for word as version 10 does.
+/// Version 1 has no steps and no files: an answer with them is a
+/// `v10.MoveMade` alone.
 impl From<&v1::Answers> for Answers {
     fn from(answers: &v1::Answers) -> Answers {
         let each = answers.iter().map(|(part, gave)| {
             let options = gave.options.iter().map(|id| v10::PartId(id.0.clone()));
-            let steps = gave.steps.iter().map(|id| v10::PartId(id.0.clone()));
-            let files = gave.files.iter().map(|file| v10::AnswerFile {
-                name: file.name.clone(),
-                sha256: file.sha256.clone(),
-                size: file.size,
-                type_: file.type_.clone(),
-            });
             let gave = v10::Answer {
                 options: options.collect(),
                 number: gave.number,
                 words: gave.words.clone(),
-                steps: steps.collect(),
-                failed: gave.failed.as_ref().map(|id| v10::PartId(id.0.clone())),
-                files: files.collect(),
+                steps: vec![],
+                failed: None,
+                files: vec![],
             };
             (part.clone(), gave)
         });
