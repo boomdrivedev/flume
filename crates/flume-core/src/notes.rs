@@ -231,6 +231,15 @@ fn notes_message(origin: &str, owed: &NotesLaunch) -> String {
     )
 }
 
+/// The new words `said` as an agent reads them, each under the signal that
+/// holds it.
+pub(crate) fn said_words(said: &[SaidFacts]) -> String {
+    let each = said
+        .iter()
+        .map(|said| format!("Signal {}:\n{}", said.signal, said.words));
+    each.collect::<Vec<_>>().join("\n\n")
+}
+
 /// Where the notes of a send on one origin go.
 enum SentTo {
     /// The live place of the origin that stands here, whose agent gets them.
@@ -695,15 +704,27 @@ impl Engine {
     /// Records the notes `owed` on `origin` as one message at the address of
     /// the agent of `held`, once. Or why it was not recorded.
     fn tell_notes(&self, held: &HeldState, origin: &str, owed: &NotesLaunch) -> Result<(), String> {
+        let words = notes_message(origin, owed);
+        self.tell_once(held, &format!("notes-{}", owed.entry), Some(FLUME), &words)
+    }
+
+    /// Records `words` of `by` as one message at the address of the agent of
+    /// `held`, under the key of `of` there, once. Or why it was not recorded.
+    pub(crate) fn tell_once(
+        &self,
+        held: &HeldState,
+        of: &str,
+        by: Option<&str>,
+        words: &str,
+    ) -> Result<(), String> {
         let place = &held.place.id;
         let address = Self::address_of(held)
             .ok_or_else(|| format!("the place {place} has no agent that takes a message"))?;
-        let key = message_key(&address, &format!("notes-{}", owed.entry));
+        let key = message_key(&address, of);
         if self.read_store(HOST_STORE)?.holds(&key) {
             return Ok(());
         }
-        let words = notes_message(origin, owed);
-        self.record_for_agent(held, key, &address, Some(FLUME), &words)
+        self.record_for_agent(held, key, &address, by, words)
             .map(|_| ())
     }
 

@@ -321,7 +321,7 @@ fn a_stop_short_waited_on_takes_every_move() {
         moves(&document),
         vec![(
             "stage/code/1/ended-short".to_string(),
-            words(&["answer", "retry", "drop"])
+            words(&["answer", "retry", "drop", "ask"])
         )],
         "the stop-short is the wait's question, and the wait asks none of its own"
     );

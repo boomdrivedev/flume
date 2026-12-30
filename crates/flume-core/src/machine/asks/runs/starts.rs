@@ -1407,6 +1407,8 @@ impl Resuming {
 
 impl HibernatedAnswer {
     fn record(&self, held: &mut HeldState, index: usize) -> bool {
+        let AnswerHeld { act, words, .. } = &self.answer;
+        let words = crate::acts::given_words(held, &self.key, *act, words);
         let Some(end) = held
             .ends
             .iter_mut()
@@ -1418,12 +1420,14 @@ impl HibernatedAnswer {
         take_move(held, self.made.as_ref());
         if let Some(start) = held.stages[index].start.as_mut() {
             start.answered += 1;
-            start.asked = Some(self.ask.clone());
+            if !self.answer.asks_back() {
+                start.asked = Some(self.ask.clone());
+            }
         }
         // Kept until an agent has read it, as any retry's words are.
         held.stages[index].untaken = Some(Untaken {
             question: Some(self.question.clone()),
-            words: Some(self.answer.words.clone()),
+            words: Some(words),
         });
         true
     }

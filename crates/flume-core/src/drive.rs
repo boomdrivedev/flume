@@ -122,7 +122,7 @@ fn question_of(
 
 /// The question of a stop-short of the place `place` that needs an answer.
 /// Its key is the end's key, and it was read when the end was read. It has
-/// the answer that flume took for it. It is none for every other end.
+/// the answer that flume took for it, or what a person asked back. It is none for every other end.
 pub fn stop_short_question(place: &str, end: &EndHeld) -> Option<HeldQuestion> {
     let EndOf::Stage {
         stage,
@@ -137,6 +137,9 @@ pub fn stop_short_question(place: &str, end: &EndHeld) -> Option<HeldQuestion> {
         return None;
     }
     let key = end.of.end_key();
+    let taken = end.answer.as_ref();
+    let answered = taken.filter(|answer| !answer.asks_back());
+    let asked_back = taken.filter(|answer| answer.asks_back());
     let mut facts = question_of(
         place,
         key.to_string(),
@@ -146,7 +149,7 @@ pub fn stop_short_question(place: &str, end: &EndHeld) -> Option<HeldQuestion> {
             read.words.clone(),
             read.addressee.clone(),
         ),
-        end.answer.as_ref().map(|answer| AnswerFacts {
+        answered.map(|answer| AnswerFacts {
             words: answer.words.clone(),
             by: answer.by.clone(),
             at: rfc3339_of(answer.at),
@@ -154,6 +157,12 @@ pub fn stop_short_question(place: &str, end: &EndHeld) -> Option<HeldQuestion> {
         }),
     );
     facts.set.clone_from(&read.set);
+    facts.asked_back = asked_back.map(|answer| AskedBackFacts {
+        words: answer.words.clone(),
+        picked: answer.answers.clone().unwrap_or_else(Answers::none),
+        by: answer.by.clone(),
+        at: rfc3339_of(answer.at),
+    });
     Some(HeldQuestion {
         asked: Asked::StopShort {
             stage: stage.clone(),
@@ -321,17 +330,29 @@ pub fn wait_question(place: &str, on: &WaitingOn) -> Option<HeldQuestion> {
 ///   `waited`, and that move is a retry.
 /// - `drop` when the question is the move that the place waits on, or
 ///   takes any other move.
-pub fn moves_now(open: bool, answerable: bool, waited: Option<&WaitingOn>) -> Vec<String> {
+/// - `ask` when an `agent` asked it and it takes `answer`: a decision and a
+///   wait have nobody who could ask again.
+pub fn moves_now(
+    open: bool,
+    answerable: bool,
+    agent: bool,
+    waited: Option<&WaitingOn>,
+) -> Vec<String> {
     if !open {
         return vec![];
     }
     let retry = waited.is_some_and(|on| on.act == Act::Retry);
     let drop = answerable || waited.is_some();
-    [("answer", answerable), ("retry", retry), ("drop", drop)]
-        .into_iter()
-        .filter(|(_, takes)| *takes)
-        .map(|(word, _)| word.to_string())
-        .collect()
+    [
+        ("answer", answerable),
+        ("retry", retry),
+        ("drop", drop),
+        ("ask", answerable && agent),
+    ]
+    .into_iter()
+    .filter(|(_, takes)| *takes)
+    .map(|(word, _)| word.to_string())
+    .collect()
 }
 
 /// A question's id: a UUID version 7 (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
@@ -371,7 +392,7 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
         let Some(mut question) = stop_short_question(place, end) else {
             continue;
         };
-        let open = live && question.facts.answer.is_none();
+        let open = live && question.facts.open();
         // The stop-short that the place waits on is the question of its
         // wait, even when it has an answer. Then it takes no move.
         let waited = live && waited_end.as_ref() == Some(&end.of.end_key());
@@ -379,7 +400,12 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
         // Where flume ended the stage itself, no agent asked anything, so
         // there is nothing to answer.
         let flumes_own = matches!(&end.of, EndOf::Stage { end, .. } if end.is_flumes_own());
-        question.facts.moves = moves_now(open, waited && !flumes_own, waiting.filter(|_| waited));
+        question.facts.moves = moves_now(
+            open,
+            waited && !flumes_own,
+            true,
+            waiting.filter(|_| waited),
+        );
         questions.push(question);
     }
     if let Some(chart) = &held.chart {
@@ -390,18 +416,18 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
             let Asked::Decision { region } = &question.asked else {
                 continue;
             };
-            let open = live && question.facts.answer.is_none();
+            let open = live && question.facts.open();
             let waited = waiting.filter(|on| {
                 on.why == Waits::Decision && on.stage.as_deref() == Some(region.as_str())
             });
             waits_asked |= waited.is_some();
-            question.facts.moves = moves_now(open, open, waited);
+            question.facts.moves = moves_now(open, open, false, waited);
             questions.push(question);
         }
     }
     if let Some(on) = waiting.filter(|_| !waits_asked) {
         if let Some(mut question) = wait_question(place, on) {
-            question.facts.moves = moves_now(true, false, Some(on));
+            question.facts.moves = moves_now(true, false, false, Some(on));
             questions.push(question);
         }
     }

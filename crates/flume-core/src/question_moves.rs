@@ -60,7 +60,8 @@ fn not_done(words: String) -> Outcome {
 /// Why a move cannot be made whatever its question takes: a `hold`, since
 /// work has no hold (each-wait-names-whom-or-what-it-waits-on), or words that
 /// do not fit it. `answer` takes words or `answers`, one of the two, since an
-/// answer is said once, and `retry` and `drop` take neither.
+/// answer is said once, `ask` takes words, with what was `picked` till then,
+/// and `retry` and `drop` take neither.
 fn unfit(made: &MoveFacts) -> Option<String> {
     if made.r#move == "hold" {
         return Some(format!(
@@ -68,7 +69,26 @@ fn unfit(made: &MoveFacts) -> Option<String> {
             made.id
         ));
     }
-    let takes_words = made.r#move == "answer";
+    let asks = made.r#move == "ask";
+    if made.picked.is_some() && !asks {
+        return Some(format!(
+            "a move {} says nothing of what was picked till an asking back, and the move {} does",
+            made.r#move, made.id
+        ));
+    }
+    if asks && made.answers.is_some() {
+        return Some(format!(
+            "a move ask answers nothing, and the move {} gives answers: what was picked is its `picked`",
+            made.id
+        ));
+    }
+    if !made.said.is_empty() && !matches!(made.r#move.as_str(), "answer" | "ask") {
+        return Some(format!(
+            "no agent would hear the new words that the move {} carries: a move {} has no agent go on in its session, so send them without it",
+            made.id, made.r#move
+        ));
+    }
+    let takes_words = made.r#move == "answer" || asks;
     let blank = |words: &String| words.trim().is_empty();
     if takes_words && made.answers.is_none() && made.words.as_ref().is_some_and(blank) {
         return Some(format!(
@@ -98,6 +118,12 @@ fn unfit(made: &MoveFacts) -> Option<String> {
 /// set, or the move gives none
 /// (a-question-has-one-form-in-each-store-and-on-each-page).
 fn unanswering(asked: &HeldQuestion, made: &MoveFacts) -> Option<String> {
+    if !made.said.is_empty() && matches!(asked.asked, Asked::Decision { .. }) {
+        return Some(format!(
+            "no agent would hear the new words that the move {} carries: the question {} is a decision, which no agent asked, so send them without it",
+            made.id, asked.facts.key
+        ));
+    }
     let answers = made.answers.as_ref()?;
     match &asked.facts.set {
         Some(set) => set.takes(answers).err(),
@@ -404,6 +430,9 @@ impl Engine {
         };
         if let Some(record) = held.as_deref().and_then(recorded) {
             if record.taken {
+                if let Err(why) = held.iter().try_for_each(|held| self.tell_said(held, made)) {
+                    return Outcome::Unread(why);
+                }
                 return Outcome::Answered {
                     done: true,
                     words: record.words,
@@ -478,6 +507,9 @@ impl Engine {
                     let id = made.id.clone();
                     self.ask(&after.place.id, MoveRefused { id, words });
                 }
+                if let Err(why) = self.tell_said(after, made) {
+                    return Outcome::Unread(why);
+                }
                 Outcome::Answered {
                     done: true,
                     words: refusal,
@@ -487,6 +519,21 @@ impl Engine {
             // the place did nothing. The answer ends the claim.
             _ => not_done(untaken()),
         }
+    }
+
+    /// Records the new words that the move `made` carries, each with its
+    /// signal, as one message to the agent of `held`, once: it gets them
+    /// after the answer or the asking back that the move is. Or why they were
+    /// not recorded, so that the next run records them before the move is
+    /// answered
+    /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
+    fn tell_said(&self, held: &HeldState, made: &MoveFacts) -> Result<(), String> {
+        if made.said.is_empty() {
+            return Ok(());
+        }
+        let said = crate::notes::said_words(&made.said);
+        let words = format!("New words of {} came along.\n\n{said}", made.by);
+        self.tell_once(held, &format!("said-{}", made.id), Some(&made.by), &words)
     }
 
     /// The act that flume's own command runs for the move `made` on the
@@ -527,6 +574,7 @@ impl Engine {
                                 limits::Words::or_nothing(words, &known).as_str().into()
                             })
                         }),
+                        asks_back: false,
                     },
                 ),
                 Asked::Decision { region } => {
@@ -558,6 +606,20 @@ impl Engine {
                     },
                 )
             }
+            "ask" => match &asked.asked {
+                Asked::StopShort { stage, .. } => {
+                    let answering = Answering {
+                        by: Some(made.by.clone()),
+                        made: Some(claim.clone()),
+                        ..Answering::default()
+                    };
+                    self.ask_back(place, Some(stage), &words, made.picked.as_ref(), &answering)
+                }
+                _ => Answer::refused(format!(
+                    "no agent asked the question {}, so it takes no asking back",
+                    asked.facts.key
+                )),
+            },
             "drop" => self.drop_made(place, false, Some(claim)),
             other => Answer::refused(format!("flume takes no move {other}")),
         }

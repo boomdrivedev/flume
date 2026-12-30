@@ -871,6 +871,9 @@ pub enum Act {
     /// A caller's ask that a base place take its base in through the
     /// merge queue.
     Take,
+    /// A person's asking back on an agent's question, which ends it with no
+    /// answer.
+    AskBack,
 }
 
 /// Why a place waits on its caller.
@@ -1188,6 +1191,12 @@ pub struct AnswerHeld {
 }
 
 impl AnswerHeld {
+    /// Whether it answers nothing: a person asked back, its words what they
+    /// asked and its `answers` what they had picked till then.
+    pub fn asks_back(&self) -> bool {
+        self.act == Act::AskBack
+    }
+
     /// Who gave the answer, in words: its giver's name, the terminal that it
     /// was typed in, or that it has no name.
     pub fn giver(&self) -> String {

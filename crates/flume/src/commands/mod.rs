@@ -264,6 +264,9 @@ enum Command {
     /// works.
     Retry {
         place: String,
+        /// The stage to start again, as `--stage` names it.
+        #[arg(value_name = "STAGE", conflicts_with_all = ["stage", "submission"])]
+        named: Option<String>,
         /// The stage to start again; the current one where none is named.
         #[arg(long, conflicts_with = "submission")]
         stage: Option<String>,
@@ -284,6 +287,23 @@ enum Command {
         /// it took or the move the place waits on now.
         #[arg(long, value_name = "KEY")]
         answers: Option<String>,
+        /// Ask back on the question that the stage's agent stopped short
+        /// with, in place of an answer: `--words` says what. The question
+        /// ends with no answer, and the agent goes on in its session, told
+        /// that nothing is answered and how it asks the same questions again
+        /// with a reply. What it made before still counts. Refused where no
+        /// agent asked anything, as where flume ended the stage itself.
+        #[arg(
+            long,
+            requires = "words",
+            conflicts_with_all = ["submission", "force", "answers"]
+        )]
+        ask_back: bool,
+        /// What you had picked in the set before you asked back, as the JSON
+        /// of its answers (`flume answered --help` gives the form). It is
+        /// kept beside what you asked, and is no answer.
+        #[arg(long, value_name = "JSON", requires = "ask_back")]
+        picked: Option<String>,
     },
     /// Remove what is over.
     Tidy { place: Option<String> },
@@ -1203,6 +1223,12 @@ Each question has a `text`, and what of these it needs:
 
 `writes` lists what the design book then holds: a `claim`, its `paragraph` and the `words`, and the `context` of a new claim.
 Beside `questions`, `view` names an artifact of the work that shows them, such as mockups.
+
+Where a person asked back in place of an answer, ask the same questions again, with two fields beside them:
+  replies      what you say to each thing that they asked: a list, each with `asked`, their words, and `words`, yours
+  follows      the id of the question that they asked back on, which came with their words
+Both stand or neither, and `follows` names a question of this place that was asked back on.
+
 A person can always answer in their own words."#;
 
 /// The form of the answers to a set of questions, for the agent that
@@ -1933,13 +1959,25 @@ fn act(
         }
         Command::Retry {
             place,
+            named: by_place,
             stage,
             submission,
             words,
             force,
             answers,
+            ask_back,
+            picked,
         } => {
             let place = named(place)?;
+            let stage = stage.as_ref().or(by_place.as_ref());
+            if *ask_back {
+                let picked = picked.as_deref().map(picked_of).transpose()?;
+                let words = words.as_deref().unwrap_or_default();
+                let core = build()?;
+                let by = answering(&core, env, None);
+                let stage = stage.map(String::as_str);
+                return Ok(core.ask_back(&place, stage, words, picked.as_ref(), &by));
+            }
             let target = match (stage, submission) {
                 (Some(stage), _) => Retry::Stage(stage.clone()),
                 (None, true) => Retry::Submission,
@@ -2183,7 +2221,16 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
         by: core.giver(here(env).as_ref()),
         made: None,
         answers: None,
+        asks_back: false,
     }
+}
+
+/// What `--picked` gives, refused where it is not the JSON of a set's
+/// answers before the core is asked anything.
+fn picked_of(json: &str) -> Result<flume_seams::Answers, String> {
+    serde_json::from_str(json).map_err(|why| {
+        format!("--picked takes the JSON of a set's answers, as `flume answered --help` shows it: {why}")
+    })
 }
 
 /// The key `--answers` gives, read from its token alone, refused naming

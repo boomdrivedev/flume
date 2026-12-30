@@ -569,7 +569,7 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         }
         if !asked && on.why != Waits::Decision {
             questions.extend(drive::wait_question(id, on).map(|mut question| {
-                question.facts.moves = drive::moves_now(true, false, Some(on));
+                question.facts.moves = drive::moves_now(true, false, false, Some(on));
                 question
             }));
         }
@@ -1201,6 +1201,7 @@ fn answer(world: &World, id: &PlaceId) -> Outcome {
             by: Some("design".into()),
             made: None,
             answers: None,
+            asks_back: false,
         },
     );
     match answered.refusal() {

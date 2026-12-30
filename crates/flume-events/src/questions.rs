@@ -415,6 +415,30 @@ impl QuestionSet {
         }
     }
 
+    /// Holds what a person `picked` till they asked back to the set: each part
+    /// that it names, for itself. It is no answer, so nothing must be there
+    /// yet. Or each thing that is none of the set's.
+    pub fn holds(&self, picked: &Answers) -> Result<(), String> {
+        let mut faults = vec![];
+        for (key, of) in picked.0.iter() {
+            let fault = match (self.part(key), picked.gave(key)) {
+                (None, _) => Some("is none of the set's".to_string()),
+                (Some(_), None) => Some("is named, and nothing is picked in it".to_string()),
+                (Some((_, part)), Some(_)) => misfit(part, of),
+            };
+            if let Some(fault) = fault {
+                faults.push(format!("the question `{key}` {fault}"));
+            }
+        }
+        match faults.is_empty() {
+            true => Ok(()),
+            false => Err(format!(
+                "what was picked does not fit the question, so nobody was asked back: {}",
+                faults.join("; ")
+            )),
+        }
+    }
+
     /// Whether `answers` have part `at` asked: it waits on no option, or on
     /// one that is picked of a part that is asked itself. None where it waits
     /// on an option of a part that is asked and whose `answer` flume does not

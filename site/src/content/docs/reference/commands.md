@@ -14,7 +14,7 @@ sidebar:
 | `flume prompt <place> <stage>` | The standing prompt and the exact prompt a stage would be sent at its next start, starting nothing. |
 | `flume intent [<place>]` | The words of the intent a place serves, and the claims accepted under it. |
 | `flume message <target> <words>` | Leave words at the address of a place's agent, or at a role's, `<stream>/<role>`: a notice tells the agent, and it reads them by `flume inbox`; to an agent kept open for its answer, the answer, `--answers <key>` naming the stop-short it answers. `flume tell` runs it too. |
-| `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer. |
+| `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer, and `--ask-back` asks back in place of an answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
 | `flume stop <place>` | End the place's agent and nothing else. |
 | `flume finish <place>` | End the agent of a conversation, or of a stage that stopped short on a question and owes nothing more; the stage counts as delivered, or, with `--owes-nothing`, ends with no deliverable made. |
@@ -679,15 +679,18 @@ waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)).
 ```sh
 flume retry <place> [--stage <stage>] [--words <words>] [--answers <key>] [--force]
 flume retry <place> --submission
+flume retry <place> [<stage>] --ask-back --words <words> [--picked <json>]
 ```
 
 | Flag | |
 |---|---|
-| `--stage <stage>` | The stage to start again; the current one where none is named. The stages after it run again in order. |
+| `--stage <stage>`, or `<stage>` after the place | The stage to start again; the current one where none is named. The stages after it run again in order. |
 | `--words <words>` | Words for the stage's agent, after the words its stage was sent back with and the question it stopped on; the answer, to an agent kept open for it. Kept until an agent has read them, and refused where none would. |
 | `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)). |
 | `--force` | End an agent of the place that is not quiet. |
 | `--submission` | Submit the place's head again, starting no agent. |
+| `--ask-back` | Ask back on the question that the stage's agent stopped short with, in place of an answer: `--words` says what you ask. |
+| `--picked <json>` | What you had picked in the set before you asked back, in the form of its answers (`flume answered --help`). It is kept beside your words, and is no answer. |
 
 A place runs the agents of one stage entry at a time. A retry ends each
 agent that runs in the place first, as `flume stop` ends one, each
@@ -716,6 +719,14 @@ A retry with `--words` naming a stage whose agent hibernated waiting on
 its answer is that answer: it resumes the agent's session with the
 question and the words, its starts unchanged. A retry of any other
 hibernating stage starts it afresh, carrying no conversation.
+
+A retry with `--ask-back` ends the question with no answer and gives your
+words to the agent, in its session as an answer goes. The agent is told
+that nothing is answered, and how it asks the same set again with a reply.
+What the stage made before you asked back still counts. It is refused
+where no agent asked anything, as where flume ended the stage itself, and
+where `--picked` names an option or a question that the set does not have
+([asking back](/guides/callers-and-waits/#asking-back)).
 
 On a place of a statechart kind, `--stage` names one session by its
 name, as `stages.test#1/2`, and starts that session again alone: the

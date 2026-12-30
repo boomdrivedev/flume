@@ -2661,6 +2661,13 @@ fn answer_line(answer: &SessionAnswer) -> String {
         .session
         .map(|handed| format!(", received at {}", handed.received_at))
         .unwrap_or_default();
+    if answer.answer.asks_back() {
+        return format!(
+            "    asked back{from}{received}: asked {}; asked back {}",
+            answer.question.as_deref().unwrap_or_default(),
+            answer.answer.words
+        );
+    }
     format!(
         "    answered by {}{from}{received}: asked {}; answered {}",
         word(json!(answer.answer.act)),
@@ -2684,6 +2691,9 @@ fn given_by(answer: &AnswerHeld, word: &str) -> String {
 /// and its words.
 fn answered_words(answer: &AnswerHeld) -> String {
     let by = given_by(answer, "by");
+    if answer.asks_back() {
+        return format!("asked back at {}{by}: {}", answer.at, answer.words);
+    }
     let keyed = if answer.key.is_some() {
         " naming its key"
     } else {

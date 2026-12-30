@@ -438,6 +438,55 @@ The text names each question of the set. One that the person left empty
 reads `Left empty.` after its words, and one that was never shown, since
 its option was not picked, reads `Not asked.`
 
+### Asking back
+
+Where a question needs a word from the agent before you can answer it,
+ask back:
+
+```console
+$ flume retry change--refunds code --ask-back --words "What does the second one cost?" --picked '{"who": {"options": ["second"]}}'
+```
+
+The question is over, with no answer, and it takes no move more. The
+agent goes on in its session, kept open or asleep, and reads your words:
+
+```text
+The question: Who may give a refund over £500? …
+
+The answer: none. Nothing is answered: the person asks back, and this question is over. They ask:
+
+What does the second one cost?
+
+Reply by asking the same set of questions again, with `flume needs --set`. In the set, `replies` holds what you say to each thing that they asked, and `follows` is the id of this question, 019ad3b0-1a00-7b11-8c22-3d44e55f6070
+```
+
+`--picked` keeps what you had picked till then beside the question. The
+agent isn't told of it, since it is no answer. What the stage made before
+you asked back still counts, so a stage that proposed a claim and is quiet
+again waits on your round.
+
+The set that the agent asks again holds the same `questions`, and two
+fields more:
+
+```json
+{
+  "questions": ["…"],
+  "replies": [
+    { "asked": "What does the second one cost?", "words": "An hour of a second person a week." }
+  ],
+  "follows": "019ad3b0-1a00-7b11-8c22-3d44e55f6070"
+}
+```
+
+It is a question of its own, and takes an answer or another asking back.
+Its text begins with each thing that you asked and the reply, in the inbox
+and in `flume status`. flume refuses a set that holds one of the two
+fields without the other, and one whose `follows` names a question that
+nobody asked back on.
+
+Only a question that an agent asked can be asked back on. A decision, a
+wait and a stage that flume ended short itself take none.
+
 ### Asking a role
 
 An agent's question may be another role's than the place's recipients':

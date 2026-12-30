@@ -1158,6 +1158,7 @@ fn answering(key: Option<EndKey>, by: &str) -> Answering {
         by: Some(by.into()),
         made: None,
         answers: None,
+        asks_back: false,
     }
 }
 
@@ -2046,6 +2047,7 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
             by: Some(by),
             made: None,
             answers: None,
+            asks_back: false,
         },
     ))?;
     ensure_eq!(

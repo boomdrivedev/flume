@@ -10,6 +10,7 @@
 use crate::accounts::{Choice, Programs};
 use crate::base::base_place;
 use crate::context::{ContextUnread, ContextWanted, StartContext};
+use crate::drive::{held_questions, Asked, HeldQuestion};
 use crate::ends::tidied_in;
 use crate::hibernate::{hibernated_waiting, hibernating, hibernation_claimed};
 use crate::joined::SharedState;
@@ -103,6 +104,19 @@ pub struct Answering {
     pub by: Option<String>,
     pub made: Option<MemberMove>,
     pub answers: Option<Answers>,
+    /// Whether the words answer nothing and ask back, `answers` then what
+    /// the person had picked till then.
+    pub asks_back: bool,
+}
+
+impl Answering {
+    /// The act that a retry's words come by.
+    fn act(&self) -> Act {
+        match self.asks_back {
+            true => Act::AskBack,
+            false => Act::Retry,
+        }
+    }
 }
 
 /// A caller's stop of the agent it ends, asked for by `by`.
@@ -598,6 +612,83 @@ impl Engine {
         self.retry_answering(place, target, words, force, &Answering::default())
     }
 
+    /// Asks back `words` on the question that the stage named `stage`, else
+    /// the place's current stage, stopped short with, in place of an answer:
+    /// the question ends with none under its id, with what the person had
+    /// `picked` till then, and the words reach the agent as an answer's do,
+    /// saying that nothing is answered and how it asks again. What the stage
+    /// made counts from where it counted before. Refused where no agent asked
+    /// anything, or where something picked is none of the question's
+    /// (a-question-has-one-form-in-each-store-and-on-each-page).
+    pub fn ask_back(
+        &self,
+        place: &PlaceId,
+        stage: Option<&str>,
+        words: &str,
+        picked: Option<&Answers>,
+        answering: &Answering,
+    ) -> Answer {
+        if words.trim().is_empty() {
+            return Answer::refused(
+                "asking back takes words, and these are only white space".to_string(),
+            );
+        }
+        self.settle_acting(place);
+        let Some(read) = self.store.read(place) else {
+            return Answer::refused(self.no_place(place));
+        };
+        let held = read.state;
+        let open = |asked: &HeldQuestion| match &asked.asked {
+            Asked::StopShort { stage: of, .. } => {
+                asked.facts.open() && stage.is_none_or(|stage| stage == of)
+            }
+            _ => false,
+        };
+        let asked = held_questions(&held).into_iter().rev().find(open);
+        let takes = |asked: &HeldQuestion| asked.facts.moves.iter().any(|takes| takes == "ask");
+        let asked = match asked {
+            Some(asked) if takes(&asked) => asked,
+            Some(asked) => {
+                let key = asked.facts.key;
+                let own = held.ends.iter().any(|end| match &end.of {
+                    EndOf::Stage { end: of, .. } => {
+                        of.is_flumes_own() && end.of.end_key().to_string() == key
+                    }
+                    _ => false,
+                });
+                return Answer::refused(match own {
+                    true => format!("flume ended the stage of {key} short itself, so no agent asked anything that a person could ask back on: retry the stage, with words where it needs some"),
+                    false => format!("the place {place} does not wait on the question {key} now, so it takes no asking back"),
+                });
+            }
+            None => {
+                let of = stage.map_or(String::new(), |stage| format!(" in its stage {stage}"));
+                return Answer::refused(format!(
+                    "no agent of the place {place} has a question open{of}, so there is nothing to ask back on"
+                ));
+            }
+        };
+        let picked = picked.filter(|picked| **picked != Answers::none());
+        if let Some(why) = unpicked(&asked, picked) {
+            return Answer::refused(why);
+        }
+        let Asked::StopShort { stage, key } = asked.asked else {
+            unreachable!("only a stop-short's question is one that an agent asked");
+        };
+        let known = self.known_words(&held);
+        let picked = picked.map(|picked| {
+            picked.with_words(|words| limits::Words::or_nothing(words, &known).as_str().into())
+        });
+        let answering = Answering {
+            key: Some(key),
+            answers: picked,
+            asks_back: true,
+            ..answering.clone()
+        };
+        let target = Retry::Stage(stage);
+        self.retry_answering(place, target, Some(words.to_string()), false, &answering)
+    }
+
     /// A retry, as [`Engine::retry`] takes one, whose words answer the
     /// stop-short the place waits on as `answering` names it: one naming a
     /// key is taken only while the place waits on the stop-short the key
@@ -724,12 +815,12 @@ impl Engine {
         // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
         if let (Some(index), Some(words)) = (index, words.as_deref()) {
             if let Some(kept) = self.kept_open_at(&held, index) {
-                return self.answer(place, &kept, words, Act::Retry, answering);
+                return self.answer(place, &kept, words, answering.act(), answering);
             }
             // An answer to an agent hibernated waiting on it resumes its
             // session (a-resume-goes-on-with-the-hibernating-stages-own-session).
             if hibernated_waiting(&held) == Some(index) {
-                return self.answer_hibernated(place, index, words, Act::Retry, answering);
+                return self.answer_hibernated(place, index, words, answering.act(), answering);
             }
         }
         // An answer naming its key, carried by a fresh agent: claimed on
@@ -739,7 +830,7 @@ impl Engine {
             (Some(key), Some(words)) => {
                 let taking = Taking {
                     words,
-                    act: Act::Retry,
+                    act: answering.act(),
                     handed: false,
                     asks: false,
                     amendments: vec![],
@@ -813,7 +904,7 @@ impl Engine {
                 AnswerHeld {
                     words: words.clone(),
                     answers: answering.answers.clone(),
-                    act: Act::Retry,
+                    act: answering.act(),
                     at: self.host.now(),
                     session: None,
                     by: answering.by.clone(),
@@ -824,6 +915,10 @@ impl Engine {
         });
         // What the stage's fresh agent is given is kept with the stage until
         // an agent has read it, so a start that never begins loses none.
+        let words = match (&answering.key, words) {
+            (Some(key), Some(words)) => Some(given_words(&held, key, answering.act(), &words)),
+            (_, words) => words,
+        };
         let given = words.is_some();
         let untaken = index.and_then(|index| untaken_after(&held.stages[index], words.clone()));
         let asked_words = untaken.as_ref().and_then(asked_of);
@@ -2386,7 +2481,8 @@ pub(crate) fn keyed(
         };
         return Err(match taken {
             Some(answer) => format!(
-                "the stop-short {key} of the place {place} was answered by {} at {}: {}; an answer is taken once, and {now}",
+                "the stop-short {key} of the place {place} {} {} at {}: {}; an answer is taken once, and {now}",
+                ended_by(answer),
                 answer.giver(),
                 answer.at,
                 answer.words
@@ -2408,6 +2504,14 @@ pub(crate) fn keyed(
         ));
     }
     Ok(())
+}
+
+/// How `answer` ended its question, before its giver's name.
+pub(crate) fn ended_by(answer: &AnswerHeld) -> &'static str {
+    match answer.asks_back() {
+        true => "was asked back by",
+        false => "was answered by",
+    }
 }
 
 /// How long past the hand's own bound a claim on a stop-short's answer
@@ -2556,6 +2660,41 @@ impl Engine {
 /// an answer handed to a session give them.
 pub(crate) fn asked(question: &str, answer: &str) -> String {
     format!("The question: {question}\n\nThe answer: {answer}")
+}
+
+/// Why the question `asked` holds nothing that could be `picked` so; none
+/// where it does, or nothing was picked.
+fn unpicked(asked: &HeldQuestion, picked: Option<&Answers>) -> Option<String> {
+    match &asked.facts.set {
+        Some(set) => set.holds(picked?).err(),
+        None => picked.map(|_| {
+            format!(
+                "the question {} was asked in one text and has no parts, so nothing of it can be picked",
+                asked.facts.key
+            )
+        }),
+    }
+}
+
+/// What an agent is given of `words`, which came by `act` to its question
+/// `key`: themselves, or, where they ask back, that nothing is answered, with
+/// how it asks again.
+pub(crate) fn given_words(held: &HeldState, key: &EndKey, act: Act, words: &str) -> String {
+    if act != Act::AskBack {
+        return words.to_string();
+    }
+    let key = key.to_string();
+    let mut asked = held_questions(held).into_iter();
+    let id = asked.find(|asked| asked.facts.key == key);
+    asked_back_words(words, &id.map_or(key, |asked| asked.facts.id))
+}
+
+/// `words`, which a person asked back on the question `id`, as its agent is
+/// given them (a-question-has-one-form-in-each-store-and-on-each-page).
+pub(crate) fn asked_back_words(words: &str, id: &str) -> String {
+    format!(
+        "none. Nothing is answered: the person asks back, and this question is over. They ask:\n\n{words}\n\nReply by asking the same set of questions again, with `flume needs --set`. In the set, `replies` holds what you say to each thing that they asked, and `follows` is the id of this question, {id}"
+    )
 }
 
 /// Whether a retry of a conversation's stage carries its last start's

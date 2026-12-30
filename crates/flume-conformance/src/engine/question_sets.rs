@@ -170,7 +170,9 @@ fn a_set_is_asked(_: &()) -> Outcome {
     ensure_eq!(asked.set.as_ref(), Some(&set), "the store's set");
     ensure_eq!(
         asked.moves,
-        ["answer", "retry", "drop"].map(str::to_string).to_vec(),
+        ["answer", "retry", "drop", "ask"]
+            .map(str::to_string)
+            .to_vec(),
         "the question's moves"
     );
     let before = told(&world);

@@ -1943,6 +1943,24 @@ impl<'a> Turn<'a> {
         );
     }
 
+    /// What a person asked back, as `answer` holds it, on the question that
+    /// the run ended `of` with. The question ends with no answer
+    /// (a-question-has-one-form-in-each-store-and-on-each-page).
+    pub fn asked_back(&mut self, of: &EndOf, answer: &AnswerHeld) {
+        let question = self.question(&of.end_key().to_string());
+        let words = self.text(&answer.words);
+        let picked = answer.answers.clone().unwrap_or_else(Answers::none);
+        drive!(
+            self,
+            QuestionAskedBack {
+                question_id: question,
+                words: words,
+                picked: v10::Answers::from(&picked),
+                asked_by: answer.by.clone(),
+            }
+        );
+    }
+
     /// Where an answer was typed, its prompts as every other word of a person
     /// is written.
     fn typed(&mut self, typed: &TypedHeld) -> v10::TypedAnswer {

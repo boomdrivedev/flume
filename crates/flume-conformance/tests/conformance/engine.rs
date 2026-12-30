@@ -193,6 +193,14 @@ fn an_elaboration_goes_on_until_it_is_closed() {
     pass_all("elaborations", &engine::elaborations::scenarios(), || ());
 }
 
+/// A person who asks back on an agent's question, and the moves of version
+/// 10, run alone as a stage that proposes is
+/// (a-question-has-one-form-in-each-store-and-on-each-page).
+#[test]
+fn a_person_asks_back() {
+    pass_all("asking back", &engine::asking_back::scenarios(), || ());
+}
+
 /// flume host doing each live control its stores ask, run alone as a stage
 /// that proposes is
 /// (flume-host-does-each-live-control-and-each-host-answers-it).
@@ -578,6 +586,7 @@ fn a_moving_clock_leaves_each_change_said_by_its_events() {
     every.extend(engine::submitters::scenarios());
     every.extend(engine::proposing_stages::scenarios());
     every.extend(engine::elaborations::scenarios());
+    every.extend(engine::asking_back::scenarios());
     every.extend(engine::live_controls::scenarios());
     every.extend(engine::merge_requests::scenarios());
     every.extend(engine::agent_processes::scenarios());

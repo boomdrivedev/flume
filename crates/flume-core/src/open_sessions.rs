@@ -124,7 +124,8 @@ impl Engine {
                 None => return Answer::refused(self.no_place(id)),
             },
         };
-        let given = handed_words(&held, &question, words, &amendments);
+        let told = crate::acts::given_words(&held, &key, act, words);
+        let given = handed_words(&held, &question, &told, &amendments);
         let of = crate::talk_round::answer_words(&key);
         let handed = match self.telling(&held, &of, &given, |words| {
             self.hand(id, &kept.start, words)
@@ -525,10 +526,9 @@ pub(crate) fn told(held: &HeldState, start: &StartHeld) -> Option<String> {
                 .answer
                 .as_ref()
                 .filter(|answer| answer.session.is_some())?;
-            Some(asked(
-                ended.words.as_deref().unwrap_or_default(),
-                &answer.words,
-            ))
+            let key = end.of.end_key();
+            let words = crate::acts::given_words(held, &key, answer.act, &answer.words);
+            Some(asked(ended.words.as_deref().unwrap_or_default(), &words))
         }
         _ => None,
     });
@@ -625,7 +625,8 @@ impl Kept {
     /// Records `answer`, which the agent took while it was kept open, on
     /// the stop-short it stopped with, and carries the stage on under the
     /// same start, begun again, its quiet and its limit read afresh, its
-    /// last ask moved to `ask`, each hold on the stage ended: false,
+    /// last ask moved to `ask` but where it asks back, which answers nothing
+    /// to count from, each hold on the stage ended: false,
     /// nothing changed, where the place moved on or the stop-short holds an
     /// answer (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     pub(crate) fn carry_on(&self, held: &mut HeldState, answer: AnswerHeld, ask: Ask) -> bool {
@@ -666,7 +667,9 @@ impl Kept {
         let stage = &mut held.stages[self.index];
         if let Some(start) = stage.start.as_mut() {
             start.answered += 1;
-            start.asked = Some(ask);
+            if !answer.asks_back() {
+                start.asked = Some(ask);
+            }
             start.first_quiet = None;
             start.past_limit = false;
             start.unread_since = None;

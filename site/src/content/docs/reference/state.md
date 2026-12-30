@@ -408,11 +408,14 @@ as `not ready: setup: the setup command failed`.
 
 Each question holds its `id`, a UUID version 7 of the time flume first
 read it, its words, its stage, whom it is asked of, and the moves it
-takes, of `answer`, `retry` and `drop`. flume commits `QuestionAsked`
+takes, of `answer`, `retry`, `drop` and `ask`. flume commits `QuestionAsked`
 once for a key, in the commit that begins the wait, and
 `QuestionAnswered`, with the answer and who gave it, once flume took one.
+Where a person asked back, it commits `QuestionAskedBack` in its place,
+with their words and what they had picked: the question is over, and has
+no answer.
 
-An agent's own stop-short that the place waits on takes all three moves.
+An agent's own stop-short that the place waits on takes all four moves.
 A stage that flume ended short itself, for its quiet agent, for finding
 no round of its own or for an agent that was cut off, asked nothing, so its question takes `retry` and
 `drop`. A decision takes
@@ -422,14 +425,20 @@ place's work is over takes none.
 
 A member of the drive moves a question by `MoveMade`: its `id`, its
 place, the question's `id`, the `move`, its `words` and `by`, the
-member. An `answer` to a set can hold `answers` in place of the words,
+member. In version 10 it also holds `picked`, what the member had picked
+before an `ask`, and `said`, the new words of signals that go along. An
+`answer` to a set can hold `answers` in place of the words,
 what the member picked and wrote for each part by its id. flume holds them
 to the set first, and the answer it records has them beside the text that
 flume writes of them. flume host follows the moves with no answer in its store, and
 does each once, in order of its id. It runs the act that its own command
 runs: an `answer` as `flume retry --answers` for a stop-short or as
 `flume answer` for a decision, each given by the member, a `retry` as
-`flume retry`, and a `drop` as `flume drop`. Work has no hold, so a
+`flume retry`, a `drop` as `flume drop`, and an `ask` as `flume retry
+--ask-back`. The words of `said` reach the agent as one message after the
+answer or the asking back, each with its signal. A `retry`, a `drop` and an
+answer to a decision that carry some are answered not done, since no agent
+would hear them. Work has no hold, so a
 `hold` is answered not done, with words that say so. The act claims the
 move first, `MoveClaimed`, and only while the question takes the move as
 that write reads it. The act's first write that changes the place takes

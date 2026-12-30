@@ -3693,7 +3693,7 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         (
             &json!("main, as the brief names it."),
             &json!("member-7f3a"),
-            &json!(["answer", "retry", "drop"])
+            &json!(["answer", "retry", "drop", "ask"])
         ),
         "{question}"
     );
@@ -3782,7 +3782,7 @@ fn a_members_hold_is_answered_not_done() {
     let repository = repository("member-holds", None);
     let dir = &repository.dir;
     let (place, stored, question) = a_fix_asking(&host, &repository);
-    assert_eq!(question["moves"], json!(["answer", "retry", "drop"]));
+    assert_eq!(question["moves"], json!(["answer", "retry", "drop", "ask"]));
     let made = Event::read(
         "v1.MoveMade",
         json!({

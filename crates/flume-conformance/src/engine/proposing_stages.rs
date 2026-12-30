@@ -3197,7 +3197,7 @@ fn dropped(at: Seconds) -> RoundRead {
 }
 
 /// The words of the message `key`, as its reader gets them.
-fn words_of(world: &World, key: &str) -> Result<String, String> {
+pub fn words_of(world: &World, key: &str) -> Result<String, String> {
     let owing = world.owing();
     let delivery = owing.deliveries.get(key).ok_or("no such message")?;
     Ok(delivery.message.clone())

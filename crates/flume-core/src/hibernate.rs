@@ -205,7 +205,8 @@ impl Engine {
             ask,
             question: question.clone(),
         };
-        let resumed = self.telling(&held, &of, &asked(&question, words), |words| {
+        let told = crate::acts::given_words(&held, &recorded.key, act, words);
+        let resumed = self.telling(&held, &of, &asked(&question, &told), |words| {
             self.resume_stage(
                 place,
                 index,
