@@ -2214,7 +2214,7 @@ async fn connection<R: Reads + Settles + Drives>(
                 reads.take_in(asked.place.as_deref()).await;
                 changed.borrow_and_update();
                 rounds.borrow_and_update();
-                let now = keeper.status(reads, &asked).await;
+                let now = keeper.status_again(reads, &asked).await;
                 let ageless = now.clone().ageless();
                 if ageless != last {
                     send(&mut writer, &document_line(&now.to_json())).await?;

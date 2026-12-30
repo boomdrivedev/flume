@@ -893,6 +893,7 @@ noticed_at: None,
         }),
         copies: Some(copies()),
         last_read: Some(last_read()),
+        read_at: Some(1_700_000_960),
     }
 }
 
@@ -2488,6 +2489,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].last_read.at",
             "status.places[].last_read.age",
             "status.places[].last_read.words",
+            "status.places[].read_at",
             "status.places[].checkouts",
             "status.places[].checkouts[].last_read",
             "status.places[].checkouts[].last_read.at",

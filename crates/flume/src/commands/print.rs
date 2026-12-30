@@ -660,6 +660,8 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         ),
         format!("  {}", place.line.full),
     ];
+    let now = chrono::Local::now();
+    lines.extend(place.read_at.map(|at| read_at_line(at, &now)));
     lines.extend(title_line(place));
     // A standing role's place has no branch: its checkouts stand in its
     // branch's line's place.
@@ -3149,6 +3151,25 @@ fn last_read_line(last_read: Option<&LastReadStatus>, indent: &str) -> Option<St
         age_words(read.age),
         read.words
     ))
+}
+
+/// The line that says when the facts of a place whose work is over were read,
+/// `as read at 2:10 PM` in the zone of `now`, and the day too where that was
+/// another one, so nobody takes them for the present
+/// (flume-host-answers-status-from-the-status-it-keeps).
+fn read_at_line<Z: chrono::TimeZone>(at: Seconds, now: &chrono::DateTime<Z>) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    const DAY: &str = "%Y-%m-%d";
+    let zone = now.timezone();
+    let time = in_zone(at, &zone, "%-I:%M %p");
+    let day = in_zone(at, &zone, DAY);
+    if day == now.format(DAY).to_string() {
+        format!("  as read at {time}")
+    } else {
+        format!("  as read at {time} on {day}")
+    }
 }
 
 /// An age in a whole unit a reader takes in at a glance: seconds under
@@ -6726,6 +6747,33 @@ mod tests {
         assert_eq!(last_read_line(None, "  "), None, "read for the ask");
     }
 
+    /// place-status' "The time printed for a person".
+    #[test]
+    fn a_finished_places_status_says_when_it_was_read() {
+        use chrono::TimeZone;
+        let zone = chrono::FixedOffset::west_opt(5 * 3600).expect("a zone");
+        let time = |hour, minute| {
+            let at = zone.with_ymd_and_hms(2026, 12, 30, hour, minute, 0);
+            at.single().expect("a time")
+        };
+        let (now, read) = (time(15, 58), time(14, 10));
+        let at = Seconds::try_from(read.timestamp()).expect("past 1970");
+        assert_eq!(read_at_line(at, &now), "  as read at 2:10 PM");
+        let yesterday = read_at_line(at - 24 * 3600, &now);
+        assert_eq!(yesterday, "  as read at 2:10 PM on 2026-12-29");
+
+        let says = |read_at| {
+            let place = PlaceStatus {
+                read_at,
+                ..a_place()
+            };
+            let lines = place_lines(&place);
+            lines.iter().any(|line| line.starts_with("  as read at "))
+        };
+        assert!(says(Some(at)));
+        assert!(!says(None), "a place whose work goes on");
+    }
+
     #[test]
     fn a_repositorys_binding_its_merge_queue_and_its_kinds() {
         let lines = repository_lines(&RepositoryStatus {
@@ -7223,6 +7271,7 @@ mod tests {
             take: None,
             copies: None,
             last_read: None,
+            read_at: None,
             contested: None,
         }
     }

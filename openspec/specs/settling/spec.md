@@ -1594,7 +1594,7 @@ Between two rounds, `flume host` SHALL ask the merge queue about the repository 
 
 ### Requirement: flume host reads every part at its start and once a minute
 
-`flume host` SHALL read every part of its status once at its start, and again with the first round of its settles that begins a minute or more after the last such read began, the span its `--every` gives in place of the minute. A place, a repository or an end that no change named SHALL show by then (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+`flume host` SHALL read every part of its status once at its start, and again with the first round of its settles that begins a minute or more after the last such read began, the span its `--every` gives in place of the minute. A place, a repository or an end that no change named SHALL show by then, but not what git holds of a finished place (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
 
 #### Scenario: A word that was missed
 
@@ -1605,6 +1605,43 @@ Between two rounds, `flume host` SHALL ask the merge queue about the repository 
 
 - **WHEN** the unit test `every_part_is_read_once_a_minute_whatever_the_rounds` has the resident hear ten changes within one minute
 - **THEN** every part is read once in that minute
+
+### Requirement: A round opens no finished place
+
+A place is finished once its work is over, with no live agent, open question or open submission. The start of `flume host` and each round SHALL read what flume holds of it and its agents, and SHALL open neither its worktree nor its branch. A place that is delivered and has not landed, that ended short or that hibernates is not finished, and each round SHALL read it whole (`flume-host-answers-status-from-the-status-it-keeps`).
+
+#### Scenario: 200 finished places and nobody asks
+
+- **WHEN** the unit test `a_place_whose_work_is_over_is_read_again_only_by_its_name` has the start and two rounds read 200 landed places that are kept
+- **THEN** git's history and the place seam are asked nothing about them
+
+#### Scenario: A commit by hand in a delivered place
+
+- **WHEN** the unit test `a_commit_by_hand_in_a_delivered_place_shows_within_the_minute` commits in a delivered place with no word of it, and a round runs
+- **THEN** the status of every place gives the new head
+
+### Requirement: The first ask that shows a finished place reads its git
+
+The first ask that shows a finished place SHALL read its git, and what it read SHALL be kept. No later ask for every place SHALL read it again while no change names the place (`flume-host-answers-status-from-the-status-it-keeps`).
+
+#### Scenario: The first ask of every place
+
+- **WHEN** the same test then asks the status of one landed place by its name, asks that of every place, runs two rounds, and asks that of every place twice more
+- **THEN** the first ask reads the head of that place alone, the second that of each other once, and the rounds and the last asks read nothing
+
+### Requirement: What names a finished place has its git read again
+
+An ask of a client that names a finished place SHALL read its git anew. A change that names the place SHALL have the next ask that shows it read it too: a message, a commit of flume's store, a retry. A settle that committed nothing names it not. A subscription that looks again reads it only after such a change. What a hand moves in it SHALL show once something names the place (`flume-host-answers-status-from-the-status-it-keeps`).
+
+#### Scenario: A commit by hand in a landed place
+
+- **WHEN** the unit test `a_place_whose_work_is_over_is_read_again_only_by_its_name` commits in a landed place by hand, asks the status of every place after a round, asks that of the place by its name, and asks that of every place again
+- **THEN** the first gives the old head, the second reads the new one, and the third gives the new one with no read
+
+#### Scenario: What names a landed place
+
+- **WHEN** the same test has a settle of a landed place end, and then has a change name one before an ask and another before a round
+- **THEN** nothing is read after the settle, each change has the head of its own place read once by the next ask, and the round reads nothing
 
 ### Requirement: An answer holds each change before its ask and waits for no round
 

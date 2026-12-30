@@ -304,6 +304,20 @@ why there is none newer. It is left out where the merge queue answered.
 Where flume host has read nothing since it started, the part could not
 be read, and says why.
 
+A place whose work is over, landed, dropped or done, is not read again
+while nobody asks for it by name. Its status says when it was read, in the
+computer's own time zone:
+
+```text
+as read at 2:10 PM
+```
+
+`flume status <place>` reads that place anew. With `--json` the place
+carries `read_at`, in seconds since 1970. Before flume removes a worktree or
+a branch, it reads git again, whatever the status says. A commit made on the
+branch of a landed place after its landing keeps the place until the base
+holds its change.
+
 The host part gives the agents running, the bound, the room and the
 queue, with the starts behind each count, `holding` with `--json`: each
 start's place, stage, identity, its stage's state, its stream, label and
