@@ -850,6 +850,20 @@ impl Engine {
             }
             _ => None,
         };
+        // A quiet talk that did not answer the notes of a send back is sent
+        // them once more, and nothing of it is ended. So this comes before the
+        // refusal of a retry whose agent is live
+        // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+        if let Some(index) = index.filter(|_| !force) {
+            match self.tell_again(&held, index, words.as_deref()) {
+                Ok(Some(key)) => {
+                    self.message_told(&held, &key);
+                    return self.acted(Act::Retry, place);
+                }
+                Ok(None) => {}
+                Err(why) => return Answer::refused(why),
+            }
+        }
         if let Some(reason) = self.working(place, index) {
             return Answer::refused(reason);
         }
@@ -872,19 +886,6 @@ impl Engine {
             .filter(|&index| talks(&held, index) && left_beside(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
-        // A quiet talk that did not answer the notes of a send back is sent
-        // them once more, and nothing of it is ended
-        // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-        if let Some(index) = index.filter(|_| !force) {
-            match self.tell_again(&held, index, words.as_deref()) {
-                Ok(Some(key)) => {
-                    self.message_told(&held, &key);
-                    return self.acted(Act::Retry, place);
-                }
-                Ok(None) => {}
-                Err(why) => return Answer::refused(why),
-            }
-        }
         // A stage whose start went on with a session and was refused: this
         // retry goes on with that session, and with the words that it was to
         // be given (a-resume-goes-on-with-the-hibernating-stages-own-session).
