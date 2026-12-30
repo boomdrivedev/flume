@@ -993,7 +993,7 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
         (StageState::EndedShort, Some(end))
     };
     for (on, (state, end)) in [
-        ("agent", asks(Some("ops"))),
+        ("answering_agent", asks(Some("ops"))),
         ("person", asks(None)),
         ("restart_after_stop", (StageState::Stopped, None)),
     ] {
