@@ -836,6 +836,8 @@ impl Engine {
                     send_backs: held.submission.send_backs,
                     verdict: held.submission.verdict.clone(),
                     waiting: held.submission.waiting.clone(),
+                    unanswered: held.submission.unanswered.clone(),
+                    again_at: crate::submit::submits_again_at(&held.submission),
                 }
             }),
             _ => None,

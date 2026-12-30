@@ -608,6 +608,11 @@ pub(crate) fn held() -> HeldState {
             cut_off: true,
             earlier: vec![],
             request_read: Some(125),
+            unanswered: Some(SubmitUnanswered {
+                times: 2,
+                at: 126,
+                words: "the push got no answer".into(),
+            }),
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -6303,6 +6308,9 @@ fn submit_holds_no_wait() {
     round_trips(Submitted::Refused {
         reason: "no such base".into(),
     });
+    round_trips(Submitted::Unanswered {
+        reason: "the push got no answer".into(),
+    });
 }
 
 #[test]
@@ -8528,8 +8536,9 @@ fn an_earlier_submission_round_trips() {
 
     state.submission.earlier = vec![];
     state.submission.request_read = None;
+    state.submission.unanswered = None;
     let none = serde_json::to_value(&state).unwrap();
-    for field in ["earlier", "request_read"] {
+    for field in ["earlier", "request_read", "unanswered"] {
         assert!(none["submission"].get(field).is_none(), "{none}");
     }
     round_trips(state);

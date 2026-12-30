@@ -5501,6 +5501,23 @@ fn the_fake_merge_queue_scripts_how_an_entry_ends() {
         made.id != third && made.state.open(),
         "the lost answer's entry"
     );
+
+    // One that got no answer, made or not.
+    queue.plan_submits(vec![
+        Plan::NoAnswer("no answer".into()),
+        Plan::MadeWithNoAnswer(Box::new(Plan::Land), "no answer".into()),
+    ]);
+    for made in [0, 1] {
+        let before = queue.submissions("/r", "fix/one").len();
+        assert_eq!(
+            queue.submit(&place_ref(), &a_submission(), &head, 0),
+            Submitted::Unanswered {
+                reason: "no answer".into()
+            }
+        );
+        let after = queue.submissions("/r", "fix/one").len();
+        assert_eq!(after - before, made, "the entries it made");
+    }
     assert_eq!(state(&third), Some(SubmissionState::Withdrawn));
 }
 

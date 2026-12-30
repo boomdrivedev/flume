@@ -801,6 +801,12 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         if let Some(waiting) = &submission.waiting {
             lines.push(format!("    waiting: {waiting}"));
         }
+        if let (Some(unanswered), Some(at)) = (&submission.unanswered, submission.again_at) {
+            lines.push(format!(
+                "    no answer to {} submits: {}; flume asks again at {at}",
+                unanswered.times, unanswered.words
+            ));
+        }
     }
     if place.worktree == Some(false) {
         lines.push(base_place_line(
@@ -6872,6 +6878,8 @@ mod tests {
                 send_backs: 0,
                 verdict: None,
                 waiting: None,
+                unanswered: None,
+                again_at: None,
             }),
             ..a_place()
         };
@@ -6890,6 +6898,20 @@ mod tests {
             vec!["    main is held since 1793288141: the check root:format read src/lib.rs, and the tested files do not hold it as the check read it"]
         );
         assert_eq!(held(&place(None)), Vec::<String>::new());
+
+        // Submits that got no answer, and when flume asks again.
+        let mut place = place(None);
+        if let Some(submission) = &mut place.submission {
+            submission.unanswered = Some(flume_seams::SubmitUnanswered {
+                times: 2,
+                at: 1793288141,
+                words: "the push got no answer".into(),
+            });
+            submission.again_at = Some(1793288441);
+        }
+        let line =
+            "    no answer to 2 submits: the push got no answer; flume asks again at 1793288441";
+        assert!(place_lines(&place).contains(&line.to_string()));
     }
 
     /// A live place of a fix kind, its current stage code, and nothing

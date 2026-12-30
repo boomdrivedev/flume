@@ -1004,6 +1004,21 @@ fn words(args: &[&str], stdout: &str, stderr: &str) -> String {
     )
 }
 
+/// The kind of sluice's error document that says that a call which sluice
+/// made for the ask, as a push of the head, got no answer. sluice 0.141.2
+/// states no such kind: it says `internal` for such a push and for one that
+/// the forge refused alike, so both are read as refused.
+const UNANSWERED: &str = "unanswered";
+
+/// Whether sluice's JSON error states, by its kind, that a call got no
+/// answer. Its message is never read for it.
+fn unanswered(stdout: &str) -> bool {
+    serde_json::from_str::<Value>(stdout.trim())
+        .ok()
+        .and_then(|answer| text(answer.get("error")?, "kind"))
+        .is_some_and(|kind| kind == UNANSWERED)
+}
+
 /// What sluice said of a refusal: its JSON error's message where it gave
 /// one, its errors otherwise, and what it printed where it gave neither.
 fn refusal(stdout: &str, stderr: &str) -> String {
@@ -1485,7 +1500,8 @@ impl Sluice {
     /// entry it took in, or the entry with the outcome sluice decided as it
     /// took it in; a take's entry, which has no `asked` head, read as
     /// [`as_taken`] reads it. An entry of another commit than `asked` is
-    /// answered as another. It starts
+    /// answered as another. Where sluice host gives no answer, or its error
+    /// is of the kind [`UNANSWERED`], the submit is unanswered. It starts
     /// no sluice command (a-worktree-names-its-one-submitter).
     fn submitted(
         &self,
@@ -1500,7 +1516,7 @@ impl Sluice {
         let host = match self.host() {
             Ok(host) => host,
             Err(reason) => {
-                return Submitted::Refused {
+                return Submitted::Unanswered {
                     reason: format!("sluice submit: {reason}"),
                 }
             }
@@ -1514,9 +1530,10 @@ impl Sluice {
         }
         let (success, stdout, stderr) = match host.submitted(ask) {
             Ok(output) => (output.code == 0, output.stdout, output.stderr),
-            Err(reason) => {
-                return Submitted::Refused {
-                    reason: format!("sluice submit: {reason}"),
+            Err(failed) => {
+                return match failed.of("submit") {
+                    ask::Failed::Unanswered(reason) => Submitted::Unanswered { reason },
+                    ask::Failed::Refused(reason) => Submitted::Refused { reason },
                 }
             }
         };
@@ -1528,8 +1545,10 @@ impl Sluice {
             .filter(|entry| entry.get("error").is_none())
             .filter(|entry| success || entry.get("state").is_some());
         let Some(entry) = entry else {
-            return Submitted::Refused {
-                reason: words(&args, &stdout, &stderr),
+            let reason = words(&args, &stdout, &stderr);
+            return match unanswered(&stdout) {
+                true => Submitted::Unanswered { reason },
+                false => Submitted::Refused { reason },
             };
         };
         let entry = match asked {
@@ -1850,7 +1869,10 @@ impl MergeQueue for Sluice {
             };
         }
         let ask = ask::request_status(&place.location, &place.base);
-        match self.host().and_then(|host| host.submitted(&ask)) {
+        match self
+            .host()
+            .and_then(|host| host.submitted(&ask).map_err(ask::Failed::words))
+        {
             Ok(output) => request_of(request, &output.stdout, &output.stderr),
             Err(reason) => RequestRead::CouldNotRead {
                 reason: format!("pull request #{request} could not be read: {reason}"),
@@ -3008,6 +3030,74 @@ mod tests {
             reason.ends_with("only the submitter at /tmp/flume-501/host-0a1b2c3d4e.sock submits fix/one, from /w/places/fix--one; nothing was submitted"),
             "the words: {reason}"
         );
+    }
+
+    /// merge-queue-profile's "A submit with no answer": sluice host closes
+    /// the connection once it has the submit, no sluice host answers on the
+    /// socket, or sluice's error is of the kind `unanswered`.
+    #[test]
+    fn a_submit_with_no_answer_is_unanswered_in_its_words() {
+        fn closes(_: &Value) -> Vec<Value> {
+            vec![]
+        }
+        fn states_it(_: &Value) -> Vec<Value> {
+            let document = serde_json::json!({
+                "error": { "kind": "unanswered", "message": "the push got no answer", "next": [] },
+            });
+            submitted_lines(&format!("{document}\n"), 3)
+        }
+        for (answer, said) in [
+            (
+                closes as fn(&Value) -> Vec<Value>,
+                "sluice submit: sluice host closed the connection before its answer",
+            ),
+            (states_it, "the push got no answer"),
+        ] {
+            let (seam, host, ran) = StandInHost::new(Some("0.129.0"), answer);
+            let answered = seam.submit(&host.place(), &a_submission(), &from_its_worktree(), 0);
+            let Submitted::Unanswered { reason } = answered else {
+                panic!("a submit with no answer was read as {answered:?}");
+            };
+            assert!(reason.ends_with(said), "the words: {reason}");
+            assert_eq!(host.asks().len(), 1, "the asks");
+            assert_eq!(ran_lines(&ran), Vec::<String>::new(), "the sluice commands");
+        }
+
+        let (seam, place, _, dir) = with_no_host("no-host-submit");
+        let answered = seam.submit(&place, &a_submission(), &from_its_worktree(), 0);
+        let Submitted::Unanswered { reason } = answered else {
+            panic!("a submit no sluice host took was read as {answered:?}");
+        };
+        assert!(
+            reason.starts_with("sluice submit: sluice host answers on no socket at "),
+            "the words: {reason}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// merge-queue-profile's "A submit refused is told by its kind": an
+    /// error of another kind, whatever its message says, and an `error` line
+    /// of sluice host's are refusals.
+    #[test]
+    fn a_submit_refused_is_never_read_as_unanswered() {
+        const SAID: &str = "the push went unanswered, and origin has nothing";
+        fn internal(_: &Value) -> Vec<Value> {
+            let document = serde_json::json!({
+                "error": { "kind": "internal", "message": SAID, "next": [] },
+            });
+            submitted_lines(&format!("{document}\n"), 3)
+        }
+        fn error_line(_: &Value) -> Vec<Value> {
+            vec![serde_json::json!({ "error": SAID })]
+        }
+        for answer in [internal as fn(&Value) -> Vec<Value>, error_line] {
+            let (seam, host, _) = StandInHost::new(Some("0.129.0"), answer);
+            let answered = seam.submit(&host.place(), &a_submission(), &from_its_worktree(), 0);
+            let Submitted::Refused { reason } = answered else {
+                panic!("a refusal was read as {answered:?}");
+            };
+            assert!(reason.contains(SAID), "the words: {reason}");
+        }
     }
 
     /// merge-queue-profile's "A claim and its release name flume host's

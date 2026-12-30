@@ -29,7 +29,7 @@ use crate::deliveries::Read;
 use crate::held::stalls_at;
 use crate::joined::SharedState;
 use crate::pending::{moved_by_its_merge_queue, pending, BaseRead, Pending};
-use crate::submit::REQUEST_AGAIN;
+use crate::submit::{submits_again_at, REQUEST_AGAIN};
 use crate::Engine;
 use flume_seams::{HeldState, Owing, Phase, PlaceId, PlaceRecord, Seconds, StageState};
 use std::collections::{BTreeMap, BTreeSet};
@@ -366,6 +366,10 @@ impl Entry {
             None | Some(Pending::Time) => None,
             Some(Pending::Round) if self.round == Round::New => Some(0),
             Some(Pending::Round) if self.round == Round::GoesOn && hears.claims => None,
+            // A submit that got no answer is asked again after a while.
+            Some(Pending::Submission) if held.submission.cut_off => {
+                Some(submits_again_at(&held.submission).map_or(again, |at| at.max(again)))
+            }
             Some(_) => Some(again),
         };
         let submission = &held.submission;

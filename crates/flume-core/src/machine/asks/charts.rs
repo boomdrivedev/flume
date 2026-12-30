@@ -106,6 +106,7 @@ impl Decides for ChartTicked {
             // Submitted once no session of it is live.
             held.submission.due = true;
             held.submission.cut_off = false;
+            held.submission.unanswered = None;
             held.submission.waiting = None;
         }
         if let Some(words) = &self.untaken {
