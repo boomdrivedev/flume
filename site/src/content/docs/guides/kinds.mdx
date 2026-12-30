@@ -402,8 +402,23 @@ follows a base place from its launch to its tidy.
 | `on_fail` | the stage a failed submission sends the place back to, and found work from the last stage where it names a stage before the last, read from the last stage; that stage and every one after it run again. Found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | how many times the place may go back, read from the last stage | 3 |
 
-flume ignores every table and key it does not know, so a declaration
-can carry sections another tool reads. The keys `conversation`,
+A key that the kind's form does not have, such as `polcy` for `policy`,
+refuses the launch, and so does one in the kind's own table or in any table
+of a [statechart kind](#what-a-statechart-kind-may-name). The refusal names
+the file, each such key and the closest key the form has:
+
+```text
+the kinds /home/you/shop declares in .config/flume.toml at 1f3c9a2 could not be read: kinds.bump.stages[0].polcy: is no key of kinds.bump.stages[0]; the closest is policy
+```
+
+Three things stand beside the form's own keys. `doc` and `note` hold words
+for a person, in each of these tables. A table for another tool, such as
+`[kinds.review.dashboard]`, is passed over, unless its name is close to one
+of the form's, which is taken for a misspelling. A place that already runs
+keeps the kind it was launched with, whatever keys that kind holds. flume
+doesn't check the names inside an `agents` table this way.
+
+The keys `conversation`,
 `proposes`, `wait` and `ending`, which said who ends a stage before
 `policy` did, refuse the launch, each named with what to write instead. A field of the wrong type, a
 deliverable flume cannot read or an `on_fail` naming no stage refuses
@@ -1235,6 +1250,9 @@ making nothing, where it names:
 - a template other than `stage` and `command`, or a rule other than
   `every-file`;
 - an evidence other than those four, or any effect;
+- a key that a table of the kind does not have, `doc` and `note` aside, or
+  an `agents` table outside a state's `params`, where a stage's agents
+  stand. A key of `params` that flume does not know is not refused;
 - a stage with no `prompt`, no deliverable, or one flume cannot read;
 - `{{file}}` in a deliverable of a stage whose agents are a list;
 - a `count:<n>` join above the agents a stage lists;
@@ -1313,6 +1331,7 @@ package is refused, naming the package and the field, when:
 
 - the kind's name or version is not its directory's;
 - it declares no kind, or more than one;
+- its kind holds a key that a kind's form does not have;
 - it names a file outside the package, by `..`, an absolute path or a
   link;
 - an agents table gives an `env`, or a `program` by a path.
