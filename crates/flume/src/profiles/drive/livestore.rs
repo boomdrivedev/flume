@@ -2430,8 +2430,8 @@ mod tests {
         };
         let decline = |words: &str| {
             serde_json::json!({
-                "launch": launch,
-                "lease": 1,
+                "launch_id": launch,
+                "lease_number": 1,
                 "host": "east",
                 "reason": "room",
                 "words": words,
