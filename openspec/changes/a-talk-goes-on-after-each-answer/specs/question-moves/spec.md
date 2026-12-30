@@ -1,0 +1,45 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: A person asks back
+
+`flume retry <place> <stage> --ask-back --words "<words>"` SHALL end the open question of a stop-short under its id and give the words to the agent's session as a message. The words SHALL say that nothing was answered, give the question's id and ask for the same set again with a reply. It SHALL record a `QuestionAskedBack` and no answer (`a-question-has-one-form-in-each-store-and-on-each-page`).
+
+#### Scenario: Asked back
+
+- **WHEN** the scenario `question moves: a person asks back` has conclude stop short with a set, and ada asks back "what does the second one cost"
+- **THEN** conclude's session resumes with those words and the question's id, the store holds one `QuestionAskedBack` and no answer, and the question takes no move
+
+#### Scenario: What was picked
+
+- **WHEN** the same command gives `--picked` with one option of the set, and in another run an option that the set does not have
+- **THEN** the event holds what was picked, and the second is refused naming the option, the question standing
+
+#### Scenario: A question of flume's own
+
+- **WHEN** a person asks back on the question of a stage that flume ended short itself
+- **THEN** it is refused, since no agent asked anything
+
+### Requirement: Asking back is no answer to count from
+
+What a stage made SHALL count from the ask or the answer before the question that was asked back.
+
+#### Scenario: Proposed before it was asked back
+
+- **WHEN** the scenario `question moves: asking back moves no count` has draft propose `a@1`, stop short, be asked back, and go quiet with nothing more
+- **THEN** `a@1` counts, and draft waits on its round
+
+### Requirement: A set asked again names the question before it
+
+A set MAY hold `replies` and `follows`, both or neither. flume SHALL refuse to ask a set that holds one alone, or whose `follows` names no question of the place that was asked back, naming what to mend. Status SHALL give the replies with the question.
+
+#### Scenario: Asked again with a reply
+
+- **WHEN** the scenario `question moves: a set is asked again` has conclude, asked back, ask the set again with a reply and the id of the question before
+- **THEN** the new question stands under an id of its own, with the reply and the id, and takes `answer`
+
+#### Scenario: A question that nobody asked back
+
+- **WHEN** a set names in `follows` a question that was answered
+- **THEN** the ask is refused, naming `follows`
