@@ -2,10 +2,11 @@ use crate::{lock, Log};
 use flume_events::v10::CallType;
 use flume_seams::host_store as host;
 use flume_seams::{
-    delivery_of, unanswered_of, CommittedDeliveries, ControlFacts, Controls, DriveStore,
-    DriveStores, Event, Halted, HostRecords, MergeRequestFacts, MergeRequests, MoveFacts,
-    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, HOST_STORE,
-    LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
+    close_requests_of, delivery_of, member_messages_of, unanswered_of, CloseRequestFacts,
+    CommittedDeliveries, ControlFacts, Controls, DriveStore, DriveStores, Event, Halted,
+    HostRecords, MemberMessageFacts, MergeRequestFacts, MergeRequests, MoveFacts, NumberedEvent,
+    OfferFacts, Offers, PlaceFacts, Places, StoreSync, HOST_STORE, LAUNCH_AND_END_EVENTS,
+    LOCAL_DRIVE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::discriminant;
@@ -724,6 +725,29 @@ impl DriveStore for FakeDriveStore {
             .iter()
             .filter(|event| matches!(event, Event::MergeStatusChanged(_)));
         Ok(MergeRequests::of(state.events.iter().chain(statuses)).requests())
+    }
+
+    /// The requests to close of the settled log.
+    fn close_requests(&self) -> Result<Vec<CloseRequestFacts>, String> {
+        self.log.push("close_requests");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(close_requests_of(&state.events))
+    }
+
+    /// The members' messages of the settled log, each with an answer that the
+    /// store's copy holds, its own unsettled answers among them.
+    fn member_messages(&self) -> Result<Vec<MemberMessageFacts>, String> {
+        self.log.push("member_messages");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let answers = state.unsettled.iter();
+        let answers = answers.filter(|event| matches!(event, Event::MemberMessageAnswered(_)));
+        Ok(member_messages_of(state.events.iter().chain(answers)))
     }
 
     fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {

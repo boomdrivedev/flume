@@ -640,6 +640,10 @@ impl Engine {
         // Before any step, so a talk with a send back to read is not
         // hibernated in this settle.
         self.read_talks_rounds(id);
+        // What waited as the elaboration was closed is withdrawn once its
+        // agent ended, before the next stage starts, which waits for none of
+        // it.
+        let withdrew = self.withdraw_closed(id);
         for _ in 0..STEPS {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;
@@ -652,6 +656,9 @@ impl Engine {
         }
         self.record(id);
         self.end_live_holds(id, &mut asked);
+        if !withdrew {
+            self.withdraw_closed(id);
+        }
         self.collect_take(id);
         self.contested(id);
         self.forecast_base(id);
@@ -835,6 +842,9 @@ impl Engine {
             Phase::Tidied { .. } => return self.settle_tidied(id, tidied),
             Phase::Live => {}
         }
+        if crate::elaborations::runs_nothing_more(&held) {
+            return self.end_closed(id, &held);
+        }
         if self.submission(&held) {
             return true;
         }
@@ -940,12 +950,14 @@ impl Engine {
     /// nothing. True once its exit is heard
     /// (a-conversation-ends-only-on-its-callers-finish,
     /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
-    fn end_finished(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+    pub(crate) fn end_finished(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         let Some(start) = left_by_finish(held, index) else {
             return false;
         };
+        // A close ends it whatever it does (an-elaboration-stays-open-until-it-is-closed).
+        let forced = held.closed.is_some() && held.stages[index].state == StageState::Finished;
         if self.observe(id, start, crate::Look::Life).exited()
-            || !self.read_agent(id, start).quiet()
+            || !(forced || self.read_agent(id, start).quiet())
             || self.close_agent(id, start).is_err()
         {
             return false;
@@ -1241,8 +1253,8 @@ pub(crate) fn left_by_finish(held: &HeldState, index: usize) -> Option<&StartHel
         answered: start.answered,
     };
     let mut ends = held.ends.iter();
-    ends.any(|end| end.answer.is_none() && end.of.end_key() == asked)
-        .then_some(start)
+    let closed = held.closed.is_some() && stage.state == StageState::Finished;
+    (closed || ends.any(|end| end.answer.is_none() && end.of.end_key() == asked)).then_some(start)
 }
 
 #[cfg(test)]

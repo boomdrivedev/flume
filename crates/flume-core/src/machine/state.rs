@@ -962,6 +962,7 @@ impl PlaceState {
                     let entry = count(*of.entry_number);
                     let n = count(*of.session_number);
                     let mut stage = stage_held(&read.name);
+                    let read_declared = read.declared.clone();
                     stage.session = Some(ChartSession {
                         stage: of.stage_path.to_string(),
                         entry,
@@ -970,6 +971,9 @@ impl PlaceState {
                         declared: read.declared,
                         command: read.command,
                     });
+                    if crate::elaborations::passes(&self.held, &read_declared) {
+                        stage.state = StageState::Finished;
+                    }
                     stage.since = Some(at(&of.at));
                     stage.sent_back = read.sent_back;
                     if let Some(chart) = &mut self.held.chart {
@@ -1290,7 +1294,28 @@ impl PlaceState {
                 }
                 at(&of.at)
             }
-            FinishRequested(of) => at(&of.at),
+            FinishRequested(of) => {
+                let at = at(&of.at);
+                if let Some(close) = &of.close {
+                    let close = CloseFacts::from(close);
+                    let were: Vec<_> = self.held.stages.iter().map(|of| of.state).collect();
+                    crate::elaborations::close(
+                        &mut self.held,
+                        ClosedHeld {
+                            later_stages: close.runs_later_stages,
+                            boom_entry: close.boom_entry,
+                            by: of.requested_by.0.clone(),
+                            at,
+                        },
+                    );
+                    for (stage, was) in self.held.stages.iter_mut().zip(were) {
+                        if stage.state != was {
+                            stage.since = Some(at);
+                        }
+                    }
+                }
+                at
+            }
             RetryRequested(of) => {
                 let words = text_of(files, &of.instructions);
                 if let Some(index) = of.stage.0.as_deref().and_then(|name| self.stage_at(name)) {

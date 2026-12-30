@@ -5,6 +5,10 @@
 //! the-author-of-a-proposal-withdraws-it). What a person answered stays as it
 //! is, and so does what a person proposed.
 //!
+//! The close of a place's elaboration withdraws the same versions once the
+//! agent of its talk ended, and holds back no later stage
+//! (an-elaboration-stays-open-until-it-is-closed).
+//!
 //! The dropped place's tidy asks it, after the place's end is written, so the
 //! drop waits for nothing of it. What the store did not take is owed: the
 //! place is kept with words that say so, and each settle asks again, after a
@@ -18,6 +22,9 @@ use flume_seams::*;
 /// The reason that a withdrawal gives the claim store.
 const DROPPED: &str = "its place was dropped";
 
+/// The reason where the place's elaboration was closed.
+const CLOSED: &str = "its elaboration was closed";
+
 impl Engine {
     /// Withdraws each version that waits on the origin of the dropped place
     /// `held`. Otherwise the words that say what is still owed, while which
@@ -25,10 +32,16 @@ impl Engine {
     pub(crate) fn drafts_owed(&self, held: &HeldState) -> Option<String> {
         let place = &held.place;
         let origin = place.claims_origin.as_ref()?;
+        let closed = held.closed.is_some();
+        if closed && self.withdrew_at_the_close(&place.id) {
+            return None;
+        }
         let Some(claims) = self.bound(place).ok()?.claims else {
             self.log(&format!(
-                "the place {} was dropped, and what waits on {origin} was not withdrawn: {} binds no claims profile",
-                place.id, place.repository
+                "the place {} was {}, and what waits on {origin} was not withdrawn: {} binds no claims profile",
+                place.id,
+                if closed { "closed" } else { "dropped" },
+                place.repository
             ));
             return None;
         };
@@ -46,7 +59,11 @@ impl Engine {
         };
         // The next agent of the launch goes on from the drafts, so a store
         // that cannot be read keeps no newer lease waiting either.
-        match self.launch_goes_on(place) {
+        // An elaboration that was closed has no next agent.
+        match closed
+            .then_some(Ok(false))
+            .unwrap_or_else(|| self.launch_goes_on(place))
+        {
             Ok(true) => return None,
             Ok(false) => {}
             Err(why) => return owed(&why),
@@ -55,10 +72,11 @@ impl Engine {
             Ok(versions) => versions,
             Err(reason) => return owed(reason),
         };
+        let reason = if closed { CLOSED } else { DROPPED };
         let left: Vec<String> = versions
             .iter()
             .filter_map(
-                |version| match claims.withdraw(version, &place.drive, DROPPED) {
+                |version| match claims.withdraw(version, &place.drive, reason) {
                     VersionWithdrawal::Withdrawn
                     | VersionWithdrawal::Closed
                     | VersionWithdrawal::APersons => None,

@@ -737,6 +737,9 @@ impl Engine {
         if let Some(words) = self.lease_lapsed(&read.state) {
             return Err(Start::Lapsed(words).into());
         }
+        if let Some(words) = self.closed_before(&read.state, index) {
+            return Err(Start::Lapsed(words).into());
+        }
         // A session of a statechart stage's entry that is over starts no
         // agent, whatever would start it: a retry, a wait for room, or the
         // start after a spent account or an unsettled agent. Before any

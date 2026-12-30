@@ -615,10 +615,11 @@ fn a_finish_names_who_asked() {
     let world = World::new();
     reads_back(&world, &at_work(&world), |next| {
         next.asks.push(CallerAsk::Finish {
-            stage: 0,
+            stage: Some(0),
             words: None,
             by: Some("ops".into()),
             forced: false,
+            close: None,
         });
         next.asks.push(CallerAsk::Retry {
             stage: None,

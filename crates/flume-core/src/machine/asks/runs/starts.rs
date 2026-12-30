@@ -840,10 +840,11 @@ impl Decides for NextStage {
         if ended.state == StageState::Repeating {
             return Step::Keep(Some(index));
         }
-        let next = index + 1;
-        if next >= held.stages.len() || held.stages[next].state != StageState::NotReached {
+        let next = crate::elaborations::next_stage(held, index);
+        let Some(next) = next.filter(|next| held.stages[*next].state == StageState::NotReached)
+        else {
             return Step::Keep(None);
-        }
+        };
         if owes_word(held, index) {
             held.stages[next].state = StageState::WaitingOnCaller;
             return Step::Write(None);

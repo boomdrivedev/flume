@@ -110,7 +110,7 @@ struct Over {
 
 /// Whether the place of `facts` is of the launch `launch`, by the id that
 /// its caller gave it, or its lease's.
-fn of_launch(facts: &PlaceFacts, launch: &str) -> bool {
+pub(crate) fn of_launch(facts: &PlaceFacts, launch: &str) -> bool {
     match &facts.launch.launch_id {
         Some(id) => id == launch,
         None => facts

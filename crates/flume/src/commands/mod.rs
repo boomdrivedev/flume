@@ -220,6 +220,23 @@ enum Command {
         /// refuses the finish.
         #[arg(long)]
         owes_nothing: bool,
+        /// Close the elaboration that the place runs, and say whether the
+        /// stages after its talk run: `run`, or `skip` to end the place at
+        /// once. Together with `--boom-entry`.
+        #[arg(
+            long,
+            value_enum,
+            value_name = "run|skip",
+            conflicts_with = "owes_nothing"
+        )]
+        later_stages: Option<LaterStages>,
+        /// The newest entry of Boom's log as the elaboration closed, or 0.
+        /// Together with `--later-stages`.
+        #[arg(long, value_name = "NUMBER", conflicts_with = "owes_nothing")]
+        boom_entry: Option<u32>,
+        /// Who closed the elaboration.
+        #[arg(long, value_name = "NAME")]
+        by: Option<String>,
     },
     /// Give up the place's work.
     Drop(Forced),
@@ -605,6 +622,13 @@ enum Command {
         #[command(subcommand)]
         kinds: KindsCommand,
     },
+}
+
+/// Whether the stages after the talk of a closed elaboration run.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum LaterStages {
+    Run,
+    Skip,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1875,7 +1899,20 @@ fn act(
         }
         Command::Finish {
             forced,
+            later_stages,
+            boom_entry,
+            by,
+            ..
+        } if later_stages.is_some() || boom_entry.is_some() => {
+            let place = named(&forced.place)?;
+            let later = later_stages.map(|later| matches!(later, LaterStages::Run));
+            let entry = boom_entry.map(i64::from);
+            build()?.finish_closing(&place, forced.force, later, entry, by.clone())
+        }
+        Command::Finish {
+            forced,
             owes_nothing,
+            ..
         } => {
             let act = match owes_nothing {
                 true => Engine::finish_owing_nothing,
@@ -2649,6 +2686,7 @@ mod tests {
             let Command::Finish {
                 forced,
                 owes_nothing,
+                ..
             } = cli.command
             else {
                 panic!("not a finish: {words:?}");

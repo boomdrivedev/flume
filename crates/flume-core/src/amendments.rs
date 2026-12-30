@@ -336,8 +336,9 @@ fn stages_done(held: &HeldState) -> bool {
             && chart.decisions.is_empty()
             && taken_up(held).is_none_or(|at| delivered(&held.stages[at]));
     }
-    let last = held.stages.len().checked_sub(1);
-    last.is_some_and(|last| held.current == Some(last) && delivered(&held.stages[last]))
+    held.current.is_some_and(|current| {
+        crate::elaborations::next_stage(held, current).is_none() && delivered(&held.stages[current])
+    })
 }
 
 /// What the place waits on its caller for where its work is done but for an

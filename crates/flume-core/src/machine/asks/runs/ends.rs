@@ -706,7 +706,8 @@ impl Decides for StageEnded {
         }
         // A statechart place is submitted once its run is over, never
         // at a session's delivery.
-        if index + 1 == held.stages.len() && held.place.kind.lands && held.chart.is_none() {
+        let last = crate::elaborations::next_stage(held, index).is_none();
+        if last && held.place.kind.lands && held.chart.is_none() {
             held.submission.due = true;
             held.submission.cut_off = false;
             held.submission.unanswered = None;
@@ -891,10 +892,8 @@ pub(crate) fn at_its_end(held: &HeldState) -> bool {
     if let Some(chart) = &held.chart {
         return chart.over && chart.decisions.is_empty() && !manual_at_the_end(held);
     }
-    held.stages
-        .len()
-        .checked_sub(1)
-        .filter(|last| held.current == Some(*last))
+    held.current
+        .filter(|current| crate::elaborations::next_stage(held, *current).is_none())
         .is_some_and(|last| match held.stages[last].state {
             StageState::Delivered | StageState::Finished => !owes_word(held, last),
             _ => false,

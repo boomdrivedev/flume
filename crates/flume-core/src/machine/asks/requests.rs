@@ -7,6 +7,7 @@ use crate::amendments::{
 };
 use crate::answer_takes::{mark_sent, same_take, take_words};
 use crate::chart::{decision_at, unapplied};
+use crate::elaborations::PlaceClosed;
 use crate::hibernate::hibernating;
 use crate::launch::and_list;
 use crate::live_controls::place_named;
@@ -42,6 +43,7 @@ family!(Requests:
     AnswerClaimed,
     ClaimLetGo,
     StageFinished,
+    PlaceClosed,
     HandingMarked,
     WordsSent,
     HandingEnded,

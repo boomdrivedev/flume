@@ -35,10 +35,14 @@ pub fn studying(world: &World) -> Result<PlaceId, String> {
     studying_in(world, None)
 }
 
+/// The id of the launch of an elaboration's place here.
+pub const LAUNCHED_BY: &str = "0123456789abcdef0123456789abcdef";
+
 /// The launch of `kind` named `cache`, briefed "weigh it", of the
 /// elaboration `elaboration` where one is given.
 pub fn cache_of(kind: &str, elaboration: Option<&str>) -> Launch {
     Launch {
+        id: elaboration.map(|_| LAUNCHED_BY.to_string()),
         elaboration: elaboration.map(str::to_string),
         ..launch(kind, "cache", Some("weigh it"))
     }
@@ -2689,7 +2693,7 @@ fn a_callers_drop_while_the_round_goes_on(_: &()) -> Outcome {
 }
 
 /// The withdrawals that the fake claim store was asked.
-fn withdrawals(world: &World) -> Vec<String> {
+pub fn withdrawals(world: &World) -> Vec<String> {
     world.claim_store.log.of("withdraw")
 }
 
@@ -2938,7 +2942,7 @@ pub fn talking_in(
 
 /// The round on the origin of the talk ends as `end` makes it of the time a
 /// minute on, and the place settles.
-fn round_ends(world: &World, id: &PlaceId, end: impl Fn(Seconds) -> RoundRead) {
+pub fn round_ends(world: &World, id: &PlaceId, end: impl Fn(Seconds) -> RoundRead) {
     world.host.advance(60);
     world.answers(&id, end(world.host.now()));
     world.settle(id);
@@ -3183,7 +3187,7 @@ fn rounds_one_after_another(_: &()) -> Outcome {
 }
 
 /// ada's accept of a@1 in entry 14.
-fn accepted(at: Seconds) -> RoundRead {
+pub fn accepted(at: Seconds) -> RoundRead {
     FakeClaimStore::accepted("ada", 14, at, &["a@1"])
 }
 
@@ -3200,7 +3204,7 @@ fn words_of(world: &World, key: &str) -> Result<String, String> {
 }
 
 /// The answers that status gives as not told, each its act and its versions.
-fn untold(world: &World, id: &PlaceId) -> Result<Vec<(String, Vec<String>)>, String> {
+pub fn untold(world: &World, id: &PlaceId) -> Result<Vec<(String, Vec<String>)>, String> {
     let of = world.status(id)?.elaboration.ok_or("no elaboration")?;
     let told = of.untold.into_iter();
     Ok(told.map(|act| (act.act, act.versions)).collect())

@@ -2539,7 +2539,19 @@ fn elaboration_lines(of: &flume_core::ElaborationStatus) -> Vec<String> {
     if !of.waiting.is_empty() {
         line.push_str(&format!(", with {} waiting", of.waiting.join(", ")));
     }
+    if let (flume_core::ElaborationStands::Closed, Some(at)) = (of.stands, of.since) {
+        line.push_str(&format!(" at {}", flume_seams::rfc3339_of(at)));
+    }
     let mut lines = vec![line];
+    if !of.passed_over.is_empty() {
+        lines.push(format!(
+            "    passed over at the close: {}",
+            of.passed_over.join(", ")
+        ));
+    }
+    if let Some(owed) = &of.owed {
+        lines.push(format!("    {owed}"));
+    }
     for act in &of.untold {
         let by = act.person.as_deref().unwrap_or("its author");
         lines.push(format!(

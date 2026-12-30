@@ -195,15 +195,21 @@ impl Decides for ChartTicked {
                 .flatten();
             for session in sessions {
                 let name = session.name();
+                // One that talks, or delivers claims, has nobody to answer it
+                // once its elaboration was closed.
+                let passed =
+                    crate::elaborations::passes_in(held.closed.as_ref(), &session.declared);
                 // A place whose readiness failed starts no session, as a
                 // simple kind's first stage waits on it.
                 let unready = held.readiness.failed().is_some() && !held.place.kind.starts_unready;
-                if !unready {
+                if !unready && !passed {
                     started.push(held.stages.len());
                 }
                 held.stages.push(StageHeld {
                     name,
-                    state: if unready {
+                    state: if passed {
+                        StageState::Finished
+                    } else if unready {
                         StageState::WaitingOnReadiness
                     } else {
                         StageState::NotReached

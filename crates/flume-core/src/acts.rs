@@ -1233,6 +1233,9 @@ impl Engine {
             return Answer::refused(self.no_place(place));
         };
         let held = read.state;
+        if let Some(why) = crate::elaborations::finish_closes_nothing(&held) {
+            return Answer::refused(why);
+        }
         let current = held.current.filter(|index| {
             let state = held.stages[*index].state;
             held.declared(*index).talk()
@@ -1276,10 +1279,11 @@ impl Engine {
             }
         }
         let finish = CallerAsk::Finish {
-            stage: index,
+            stage: Some(index),
             words: None,
             by: self.giver(None),
             forced: force,
+            close: None,
         };
         if let Err(why) = self.ask_or_why(place, CallerAsked { ask: finish }) {
             return Answer::refused(why);
@@ -1456,10 +1460,11 @@ impl Engine {
             StageFinished {
                 key,
                 finish: CallerAsk::Finish {
-                    stage: index,
+                    stage: Some(index),
                     words: None,
                     by,
                     forced: force,
+                    close: None,
                 },
                 ended: StageEnded {
                     identity: start.identity.clone(),
@@ -2269,10 +2274,15 @@ pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String
         }
         return;
     }
-    for stage in held.stages.iter_mut().skip(index + 1) {
+    for later in index + 1..held.stages.len() {
+        let passed = crate::elaborations::passes(held, held.declared(later));
+        let stage = &mut held.stages[later];
         stage.sent_back = None;
         stage.untaken = None;
-        stage.state = StageState::NotReached;
+        stage.state = match passed {
+            true => StageState::Finished,
+            false => StageState::NotReached,
+        };
         stage.made_from = None;
     }
     let submission = &mut held.submission;

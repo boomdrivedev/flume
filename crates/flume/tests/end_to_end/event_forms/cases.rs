@@ -97,10 +97,6 @@ pub const NEVER: &[Never] = &[
     never("WaitEnded", "/prerequisite_end", &[]),
     // turn.rs, `launch_event`: the launch says these one way.
     never("PlaceLaunched", "/planned_work", &[]),
-    // turn.rs, `finish_asked`: a finish is no close of an elaboration yet.
-    never("FinishRequested", "/close", &["given"]),
-    never("FinishRequested", "/close/boom_entry", &[]),
-    never("FinishRequested", "/close/runs_later_stages", &[]),
     // A member's events, which the cloud writes and flume keeps, and the one
     // that nobody writes yet.
     never("MoveMade", "", &[]),
@@ -2384,7 +2380,8 @@ fn waits(t: &mut Table) {
         stage(h).round = None
     });
     t.turn("/review_end_boom_entry", Given, ROUND, |h| {
-        round(h).taken = Some(9)
+        round(h).taken = Some(9);
+        round(h).ended = Some(now());
     });
     t.event = "WaitOverdue";
     t.turn("", Written, BEGUN, move |h| unread(h, names(1)));
@@ -3505,10 +3502,11 @@ fn asks(t: &mut Table) {
     t.event = "FinishRequested";
     let finish = |h: &mut HeldState, words: Option<String>, by: Option<String>| {
         h.asks.push(CallerAsk::Finish {
-            stage: 0,
+            stage: Some(0),
             words,
             by,
             forced: false,
+            close: None,
         })
     };
     t.turn("/instructions", Empty, BEGUN, move |h| {
@@ -3519,6 +3517,25 @@ fn asks(t: &mut Table) {
         finish(h, None, None)
     });
     t.turn("/close", Empty, BEGUN, move |h| finish(h, None, None));
+    t.turn("/close", Given, BEGUN, |h| {
+        let close = CloseFacts {
+            runs_later_stages: true,
+            boom_entry: 9120,
+        };
+        h.asks.push(CallerAsk::Finish {
+            stage: Some(0),
+            words: None,
+            by: None,
+            forced: true,
+            close: Some(close),
+        });
+        h.closed = Some(ClosedHeld {
+            later_stages: close.runs_later_stages,
+            boom_entry: close.boom_entry,
+            by: None,
+            at: now(),
+        });
+    });
     t.turn("/run_id", Empty, FRESH, move |h| finish(h, None, None));
     t.turn("/run_id", Given, BEGUN, move |h| finish(h, None, None));
     t.text("/requested_by", BEGUN, move |h, s| finish(h, None, Some(s)));

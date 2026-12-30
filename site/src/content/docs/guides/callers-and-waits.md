@@ -1051,3 +1051,30 @@ work, and its agent is sent back until it makes some or asks again.
 quiet, unless you pass `--force`. Under the printed command flume
 cannot end an agent: the act is refused until the agent's own session
 ends where you ran it.
+
+### Closing an elaboration
+
+[An elaboration](/guides/kinds/#in-an-elaboration) stays open until it is
+closed, on its page, with Rollway's command, or by its intent. `flume host`
+does each request to close that its drive's store holds, at its start too,
+so one that came while the computer was off is done then. A close reaches
+the place of the launch that it names, and no newer one. It does this, in
+this order:
+
+1. The running stage reads `finished`, with who closed it, and its agent is
+   ended whatever it does. A question that waits ends with no answer.
+2. Each claim that an agent proposed and nobody answered is withdrawn. Where
+   Boom cannot be read, the place goes on and is kept at its end until the
+   withdrawal is made, and `flume status` says so.
+3. The later stages run in their order. One that talks or delivers claims is
+   passed over, since nobody is there to answer it, and `flume status` names
+   it. The place ends with its last stage.
+
+Where the close says that no later stage runs, as after an intent that was
+canceled, step 3 starts none and the place ends as dropped. Either way, a
+worktree with a change that nobody committed is kept, and `flume status`
+names the files.
+
+`flume finish` alone closes no elaboration and is refused. With
+[both facts of the close](/reference/commands/#flume-stop-finish-drop-and-done)
+it does the same as the page.

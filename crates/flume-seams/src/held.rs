@@ -6,6 +6,7 @@
 //! asks (status-reads-each-fact-where-it-lives-and-changes-nothing). A
 //! stage's end keeps only what was reported at that moment.
 
+use crate::drive::CloseFacts;
 use crate::{
     drive::{Amendment, Answers, QuestionSet},
     is_address, Binding, Contester, ControlAnswerFacts, Declared, Forecast, Given, Holds, Identity,
@@ -202,12 +203,15 @@ pub enum CallerAsk {
         by: Option<String>,
         forced: bool,
     },
-    /// A finish of the conversation of the stage at its index.
+    /// A finish of the conversation of the stage at its index, or, with the
+    /// facts of a `close`, the close of the elaboration that the place runs,
+    /// whose stage is none where nothing of the place started yet.
     Finish {
-        stage: usize,
+        stage: Option<usize>,
         words: Option<String>,
         by: Option<String>,
         forced: bool,
+        close: Option<CloseFacts>,
     },
     /// The run of the stage at its index ended well, and these are its
     /// agent's last words, which the run's end alone says.

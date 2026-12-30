@@ -777,6 +777,7 @@ answer is refused.
 ```sh
 flume stop <place> [--force]
 flume finish <place> [--owes-nothing] [--force]
+flume finish <place> --later-stages <run|skip> --boom-entry <number> [--by <name>] [--force]
 flume drop <place> [--force]
 flume done <place> [--force]
 ```
@@ -830,6 +831,22 @@ next stage starts, or the place is submitted. Where its branch holds
 nothing that its base lacks, the place is over as `done` and nothing is
 submitted. A stage whose deliverable exists counts as delivered all the
 same.
+
+A place of an elaboration is refused a `finish` that gives no facts of a
+close, with `--force` too, since the end of a place ends no elaboration.
+Close the elaboration on its page or with Rollway's command. On a drive
+with no cloud, Rollway's command runs `finish` with both facts:
+
+| Option | What it gives |
+|---|---|
+| `--later-stages <run\|skip>` | whether the stages after the talk run; `skip` ends the place at once, as dropped |
+| `--boom-entry <number>` | the newest entry of Boom's log as the elaboration closed, or `0`; a note sent in a later entry opens the elaboration again |
+| `--by <name>` | who closed it |
+
+One of the first two alone is refused, and so are both on a place of no
+elaboration. The first close of a place counts, and a second one changes
+nothing. [What a close does](/guides/callers-and-waits/#closing-an-elaboration)
+is the same from the page and by `finish`.
 
 `drop` first withdraws what the merge queue holds of the place
 ([A dropped place leaves the queue](/guides/merge-queue/#a-dropped-place-leaves-the-queue)).

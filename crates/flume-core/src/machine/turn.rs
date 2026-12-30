@@ -2031,7 +2031,8 @@ impl<'a> Turn<'a> {
                 words,
                 by,
                 forced,
-            } => self.finish_asked(*stage, words.as_deref(), by.clone(), *forced),
+                close,
+            } => self.finish_asked(*stage, words.as_deref(), by.clone(), *forced, *close),
             CallerAsk::Begins(act) => {
                 // One of an earlier run of flume host, or whose end the store
                 // refused: nobody runs it any more.
@@ -2099,13 +2100,18 @@ impl<'a> Turn<'a> {
 
     pub fn finish_asked(
         &mut self,
-        index: usize,
+        index: Option<usize>,
         words: Option<&str>,
         by: Option<String>,
         forced: bool,
+        close: Option<CloseFacts>,
     ) {
-        let run_id = self.state.current_run(index).map(str::to_string);
+        let run_id = index.and_then(|index| self.state.current_run(index).map(str::to_string));
         let words = self.text_or(words);
+        let close = close.map(|close| v10::FinishRequestedClose {
+            runs_later_stages: close.runs_later_stages.into(),
+            boom_entry: close.boom_entry,
+        });
         drive!(
             self,
             FinishRequested {
@@ -2113,7 +2119,7 @@ impl<'a> Turn<'a> {
                 instructions: words,
                 requested_by: by,
                 forced: forced,
-                close: None,
+                close: close,
             }
         );
     }

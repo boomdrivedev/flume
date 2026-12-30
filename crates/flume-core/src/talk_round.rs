@@ -60,6 +60,16 @@ struct TalkRead {
     began: Option<(String, String)>,
     /// Why the last read could not run, none once one ran.
     unread: Option<String>,
+    /// What came of the withdrawals of the close of its elaboration, none
+    /// before they were asked.
+    withdrawn: Option<Withdrawn>,
+}
+
+/// What came of the withdrawals of a close: the words of what the claim store
+/// did not take, none where nothing is owed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Withdrawn {
+    owed: Option<String>,
 }
 
 /// Words on their way to a place's agent that begin with acts it was not told
@@ -82,6 +92,8 @@ pub(crate) struct RoundsKept {
     pub answered_at: Option<Seconds>,
     pub untold: Vec<RoundAct>,
     pub unread: Option<String>,
+    /// What the close of the elaboration still owes the claim store.
+    pub owed: Option<String>,
 }
 
 /// The index of the talk of `held` that goes on and whose rounds a settle
@@ -226,6 +238,21 @@ fn send_back<'a>(
 }
 
 impl Engine {
+    /// Whether the close of the elaboration of `id` withdrew all that waited.
+    pub(crate) fn withdrew_at_the_close(&self, id: &PlaceId) -> bool {
+        let withdrawn = self.talk_read(id).withdrawn;
+        withdrawn.is_some_and(|withdrawn| withdrawn.owed.is_none())
+    }
+
+    /// Keeps what the close of the elaboration of `id` still owes the claim
+    /// store, none where it owes nothing.
+    pub(crate) fn keep_withdrawn(&self, id: &PlaceId, owed: Option<String>) {
+        let withdrawn = Some(Withdrawn { owed });
+        if let Err(why) = self.change_talk_read(id, |read| read.withdrawn = withdrawn) {
+            self.log(&why);
+        }
+    }
+
     /// Reads the rounds of the place's talk that goes on, and records the
     /// message of each that ended with a send back, which the settle then hands
     /// to the talk's agent. A read that could not run, or a message that the
@@ -469,6 +496,7 @@ impl Engine {
             answered_at: read.answered_at,
             untold: going.into_iter().chain(read.untold).collect(),
             unread: read.unread,
+            owed: read.withdrawn.and_then(|withdrawn| withdrawn.owed),
         }
     }
 

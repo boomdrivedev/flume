@@ -256,6 +256,17 @@ impl Engine {
         } else {
             vec![]
         };
+        // Read only where an offer names an elaboration, which alone can be
+        // closed (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+        let closes = match offers.iter().any(|offer| offer.offer.elaboration.is_some()) {
+            true => drive.close_requests().map_err(|why| {
+                format!(
+                    "flume's store {} gives no requests to close: {why}",
+                    drive.id()
+                )
+            })?,
+            false => vec![],
+        };
         for (offer, before) in offers.iter().zip(&tries) {
             if let Some(landed) = landing_of(offer, before, &places) {
                 self.drop_landed(of, offer, before, &landed, &places, &mut decided);
@@ -270,6 +281,9 @@ impl Engine {
                 continue;
             }
             if unread.iter().any(|of| of.holds_back(offer)) {
+                continue;
+            }
+            if closes.iter().any(|of| of.launch == offer.launch) {
                 continue;
             }
             let number = offer.lease;

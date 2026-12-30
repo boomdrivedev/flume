@@ -70,9 +70,10 @@ use super::kept::{place_asked, rule_of, Entry, Heads, Kept, ReadCounts, Rule, DE
 use flume_core::machine::words::LiveSecrets;
 use flume_events::name_of;
 use flume_seams::{
-    CloudSync, CommittedDeliveries, ControlFacts, Controls, DriveStore, Event, HostRecords,
-    MergeRequestFacts, MergeRequests, MoveFacts, NumberedEvent, OfferFacts, OfferedFacts,
-    PlaceFacts, Places, StoreSync, SyncFailure, UnreadFacts, LAUNCH_AND_END_EVENTS,
+    close_requests_of, member_messages_of, CloseRequestFacts, CloudSync, CommittedDeliveries,
+    ControlFacts, Controls, DriveStore, Event, HostRecords, MemberMessageFacts, MergeRequestFacts,
+    MergeRequests, MoveFacts, NumberedEvent, OfferFacts, OfferedFacts, PlaceFacts, Places,
+    StoreSync, SyncFailure, UnreadFacts, LAUNCH_AND_END_EVENTS,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput};
@@ -256,8 +257,9 @@ impl LiveStoreDrive {
             .map(ControlsWait)
     }
 
-    /// A wait on the requests to merge that wait for a host to do them, open
-    /// by the store's tables. A commit that changes those requests wakes the
+    /// A wait on what waits for flume host's lead to do it: the requests to
+    /// merge that are open by the store's tables, the requests to close an
+    /// elaboration, and the members' messages with no answer. A commit that changes those requests wakes the
     /// wait, whether flume made the commit or the store's sync brought it,
     /// and so does the store's settled order once it holds a request or a
     /// cancel that the tables showed before.
@@ -272,7 +274,8 @@ impl LiveStoreDrive {
                 .collect())
         });
         let open = query_db(QueryInput::new(OPEN_MERGE_REQUESTS, vec![], decode));
-        self.following(open, self.in_log(MERGE_ASKS, true))
+        let asks = MERGE_ASKS.into_iter().chain(ELABORATION_ASKS);
+        self.following(open, self.in_log(asks, true))
             .map(MergeRequestsWait)
     }
 
@@ -817,6 +820,30 @@ impl DriveStore for LiveStoreDrive {
         })
     }
 
+    /// The requests to close that the cloud confirmed, up to the upstream
+    /// head, where the store has a backend, and those of the whole log where
+    /// it has none. Where the store is shut, or its log cannot be read, the
+    /// call gives why.
+    fn close_requests(&self) -> Result<Vec<CloseRequestFacts>, String> {
+        self.read(|kept| {
+            Ok(close_requests_of(
+                kept.drives(&[ELABORATION_ASKS[0]], true)?,
+            ))
+        })
+    }
+
+    /// The members' messages that the cloud confirmed, as
+    /// [`DriveStore::close_requests`] reads the requests, and the answers of
+    /// the whole log, the host's own that wait for the cloud to confirm them
+    /// among them, so the host answers none twice.
+    fn member_messages(&self) -> Result<Vec<MemberMessageFacts>, String> {
+        self.read(|kept| {
+            let sent = kept.drives(&[ELABORATION_ASKS[1]], true)?;
+            let answers = kept.drives(&[MESSAGE_ANSWERED], false)?;
+            Ok(member_messages_of(sent.into_iter().chain(answers)))
+        })
+    }
+
     /// Holds each event to its version's file through `Event::fits`. Then,
     /// under the profile's lock, holds the batch by the guard of a repeated
     /// commit against these places:
@@ -1069,11 +1096,14 @@ pub const UNANSWERED_CONTROLS: &str = r#"select "id" from "controls"
                             or "control_answers"."host" = ?))
    order by "id""#;
 
-/// The query of the open requests to merge, each as `<launch> <number>`, in
-/// order. The wait on the requests follows it.
+/// The query of the open requests to merge, each as `<launch> <number>`, and
+/// of what is asked of an elaboration, each as `close <launch>` or `message
+/// <id>`, in order. The wait on the requests follows it.
 pub const OPEN_MERGE_REQUESTS: &str = r#"select "launch" || ' ' || "request_number" as "row"
        from "merge_requests" where "open" = 1
-      order by "launch", "request_number""#;
+     union all
+     select "ask" as "row" from "elaboration_asks" where "open" = 1
+      order by "row""#;
 
 fn offers_table() -> Table {
     Table::new("offers")
@@ -1146,6 +1176,25 @@ fn merge_requests_table() -> Table {
         .column(Column::boolean("open"))
         .column(Column::text("status").nullable())
         .unique_index("merge_requests_of_a_launch", &["launch", "request_number"])
+}
+
+/// Each request to close an elaboration, as `close <launch>`, and each
+/// member's message to one, as `message <id>`, which is open until flume
+/// answered it. The wait on the open requests alone reads it, the facts being
+/// read from the store's log.
+fn elaboration_asks_table() -> Table {
+    Table::new("elaboration_asks")
+        .column(Column::text("ask").primary_key())
+        .column(Column::boolean("open"))
+}
+
+/// The row of `elaboration_asks` that `ask` makes once.
+fn elaboration_ask(ask: String) -> Made {
+    Ok(vec![statement(
+        r#"insert into "elaboration_asks" ("ask", "open") values (?, 1)
+           on conflict ("ask") do nothing"#,
+        vec![text(&ask)],
+    )])
 }
 
 fn text(value: &str) -> SqlValue {
@@ -1665,6 +1714,17 @@ const MERGE_ASKS: [&str; 2] = [
 /// the store's whole log.
 const MERGE_STATUS: &str = name_of::<flume_events::v9::MergeStatusChanged>();
 
+/// The names of a request to close an elaboration and of a member's message
+/// to one, which the profile reads from the store's log in its settled order.
+const ELABORATION_ASKS: [&str; 2] = [
+    name_of::<flume_events::v10::ElaborationCloseRequested>(),
+    name_of::<flume_events::v10::MemberMessageSent>(),
+];
+
+/// The name of flume's answer to a member's message, which the profile reads
+/// from the store's whole log.
+const MESSAGE_ANSWERED: &str = name_of::<flume_events::v10::MemberMessageAnswered>();
+
 /// The rows of each launch's offer, its lease and expiry, of each take, its
 /// lease, place and host, and of each end of a place, that a wait on a store's offers follows.
 pub const OFFERS_AND_TAKES: &str = r#"select "launch" || ' ' || "lease" || ' ' || "expires_at" as "row"
@@ -1741,6 +1801,7 @@ pub fn schema() -> SchemaBuilder {
         .table(controls_table())
         .table(control_answers_table())
         .table(merge_requests_table())
+        .table(elaboration_asks_table())
         .table(place_events_table())
         // Each event of a place takes its row of `place_events`, and the
         // fold says what each changes. A run's start and a question's ask
@@ -1913,9 +1974,18 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::QuestionAsked, _>(|e, _| kept(&e))
         .materialize::<v10::QuestionAskedBack, _>(|e, _| kept(&e))
         .materialize::<v10::MoveMade, _>(|e, _| kept(&e))
-        .materialize::<v10::ElaborationCloseRequested, _>(|e, _| kept(&e))
-        .materialize::<v10::MemberMessageSent, _>(|e, _| kept(&e))
-        .materialize::<v10::MemberMessageAnswered, _>(|e, _| kept(&e))
+        .materialize::<v10::ElaborationCloseRequested, _>(|e, _| {
+            elaboration_ask(format!("close {}", *e.launch_id))
+        })
+        .materialize::<v10::MemberMessageSent, _>(|e, _| {
+            elaboration_ask(format!("message {}", *e.message_id))
+        })
+        .materialize::<v10::MemberMessageAnswered, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"update "elaboration_asks" set "open" = 0 where "ask" = ?"#,
+                vec![text(&format!("message {}", *e.message_id))],
+            )])
+        })
         .materialize::<v10::SetupStepFinished, _>(|e, _| kept(&e))
         .materialize::<v10::RetryRequested, _>(|e, _| kept(&e))
         .materialize::<v10::RoleWakeFailed, _>(|e, _| kept(&e))
@@ -2132,11 +2202,13 @@ mod tests {
         );
         // The fold makes no place of a launch of version 9.
         let launches = [name_of::<flume_events::v9::PlaceLaunched>()];
-        let selections: [(&[&str], &[&str]); 7] = [
+        let selections: [(&[&str], &[&str]); 9] = [
             (&[ASKED], &[]),
             (&[ANSWERED], &[]),
             (&MERGE_ASKS, &[]),
             (&[MERGE_STATUS], &[]),
+            (&ELABORATION_ASKS, &[]),
+            (&[MESSAGE_ANSWERED], &[]),
             (&DELIVERY_EVENTS, &deliveries),
             (&OFFER_EVENTS, &[]),
             (&LAUNCHES, &launches),

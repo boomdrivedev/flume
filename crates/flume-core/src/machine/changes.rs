@@ -238,6 +238,17 @@ fn asked(turn: &mut Turn, next: &HeldState) {
                 }
             }
         }
+        // So does the close of an elaboration where a stage that waits is
+        // passed over.
+        if let CallerAsk::Finish { close: Some(_), .. } = ask {
+            for (index, stage) in next.stages.iter().enumerate() {
+                let waited = turn.stages.get(index);
+                let waited = waited.is_some_and(|was| was.wait_recorded.is_some());
+                if waited && stage.state != StageState::WaitingForRoom {
+                    turn.room_wait_ended(index);
+                }
+            }
+        }
         turn.caller_asked(ask);
     }
     if let Some(chart) = &next.chart {

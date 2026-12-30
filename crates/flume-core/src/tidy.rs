@@ -164,7 +164,11 @@ impl Engine {
             }
         );
         let agent_left = held.live_start().is_some();
-        let mut drafts = match dropped && !holds && !agent_left {
+        // An elaboration that was closed owes the same, however its place
+        // ended (an-elaboration-stays-open-until-it-is-closed).
+        let withdraws =
+            dropped || matches!(held.phase, Phase::Over { .. }) && held.closed.is_some();
+        let mut drafts = match withdraws && !holds && !agent_left {
             true => self.drafts_owed(&held),
             false => None,
         };
@@ -254,7 +258,7 @@ impl Engine {
                 }
                 self.record_of(id, Some(&identity));
             }
-            if dropped && agent_left {
+            if withdraws && agent_left {
                 drafts = self.drafts_owed(&held);
             }
             // No stage of a place whose work is over goes on, so its log

@@ -2028,6 +2028,14 @@ impl DriveStore for Telling<dyn DriveStore> {
         self.store.unread_offers()
     }
 
+    fn close_requests(&self) -> Result<Vec<flume_seams::CloseRequestFacts>, String> {
+        self.store.close_requests()
+    }
+
+    fn member_messages(&self) -> Result<Vec<flume_seams::MemberMessageFacts>, String> {
+        self.store.member_messages()
+    }
+
     fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
         let taken = self.store.commit(events)?;
         if taken > 0 {
@@ -3026,9 +3034,23 @@ impl Keeps for DriveLead {
                     let mut said = done.said.iter();
                     let goes_on = said.any(|(_, _, status)| status.status == queued);
                     if goes_on || !done.left.is_empty() {
-                        self.merging().insert(drive);
+                        self.merging().insert(drive.clone());
                     } else {
                         self.merging().remove(&drive);
+                    }
+                    refused.extend(done.refused);
+                }
+                Err(why) => refused.push(why),
+            }
+            let build = self.build.clone();
+            let of = drive.clone();
+            let closes = core(&self.tasks, move || build()?.answer_closes(&of))
+                .await
+                .and_then(|done| done);
+            match closes {
+                Ok(done) => {
+                    if !done.left.is_empty() {
+                        self.merging().insert(drive);
                     }
                     refused.extend(done.refused);
                 }
@@ -6552,6 +6574,111 @@ mod tests {
             };
             assert_eq!(status.status, flume_seams::MergeStatusWord::Rejected);
             assert_eq!(status.place, None);
+            stop.cancel();
+            leading.await.expect("the lead ends at its stop");
+        });
+    }
+
+    /// elaborations' "flume host does each request to close": a request to
+    /// close that enters a store the lead opened, as its sync would bring it,
+    /// with no settle asked, wakes the lead through the wait on the open
+    /// requests before the wait's minute, and the lead closes the place of its
+    /// launch.
+    #[test]
+    fn a_close_request_the_store_holds_wakes_the_lead() {
+        use flume_conformance::engine::{
+            proposing_stages::{cache_of, ELABORATION, LAUNCHED_BY},
+            world::{launched, World},
+        };
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(World::new());
+            let id = World::id("fix", "cache");
+            let launch = cache_of("fix", Some(ELABORATION));
+            launched(&world.engine.launch(&launch)).expect("the fix is launched");
+            world.settle(&id);
+            let trace = world.held(&id).and_then(|held| held.trace);
+            let place = trace.expect("its trace").trace;
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                world_cores(&world),
+                folders_of(&kit),
+                kit.tasks().clone(),
+                opened.clone(),
+            );
+            assert_eq!(
+                opens_with(&keeps, &opened, &world).await,
+                Vec::<String>::new(),
+                "the store opens"
+            );
+            let drive = opened.store(flume_core::drive::LOCAL_DRIVE);
+            let (seeding, events) = (drive.clone(), world.drive.events());
+            kit.tasks()
+                .core(move |_| seeding.commit(&events))
+                .await
+                .expect("the store takes the place's events");
+            let (_changed, changes) = watch::channel(0u64);
+            let (asks, asked) = mpsc::unbounded_channel();
+            let stop = kit.tasks().token().child_token();
+            let keeps = Arc::new(keeps);
+            let leading = {
+                let keeps = keeps.clone();
+                let stop = stop.clone();
+                tokio::spawn(async move { lead(&*keeps, changes, asked, stop, quiet()).await })
+            };
+            // The first run of the lead ends before the request comes, and a
+            // read does no request, so only the wait on them can do it.
+            let read = || async {
+                let (reply, read_back) = oneshot::channel();
+                asks.send(LeadAsk::Read(reply))
+                    .expect("the lead takes a read");
+                read_back
+                    .await
+                    .expect("the lead answers the read")
+                    .expect("the store's document");
+                let (reading, place) = (drive.clone(), place.clone());
+                kit.tasks()
+                    .core(move |_| {
+                        reading
+                            .place(&place)
+                            .expect("the store")
+                            .expect("the place")
+                    })
+                    .await
+            };
+            assert_eq!(read().await.closed, None, "before the request");
+            let request = flume_seams::Event::read(
+                "v10.ElaborationCloseRequested",
+                serde_json::json!({ "launch_id": LAUNCHED_BY, "runs_later_stages": false,
+                    "boom_entry": 9120, "requested_by": "mbr-ada",
+                    "at": "2026-12-28T12:00:01Z" }),
+            )
+            .expect("the request");
+            let synced = {
+                let drives = keeps.drives.lock().await;
+                drives[flume_core::drive::LOCAL_DRIVE].store.clone()
+            };
+            let before = tokio::time::Instant::now();
+            kit.tasks()
+                .core(move |_| synced.brought(&[request]))
+                .await
+                .expect("the store takes the request that its sync brings");
+            // The request's row stays as it is once the request is done, so
+            // the test reads the place until the lead closed it.
+            let closed = loop {
+                assert!(
+                    tokio::time::Instant::now() - before < Duration::from_secs(60),
+                    "the lead did not do the request before the wait's minute"
+                );
+                if let Some(closed) = read().await.closed {
+                    break closed;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            };
+            assert_eq!(
+                (closed.close.boom_entry, closed.by.as_deref()),
+                (9120, Some("mbr-ada"))
+            );
             stop.cancel();
             leading.await.expect("the lead ends at its stop");
         });

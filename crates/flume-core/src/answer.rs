@@ -2590,6 +2590,13 @@ pub struct ElaborationStatus {
     /// Who closed it, none where nobody gave a name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_by: Option<String>,
+    /// Each stage that the close passed over, since it talks or delivers
+    /// claims and nobody is there to answer it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passed_over: Vec<String>,
+    /// What the close still owes the claim store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owed: Option<String>,
 }
 
 impl ElaborationStatus {
