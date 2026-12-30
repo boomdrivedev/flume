@@ -19,7 +19,9 @@
 //! on the same accept, the stage ends short in flume's words naming what it
 //! had proposed, and reads cut off, never done.
 //! A talk that its caller has not finished waits on no round: a send back
-//! reaches it as a message ([`crate::talk_round`]).
+//! reaches it as a message ([`crate::talk_round`]). So it reaches a stage of
+//! claims of an open elaboration while its agent works or asks, or where a
+//! newer version waits already.
 //! A session of a statechart kind's stage waits on its round by the same
 //! functions, each by its index.
 //! In a place whose elaboration is open, an answer ends the round alone
@@ -290,12 +292,22 @@ impl Engine {
         let closed = stage.end.as_ref().and_then(|end| end.closed);
         let stopped = stage.state == StageState::Stopped
             || closed.is_some_and(|closed| closed.by == ClosedBy::Stopped);
-        let own = match self.round_of(held, &bound) {
-            RoundRead::Waiting { .. } => None,
-            // It is read again in a minute.
-            RoundRead::CouldNotRead { .. } => return false,
+        let read = self.round_of(held, &bound);
+        // It is read again in a minute.
+        if matches!(read, RoundRead::CouldNotRead { .. }) {
+            return false;
+        }
+        if let Err(why) = self.tell_earlier_rounds(held, index, bound.claims.as_deref(), &read) {
+            self.rounds_unread(held, &why);
+            return false;
+        }
+        let own = match read {
+            RoundRead::Waiting { .. } | RoundRead::CouldNotRead { .. } => None,
             RoundRead::Ended { end, acts } => {
-                let own = own_round(held, index, end, &acts).ok();
+                // One that its agent was told of by a message waits there for
+                // the stage's next session.
+                let told = end == RoundEnd::SentBack && self.told_send_back(held, index, &acts);
+                let own = own_round(held, index, end, &acts).ok().filter(|_| !told);
                 let own = own.map(|newest| (end, newest.entry));
                 own.map(|own| (own, acts))
             }
@@ -348,7 +360,17 @@ impl Engine {
         }
         let read = match self.bound(&held.place) {
             Err(reason) => RoundRead::CouldNotRead { reason },
-            Ok(bound) => self.round_of(&held, &bound),
+            Ok(bound) => match self.round_of(&held, &bound) {
+                unread @ RoundRead::CouldNotRead { .. } => unread,
+                // A round that ended while a newer version waits is told first.
+                read => {
+                    let claims = bound.claims.as_deref();
+                    match self.tell_earlier_rounds(&held, index, claims, &read) {
+                        Ok(()) => read,
+                        Err(reason) => RoundRead::CouldNotRead { reason },
+                    }
+                }
+            },
         };
         match read {
             RoundRead::Waiting { versions } if !versions.is_empty() => {
@@ -416,7 +438,7 @@ impl Engine {
     /// `acts`, as `end` says, where that leaves the stage as it stands: an
     /// accept or a drop, taken now or before, or a round that ended before the
     /// message that its agent answered. False where the round is still to be
-    /// acted on: a send back that the stage has not taken, an accept of what an
+    /// acted on: a send back that its agent was not told of, an accept of what an
     /// agent that was cut off proposed, or no round of the stage's own while
     /// it never took one.
     fn goes_idle(
@@ -430,7 +452,8 @@ impl Engine {
         let stage = &held.stages[index];
         let cut_off = stage.round.as_ref().is_some_and(|of| of.began == CUT_OFF);
         let entry = match own_round(held, index, end, acts) {
-            Ok(_) if end == RoundEnd::SentBack || (cut_off && end == RoundEnd::Accepted) => {
+            Ok(_) if cut_off && end == RoundEnd::Accepted => return false,
+            Ok(_) if end == RoundEnd::SentBack && !self.told_send_back(held, index, acts) => {
                 return false
             }
             Ok(newest) => newest.entry,
@@ -547,7 +570,10 @@ impl Engine {
         let words = accepted_words(&by, acts);
         let taken = Resuming::CutOff { entry, proposed };
         match self.resume_stage(id, index, ResumedBy::Round, Some(words), taken) {
-            Ok(()) => true,
+            Ok(()) => {
+                self.told_in_a_resume(id, acts);
+                true
+            }
             Err(why) => {
                 self.log(&format!(
                     "the stage of the place {id} whose agent was cut off was not resumed: {why}"

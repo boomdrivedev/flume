@@ -476,7 +476,7 @@ impl Engine {
         } else if let Some(index) = first_at(held, idles) {
             status.stands = ElaborationStands::Idle;
             status.since = idle_since(held, index);
-        } else if let Some(index) = open_talk(held) {
+        } else if let Some(index) = open_talk(held).filter(|at| held.declared(*at).talk()) {
             let stage = &held.stages[index];
             let start = stage.start.as_ref()?;
             let asleep = start.hibernated.as_ref().map(|of| of.since);

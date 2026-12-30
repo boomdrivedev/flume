@@ -8,7 +8,10 @@
 //! next words for the agent, which begin with it: a message, a send back, a
 //! sent note or an answer. So it is with a stage of claims of an open
 //! elaboration, whose round an accept ends and nothing else
-//! (an-elaboration-stays-open-until-it-is-closed).
+//! (an-elaboration-stays-open-until-it-is-closed). While its agent works or
+//! asks, its rounds are read here as a talk's are. While it sleeps or stands
+//! still, [`crate::round`] takes the last round, and a round that ended
+//! before that one is told by a message here.
 //!
 //! The message waits at the agent's address as any other, so it answers no
 //! question that the agent asked
@@ -29,7 +32,9 @@
 
 use crate::chart::first_at;
 use crate::message::{message_key, FLUME};
-use crate::round::{stands_still, talk_sent_back_words, untold_words, waits_on_round};
+use crate::round::{
+    ends_by_its_round, stands_still, talk_sent_back_words, untold_words, waits_on_round,
+};
 use crate::Engine;
 use flume_seams::*;
 use serde::{Deserialize, Serialize};
@@ -96,9 +101,16 @@ pub(crate) struct RoundsKept {
     pub owed: Option<String>,
 }
 
-/// The index of the talk of `held` that goes on and whose rounds a settle
-/// reads: it has started and its caller has not finished it, whatever its
-/// agent does. None where a stage of the place takes the rounds itself.
+/// Whether the stage at `index` delivers claims in an open elaboration, so it
+/// goes on after each round as a talk does.
+fn open_claims(held: &HeldState, index: usize) -> bool {
+    held.declared(index).proposes() && !ends_by_its_round(held)
+}
+
+/// The index of the talk of `held`, or of its stage of claims in an open
+/// elaboration, that goes on and whose rounds a settle reads: it has started
+/// and nothing finished it, whatever its agent does. None where a stage of the
+/// place takes the rounds itself, as one that sleeps on its round does.
 pub(crate) fn open_talk(held: &HeldState) -> Option<usize> {
     if held.phase != Phase::Live || held.place.claims_origin.is_none() {
         return None;
@@ -119,7 +131,7 @@ pub(crate) fn open_talk(held: &HeldState) -> Option<usize> {
             hibernated.is_some_and(|hibernated| hibernated.why == HibernatedBy::Round)
         };
         let goes_on = stage.start.as_ref().is_some_and(|start| !finished(start));
-        held.declared(index).talk() && goes_on && !ended
+        (held.declared(index).talk() || open_claims(held, index)) && goes_on && !ended
     })
 }
 
@@ -219,6 +231,24 @@ fn since_entry(stage: &StageHeld, entry: u64, at: Seconds) -> bool {
     })
 }
 
+/// The newest act of `acts` that sent something back.
+fn newest_send_back(acts: &[RoundAct]) -> Option<&RoundAct> {
+    let sent_back = RoundEnd::SentBack.word();
+    acts.iter()
+        .filter(|act| act.act == sent_back)
+        .max_by_key(|act| act.entry)
+}
+
+/// The versions of the round that went on at the read before, as `known` or
+/// the stage at `index`, which waited on it, keeps them.
+fn waited_on(held: &HeldState, index: usize, known: &TalkRead) -> Vec<String> {
+    let round = held.stages[index].round.as_ref();
+    match round.filter(|_| known.waits.is_empty()) {
+        Some(round) => round.waiting.clone(),
+        None => known.waits.clone(),
+    }
+}
+
 /// The newest send back of `acts`, where it came after the entry of `stage`
 /// and after `taken`, the last round that the stage took: an earlier place of
 /// the same name has the same origin, and a round that the stage waited on
@@ -228,11 +258,7 @@ fn send_back<'a>(
     taken: Option<u64>,
     acts: &'a [RoundAct],
 ) -> Option<&'a RoundAct> {
-    let sent_back = RoundEnd::SentBack.word();
-    let newest = acts
-        .iter()
-        .filter(|act| act.act == sent_back)
-        .max_by_key(|act| act.entry)?;
+    let newest = newest_send_back(acts)?;
     let since = since_entry(stage, newest.entry, newest.at);
     (since && taken.is_none_or(|taken| newest.entry > taken)).then_some(newest)
 }
@@ -292,7 +318,8 @@ impl Engine {
         let Some(claims) = &bound.claims else {
             return Err("its repository binds no claims profile".into());
         };
-        let read = rounds_ended(claims.as_ref(), drive, &known.waits, last)?;
+        let waited = waited_on(held, index, &known);
+        let read = rounds_ended(claims.as_ref(), drive, &waited, last)?;
         for acts in &read.ended {
             self.tell_send_back(held, index, taken, acts)?;
             self.keep_untold(held, index, acts)?;
@@ -302,6 +329,51 @@ impl Engine {
             self.change_talk_read(id, |known| known.waits = read.waits)?;
         }
         Ok(())
+    }
+
+    /// Tells the agent of the stage of claims at `index` of an open
+    /// elaboration, which sleeps or stands still, of each round that ended
+    /// before `last`, the read of its origin: a send back by a message, which
+    /// wakes it, and an answer with its next words. `last`, where it ended, is
+    /// the stage's own to take. Or why it is to be done again.
+    pub(crate) fn tell_earlier_rounds(
+        &self,
+        held: &HeldState,
+        index: usize,
+        claims: Option<&dyn ClaimStore>,
+        last: &RoundRead,
+    ) -> Result<(), String> {
+        let Some(claims) = claims.filter(|_| open_claims(held, index)) else {
+            return Ok(());
+        };
+        let known = self.talk_read(&held.place.id);
+        let round = held.stages[index].round.as_ref();
+        let taken = round.and_then(|round| round.taken).max(known.taken);
+        let waited = waited_on(held, index, &known);
+        let mut read = rounds_ended(claims, &held.place.drive, &waited, last.clone())?;
+        let ended = matches!(last, RoundRead::Ended { acts, .. } if !acts.is_empty());
+        if ended {
+            read.ended.pop();
+        }
+        for acts in &read.ended {
+            self.tell_send_back(held, index, taken, acts)?;
+            self.keep_untold(held, index, acts)?;
+        }
+        // The versions of a round that the stage is still to take stay known.
+        if !ended && read.waits != known.waits {
+            self.change_talk_read(&held.place.id, |known| known.waits = read.waits)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the agent of the stage at `index` was told of the newest send
+    /// back of `acts` already: by a message while it worked or asked, or by the
+    /// resume that took the round.
+    pub(crate) fn told_send_back(&self, held: &HeldState, index: usize, acts: &[RoundAct]) -> bool {
+        let round = held.stages[index].round.as_ref();
+        let taken = round.and_then(|round| round.taken);
+        let heard = self.talk_read(&held.place.id).heard.max(taken);
+        newest_send_back(acts).is_some_and(|newest| Some(newest.entry) <= heard)
     }
 
     /// What the talk of `id` last read, nothing where it read nothing yet.
@@ -392,6 +464,16 @@ impl Engine {
                 read.untold.extend(new);
             }
         })
+    }
+
+    /// The words of a resume told the agent of `id` of `acts`, so none of them
+    /// is kept to be told.
+    pub(crate) fn told_in_a_resume(&self, id: &PlaceId, acts: &[RoundAct]) {
+        let told = |act: &RoundAct| acts.iter().any(|other| other.entry == act.entry);
+        let kept = self.change_talk_read(id, |read| read.untold.retain(|act| !told(act)));
+        if let Err(why) = kept {
+            self.log(&why);
+        }
     }
 
     /// Sends the agent of the place `held` the words `words`, named by `of`, by

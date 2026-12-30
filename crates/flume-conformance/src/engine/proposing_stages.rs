@@ -424,6 +424,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_cut_off_agent_of_an_elaboration_stands_idle,
         },
         Scenario {
+            name: "proposing stages: A send back behind a newer version: draft, of a place of an elaboration, was woken by a message, ada sends a@1 back with two notes, and draft proposes b@1 before a settle reads it; one message gives the notes, also once flume host started again, and draft then waits on b@1 with no resume by that send back",
+            cites: &["32"],
+            run: a_send_back_behind_a_newer_version,
+        },
+        Scenario {
+            name: "proposing stages: An accept behind a newer version: ada accepts, and in another run drops, a@1, and draft, at work, proposes b@1 before a settle reads it; status gives the answer as not told, and the next message begins with it",
+            cites: &["32"],
+            run: an_answer_behind_a_newer_version,
+        },
+        Scenario {
+            name: "proposing stages: A send back while a stage of claims asks: draft, of a place of an elaboration, stopped short with a question and ada sends a@1 back, in one run behind b@1 and in another as the last round; one message gives the notes, and the question stands with its agent kept open",
+            cites: &["32", "42"],
+            run: a_send_back_while_a_stage_of_claims_asks,
+        },
+        Scenario {
             name: "proposing stages: a talk of an elaboration waits: conclude proposed a@1 and is quiet, and status and the place's line say that the place waits on the person, with a@1; a message reaches conclude under its first start; and once ada accepted a@1 the place is open and idle since then",
             cites: &["32", "56"],
             run: a_talk_of_an_elaboration_waits,
@@ -3544,6 +3559,135 @@ fn a_cut_off_agent_of_an_elaboration_stands_idle(_: &()) -> Outcome {
     world.settle(&id);
     stands_idle(&world, &id, 1)?;
     ensure_eq!(untold(&world, &id)?, vec![], "the answers not told");
+    Ok(())
+}
+
+/// The paper place `cache` of an elaboration whose draft waited on a@1 and
+/// works again, woken by a message that it confirmed.
+fn drafting_again(world: &World) -> Result<PlaceId, String> {
+    let id = drafted_for_an_elaboration(world)?;
+    world.terminal.comes_up(AgentState::Working);
+    world.message(&id, "ops", "say more of the cache")?;
+    world.confirm_every(&world.address(&id)?);
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        stage_of(world, &id, "draft")?.start.map(|of| of.identity),
+        Some(draft_resumed(1, 1)),
+        "draft's start once a message woke it"
+    );
+    Ok(id)
+}
+
+/// The round on a@1 ended by `end`, and b@1, proposed in entry 15, waits
+/// before a settle read that.
+fn hidden_by_a_newer_version(world: &World, id: &PlaceId, end: impl Fn(Seconds) -> RoundRead) {
+    world.claim_store.propose_in("b@1", 15);
+    round_ends(world, id, |at| {
+        world.claim_store.answer_on("a@1", end(at));
+        FakeClaimStore::waiting(&["b@1"])
+    });
+}
+
+/// One message of ada's round in entry 14 stands, with both of her notes.
+fn told_of_both_notes(world: &World, id: &PlaceId) -> Outcome {
+    let key = round_key(world, id, 14)?;
+    let rounds: Vec<String> = messages_at(world, id)?
+        .into_iter()
+        .filter(|key| key.contains("/round-"))
+        .collect();
+    ensure_eq!(rounds, vec![key.clone()], "the messages of rounds");
+    super::kept_words::in_order(
+        &words_of(world, &key)?,
+        &["say why it is read once", "say what a drive is"],
+    )
+}
+
+fn a_send_back_behind_a_newer_version(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting_again(&world)?;
+    hidden_by_a_newer_version(&world, &id, noted);
+    told_of_both_notes(&world, &id)?;
+    world.restarts_as_it_stood(&id)?;
+    world.settle(&id);
+    told_of_both_notes(&world, &id)?;
+
+    world.confirm_every(&world.address(&id)?);
+    world
+        .terminal
+        .set_state(&draft_resumed(1, 1), AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.round.map(|round| round.waiting),
+            draft.start.map(|start| start.resumes.len()),
+        ),
+        (
+            StageState::Hibernating,
+            Some(vec!["b@1".to_string()]),
+            Some(1),
+        ),
+        "draft's state, what it waits on and its resumes"
+    );
+    told_of_both_notes(&world, &id)
+}
+
+fn an_answer_behind_a_newer_version(_: &()) -> Outcome {
+    type Ends = fn(Seconds) -> RoundRead;
+    let ends: [(&str, Ends); 2] = [("accepted", accepted), ("dropped", dropped)];
+    for (act, end) in ends {
+        let world = World::new();
+        let id = drafting_again(&world)?;
+        hidden_by_a_newer_version(&world, &id, end);
+        ensure_eq!(
+            untold(&world, &id)?,
+            vec![(act.to_string(), vec!["a@1".to_string()])],
+            "the answers not told"
+        );
+        let key = world.message(&id, "ops", "go on")?;
+        let begins = format!("- {act} by ada in entry 14: a@1");
+        super::kept_words::in_order(&words_of(&world, &key)?, &[&begins, "go on"])?;
+        world.host.advance(60);
+        world.settle(&id);
+        ensure_eq!(untold(&world, &id)?, vec![], "the answers told twice");
+    }
+    Ok(())
+}
+
+fn a_send_back_while_a_stage_of_claims_asks(_: &()) -> Outcome {
+    for hidden in [true, false] {
+        let world = World::new();
+        let id = drafting_again(&world)?;
+        let who = draft_resumed(1, 1);
+        let question = "Which store holds the log?";
+        super::open_sessions::stops_short(&world, &id, 0, &who, question, StopKind::NeedsAnswer)?;
+        world.terminal.set_state(&who, AgentState::Waiting);
+        world.settle(&id);
+        match hidden {
+            true => hidden_by_a_newer_version(&world, &id, noted),
+            false => round_ends(&world, &id, noted),
+        }
+        world.settle(&id);
+        told_of_both_notes(&world, &id)?;
+        let draft = stage_of(&world, &id, "draft")?;
+        ensure_eq!(
+            (
+                draft.state,
+                draft.start.map(|start| start.exited()),
+                draft.end.and_then(|end| end.words),
+            ),
+            (
+                StageState::EndedShort,
+                Some(false),
+                Some(question.to_string()),
+            ),
+            "draft's state, whether its agent ended, and its question"
+        );
+    }
     Ok(())
 }
 

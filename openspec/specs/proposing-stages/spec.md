@@ -522,6 +522,25 @@ In a place whose elaboration is open, a round that ends accepted or dropped SHAL
 - **WHEN** the resumed draft proposes `b@1` and goes quiet, and ada sends it back
 - **THEN** draft waits on the round of `b@1`, and its session resumes with the notes
 
+### Requirement: A round of an open elaboration is read whatever its agent does
+
+In an open elaboration, each settle SHALL read the rounds of a stage that delivers claims also while its agent works or asks, and a round that ended before a newer version waited. One that ended with a send back SHALL reach the agent once, as one message, and resume it no second time. The words of an accept or a drop SHALL be kept for its next words.
+
+#### Scenario: A send back behind a newer version
+
+- **WHEN** ada sends back `a@1` with two notes, and draft, at work, proposes `b@1` before a settle reads that
+- **THEN** one message gives both notes, also once flume host starts again, and draft then waits on `b@1` with no resume by that send back
+
+#### Scenario: An accept behind a newer version
+
+- **WHEN** ada accepts `a@1`, and draft proposes `b@1` before a settle reads that
+- **THEN** status gives the accept as not told, and the next message begins with it
+
+#### Scenario: A send back while the stage asks
+
+- **WHEN** draft stopped short with a question, and ada sends back `a@1` with two notes
+- **THEN** one message gives both notes, and the question stands with its agent kept open
+
 ### Requirement: The agent hears of an answer with its next words
 
 Each act that accepted, rejected, dropped or withdrew a version of an open talk or of an open elaboration SHALL be given to the stage's agent once, before the next words that it gets: a message, a send back, a sent note or an answer. It SHALL be named with its versions and who made it. It SHALL wake nobody.
