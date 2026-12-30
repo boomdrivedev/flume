@@ -657,7 +657,9 @@ impl Engine {
         let made_here =
             |event: &host_store::Event| matches!(event, host_store::Event::PlaceRegistered(_));
         if !records.iter().any(made_here) {
-            return Ok(SentTo::Nobody(None));
+            return Ok(SentTo::Nobody(Some(format!(
+                "another computer made the newest place of the elaboration {origin}, and that one acts on them"
+            ))));
         }
         let stands_no_more = |ended: &EndedFacts| ["dropped", "refused"].contains(&&*ended.outcome);
         Ok(match &newest.closed {

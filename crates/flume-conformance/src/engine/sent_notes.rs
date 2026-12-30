@@ -185,7 +185,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_send_opens_a_closed_elaboration_again,
         },
         Scenario {
-            name: "sent notes: one computer acts on a send: two hosts keep elb-1, whose newest place the second one made, and both read ada's send, and the second alone launches, and where a yes opened elb-1 again and its launch is offered, a send read before its place stands launches nothing, and the place's agent gets the notes as one message once it is launched here",
+            name: "sent notes: one computer acts on a send: two hosts keep elb-1, whose newest place the second one made, and both read ada's send, and the second alone launches, while the first says once in its log that the other acts on it, and where a yes opened elb-1 again and its launch is offered, a send read before its place stands launches nothing, and the place's agent gets the notes as one message once it is launched here",
             cites: &["17", "203"],
             run: one_computer_acts_on_a_send,
         },
@@ -1754,6 +1754,17 @@ fn one_computer_acts_on_a_send(_: &()) -> Outcome {
         sent_on(world, ELABORATION, 3712)?;
         watch_again(world)?;
         ensure_eq!(notes_of(world, "local").launches, vec![], "the notes owed");
+    }
+    for (world, says) in [(&one, 1), (&two, 0)] {
+        let logged = world.host.logged.calls();
+        let said = logged
+            .iter()
+            .filter(|line| line.contains("3712") && line.contains("another computer"));
+        ensure_eq!(
+            said.count(),
+            says,
+            "the lines that leave the send to another"
+        );
     }
     ensure_eq!(launched_for_notes(&one), vec![], "launched by the first");
     ensure_eq!(launched_for_notes(&two).len(), 1, "launched by the second");

@@ -264,12 +264,12 @@ A send whose entry in the claim store's log is above that of an elaboration's cl
 
 ### Requirement: One computer acts on a send
 
-Of an elaboration, a host SHALL act on a send only where a live place of it stands there, or where the host made the elaboration's newest place in the drive's store. Where a newer launch of the elaboration is offered and its place does not stand yet, the notes SHALL stay owed and reach that place on this host. Where it is open on another host, this one SHALL do nothing with them.
+Of an elaboration, a host SHALL act on a send only where a live place of it stands there, or where the host made the elaboration's newest place in the drive's store. Where a newer launch of the elaboration is offered and its place does not stand yet, the notes SHALL stay owed and reach that place on this host. Where another host made that place, this one SHALL owe them no more, and its log SHALL say so once.
 
 #### Scenario: Two hosts that ran it
 
 - **WHEN** the scenario `sent notes: one computer acts on a send` has two hosts keep `elb-1`, whose newest place the second one made, and both read ada's send
-- **THEN** the second alone launches
+- **THEN** the second alone launches, and the first's log says once that another computer acts on the send
 
 #### Scenario: Opened again by a yes
 
