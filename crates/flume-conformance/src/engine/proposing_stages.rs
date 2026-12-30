@@ -1452,7 +1452,8 @@ fn the_person_drops_the_proposal(_: &()) -> Outcome {
     );
     let words = words.ok_or("the end carries no words")?;
     ensure!(
-        words.contains("dropped by ada in entry 16") && words.contains(&world.origin(&id)),
+        words.contains("dropped by ada in entry 16")
+            && words.contains(&world.origin(&World::id("paper", "cache"))),
         "the end's words name not the drop by ada: {words}"
     );
     Ok(())
@@ -1579,7 +1580,7 @@ pub fn draft_with_no_round(world: &World) -> Result<PlaceId, String> {
 fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
-    draft_with_no_round(&world)?;
+    let id = draft_with_no_round(&world)?;
     let notices: Vec<String> = world
         .terminal
         .notices(CALLER)
@@ -2496,7 +2497,8 @@ fn a_drop_drops_a_place_that_stands_still(_: &()) -> Outcome {
     ensure_eq!(outcome, "dropped", "the place's end");
     let words = words.ok_or("the end carries no words")?;
     ensure!(
-        words.contains("dropped by ada in entry 16") && words.contains(&world.origin(&id)),
+        words.contains("dropped by ada in entry 16")
+            && words.contains(&world.origin(&World::id("paper", "cache"))),
         "the end's words name not the drop by ada: {words}"
     );
     Ok(())

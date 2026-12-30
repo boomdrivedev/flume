@@ -8481,7 +8481,6 @@ mod tests {
     /// no look and no ring.
     #[test]
     fn an_answer_in_the_claim_store_wakes_the_stage_that_waits_on_it() {
-        use flume_conformance::engine::proposing_stages::PAPER;
         use flume_seams::StageState;
         let (world, id) = waits_on_a_round();
         // The settles before flume host started told nobody of draft's exit.
@@ -8512,7 +8511,7 @@ mod tests {
             assert_eq!(faults(&world), Vec::<String>::new());
             let at = flume_seams::Host::now(&*world.host);
             let accepted = flume_fakes::FakeClaimStore::accepted("ada", 12, at, &["a@1"]);
-            world.claim_store.answer(PAPER, accepted);
+            world.answers(&id, accepted);
             std::fs::write(&log, "12").expect("the entry");
             let woken = async {
                 while !self::at(&world, &id, "draft", StageState::Delivered) {
