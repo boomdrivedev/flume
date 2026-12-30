@@ -96,7 +96,8 @@ impl From<&Answers> for v10::Answers {
     }
 }
 
-/// Version 1 has the form word for word as version 10 does.
+/// Version 1 has no steps and no files: an answer with them is a
+/// `v10.MoveMade` alone.
 impl From<&v1::Answers> for Answers {
     fn from(answers: &v1::Answers) -> Answers {
         let each = answers.iter().map(|(part, gave)| {
@@ -105,6 +106,9 @@ impl From<&v1::Answers> for Answers {
                 options: options.collect(),
                 number: gave.number,
                 words: gave.words.clone(),
+                steps: vec![],
+                failed: None,
+                files: vec![],
             };
             (part.clone(), gave)
         });
@@ -681,13 +685,13 @@ fn out_of_form(value: &Value) -> Vec<String> {
     const FIELD: &str = "/question_set";
     let asked = json!({
         "place_id": "0af7651916cd43dd8448eb211c80319c",
-        "lease": null,
+        "launch_id": null,
+        "lease_number": null,
         "question_id": "019b5404-0011-7a3c-9e21-4f0d6b7c8a91",
         "question_key": "code/1/ended-short",
         "stage": "code",
         "region_state": null,
         "question_text": null,
-        "answerer_kind": null,
         "addressee": null,
         "allowed_moves": [],
         "question_set": value,

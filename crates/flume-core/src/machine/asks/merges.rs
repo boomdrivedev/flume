@@ -21,7 +21,7 @@ family!(
     InboxRead,
     EarlierEnded,
     LandingHeld,
-    LeftTakeEnded,
+    LeftBaseMergeEnded,
     LeftSubmissionEnded,
     BackInQueue,
     ReadAfterRefusal,
@@ -1159,13 +1159,13 @@ impl Decides for GoneTakeRefused {
 /// The open take `was` of a base place that landed came to `verdict`. The
 /// place's work is over, so it launches no fix.
 #[derive(Clone, Debug)]
-pub(crate) struct LeftTakeEnded {
+pub(crate) struct LeftBaseMergeEnded {
     /// The take as the tidy read it.
     pub was: TakeHeld,
     pub verdict: Verdict,
 }
 
-impl Decides for LeftTakeEnded {
+impl Decides for LeftBaseMergeEnded {
     /// Whether it was written now.
     type Told = bool;
 

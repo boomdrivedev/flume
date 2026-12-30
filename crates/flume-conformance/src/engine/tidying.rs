@@ -217,8 +217,8 @@ fn a_removal_not_recorded(_: &()) -> Outcome {
     // how it ended: its caller hears first that the work is over, and then
     // what of the agent is not.
     for (refused, closes, says) in [
-        ("v10.ActStarted", 0, "did not end: "),
-        ("v10.ActEnded", 1, " ended, "),
+        ("v10.ExternalCallStarted", 0, "did not end: "),
+        ("v10.ExternalCallFinished", 1, " ended, "),
     ] {
         for done in [false, true] {
             let world = World::new();
@@ -249,7 +249,11 @@ fn a_removal_not_recorded(_: &()) -> Outcome {
             );
         }
     }
-    for refused in ["v10.ActStarted", "v10.PlaceTidied", "the registration"] {
+    for refused in [
+        "v10.ExternalCallStarted",
+        "v10.PlaceCleanedUp",
+        "the registration",
+    ] {
         let world = World::new();
         let id = world.begun("build", Some(Deliverable::Commits), "one")?;
         let place = world.drive.places()?.pop().ok_or("no place")?.id;

@@ -1616,7 +1616,8 @@ fn a_drop_with_a_submission_queued(_: &()) -> Outcome {
                 .iter()
                 .position(|event| event.name() == name && event.args()[field] == word)
         };
-        let begun = at("v10.ActStarted", "kind", "withdraw").ok_or("no withdrawal began")?;
+        let begun =
+            at("v10.ExternalCallStarted", "kind", "withdraw").ok_or("no withdrawal began")?;
         let over = at("v10.PlaceEnded", "outcome", "dropped").ok_or("no end")?;
         ensure!(begun < over, "the withdrawal began after the place's end");
     }
@@ -1712,7 +1713,7 @@ fn a_drop_that_the_store_refuses(_: &()) -> Outcome {
     let (id, _, _) = a_fix_in_the_queue(&world)?;
     world
         .drive
-        .refuse_holding("v10.ActStarted", Some("the disk is full"));
+        .refuse_holding("v10.ExternalCallStarted", Some("the disk is full"));
     let reason = refused(&world.engine().drop_place(&id, true))?;
     ensure!(reason.contains("the disk is full"), "the refusal: {reason}");
     ensure!(newest_state(&world)?.open(), "the entry left its queue");

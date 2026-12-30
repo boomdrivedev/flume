@@ -28,5 +28,5 @@ inputs:
   # host's socket's, sockets/flume-host/.
   # It is on the main branch of boomdrivedev/schemas, with no stable branch yet.
   schemas:
-    url: github:boomdrivedev/schemas/71788b416dbaaf8f914010c6dc53aec1f5ee1799
+    url: github:boomdrivedev/schemas/8636a05e1e55a86ab3f4e09db46838313daa95da
     flake: false

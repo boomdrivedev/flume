@@ -1157,10 +1157,7 @@ impl Places {
             }
             Event::V10PlaceLaunched(launched) => {
                 if !self.places.contains_key(launched.place_id.as_str()) {
-                    let lease = launched.lease.0.as_ref().map(|lease| LeaseFacts {
-                        launch: lease.launch_id.0.clone(),
-                        number: *lease.lease_number,
-                    });
+                    let lease = lease_of_v10(launched);
                     let place =
                         PlaceFacts::launched(&launched.place_id, lease, launch_of_v10(launched));
                     self.places.insert(place.id.clone(), place);
@@ -1193,13 +1190,13 @@ impl Places {
             Event::RoomWaitBegan(began) => {
                 self.wait_began(&began.place, &began.stage, &began.began_at);
             }
-            Event::V10RoomWaitBegan(began) => {
+            Event::StageStartDelayed(began) => {
                 self.wait_began(&began.place_id, &began.stage, &began.at);
             }
             Event::RoomWaitEnded(ended) => {
                 self.wait_ended(&ended.place, &ended.stage, &ended.ended_at);
             }
-            Event::V10RoomWaitEnded(ended) => {
+            Event::StageStartDelayEnded(ended) => {
                 self.wait_ended(&ended.place_id, &ended.stage, &ended.at);
             }
             Event::StageStarted(_) | Event::V8StageStarted(_) | Event::V10StageStarted(_) => {
@@ -1415,14 +1412,21 @@ impl Places {
             | Event::V9Known(_)
             | Event::MoveSigned(_)
             | Event::V9LaunchOffered(_)
+            | Event::V10LaunchOffered(_)
+            | Event::V10LaunchDeclined(_)
+            | Event::ElaborationCloseRequested(_)
+            | Event::MemberMessageAnswered(_)
+            | Event::MemberMessageSent(_)
+            | Event::V10MoveMade(_)
+            | Event::QuestionAskedBack(_)
             | Event::MergeCancelRequested(_)
             | Event::MergeRequested(_)
             | Event::MergeStatusChanged(_)
             | Event::V9PlaceEnded(_)
             | Event::V9PlaceLaunched(_)
             | Event::AccountChanged(_)
-            | Event::ActEnded(_)
-            | Event::ActStarted(_)
+            | Event::ExternalCallFinished(_)
+            | Event::ExternalCallStarted(_)
             | Event::AgentDialogClosed(_)
             | Event::AgentDialogOpened(_)
             | Event::AmendmentReceived(_)
@@ -1438,30 +1442,30 @@ impl Places {
             | Event::FinishRequested(_)
             | Event::FixEnded(_)
             | Event::FixLaunched(_)
-            | Event::ForecastChanged(_)
+            | Event::MergeForecastChanged(_)
             | Event::LandingRefused(_)
             | Event::MoveClaimed(_)
             | Event::MoveApplied(_)
             | Event::WorktreeCreated(_)
             | Event::WorktreeRemoved(_)
             | Event::PlaceProblemFound(_)
-            | Event::PlaceTidied(_)
+            | Event::PlaceCleanedUp(_)
             | Event::PromptReceived(_)
             | Event::PromptSent(_)
-            | Event::ReadinessStepFinished(_)
+            | Event::SetupStepFinished(_)
             | Event::RetryRequested(_)
             | Event::RoleWakeFailed(_)
             | Event::RoleWakeFailureEnded(_)
-            | Event::SessionAdded(_)
+            | Event::StageSessionAdded(_)
             | Event::SessionClosed(_)
-            | Event::SessionIdled(_)
+            | Event::SessionWentIdle(_)
             | Event::SessionKeptOpen(_)
             | Event::StageEntered(_)
-            | Event::StageHibernated(_)
-            | Event::StageLimitPassed(_)
+            | Event::SessionHibernated(_)
+            | Event::StageTimeLimitPassed(_)
             | Event::StageRecovered(_)
-            | Event::StageRefused(_)
-            | Event::StageResumed(_)
+            | Event::StageStartRefused(_)
+            | Event::SessionResumed(_)
             | Event::StageStopped(_)
             | Event::StageStuck(_)
             | Event::StartSettingsDiffered(_)
@@ -1469,16 +1473,14 @@ impl Places {
             | Event::SubmissionBlocked(_)
             | Event::SubmissionEnded(_)
             | Event::SubmissionQueued(_)
-            | Event::SubmissionRequested(_)
-            | Event::TakeEnded(_)
-            | Event::TakeQueued(_)
-            | Event::TakeRequested(_)
+            | Event::WorkBecameReadyToSubmit(_)
+            | Event::BaseMergeEnded(_)
+            | Event::BaseMergeQueued(_)
             | Event::TransitionApplied(_)
-            | Event::WaitBegan(_)
+            | Event::WaitStarted(_)
             | Event::WaitChanged(_)
             | Event::WaitEnded(_)
-            | Event::WaitLimitPassed(_)
-            | Event::WaitStalled(_)
+            | Event::WaitOverdue(_)
             | Event::WorkSentBack(_) => {}
             Event::MoveMade(made) => {
                 let Some(place) = self.places.get_mut(made.place.as_str()) else {
@@ -1970,6 +1972,14 @@ fn ended_of(ended: &v1::PlaceEnded) -> EndedFacts {
         reason: None,
         head: None,
     }
+}
+
+/// The lease that gave the place, or none. A launch has an id without a lease
+/// too, so its number alone says whether one did.
+fn lease_of_v10(launched: &v10::PlaceLaunched) -> Option<LeaseFacts> {
+    let number = launched.lease_number.0?;
+    let launch = launched.launch_id.0.clone()?;
+    Some(LeaseFacts { launch, number })
 }
 
 fn launch_of_v10(launched: &v10::PlaceLaunched) -> LaunchFacts {

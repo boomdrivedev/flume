@@ -49,14 +49,14 @@ pub(super) fn acts(events: &[Event], kind: &str) -> Vec<Acted> {
         named.map(Event::args).collect::<Vec<_>>()
     };
     let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_string();
-    let ends = named("v10.ActEnded");
-    named("v10.ActStarted")
+    let ends = named("v10.ExternalCallFinished");
+    named("v10.ExternalCallStarted")
         .iter()
-        .filter(|act| act["kind"] == kind)
+        .filter(|act| act["call_type"] == kind)
         .map(|act| {
-            let end = ends.iter().find(|end| end["act_id"] == act["act_id"]);
+            let end = ends.iter().find(|end| end["call_id"] == act["call_id"]);
             (
-                text(&act["act_id"]),
+                text(&act["call_id"]),
                 act["limit_seconds"].as_u64().unwrap_or_default(),
                 end.map(|end| {
                     (
@@ -671,13 +671,13 @@ fn a_make_that_a_stop_cut_off_is_no_made_place() {
             assert_eq!(asked.await, NEVER_ANSWERS);
             queued.world.host.restart();
             queued.starts_again().await;
-            let mut looked = queued.acts("create_place").await;
+            let mut looked = queued.acts("create_worktree").await;
             for _ in 0..100 {
                 if looked[0].2.is_some() {
                     break;
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                looked = queued.acts("create_place").await;
+                looked = queued.acts("create_worktree").await;
             }
             let (outcome, words) = looked[0].2.clone().expect("the make's end");
             assert_eq!(outcome, "failed", "{words}");

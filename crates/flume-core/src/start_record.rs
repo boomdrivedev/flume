@@ -42,9 +42,15 @@ pub const RECORD_VARIABLE: &str = "FLUME_RECORD";
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 pub const RECIPIENT_VARIABLE: &str = "FLUME_RECIPIENT";
 
+/// The variable giving each agent the correlation id that boom writes on
+/// each version it proposes: the elaboration that its place runs, else the
+/// place's own id
+/// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+pub const CORRELATION_VARIABLE: &str = "BOOM_CORRELATION";
+
 /// Each variable that is one start's alone, so nothing that outlives the
 /// start or is no part of it, as a terminal's server, is started with one.
-pub const OF_ONE_START: [&str; 8] = [
+pub const OF_ONE_START: [&str; 9] = [
     RECIPIENT_VARIABLE,
     AGENT_VARIABLE,
     "FLUME_SECRET",
@@ -53,6 +59,7 @@ pub const OF_ONE_START: [&str; 8] = [
     STAGE_VARIABLE,
     RECORD_VARIABLE,
     CONFLICT_REVISION_VARIABLE,
+    CORRELATION_VARIABLE,
 ];
 
 /// The start's record within its run's folder.

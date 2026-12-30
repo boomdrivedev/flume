@@ -209,7 +209,7 @@ The events of one write for the store of the host SHALL be committed first and t
 
 ### Requirement: Each act has an event before it and one after it
 
-For each act that changes the outside, Flume SHALL commit `ActStarted` before it starts the act, and `ActEnded` with how it ended: done, failed, at its time limit, or not known. Each act SHALL have a time limit. An act that only reads SHALL have no event (`an-act-is-done-only-after-its-event-is-committed`).
+For each act that changes the outside, Flume SHALL commit `ExternalCallStarted` before it starts the act, and `ExternalCallFinished` with how it ended: done, failed, at its time limit, or not known. Each act SHALL have a time limit. An act that only reads SHALL have no event (`an-act-is-done-only-after-its-event-is-committed`).
 
 #### Scenario: A start of an agent
 

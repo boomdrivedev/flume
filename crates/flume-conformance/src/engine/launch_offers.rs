@@ -77,9 +77,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_declined_offer_is_taken_once_it_can_be,
         },
         Scenario {
-            name: "launch offers: a_store_of_no_version_five_is_given_no_decline: a store speaking every version but 5 is given no decline, and the host takes the offer it can run there",
+            name: "launch offers: a_store_of_no_version_ten_is_given_no_decline: a store speaking every version but 10 is given no decline, and the host takes the offer it can run there",
             cites: &["102"],
-            run: a_store_of_no_version_five_is_given_no_decline,
+            run: a_store_of_no_version_ten_is_given_no_decline,
         },
         Scenario {
             name: "launch offers: a_store_as_the_cloud_speaks_it_is_given_a_decline: a store speaking the versions flume-events lists, given an offer of a repository the host keeps no clone of and decided twice, holds one decline of its lease naming the host and repository, and no take",
@@ -90,6 +90,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: the_first_settled_take_launches_its_place: the host's take, once settled, launches one place under the take's id and lease, which status gives",
             cites: &["2", "102"],
             run: the_first_settled_take_launches_its_place,
+        },
+        Scenario {
+            name: "launch offers: an_agent_is_given_its_elaboration: the agent of a place whose offer names an elaboration is given that id as BOOM_CORRELATION, and that of a place whose offer names none is given the place's own id, and each PlaceLaunched names what its offer named",
+            cites: &["102"],
+            run: an_agent_is_given_its_elaboration,
+        },
+        Scenario {
+            name: "launch offers: an_offer_of_another_computer_is_left: an offer that names another computer is neither taken nor declined, also where this host has no clone for it, and one that names this host is taken",
+            cites: &["102"],
+            run: an_offer_of_another_computer_is_left,
         },
         Scenario {
             name: "launch offers: the_first_of_two_settled_takes_launches_its_place: the host's take, settled before another host's take of the same lease, launches one place under the host's take's id",
@@ -588,7 +598,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
             "a branch that flume kept",
             |world| kept_by_hand(world, None).map(drop),
             |_| {},
-            "repository",
+            "blocked",
             "a branch is in the way, and the repository is here",
             "fix/store-drives that flume kept",
         ),
@@ -600,7 +610,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
                 Ok(())
             },
             |_| {},
-            "repository",
+            "blocked",
             "a branch is in the way, and the repository is here",
             "flume did not make it",
         ),
@@ -608,7 +618,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
             "a saved commit",
             |_| Ok(()),
             |offer| offer.saved = Some("5598233e9f0c2b3a5598233e9f0c2b3a5598233e".into()),
-            "repository",
+            "blocked",
             "its saved commit cannot be fetched, and the repository is here",
             "5598233e9f0c2b3a5598233e9f0c2b3a5598233e",
         ),
@@ -621,7 +631,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
                 Ok(())
             },
             |_| {},
-            "repository",
+            "blocked",
             "its base cannot be used, and the repository is here",
             "no such base",
         ),
@@ -632,7 +642,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
                 Ok(())
             },
             |_| {},
-            "repository",
+            "blocked",
             "the repository's settings for flume cannot be used, and the repository is here",
             "a bad table",
         ),
@@ -659,7 +669,7 @@ fn a_decline_says_each_cause_apart(_: &()) -> Outcome {
                 Ok(())
             },
             |offer| offer.kind = "change".into(),
-            "kind",
+            "blocked",
             "a change of its name is in the way or could not be read, and the kind is here",
             "already holds a change named store-drives",
         ),
@@ -805,7 +815,7 @@ fn a_stream_with_a_stage_waiting_has_no_room(_: &()) -> Outcome {
     Ok(())
 }
 
-/// launch-offers' "The same lack, then room".
+/// launch-offers' "The same thing, then room".
 fn a_declined_offer_is_taken_once_it_can_be(_: &()) -> Outcome {
     let world = World::new();
     with_work(&world);
@@ -833,8 +843,8 @@ fn a_declined_offer_is_taken_once_it_can_be(_: &()) -> Outcome {
     Ok(())
 }
 
-/// drive-stores' "A store of every version but 5".
-fn a_store_of_no_version_five_is_given_no_decline(_: &()) -> Outcome {
+/// drive-stores' "A store of every version but 10".
+fn a_store_of_no_version_ten_is_given_no_decline(_: &()) -> Outcome {
     let world = World::new();
     world.offers_drive().speak(&every_version_but(DECLINES));
     world.keep_clone();
@@ -911,15 +921,12 @@ fn launches(world: &World) -> Vec<Event> {
 /// The launch and the number of the lease that an event names, by the names
 /// that its version gives them.
 fn lease_of(event: &Event) -> (Option<String>, Option<i64>) {
+    let args = event.args();
     let (launch, number) = match event.name().starts_with("v10.") {
-        true => ("launch_id", "lease_number"),
-        false => ("launch", "number"),
+        true => (&args["launch_id"], &args["lease_number"]),
+        false => (&args["lease"]["launch"], &args["lease"]["number"]),
     };
-    let lease = &event.args()["lease"];
-    (
-        lease[launch].as_str().map(str::to_string),
-        lease[number].as_i64(),
-    )
+    (launch.as_str().map(str::to_string), number.as_i64())
 }
 
 /// The lease `number` of `launch`.
@@ -1190,6 +1197,65 @@ fn a_place_from_an_offer_names_no_recipient(_: &()) -> Outcome {
         None,
         "where its recipients came from"
     );
+    Ok(())
+}
+
+/// launch-offers' "Another computer's offer, and this one's".
+fn an_offer_of_another_computer_is_left(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let named = |launch: &str, host: &str, repository: &str| {
+        world.bring_offer(&offer(&world, launch, |offer| {
+            offer.elaboration = Some(Some(ELABORATION.into()));
+            offer.host = Some(host.into());
+            offer.repository = repository.into();
+            offer.name = launch.into();
+        }));
+    };
+    named("launch-theirs", OTHER_HOST, "acme/atlas");
+    named("launch-gone", OTHER_HOST, "acme/gone");
+    named("launch-ours", HOST_ID, "acme/atlas");
+    let decided = world.decide_offers()?;
+    ensure!(decided.left.is_empty(), "left: {:?}", decided.left);
+    ensure_eq!(world.declines(), vec![], "the declines");
+    let takes: Vec<String> = world.takes().into_iter().map(|take| take.0).collect();
+    ensure_eq!(takes, vec!["launch-ours".to_string()], "the takes");
+    Ok(())
+}
+
+/// The elaboration that an offer names.
+const ELABORATION: &str = "5e0c3b1f9a2d47c8b6e1d0a4f7c92b35";
+
+/// start-integrity's "An elaboration's agent, and another's".
+fn an_agent_is_given_its_elaboration(_: &()) -> Outcome {
+    for elaboration in [Some(ELABORATION), None] {
+        let world = World::new();
+        world.keep_clone();
+        world.bring_offer(&offer(&world, "launch-a", |offer| {
+            offer.elaboration = Some(elaboration.map(str::to_string));
+        }));
+        world.decide_offers()?;
+        world.decide_offers()?;
+        let id = World::id("fix", "store-drives");
+        world.settle(&id);
+        let own = world.status(&id)?.store_id.ok_or("no store_id")?;
+        let identity = World::identity("fix", "store-drives", "code", 1);
+        let (command, _) = world.terminal.opened(&identity).ok_or("no agent opened")?;
+        ensure_eq!(
+            command.env.get(flume_core::CORRELATION_VARIABLE).cloned(),
+            Some(elaboration.map_or(own, str::to_string)),
+            "the agent's BOOM_CORRELATION"
+        );
+        let named: Vec<Option<String>> = launches(&world)
+            .iter()
+            .map(|event| event.args()["elaboration"].as_str().map(str::to_string))
+            .collect();
+        ensure_eq!(
+            named,
+            vec![elaboration.map(str::to_string)],
+            "the elaboration that PlaceLaunched names"
+        );
+    }
     Ok(())
 }
 
@@ -2179,7 +2245,7 @@ fn another_computer_takes_a_base_place_up(_: &()) -> Outcome {
             let declines = world.declines();
             ensure!(
                 matches!(declines.as_slice(), [(_, 2, _, lack, words)]
-                    if lack == "repository" && words.contains("train/spring")),
+                    if lack == "blocked" && words.contains("train/spring")),
                 "the declines: {declines:?}"
             );
         }
@@ -2351,7 +2417,7 @@ fn a_branch_of_other_work_moves_aside(_: &()) -> Outcome {
             let declines = world.declines();
             ensure!(
                 matches!(declines.as_slice(), [(_, 1, _, lack, words)]
-                    if lack == "repository" && words.contains(branch)),
+                    if lack == "blocked" && words.contains(branch)),
                 "the declines: {declines:?}"
             );
             continue;
@@ -2391,7 +2457,7 @@ fn an_offer_of_no_planned_work_moves_nothing(_: &()) -> Outcome {
         let declines = world.declines();
         ensure!(
             matches!(declines.as_slice(), [(_, 1, _, lack, words)]
-                if lack == "repository" && words.contains(&head.0)),
+                if lack == "blocked" && words.contains(&head.0)),
             "the declines: {declines:?}"
         );
         let now = world.git.branch_head(REPOSITORY, "fix/store-drives");
@@ -2459,7 +2525,7 @@ fn a_branch_of_no_work_of_the_drive_is_never_moved(_: &()) -> Outcome {
         let declines = world.declines();
         ensure!(
             matches!(declines.as_slice(), [(launch, 1, _, lack, words)]
-                if launch == "launch-b" && lack == "repository"
+                if launch == "launch-b" && lack == "blocked"
                     && words.contains(branch) && words.contains(&head.0)),
             "{left_by}: the declines: {declines:?}"
         );
@@ -2609,7 +2675,7 @@ fn an_offer_of_a_saved_commit_is_declined(_: &()) -> Outcome {
     let declines = world.declines();
     ensure!(
         matches!(declines.as_slice(), [(launch, 1, _, lack, words)]
-            if launch == "launch-b" && lack == "repository" && words.contains(saved)),
+            if launch == "launch-b" && lack == "blocked" && words.contains(saved)),
         "the declines: {declines:?}"
     );
     let now = world.git.branch_head(REPOSITORY, "fix/store-drives");

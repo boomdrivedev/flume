@@ -183,7 +183,9 @@ fn submitted_by(asker: &str, events: &[Event]) -> bool {
     let (mut asked, mut submits) = (false, 0);
     for event in events {
         let submit = match event {
-            Event::RetryRequested(of) if matches!(of.target, v10::RetryTarget::Submission) => {
+            Event::RetryRequested(of)
+                if matches!(of.retry_target, v10::RetryTarget::Submission) =>
+            {
                 asked = of.cause.starts_with(asker);
                 continue;
             }

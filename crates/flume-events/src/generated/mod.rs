@@ -56,8 +56,6 @@ pub const NAMES: &[&str] = &[
     "v9.PlaceEnded",
     "v9.PlaceLaunched",
     "v10.AccountChanged",
-    "v10.ActEnded",
-    "v10.ActStarted",
     "v10.AgentDialogClosed",
     "v10.AgentDialogOpened",
     "v10.AgentOpened",
@@ -65,6 +63,8 @@ pub const NAMES: &[&str] = &[
     "v10.AmendmentKept",
     "v10.AmendmentReceived",
     "v10.AnswerReceived",
+    "v10.BaseMergeEnded",
+    "v10.BaseMergeQueued",
     "v10.BaseRevisionChanged",
     "v10.BranchHeadMoved",
     "v10.CheckoutAdded",
@@ -72,58 +72,63 @@ pub const NAMES: &[&str] = &[
     "v10.CheckoutMoved",
     "v10.ConversationCarryFailed",
     "v10.DecisionAnswered",
+    "v10.ElaborationCloseRequested",
+    "v10.ExternalCallFinished",
+    "v10.ExternalCallStarted",
     "v10.FinishRequested",
     "v10.FixEnded",
     "v10.FixLaunched",
-    "v10.ForecastChanged",
     "v10.LandingRefused",
+    "v10.LaunchDeclined",
+    "v10.LaunchOffered",
+    "v10.MemberMessageAnswered",
+    "v10.MemberMessageSent",
+    "v10.MergeForecastChanged",
     "v10.MoveApplied",
     "v10.MoveClaimed",
+    "v10.MoveMade",
+    "v10.PlaceCleanedUp",
     "v10.PlaceEnded",
     "v10.PlaceLaunched",
     "v10.PlacePriorityChanged",
     "v10.PlaceProblemFound",
     "v10.PlaceStreamChanged",
-    "v10.PlaceTidied",
     "v10.PromptReceived",
     "v10.PromptSent",
     "v10.QuestionAnswered",
     "v10.QuestionAsked",
-    "v10.ReadinessStepFinished",
+    "v10.QuestionAskedBack",
     "v10.RetryRequested",
     "v10.RoleWakeFailed",
     "v10.RoleWakeFailureEnded",
-    "v10.RoomWaitBegan",
-    "v10.RoomWaitEnded",
-    "v10.SessionAdded",
     "v10.SessionClosed",
-    "v10.SessionIdled",
+    "v10.SessionHibernated",
     "v10.SessionKeptOpen",
+    "v10.SessionResumed",
+    "v10.SessionWentIdle",
+    "v10.SetupStepFinished",
     "v10.StageEnded",
     "v10.StageEntered",
-    "v10.StageHibernated",
-    "v10.StageLimitPassed",
     "v10.StageRecovered",
-    "v10.StageRefused",
-    "v10.StageResumed",
+    "v10.StageSessionAdded",
+    "v10.StageStartDelayEnded",
+    "v10.StageStartDelayed",
+    "v10.StageStartRefused",
     "v10.StageStarted",
     "v10.StageStopped",
     "v10.StageStuck",
+    "v10.StageTimeLimitPassed",
     "v10.StartSettingsDiffered",
     "v10.StopRequested",
     "v10.SubmissionBlocked",
     "v10.SubmissionEnded",
     "v10.SubmissionQueued",
-    "v10.SubmissionRequested",
-    "v10.TakeEnded",
-    "v10.TakeQueued",
-    "v10.TakeRequested",
     "v10.TransitionApplied",
-    "v10.WaitBegan",
     "v10.WaitChanged",
     "v10.WaitEnded",
-    "v10.WaitLimitPassed",
-    "v10.WaitStalled",
+    "v10.WaitOverdue",
+    "v10.WaitStarted",
+    "v10.WorkBecameReadyToSubmit",
     "v10.WorkSentBack",
     "v10.WorktreeCreated",
     "v10.WorktreeRemoved",
@@ -168,7 +173,7 @@ pub const SKIPPABLE: &[&str] = &[
     "v10.CheckoutMoveFailed",
     "v10.RoleWakeFailed",
     "v10.RoleWakeFailureEnded",
-    "v10.StageLimitPassed",
+    "v10.StageTimeLimitPassed",
 ];
 /// Each event of each version: `<Name>` in the lowest version that
 /// holds `<Name>`, and `V<N><Name>` in each later version `<N>`.
@@ -215,8 +220,6 @@ pub enum Event {
     V9PlaceEnded(v9::PlaceEnded),
     V9PlaceLaunched(v9::PlaceLaunched),
     AccountChanged(v10::AccountChanged),
-    ActEnded(v10::ActEnded),
-    ActStarted(v10::ActStarted),
     AgentDialogClosed(v10::AgentDialogClosed),
     AgentDialogOpened(v10::AgentDialogOpened),
     AgentOpened(v10::AgentOpened),
@@ -224,6 +227,8 @@ pub enum Event {
     AmendmentKept(v10::AmendmentKept),
     AmendmentReceived(v10::AmendmentReceived),
     AnswerReceived(v10::AnswerReceived),
+    BaseMergeEnded(v10::BaseMergeEnded),
+    BaseMergeQueued(v10::BaseMergeQueued),
     BaseRevisionChanged(v10::BaseRevisionChanged),
     BranchHeadMoved(v10::BranchHeadMoved),
     CheckoutAdded(v10::CheckoutAdded),
@@ -231,58 +236,63 @@ pub enum Event {
     CheckoutMoved(v10::CheckoutMoved),
     ConversationCarryFailed(v10::ConversationCarryFailed),
     DecisionAnswered(v10::DecisionAnswered),
+    ElaborationCloseRequested(v10::ElaborationCloseRequested),
+    ExternalCallFinished(v10::ExternalCallFinished),
+    ExternalCallStarted(v10::ExternalCallStarted),
     FinishRequested(v10::FinishRequested),
     FixEnded(v10::FixEnded),
     FixLaunched(v10::FixLaunched),
-    ForecastChanged(v10::ForecastChanged),
     LandingRefused(v10::LandingRefused),
+    V10LaunchDeclined(v10::LaunchDeclined),
+    V10LaunchOffered(v10::LaunchOffered),
+    MemberMessageAnswered(v10::MemberMessageAnswered),
+    MemberMessageSent(v10::MemberMessageSent),
+    MergeForecastChanged(v10::MergeForecastChanged),
     MoveApplied(v10::MoveApplied),
     MoveClaimed(v10::MoveClaimed),
+    V10MoveMade(v10::MoveMade),
+    PlaceCleanedUp(v10::PlaceCleanedUp),
     V10PlaceEnded(v10::PlaceEnded),
     V10PlaceLaunched(v10::PlaceLaunched),
     V10PlacePriorityChanged(v10::PlacePriorityChanged),
     PlaceProblemFound(v10::PlaceProblemFound),
     PlaceStreamChanged(v10::PlaceStreamChanged),
-    PlaceTidied(v10::PlaceTidied),
     PromptReceived(v10::PromptReceived),
     PromptSent(v10::PromptSent),
     V10QuestionAnswered(v10::QuestionAnswered),
     V10QuestionAsked(v10::QuestionAsked),
-    ReadinessStepFinished(v10::ReadinessStepFinished),
+    QuestionAskedBack(v10::QuestionAskedBack),
     RetryRequested(v10::RetryRequested),
     RoleWakeFailed(v10::RoleWakeFailed),
     RoleWakeFailureEnded(v10::RoleWakeFailureEnded),
-    V10RoomWaitBegan(v10::RoomWaitBegan),
-    V10RoomWaitEnded(v10::RoomWaitEnded),
-    SessionAdded(v10::SessionAdded),
     SessionClosed(v10::SessionClosed),
-    SessionIdled(v10::SessionIdled),
+    SessionHibernated(v10::SessionHibernated),
     SessionKeptOpen(v10::SessionKeptOpen),
+    SessionResumed(v10::SessionResumed),
+    SessionWentIdle(v10::SessionWentIdle),
+    SetupStepFinished(v10::SetupStepFinished),
     V10StageEnded(v10::StageEnded),
     StageEntered(v10::StageEntered),
-    StageHibernated(v10::StageHibernated),
-    StageLimitPassed(v10::StageLimitPassed),
     StageRecovered(v10::StageRecovered),
-    StageRefused(v10::StageRefused),
-    StageResumed(v10::StageResumed),
+    StageSessionAdded(v10::StageSessionAdded),
+    StageStartDelayEnded(v10::StageStartDelayEnded),
+    StageStartDelayed(v10::StageStartDelayed),
+    StageStartRefused(v10::StageStartRefused),
     V10StageStarted(v10::StageStarted),
     StageStopped(v10::StageStopped),
     StageStuck(v10::StageStuck),
+    StageTimeLimitPassed(v10::StageTimeLimitPassed),
     StartSettingsDiffered(v10::StartSettingsDiffered),
     StopRequested(v10::StopRequested),
     SubmissionBlocked(v10::SubmissionBlocked),
     SubmissionEnded(v10::SubmissionEnded),
     SubmissionQueued(v10::SubmissionQueued),
-    SubmissionRequested(v10::SubmissionRequested),
-    TakeEnded(v10::TakeEnded),
-    TakeQueued(v10::TakeQueued),
-    TakeRequested(v10::TakeRequested),
     TransitionApplied(v10::TransitionApplied),
-    WaitBegan(v10::WaitBegan),
     WaitChanged(v10::WaitChanged),
     WaitEnded(v10::WaitEnded),
-    WaitLimitPassed(v10::WaitLimitPassed),
-    WaitStalled(v10::WaitStalled),
+    WaitOverdue(v10::WaitOverdue),
+    WaitStarted(v10::WaitStarted),
+    WorkBecameReadyToSubmit(v10::WorkBecameReadyToSubmit),
     WorkSentBack(v10::WorkSentBack),
     WorktreeCreated(v10::WorktreeCreated),
     WorktreeRemoved(v10::WorktreeRemoved),
@@ -492,16 +502,6 @@ impl ::std::convert::From<v10::AccountChanged> for Event {
         Event::AccountChanged(event)
     }
 }
-impl ::std::convert::From<v10::ActEnded> for Event {
-    fn from(event: v10::ActEnded) -> Self {
-        Event::ActEnded(event)
-    }
-}
-impl ::std::convert::From<v10::ActStarted> for Event {
-    fn from(event: v10::ActStarted) -> Self {
-        Event::ActStarted(event)
-    }
-}
 impl ::std::convert::From<v10::AgentDialogClosed> for Event {
     fn from(event: v10::AgentDialogClosed) -> Self {
         Event::AgentDialogClosed(event)
@@ -535,6 +535,16 @@ impl ::std::convert::From<v10::AmendmentReceived> for Event {
 impl ::std::convert::From<v10::AnswerReceived> for Event {
     fn from(event: v10::AnswerReceived) -> Self {
         Event::AnswerReceived(event)
+    }
+}
+impl ::std::convert::From<v10::BaseMergeEnded> for Event {
+    fn from(event: v10::BaseMergeEnded) -> Self {
+        Event::BaseMergeEnded(event)
+    }
+}
+impl ::std::convert::From<v10::BaseMergeQueued> for Event {
+    fn from(event: v10::BaseMergeQueued) -> Self {
+        Event::BaseMergeQueued(event)
     }
 }
 impl ::std::convert::From<v10::BaseRevisionChanged> for Event {
@@ -572,6 +582,21 @@ impl ::std::convert::From<v10::DecisionAnswered> for Event {
         Event::DecisionAnswered(event)
     }
 }
+impl ::std::convert::From<v10::ElaborationCloseRequested> for Event {
+    fn from(event: v10::ElaborationCloseRequested) -> Self {
+        Event::ElaborationCloseRequested(event)
+    }
+}
+impl ::std::convert::From<v10::ExternalCallFinished> for Event {
+    fn from(event: v10::ExternalCallFinished) -> Self {
+        Event::ExternalCallFinished(event)
+    }
+}
+impl ::std::convert::From<v10::ExternalCallStarted> for Event {
+    fn from(event: v10::ExternalCallStarted) -> Self {
+        Event::ExternalCallStarted(event)
+    }
+}
 impl ::std::convert::From<v10::FinishRequested> for Event {
     fn from(event: v10::FinishRequested) -> Self {
         Event::FinishRequested(event)
@@ -587,14 +612,34 @@ impl ::std::convert::From<v10::FixLaunched> for Event {
         Event::FixLaunched(event)
     }
 }
-impl ::std::convert::From<v10::ForecastChanged> for Event {
-    fn from(event: v10::ForecastChanged) -> Self {
-        Event::ForecastChanged(event)
-    }
-}
 impl ::std::convert::From<v10::LandingRefused> for Event {
     fn from(event: v10::LandingRefused) -> Self {
         Event::LandingRefused(event)
+    }
+}
+impl ::std::convert::From<v10::LaunchDeclined> for Event {
+    fn from(event: v10::LaunchDeclined) -> Self {
+        Event::V10LaunchDeclined(event)
+    }
+}
+impl ::std::convert::From<v10::LaunchOffered> for Event {
+    fn from(event: v10::LaunchOffered) -> Self {
+        Event::V10LaunchOffered(event)
+    }
+}
+impl ::std::convert::From<v10::MemberMessageAnswered> for Event {
+    fn from(event: v10::MemberMessageAnswered) -> Self {
+        Event::MemberMessageAnswered(event)
+    }
+}
+impl ::std::convert::From<v10::MemberMessageSent> for Event {
+    fn from(event: v10::MemberMessageSent) -> Self {
+        Event::MemberMessageSent(event)
+    }
+}
+impl ::std::convert::From<v10::MergeForecastChanged> for Event {
+    fn from(event: v10::MergeForecastChanged) -> Self {
+        Event::MergeForecastChanged(event)
     }
 }
 impl ::std::convert::From<v10::MoveApplied> for Event {
@@ -605,6 +650,16 @@ impl ::std::convert::From<v10::MoveApplied> for Event {
 impl ::std::convert::From<v10::MoveClaimed> for Event {
     fn from(event: v10::MoveClaimed) -> Self {
         Event::MoveClaimed(event)
+    }
+}
+impl ::std::convert::From<v10::MoveMade> for Event {
+    fn from(event: v10::MoveMade) -> Self {
+        Event::V10MoveMade(event)
+    }
+}
+impl ::std::convert::From<v10::PlaceCleanedUp> for Event {
+    fn from(event: v10::PlaceCleanedUp) -> Self {
+        Event::PlaceCleanedUp(event)
     }
 }
 impl ::std::convert::From<v10::PlaceEnded> for Event {
@@ -632,11 +687,6 @@ impl ::std::convert::From<v10::PlaceStreamChanged> for Event {
         Event::PlaceStreamChanged(event)
     }
 }
-impl ::std::convert::From<v10::PlaceTidied> for Event {
-    fn from(event: v10::PlaceTidied) -> Self {
-        Event::PlaceTidied(event)
-    }
-}
 impl ::std::convert::From<v10::PromptReceived> for Event {
     fn from(event: v10::PromptReceived) -> Self {
         Event::PromptReceived(event)
@@ -657,9 +707,9 @@ impl ::std::convert::From<v10::QuestionAsked> for Event {
         Event::V10QuestionAsked(event)
     }
 }
-impl ::std::convert::From<v10::ReadinessStepFinished> for Event {
-    fn from(event: v10::ReadinessStepFinished) -> Self {
-        Event::ReadinessStepFinished(event)
+impl ::std::convert::From<v10::QuestionAskedBack> for Event {
+    fn from(event: v10::QuestionAskedBack) -> Self {
+        Event::QuestionAskedBack(event)
     }
 }
 impl ::std::convert::From<v10::RetryRequested> for Event {
@@ -677,34 +727,34 @@ impl ::std::convert::From<v10::RoleWakeFailureEnded> for Event {
         Event::RoleWakeFailureEnded(event)
     }
 }
-impl ::std::convert::From<v10::RoomWaitBegan> for Event {
-    fn from(event: v10::RoomWaitBegan) -> Self {
-        Event::V10RoomWaitBegan(event)
-    }
-}
-impl ::std::convert::From<v10::RoomWaitEnded> for Event {
-    fn from(event: v10::RoomWaitEnded) -> Self {
-        Event::V10RoomWaitEnded(event)
-    }
-}
-impl ::std::convert::From<v10::SessionAdded> for Event {
-    fn from(event: v10::SessionAdded) -> Self {
-        Event::SessionAdded(event)
-    }
-}
 impl ::std::convert::From<v10::SessionClosed> for Event {
     fn from(event: v10::SessionClosed) -> Self {
         Event::SessionClosed(event)
     }
 }
-impl ::std::convert::From<v10::SessionIdled> for Event {
-    fn from(event: v10::SessionIdled) -> Self {
-        Event::SessionIdled(event)
+impl ::std::convert::From<v10::SessionHibernated> for Event {
+    fn from(event: v10::SessionHibernated) -> Self {
+        Event::SessionHibernated(event)
     }
 }
 impl ::std::convert::From<v10::SessionKeptOpen> for Event {
     fn from(event: v10::SessionKeptOpen) -> Self {
         Event::SessionKeptOpen(event)
+    }
+}
+impl ::std::convert::From<v10::SessionResumed> for Event {
+    fn from(event: v10::SessionResumed) -> Self {
+        Event::SessionResumed(event)
+    }
+}
+impl ::std::convert::From<v10::SessionWentIdle> for Event {
+    fn from(event: v10::SessionWentIdle) -> Self {
+        Event::SessionWentIdle(event)
+    }
+}
+impl ::std::convert::From<v10::SetupStepFinished> for Event {
+    fn from(event: v10::SetupStepFinished) -> Self {
+        Event::SetupStepFinished(event)
     }
 }
 impl ::std::convert::From<v10::StageEnded> for Event {
@@ -717,29 +767,29 @@ impl ::std::convert::From<v10::StageEntered> for Event {
         Event::StageEntered(event)
     }
 }
-impl ::std::convert::From<v10::StageHibernated> for Event {
-    fn from(event: v10::StageHibernated) -> Self {
-        Event::StageHibernated(event)
-    }
-}
-impl ::std::convert::From<v10::StageLimitPassed> for Event {
-    fn from(event: v10::StageLimitPassed) -> Self {
-        Event::StageLimitPassed(event)
-    }
-}
 impl ::std::convert::From<v10::StageRecovered> for Event {
     fn from(event: v10::StageRecovered) -> Self {
         Event::StageRecovered(event)
     }
 }
-impl ::std::convert::From<v10::StageRefused> for Event {
-    fn from(event: v10::StageRefused) -> Self {
-        Event::StageRefused(event)
+impl ::std::convert::From<v10::StageSessionAdded> for Event {
+    fn from(event: v10::StageSessionAdded) -> Self {
+        Event::StageSessionAdded(event)
     }
 }
-impl ::std::convert::From<v10::StageResumed> for Event {
-    fn from(event: v10::StageResumed) -> Self {
-        Event::StageResumed(event)
+impl ::std::convert::From<v10::StageStartDelayEnded> for Event {
+    fn from(event: v10::StageStartDelayEnded) -> Self {
+        Event::StageStartDelayEnded(event)
+    }
+}
+impl ::std::convert::From<v10::StageStartDelayed> for Event {
+    fn from(event: v10::StageStartDelayed) -> Self {
+        Event::StageStartDelayed(event)
+    }
+}
+impl ::std::convert::From<v10::StageStartRefused> for Event {
+    fn from(event: v10::StageStartRefused) -> Self {
+        Event::StageStartRefused(event)
     }
 }
 impl ::std::convert::From<v10::StageStarted> for Event {
@@ -755,6 +805,11 @@ impl ::std::convert::From<v10::StageStopped> for Event {
 impl ::std::convert::From<v10::StageStuck> for Event {
     fn from(event: v10::StageStuck) -> Self {
         Event::StageStuck(event)
+    }
+}
+impl ::std::convert::From<v10::StageTimeLimitPassed> for Event {
+    fn from(event: v10::StageTimeLimitPassed) -> Self {
+        Event::StageTimeLimitPassed(event)
     }
 }
 impl ::std::convert::From<v10::StartSettingsDiffered> for Event {
@@ -782,34 +837,9 @@ impl ::std::convert::From<v10::SubmissionQueued> for Event {
         Event::SubmissionQueued(event)
     }
 }
-impl ::std::convert::From<v10::SubmissionRequested> for Event {
-    fn from(event: v10::SubmissionRequested) -> Self {
-        Event::SubmissionRequested(event)
-    }
-}
-impl ::std::convert::From<v10::TakeEnded> for Event {
-    fn from(event: v10::TakeEnded) -> Self {
-        Event::TakeEnded(event)
-    }
-}
-impl ::std::convert::From<v10::TakeQueued> for Event {
-    fn from(event: v10::TakeQueued) -> Self {
-        Event::TakeQueued(event)
-    }
-}
-impl ::std::convert::From<v10::TakeRequested> for Event {
-    fn from(event: v10::TakeRequested) -> Self {
-        Event::TakeRequested(event)
-    }
-}
 impl ::std::convert::From<v10::TransitionApplied> for Event {
     fn from(event: v10::TransitionApplied) -> Self {
         Event::TransitionApplied(event)
-    }
-}
-impl ::std::convert::From<v10::WaitBegan> for Event {
-    fn from(event: v10::WaitBegan) -> Self {
-        Event::WaitBegan(event)
     }
 }
 impl ::std::convert::From<v10::WaitChanged> for Event {
@@ -822,14 +852,19 @@ impl ::std::convert::From<v10::WaitEnded> for Event {
         Event::WaitEnded(event)
     }
 }
-impl ::std::convert::From<v10::WaitLimitPassed> for Event {
-    fn from(event: v10::WaitLimitPassed) -> Self {
-        Event::WaitLimitPassed(event)
+impl ::std::convert::From<v10::WaitOverdue> for Event {
+    fn from(event: v10::WaitOverdue) -> Self {
+        Event::WaitOverdue(event)
     }
 }
-impl ::std::convert::From<v10::WaitStalled> for Event {
-    fn from(event: v10::WaitStalled) -> Self {
-        Event::WaitStalled(event)
+impl ::std::convert::From<v10::WaitStarted> for Event {
+    fn from(event: v10::WaitStarted) -> Self {
+        Event::WaitStarted(event)
+    }
+}
+impl ::std::convert::From<v10::WorkBecameReadyToSubmit> for Event {
+    fn from(event: v10::WorkBecameReadyToSubmit) -> Self {
+        Event::WorkBecameReadyToSubmit(event)
     }
 }
 impl ::std::convert::From<v10::WorkSentBack> for Event {
@@ -895,8 +930,6 @@ impl Event {
             Event::V9PlaceEnded(_) => "v9.PlaceEnded",
             Event::V9PlaceLaunched(_) => "v9.PlaceLaunched",
             Event::AccountChanged(_) => "v10.AccountChanged",
-            Event::ActEnded(_) => "v10.ActEnded",
-            Event::ActStarted(_) => "v10.ActStarted",
             Event::AgentDialogClosed(_) => "v10.AgentDialogClosed",
             Event::AgentDialogOpened(_) => "v10.AgentDialogOpened",
             Event::AgentOpened(_) => "v10.AgentOpened",
@@ -904,6 +937,8 @@ impl Event {
             Event::AmendmentKept(_) => "v10.AmendmentKept",
             Event::AmendmentReceived(_) => "v10.AmendmentReceived",
             Event::AnswerReceived(_) => "v10.AnswerReceived",
+            Event::BaseMergeEnded(_) => "v10.BaseMergeEnded",
+            Event::BaseMergeQueued(_) => "v10.BaseMergeQueued",
             Event::BaseRevisionChanged(_) => "v10.BaseRevisionChanged",
             Event::BranchHeadMoved(_) => "v10.BranchHeadMoved",
             Event::CheckoutAdded(_) => "v10.CheckoutAdded",
@@ -911,58 +946,63 @@ impl Event {
             Event::CheckoutMoved(_) => "v10.CheckoutMoved",
             Event::ConversationCarryFailed(_) => "v10.ConversationCarryFailed",
             Event::DecisionAnswered(_) => "v10.DecisionAnswered",
+            Event::ElaborationCloseRequested(_) => "v10.ElaborationCloseRequested",
+            Event::ExternalCallFinished(_) => "v10.ExternalCallFinished",
+            Event::ExternalCallStarted(_) => "v10.ExternalCallStarted",
             Event::FinishRequested(_) => "v10.FinishRequested",
             Event::FixEnded(_) => "v10.FixEnded",
             Event::FixLaunched(_) => "v10.FixLaunched",
-            Event::ForecastChanged(_) => "v10.ForecastChanged",
             Event::LandingRefused(_) => "v10.LandingRefused",
+            Event::V10LaunchDeclined(_) => "v10.LaunchDeclined",
+            Event::V10LaunchOffered(_) => "v10.LaunchOffered",
+            Event::MemberMessageAnswered(_) => "v10.MemberMessageAnswered",
+            Event::MemberMessageSent(_) => "v10.MemberMessageSent",
+            Event::MergeForecastChanged(_) => "v10.MergeForecastChanged",
             Event::MoveApplied(_) => "v10.MoveApplied",
             Event::MoveClaimed(_) => "v10.MoveClaimed",
+            Event::V10MoveMade(_) => "v10.MoveMade",
+            Event::PlaceCleanedUp(_) => "v10.PlaceCleanedUp",
             Event::V10PlaceEnded(_) => "v10.PlaceEnded",
             Event::V10PlaceLaunched(_) => "v10.PlaceLaunched",
             Event::V10PlacePriorityChanged(_) => "v10.PlacePriorityChanged",
             Event::PlaceProblemFound(_) => "v10.PlaceProblemFound",
             Event::PlaceStreamChanged(_) => "v10.PlaceStreamChanged",
-            Event::PlaceTidied(_) => "v10.PlaceTidied",
             Event::PromptReceived(_) => "v10.PromptReceived",
             Event::PromptSent(_) => "v10.PromptSent",
             Event::V10QuestionAnswered(_) => "v10.QuestionAnswered",
             Event::V10QuestionAsked(_) => "v10.QuestionAsked",
-            Event::ReadinessStepFinished(_) => "v10.ReadinessStepFinished",
+            Event::QuestionAskedBack(_) => "v10.QuestionAskedBack",
             Event::RetryRequested(_) => "v10.RetryRequested",
             Event::RoleWakeFailed(_) => "v10.RoleWakeFailed",
             Event::RoleWakeFailureEnded(_) => "v10.RoleWakeFailureEnded",
-            Event::V10RoomWaitBegan(_) => "v10.RoomWaitBegan",
-            Event::V10RoomWaitEnded(_) => "v10.RoomWaitEnded",
-            Event::SessionAdded(_) => "v10.SessionAdded",
             Event::SessionClosed(_) => "v10.SessionClosed",
-            Event::SessionIdled(_) => "v10.SessionIdled",
+            Event::SessionHibernated(_) => "v10.SessionHibernated",
             Event::SessionKeptOpen(_) => "v10.SessionKeptOpen",
+            Event::SessionResumed(_) => "v10.SessionResumed",
+            Event::SessionWentIdle(_) => "v10.SessionWentIdle",
+            Event::SetupStepFinished(_) => "v10.SetupStepFinished",
             Event::V10StageEnded(_) => "v10.StageEnded",
             Event::StageEntered(_) => "v10.StageEntered",
-            Event::StageHibernated(_) => "v10.StageHibernated",
-            Event::StageLimitPassed(_) => "v10.StageLimitPassed",
             Event::StageRecovered(_) => "v10.StageRecovered",
-            Event::StageRefused(_) => "v10.StageRefused",
-            Event::StageResumed(_) => "v10.StageResumed",
+            Event::StageSessionAdded(_) => "v10.StageSessionAdded",
+            Event::StageStartDelayEnded(_) => "v10.StageStartDelayEnded",
+            Event::StageStartDelayed(_) => "v10.StageStartDelayed",
+            Event::StageStartRefused(_) => "v10.StageStartRefused",
             Event::V10StageStarted(_) => "v10.StageStarted",
             Event::StageStopped(_) => "v10.StageStopped",
             Event::StageStuck(_) => "v10.StageStuck",
+            Event::StageTimeLimitPassed(_) => "v10.StageTimeLimitPassed",
             Event::StartSettingsDiffered(_) => "v10.StartSettingsDiffered",
             Event::StopRequested(_) => "v10.StopRequested",
             Event::SubmissionBlocked(_) => "v10.SubmissionBlocked",
             Event::SubmissionEnded(_) => "v10.SubmissionEnded",
             Event::SubmissionQueued(_) => "v10.SubmissionQueued",
-            Event::SubmissionRequested(_) => "v10.SubmissionRequested",
-            Event::TakeEnded(_) => "v10.TakeEnded",
-            Event::TakeQueued(_) => "v10.TakeQueued",
-            Event::TakeRequested(_) => "v10.TakeRequested",
             Event::TransitionApplied(_) => "v10.TransitionApplied",
-            Event::WaitBegan(_) => "v10.WaitBegan",
             Event::WaitChanged(_) => "v10.WaitChanged",
             Event::WaitEnded(_) => "v10.WaitEnded",
-            Event::WaitLimitPassed(_) => "v10.WaitLimitPassed",
-            Event::WaitStalled(_) => "v10.WaitStalled",
+            Event::WaitOverdue(_) => "v10.WaitOverdue",
+            Event::WaitStarted(_) => "v10.WaitStarted",
+            Event::WorkBecameReadyToSubmit(_) => "v10.WorkBecameReadyToSubmit",
             Event::WorkSentBack(_) => "v10.WorkSentBack",
             Event::WorktreeCreated(_) => "v10.WorktreeCreated",
             Event::WorktreeRemoved(_) => "v10.WorktreeRemoved",
@@ -1012,8 +1052,6 @@ impl Event {
             Event::V9PlaceEnded(_) => 9,
             Event::V9PlaceLaunched(_) => 9,
             Event::AccountChanged(_) => 10,
-            Event::ActEnded(_) => 10,
-            Event::ActStarted(_) => 10,
             Event::AgentDialogClosed(_) => 10,
             Event::AgentDialogOpened(_) => 10,
             Event::AgentOpened(_) => 10,
@@ -1021,6 +1059,8 @@ impl Event {
             Event::AmendmentKept(_) => 10,
             Event::AmendmentReceived(_) => 10,
             Event::AnswerReceived(_) => 10,
+            Event::BaseMergeEnded(_) => 10,
+            Event::BaseMergeQueued(_) => 10,
             Event::BaseRevisionChanged(_) => 10,
             Event::BranchHeadMoved(_) => 10,
             Event::CheckoutAdded(_) => 10,
@@ -1028,58 +1068,63 @@ impl Event {
             Event::CheckoutMoved(_) => 10,
             Event::ConversationCarryFailed(_) => 10,
             Event::DecisionAnswered(_) => 10,
+            Event::ElaborationCloseRequested(_) => 10,
+            Event::ExternalCallFinished(_) => 10,
+            Event::ExternalCallStarted(_) => 10,
             Event::FinishRequested(_) => 10,
             Event::FixEnded(_) => 10,
             Event::FixLaunched(_) => 10,
-            Event::ForecastChanged(_) => 10,
             Event::LandingRefused(_) => 10,
+            Event::V10LaunchDeclined(_) => 10,
+            Event::V10LaunchOffered(_) => 10,
+            Event::MemberMessageAnswered(_) => 10,
+            Event::MemberMessageSent(_) => 10,
+            Event::MergeForecastChanged(_) => 10,
             Event::MoveApplied(_) => 10,
             Event::MoveClaimed(_) => 10,
+            Event::V10MoveMade(_) => 10,
+            Event::PlaceCleanedUp(_) => 10,
             Event::V10PlaceEnded(_) => 10,
             Event::V10PlaceLaunched(_) => 10,
             Event::V10PlacePriorityChanged(_) => 10,
             Event::PlaceProblemFound(_) => 10,
             Event::PlaceStreamChanged(_) => 10,
-            Event::PlaceTidied(_) => 10,
             Event::PromptReceived(_) => 10,
             Event::PromptSent(_) => 10,
             Event::V10QuestionAnswered(_) => 10,
             Event::V10QuestionAsked(_) => 10,
-            Event::ReadinessStepFinished(_) => 10,
+            Event::QuestionAskedBack(_) => 10,
             Event::RetryRequested(_) => 10,
             Event::RoleWakeFailed(_) => 10,
             Event::RoleWakeFailureEnded(_) => 10,
-            Event::V10RoomWaitBegan(_) => 10,
-            Event::V10RoomWaitEnded(_) => 10,
-            Event::SessionAdded(_) => 10,
             Event::SessionClosed(_) => 10,
-            Event::SessionIdled(_) => 10,
+            Event::SessionHibernated(_) => 10,
             Event::SessionKeptOpen(_) => 10,
+            Event::SessionResumed(_) => 10,
+            Event::SessionWentIdle(_) => 10,
+            Event::SetupStepFinished(_) => 10,
             Event::V10StageEnded(_) => 10,
             Event::StageEntered(_) => 10,
-            Event::StageHibernated(_) => 10,
-            Event::StageLimitPassed(_) => 10,
             Event::StageRecovered(_) => 10,
-            Event::StageRefused(_) => 10,
-            Event::StageResumed(_) => 10,
+            Event::StageSessionAdded(_) => 10,
+            Event::StageStartDelayEnded(_) => 10,
+            Event::StageStartDelayed(_) => 10,
+            Event::StageStartRefused(_) => 10,
             Event::V10StageStarted(_) => 10,
             Event::StageStopped(_) => 10,
             Event::StageStuck(_) => 10,
+            Event::StageTimeLimitPassed(_) => 10,
             Event::StartSettingsDiffered(_) => 10,
             Event::StopRequested(_) => 10,
             Event::SubmissionBlocked(_) => 10,
             Event::SubmissionEnded(_) => 10,
             Event::SubmissionQueued(_) => 10,
-            Event::SubmissionRequested(_) => 10,
-            Event::TakeEnded(_) => 10,
-            Event::TakeQueued(_) => 10,
-            Event::TakeRequested(_) => 10,
             Event::TransitionApplied(_) => 10,
-            Event::WaitBegan(_) => 10,
             Event::WaitChanged(_) => 10,
             Event::WaitEnded(_) => 10,
-            Event::WaitLimitPassed(_) => 10,
-            Event::WaitStalled(_) => 10,
+            Event::WaitOverdue(_) => 10,
+            Event::WaitStarted(_) => 10,
+            Event::WorkBecameReadyToSubmit(_) => 10,
             Event::WorkSentBack(_) => 10,
             Event::WorktreeCreated(_) => 10,
             Event::WorktreeRemoved(_) => 10,
@@ -1130,8 +1175,6 @@ impl Event {
             Event::V9PlaceEnded(event) => ::serde_json::to_value(event),
             Event::V9PlaceLaunched(event) => ::serde_json::to_value(event),
             Event::AccountChanged(event) => ::serde_json::to_value(event),
-            Event::ActEnded(event) => ::serde_json::to_value(event),
-            Event::ActStarted(event) => ::serde_json::to_value(event),
             Event::AgentDialogClosed(event) => ::serde_json::to_value(event),
             Event::AgentDialogOpened(event) => ::serde_json::to_value(event),
             Event::AgentOpened(event) => ::serde_json::to_value(event),
@@ -1139,6 +1182,8 @@ impl Event {
             Event::AmendmentKept(event) => ::serde_json::to_value(event),
             Event::AmendmentReceived(event) => ::serde_json::to_value(event),
             Event::AnswerReceived(event) => ::serde_json::to_value(event),
+            Event::BaseMergeEnded(event) => ::serde_json::to_value(event),
+            Event::BaseMergeQueued(event) => ::serde_json::to_value(event),
             Event::BaseRevisionChanged(event) => ::serde_json::to_value(event),
             Event::BranchHeadMoved(event) => ::serde_json::to_value(event),
             Event::CheckoutAdded(event) => ::serde_json::to_value(event),
@@ -1146,58 +1191,63 @@ impl Event {
             Event::CheckoutMoved(event) => ::serde_json::to_value(event),
             Event::ConversationCarryFailed(event) => ::serde_json::to_value(event),
             Event::DecisionAnswered(event) => ::serde_json::to_value(event),
+            Event::ElaborationCloseRequested(event) => ::serde_json::to_value(event),
+            Event::ExternalCallFinished(event) => ::serde_json::to_value(event),
+            Event::ExternalCallStarted(event) => ::serde_json::to_value(event),
             Event::FinishRequested(event) => ::serde_json::to_value(event),
             Event::FixEnded(event) => ::serde_json::to_value(event),
             Event::FixLaunched(event) => ::serde_json::to_value(event),
-            Event::ForecastChanged(event) => ::serde_json::to_value(event),
             Event::LandingRefused(event) => ::serde_json::to_value(event),
+            Event::V10LaunchDeclined(event) => ::serde_json::to_value(event),
+            Event::V10LaunchOffered(event) => ::serde_json::to_value(event),
+            Event::MemberMessageAnswered(event) => ::serde_json::to_value(event),
+            Event::MemberMessageSent(event) => ::serde_json::to_value(event),
+            Event::MergeForecastChanged(event) => ::serde_json::to_value(event),
             Event::MoveApplied(event) => ::serde_json::to_value(event),
             Event::MoveClaimed(event) => ::serde_json::to_value(event),
+            Event::V10MoveMade(event) => ::serde_json::to_value(event),
+            Event::PlaceCleanedUp(event) => ::serde_json::to_value(event),
             Event::V10PlaceEnded(event) => ::serde_json::to_value(event),
             Event::V10PlaceLaunched(event) => ::serde_json::to_value(event),
             Event::V10PlacePriorityChanged(event) => ::serde_json::to_value(event),
             Event::PlaceProblemFound(event) => ::serde_json::to_value(event),
             Event::PlaceStreamChanged(event) => ::serde_json::to_value(event),
-            Event::PlaceTidied(event) => ::serde_json::to_value(event),
             Event::PromptReceived(event) => ::serde_json::to_value(event),
             Event::PromptSent(event) => ::serde_json::to_value(event),
             Event::V10QuestionAnswered(event) => ::serde_json::to_value(event),
             Event::V10QuestionAsked(event) => ::serde_json::to_value(event),
-            Event::ReadinessStepFinished(event) => ::serde_json::to_value(event),
+            Event::QuestionAskedBack(event) => ::serde_json::to_value(event),
             Event::RetryRequested(event) => ::serde_json::to_value(event),
             Event::RoleWakeFailed(event) => ::serde_json::to_value(event),
             Event::RoleWakeFailureEnded(event) => ::serde_json::to_value(event),
-            Event::V10RoomWaitBegan(event) => ::serde_json::to_value(event),
-            Event::V10RoomWaitEnded(event) => ::serde_json::to_value(event),
-            Event::SessionAdded(event) => ::serde_json::to_value(event),
             Event::SessionClosed(event) => ::serde_json::to_value(event),
-            Event::SessionIdled(event) => ::serde_json::to_value(event),
+            Event::SessionHibernated(event) => ::serde_json::to_value(event),
             Event::SessionKeptOpen(event) => ::serde_json::to_value(event),
+            Event::SessionResumed(event) => ::serde_json::to_value(event),
+            Event::SessionWentIdle(event) => ::serde_json::to_value(event),
+            Event::SetupStepFinished(event) => ::serde_json::to_value(event),
             Event::V10StageEnded(event) => ::serde_json::to_value(event),
             Event::StageEntered(event) => ::serde_json::to_value(event),
-            Event::StageHibernated(event) => ::serde_json::to_value(event),
-            Event::StageLimitPassed(event) => ::serde_json::to_value(event),
             Event::StageRecovered(event) => ::serde_json::to_value(event),
-            Event::StageRefused(event) => ::serde_json::to_value(event),
-            Event::StageResumed(event) => ::serde_json::to_value(event),
+            Event::StageSessionAdded(event) => ::serde_json::to_value(event),
+            Event::StageStartDelayEnded(event) => ::serde_json::to_value(event),
+            Event::StageStartDelayed(event) => ::serde_json::to_value(event),
+            Event::StageStartRefused(event) => ::serde_json::to_value(event),
             Event::V10StageStarted(event) => ::serde_json::to_value(event),
             Event::StageStopped(event) => ::serde_json::to_value(event),
             Event::StageStuck(event) => ::serde_json::to_value(event),
+            Event::StageTimeLimitPassed(event) => ::serde_json::to_value(event),
             Event::StartSettingsDiffered(event) => ::serde_json::to_value(event),
             Event::StopRequested(event) => ::serde_json::to_value(event),
             Event::SubmissionBlocked(event) => ::serde_json::to_value(event),
             Event::SubmissionEnded(event) => ::serde_json::to_value(event),
             Event::SubmissionQueued(event) => ::serde_json::to_value(event),
-            Event::SubmissionRequested(event) => ::serde_json::to_value(event),
-            Event::TakeEnded(event) => ::serde_json::to_value(event),
-            Event::TakeQueued(event) => ::serde_json::to_value(event),
-            Event::TakeRequested(event) => ::serde_json::to_value(event),
             Event::TransitionApplied(event) => ::serde_json::to_value(event),
-            Event::WaitBegan(event) => ::serde_json::to_value(event),
             Event::WaitChanged(event) => ::serde_json::to_value(event),
             Event::WaitEnded(event) => ::serde_json::to_value(event),
-            Event::WaitLimitPassed(event) => ::serde_json::to_value(event),
-            Event::WaitStalled(event) => ::serde_json::to_value(event),
+            Event::WaitOverdue(event) => ::serde_json::to_value(event),
+            Event::WaitStarted(event) => ::serde_json::to_value(event),
+            Event::WorkBecameReadyToSubmit(event) => ::serde_json::to_value(event),
             Event::WorkSentBack(event) => ::serde_json::to_value(event),
             Event::WorktreeCreated(event) => ::serde_json::to_value(event),
             Event::WorktreeRemoved(event) => ::serde_json::to_value(event),
@@ -1468,14 +1518,6 @@ impl Event {
                     .map(Event::AccountChanged)
                     .map_err(|_| unread())
             }
-            "v10.ActEnded" => {
-                ::serde_json::from_value(args).map(Event::ActEnded).map_err(|_| unread())
-            }
-            "v10.ActStarted" => {
-                ::serde_json::from_value(args)
-                    .map(Event::ActStarted)
-                    .map_err(|_| unread())
-            }
             "v10.AgentDialogClosed" => {
                 ::serde_json::from_value(args)
                     .map(Event::AgentDialogClosed)
@@ -1509,6 +1551,16 @@ impl Event {
             "v10.AnswerReceived" => {
                 ::serde_json::from_value(args)
                     .map(Event::AnswerReceived)
+                    .map_err(|_| unread())
+            }
+            "v10.BaseMergeEnded" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BaseMergeEnded)
+                    .map_err(|_| unread())
+            }
+            "v10.BaseMergeQueued" => {
+                ::serde_json::from_value(args)
+                    .map(Event::BaseMergeQueued)
                     .map_err(|_| unread())
             }
             "v10.BaseRevisionChanged" => {
@@ -1546,6 +1598,21 @@ impl Event {
                     .map(Event::DecisionAnswered)
                     .map_err(|_| unread())
             }
+            "v10.ElaborationCloseRequested" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ElaborationCloseRequested)
+                    .map_err(|_| unread())
+            }
+            "v10.ExternalCallFinished" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ExternalCallFinished)
+                    .map_err(|_| unread())
+            }
+            "v10.ExternalCallStarted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ExternalCallStarted)
+                    .map_err(|_| unread())
+            }
             "v10.FinishRequested" => {
                 ::serde_json::from_value(args)
                     .map(Event::FinishRequested)
@@ -1559,14 +1626,34 @@ impl Event {
                     .map(Event::FixLaunched)
                     .map_err(|_| unread())
             }
-            "v10.ForecastChanged" => {
-                ::serde_json::from_value(args)
-                    .map(Event::ForecastChanged)
-                    .map_err(|_| unread())
-            }
             "v10.LandingRefused" => {
                 ::serde_json::from_value(args)
                     .map(Event::LandingRefused)
+                    .map_err(|_| unread())
+            }
+            "v10.LaunchDeclined" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V10LaunchDeclined)
+                    .map_err(|_| unread())
+            }
+            "v10.LaunchOffered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V10LaunchOffered)
+                    .map_err(|_| unread())
+            }
+            "v10.MemberMessageAnswered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MemberMessageAnswered)
+                    .map_err(|_| unread())
+            }
+            "v10.MemberMessageSent" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MemberMessageSent)
+                    .map_err(|_| unread())
+            }
+            "v10.MergeForecastChanged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MergeForecastChanged)
                     .map_err(|_| unread())
             }
             "v10.MoveApplied" => {
@@ -1577,6 +1664,16 @@ impl Event {
             "v10.MoveClaimed" => {
                 ::serde_json::from_value(args)
                     .map(Event::MoveClaimed)
+                    .map_err(|_| unread())
+            }
+            "v10.MoveMade" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V10MoveMade)
+                    .map_err(|_| unread())
+            }
+            "v10.PlaceCleanedUp" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PlaceCleanedUp)
                     .map_err(|_| unread())
             }
             "v10.PlaceEnded" => {
@@ -1604,11 +1701,6 @@ impl Event {
                     .map(Event::PlaceStreamChanged)
                     .map_err(|_| unread())
             }
-            "v10.PlaceTidied" => {
-                ::serde_json::from_value(args)
-                    .map(Event::PlaceTidied)
-                    .map_err(|_| unread())
-            }
             "v10.PromptReceived" => {
                 ::serde_json::from_value(args)
                     .map(Event::PromptReceived)
@@ -1629,9 +1721,9 @@ impl Event {
                     .map(Event::V10QuestionAsked)
                     .map_err(|_| unread())
             }
-            "v10.ReadinessStepFinished" => {
+            "v10.QuestionAskedBack" => {
                 ::serde_json::from_value(args)
-                    .map(Event::ReadinessStepFinished)
+                    .map(Event::QuestionAskedBack)
                     .map_err(|_| unread())
             }
             "v10.RetryRequested" => {
@@ -1649,34 +1741,34 @@ impl Event {
                     .map(Event::RoleWakeFailureEnded)
                     .map_err(|_| unread())
             }
-            "v10.RoomWaitBegan" => {
-                ::serde_json::from_value(args)
-                    .map(Event::V10RoomWaitBegan)
-                    .map_err(|_| unread())
-            }
-            "v10.RoomWaitEnded" => {
-                ::serde_json::from_value(args)
-                    .map(Event::V10RoomWaitEnded)
-                    .map_err(|_| unread())
-            }
-            "v10.SessionAdded" => {
-                ::serde_json::from_value(args)
-                    .map(Event::SessionAdded)
-                    .map_err(|_| unread())
-            }
             "v10.SessionClosed" => {
                 ::serde_json::from_value(args)
                     .map(Event::SessionClosed)
                     .map_err(|_| unread())
             }
-            "v10.SessionIdled" => {
+            "v10.SessionHibernated" => {
                 ::serde_json::from_value(args)
-                    .map(Event::SessionIdled)
+                    .map(Event::SessionHibernated)
                     .map_err(|_| unread())
             }
             "v10.SessionKeptOpen" => {
                 ::serde_json::from_value(args)
                     .map(Event::SessionKeptOpen)
+                    .map_err(|_| unread())
+            }
+            "v10.SessionResumed" => {
+                ::serde_json::from_value(args)
+                    .map(Event::SessionResumed)
+                    .map_err(|_| unread())
+            }
+            "v10.SessionWentIdle" => {
+                ::serde_json::from_value(args)
+                    .map(Event::SessionWentIdle)
+                    .map_err(|_| unread())
+            }
+            "v10.SetupStepFinished" => {
+                ::serde_json::from_value(args)
+                    .map(Event::SetupStepFinished)
                     .map_err(|_| unread())
             }
             "v10.StageEnded" => {
@@ -1689,29 +1781,29 @@ impl Event {
                     .map(Event::StageEntered)
                     .map_err(|_| unread())
             }
-            "v10.StageHibernated" => {
-                ::serde_json::from_value(args)
-                    .map(Event::StageHibernated)
-                    .map_err(|_| unread())
-            }
-            "v10.StageLimitPassed" => {
-                ::serde_json::from_value(args)
-                    .map(Event::StageLimitPassed)
-                    .map_err(|_| unread())
-            }
             "v10.StageRecovered" => {
                 ::serde_json::from_value(args)
                     .map(Event::StageRecovered)
                     .map_err(|_| unread())
             }
-            "v10.StageRefused" => {
+            "v10.StageSessionAdded" => {
                 ::serde_json::from_value(args)
-                    .map(Event::StageRefused)
+                    .map(Event::StageSessionAdded)
                     .map_err(|_| unread())
             }
-            "v10.StageResumed" => {
+            "v10.StageStartDelayEnded" => {
                 ::serde_json::from_value(args)
-                    .map(Event::StageResumed)
+                    .map(Event::StageStartDelayEnded)
+                    .map_err(|_| unread())
+            }
+            "v10.StageStartDelayed" => {
+                ::serde_json::from_value(args)
+                    .map(Event::StageStartDelayed)
+                    .map_err(|_| unread())
+            }
+            "v10.StageStartRefused" => {
+                ::serde_json::from_value(args)
+                    .map(Event::StageStartRefused)
                     .map_err(|_| unread())
             }
             "v10.StageStarted" => {
@@ -1727,6 +1819,11 @@ impl Event {
             "v10.StageStuck" => {
                 ::serde_json::from_value(args)
                     .map(Event::StageStuck)
+                    .map_err(|_| unread())
+            }
+            "v10.StageTimeLimitPassed" => {
+                ::serde_json::from_value(args)
+                    .map(Event::StageTimeLimitPassed)
                     .map_err(|_| unread())
             }
             "v10.StartSettingsDiffered" => {
@@ -1754,34 +1851,9 @@ impl Event {
                     .map(Event::SubmissionQueued)
                     .map_err(|_| unread())
             }
-            "v10.SubmissionRequested" => {
-                ::serde_json::from_value(args)
-                    .map(Event::SubmissionRequested)
-                    .map_err(|_| unread())
-            }
-            "v10.TakeEnded" => {
-                ::serde_json::from_value(args)
-                    .map(Event::TakeEnded)
-                    .map_err(|_| unread())
-            }
-            "v10.TakeQueued" => {
-                ::serde_json::from_value(args)
-                    .map(Event::TakeQueued)
-                    .map_err(|_| unread())
-            }
-            "v10.TakeRequested" => {
-                ::serde_json::from_value(args)
-                    .map(Event::TakeRequested)
-                    .map_err(|_| unread())
-            }
             "v10.TransitionApplied" => {
                 ::serde_json::from_value(args)
                     .map(Event::TransitionApplied)
-                    .map_err(|_| unread())
-            }
-            "v10.WaitBegan" => {
-                ::serde_json::from_value(args)
-                    .map(Event::WaitBegan)
                     .map_err(|_| unread())
             }
             "v10.WaitChanged" => {
@@ -1794,14 +1866,19 @@ impl Event {
                     .map(Event::WaitEnded)
                     .map_err(|_| unread())
             }
-            "v10.WaitLimitPassed" => {
+            "v10.WaitOverdue" => {
                 ::serde_json::from_value(args)
-                    .map(Event::WaitLimitPassed)
+                    .map(Event::WaitOverdue)
                     .map_err(|_| unread())
             }
-            "v10.WaitStalled" => {
+            "v10.WaitStarted" => {
                 ::serde_json::from_value(args)
-                    .map(Event::WaitStalled)
+                    .map(Event::WaitStarted)
+                    .map_err(|_| unread())
+            }
+            "v10.WorkBecameReadyToSubmit" => {
+                ::serde_json::from_value(args)
+                    .map(Event::WorkBecameReadyToSubmit)
                     .map_err(|_| unread())
             }
             "v10.WorkSentBack" => {
@@ -1966,10 +2043,6 @@ impl Event {
             Event::AccountChanged(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::ActEnded(event) => ::livestore_schema::EventInput::from(event.clone()),
-            Event::ActStarted(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
             Event::AgentDialogClosed(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
@@ -1989,6 +2062,12 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::AnswerReceived(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::BaseMergeEnded(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::BaseMergeQueued(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::BaseRevisionChanged(event) => {
@@ -2012,6 +2091,15 @@ impl Event {
             Event::DecisionAnswered(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
+            Event::ElaborationCloseRequested(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::ExternalCallFinished(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::ExternalCallStarted(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
             Event::FinishRequested(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
@@ -2019,16 +2107,34 @@ impl Event {
             Event::FixLaunched(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::ForecastChanged(event) => {
+            Event::LandingRefused(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::LandingRefused(event) => {
+            Event::V10LaunchDeclined(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::V10LaunchOffered(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::MemberMessageAnswered(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::MemberMessageSent(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::MergeForecastChanged(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::MoveApplied(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::MoveClaimed(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::V10MoveMade(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::PlaceCleanedUp(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::V10PlaceEnded(event) => {
@@ -2046,9 +2152,6 @@ impl Event {
             Event::PlaceStreamChanged(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::PlaceTidied(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
             Event::PromptReceived(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
@@ -2061,7 +2164,7 @@ impl Event {
             Event::V10QuestionAsked(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::ReadinessStepFinished(event) => {
+            Event::QuestionAskedBack(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::RetryRequested(event) => {
@@ -2073,22 +2176,22 @@ impl Event {
             Event::RoleWakeFailureEnded(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::V10RoomWaitBegan(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::V10RoomWaitEnded(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::SessionAdded(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
             Event::SessionClosed(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::SessionIdled(event) => {
+            Event::SessionHibernated(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::SessionKeptOpen(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::SessionResumed(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::SessionWentIdle(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::SetupStepFinished(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::V10StageEnded(event) => {
@@ -2097,19 +2200,19 @@ impl Event {
             Event::StageEntered(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::StageHibernated(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::StageLimitPassed(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
             Event::StageRecovered(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::StageRefused(event) => {
+            Event::StageSessionAdded(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::StageResumed(event) => {
+            Event::StageStartDelayEnded(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::StageStartDelayed(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::StageStartRefused(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::V10StageStarted(event) => {
@@ -2119,6 +2222,9 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::StageStuck(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::StageTimeLimitPassed(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::StartSettingsDiffered(event) => {
@@ -2136,22 +2242,7 @@ impl Event {
             Event::SubmissionQueued(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::SubmissionRequested(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::TakeEnded(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::TakeQueued(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::TakeRequested(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
             Event::TransitionApplied(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::WaitBegan(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::WaitChanged(event) => {
@@ -2160,10 +2251,13 @@ impl Event {
             Event::WaitEnded(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::WaitLimitPassed(event) => {
+            Event::WaitOverdue(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::WaitStalled(event) => {
+            Event::WaitStarted(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::WorkBecameReadyToSubmit(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::WorkSentBack(event) => {

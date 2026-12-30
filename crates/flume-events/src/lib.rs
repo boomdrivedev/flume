@@ -23,7 +23,9 @@
 //!   signed claim of a move, an offer that names a saved commit, and a merge
 //!   that a caller asks for.
 //! - Version 10: every fact of a place, each event naming its place, its
-//!   lease, its cause and its time.
+//!   lease, its cause and its time; a launch's offer that names its
+//!   elaboration; and a host's decline of one, which says why in one word of
+//!   five.
 //!
 //! flume makes no event of versions 6 and 7, and does nothing of one. Of
 //! version 9 it makes and does the three events of a merge that a caller
@@ -62,13 +64,14 @@ pub mod host;
 pub const DELIVERIES: u32 = 4;
 
 /// The version of flume's store that holds a host's decline of a launch's
-/// offer, `LaunchDeclined`. It is among [`VERSIONS`], so flume host commits
-/// a decline to each store that it opens. flume commits a decline only to a
-/// store that speaks it, and takes and launches the offers of a store that
-/// does not all the same
+/// offer, `LaunchDeclined`, as flume makes it; one of version 5 is read
+/// beside it. It is among [`VERSIONS`], so flume host commits a decline to
+/// each store that it opens. flume commits a decline only to a
+/// store that speaks it, and takes the offers of a store that does not all
+/// the same
 /// (a-host-declines-an-offer-once-for-each-lack-it-names,
 /// a-launch-is-offered-only-to-hosts-that-can-take-it).
-pub const DECLINES: u32 = 5;
+pub const DECLINES: u32 = 10;
 
 /// The version of flume's store that holds a request to merge a base
 /// place's branch, its cancel and its statuses. flume commits an event of
@@ -81,6 +84,8 @@ pub const MERGES: u32 = 9;
 pub const MAKERS: &[(&str, &str)] = &[
     (name_of::<v1::MoveMade>(), "by"),
     (name_of::<v9::MoveSigned>(), "by"),
+    (name_of::<v10::MoveMade>(), "by"),
+    (name_of::<v10::MemberMessageSent>(), "by"),
 ];
 
 /// The name `v<N>.<Name>` of the event of type `T`, as weir's generator

@@ -902,10 +902,10 @@ impl DriveStore for LiveStoreDrive {
         }
         // A take or a decline is held against the offers of the store's
         // copy, its own unconfirmed events among them, so the host takes no
-        // lease twice and declines it once for each lack.
+        // lease twice and declines it once for each thing in its way.
         if taken
             .iter()
-            .any(|event| matches!(event, Event::LeaseTaken(_) | Event::LaunchDeclined(_)))
+            .any(|event| matches!(event, Event::LeaseTaken(_) | Event::V10LaunchDeclined(_)))
         {
             taken = self.read(|kept| Ok(kept.offers(false).admit(&taken)))?;
         }
@@ -1347,8 +1347,8 @@ const WORDS: [&str; 2] = ["words", "words_or_none"];
 /// number, has the look of a secret and is none. One that a schema names with
 /// `_or_none` behind it is the same, or null.
 const IDENTIFIERS: [&str; 24] = [
-    "act_id",
     "branch",
+    "call_id",
     "cause_id",
     "control_id",
     "end_key",
@@ -1463,25 +1463,28 @@ fn host_fields() -> Fields {
 
 /// Each field of the events `names` that holds a text of [`IDENTIFIERS`] or
 /// of [`IDENTIFIER_FIELDS`], and of the newest forms each text that is not of
-/// [`WORDS`].
+/// [`WORDS`] and is not [`DECLINED`].
 fn identifiers(names: &[&'static str]) -> Vec<Field> {
     let is = |definition: &str| {
         IDENTIFIERS.contains(&definition.strip_suffix("_or_none").unwrap_or(definition))
     };
-    fields_of(names, &is, &IDENTIFIER_FIELDS, true)
+    let mut fields = fields_of(names, &is, &IDENTIFIER_FIELDS, true);
+    fields.retain(|field| *field != DECLINED);
+    fields
 }
+
+/// What a decline says, which are words, though its schema gives them no such
+/// definition.
+const DECLINED: Field = (name_of::<flume_events::v10::LaunchDeclined>(), "/words");
 
 /// The check that keeps a branch from landing, by its name.
 const CHECK: Field = (
-    name_of::<flume_events::v10::WaitBegan>(),
+    name_of::<flume_events::v10::WaitStarted>(),
     "/blocked_branch/check",
 );
 
 /// A step of a place's setup, by its name.
-const STEP: Field = (
-    name_of::<flume_events::v10::ReadinessStepFinished>(),
-    "/step",
-);
+const STEP: Field = (name_of::<flume_events::v10::SetupStepFinished>(), "/step");
 
 /// Each field of the newest events of `names` that holds a branch's name, in
 /// which a slash is mostly no path of the computer.
@@ -1684,12 +1687,14 @@ const ENDS: [&str; 2] = [
 /// The names of a launch's offer, a host's take and a host's decline,
 /// which the profile reads from the store's log
 /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
-pub(super) const OFFER_EVENTS: [&str; 5] = [
+pub(super) const OFFER_EVENTS: [&str; 7] = [
     name_of::<flume_events::v1::LaunchOffered>(),
     name_of::<flume_events::v7::LaunchOffered>(),
     name_of::<flume_events::v9::LaunchOffered>(),
+    name_of::<flume_events::v10::LaunchOffered>(),
     name_of::<flume_events::v1::LeaseTaken>(),
     name_of::<flume_events::v5::LaunchDeclined>(),
+    name_of::<flume_events::v10::LaunchDeclined>(),
 ];
 
 /// The row of `offers` that an offer of `launch` makes, or replaces.
@@ -1809,6 +1814,7 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v1::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
         .materialize::<v7::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
         .materialize::<v9::LaunchOffered, _>(|e, _| offer_row(&e.launch, &(&e).into()))
+        .materialize::<v10::LaunchOffered, _>(|e, _| offer_row(&e.launch_id, &(&e).into()))
         // A delivery's events are read from the store's log, and make no
         // row of any table.
         .materialize::<v4::Delivery, _>(|e, _| kept(&e))
@@ -1818,6 +1824,7 @@ pub fn schema() -> SchemaBuilder {
         // A host's decline is read from the store's log, and makes no row
         // of any table.
         .materialize::<v5::LaunchDeclined, _>(|e, _| kept(&e))
+        .materialize::<v10::LaunchDeclined, _>(|e, _| kept(&e))
         // flume does nothing of an account's reading, a delivery's events in
         // version 9 or a member's signed claim of a move, and knows each, so
         // that the store takes it.
@@ -1869,8 +1876,8 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v9::PlaceLaunched, _>(|e, _| kept(&e))
         .materialize::<v9::PlaceEnded, _>(|e, _| kept(&e))
         .materialize::<v10::AccountChanged, _>(|e, _| kept(&e))
-        .materialize::<v10::ActEnded, _>(|e, _| kept(&e))
-        .materialize::<v10::ActStarted, _>(|e, _| kept(&e))
+        .materialize::<v10::ExternalCallFinished, _>(|e, _| kept(&e))
+        .materialize::<v10::ExternalCallStarted, _>(|e, _| kept(&e))
         .materialize::<v10::AgentDialogClosed, _>(|e, _| kept(&e))
         .materialize::<v10::AgentDialogOpened, _>(|e, _| kept(&e))
         .materialize::<v10::BranchHeadMoved, _>(|e, _| kept(&e))
@@ -1888,7 +1895,7 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::FinishRequested, _>(|e, _| kept(&e))
         .materialize::<v10::FixEnded, _>(|e, _| kept(&e))
         .materialize::<v10::FixLaunched, _>(|e, _| kept(&e))
-        .materialize::<v10::ForecastChanged, _>(|e, _| kept(&e))
+        .materialize::<v10::MergeForecastChanged, _>(|e, _| kept(&e))
         .materialize::<v10::LandingRefused, _>(|e, _| kept(&e))
         .materialize::<v10::MoveClaimed, _>(|e, _| kept(&e))
         .materialize::<v10::MoveApplied, _>(|e, _| kept(&e))
@@ -1899,28 +1906,33 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::WorktreeRemoved, _>(|e, _| kept(&e))
         .materialize::<v10::PlaceProblemFound, _>(|e, _| kept(&e))
         .materialize::<v10::PlaceStreamChanged, _>(|e, _| kept(&e))
-        .materialize::<v10::PlaceTidied, _>(|e, _| kept(&e))
+        .materialize::<v10::PlaceCleanedUp, _>(|e, _| kept(&e))
         .materialize::<v10::PromptReceived, _>(|e, _| kept(&e))
         .materialize::<v10::PromptSent, _>(|e, _| kept(&e))
         .materialize::<v10::QuestionAnswered, _>(|e, _| kept(&e))
         .materialize::<v10::QuestionAsked, _>(|e, _| kept(&e))
-        .materialize::<v10::ReadinessStepFinished, _>(|e, _| kept(&e))
+        .materialize::<v10::QuestionAskedBack, _>(|e, _| kept(&e))
+        .materialize::<v10::MoveMade, _>(|e, _| kept(&e))
+        .materialize::<v10::ElaborationCloseRequested, _>(|e, _| kept(&e))
+        .materialize::<v10::MemberMessageSent, _>(|e, _| kept(&e))
+        .materialize::<v10::MemberMessageAnswered, _>(|e, _| kept(&e))
+        .materialize::<v10::SetupStepFinished, _>(|e, _| kept(&e))
         .materialize::<v10::RetryRequested, _>(|e, _| kept(&e))
         .materialize::<v10::RoleWakeFailed, _>(|e, _| kept(&e))
         .materialize::<v10::RoleWakeFailureEnded, _>(|e, _| kept(&e))
-        .materialize::<v10::RoomWaitBegan, _>(|e, _| kept(&e))
-        .materialize::<v10::RoomWaitEnded, _>(|e, _| kept(&e))
-        .materialize::<v10::SessionAdded, _>(|e, _| kept(&e))
+        .materialize::<v10::StageStartDelayed, _>(|e, _| kept(&e))
+        .materialize::<v10::StageStartDelayEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::StageSessionAdded, _>(|e, _| kept(&e))
         .materialize::<v10::SessionClosed, _>(|e, _| kept(&e))
-        .materialize::<v10::SessionIdled, _>(|e, _| kept(&e))
+        .materialize::<v10::SessionWentIdle, _>(|e, _| kept(&e))
         .materialize::<v10::SessionKeptOpen, _>(|e, _| kept(&e))
         .materialize::<v10::StageEnded, _>(|e, _| kept(&e))
         .materialize::<v10::StageEntered, _>(|e, _| kept(&e))
-        .materialize::<v10::StageHibernated, _>(|e, _| kept(&e))
-        .materialize::<v10::StageLimitPassed, _>(|e, _| kept(&e))
+        .materialize::<v10::SessionHibernated, _>(|e, _| kept(&e))
+        .materialize::<v10::StageTimeLimitPassed, _>(|e, _| kept(&e))
         .materialize::<v10::StageRecovered, _>(|e, _| kept(&e))
-        .materialize::<v10::StageRefused, _>(|e, _| kept(&e))
-        .materialize::<v10::StageResumed, _>(|e, _| kept(&e))
+        .materialize::<v10::StageStartRefused, _>(|e, _| kept(&e))
+        .materialize::<v10::SessionResumed, _>(|e, _| kept(&e))
         .materialize::<v10::StageStarted, _>(|e, _| kept(&e))
         .materialize::<v10::StageStopped, _>(|e, _| kept(&e))
         .materialize::<v10::StageStuck, _>(|e, _| kept(&e))
@@ -1929,16 +1941,14 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::SubmissionBlocked, _>(|e, _| kept(&e))
         .materialize::<v10::SubmissionEnded, _>(|e, _| kept(&e))
         .materialize::<v10::SubmissionQueued, _>(|e, _| kept(&e))
-        .materialize::<v10::SubmissionRequested, _>(|e, _| kept(&e))
-        .materialize::<v10::TakeEnded, _>(|e, _| kept(&e))
-        .materialize::<v10::TakeQueued, _>(|e, _| kept(&e))
-        .materialize::<v10::TakeRequested, _>(|e, _| kept(&e))
+        .materialize::<v10::WorkBecameReadyToSubmit, _>(|e, _| kept(&e))
+        .materialize::<v10::BaseMergeEnded, _>(|e, _| kept(&e))
+        .materialize::<v10::BaseMergeQueued, _>(|e, _| kept(&e))
         .materialize::<v10::TransitionApplied, _>(|e, _| kept(&e))
-        .materialize::<v10::WaitBegan, _>(|e, _| kept(&e))
+        .materialize::<v10::WaitStarted, _>(|e, _| kept(&e))
         .materialize::<v10::WaitChanged, _>(|e, _| kept(&e))
         .materialize::<v10::WaitEnded, _>(|e, _| kept(&e))
-        .materialize::<v10::WaitLimitPassed, _>(|e, _| kept(&e))
-        .materialize::<v10::WaitStalled, _>(|e, _| kept(&e))
+        .materialize::<v10::WaitOverdue, _>(|e, _| kept(&e))
         .materialize::<v10::WorkSentBack, _>(|e, _| kept(&e))
         // A lease's first take in the store's order takes its row, and a
         // later take of the same lease changes nothing. A rebase applies
@@ -2102,8 +2112,10 @@ mod tests {
                 "v1.LaunchOffered",
                 "v7.LaunchOffered",
                 "v9.LaunchOffered",
+                "v10.LaunchOffered",
                 "v1.LeaseTaken",
-                "v5.LaunchDeclined"
+                "v5.LaunchDeclined",
+                "v10.LaunchDeclined"
             ]
         );
         // flume makes and reads a delivery's events in version 4 alone, so
@@ -2233,8 +2245,8 @@ mod tests {
             ("v4.Delivery", "/key"),
             ("v8.StageStarted", "/lease/launch"),
             ("v10.PlaceLaunched", "/delivery_key_random_part"),
-            ("v10.StageStarted", "/lease/launch_id"),
-            ("v10.WaitBegan", "/queue_entries/*/id"),
+            ("v10.StageStarted", "/launch_id"),
+            ("v10.WaitStarted", "/conflicting_submissions/*/id"),
         ] {
             assert!(drive.identifiers.contains(&field), "{field:?}");
         }
@@ -2303,6 +2315,9 @@ mod tests {
                 texts(&read(file), &shared, String::new(), &mut found);
                 let of = format!("v{}.{event}", version.number);
                 for at in found {
+                    if (of.as_str(), at.as_str()) == DECLINED {
+                        continue;
+                    }
                     let held = identifiers
                         .iter()
                         .any(|(name, field)| *name == of && *field == at);
@@ -2346,12 +2361,12 @@ mod tests {
                 "launch": launch,
                 "lease": 1,
                 "host": "east",
-                "lack": "room",
+                "reason": "room",
                 "words": words,
                 "at": "2026-12-25T00:00:00Z",
             })
         };
-        let (delivery, declined) = ("v4.Delivery", "v5.LaunchDeclined");
+        let (delivery, declined) = ("v4.Delivery", "v10.LaunchDeclined");
         let path = "read /etc/hosts";
         assert_eq!(said(HOST, delivery, &message(path)), Ok(()));
         assert_eq!(said(DRIVE, declined, &decline("no room")), Ok(()));
@@ -2437,7 +2452,7 @@ mod tests {
                 drive,
                 10,
                 "SubmissionEnded",
-                "/queue_entries/0/branch",
+                "/conflicting_submissions/0/branch",
                 branch,
             ),
             (DRIVE, drive, 10, "PlaceLaunched", "/base_branch", branch),

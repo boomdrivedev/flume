@@ -1144,7 +1144,7 @@ fn found_work_sends_the_stage_back_with_its_words(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.sent_backs(),
-        vec![(Some("main.build".into()), "found_work".into(), 1)],
+        vec![(Some("main.build".into()), "later_stage".into(), 1)],
         "the work sent back, as the events say it"
     );
     // The transition alone says which stage found it.
@@ -1775,7 +1775,7 @@ fn an_answer_not_offered_ends_no_agent(_: &()) -> Outcome {
             Event::V10QuestionAsked(of) if of.region_state.is_some() => said.push(vec![
                 args["region_state"]["region"].clone(),
                 args["stage"].clone(),
-                args["answerer_kind"].clone(),
+                args["addressee"].clone(),
             ]),
             Event::DecisionAnswered(_) | Event::V10QuestionAnswered(_) => {
                 said.push(vec![args["answered_by"].clone()]);

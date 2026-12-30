@@ -88,6 +88,8 @@ impl Engine {
                 parameters: None,
                 planned_work: None,
                 saved: None,
+                elaboration: None,
+                host: None,
             },
             lease: 1,
             leases: vec![],

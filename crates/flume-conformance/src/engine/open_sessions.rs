@@ -771,7 +771,7 @@ fn hibernated_at_its_time_not_quiet(_: &()) -> Outcome {
         let events = world.drive.events();
         events
             .iter()
-            .any(|event| event.name() == "v10.StageHibernated")
+            .any(|event| event.name() == "v10.SessionHibernated")
     };
     ensure_eq!(
         (

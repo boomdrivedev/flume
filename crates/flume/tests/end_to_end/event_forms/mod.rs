@@ -334,8 +334,9 @@ fn left_out(forms: &Forms, written: &BTreeSet<String>) -> Vec<String> {
     out
 }
 
-/// The one field that every event of a drive's store has beside its place,
-/// its cause and its time, and that can be empty: the lease of its launch.
+/// The two fields that every event of a drive's store has beside its place, its
+/// cause and its time, and that can be empty: its launch and the number of its
+/// lease.
 #[test]
 fn each_event_of_a_leased_place_names_its_lease() {
     kit::run(Setup::default(), |kit| async move {
@@ -368,8 +369,9 @@ fn each_event_of_a_leased_place_names_its_lease() {
         let events = events.await;
         assert!(events.len() > 2, "{events:?}");
         for event in events {
-            let lease = serde_json::json!({ "launch_id": "lch-1", "lease_number": 1 });
-            assert_eq!(event.args()["lease"], lease, "{}", event.name());
+            let args = event.args();
+            assert_eq!(args["launch_id"], "lch-1", "{}", event.name());
+            assert_eq!(args["lease_number"], 1, "{}", event.name());
         }
     });
 }

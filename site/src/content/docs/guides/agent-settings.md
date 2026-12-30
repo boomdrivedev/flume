@@ -1898,6 +1898,8 @@ The agent starts with:
   for your user, and the `PATH` your login shell sets;
 - its account's `env`, where it runs under an account;
 - each of its `drive_variables`, set to the id of its place's drive;
+- `BOOM_CORRELATION`, the id of the elaboration that its place runs, else
+  the place's own id;
 - flume's own `FLUME_AGENT`, `FLUME_SECRET`, `FLUME_PLACE` and
   `FLUME_STAGE` ([the Claude Code plugin](/guides/claude-code/)).
 
@@ -2087,8 +2089,8 @@ the earlier account's cache.
 
 At each start flume records what the agent is to run under: its
 program, its account, and a digest of each variable of its account's
-environment, of each of its drive variables and of `FLUME_AGENT`,
-`FLUME_PLACE` and `FLUME_STAGE`.
+environment, of each of its drive variables, of `BOOM_CORRELATION` and
+of `FLUME_AGENT`, `FLUME_PLACE` and `FLUME_STAGE`.
 Where a layer gives a mode, the record holds it as passed. The
 start's secret keys each digest, so the record holds no value and
 tests no guess. `PATH`, `SHELL` and the rest of the login environment

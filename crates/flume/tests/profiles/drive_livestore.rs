@@ -179,8 +179,8 @@ impl DriveStoreHarness for Harness {
 /// `offers_takes_and_declines_in_settled_order` and
 /// `launch_and_end_events_after_a_number` among them: the harness opens
 /// each store in a scratch state folder of its own through
-/// `profiles::drive_store`, which speaks versions 1 to 9 and not 10, and
-/// takes a `v3.PlaceLaunched`, a `v4.Delivery`, a `v5.LaunchDeclined` and a
+/// `profiles::drive_store`, which speaks versions 1 to 10, and takes a
+/// `v3.PlaceLaunched`, a `v4.Delivery`, a `v10.LaunchDeclined` and a
 /// `v8.StageStarted`.
 #[test]
 fn the_drive_store_profile_passes_the_drive_store_scenarios() {
@@ -515,7 +515,7 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
             .map(|decline| {
                 (
                     decline.host.as_str(),
-                    decline.lack.as_str(),
+                    decline.reason.as_str(),
                     decline.words.as_str(),
                 )
             })
@@ -619,6 +619,79 @@ fn an_offer_of_version_9_is_given_with_its_planned_work() {
             (work.type_.as_str(), &work.id),
             ("unit", &made_up_work_id("u-1"))
         );
+        again.stop().await;
+    });
+}
+
+/// drive-store-profile's "A store of version 9's names": the events that a
+/// flume before version 10 wrote keep the names that they have there, so a
+/// store that holds them gives its place, the place's waits for room, and
+/// its launch's offer with the decline, also once it is opened again.
+#[test]
+fn a_store_of_version_9_with_the_older_names_still_reads() {
+    kit::run(Setup::default(), |kit| async move {
+        let place = launched_on(PLACE, "fix/store-drives");
+        let mut offer = offered(1, "2026-12-11T11:00:00Z").args();
+        let fields = offer.as_object_mut().expect("an object");
+        fields.remove("hold_submission");
+        offer["parameters"] = Value::Null;
+        offer["planned_work"] = Value::Null;
+        let declined = serde_json::json!({
+            "launch": LAUNCH,
+            "lease": 1,
+            "host": "hst-this",
+            "lack": "room",
+            "words": "a stage waits for room in the stream work",
+            "at": "2026-12-11T10:01:00Z",
+        });
+        let held = [
+            launch_of(&place),
+            place.wait_began_event("code", "2026-12-11T10:02:00Z"),
+            place.wait_ended_event("code", "2026-12-11T10:03:00Z"),
+            place.wait_began_event("verify", "2026-12-11T10:04:00Z"),
+            Event::read("v9.LaunchOffered", offer).expect("an offer of version 9"),
+            Event::read("v5.LaunchDeclined", declined).expect("a decline of version 5"),
+        ];
+        let names: Vec<&str> = held.iter().map(Event::name).collect();
+        assert_eq!(
+            names,
+            [
+                "v3.PlaceLaunched",
+                "v3.RoomWaitBegan",
+                "v3.RoomWaitEnded",
+                "v3.RoomWaitBegan",
+                "v9.LaunchOffered",
+                "v5.LaunchDeclined",
+            ]
+        );
+        let folded = Places::of(&held).places();
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        kit.tasks()
+            .core(move |_| {
+                for event in held {
+                    assert_eq!(drive.commit(&[event]), Ok(1));
+                }
+            })
+            .await;
+        opened.stop().await;
+        let again = Opened::at(kit.state()).await;
+        let drive = again.drive.clone();
+        kit.tasks()
+            .core(move |_| {
+                let places = drive.places().expect("the places");
+                assert_eq!(places, folded);
+                let waits = places[0].waits.iter();
+                let waits: Vec<(&str, bool)> = waits
+                    .map(|wait| (wait.stage.as_str(), wait.ended_at.is_some()))
+                    .collect();
+                assert_eq!(waits, [("code", true), ("verify", false)]);
+                let offers = drive.offers().expect("the offers");
+                let declines = &offers[0].number(1).expect("lease 1").declines;
+                let said: Vec<&str> = declines.iter().map(|of| of.reason.as_str()).collect();
+                assert_eq!(said, ["room"]);
+            })
+            .await;
         again.stop().await;
     });
 }
@@ -1716,8 +1789,8 @@ const FOLDED: [&str; 9] = [
     "PlacePriorityChanged",
     "PlaceStreamChanged",
     "AmendmentKept",
-    "RoomWaitBegan",
-    "RoomWaitEnded",
+    "StageStartDelayed",
+    "StageStartDelayEnded",
     "StageStarted",
     "StageEnded",
     "QuestionAsked",

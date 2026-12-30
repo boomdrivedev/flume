@@ -73,7 +73,7 @@ file](#the-persons-file), since herdr starts no
 program whose arguments hold a newline.
 
 The command runs in the place, with the agent's environment and these
-variables of flume's:
+variables that flume sets:
 
 | Variable | What it holds |
 |---|---|
@@ -83,6 +83,7 @@ variables of flume's:
 | `FLUME_STAGE` | the stage's name |
 | `FLUME_BRANCH` | the place's branch, where the place has one |
 | `FLUME_RECIPIENT` | the address of the place's agent, where it has one, by which its commands of flume's act |
+| `BOOM_CORRELATION` | the id of the elaboration that the place runs, else the place's own id, which `boom` writes on each claim the agent proposes |
 | `FLUME_RECORD` | the file of this start's record, which the agent compares itself with before it acks |
 
 The plugin's hooks name the binary that wrote it by its absolute path,

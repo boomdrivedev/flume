@@ -192,6 +192,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             params: None,
             claims_origin: None,
             launch_id: None,
+            elaboration: None,
             take_up: None,
             title: None,
             goals: None,

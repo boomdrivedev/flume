@@ -1447,6 +1447,7 @@ impl Engine {
                 params: params.clone(),
                 claims_origin,
                 launch_id: launch.id.clone(),
+                elaboration: launch.elaboration.clone(),
                 take_up: take_up.as_ref().map(|of| of.head.clone()),
                 title: launch.title.clone(),
                 goals,
@@ -2320,27 +2321,31 @@ impl Resolving {
     }
 }
 
-/// The first thing a host lacks to run a launch, as its decline names it:
-/// its clone of the repository, a kind it can run there, a stream it can
-/// run, or room in the stream, in the order flume host names the first of
-/// them, from what lasts to what passes
+/// Why a host cannot take a launch, as its decline names it: it lacks its
+/// clone of the repository, a kind it can run there, or a stream it can run,
+/// something else stops the start, or there is no room, in the order flume
+/// host names the first of them, from what lasts to what passes
 /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lack {
     Repository,
     Kind,
     Stream,
+    /// The host has the repository and the kind, and something else stands in
+    /// the way.
+    Blocked,
     Room,
 }
 
 impl Lack {
-    /// The lack's word in flume's store: `repository`, `kind`, `stream`
-    /// or `room`.
+    /// The word of a decline's `reason` for it: `repository`, `kind`,
+    /// `stream`, `blocked` or `room`.
     pub fn word(self) -> &'static str {
         match self {
             Lack::Repository => "repository",
             Lack::Kind => "kind",
             Lack::Stream => "stream",
+            Lack::Blocked => "blocked",
             Lack::Room => "room",
         }
     }
@@ -2356,11 +2361,10 @@ impl Lack {
     }
 }
 
-/// What stands in the way of a launch where the host has the thing that the
-/// lack's word names. The published decline has no word for any of these, so
-/// it carries the nearest one, [`Cause::lack`], and flume's words say the
-/// cause first, apart from a missing repository, a missing kind and no room
-/// (a-launch-is-offered-only-to-hosts-that-can-take-it).
+/// What stands in the way of a launch where the host lacks nothing. A decline
+/// has one word for several of these, [`Cause::lack`], and flume's words say
+/// the cause first, apart from a missing repository, a missing kind and no
+/// room (a-launch-is-offered-only-to-hosts-that-can-take-it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {
     /// A branch stands under the place's name, and is not the launch's to
@@ -2391,7 +2395,32 @@ pub enum Cause {
 }
 
 impl Cause {
-    /// The nearest true word that a decline has for it.
+    const ALL: [Cause; 11] = [
+        Cause::Branch,
+        Cause::BranchUnread,
+        Cause::Elsewhere,
+        Cause::Saved,
+        Cause::Base,
+        Cause::Settings,
+        Cause::Folder,
+        Cause::Submission,
+        Cause::Change,
+        Cause::Name,
+        Cause::Hold,
+    ];
+
+    /// The cause that the words of one of flume's own declines open with, or
+    /// none where they name what the host lacks itself.
+    pub(crate) fn opening(words: &str) -> Option<Cause> {
+        let opens = |cause: &Cause| {
+            words
+                .strip_prefix(cause.words())
+                .is_some_and(|rest| rest.starts_with(": "))
+        };
+        Cause::ALL.into_iter().find(opens)
+    }
+
+    /// The word that a decline has for it.
     pub fn lack(self) -> Lack {
         match self {
             Cause::Branch
@@ -2401,8 +2430,9 @@ impl Cause {
             | Cause::Base
             | Cause::Settings
             | Cause::Folder
-            | Cause::Submission => Lack::Repository,
-            Cause::Change | Cause::Name | Cause::Hold => Lack::Kind,
+            | Cause::Submission
+            | Cause::Change => Lack::Blocked,
+            Cause::Name | Cause::Hold => Lack::Kind,
         }
     }
 
@@ -2447,12 +2477,19 @@ pub struct Lacking {
     /// Whether it says nothing of the launch, but of something that could
     /// not be read now. What flume launches by itself is then asked again.
     pub passes: bool,
-    /// What stands in the way where the host has what `lack` names, or none
-    /// where it lacks that thing itself.
+    /// What stands in the way where the host lacks nothing, or none where it
+    /// lacks what `lack` names.
     pub cause: Option<Cause>,
 }
 
 impl Lacking {
+    /// Whether `decline`, one of this host's, named the same thing, whatever
+    /// else its words say
+    /// (a-host-declines-an-offer-once-for-each-lack-it-names).
+    pub(crate) fn was_told_by(&self, decline: &DeclineFacts) -> bool {
+        decline.reason == self.lack.word() && Cause::opening(&decline.words) == self.cause
+    }
+
     /// Its words as an offer's decision says them, the cause first where the
     /// lack's word alone would send a reader to the wrong place.
     pub fn said(&self) -> String {

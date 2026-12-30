@@ -129,10 +129,11 @@ pub trait DriveStore: Send + Sync {
 
     /// Each launch that the store's settled events offer, as
     /// [`Offers`] folds `v1.LaunchOffered`, `v7.LaunchOffered`,
-    /// `v9.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined` in the store's settled order: its newest
-    /// offer's facts, its newest lease's number and the newest expiry
+    /// `v9.LaunchOffered`, `v10.LaunchOffered`, `v1.LeaseTaken`,
+    /// `v5.LaunchDeclined` and `v10.LaunchDeclined` in the store's settled
+    /// order: its newest offer's facts, its newest lease's number and the newest expiry
     /// offered at each number, each take of each lease in that order with
-    /// its place, host and time, and each decline with its host, lack,
+    /// its place, host and time, and each decline with its host, reason,
     /// words and time. The events are of every writer that the store's
     /// sync brought, planning's and each host's as well as the host's own,
     /// and none of the host's that waits for the cloud to confirm it, so
