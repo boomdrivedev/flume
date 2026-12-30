@@ -15,7 +15,7 @@ use super::world::*;
 use crate::scenario::sample_held;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Retry, RECIPIENT_VARIABLE};
-use flume_fakes::{ActKind, FakeDriveStore, Plan, StopAt, STOPS};
+use flume_fakes::{CallType, FakeDriveStore, Plan, StopAt, STOPS};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -106,8 +106,8 @@ const ATTACHED: &str = "drv-a";
 /// The versions that a store which is behind takes.
 const BEHIND: std::ops::RangeInclusive<u32> = 1..=9;
 
-const ACT_STARTED: &str = "v10.ActStarted";
-const ACT_ENDED: &str = "v10.ActEnded";
+const ACT_STARTED: &str = "v10.ExternalCallStarted";
+const ACT_ENDED: &str = "v10.ExternalCallFinished";
 const PLACE_ENDED: &str = "v10.PlaceEnded";
 const PLACE_REMOVED: &str = "v10.WorktreeRemoved";
 const PLACE_LAUNCHED: &str = "v10.PlaceLaunched";
@@ -135,13 +135,13 @@ fn text(event: &Event, field: &str) -> String {
 fn acts(events: &[Event], kind: &str) -> Vec<Did> {
     let begun = events
         .iter()
-        .filter(|event| event.name() == ACT_STARTED && text(event, "kind") == kind);
+        .filter(|event| event.name() == ACT_STARTED && text(event, "call_type") == kind);
     begun
         .map(|event| {
-            let id = text(event, "act_id");
+            let id = text(event, "call_id");
             let end = events
                 .iter()
-                .find(|event| event.name() == ACT_ENDED && text(event, "act_id") == id);
+                .find(|event| event.name() == ACT_ENDED && text(event, "call_id") == id);
             Did {
                 ended: end.map(|end| {
                     let words = end.args()["external_message"]["text"].clone();
@@ -281,7 +281,7 @@ fn two_hosts_on_one_drive(_: &()) -> Outcome {
     let made = make_on(&first, &asks, &asking_key().to_string(), "drop", None, 1)?;
     first
         .drive
-        .stop_beside(ActKind::OpenAgent, StopAt::BeforeItsRun);
+        .stop_beside(CallType::OpenAgent, StopAt::BeforeItsRun);
     let cut = halted(|| first.engine().launch(&launch("fix", "cut", Some("x"))))?;
     ensure_eq!(cut, STOPS, "why the launch ended");
     let theirs = first.drive.events();
@@ -520,7 +520,7 @@ fn a_drop_during_an_act(_: &()) -> Outcome {
         event.name() == PLACE_ENDED
     })?;
     let act = one_at(&events, "the submit's end", |event| {
-        event.name() == ACT_ENDED && text(event, "act_id") == open[0].id
+        event.name() == ACT_ENDED && text(event, "call_id") == open[0].id
     })?;
     let gone = one_at(&events, "the place's removal", |event| {
         event.name() == PLACE_REMOVED
@@ -573,7 +573,7 @@ fn a_remove_starts_by_its_event(_: &()) -> Outcome {
     let during = std::thread::scope(|scope| {
         let drops = scope.spawn(|| world.engine().drop_place(&id, true));
         let held = until("the worktree is asked to go", || gate.waiting() == 1);
-        let during = acts(&world.drive.events(), "remove_place");
+        let during = acts(&world.drive.events(), "remove_worktree");
         gate.open();
         let dropped = drops.join().map_err(|_| "the drop panicked")?;
         held?;
@@ -584,7 +584,7 @@ fn a_remove_starts_by_its_event(_: &()) -> Outcome {
         during.len() == 1 && during[0].ended.is_none(),
         "the remove's act as the worktree is asked to go: {during:?}"
     );
-    let after = acts(&world.drive.events(), "remove_place");
+    let after = acts(&world.drive.events(), "remove_worktree");
     ensure_eq!(
         after,
         vec![Did {
@@ -604,7 +604,7 @@ fn a_teardown_that_is_refused(_: &()) -> Outcome {
     world.engine.drop_place(&id, true);
     ensure!(world.place.exists(&id.0), "the place went");
     ensure!(world.held(&id).is_some(), "no place is held");
-    let removes = acts(&world.drive.events(), "remove_place");
+    let removes = acts(&world.drive.events(), "remove_worktree");
     let Some(Did {
         ended: Some((result, words)),
         ..
@@ -626,11 +626,11 @@ fn a_remove_tried_again(_: &()) -> Outcome {
     let id = fix_begun(&world, "one")?;
     world.place.fail_teardown(&id.0, "stop", REFUSED);
     world.engine.drop_place(&id, true);
-    let first = acts(&world.drive.events(), "remove_place");
+    let first = acts(&world.drive.events(), "remove_worktree");
     world.place.mend_teardown(&id.0);
     world.settle(&id);
     ensure!(!world.place.exists(&id.0), "the place stands");
-    let both = acts(&world.drive.events(), "remove_place");
+    let both = acts(&world.drive.events(), "remove_worktree");
     let results: Vec<_> = both
         .iter()
         .map(|act| act.ended.as_ref().map(|(result, _)| result.as_str()))
@@ -719,7 +719,7 @@ fn a_registration_around_a_place(_: &()) -> Outcome {
         [REGISTERED, UNREGISTERED],
         "the registrations"
     );
-    let removes = acts(&world.drive.events(), "remove_place");
+    let removes = acts(&world.drive.events(), "remove_worktree");
     let ends: Vec<_> = removes
         .iter()
         .map(|act| act.ended.as_ref().map(|(outcome, _)| outcome.as_str()))
@@ -783,7 +783,7 @@ fn an_open_that_may_have_run(_: &()) -> Outcome {
     world.settle(&id);
     world
         .drive
-        .stop_beside(ActKind::OpenAgent, StopAt::BeforeItsRun);
+        .stop_beside(CallType::OpenAgent, StopAt::BeforeItsRun);
     let cut = halted(|| {
         world
             .engine()

@@ -266,7 +266,7 @@ A round of a talk that goes on that ended with no send back in it SHALL change n
 
 ### Requirement: The begin of a wait on the round names an entry of Boom's log
 
-The `WaitBegan` of a stage's wait on its round SHALL give as `round_start_boom_entry` the newest of the entries that the stage's entry, its agent's last answer and the last round it took hold, and none where none of them was read. It SHALL hold no time. Its reason SHALL say so where the stage's agent was cut off. flume SHALL read a begin that an earlier version wrote with a time in that place, and rewrite none.
+The `WaitStarted` of a stage's wait on its round SHALL give as `review_start_boom_entry` the newest of the entries that the stage's entry, its agent's last answer and the last round it took hold, and none where none of them was read. It SHALL hold no time. Its reason SHALL say so where the stage's agent was cut off. flume SHALL read a begin that an earlier version wrote with a time in that place, and rewrite none.
 
 #### Scenario: Two rounds of one stage
 

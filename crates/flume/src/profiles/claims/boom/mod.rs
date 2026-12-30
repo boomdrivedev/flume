@@ -104,9 +104,14 @@ pub const KINDS: [&str; 7] = [
     "outline",
 ];
 
-/// The variables boom reads a launcher's repository and drive from, which
-/// would take the place of the folder's repository and of `--drive`.
-const LAUNCHERS: [&str; 2] = ["BOOM_REPOSITORY", "BOOM_DRIVE"];
+/// The variables boom reads a launcher's repository, drive and correlation
+/// id from, which would take the place of the folder's repository and of
+/// `--drive`, and would name the caller's own work.
+const LAUNCHERS: [&str; 3] = [
+    "BOOM_REPOSITORY",
+    "BOOM_DRIVE",
+    flume_core::CORRELATION_VARIABLE,
+];
 
 /// The variables a multiplexer's session is named by.
 fn a_session(name: &str) -> bool {

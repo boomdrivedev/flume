@@ -166,7 +166,7 @@ A drive's `id`, in `Drives` and in `Repositories`, SHALL be a string of 1 to 128
 #### Scenario: The socket's versions and names
 
 - **WHEN** the test `the_sockets_versions_and_names_are_weirs` reads the versions and the names that flume-host-socket gives
-- **THEN** the versions are 1 to 10, and the names are `v1.Capacity`, `v2.Drives`, `v2.Repositories`, `v3.DriveRepositories`, `v4.Capacity`, `v4.Spoken`, `v5.Versions`, `v6.DriveFollows`, `v7.DriveFollows`, `v8.DrivePhases`, `v8.Drives`, `v9.Kinds`, `v10.RelayAsked`, `v10.RelayEnded`, `v10.RelayKeys`, `v10.RelayLeft`, `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen` and `v10.Terminals`
+- **THEN** the versions are 1 to 10, and the names are `v1.Capacity`, `v2.Drives`, `v2.Repositories`, `v3.DriveRepositories`, `v4.Capacity`, `v4.Spoken`, `v5.Versions`, `v6.DriveFollows`, `v7.DriveFollows`, `v8.DrivePhases`, `v8.Drives`, `v9.Kinds`, `v10.Amendment`, `v10.AmendmentAnswered`, `v10.Amendments`, `v10.RelayAsked`, `v10.RelayEnded`, `v10.RelayKeys`, `v10.RelayLeft`, `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen` and `v10.Terminals`
 
 ### Requirement: Version 3 holds one drive's registered repositories
 
@@ -425,12 +425,12 @@ Version 9 SHALL hold one message, `Kinds`, which names `boomdrive.host.report` a
 
 ### Requirement: Version 10 holds the messages of a terminal's relay
 
-Version 10 SHALL hold eight messages: `RelayAsked`, `RelayKeys` and `RelayLeft`, which name `boomdrive.account.write`, and `RelayOffered`, `RelayRefused`, `RelayScreen`, `RelayEnded` and `Terminals`, which name `boomdrive.host.report`.
+Version 10 SHALL hold eight messages of a relay, beside those of amendments: `RelayAsked`, `RelayKeys` and `RelayLeft`, which name `boomdrive.account.write`, and `RelayOffered`, `RelayRefused`, `RelayScreen`, `RelayEnded` and `Terminals`, which name `boomdrive.host.report`.
 
 #### Scenario: The messages and their examples
 
 - **WHEN** the test `version_ten_holds_the_messages_of_a_relay` reads version 10
-- **THEN** it holds the eight alone, each naming its permission, and each example passes the check and comes back from its Rust type as the same JSON
+- **THEN** it holds the eight and the three of amendments alone, each naming its permission, each example passes the check, and each but one of `AmendmentAnswered` comes back from its Rust type as the same JSON
 
 #### Scenario: Parts out of their form
 
@@ -441,3 +441,17 @@ Version 10 SHALL hold eight messages: `RelayAsked`, `RelayKeys` and `RelayLeft`,
 
 - **WHEN** the test `a_relays_reasons_can_grow` checks a `RelayRefused` and a `RelayEnded` whose reason is a word that the form does not name
 - **THEN** the check takes each
+
+### Requirement: The pinned socket holds the amendment and its answer
+
+Version 10 of the pinned copy's `sockets/flume-host/` SHALL hold `Amendment`, which the cloud sends and which names `boomdrive.account.write`, and `Amendments` and `AmendmentAnswered`, which flume host sends and which name `boomdrive.host.report`. Flume SHALL name them by their generated types (`a-tool-builds-each-schema-only-from-its-pinned-set`).
+
+#### Scenario: The three messages
+
+- **WHEN** the test `the_pinned_socket_holds_the_amendment_and_its_answer` reads version 10 through `weir_schema`
+- **THEN** `Amendment` requires `drive`, `place` and `amendment`, `AmendmentAnswered` requires `drive`, `place`, `amendment_id`, `answer` and `at`, `Amendments` requires `takes`, each names its permission, each example passes the check, each of `Amendment` and `Amendments` comes back from its Rust type as the same JSON, and the check takes each answer and reason of `AmendmentAnswered` and no reason of another answer
+
+#### Scenario: One form of an amendment in both
+
+- **WHEN** the test `the_store_and_the_socket_hold_one_form_of_an_amendment` compares `unit_amendment` of version 10 of the store and of the socket in the pinned copy
+- **THEN** the two are the same but for their descriptions

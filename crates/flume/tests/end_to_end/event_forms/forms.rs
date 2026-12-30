@@ -41,9 +41,13 @@ impl fmt::Display for Says {
     }
 }
 
-/// The path and the token that a shaped text has, and that no event may hold.
+/// The path and the token that a shaped text has. No event may hold the token,
+/// and only an amendment's words may hold the path.
 pub const A_PATH: &str = "/home/someone/places/one";
 pub const A_TOKEN: &str = concat!("ghp_", "0123456789abcdefghijABCDEFGHIJ012345");
+
+/// The shape of a text with the token in it.
+pub const A_SECRET: &str = "a secret in it";
 
 /// What a text can have in it beside too many characters that keeps it out of
 /// a form (core rule 50h), each with such a text.
@@ -51,7 +55,7 @@ pub fn shapes() -> [(&'static str, String); 4] {
     [
         ("a path in it", format!("see {A_PATH} kept")),
         ("a leading `/`", "/operations".into()),
-        ("a secret in it", format!("see {A_TOKEN} kept")),
+        (A_SECRET, format!("see {A_TOKEN} kept")),
         ("a line break in it", "two\nlines".into()),
     ]
 }
@@ -59,8 +63,8 @@ pub fn shapes() -> [(&'static str, String); 4] {
 /// The definitions whose text flume makes itself, or takes from an event of
 /// the cloud that is held to the same bound, and the numbers.
 const OF_ONE_LENGTH: [&str; 18] = [
-    "act_id",
     "bool",
+    "call_id",
     "cause_id",
     "control_id",
     "count",
@@ -81,7 +85,29 @@ const OF_ONE_LENGTH: [&str; 18] = [
 
 /// The fields that one macro fills for every event (machine/turn.rs, `drive!`
 /// and `local!`).
-const OF_EVERY_EVENT: [&str; 5] = ["at", "cause", "lease", "place", "place_id"];
+const OF_EVERY_EVENT: [&str; 6] = [
+    "at",
+    "cause",
+    "launch_id",
+    "lease_number",
+    "place",
+    "place_id",
+];
+
+/// The events whose case says their launch, each by a launch with no lease.
+const SAYS_ITS_LAUNCH: [&str; 2] = ["PlaceEnded", "PlaceLaunched"];
+
+/// The events of a launch or of a member's message, which are of no place: the
+/// cloud writes an offer, a request to close and a message, a decline is of an
+/// offer that made none (flume-core's offers), and flume answers no message
+/// yet.
+const OF_A_LAUNCH: [&str; 5] = [
+    "ElaborationCloseRequested",
+    "LaunchDeclined",
+    "LaunchOffered",
+    "MemberMessageAnswered",
+    "MemberMessageSent",
+];
 
 #[derive(Default)]
 struct Field {
@@ -99,7 +125,8 @@ impl Forms {
         for version in [v10::SCHEMA, host::v1::SCHEMA] {
             let json = |text: &str| serde_json::from_str::<Value>(text).expect("a schema");
             let shared = version.shared.map(json).expect("the shared definitions");
-            for (event, file) in version.files {
+            let of_a_place = |event: &&str| !OF_A_LAUNCH.contains(event);
+            for (event, file) in version.files.iter().filter(|(event, _)| of_a_place(event)) {
                 let written = Field {
                     asks: vec![Says::Written],
                     ..Field::default()
@@ -175,7 +202,8 @@ impl Forms {
             return;
         }
         for (name, part) in schema["properties"].as_object().into_iter().flatten() {
-            if !(at.is_empty() && OF_EVERY_EVENT.contains(&&**name)) {
+            let said = name == "launch_id" && SAYS_ITS_LAUNCH.contains(&event);
+            if said || !(at.is_empty() && OF_EVERY_EVENT.contains(&&**name)) {
                 self.take(event, &format!("{at}/{name}"), "", part, shared);
             }
         }

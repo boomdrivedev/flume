@@ -836,6 +836,8 @@ impl Engine {
                     send_backs: held.submission.send_backs,
                     verdict: held.submission.verdict.clone(),
                     waiting: held.submission.waiting.clone(),
+                    unanswered: held.submission.unanswered.clone(),
+                    again_at: crate::submit::submits_again_at(&held.submission),
                 }
             }),
             _ => None,
@@ -947,6 +949,12 @@ impl Engine {
             moves: held.moves.iter().map(MoveStatus::of).collect(),
             unsettled: held.unsettled.clone(),
             uncarried: held.uncarried.clone(),
+            amendments: held
+                .amendments
+                .iter()
+                .map(|of| of.amendment.clone())
+                .collect(),
+            amendments_held: crate::amendments::statuses(held),
             ends: vec![],
             role: held.role.clone(),
             clues: self.place_clues(held, agent_state, group.as_ref()),
@@ -1334,6 +1342,10 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
                 Some(words.clone()),
             );
         }
+        // A retry of the submission alone would be refused.
+        if let Some(owed) = crate::amendments::owed(held) {
+            return Some(owed);
+        }
         return waits(
             Act::Retry,
             None,
@@ -1341,6 +1353,9 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
             submission.waiting_since,
             Some(words.clone()),
         );
+    }
+    if let Some(owed) = crate::amendments::owed(held) {
+        return Some(owed);
     }
     if let Some(index) = held.stages.iter().position(|stage| {
         matches!(
@@ -1486,13 +1501,17 @@ fn region_def<'a>(charts: &'a Charts, path: &str) -> Option<&'a weir_engine::Reg
     Some(region)
 }
 
-/// The move a statechart place waits on its caller for: its submission's,
+/// The move a statechart place waits on its caller for: the retry that gives
+/// an amendment to an agent once the run is over; else its submission's,
 /// where it waits on a retry of it; else the first of its sessions, in
 /// the order recorded, of a stage that works, that waits on its caller,
 /// as its kind says, unready, asking, lost,
 /// never begun, refused or stopped; none where none does. A session that
 /// found work waits on no one: its stage's end is flume's to read.
 fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
+    if let Some(owed) = crate::amendments::owed(held) {
+        return Some(owed);
+    }
     let submission = &held.submission;
     if let Some(words) = &submission.waiting {
         return Some(WaitingOn {
@@ -1593,7 +1612,10 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
         }
         StageState::EndedShort => {
             let found = stage.end.as_ref().and_then(|end| end.needs) == Some(StopKind::FoundWork);
-            if crate::submit::sent_back_by(held, index) || (held.chart.is_some() && found) {
+            // No stage takes up what a session found that was started again
+            // after the run's end.
+            let taken = held.chart.is_some() && !crate::amendments::works_again(held, index);
+            if crate::submit::sent_back_by(held, index) || (taken && found) {
                 return None;
             }
             let end = stage.end.as_ref();

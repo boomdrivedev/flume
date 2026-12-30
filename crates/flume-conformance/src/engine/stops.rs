@@ -13,7 +13,7 @@ use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
-use flume_fakes::ActKind;
+use flume_fakes::CallType;
 use flume_fakes::{FakeAgent, Plan, StopAt, STOPS};
 use flume_seams::*;
 
@@ -84,7 +84,7 @@ enum Again {
 
 struct Act {
     name: &'static str,
-    kind: ActKind,
+    kind: CallType,
     /// The place, up to the act.
     before: fn(&World) -> Result<PlaceId, String>,
     /// Has flume do the act.
@@ -102,7 +102,7 @@ struct Act {
 /// An agent opened, whose place is set up and has that end on record.
 const OPENED: Act = Act {
     name: "an agent opened",
-    kind: ActKind::OpenAgent,
+    kind: CallType::OpenAgent,
     before: |_| Ok(World::id("fix", "one")),
     act: |world, _| {
         world.engine().launch(&fix_of("nightly-7", "one"));
@@ -123,7 +123,7 @@ const OPENED: Act = Act {
 const ACTS: &[Act] = &[
     Act {
         name: "a worktree made",
-        kind: ActKind::CreatePlace,
+        kind: CallType::CreateWorktree,
         before: |_| Ok(World::id("fix", "one")),
         act: |world, _| {
             world.engine().launch(&fix_of("nightly-7", "one"));
@@ -137,7 +137,7 @@ const ACTS: &[Act] = &[
     },
     Act {
         name: "a base place's fix set up",
-        kind: ActKind::RunSetup,
+        kind: CallType::RunSetup,
         before: |world| {
             spring_mended(world, None)?;
             world.commit("main", &["README.md"]);
@@ -152,7 +152,7 @@ const ACTS: &[Act] = &[
     },
     Act {
         name: "a setup that a retry runs again",
-        kind: ActKind::RunSetup,
+        kind: CallType::RunSetup,
         before: waits_on_setup,
         act: |world, id| {
             world.engine().retry(id, construct(), None, false);
@@ -176,7 +176,7 @@ const ACTS: &[Act] = &[
     },
     Act {
         name: "an answer handed over",
-        kind: ActKind::HandWords,
+        kind: CallType::SendMessage,
         before: |world| {
             let (id, _) = asking(world, "one")?;
             let code = World::identity("fix", "one", "code", 1);
@@ -203,7 +203,7 @@ const ACTS: &[Act] = &[
     },
     Act {
         name: "an agent hibernated",
-        kind: ActKind::CloseAgent,
+        kind: CallType::CloseAgent,
         before: |world| {
             let session = "s-1".to_string();
             world
@@ -225,7 +225,7 @@ const ACTS: &[Act] = &[
     },
     Act {
         name: "a branch given to the merge queue",
-        kind: ActKind::Submit,
+        kind: CallType::Submit,
         before: |world| {
             world.queue.plan_submits(vec![Plan::Hold]);
             let id = fix_begun(world, "one")?;
@@ -240,7 +240,7 @@ const ACTS: &[Act] = &[
     },
     Act {
         name: "a base taken in",
-        kind: ActKind::TakeBase,
+        kind: CallType::MergeBaseBranch,
         before: |world| {
             world.queue.plan_takes(vec![Plan::Hold]);
             spring_mended(world, None)
@@ -257,7 +257,7 @@ const ACTS: &[Act] = &[
     },
     Act {
         name: "a dropped place removed",
-        kind: ActKind::RemovePlace,
+        kind: CallType::RemoveWorktree,
         before: |world| fix_begun(world, "one"),
         act: |world, id| {
             world.engine().drop_place(id, true);
@@ -372,13 +372,13 @@ fn a_cut_off_setup_with_no_seams(_: &()) -> Outcome {
     let id = waits_on_setup(&world)?;
     world
         .drive
-        .stop_beside(ActKind::RunSetup, StopAt::BeforeItsRun);
+        .stop_beside(CallType::RunSetup, StopAt::BeforeItsRun);
     let retry = || world.engine().retry(&id, construct(), None, false);
     ensure_eq!(halted(retry)?, STOPS, "why it ended");
     world.restart_after_a_halt();
     let begun = || {
         let events = world.drive.events();
-        let setup = |event: &&Event| matches!(event, Event::ActStarted(of) if matches!(of.kind, ActKind::RunSetup));
+        let setup = |event: &&Event| matches!(event, Event::ExternalCallStarted(of) if matches!(of.call_type, CallType::RunSetup));
         events.iter().filter(setup).count()
     };
     let before = begun();
@@ -467,11 +467,7 @@ fn a_setups_end_that_the_store_refuses(_: &()) -> Outcome {
     let world = World::new();
     let id = waits_on_setup(&world)?;
     let no = "the disk is full";
-    let refuses = |words| {
-        world
-            .drive
-            .refuse_holding("v10.ReadinessStepFinished", words)
-    };
+    let refuses = |words| world.drive.refuse_holding("v10.SetupStepFinished", words);
     refuses(Some(no));
     let retried = world.engine().retry(&id, construct(), None, false);
     let why = retried.refusal().ok_or("the retry was taken")?;
@@ -569,7 +565,7 @@ fn cut_off(act: &Act, at: StopAt, (due, set_up): &(Came, usize)) -> Outcome {
     rests(&world, &id);
     let again = usize::from(act.repeats && at == StopAt::BeforeItsEnd);
     let ran = setups(&world, &id);
-    if !matches!(act.kind, ActKind::RunSetup) {
+    if !matches!(act.kind, CallType::RunSetup) {
         ensure!(ran <= *set_up, "it was set up {ran} times by itself");
     }
     let asked = match at {

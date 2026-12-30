@@ -31,6 +31,7 @@
 //! many files flume host may hold open [`files`]'s. No tool is named here
 //! (code-outside-a-profile-names-no-tool).
 
+pub mod amendments;
 pub mod attach;
 pub mod checkouts;
 pub mod clones;

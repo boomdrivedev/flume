@@ -25,6 +25,7 @@ tasks:
       - '!/.moon/cache/**/*'
       - '!/result'
       - '!/result/**/*'
+      - '!/.structure/**/*'
       - '!/**/.DS_Store'
       - '!/target/**/*'
       - '!/site/node_modules/**/*'
@@ -41,6 +42,13 @@ tasks:
     command: 'cargo deny --locked --workspace --config deny.toml check licenses'
     inputs: ['/deny.toml', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static, devenv]
+    options: {runFromWorkspaceRoot: true}
+  # The drawing of the structure: its references, its layout and its format. In
+  # check-static alone, since GitHub's machines have no LikeC4.
+  lint-structure:
+    script: 'check-structure'
+    inputs: ['/structure/**/*', '/devenv.nix', '/devenv.lock']
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   # Only the files that the ast-grep rules list run git's calls to a remote, no
   # JSON file is a schema of flume's own, and no Rust code names a hold of work.
@@ -68,6 +76,7 @@ tasks:
       - '!/.moon/cache/**/*'
       - '!/result'
       - '!/result/**/*'
+      - '!/.structure/**/*'
       - '!/target/**/*'
       - '!/site/node_modules/**/*'
       - '!/site/dist/**/*'

@@ -8,8 +8,9 @@
 //! holds (an-expired-offer-is-neither-launched-nor-acted-on). It takes an
 //! offer whose launch's own resolution finds nothing lacking, by
 //! `v1.LeaseTaken` under a new place's id and the host's id, and declines
-//! one it cannot take by `v5.LaunchDeclined`, naming the first thing it
-//! lacks, once for each lack
+//! one it cannot take by `v10.LaunchDeclined`, naming the first thing in the
+//! way, once for each thing, its words giving that thing first where the host
+//! lacks nothing, and last when it looks again
 //! (a-host-declines-an-offer-once-for-each-lack-it-names). It launches a
 //! place only from its take that is settled and the first of its lease in
 //! the store's settled order, while the lease is live by its clock
@@ -29,13 +30,24 @@
 
 use crate::acts::landed_as;
 use crate::joined::SharedState;
-use crate::launch::{Again, Lack, Lacking, Resolving, Unmade};
+use crate::launch::{Again, Cause, Lack, Lacking, Resolving, Unmade};
 use crate::machine::words::{clean, of_host, Known};
 use crate::{lock, Act, Answer, Engine, RoomWanted};
 use flume_events::v10;
 use flume_seams::*;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
+
+/// How long after flume host decided every offer it decides them all again.
+/// It is the lead's own wait, so what stood in an offer's way is seen gone
+/// within it, with no new offer.
+pub const LOOKS_AGAIN: Seconds = 60;
+
+/// When an offer that waits is looked at again, in the words that end a
+/// decline and that the log and status give.
+pub fn looks_again() -> String {
+    format!("about every {LOOKS_AGAIN} seconds, and at each change of the drive's offers")
+}
 
 /// Each lease's expiry that flume host said a place waits on, by the
 /// place's id in the store and the expiry: flume host's one memory, which
@@ -179,10 +191,11 @@ impl Engine {
     /// store's guard takes no second take of a lease by the host
     /// (every-act-of-flume-is-safe-to-repeat). Where the resolution, or
     /// the stream's room, finds a lack, it declines the offer by
-    /// `v5.LaunchDeclined` with the first lack and its words, where the
-    /// store speaks version 5 and the host's newest decline of the lease
-    /// names another lack or there is none; a store that does not speak
-    /// version 5 is given no decline
+    /// `v10.LaunchDeclined` with the first lack and its words, where the
+    /// store speaks version 10 and no decline of the lease by the host names
+    /// the same thing, the words naming what stands in the way ([`Cause`]) and
+    /// when the offer is looked at again; a store that does not speak version
+    /// 10 is given no decline
     /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
     /// It launches a place from each settled take of the host's that is
     /// the first of its launch's newest lease, while the lease is live and
@@ -272,10 +285,18 @@ impl Engine {
             if !live {
                 continue;
             }
+            // An offer that names another computer is that one's alone: this
+            // one neither takes nor declines it.
+            let named = offer.offer.host.as_deref();
+            if named.is_some_and(|named| named != host) {
+                continue;
+            }
             let resolved = match self.offer_resolves(of, offer, again) {
                 // A decline leaves the offer open and its work waiting for a
                 // computer for good, so the take ends it as refused.
-                Err(lacking) if lacking.branch && !before.is_empty() => Ok(()),
+                Err(lacking) if lacking.cause == Some(Cause::Branch) && !before.is_empty() => {
+                    Ok(())
+                }
                 resolved => resolved,
             };
             match resolved {
@@ -305,32 +326,40 @@ impl Engine {
                     }
                 }
                 Err(lacking) => {
-                    let again = offer
-                        .newest()
-                        .and_then(|newest| newest.newest_decline_by(host))
-                        .is_some_and(|newest| newest.lack == lacking.lack.word());
+                    let again = offer.newest().is_some_and(|newest| {
+                        newest
+                            .declines_by(host)
+                            .any(|before| lacking.was_told_by(before))
+                    });
                     if again || lacking.passes || !drive.speaks(DECLINES) {
                         decided
                             .left
-                            .push((offer.launch.clone(), number, lacking.words));
+                            .push((offer.launch.clone(), number, lacking.said()));
                         continue;
                     }
+                    let words = format!(
+                        "{}. This computer looks again {}, and takes the launch with no new offer once nothing is in the way and its lease still stands",
+                        lacking.said(),
+                        looks_again()
+                    );
                     let decline = launch_declined_event(
                         &offer.launch,
                         number,
                         host,
                         lacking.lack.word(),
-                        &of_host(&lacking.words, self.host.login("HOME")),
+                        &of_host(&words, self.host.login("HOME")),
                         &rfc3339_of(now),
                     );
                     match drive.commit(&[decline]) {
                         Ok(0) => {}
                         Ok(_) => {
                             self.log(&format!(
-                                "declined lease {number} of the launch {}, lacking its {}: {}",
+                                "declined lease {number} of the launch {}, {}: {words}",
                                 offer.launch,
-                                lacking.lack.word(),
-                                lacking.words
+                                match lacking.cause {
+                                    Some(_) => "which it cannot start now".to_string(),
+                                    None => format!("lacking its {}", lacking.lack.word()),
+                                }
                             ));
                             decided
                                 .declined
@@ -347,7 +376,8 @@ impl Engine {
         }
         for (launch, lease, words) in self.store.newly_left(of, &decided.left) {
             self.log(&format!(
-                "lease {lease} of the launch {launch} is left for a later look: {words}"
+                "lease {lease} of the launch {launch} is left for a later look, {}: {words}",
+                looks_again()
             ));
         }
         Ok(decided)
@@ -724,11 +754,7 @@ impl Engine {
             is_branch_kept: false.into(),
             had_nothing_to_land: false.into(),
             launch_id: Some(lease.launch.clone()).into(),
-            lease: Some(v10::LeaseOrNoneInner {
-                launch_id: lease.launch.clone().into(),
-                lease_number: lease.number.into(),
-            })
-            .into(),
+            lease_number: Some(lease.number).into(),
             outcome: v10::Ended::Refused,
             place_id: place.to_string().into(),
             reason: Some(v10::TextOrNoneInner {
@@ -846,7 +872,7 @@ impl Engine {
             ))
         })?;
         if let Some(saved) = &offered.saved {
-            return Err(Lack::Repository.of(format!(
+            return Err(Cause::Saved.of(format!(
                 "the offer names the saved commit {} of the launch {}, lease {}, to go on from, and the flume of this host cannot fetch a saved commit",
                 saved.head, saved.launch, saved.lease
             )));
@@ -857,7 +883,7 @@ impl Engine {
             // branch the copy names (flumes-reads-start-no-git-process).
             None if resolving.decides() => {
                 self.decided_branch(&folder).map_err(|reason| {
-                    Lack::Repository.of(format!(
+                    Cause::Base.of(format!(
                         "the clone of {} at {folder} names no branch, and the offer names no base: {reason}",
                         offered.repository
                     ))
@@ -867,14 +893,14 @@ impl Engine {
                 .launch_default_branch(&folder)
                 .map_err(|unmade| Lacking {
                     passes: unmade.passes,
-                    ..Lack::Repository.of(format!(
+                    ..Cause::Base.of(format!(
                         "the clone of {} at {folder} names no default branch, and the offer names no base: {}",
                         offered.repository, unmade.words
                     ))
                 })?,
         };
         if offered.hold_submission {
-            return Err(Lack::Kind.of(
+            return Err(Cause::Hold.of(
                 "the offer asks for its submission to be held, and work has no hold: name the work that comes first, or the promotion policy manual"
                     .into(),
             ));
@@ -892,6 +918,7 @@ impl Engine {
             params: offered.parameters.clone(),
             drive: Some(of.to_string()),
             id: Some(offer.launch.clone()),
+            elaboration: offered.elaboration.clone(),
             ..Launch::default()
         })
     }

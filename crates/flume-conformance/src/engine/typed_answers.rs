@@ -832,7 +832,9 @@ fn a_question_after_a_stall(_: &()) -> Outcome {
 fn question_waited_on(world: &World) -> Option<String> {
     let events = world.drive.events();
     let asked = events.iter().rev().find_map(|event| match event {
-        Event::WaitBegan(began) if wait_ended_at(&events, &began.wait_id.to_string()).is_none() => {
+        Event::WaitStarted(began)
+            if wait_ended_at(&events, &began.wait_id.to_string()).is_none() =>
+        {
             began.question_id.0.clone()
         }
         _ => None,

@@ -54,6 +54,9 @@ fn check_holds_a_message_to_its_schema() {
         names,
         [
             "v1.Capacity",
+            "v10.Amendment",
+            "v10.AmendmentAnswered",
+            "v10.Amendments",
             "v10.RelayAsked",
             "v10.RelayEnded",
             "v10.RelayKeys",

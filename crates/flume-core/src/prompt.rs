@@ -9,7 +9,9 @@
 //! (flume-defines-no-field-of-the-kind-format).
 
 use flume_seams::limits::List;
-use flume_seams::{Agent, AnsweringRole, ChartSession, GroupHeld, Identity, PromptPart};
+use flume_seams::{
+    Agent, Amendment, AmendmentHeld, AnsweringRole, ChartSession, GroupHeld, Identity, PromptPart,
+};
 use std::collections::BTreeMap;
 
 const OPEN: &str = "{{#words}}";
@@ -196,6 +198,38 @@ pub(crate) fn after_roles(
         .flatten()
         .collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// What the amendments of a unit's words that a prompt or an answer ends
+/// with are said to be, before the first of them.
+pub const AMENDED: &str = "The words of this unit changed after its work started. Each amendment below gives the unit's new words, whole, in place of those it had, and what to change in the work. Where two amendments differ, the later one stands.";
+
+/// One amendment whole, as an agent reads it: the unit's new words, what to
+/// change, and each claim with the version that it replaces.
+pub(crate) fn amendment_text(of: &Amendment) -> String {
+    let claims: Vec<String> = of
+        .claims
+        .iter()
+        .map(|of| format!("- `{}` in place of `{}`", of.claim, of.replaces))
+        .collect();
+    format!(
+        "Amendment {}\n\nThe unit's new words:\n\n{}\n\nWhat to change:\n\n{}\n\nThe claims that changed:\n{}",
+        of.id,
+        of.words,
+        of.change,
+        claims.join("\n")
+    )
+}
+
+/// What a prompt or an answer ends with where its agent lacks `amendments`:
+/// [`AMENDED`], then each whole, in their order; none where it lacks none.
+pub(crate) fn amendments_text(amendments: &[&AmendmentHeld]) -> Option<String> {
+    if amendments.is_empty() {
+        return None;
+    }
+    let whole = amendments.iter().map(|of| amendment_text(&of.amendment));
+    let parts: Vec<String> = std::iter::once(AMENDED.to_string()).chain(whole).collect();
+    Some(parts.join("\n\n"))
 }
 
 /// The words a stage that proposes is given after its own text and before

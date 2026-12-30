@@ -64,6 +64,14 @@ pub fn holds_secret(words: &str, known: &Known) -> bool {
     named_secret(words, known).is_some() || shaped_as_secret(words)
 }
 
+/// As [`holds_secret`], for words that somebody wrote for others and that an
+/// event keeps as they came. They name branches and folders, so a long name of
+/// plain words, numbers and times is no secret in them, as the store's commit
+/// reads them too.
+pub(crate) fn holds_secret_in_written(words: &str, known: &Known) -> bool {
+    named_secret(words, known).is_some() || weir_words::first_secret_in_written(words).is_some()
+}
+
 /// Where `words` first hold one of `known`'s secrets, or a value shaped as a
 /// credential: for one of a shape, the words around it that weir cleans as
 /// one, less what weir keeps of them.

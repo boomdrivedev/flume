@@ -238,13 +238,80 @@ pub struct MoveFacts {
     pub answer: Option<MoveAnswerFacts>,
 }
 
+/// An amendment of a unit's words, whole: the published `unit_amendment`,
+/// which the store, the socket, status and the command all give alike.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Amendment {
+    pub id: String,
+    /// The amendment before it, by its id; none for the first.
+    pub follows: Option<String>,
+    /// The planning run that made it, by its place's id in flume's store;
+    /// none for a person's own.
+    pub made_by: Option<String>,
+    pub claims: Vec<AmendedClaim>,
+    /// The unit's new words, whole.
+    pub words: String,
+    /// What to change in the work.
+    pub change: String,
+}
+
+/// A claim's newer version, with the version that it replaces.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AmendedClaim {
+    pub claim: String,
+    pub replaces: String,
+}
+
+impl From<&v10::UnitAmendment> for Amendment {
+    fn from(of: &v10::UnitAmendment) -> Amendment {
+        Amendment {
+            id: of.id.clone(),
+            follows: of.follows.clone(),
+            made_by: of.made_by.clone(),
+            claims: of
+                .claims
+                .iter()
+                .map(|of| AmendedClaim {
+                    claim: of.claim.clone(),
+                    replaces: of.replaces.clone(),
+                })
+                .collect(),
+            words: of.words.clone(),
+            change: of.change.clone(),
+        }
+    }
+}
+
+impl From<&Amendment> for v10::UnitAmendment {
+    fn from(of: &Amendment) -> v10::UnitAmendment {
+        v10::UnitAmendment {
+            id: of.id.clone(),
+            follows: of.follows.clone(),
+            made_by: of.made_by.clone(),
+            claims: of
+                .claims
+                .iter()
+                .map(|of| v10::UnitAmendmentClaimsItem {
+                    claim: of.claim.clone(),
+                    replaces: of.replaces.clone(),
+                })
+                .collect(),
+            words: of.words.clone(),
+            change: of.change.clone(),
+        }
+    }
+}
+
 /// What flume's store gives of a place. It holds the place's id, lease and
 /// launch, and its end once it ended. It holds its stream and its priority
 /// now. It holds
 /// each stage with its runs, in order of the stage's name. It holds each
 /// question with its answer, in order of key. It holds each move made on
 /// the questions with its answer, in order of id. It holds each wait for
-/// room of its stages, in order of stage and then of its begin. The store
+/// room of its stages, in order of stage and then of its begin. It holds
+/// each amendment of the place whole, in the store's order. The store
 /// keeps a place from its launch on, and keeps its end too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceFacts {
@@ -271,11 +338,15 @@ pub struct PlaceFacts {
     /// of `began_at`, read as none from facts that lack them.
     #[serde(default)]
     pub waits: Vec<RoomWaitFacts>,
+    /// Each amendment that flume keeps with the place, in the order kept,
+    /// read as none from facts that lack them.
+    #[serde(default)]
+    pub amendments: Vec<Amendment>,
 }
 
 impl PlaceFacts {
     /// A place as its `PlaceLaunched` alone makes it. It has no end, no
-    /// stage, no question and no wait, and its stream and its priority are
+    /// stage, no question, no wait and no amendment, and its stream and its priority are
     /// its launch's.
     pub fn launched(id: &str, lease: Option<LeaseFacts>, launch: LaunchFacts) -> PlaceFacts {
         PlaceFacts {
@@ -289,6 +360,7 @@ impl PlaceFacts {
             questions: vec![],
             moves: vec![],
             waits: vec![],
+            amendments: vec![],
         }
     }
 
@@ -1045,6 +1117,9 @@ impl Places {
     ///   room, a run, its end, a question or its answer does as the older
     ///   event of the same fact does. `PlaceStreamChanged` sets the place's
     ///   stream (each-place-is-a-state-machine-built-from-its-events).
+    /// - `AmendmentKept` adds the amendment to the place's, where it holds
+    ///   none of that id: the first record of an id stands.
+    ///   `AmendmentReceived` changes nothing here.
     ///
     /// Any other run or end, and any event of a place that does not exist,
     /// changes nothing. An offer, a lease and every other live control and
@@ -1082,13 +1157,17 @@ impl Places {
             }
             Event::V10PlaceLaunched(launched) => {
                 if !self.places.contains_key(launched.place_id.as_str()) {
-                    let lease = launched.lease.0.as_ref().map(|lease| LeaseFacts {
-                        launch: lease.launch_id.0.clone(),
-                        number: *lease.lease_number,
-                    });
+                    let lease = lease_of_v10(launched);
                     let place =
                         PlaceFacts::launched(&launched.place_id, lease, launch_of_v10(launched));
                     self.places.insert(place.id.clone(), place);
+                }
+            }
+            Event::AmendmentKept(kept) => {
+                if let Some(place) = self.places.get_mut(kept.place_id.as_str()) {
+                    if !place.amendments.iter().any(|of| of.id == kept.amendment.id) {
+                        place.amendments.push((&kept.amendment).into());
+                    }
                 }
             }
             Event::PlaceEnded(ended) => self.place_ended(&ended.place, ended_of(ended)),
@@ -1111,13 +1190,13 @@ impl Places {
             Event::RoomWaitBegan(began) => {
                 self.wait_began(&began.place, &began.stage, &began.began_at);
             }
-            Event::V10RoomWaitBegan(began) => {
+            Event::StageStartDelayed(began) => {
                 self.wait_began(&began.place_id, &began.stage, &began.at);
             }
             Event::RoomWaitEnded(ended) => {
                 self.wait_ended(&ended.place, &ended.stage, &ended.ended_at);
             }
-            Event::V10RoomWaitEnded(ended) => {
+            Event::StageStartDelayEnded(ended) => {
                 self.wait_ended(&ended.place_id, &ended.stage, &ended.at);
             }
             Event::StageStarted(_) | Event::V8StageStarted(_) | Event::V10StageStarted(_) => {
@@ -1333,16 +1412,24 @@ impl Places {
             | Event::V9Known(_)
             | Event::MoveSigned(_)
             | Event::V9LaunchOffered(_)
+            | Event::V10LaunchOffered(_)
+            | Event::V10LaunchDeclined(_)
+            | Event::ElaborationCloseRequested(_)
+            | Event::MemberMessageAnswered(_)
+            | Event::MemberMessageSent(_)
+            | Event::V10MoveMade(_)
+            | Event::QuestionAskedBack(_)
             | Event::MergeCancelRequested(_)
             | Event::MergeRequested(_)
             | Event::MergeStatusChanged(_)
             | Event::V9PlaceEnded(_)
             | Event::V9PlaceLaunched(_)
             | Event::AccountChanged(_)
-            | Event::ActEnded(_)
-            | Event::ActStarted(_)
+            | Event::ExternalCallFinished(_)
+            | Event::ExternalCallStarted(_)
             | Event::AgentDialogClosed(_)
             | Event::AgentDialogOpened(_)
+            | Event::AmendmentReceived(_)
             | Event::BranchHeadMoved(_)
             | Event::AgentOpened(_)
             | Event::AgentStarted(_)
@@ -1355,30 +1442,30 @@ impl Places {
             | Event::FinishRequested(_)
             | Event::FixEnded(_)
             | Event::FixLaunched(_)
-            | Event::ForecastChanged(_)
+            | Event::MergeForecastChanged(_)
             | Event::LandingRefused(_)
             | Event::MoveClaimed(_)
             | Event::MoveApplied(_)
             | Event::WorktreeCreated(_)
             | Event::WorktreeRemoved(_)
             | Event::PlaceProblemFound(_)
-            | Event::PlaceTidied(_)
+            | Event::PlaceCleanedUp(_)
             | Event::PromptReceived(_)
             | Event::PromptSent(_)
-            | Event::ReadinessStepFinished(_)
+            | Event::SetupStepFinished(_)
             | Event::RetryRequested(_)
             | Event::RoleWakeFailed(_)
             | Event::RoleWakeFailureEnded(_)
-            | Event::SessionAdded(_)
+            | Event::StageSessionAdded(_)
             | Event::SessionClosed(_)
-            | Event::SessionIdled(_)
+            | Event::SessionWentIdle(_)
             | Event::SessionKeptOpen(_)
             | Event::StageEntered(_)
-            | Event::StageHibernated(_)
-            | Event::StageLimitPassed(_)
+            | Event::SessionHibernated(_)
+            | Event::StageTimeLimitPassed(_)
             | Event::StageRecovered(_)
-            | Event::StageRefused(_)
-            | Event::StageResumed(_)
+            | Event::StageStartRefused(_)
+            | Event::SessionResumed(_)
             | Event::StageStopped(_)
             | Event::StageStuck(_)
             | Event::StartSettingsDiffered(_)
@@ -1386,16 +1473,14 @@ impl Places {
             | Event::SubmissionBlocked(_)
             | Event::SubmissionEnded(_)
             | Event::SubmissionQueued(_)
-            | Event::SubmissionRequested(_)
-            | Event::TakeEnded(_)
-            | Event::TakeQueued(_)
-            | Event::TakeRequested(_)
+            | Event::WorkBecameReadyToSubmit(_)
+            | Event::BaseMergeEnded(_)
+            | Event::BaseMergeQueued(_)
             | Event::TransitionApplied(_)
-            | Event::WaitBegan(_)
+            | Event::WaitStarted(_)
             | Event::WaitChanged(_)
             | Event::WaitEnded(_)
-            | Event::WaitLimitPassed(_)
-            | Event::WaitStalled(_)
+            | Event::WaitOverdue(_)
             | Event::WorkSentBack(_) => {}
             Event::MoveMade(made) => {
                 let Some(place) = self.places.get_mut(made.place.as_str()) else {
@@ -1887,6 +1972,14 @@ fn ended_of(ended: &v1::PlaceEnded) -> EndedFacts {
         reason: None,
         head: None,
     }
+}
+
+/// The lease that gave the place, or none. A launch has an id without a lease
+/// too, so its number alone says whether one did.
+fn lease_of_v10(launched: &v10::PlaceLaunched) -> Option<LeaseFacts> {
+    let number = launched.lease_number.0?;
+    let launch = launched.launch_id.0.clone()?;
+    Some(LeaseFacts { launch, number })
 }
 
 fn launch_of_v10(launched: &v10::PlaceLaunched) -> LaunchFacts {

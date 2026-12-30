@@ -638,7 +638,7 @@ fn the_command_templates_ends(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.sent_backs(),
-        vec![(Some("main.fix".into()), "found_work".into(), 1)],
+        vec![(Some("main.fix".into()), "later_stage".into(), 1)],
         "the work sent back, as the events say it"
     );
     world.store.restart();

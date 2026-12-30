@@ -11,6 +11,7 @@
 #[path = "../../examples/schema-generated/check.rs"]
 mod pinned;
 
+mod amendments;
 mod check;
 mod examples;
 mod generated;

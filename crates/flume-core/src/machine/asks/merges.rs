@@ -14,13 +14,14 @@ family!(
     Merges: NewerFollowed,
     NothingHeld,
     RequestReadAgain,
+    NoAnswer,
     BranchHoldRead,
     UnheldEnded,
     InboxUnread,
     InboxRead,
     EarlierEnded,
     LandingHeld,
-    LeftTakeEnded,
+    LeftBaseMergeEnded,
     LeftSubmissionEnded,
     BackInQueue,
     ReadAfterRefusal,
@@ -410,6 +411,16 @@ impl Decides for SubmissionClaimed {
         if held.phase != Phase::Live || !(self.retried || held.submission.due) {
             return Step::Keep(None);
         }
+        // In the one write from which the work is in the merge queue, so an
+        // amendment is kept before it, and is checked here, or after it, and
+        // is answered as queued
+        // (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+        if crate::amendments::holds_the_end(held) {
+            return Step::Keep(None);
+        }
+        if let Some(chart) = &mut held.chart {
+            chart.again = None;
+        }
         let prior = held.submission.clone();
         // The submission before, where no settle wrote its verdict
         // meanwhile: its end told by this write where it is known.
@@ -477,6 +488,7 @@ fn count_made(ours: &mut SubmissionHeld, made: &Submission) -> bool {
         return false;
     }
     ours.cut_off = false;
+    ours.unanswered = None;
     ours.due = false;
     ours.submits += 1;
     ours.id = Some(made.id.clone());
@@ -519,6 +531,7 @@ impl Decides for StaysOpen {
         let (open, prior) = (&self.open, &self.prior);
         let ours = &mut held.submission;
         ours.submitting = false;
+        ours.unanswered = None;
         ours.submits = self.number;
         ours.id = Some(open.id.clone());
         ours.request = open.request.clone().or_else(|| prior.request.clone());
@@ -552,6 +565,7 @@ impl Decides for SubmitAnswered {
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
         let submission = self.submission.as_ref();
         held.submission.submitting = false;
+        held.submission.unanswered = None;
         held.submission.request_read = self.request.as_ref().map(|_| now);
         held.submission.submits = self.number;
         match &self.refused {
@@ -584,6 +598,37 @@ impl Decides for SubmitAnswered {
             landing_ends(&mut held.submission, commit);
         }
         Step::Write(())
+    }
+}
+
+/// The submit that is being asked got no answer, `words` what was said of
+/// it: it is not counted, and its submission is due again under the same
+/// number, as one that a stop cut off is
+/// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+#[derive(Clone, Debug)]
+pub(crate) struct NoAnswer {
+    pub words: String,
+}
+
+impl Decides for NoAnswer {
+    /// Whether it was recorded now.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let ours = &mut held.submission;
+        if !ours.submitting {
+            return Step::Keep(false);
+        }
+        ours.submitting = false;
+        ours.cut_off = true;
+        ours.due = true;
+        let times = ours.unanswered.as_ref().map_or(0, |earlier| earlier.times);
+        ours.unanswered = Some(SubmitUnanswered {
+            times: times + 1,
+            at: now,
+            words: self.words.clone(),
+        });
+        Step::Write(true)
     }
 }
 
@@ -797,10 +842,14 @@ impl OverWith {
                 words,
                 head,
             } => {
-                if !(*retried || held.submission.due) || held.live_start().is_some() {
+                if !(*retried || held.submission.due)
+                    || held.live_start().is_some()
+                    || crate::amendments::holds_the_end(held)
+                {
                     return false;
                 }
                 held.submission.cut_off = false;
+                held.submission.unanswered = None;
                 held.ends.push(EndHeld {
                     of: EndOf::Nothing {
                         words: words.clone(),
@@ -815,6 +864,7 @@ impl OverWith {
             }
             OverWith::SubmitCounted(number) => {
                 held.submission.submitting = false;
+                held.submission.unanswered = None;
                 held.submission.submits = *number;
                 true
             }
@@ -1109,13 +1159,13 @@ impl Decides for GoneTakeRefused {
 /// The open take `was` of a base place that landed came to `verdict`. The
 /// place's work is over, so it launches no fix.
 #[derive(Clone, Debug)]
-pub(crate) struct LeftTakeEnded {
+pub(crate) struct LeftBaseMergeEnded {
     /// The take as the tidy read it.
     pub was: TakeHeld,
     pub verdict: Verdict,
 }
 
-impl Decides for LeftTakeEnded {
+impl Decides for LeftBaseMergeEnded {
     /// Whether it was written now.
     type Told = bool;
 
@@ -1165,6 +1215,7 @@ impl Decides for LeftSubmissionEnded {
         ours.waiting_since = None;
         ours.landing_refused = false;
         ours.cut_off = false;
+        ours.unanswered = None;
         Step::Write(true)
     }
 }

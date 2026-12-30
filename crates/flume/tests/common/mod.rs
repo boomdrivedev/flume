@@ -139,10 +139,12 @@ impl Members for Unread {
 /// The relays of a test's host that has no place and no ledger: each ask is
 /// refused by the first check that it does not pass.
 pub fn relays_of_no_place() -> Relays {
-    Relays::new(
-        Arc::new(|| Err("a test's host has no place".into())),
-        Arc::new(Unread),
-    )
+    Relays::new(cores_of_no_place(), Arc::new(Unread))
+}
+
+/// The cores of a test's host that has no place, each refused.
+pub fn cores_of_no_place() -> flume::commands::Build {
+    Arc::new(|| Err("a test's host has no place".into()))
 }
 
 /// Stops `tasks`, all the tasks of a test's resident and never one scope of

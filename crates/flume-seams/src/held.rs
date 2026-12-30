@@ -7,7 +7,7 @@
 //! stage's end keeps only what was reported at that moment.
 
 use crate::{
-    drive::{Answers, QuestionSet},
+    drive::{Amendment, Answers, QuestionSet},
     is_address, Binding, Contester, ControlAnswerFacts, Declared, Forecast, Given, Holds, Identity,
     Kind, KindFrom, KindIdentity, KindSettings, LabelHeld, MergeStatusFacts, MoveAnswerFacts,
     PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt, Readiness, RepositoryName, Revision,
@@ -83,6 +83,11 @@ pub struct HeldState {
     /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uncarried: Vec<UncarriedStart>,
+    /// Each amendment of the place's unit that flume keeps, in the order of
+    /// the drive's store, with the runs whose agents have it
+    /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<AmendmentHeld>,
     /// Each terminal a start of the place's opened its agent in, each
     /// once, as it was first opened in, so the place is tidied in each
     /// whatever later starts of its stages record
@@ -361,6 +366,11 @@ pub struct ChartHeld {
     /// last write, so a wait reads them from held state alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decisions: Vec<DecisionHeld>,
+    /// The session that a retry took up again after the run's end, by its
+    /// name, so that an agent has each amendment: it works though its entry
+    /// is over, until the place is submitted or a region moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<String>,
 }
 
 /// A decision standing: the live region whose state carries it, that
@@ -694,6 +704,41 @@ pub struct UncarriedStart {
     pub words: String,
 }
 
+/// An amendment of the unit's words that the place keeps, whole and as it
+/// came.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmendmentHeld {
+    pub amendment: Amendment,
+    /// When it was kept.
+    pub kept_at: Seconds,
+    /// Whether the work was in the merge queue, or on its way there, when it
+    /// was kept, so that the work can land without it.
+    pub queued: bool,
+    /// Each run whose agent has it, in the order that they got it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub receipts: Vec<AmendmentReceipt>,
+}
+
+/// A run whose agent has an amendment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmendmentReceipt {
+    pub stage: String,
+    /// The number of its start, which each resume of it keeps.
+    pub start: u32,
+    pub by: AmendmentBy,
+    pub at: Seconds,
+}
+
+/// How an agent got an amendment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AmendmentBy {
+    /// It confirmed the amendment's message.
+    Message,
+    /// It received the prompt, or the answer, that held the amendment.
+    Prompt,
+}
+
 /// How long a place waits on its caller before it is stalled, when its launch sets no bound
 /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 pub const STALL_AFTER: Seconds = 5 * 60;
@@ -852,6 +897,10 @@ pub enum Waits {
     Submission,
     /// The last stage delivered, and the kind does not land.
     Delivered,
+    /// The work is done but for an amendment that no agent of the place has:
+    /// a retry of the newest stage that ran an agent gives it to one
+    /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+    Amendment,
     /// A base place with no place on its branch live, whose submission
     /// its caller has not asked for
     /// (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
@@ -1092,6 +1141,10 @@ pub struct AnswerClaim {
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask: Option<Ask>,
+    /// The amendments that the words handed to the agent kept open end with,
+    /// by their ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<String>,
 }
 
 /// An answer to a stop-short: the caller's words, the act they came by,
@@ -2097,6 +2150,12 @@ pub struct PlaceRecord {
     /// caller gave none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launch_id: Option<String>,
+    /// The id of the elaboration that the place runs, as its offer named it.
+    /// None for a place that no elaboration started, whose own id then is
+    /// the correlation id of what its agents propose
+    /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elaboration: Option<String>,
     /// The head of the branch that the launch takes up, so a making that
     /// was cut off goes on from that commit. None for a launch that cuts
     /// its branch from its base.
@@ -3064,6 +3123,14 @@ pub struct StartHeld {
     /// while it was kept open. Zero is not written.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub answered: u32,
+    /// The amendments that its prompt held, by their ids: its agent has
+    /// them once it received the prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<String>,
+    /// The earlier starts of its stage whose conversation it goes on with,
+    /// by their numbers: what an agent of one of them has, its agent has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carries: Vec<u32>,
     /// Its agent hibernated: since when, why, and the account it ran
     /// under. None while it has not.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -3686,6 +3753,22 @@ pub struct SubmissionHeld {
     /// reads it again only after a time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_read: Option<Seconds>,
+    /// The submits in a row that got no answer, while flume asks again by
+    /// itself: none once one is answered, or once the place waits on its
+    /// caller for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unanswered: Option<SubmitUnanswered>,
+}
+
+/// The submits of one submission that got no answer, one after another.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubmitUnanswered {
+    /// How many there were.
+    pub times: u32,
+    /// When the last one ended, by the host's clock.
+    pub at: Seconds,
+    /// What was said of the last one.
+    pub words: String,
 }
 
 /// One of the place's submissions that a later one followed before flume

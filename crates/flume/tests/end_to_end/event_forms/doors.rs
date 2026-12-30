@@ -216,26 +216,26 @@ pub fn of(event: &str, field: &str, definition: &str) -> Option<Door> {
         ("StageStarted", "/setting_sources" | "/allowed_addressees") => Counts(first),
         ("StageStarted", "/allowed_addressees/*")
         | ("RoleWakeFailed", "/role")
-        | ("WaitStalled", "/answerer") => Refuses(200, role),
+        | ("WaitOverdue", "/answerer") => Refuses(200, role),
         // A caller, who only says who asked.
         (_, "/answered_by" | "/requested_by") => Fits(giver),
         // The merge queue.
-        _ if last == "queue_entry"
-            || last == "previous_queue_entry"
-            || field.ends_with("queue_entries/*/id") =>
+        _ if last == "merge_queue_number"
+            || last == "previous_merge_queue_number"
+            || field.ends_with("conflicting_submissions/*/id") =>
         {
             Refuses(64, entry_id)
         }
-        _ if last == "queue_entries" && !field.ends_with('*') => Counts(entries),
-        _ if field.ends_with("queue_entries/*/branch") => Fits(branch),
-        ("WaitBegan", "/blocked_branch/check") => Fits(check_name),
+        _ if last == "conflicting_submissions" && !field.ends_with('*') => Counts(entries),
+        _ if field.ends_with("conflicting_submissions/*/branch") => Fits(branch),
+        ("WaitStarted", "/blocked_branch/check") => Fits(check_name),
         // An agent and its program.
         ("AccountRead", "/session") => Refuses(200, session),
         ("AccountRead", "/windows") => Counts(windows),
         ("AccountRead", "/windows/*/name") | (_, "/usage_window" | "/window") => {
             Fits(doors::window)
         }
-        ("ConversationProcessesRead", "/processes") | ("WaitBegan", "/agent_tasks") => {
+        ("ConversationProcessesRead", "/processes") | ("WaitStarted", "/agent_tasks") => {
             Counts(first)
         }
         ("StageEnded", "/undelivered_commits") => Counts(first),
@@ -246,12 +246,12 @@ pub fn of(event: &str, field: &str, definition: &str) -> Option<Door> {
             Counts(first)
         }
         _ if field.contains("_variables/*") || last == "actual_mode" => Fits(told),
-        ("WaitBegan", "/agent_tasks/*/id") | ("ReadinessStepFinished", "/step") => Fits(told),
-        (_, "/group/written_number") => Fits(doors::group_number),
+        ("WaitStarted", "/agent_tasks/*/id") | ("SetupStepFinished", "/step") => Fits(told),
+        (_, "/task_group/written_number") => Fits(doors::group_number),
         // The store of the claims, and the names that flume makes.
         ("WaitChanged", "/unanswered_claims/*") => Fits(doors::claim),
         ("NotesLaunchOwed", "/person") => Fits(doors::person),
-        ("NotesLaunchOwed", "/name") | ("FixLaunched", "/place_name") => Makes(MADE, made),
+        ("NotesLaunchOwed", "/name") | ("FixLaunched", "/fix_place_name") => Makes(MADE, made),
         _ => return None,
     })
 }

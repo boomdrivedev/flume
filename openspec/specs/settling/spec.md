@@ -133,7 +133,7 @@ Where the last stage of a kind that lands nothing is manual and delivers somethi
 
 ### Requirement: A landing kind's place is submitted at its head
 
-Once a landing kind's last stage has delivered and its agent has ended, a settle SHALL submit the place's own branch at its head to its base through the merge queue seam, holding no wait on the verdict, unless the place holds no change against its base or the place's work is over. A landed place SHALL be tidied by flume, the merge queue removing nothing of it. A kind that does not land SHALL never reach the merge queue (66, 111, 113).
+Once a landing kind's last stage has delivered and its agent has ended, a settle SHALL submit the place's own branch at its head to its base through the merge queue seam, holding no wait on the verdict, unless one of its amendments has reached no agent, the place holds no change against its base, or its work is over. A landed place SHALL be tidied by flume, the merge queue removing nothing of it. A kind that does not land SHALL never reach the merge queue (66, 111, 113).
 
 #### Scenario: A fix lands and the merge queue removes it
 
@@ -149,6 +149,11 @@ Once a landing kind's last stage has delivered and its agent has ended, a settle
 
 - **WHEN** a place's work reaches its base inside another place's landing
 - **THEN** the place stays and its next stage waits on its caller (S8, 63)
+
+#### Scenario: An amendment that no agent has
+
+- **WHEN** the engine scenario `amendments: one kept before the claim keeps the place from the merge queue` settles a place whose last agent ended and whose amendment reached no agent
+- **THEN** the merge queue is asked for nothing, and the place waits on its caller
 
 ### Requirement: A failed submission sends the place back
 
@@ -963,7 +968,7 @@ A live place that waits on its caller after the merge queue refused its submissi
 
 ### Requirement: A landing read after a refusal ends the work
 
-Where the base's records hold the branch of a place that waits on its caller after a refusal landed on its base, a settle SHALL make the place's work over, landed, and SHALL submit nothing. A submit whose answer flume could not read from the merge queue is such a refusal, and the records decide it (`an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it`; 113).
+Where the base's records hold the branch of a place that waits on its caller after a refusal landed on its base, a settle SHALL make the place's work over, landed, and SHALL submit nothing (`an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it`; 113).
 
 #### Scenario: A landing after a lost answer
 
@@ -1083,6 +1088,42 @@ The next settle of a place whose submit was cut off SHALL read the merge queue's
 
 - **WHEN** the same scenario stops the submit of another fix before the fake merge queue makes anything of it, starts the host again and settles
 - **THEN** the fix is submitted, counted once, with no verdict and no wait on its caller
+
+### Requirement: A submit with no answer is asked again after a while
+
+Where a submit got no answer and the merge queue's records hold nothing of it, flume SHALL record its end with the words that were said, uncounted. It SHALL ask again by itself at the first settle after a wait: 1 minute after the first, then 5, 15 and 30 minutes. It SHALL ask under the same number, so the merge queue makes no second submission (`every-act-of-flume-is-safe-to-repeat`). A caller's retry in a wait SHALL submit at once.
+
+#### Scenario: No answer once
+
+- **WHEN** the engine scenario `submit: a submit that got no answer is asked again by itself after a while, as the same submission, and lands once` has the fake merge queue give no answer to a fix's submit and make nothing of it, starts the host again, and settles 59 and 60 seconds on
+- **THEN** the first of those settles submits nothing, the second submits under the number 1 again, counted once, and the one entry's landing ends the fix's work
+
+### Requirement: The records are read before a submit is asked again
+
+Once a submit got no answer, and before each time flume asks again, it SHALL read the merge queue's records of the place's branch. A landing there SHALL end the place's work, landed, and an open entry there SHALL become the place's submission, with no submit more (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`).
+
+#### Scenario: No answer, and the work is there
+
+- **WHEN** the engine scenario `submit: a submit that got no answer is not asked again where the merge queue's records or the base hold its work` has the fake merge queue make the entry of a fix's submit and give no answer, and gives no answer to another fix's submit, whose branch a hand then lands
+- **THEN** the entry becomes the first fix's submission, the second fix's work ends, landed, and each was submitted once
+
+### Requirement: A place whose submits get no answer waits on its caller after five
+
+Once 5 submits in a row got no answer, the place SHALL wait on its caller with the last words, as after a refusal. Until then, status SHALL give how many got no answer, the last words and when flume asks again.
+
+#### Scenario: No answer to the end of the tries
+
+- **WHEN** the engine scenario `submit: a submit that gets no answer in five tries leaves the place waiting on its caller with the last words` has the fake merge queue give no answer to 5 submits of a fix, and settles one second before the end of each wait and at its end
+- **THEN** each wait's end submits once and nothing before it does, the fix then waits on its caller with the fifth submit's words, and a day later nothing more was submitted
+
+### Requirement: A refused submit is never asked again by flume itself
+
+flume SHALL never ask again by itself for a submit that the merge queue refused. What tells a refusal from no answer SHALL be the merge queue's answer, never its words.
+
+#### Scenario: A refusal is asked once
+
+- **WHEN** the engine scenario `submit: a submit the merge queue refuses is never asked again by itself` has the fake merge queue refuse a fix's submit, and settles hourly three times
+- **THEN** the fake merge queue was given one submit, and the fix waits on its caller with its words
 
 ### Requirement: An entry the merge queue gives back stays the place's own
 
@@ -1331,12 +1372,12 @@ The write that makes a place's work over as landed SHALL give the place's open s
 
 ### Requirement: A drop takes the place's work out of the merge queue
 
-Before a drop writes the place's end, flume SHALL ask the merge queue to withdraw each entry it holds of the place: its submission, waiting, under test or its landing held, each earlier one with no end, and a base place's own take. The withdrawal SHALL begin by its event, `ActStarted` of the kind `withdraw`, and a store that refuses it SHALL refuse the drop. Where the submission landed first, the place SHALL be over as landed, and the drop's answer SHALL say so.
+Before a drop writes the place's end, flume SHALL ask the merge queue to withdraw each entry it holds of the place: its submission, waiting, under test or its landing held, each earlier one with no end, and a base place's own take. The withdrawal SHALL begin by its event, `ExternalCallStarted` of the kind `withdraw`, and a store that refuses it SHALL refuse the drop. Where the submission landed first, the place SHALL be over as landed, and the drop's answer SHALL say so.
 
 #### Scenario: A drop while the submission is queued
 
 - **WHEN** a caller drops a fix whose submission the merge queue holds, and in another run one whose landing the forge refused
-- **THEN** the withdrawal's `ActStarted` stands before `PlaceEnded` dropped, the entry reads withdrawn, the log holds `SubmissionEnded` withdrawn, and the place is removed
+- **THEN** the withdrawal's `ExternalCallStarted` stands before `PlaceEnded` dropped, the entry reads withdrawn, the log holds `SubmissionEnded` withdrawn, and the place is removed
 
 #### Scenario: A landing in the moment of the drop
 
@@ -1364,7 +1405,7 @@ While flume's own submit or take of a dropped place still runs, the drop's answe
 #### Scenario: A drop while a take is being asked
 
 - **WHEN** a caller drops a base place while the merge queue has not answered its take, and the merge queue then answers
-- **THEN** the log holds `PlaceEnded` dropped, then the take's `ActEnded` done, then one removal, which ends done
+- **THEN** the log holds `PlaceEnded` dropped, then the take's `ExternalCallFinished` done, then one removal, which ends done
 
 ### Requirement: A dropped place's submission is given its end
 
@@ -1396,12 +1437,12 @@ Flume SHALL end each run of a place whose work is over, one that hibernates amon
 #### Scenario: A base place that lands while a take is queued
 
 - **WHEN** a base place's branch lands by a hand while the merge queue holds its take, and the take then fails
-- **THEN** the base place is kept until the take failed, the log holds `TakeEnded` failed, nothing is launched, and the place is tidied
+- **THEN** the base place is kept until the take failed, the log holds `BaseMergeEnded` failed, nothing is launched, and the place is tidied
 
 #### Scenario: A base place that lands after a take was cut off
 
 - **WHEN** a stop of Flume cuts off a base place's second take before the merge queue gets it, and the branch lands by a hand
-- **THEN** the log holds that take's `TakeEnded` with no record, and the place is tidied
+- **THEN** the log holds that take's `BaseMergeEnded` with no record, and the place is tidied
 
 #### Scenario: A base place that lands while its take is a request
 

@@ -15,11 +15,12 @@
 //! (flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions),
 //! `v9.Kinds` only where it named 9, `v10.Terminals` only where it named
 //! 10, `v10.RelayOffered`, `v10.RelayRefused`, `v10.RelayScreen` and
-//! `v10.RelayEnded` only of a relay that the cloud asked, and no message of
-//! version 6, 7 or 8. The cloud sends `v2.Drives`,
+//! `v10.RelayEnded` only of a relay that the cloud asked, `v10.Amendments`
+//! only where it named 10, `v10.AmendmentAnswered` only of an amendment that
+//! the cloud sent, and no message of version 6, 7 or 8. The cloud sends `v2.Drives`,
 //! `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows`, `v8.Drives`,
-//! each drive with its stores, `v10.RelayAsked`, `v10.RelayKeys` and
-//! `v10.RelayLeft`, which flume host reads, and `v8.DrivePhases`, which it
+//! each drive with its stores, `v10.RelayAsked`, `v10.RelayKeys`,
+//! `v10.RelayLeft` and `v10.Amendment`, which flume host reads, and `v8.DrivePhases`, which it
 //! leaves unread, under `boomdrive.account.write`
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
 

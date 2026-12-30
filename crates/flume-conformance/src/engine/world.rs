@@ -1228,7 +1228,8 @@ pub const OFFERED: &str = "acme/atlas";
 
 /// One offer of planning's, as `v1.LaunchOffered` gives it, or as
 /// `v7.LaunchOffered` does where it holds `parameters`, or as
-/// `v9.LaunchOffered` does where it holds `work`: by default
+/// `v9.LaunchOffered` does where it holds `work`, or as
+/// `v10.LaunchOffered` does where it holds `elaboration`: by default
 /// the kind `fix` named `store-drives` in `acme/atlas` on `main`, with a
 /// brief, in no stream named, at priority 0.
 #[derive(Clone, Debug)]
@@ -1254,6 +1255,11 @@ pub struct Offer {
     /// The commit of version 9's `saved`, saved under lease 1 of
     /// `launch-saved`.
     pub saved: Option<String>,
+    /// Version 10's `elaboration`, an id or null. None in the versions
+    /// before it.
+    pub elaboration: Option<Option<String>>,
+    /// Version 10's `host`, given where `elaboration` is.
+    pub host: Option<String>,
 }
 
 impl Offer {
@@ -1276,11 +1282,13 @@ impl Offer {
             parameters: None,
             work: None,
             saved: None,
+            elaboration: None,
+            host: None,
         }
     }
 
-    /// `v1.LaunchOffered` of the offer, `v7.LaunchOffered` or
-    /// `v9.LaunchOffered`.
+    /// `v1.LaunchOffered` of the offer, `v7.LaunchOffered`,
+    /// `v9.LaunchOffered` or `v10.LaunchOffered`.
     pub fn event(&self) -> Event {
         let mut args = serde_json::json!({
             "launch": self.launch,
@@ -1297,6 +1305,21 @@ impl Offer {
             "hold_submission": self.hold_submission,
         });
         let name = match &self.parameters {
+            parameters if self.elaboration.is_some() => {
+                args["parameters"] = parameters.clone().unwrap_or_default();
+                args["elaboration"] = serde_json::json!(self.elaboration.clone().flatten());
+                args["host"] = serde_json::json!(self.host);
+                for none in ["saved", "planned_work"] {
+                    args[none] = serde_json::Value::Null;
+                }
+                let fields = args.as_object_mut().expect("an object");
+                fields.remove("hold_submission");
+                for (of_nine, of_ten) in [("launch", "launch_id"), ("lease", "lease_number")] {
+                    let value = fields.remove(of_nine).expect("the offer's lease");
+                    fields.insert(of_ten.into(), value);
+                }
+                name_of::<v10::LaunchOffered>()
+            }
             parameters if self.work.is_some() || self.saved.is_some() => {
                 args["parameters"] = parameters.clone().unwrap_or_default();
                 let fields = args.as_object_mut().expect("an object");
@@ -1393,18 +1416,18 @@ impl World {
     }
 
     /// Each decline the offered drive's store's copy holds, settled or
-    /// not, by its launch, its lease's number, its host, its lack and its
+    /// not, by its launch, its lease's number, its host, its reason and its
     /// words.
     pub fn declines(&self) -> Vec<(String, i64, String, String, String)> {
         self.offers_drive()
             .events()
             .into_iter()
             .filter_map(|event| match &event {
-                Event::LaunchDeclined(decline) => Some((
-                    decline.launch.0.clone(),
-                    decline.lease,
+                Event::V10LaunchDeclined(decline) => Some((
+                    decline.launch_id.0.clone(),
+                    *decline.lease_number,
                     decline.host.clone(),
-                    event.args()["lack"]
+                    event.args()["reason"]
                         .as_str()
                         .unwrap_or_default()
                         .to_string(),

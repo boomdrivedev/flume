@@ -97,11 +97,21 @@ impl Engine {
             state: StageState::EndedShort,
             answered: kept.start.answered,
         };
+        // The answer ends with each amendment that the agent lacks, since
+        // none was sent to it while its question stood
+        // (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+        let held = match self.store.read(id) {
+            Some(read) => read.state,
+            None => return Answer::refused(self.no_place(id)),
+        };
+        let lacked = crate::amendments::lacked_by(&held, &kept.start);
+        let amendments: Vec<String> = lacked.iter().map(|of| of.amendment.id.clone()).collect();
         let taking = Taking {
             words,
             act,
             handed: true,
             asks: true,
+            amendments: amendments.clone(),
         };
         let claimed = match self.claim_answer(id, &key, answering, ANSWER_BOUND, &taking) {
             Ok(claimed) => claimed,
@@ -114,7 +124,11 @@ impl Engine {
                 None => return Answer::refused(self.no_place(id)),
             },
         };
-        let handed = match self.hand(id, &kept.start, &asked(&question, words)) {
+        let handed = match self.hand(
+            id,
+            &kept.start,
+            &handed_words(&held, &question, words, &amendments),
+        ) {
             Ok(handed) => handed,
             Err(reason) => return Answer::refused(reason),
         };
@@ -135,6 +149,7 @@ impl Engine {
                 answer,
                 ask,
                 made: answering.made.clone(),
+                amendments,
             },
         );
         let recorded = match recorded {
@@ -531,6 +546,23 @@ pub(crate) fn told(held: &HeldState, start: &StartHeld) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
+/// What an answer types to the agent kept open for it: the question, the
+/// answer, and then each of the amendments `ids` of `held`.
+pub(crate) fn handed_words(
+    held: &HeldState,
+    question: &str,
+    words: &str,
+    ids: &[String],
+) -> String {
+    let given = held.amendments.iter();
+    let given: Vec<_> = given.filter(|of| ids.contains(&of.amendment.id)).collect();
+    let answer = asked(question, words);
+    match crate::prompt::amendments_text(&given) {
+        Some(amended) => format!("{answer}\n\n{amended}"),
+        None => answer,
+    }
+}
+
 /// A place's current stage ended short needing an answer whose end gives
 /// the time its agent is kept open until, as one read of its held state
 /// gives it.
@@ -581,6 +613,13 @@ impl Kept {
             .end
             .as_mut()
             .filter(|end| same && end.open_until.is_some())
+    }
+
+    /// The agent took an answer whose words ended with the amendments `ids`,
+    /// so it has them as from a prompt.
+    pub(crate) fn took(&self, held: &mut HeldState, ids: &[String], now: Seconds) {
+        let run = (self.stage.as_str(), self.start.n);
+        crate::amendments::received(held, run, ids, AmendmentBy::Prompt, now);
     }
 
     /// Records `answer`, which the agent took while it was kept open, on

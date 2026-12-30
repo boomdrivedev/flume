@@ -145,7 +145,10 @@ impl Engine {
                 submission.request,
                 Taken::given(outcome),
             ),
-            Submitted::Refused { reason } => (None, None, Some(Taken::Refused(reason))),
+            // A take is asked again by its caller alone.
+            Submitted::Refused { reason } | Submitted::Unanswered { reason } => {
+                (None, None, Some(Taken::Refused(reason)))
+            }
         };
         let limit = self.defaults.send_backs;
         let places = self.fix_place_of(&held);

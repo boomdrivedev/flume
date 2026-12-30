@@ -21,12 +21,14 @@ use crate::machine::asks::runs::{
 };
 use crate::open_sessions::told;
 use crate::prompt::{
-    after_roles, asks, before_last_needs, group_text, may_name, notes_path, render, session_part,
-    unasked_words, way_to_stop_short,
+    after_roles, amendments_text, asks, before_last_needs, group_text, may_name, notes_path,
+    render, session_part, unasked_words, way_to_stop_short,
 };
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
-use crate::start_record::{record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE};
+use crate::start_record::{
+    record_path, start_record, CORRELATION_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,
+};
 use crate::{repository_id, Engine};
 use flume_seams::limits::List;
 use flume_seams::*;
@@ -497,7 +499,9 @@ impl Engine {
     /// was given.
     /// The start's `batch`, what waits at the address of the place's agent,
     /// comes just before the way to stop short, wherever its template puts
-    /// that way.
+    /// that way. The place's amendments come last of all, each whole and in
+    /// order
+    /// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
         &self,
@@ -608,6 +612,10 @@ impl Engine {
         {
             text.push_str("\n\n");
             text.push_str(&after);
+        }
+        if let Some(amended) = amendments_text(&held.amendments.iter().collect::<Vec<_>>()) {
+            text.push_str("\n\n");
+            text.push_str(&amended);
         }
         Ok(text)
     }
@@ -901,6 +909,9 @@ impl Engine {
         };
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
             with_drive(&mut env, &resolution.resolved, account, place, stage_name)?;
+            if let Some(correlation) = correlation_of(&read.state) {
+                env.insert(CORRELATION_VARIABLE.to_string(), correlation);
+            }
             Ok((resolution, terminal, opens_in))
         });
         // The terminal the start records is asked whether it starts the
@@ -1161,12 +1172,18 @@ impl Engine {
             // words, so a fresh start after it that did not begin is given
             // them again.
             let stream = &held.place.stream.name;
+            // A conversation that goes on is given the amendments that it
+            // lacks, and a fresh one each of them.
+            let every = || held.amendments.iter().collect::<Vec<_>>();
+            let gives = match held.stages[index].start.as_ref() {
+                Some(last) if resume.is_some() => crate::amendments::lacked_by(held, last),
+                _ => every(),
+            };
             let way = |first: String| {
-                let way = format!("{first}\n\n{}", way_to_stop_short(agent, &identity));
-                match after_roles(&listed, &kinds, stream, agent) {
-                    Some(after) => format!("{way}\n\n{after}"),
-                    None => way,
-                }
+                let way = way_to_stop_short(agent, &identity);
+                let after = after_roles(&listed, &kinds, stream, agent);
+                let parts = [Some(first), Some(way), after, amendments_text(&gives)];
+                parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
             };
             let batch = batched
                 .as_ref()
@@ -1237,6 +1254,7 @@ impl Engine {
                 group: group.flatten(),
                 standing,
                 filled,
+                amendments: gives.iter().map(|of| of.amendment.id.clone()).collect(),
                 waits,
             }
         };
@@ -2110,6 +2128,15 @@ impl Engine {
         self.record_of(id, Some(identity));
         written.map(drop)
     }
+}
+
+/// The correlation id of what the agents of the place `held` propose: the
+/// elaboration that it runs, else the place's own id in flume's store. None
+/// for a place that names no trace, which the store does not hold
+/// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+fn correlation_of(held: &HeldState) -> Option<String> {
+    let place = || crate::drive::store_id(held.trace.as_ref());
+    held.place.elaboration.clone().or_else(place)
 }
 
 /// The variables of a command's run that its start's record takes as

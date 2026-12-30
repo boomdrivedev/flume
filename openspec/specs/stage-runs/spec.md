@@ -81,7 +81,7 @@ report the stage never begun when no sending is received (37, 38).
 
 ### Requirement: A stage ends at its deliverable, read at one head
 
-A stage that is not a conversation SHALL end only when its deliverable exists in its form, made since the stage's last ask, every fact of it read at one head of the place's branch, or when its agent stops short (24, 25, 39). A delivered stage SHALL end once its agent is quiet (40).
+A stage that is not a conversation SHALL end only when its deliverable exists in its form, made since the stage's last ask, every fact of it read at one head of the place's branch, or when its agent stops short (24, 25, 39). A delivered stage SHALL end once its agent is quiet (40). One whose agent has yet to confirm an amendment's message SHALL first wait for the confirm, for the stage's quiet limit at most, counted from the message.
 
 #### Scenario: Waiting on own work
 
@@ -107,6 +107,16 @@ A stage that is not a conversation SHALL end only when its deliverable exists in
 
 - **WHEN** the conformance scenario "a report written before an answer is owed again after it" has a stage that delivers `report:{{state}}/notes.md` write the report, stop short needing an answer, take the answer in its session and go quiet, writing nothing
 - **THEN** the stage is not delivered and the stop check names the report since the answer; once the agent writes it again, uncommitted, the stage delivers (24, 25, 110)
+
+#### Scenario: An amendment that the delivered stage's agent has yet to confirm
+
+- **WHEN** the engine scenario `amendments: a delivered stage waits for its agent to confirm one` amends a place whose code agent just delivered and is quiet, and the agent then reads its inbox, commits a change and confirms
+- **THEN** the agent is not ended before its confirm, the stage delivers at the new head, and the agent is ended once it is quiet again
+
+#### Scenario: An agent that never confirms
+
+- **WHEN** the engine scenario `amendments: a delivered stage waits no longer than its quiet limit` has that agent stay quiet and confirm nothing past the stage's quiet limit
+- **THEN** the stage ends delivered; where another agent stage follows, its agent gets the amendment in its prompt, and otherwise the place waits on its caller
 
 ### Requirement: A stop-short ends the stage short
 

@@ -25,7 +25,7 @@ use flume_core::machine::changes::{differences, unsaid};
 use flume_seams::{
     rfc3339_of, DriveStore, HeldState, Host, HostRecords, LeaseFacts, PlaceId, Store, TraceHeld,
 };
-use forms::{Forms, Says, A_PATH, A_TOKEN};
+use forms::{Forms, Says, A_PATH, A_SECRET, A_TOKEN};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -250,13 +250,18 @@ fn fault(forms: &Forms, case: &Case, wrote: &Result<Wrote, String>) -> Option<St
         Ok(wrote) => wrote,
         Err(why) => return Some(format!("REFUSED {at}: {}", brief(why))),
     };
-    if past(case) && wrote.is_empty() {
+    // An amendment's words stay as they were written, a path among them, so
+    // each text but one with a secret is kept.
+    let written = case.event == "AmendmentKept"
+        && ["/amendment/words", "/amendment/change"].contains(&case.field);
+    let stays = written && matches!(case.says, Says::Shaped(what) if what != A_SECRET);
+    if past(case) && wrote.is_empty() && !stays {
         return None;
     }
     if matches!(case.says, Says::Shaped(_)) {
         let holds = |(_, args): &&(String, Value)| {
             let args = args.to_string();
-            args.contains(A_TOKEN) || args.contains(A_PATH)
+            args.contains(A_TOKEN) || args.contains(A_PATH) && !written
         };
         if let Some((name, _)) = wrote.iter().find(holds) {
             return Some(format!("HELD BY {name} {at}"));
@@ -329,8 +334,9 @@ fn left_out(forms: &Forms, written: &BTreeSet<String>) -> Vec<String> {
     out
 }
 
-/// The one field that every event of a drive's store has beside its place,
-/// its cause and its time, and that can be empty: the lease of its launch.
+/// The two fields that every event of a drive's store has beside its place, its
+/// cause and its time, and that can be empty: its launch and the number of its
+/// lease.
 #[test]
 fn each_event_of_a_leased_place_names_its_lease() {
     kit::run(Setup::default(), |kit| async move {
@@ -363,8 +369,9 @@ fn each_event_of_a_leased_place_names_its_lease() {
         let events = events.await;
         assert!(events.len() > 2, "{events:?}");
         for event in events {
-            let lease = serde_json::json!({ "launch_id": "lch-1", "lease_number": 1 });
-            assert_eq!(event.args()["lease"], lease, "{}", event.name());
+            let args = event.args();
+            assert_eq!(args["launch_id"], "lch-1", "{}", event.name());
+            assert_eq!(args["lease_number"], 1, "{}", event.name());
         }
     });
 }

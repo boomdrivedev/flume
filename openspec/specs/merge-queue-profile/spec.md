@@ -27,6 +27,20 @@ The sluice profile SHALL submit a place from its worktree by one `submit` ask on
 - **WHEN** the profile submits a place of the drive `drv-a`, and then a place of `local`, through a stand-in sluice host whose hello names `0.122.0` and which logs every ask
 - **THEN** the stand-in logged a `submit` ask naming the place's worktree as its folder, `main`, `drv-a`, `no_wait` and `json`, then the same ask naming `local`, neither with a `caller`, and no `sluice` command ran
 
+### Requirement: A submit with no answer is told from a refusal
+
+The profile SHALL answer a submit as unanswered, with the words that were said, where no sluice host answers on its socket, where sluice host gives no answer to the ask by its bound or before the connection ends, and where sluice's error document is of the kind `unanswered`. It SHALL answer every other failure as refused, an error of the kind `internal` among them, and SHALL never read an error's message to tell the two apart (`every-act-of-flume-is-safe-to-repeat`).
+
+#### Scenario: A submit with no answer
+
+- **WHEN** the unit test `a_submit_with_no_answer_is_unanswered_in_its_words` submits through a stand-in sluice host that closes the connection once it has the ask, through one that answers with an error of the kind `unanswered`, and with no sluice host on the socket
+- **THEN** each submit is unanswered, in the socket's or sluice's words, and no `sluice` command ran
+
+#### Scenario: A submit refused is told by its kind
+
+- **WHEN** the unit test `a_submit_refused_is_never_read_as_unanswered` submits through a stand-in sluice host that answers with an error of the kind `internal`, or with an `error` line, whose words say that a push went unanswered
+- **THEN** each submit is refused, in those words
+
 ### Requirement: Read, base and the place's data
 
 The profile SHALL read each branch's newest entry as "One read for every

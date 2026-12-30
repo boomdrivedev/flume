@@ -225,7 +225,7 @@ fn an_open_whose_end_the_store_refused_is_ended_by_a_settle(_: &()) -> Outcome {
     // act from then on.
     let drive = world.drive.clone();
     world.terminal.before_next_open(move || {
-        drive.refuse_holding("v10.ActEnded", Some("the store is shut"));
+        drive.refuse_holding("v10.ExternalCallFinished", Some("the store is shut"));
     });
     world.engine().launch(&launch("fix", "one", Some("x")));
     let (one, code) = (
@@ -241,7 +241,7 @@ fn an_open_whose_end_the_store_refused_is_ended_by_a_settle(_: &()) -> Outcome {
     // One settle writes it, with no start of flume host between. The agent
     // works, so nothing ends it.
     world.terminal.set_state(&code, AgentState::Working);
-    world.drive.refuse_holding("v10.ActEnded", None);
+    world.drive.refuse_holding("v10.ExternalCallFinished", None);
     world.settle(&one);
     ensure!(
         start_of(&world, &one, "code")?.opening.is_none(),

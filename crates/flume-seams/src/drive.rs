@@ -13,12 +13,13 @@ use crate::Seconds;
 pub use flume_events::host as host_store;
 pub use flume_events::{
     launch_declined_event, lease_taken_event, merge_cancel_requested_event, merge_requested_event,
-    name_of, unanswered_of, unclassed, v1, v10, v2, v3, v4, v5, v7, v8, v9, AnswerFacts, Answers,
-    ControlActFacts, ControlAnswerFacts, ControlFacts, Controls, DeclineFacts, EndedFacts, Event,
-    HoldFacts, LaunchFacts, LeaseFacts, MergeRequestFacts, MergeRequests, MergeStatusFacts,
-    MergeStatusWord, MoveAnswerFacts, MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers,
-    PlaceFacts, Places, QuestionFacts, QuestionSet, RoomWaitFacts, RunEndFacts, RunFacts, Runs,
-    StageFacts, TakeFacts, UnreadFacts, DECLINES, DELIVERIES, MERGES, NAMES, VERSIONS,
+    name_of, unanswered_of, unclassed, v1, v10, v2, v3, v4, v5, v7, v8, v9, AmendedClaim,
+    Amendment, AnswerFacts, Answers, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
+    DeclineFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MergeRequestFacts,
+    MergeRequests, MergeStatusFacts, MergeStatusWord, MoveAnswerFacts, MoveFacts, NumberFacts,
+    OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts, QuestionSet,
+    RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts, TakeFacts, UnreadFacts, DECLINES,
+    DELIVERIES, MERGES, NAMES, VERSIONS,
 };
 
 /// The delivery events that a computer's own copy of a store committed.
@@ -128,10 +129,11 @@ pub trait DriveStore: Send + Sync {
 
     /// Each launch that the store's settled events offer, as
     /// [`Offers`] folds `v1.LaunchOffered`, `v7.LaunchOffered`,
-    /// `v9.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined` in the store's settled order: its newest
-    /// offer's facts, its newest lease's number and the newest expiry
+    /// `v9.LaunchOffered`, `v10.LaunchOffered`, `v1.LeaseTaken`,
+    /// `v5.LaunchDeclined` and `v10.LaunchDeclined` in the store's settled
+    /// order: its newest offer's facts, its newest lease's number and the newest expiry
     /// offered at each number, each take of each lease in that order with
-    /// its place, host and time, and each decline with its host, lack,
+    /// its place, host and time, and each decline with its host, reason,
     /// words and time. The events are of every writer that the store's
     /// sync brought, planning's and each host's as well as the host's own,
     /// and none of the host's that waits for the cloud to confirm it, so

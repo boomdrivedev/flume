@@ -220,6 +220,7 @@ fn the_record_holds_no_value(_: &()) -> Outcome {
         vec![
             "AGENT_HOME",
             "AGENT_TOKEN",
+            "BOOM_CORRELATION",
             "FLUME_AGENT",
             "FLUME_PLACE",
             "FLUME_RECIPIENT",
@@ -343,6 +344,7 @@ fn what_the_program_withholds_is_left_out(_: &()) -> Outcome {
         record.env.keys().map(String::as_str).collect::<Vec<_>>(),
         vec![
             "AGENT_HOME",
+            "BOOM_CORRELATION",
             "FLUME_AGENT",
             "FLUME_PLACE",
             "FLUME_RECIPIENT",

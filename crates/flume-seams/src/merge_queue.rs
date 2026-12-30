@@ -206,7 +206,17 @@ pub enum Submitted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<String>,
     },
+    /// The merge queue will not take it, in its words. flume never submits
+    /// it again on its own.
     Refused {
+        reason: String,
+    },
+    /// No answer came, or the merge queue says that a call it makes for the
+    /// submit got none, so whether it was made is not known. `reason` is
+    /// what was said last. The same submission asked again under its number
+    /// makes no second
+    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+    Unanswered {
         reason: String,
     },
 }

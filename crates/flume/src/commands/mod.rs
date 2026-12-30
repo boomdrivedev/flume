@@ -9,6 +9,7 @@
 //! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields),
 //! and none names a tool (code-outside-a-profile-names-no-tool).
 
+mod amend;
 pub mod asked;
 pub mod launch;
 pub mod mcp;
@@ -19,6 +20,7 @@ pub mod relay;
 use crate::git::ChildCall;
 use asked::{Caller, CommandAsk};
 use clap::{Args, CommandFactory, Parser, Subcommand};
+use flume_core::amendments::AmendmentAnswer;
 use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, MergeAsk, Retry, WaitFor};
 use flume_seams::limits::Address;
 use flume_seams::{
@@ -350,6 +352,13 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         answers: Option<PathBuf>,
     },
+    /// Give a place's work an amendment: a claim that rests under its unit
+    /// got a newer version, and the unit's words changed with it. The agent
+    /// that works gets it as a message, and each agent that starts later in
+    /// its prompt; the place is submitted only once an agent has it. With
+    /// `--json` it prints the published answer alone. Exits 0 where the
+    /// amendment is kept, and 1 otherwise.
+    Amend(Box<amend::AmendArgs>),
     /// Set the place's priority.
     Priority {
         place: String,
@@ -1118,8 +1127,7 @@ fn run_asked(
     if !cli.command.asks() {
         return Err("flume host runs no such command for another process".into());
     }
-    let answer = act(&cli, caller, build, calls).unwrap_or_else(Answer::refused);
-    Ok(answered(&answer, cli.json))
+    Ok(outcome(&cli, caller, build, calls))
 }
 
 /// The file that an ask of a hook gives its input under.
@@ -1259,6 +1267,7 @@ impl Command {
             | Command::Needs { .. }
             | Command::Answered { .. }
             | Command::Priority { .. }
+            | Command::Amend(_)
             | Command::Wait { .. }
             | Command::Inbox { .. }
             | Command::Confirm { .. }
@@ -1301,6 +1310,7 @@ impl Command {
             | Command::Tidy { .. }
             | Command::Settle { .. }
             | Command::Priority { .. }
+            | Command::Amend(_)
             | Command::Wake { .. }
             | Command::Open { .. } => true,
             Command::Needs { .. }
@@ -1383,7 +1393,24 @@ fn run_in(
         Err(error) => return unparsed(&error),
     };
     if let Some(asks) = asks.filter(|_| cli.command.asks()) {
-        return CommandAsk::of(&args, caller, &cli.command.texts())
+        let ask = || {
+            // An amendment is held to its form before flume host is asked,
+            // so its file is read here, and once.
+            let amended = match &cli.command {
+                Command::Amend(amend) => {
+                    let text = amend.text(caller)?;
+                    amend.amendment(text.as_deref())?;
+                    amend.file().zip(text)
+                }
+                _ => None,
+            };
+            let mut ask = CommandAsk::of(&args, caller, &cli.command.texts())?;
+            if let Some((file, text)) = amended {
+                ask.files.insert(file.to_string_lossy().into_owned(), text);
+            }
+            Ok(ask)
+        };
+        return ask()
             .and_then(|ask| asks(&ask))
             .unwrap_or_else(|words| answered(&Answer::refused(words), cli.json));
     }
@@ -1586,8 +1613,41 @@ fn run_in(
         }
         _ => {}
     }
-    let answer = act(&cli, caller, build, calls).unwrap_or_else(Answer::refused);
+    outcome(&cli, caller, build, calls)
+}
+
+/// What the command prints and its exit, the core built by `build`.
+fn outcome(
+    cli: &Cli,
+    caller: &Caller<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+    calls: &Calls<'_>,
+) -> Outcome {
+    if let Command::Amend(amend) = &cli.command {
+        // Its answer is the published form, and none of flume's own.
+        return amended(cli, amend, caller, build)
+            .unwrap_or_else(|words| amend::refused(words, cli.json));
+    }
+    let answer = act(cli, caller, build, calls).unwrap_or_else(Answer::refused);
     answered(&answer, cli.json)
+}
+
+/// Keeps the amendment that `amend` gives with its place.
+fn amended(
+    cli: &Cli,
+    amend: &amend::AmendArgs,
+    caller: &Caller<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<Outcome, String> {
+    let given = cli.repository.as_deref();
+    let place = place::place(&amend.place, given, &caller.folder, &held_by(build))?;
+    let text = amend.text(caller)?;
+    let core = build()?;
+    let (told, outcome) = amend.keep(&core, &place, text.as_deref(), cli.json)?;
+    if matches!(told.answer, AmendmentAnswer::Kept { .. }) {
+        host_settles_place(&core, caller.env, &place);
+    }
+    Ok(outcome)
 }
 
 /// How many characters wide the terminal is that standard output goes to;
@@ -1985,6 +2045,7 @@ fn act(
         }
         Command::Open { session } => build()?.open_session(session.as_deref()),
         Command::Hook { .. }
+        | Command::Amend(_)
         | Command::Ack { .. }
         | Command::Mcp
         | Command::Store
@@ -2350,6 +2411,11 @@ fn host_settles(core: &Engine, env: &Env<'_>, answer: &Answer) {
     let Answer::Acted { place, .. } = answer else {
         return;
     };
+    host_settles_place(core, env, place);
+}
+
+/// flume host asked to settle `place`, as [`host_settles`] asks it.
+fn host_settles_place(core: &Engine, env: &Env<'_>, place: &PlaceId) {
     if core.attended() {
         return;
     }
@@ -2472,6 +2538,7 @@ fn launch_at(
         intent_brief,
         rules: args.rule.clone(),
         priority_from: flume_seams::PriorityFrom::Launch,
+        elaboration: None,
         id: args.id.clone(),
     })
 }

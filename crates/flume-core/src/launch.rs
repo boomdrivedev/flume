@@ -962,7 +962,7 @@ impl Engine {
     ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
         limits::Name::asked("the launch's name", &launch.name)
-            .map_err(|words| Lack::Kind.of(words))?;
+            .map_err(|words| Cause::Name.of(words))?;
         if let Some(words) = launch.title.as_deref().and_then(refused_title) {
             return Err(Lack::Kind.of(words));
         }
@@ -970,7 +970,7 @@ impl Engine {
             return Err(Lack::Kind.of(words));
         }
         limits::Branch::asked("the launch's base", &launch.base)
-            .map_err(|words| Lack::Repository.of(words))?;
+            .map_err(|words| Cause::Base.of(words))?;
         let kinds = self.resolver.kinds();
         let read = match resolving {
             // A decision records nothing: it reads the binding at the
@@ -990,7 +990,7 @@ impl Engine {
                 self.launch_default_branch(repository)
                     .map_err(|unmade| Lacking {
                         passes: unmade.passes,
-                        ..Lack::Repository.of(format!(
+                        ..Cause::Base.of(format!(
                             "{repository} names no default branch, and a launch could not record it: {}",
                             unmade.words
                         ))
@@ -1001,7 +1001,7 @@ impl Engine {
         let binding = match read {
             BindingRead::Read { binding } => binding,
             BindingRead::CouldNotRead { reason } => {
-                return Err(Lack::Repository.of(format!(
+                return Err(Cause::Settings.of(format!(
                     "the binding of {repository} could not be read: {reason}"
                 )))
             }
@@ -1013,9 +1013,9 @@ impl Engine {
             claims,
         } = self
             .bind(repository, &binding)
-            .map_err(|reason| Lack::Repository.of(format!("{repository}'s binding: {reason}")))?;
+            .map_err(|reason| Cause::Settings.of(format!("{repository}'s binding: {reason}")))?;
         self.on_a_places_branch(repository, &launch.base)
-            .map_err(|words| Lack::Repository.of(words))?;
+            .map_err(|words| Cause::Base.of(words))?;
         // A standing role's base was read for its first checkout at its
         // wake, and is not read again.
         let (base_revision, base_from) = match checkouts.and_then(<[CheckoutHeld]>::first) {
@@ -1027,7 +1027,7 @@ impl Engine {
                 .base_read(repository, &launch.base, merge_queue.as_deref(), resolving)
                 .map_err(|unmade| Lacking {
                     passes: unmade.passes,
-                    ..Lack::Repository.of(unmade.words)
+                    ..Cause::Base.of(unmade.words)
                 })?,
         };
         let kind_lacks = |words: String| Lack::Kind.of(words);
@@ -1045,7 +1045,7 @@ impl Engine {
         // (a-launch-answers-without-waiting-on-an-agent).
         let sources = match lists_context(&kind) {
             true => self.sources_of(repository).map_err(|reason| {
-                Lack::Repository.of(format!(
+                Cause::Settings.of(format!(
                     "the sources of context of {repository} could not be read: {reason}"
                 ))
             })?,
@@ -1079,7 +1079,7 @@ impl Engine {
             )));
         }
         limits::PlaceName::asked("the launch's name", &kind.name, &launch.name)
-            .map_err(kind_lacks)?;
+            .map_err(|words| Cause::Name.of(words))?;
         Self::runs(&kind, &from.identity).map_err(kind_lacks)?;
         context_runs(&kind, &from.identity.to_string(), &sources).map_err(kind_lacks)?;
         // Here and not where a file of kinds is read: an unfit one stops its
@@ -1206,6 +1206,7 @@ impl Engine {
                 let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &state)
                     .map_err(|refusal| kind_lacks(unstarted(refusal)))?;
                 Some(ChartHeld {
+                    again: None,
                     state: ObjectHeld::of(&state),
                     template: atoms::TEMPLATES.to_string(),
                     answers: vec![],
@@ -1223,7 +1224,7 @@ impl Engine {
             None => format!("{}/{}", kind.branch_prefix, launch.name),
         };
         if checkouts.is_none() && !self.history.valid_branch(&branch) {
-            return Err(kind_lacks(format!(
+            return Err(Cause::Name.of(format!(
                 "the name {} gives no valid branch: {branch}",
                 launch.name
             )));
@@ -1231,7 +1232,7 @@ impl Engine {
         let location = place_seam
             .location(repository, &format!("{}--{}", kind.name, launch.name))
             .map_err(|reason| {
-                Lack::Repository.of(format!("the place's location could not be found: {reason}"))
+                Cause::Folder.of(format!("the place's location could not be found: {reason}"))
             })?;
         let id = PlaceId::new(location.clone());
         // A branch that stands is taken up only where the launch names its
@@ -1320,14 +1321,14 @@ impl Engine {
             let change = change.as_ref().expect("bound");
             match change.read_change(repository, &base_revision, &launch.name) {
                 ChangeRead::Read { facts } if facts.exists || facts.archived => {
-                    return Err(kind_lacks(format!(
+                    return Err(Cause::Change.of(format!(
                         "the base {} already holds a change named {}",
                         launch.base, launch.name
                     )))
                 }
                 ChangeRead::Read { .. } => {}
                 ChangeRead::CouldNotRead { reason } => {
-                    return Err(kind_lacks(format!(
+                    return Err(Cause::Change.of(format!(
                         "the change {} could not be read: {reason}",
                         launch.name
                     )))
@@ -1341,7 +1342,7 @@ impl Engine {
                     && other.name == launch.name
                     && reads_change(&other.kind)
             }) {
-                return Err(kind_lacks(format!(
+                return Err(Cause::Change.of(format!(
                     "the live place {} has the change name {}",
                     other.state.place.id, launch.name
                 )));
@@ -1381,7 +1382,7 @@ impl Engine {
                     );
                     return Err(Lacking {
                         passes: true,
-                        ..Lack::Repository.of(words)
+                        ..Cause::Submission.of(words)
                     });
                 }
             },
@@ -1446,6 +1447,7 @@ impl Engine {
                 params: params.clone(),
                 claims_origin,
                 launch_id: launch.id.clone(),
+                elaboration: launch.elaboration.clone(),
                 take_up: take_up.as_ref().map(|of| of.head.clone()),
                 title: launch.title.clone(),
                 goals,
@@ -1496,6 +1498,7 @@ impl Engine {
             moves: vec![],
             unsettled: vec![],
             uncarried: vec![],
+            amendments: vec![],
             terminals: vec![],
             waiting: None,
             stall_after: launch.stall_after.unwrap_or(STALL_AFTER),
@@ -1767,7 +1770,7 @@ impl Engine {
             BaseLives::Local => {
                 return match self.history.branch_held(repository, branch) {
                     Ok(Some(head)) => Ok(GrantedBranch::At(head)),
-                    Ok(None) if resolving.again().elsewhere => Err(Lack::Repository.of(format!(
+                    Ok(None) if resolving.again().elsewhere => Err(Cause::Elsewhere.of(format!(
                         "the branch {branch} of an earlier place of the launch lives on no remote, and another computer made it: it goes on there"
                     ))),
                     Ok(None) => Ok(GrantedBranch::Gone),
@@ -1810,7 +1813,7 @@ impl Engine {
         id: &PlaceId,
         named: Option<&Revision>,
     ) -> Result<Option<TakeUp>, Lacking> {
-        let refused = |words: String| Err(Lack::Repository.of(words));
+        let refused = |words: String| Err(Cause::BranchUnread.of(words));
         let Some(standing) = self.history.head(repository, branch) else {
             return match named {
                 Some(head) => refused(format!("no branch {branch} stands to take up at {head}")),
@@ -2258,7 +2261,7 @@ enum GrantedBranch {
 fn branch_unread(branch: &str, why: &str) -> Lacking {
     Lacking {
         passes: true,
-        ..Lack::Repository.of(format!(
+        ..Cause::BranchUnread.of(format!(
             "the branch {branch} of an earlier place of the launch could not be read: {why}"
         ))
     }
@@ -2268,10 +2271,7 @@ fn branch_unread(branch: &str, why: &str) -> Lacking {
 /// and that it may neither take up nor move, which `words` name
 /// (one-live-place-for-each-repository-kind-and-name).
 fn branch_refused(words: String) -> Lacking {
-    Lacking {
-        branch: true,
-        ..Lack::Repository.of(words)
-    }
+    Cause::Branch.of(words)
 }
 
 /// Where the earlier places of an offer's launch ran, those that a computer
@@ -2321,27 +2321,31 @@ impl Resolving {
     }
 }
 
-/// The first thing a host lacks to run a launch, as its decline names it:
-/// its clone of the repository, a kind it can run there, a stream it can
-/// run, or room in the stream, in the order flume host names the first of
-/// them, from what lasts to what passes
+/// Why a host cannot take a launch, as its decline names it: it lacks its
+/// clone of the repository, a kind it can run there, or a stream it can run,
+/// something else stops the start, or there is no room, in the order flume
+/// host names the first of them, from what lasts to what passes
 /// (a-launch-is-offered-only-to-hosts-that-can-take-it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lack {
     Repository,
     Kind,
     Stream,
+    /// The host has the repository and the kind, and something else stands in
+    /// the way.
+    Blocked,
     Room,
 }
 
 impl Lack {
-    /// The lack's word in flume's store: `repository`, `kind`, `stream`
-    /// or `room`.
+    /// The word of a decline's `reason` for it: `repository`, `kind`,
+    /// `stream`, `blocked` or `room`.
     pub fn word(self) -> &'static str {
         match self {
             Lack::Repository => "repository",
             Lack::Kind => "kind",
             Lack::Stream => "stream",
+            Lack::Blocked => "blocked",
             Lack::Room => "room",
         }
     }
@@ -2352,7 +2356,114 @@ impl Lack {
             lack: self,
             words,
             passes: false,
-            branch: false,
+            cause: None,
+        }
+    }
+}
+
+/// What stands in the way of a launch where the host lacks nothing. A decline
+/// has one word for several of these, [`Cause::lack`], and flume's words say
+/// the cause first, apart from a missing repository, a missing kind and no
+/// room (a-launch-is-offered-only-to-hosts-that-can-take-it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// A branch stands under the place's name, and is not the launch's to
+    /// take up or to move. It stands until a person moves it, so a later try
+    /// of planned work ends by it.
+    Branch,
+    /// The branch under the place's name, or flume's record of it, could not
+    /// be read or is not there to take up.
+    BranchUnread,
+    /// The launch's branch is on another computer alone.
+    Elsewhere,
+    /// The offer goes on from a saved commit, which flume cannot fetch.
+    Saved,
+    /// The base is none that a place can start from now, or was not read.
+    Base,
+    /// The repository's binding or its sources could not be read or bound.
+    Settings,
+    /// The place's folder could not be found.
+    Folder,
+    /// The merge queue could not say what was last submitted of the branch.
+    Submission,
+    /// A change of the name exists, is being worked on or was not read.
+    Change,
+    /// The launch's name makes no place or no branch.
+    Name,
+    /// The offer asks for its submission to be held.
+    Hold,
+}
+
+impl Cause {
+    const ALL: [Cause; 11] = [
+        Cause::Branch,
+        Cause::BranchUnread,
+        Cause::Elsewhere,
+        Cause::Saved,
+        Cause::Base,
+        Cause::Settings,
+        Cause::Folder,
+        Cause::Submission,
+        Cause::Change,
+        Cause::Name,
+        Cause::Hold,
+    ];
+
+    /// The cause that the words of one of flume's own declines open with, or
+    /// none where they name what the host lacks itself.
+    pub(crate) fn opening(words: &str) -> Option<Cause> {
+        let opens = |cause: &Cause| {
+            words
+                .strip_prefix(cause.words())
+                .is_some_and(|rest| rest.starts_with(": "))
+        };
+        Cause::ALL.into_iter().find(opens)
+    }
+
+    /// The word that a decline has for it.
+    pub fn lack(self) -> Lack {
+        match self {
+            Cause::Branch
+            | Cause::BranchUnread
+            | Cause::Elsewhere
+            | Cause::Saved
+            | Cause::Base
+            | Cause::Settings
+            | Cause::Folder
+            | Cause::Submission
+            | Cause::Change => Lack::Blocked,
+            Cause::Name | Cause::Hold => Lack::Kind,
+        }
+    }
+
+    /// The cause in the words that open a decline's.
+    pub fn words(self) -> &'static str {
+        match self {
+            Cause::Branch => {
+                "a branch is in the way, and the repository is here: rename that branch, or remove it once nobody needs its work"
+            }
+            Cause::BranchUnread => "a branch could not be read, and the repository is here",
+            Cause::Elsewhere => "its branch is on another computer, and the repository is here",
+            Cause::Saved => "its saved commit cannot be fetched, and the repository is here",
+            Cause::Base => "its base cannot be used, and the repository is here",
+            Cause::Settings => {
+                "the repository's settings for flume cannot be used, and the repository is here"
+            }
+            Cause::Folder => "its folder could not be found, and the repository is here",
+            Cause::Submission => "its merge queue could not be read, and the repository is here",
+            Cause::Change => {
+                "a change of its name is in the way or could not be read, and the kind is here"
+            },
+            Cause::Name => "its name cannot be used, whatever its kind",
+            Cause::Hold => "it asks for a hold, which flume has for no kind",
+        }
+    }
+
+    /// The refusal `words`, for this cause.
+    pub(crate) fn of(self, words: String) -> Lacking {
+        Lacking {
+            cause: Some(self),
+            ..self.lack().of(words)
         }
     }
 }
@@ -2366,10 +2477,27 @@ pub struct Lacking {
     /// Whether it says nothing of the launch, but of something that could
     /// not be read now. What flume launches by itself is then asked again.
     pub passes: bool,
-    /// Whether it is a branch that stands under the place's name and is not
-    /// the launch's to take up or to move. It stands until a person moves it,
-    /// so a later try of planned work ends by it.
-    pub branch: bool,
+    /// What stands in the way where the host lacks nothing, or none where it
+    /// lacks what `lack` names.
+    pub cause: Option<Cause>,
+}
+
+impl Lacking {
+    /// Whether `decline`, one of this host's, named the same thing, whatever
+    /// else its words say
+    /// (a-host-declines-an-offer-once-for-each-lack-it-names).
+    pub(crate) fn was_told_by(&self, decline: &DeclineFacts) -> bool {
+        decline.reason == self.lack.word() && Cause::opening(&decline.words) == self.cause
+    }
+
+    /// Its words as an offer's decision says them, the cause first where the
+    /// lack's word alone would send a reader to the wrong place.
+    pub fn said(&self) -> String {
+        match self.cause {
+            Some(cause) => format!("{}: {}", cause.words(), self.words),
+            None => self.words.clone(),
+        }
+    }
 }
 
 /// Why a launch made no place, and whether it [passes](Lacking::passes).

@@ -328,8 +328,12 @@ pull request is taken in.
   its branch at each settle, a watch's among them. A landing there ends
   the work. An entry there that is newer than the submit becomes the
   place's submission: an open one ends the wait, and a decided one is
-  acted on. So a submit whose answer flume could not read is followed to
-  its end.
+  acted on.
+- **No answer.** Where sluice host gives no answer to a submit, flume
+  asks again by itself, after 1, 5, 15 and 30 minutes. It reads sluice's
+  records first each time and submits the same submission, so nothing
+  lands twice. After five submits with no answer the place waits for you,
+  with the last words. `flume status <place>` says when flume asks again.
 
 Each fix round counts toward the kind's bound, three goings-back unless
 the last stage sets `max_send_backs`, together with found work from

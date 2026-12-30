@@ -173,7 +173,7 @@ caller gave the launch, and when it was launched. A launch that makes no
 place commits its `PlaceEnded`, with the `outcome` `refused`. A
 drop or a done commits `dropped` or `done` before flume ends the place's
 agent. A drop that has something to withdraw from the merge queue
-commits that act, an `ActStarted` of the kind `withdraw`, before it asks,
+commits that act, an `ExternalCallStarted` of the kind `withdraw`, before it asks,
 and a submission that left the queue after the drop has its
 `SubmissionEnded` after the `PlaceEnded`. A landing commits `landed`, with the commit that landed, and a
 role's run that is done commits `done`, each when flume reads it. A
@@ -188,7 +188,7 @@ within its stage, its account and stream, and whether it runs its kind's
 command. `AgentOpened`, `AgentStarted`, `PromptSent` and `PromptReceived`
 follow as each is so. `AgentStarted` gives `inbox`: whether an answer
 reaches the agent's session with nothing typed in its terminal. A resume goes on with its run and
-commits `StageResumed`. An end of a run is a `StageEnded`: the run's id,
+commits `SessionResumed`. An end of a run is a `StageEnded`: the run's id,
 the end's number within its run, its `outcome`, its words and its head. A
 run kept open for an answer ends once for each stop-short. Where the
 store refuses a run, flume opens nothing: the stage stays as it stood,
@@ -199,10 +199,18 @@ each has an event of its own.
 
 A caller's change of a place's priority commits `PlacePriorityChanged`,
 and a live control's move of the place `PlaceStreamChanged`. A stage that
-waits for room commits `RoomWaitBegan`, and `RoomWaitEnded` once it
+waits for room commits `StageStartDelayed`, and `StageStartDelayEnded` once it
 leaves the wait: it started, its place's work is over, or it left in
 another way. A stage that waits again begins a new wait. Where the store
 refuses any of them, flume changes nothing and gives the store's words.
+
+[An amendment](/guides/callers-and-waits/#an-amendment-of-the-unit) of the
+place's unit commits `AmendmentKept`, which holds it whole. Each agent
+that has it commits `AmendmentReceived` once: the amendment's id, the
+run's id, and `by`, `message` where the agent confirmed the amendment's
+message, or `prompt` where the run's prompt or an answer carried it. flume
+works out from these two who lacks an amendment, and stores it nowhere
+else.
 
 Of its submission a place's state holds how many it has had, the last
 one's entry or pull request, its verdict and why the place waits on its
@@ -278,12 +286,14 @@ and go with it.
 
 ### Launches the cloud offers
 
-Version 5 holds a host's decline of a launch the cloud offers,
-`LaunchDeclined`: the `launch`, the `lease`'s number, the `host`, the
-first thing it `lack`s, `repository`, `kind`, `stream` or `room`, flume's
-`words` for why, from 1 to 1,000 characters, and `at`. It names no
-place, and goes into the store's event log and into no table. A host
-declines each offer it cannot take, once for each lack it names.
+Version 10 holds a host's decline of a launch the cloud offers,
+`LaunchDeclined`: the `launch`, the `lease`'s number, the `host`, its
+`reason`, the first thing in the way, `repository`, `kind`, `stream`,
+`blocked` or `room`, flume's `words` for why, from 1 to 1,000 characters,
+and `at`. It names no place, and goes into the store's event log and into
+no table. A host declines each offer it cannot take, once for each thing
+in the way. flume also reads a decline of version 5, which calls the
+reason its `lack` and has no `blocked`.
 
 The cloud's planning offers each launch of a drive in the drive's store
 by `LaunchOffered`: the `launch`, the `lease`'s number and its
@@ -293,11 +303,14 @@ is held. In version 7 it also holds the launch's `parameters`, text or
 null, which flume keeps byte for byte for the kind's command stages and
 never reads. In version 9 it holds no hold, and can hold the
 `planned_work`, the unit or the bolt of the plan that the launch runs, and
-`saved`, a saved commit to go on from. It offers it again at the same number with a later expiry for
-each renewal of a taken lease, and at the next number once a lease
-lapses. flume host reads each launch's offers, takes and declines from
-its store's log, of every writer, planning's and each host's, in the
-store's settled order: those the cloud confirmed, where the store has a
+`saved`, a saved commit to go on from. In version 10 it also names the
+`elaboration` that the launch runs, or null, and the `host` that alone may
+take it, or null. Another host neither takes nor declines such an offer.
+It offers it again at the same number with a later expiry for each renewal
+of a taken lease, and at the next number once a lease lapses.
+flume host reads each launch's offers, takes and declines from its store's
+log, of every writer, planning's and each host's, in the store's settled
+order: those the cloud confirmed, where the store has a
 backend, and every event of its log where it has none, so every host of
 the drive reads one order. A lease's expiry is the newest offered at its
 number, and flume commits no renewal of its own.
@@ -313,19 +326,31 @@ says it once in its log, and `flume status` gives it among the offers
 that wait, until it expires or a later offer of its launch stands in for
 it. Of an open
 offer, flume host makes the launch's own resolution, writing nothing,
-and the first thing it lacks, in this order: `repository`, no bare
+and the first thing in the way, in this order: `repository`, no bare
 repository at `<clones>/<owner>/<name>/<name>.git` under the root
-[`[host] clones`](/reference/configuration/) names, or none named,
-or no binding or base the clone gives; `kind`, a kind flume cannot run
-there or whose input the offer lacks; `stream`, a stream the host does
-not declare or whose multiplexer flume does not carry; and `room`, a
+[`[host] clones`](/reference/configuration/) names, or none named;
+`kind`, a kind flume cannot run there or an offer it cannot run as it is,
+by its input, its name or a hold that it asks for; `stream`, a stream the
+host does not declare or whose multiplexer flume does not carry;
+`blocked`, something else in the way of a host that has the repository
+and the kind, such as a branch or a change of the same name, a commit
+that cannot be fetched or settings that cannot be read; and `room`, a
 stage waiting for room in the stream, or its agents running not under
-the host's bound and the stream's. Where it lacks nothing, it takes the
+the host's bound and the stream's. Where nothing is in the way, it takes the
 offer by `LeaseTaken`: the `launch`, the `lease`'s number, a new
-`place`'s id, its `host` and `at`, once for each number. Where it lacks
-one, it declines the offer by `LaunchDeclined`, once for each lack it
-names, and takes it once it lacks nothing. flume fetches no saved commit
-yet, so it declines an offer that names one, for its `repository`.
+`place`'s id, its `host` and `at`, once for each number. Where something
+is, it declines the offer by `LaunchDeclined`, once for each thing, and
+takes it once nothing is in the way. flume fetches no saved commit yet,
+so it declines an offer that names one, as `blocked`.
+
+Where the host has the repository and the kind and something else is in
+the way, such as a branch that already stands under the place's name,
+the decline's `words` open with the cause: "a branch is in the way, and
+the repository is here". They end with when flume host looks again:
+about every 60 seconds, and at each change of the drive's offers. Once
+nothing is in the way and the lease still stands, it takes the launch
+with no new offer. So a branch that a person renames or removes frees
+the launch within about a minute.
 
 A launch at a newer lease, and a later launch of the same planned work
 under the same kind and name, goes on from the branch that this computer
@@ -914,6 +939,8 @@ Each place:
 | `moves` | each move between accounts, of a stage (`on` `stage` with its `stage`), or of the intent as only an earlier version wrote it (`on` `intent` with its `program`, the program whose account moved, none on a move a version before that recorded): `from`, `to`, `why`, `spent`, `threshold` or `full`, `at`, and `cache`, `lost`; `window` and `until`, where `why` is `threshold`, the window that held the account and until when; and `carried`, whether a stage's conversation went with it, where its agent was spent |
 | `unsettled` | each start whose agent began without its settings: `stage`, `start`, `at`, the variables `missing` and `different` by name, `program`, whether the program differed, `session`, `true` where it came up in another session than the one its start resumes, and `mode`, where the mode did, with `asked` and `began`, and `process`, `true` where its program runs in another process than the one its start's launcher became, left out otherwise |
 | `uncarried` | each start that carried a conversation, a spent agent's or a lost one's, and did not begin: `stage`, `start`, `at` and `words`, what happened; its stage started afresh after it |
+| `amendments` | each amendment of the place's unit, whole and in the order kept, in [the form of `flume amend`](/reference/commands/#flume-amend): `id`, `follows`, `made_by`, `claims`, `words` and `change` |
+| `amendments_held` | for each of `amendments`, in the same order: `amendment_id`; `kept_at`; `queued`, whether the work was in the merge queue as it was kept; `agents`, each agent that has it, by its `stage` and `run`, `by`, `message` or `prompt`, and `at`; and, where none has it and the work is not over, `waits_for`: `confirm`, a running agent's; `next_agent`, whose prompt holds it; `resume`, of a stage that hibernates; `answer`, which goes to the agent with it; `merge_queue`, which has the work and can land it without this; or `retry`, the caller's |
 | `ends` | each end, with its `key` as callers name it, `stage/<stage>/<start>/<state>[/<answered>]`, `submission/<n>/<outcome>`, `take/<n>`, `unread/<stage>/<start>`, `own-work/<stage>/<start>`, `outlives/<stage>/<start>`, `branch-held/<branch>/<since>`, `stall/<since>` or `over/<dropped\|done\|nothing>`; `deliveries`, each hand-over of it, to whom, when and by what, `notice`, `wait`, `inbox` or `session_start`, none of which delivers it; `delivery`, its delivery's key, which [`flume confirm`](/reference/commands/#flume-confirm) takes, given only once the store of its place's drive holds it, left out for an end with no recipient and one whose store holds no delivery of it; `drive`, the drive whose store holds its delivery, beside `delivery`; `number`, its delivery's number in that store's settled order; `expires_at`, when its delivery expires, the host's span after it was read; `owed`, each recipient that has not confirmed it, with `noticed_at`, when its last notice was posted, left out where none was, `expired`, whether its span has passed, and `known`, whether anything was ever confirmed under that name, `false` for a name never confirmed under, as a misspelt one; `confirmed`, each recipient's confirmation and `at`; and `pending_for`, each recipient of `owed`. A drop's or a done's end, `of` `over` with its `over`, `dropped` or `done`, is sent as no notice: it is pending for each recipient of the place that is no role's address until each confirms it, and for none where every recipient is one. The end of a place that held no change to submit, `of` `nothing` with its `words` and its `head`, the full id of the commit at the branch's head that flume compared, left out where an older flume recorded the end, stands in place of a done's, and is sent as a notice to every recipient. A stop-short's gives `open_until`, the time its agent was kept open until when the end was read, `answer`, once one answered it, with `by` and `key`, and in its `end` the `addressee` it named. A stall's gives its `answerer` and `stop_short` ([the question and the stall](#the-question-and-the-stall)) |
 | `clues` | the display hints: the stage, the state, the pane's title and name, and where herdr shows them. The settles that change them show the terminal these with the line's `short` beside them, which herdr gives the agent's pane as its `flume` token, the sidebar's row |
 | `line` | the place's one line: `name`, `<kind>--<name>`; `kind`, `<kind>@<version>`; `stage`, the current stage with a repeating stage's group, as `code 1/2`; `run`, how many times that stage started; `tasks`, the change's tasks ticked at the head, as `2/5`; `state`, the place's state in words; `full`, the parts joined by ` · `; and `short`, `full` less `name` and `kind`, as the herdr sidebar shows it. A base place's `state` is `<n> on its branch · open` while places on its branch are live, then `waiting on its caller`, `submitted` and the rest as any place's. `stage`, `run` and `tasks` are `null` where the place has none, and `full` and `short` leave them out. It is the line `flume status --line` gives, read from the place's state, its change and its agent's own record alone ([the status line](/guides/claude-code/#the-status-line) lists the states) |

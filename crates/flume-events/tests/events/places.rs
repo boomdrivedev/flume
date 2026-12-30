@@ -16,8 +16,14 @@ fn event(name: &str, mut fields: Value) -> Event {
     {
         fields["place"] = json!(PLACE);
     }
-    if fields.get("lease").is_none() {
-        fields["lease"] = Value::Null;
+    let of_a_lease: &[&str] = match name.starts_with("v10.") {
+        true => &["launch_id", "lease_number"],
+        false => &["lease"],
+    };
+    for field in of_a_lease {
+        if fields.get(field).is_none() {
+            fields[field] = Value::Null;
+        }
     }
     Event::read(name, fields).unwrap_or_else(|why| panic!("{why}"))
 }
@@ -1306,6 +1312,66 @@ fn a_signed_move_changes_no_place() {
     assert_eq!(places, before);
 }
 
+/// drive-store-schema's "A launch with an id and no lease": the number alone
+/// says whether a lease gave the place.
+#[test]
+fn a_launch_with_an_id_and_no_lease_has_no_lease() {
+    let mut launched = examples(10, "PlaceLaunched").remove(0).args();
+    launched["launch_id"] = json!("lch-1");
+    for (number, lease) in [(None, None), (Some(3), Some(("lch-1", 3)))] {
+        launched["lease_number"] = json!(number);
+        let places = Places::of([&Event::read("v10.PlaceLaunched", launched.clone()).unwrap()]);
+        let place = &places.places()[0];
+        assert_eq!(place.launch.launch_id.as_deref(), Some("lch-1"));
+        let read = place.lease.as_ref();
+        assert_eq!(read.map(|read| (read.launch.as_str(), read.number)), lease);
+    }
+}
+
+/// drive-store-schema's "A member's events beside a place": the guard passes
+/// each event of version 10 that flume does nothing of yet, and none changes a
+/// place.
+#[test]
+fn a_members_events_of_version_10_change_no_place() {
+    let mut places = Places::of([
+        &launched("fix/store-drives", "2026-11-30T09:15:00Z"),
+        &asked(
+            "stage/code/1/ended-short",
+            QUESTION,
+            "2026-11-30T09:20:00Z",
+            Some("Which base?"),
+            &["answer"],
+        ),
+    ]);
+    let before = places.clone();
+    for (name, of_a_place) in [
+        ("ElaborationCloseRequested", false),
+        ("MemberMessageAnswered", false),
+        ("MemberMessageSent", false),
+        ("MoveMade", true),
+        ("QuestionAskedBack", true),
+    ] {
+        let mut given = examples(10, name);
+        assert!(!given.is_empty(), "no example of {name}");
+        for event in &mut given {
+            if of_a_place {
+                let mut args = event.args();
+                args["place_id"] = json!(PLACE);
+                args["question_id"] = json!(QUESTION);
+                *event = Event::read(&format!("v10.{name}"), args).unwrap();
+            }
+            assert_eq!(event.place(), of_a_place.then_some(PLACE), "{name}");
+            assert_eq!(
+                Places::admit(std::slice::from_ref(event), &before.places()),
+                Ok(vec![event.clone()]),
+                "{name}"
+            );
+            places.apply(event);
+            assert_eq!(places, before, "{name}");
+        }
+    }
+}
+
 const CONTROL: &str = "ctl-0001";
 const SECOND_CONTROL: &str = "ctl-0002";
 
@@ -1635,7 +1701,7 @@ fn asked_v10(set: Option<Value>) -> Event {
         "place_id": PLACE, "question_id": QUESTION,
         "question_key": "stage/code/1/ended-short", "stage": "code", "region_state": null,
         "question_text": { "text": "Who may give a refund?", "full_text_file": null },
-        "answerer_kind": "person", "addressee": null, "allowed_moves": ["answer", "drop"],
+        "addressee": null, "allowed_moves": ["answer", "drop"],
         "cause": SECOND, "at": "2026-12-28T09:30:00Z"
     });
     if let Some(set) = set {
@@ -1788,7 +1854,7 @@ fn a_typed_answer_is_read_and_one_without_it_too() {
 fn an_agents_start_says_whether_its_session_has_an_inbox() {
     for inbox in [Some(true), Some(false), None] {
         let mut fields = json!({
-            "place_id": PLACE, "run_id": SECOND, "resume": 0,
+            "place_id": PLACE, "run_id": SECOND, "resume_number": 0,
             "cause": SECOND, "at": "2026-12-28T09:31:00Z"
         });
         if let Some(inbox) = inbox {
@@ -1802,4 +1868,41 @@ fn an_agents_start_says_whether_its_session_has_an_inbox() {
             other => panic!("{other:?}"),
         }
     }
+}
+
+/// command-line's "flume store gives each place's amendments": the store's
+/// places hold each amendment whole and in the store's order, the first
+/// record of an id alone, and the same after the place ended.
+#[test]
+fn the_fold_keeps_each_amendment_whole_in_order() {
+    let mut kept = examples(10, "AmendmentKept");
+    let mut again = kept[0].clone();
+    if let Event::AmendmentKept(of) = &mut again {
+        of.amendment.words = "Other words under an id that stands.".into();
+    }
+    kept.push(again);
+    let mut events = vec![launched("fix/store-drives", "2026-11-30T09:15:00Z")];
+    events.extend(kept.iter().cloned());
+    events.extend(examples(10, "AmendmentReceived"));
+    let mut places = Places::of(&events);
+    let expected: Vec<Value> = kept[..kept.len() - 1]
+        .iter()
+        .filter(|event| event.place() == Some(PLACE))
+        .map(|event| event.args()["amendment"].clone())
+        .collect();
+    assert!(!expected.is_empty(), "no example amends the place");
+    assert_eq!(
+        serde_json::to_value(&the_place(&places).amendments).unwrap(),
+        json!(expected)
+    );
+    places.apply(&event(
+        "v1.PlaceEnded",
+        json!({ "outcome": "dropped", "commit": null, "ended_at": "2026-11-30T10:00:00Z" }),
+    ));
+    let place = the_place(&places);
+    assert!(place.ended.is_some());
+    assert_eq!(
+        serde_json::to_value(&place.amendments).unwrap(),
+        json!(expected)
+    );
 }
