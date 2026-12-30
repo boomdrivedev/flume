@@ -122,6 +122,7 @@ impl Engine {
             tidy.kept.retain(|kept| &kept.place == id);
             tidy.branches_kept.retain(|kept| &kept.place == id);
             tidy.worktree_claims_kept.retain(|kept| &kept.place == id);
+            tidy.taken_back.retain(|taken| &taken.place == id);
         }
         Answer::Tidied { tidy }
     }
@@ -169,7 +170,7 @@ impl Engine {
         let withdraws =
             dropped || matches!(held.phase, Phase::Over { .. }) && held.closed.is_some();
         let mut drafts = match withdraws && !holds && !agent_left {
-            true => self.drafts_owed(&held),
+            true => self.drafts_owed(&held, tidied),
             false => None,
         };
         if dropped {
@@ -259,7 +260,7 @@ impl Engine {
                 self.record_of(id, Some(&identity));
             }
             if withdraws && agent_left {
-                drafts = self.drafts_owed(&held);
+                drafts = self.drafts_owed(&held, tidied);
             }
             // No stage of a place whose work is over goes on, so its log
             // leaves no run open.

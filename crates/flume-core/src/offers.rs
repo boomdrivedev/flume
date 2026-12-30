@@ -658,28 +658,6 @@ impl Engine {
         Ok(true)
     }
 
-    /// Whether the drive of `place` offers a later launch of the elaboration
-    /// that it runs, so what waits in the claim store is the next place's; or
-    /// why the drive's offers cannot be read.
-    pub(crate) fn elaboration_moves_on(&self, place: &PlaceRecord) -> Result<bool, String> {
-        let state = self.store.place_state(&place.id);
-        let Some(state) = state.filter(|_| place.elaboration.is_some()) else {
-            return Ok(false);
-        };
-        let drive = self.drive_of(place);
-        // Only an offer of the store can move it, and this computer's own
-        // drive gets none.
-        if crate::drive::drive_of(place) == LOCAL_DRIVE {
-            return Ok(false);
-        }
-        let (offers, places) = (drive.offers()?, drive.places()?);
-        let Some(own) = places.iter().find(|own| own.id == state.id) else {
-            return Ok(false);
-        };
-        let now = self.host.now();
-        Ok((0..offers.len()).any(|at| moves_on(&offers, at, own, &places, now)))
-    }
-
     /// Whether the drive `of` offers a launch of the elaboration `elaboration`
     /// later than its places, of `places`, the store's, and that launch's
     /// place does not stand yet. A launch that a request closed gives none. Or

@@ -10,6 +10,7 @@
 use crate::accounts::{Choice, Programs};
 use crate::base::base_place;
 use crate::context::{ContextUnread, ContextWanted, StartContext};
+use crate::drafts::{BY_A_MEMBER, BY_ITS_CALLER};
 use crate::drive::{held_questions, Asked, HeldQuestion};
 use crate::ends::tidied_in;
 use crate::hibernate::{hibernated_waiting, hibernating, hibernation_claimed, ResumeKept};
@@ -1165,8 +1166,8 @@ impl Engine {
             return self.drop_unread(place, force);
         }
         let words = match made {
-            Some(_) => "a member dropped it",
-            None => "its caller dropped it",
+            Some(_) => BY_A_MEMBER,
+            None => BY_ITS_CALLER,
         };
         self.drop_for(place, force, made, words)
     }
@@ -2874,6 +2875,11 @@ fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
             .landed
             .into_iter()
             .filter(|landed| &landed.place == place)
+            .collect(),
+        taken_back: tidy
+            .taken_back
+            .into_iter()
+            .filter(|taken| &taken.place == place)
             .collect(),
         worktree_claims_kept: tidy
             .worktree_claims_kept

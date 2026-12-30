@@ -1,7 +1,7 @@
 # sent-notes Specification
 
 ## Purpose
-How flume launches a kind again for the notes the person sent on what a place of that kind proposed: the origins it keeps on the host, its read of the sends at each watch, the place it launches for each noted origin, and its brief (`flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work`). In an elaboration, the notes go to the agent of its open place as one message, and a send after its close opens it again in a new place.
+How flume launches a kind again for the notes the person sent on what a place of that kind proposed: the origins it keeps on the host, its read of the sends at each watch, the place it launches for each noted origin, and its brief (`flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work`). The notes go to the agent of the elaboration's open place as one message, and a send after its close opens it again in a new place. A note on what no elaboration proposed is left alone.
 
 ## Requirements
 
@@ -44,11 +44,11 @@ A read of the sends that could not run SHALL leave the drive's position and owed
 
 ### Requirement: Each send launches one place for each origin flume keeps
 
-flume SHALL group each send's notes by the origin of the version each is on, and owe one launch for each origin its drive's notes keep and no live place of the host has. A note whose version names neither, or one of no kept place, SHALL launch nothing. One write SHALL record the read's last entry as the position, with each owed launch, before any launch is made.
+For notes on what elaborations proposed, flume SHALL group each send's notes by the origin of the version each is on, and owe one launch for each origin its drive's notes keep and no live place of the host has. A note whose version names neither, or one of no kept place, SHALL launch nothing. One write SHALL record the read's last entry as the position, with each owed launch, before any launch is made.
 
 #### Scenario: Notes on two origins and on none
 
-- **WHEN** `study--cache` and `study--wire` were tidied, and ada's send in entry 3712 holds two notes on the origin of the first, one on the origin of the second, one on an origin which the notes do not keep, and one on a version of no origin, and the read gives 3720 as the last entry
+- **WHEN** `study--cache` and `study--wire` ran two elaborations that were closed, and ada's send in entry 3712 holds two notes on the origin of the first, one on the origin of the second, one on an origin which the notes do not keep, and one on a version of no origin, and the read gives 3720 as the last entry
 - **THEN** one place is launched for `study--cache` with its two notes, one for `study--wire` with its note, nothing for the others, and the position is 3720
 
 #### Scenario: A note on a version of a correlation id
@@ -65,6 +65,15 @@ flume SHALL group each send's notes by the origin of the version each is on, and
 
 - **WHEN** one read gives ada's sends in entries 3712 and 3800, each noting the origin of `study--cache`, which was tidied
 - **THEN** one place is launched for the first send, and its agent gets the notes of the second as a message
+
+### Requirement: A note on what no elaboration proposed is left alone
+
+flume SHALL give a sent note to the elaboration that made its version alone (`flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work`). A note on a version that a place of no elaboration proposed, as a chore, a fix or a change is, SHALL launch nothing and SHALL be no message, whether that place stands or not, and flume's log SHALL say so once.
+
+#### Scenario: A place of no elaboration
+
+- **WHEN** ada's send in entry 3712 notes a version of the id of `study--cache`, which no elaboration started, while its agent works, and in another run once it was dropped
+- **THEN** no place is launched, its agent gets no message, nothing stays owed, and the log says once that the notes are left alone
 
 ### Requirement: Each send is acted on once
 
@@ -101,7 +110,7 @@ The new place SHALL run the earlier place's kind, by its source and name, at its
 
 #### Scenario: The new place proposes under its own origin
 
-- **WHEN** the new place's kind proposes, and the earlier place kept the origin `elb-1`, or its own id where no elaboration started it
+- **WHEN** the new place's kind proposes, and the earlier place kept the origin `elb-1`
 - **THEN** its stage's prompt names that same origin, and the drive's notes keep it once, with the new place
 
 ### Requirement: The new place's name
@@ -207,7 +216,7 @@ A note on a version that an older store names by an origin SHALL count under the
 
 #### Scenario: A note on a place that an earlier flume launched
 
-- **WHEN** `study--cache` keeps an origin in place of an id, and ada's send holds a note on a version of the place's own id
+- **WHEN** `study--cache` keeps an origin in place of an id, and ada's send holds a note on a version of the id of the elaboration that it ran
 - **THEN** one place is launched, for the origin that the drive's notes keep
 
 ### Requirement: A send reaches a place that stands as a message
@@ -218,11 +227,6 @@ Where a live place of the origin stands on the host, was not closed and has an a
 
 - **WHEN** the scenario `sent notes: a send reaches an open elaboration` has ada send, in entry 3712, two notes on versions of `elb-1`, whose talk conclude hibernates on this host, and two settles run
 - **THEN** conclude's own session resumes with one message that gives both notes, and no place is launched
-
-#### Scenario: A place of no elaboration
-
-- **WHEN** the same scenario sends a note on what a live place of no elaboration proposed
-- **THEN** its agent gets the message, and no place is launched
 
 ### Requirement: Notes that no agent can read launch their elaboration again
 

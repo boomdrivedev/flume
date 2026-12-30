@@ -53,6 +53,8 @@
 //! - The round on one version is `boom --drive <drive> wait --timeout 0s
 //!   --json -- <version>`, read as the round on an origin is. It gives the act
 //!   that decided the version also while others of its origin wait.
+//! - Whether a person wrote a note on a version, sent or not, is the `notes`
+//!   of its `boom show --json`. An answer without that field counts as noted.
 //! - A version is withdrawn by two calls run in no folder
 //!   (the-author-of-a-proposal-withdraws-it). `boom --drive <drive> show
 //!   --json -- <version>` gives its `status` and its `proposer`. One whose
@@ -646,6 +648,14 @@ struct Proposed {
     proposer: Proposer,
 }
 
+/// `boom-show/3`, the notes that persons wrote on a version, sent or not;
+/// none where a boom's answer has no such field.
+#[derive(Deserialize)]
+struct Noted {
+    format: String,
+    notes: Option<Vec<serde::de::IgnoredAny>>,
+}
+
 /// Who proposed a version: an agent, by its provenance, or a person.
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1058,6 +1068,14 @@ impl ClaimStore for Boom {
             Err(VersionWithdrawal::Closed) => VersionWithdrawal::Closed,
             _ => VersionWithdrawal::CouldNot { reason: why },
         }
+    }
+
+    fn noted(&self, version: &str, drive: &str) -> Result<bool, String> {
+        let args = ["--drive", drive, "show", "--json", "--", version];
+        let shown = answer_of("show", self.run(None, &args)?, |answer: &Noted| {
+            answer.format.starts_with("boom-show/")
+        })?;
+        Ok(shown.notes.is_none_or(|notes| !notes.is_empty()))
     }
 
     fn sends(&self, drive: &str, after: u64) -> SendsRead {

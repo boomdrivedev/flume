@@ -525,8 +525,10 @@ origin go to one agent:
 
 | What stands | Where the notes go |
 |---|---|
-| a live place of the origin on this computer, its elaboration open or none | to its agent, as one message with every note; one that hibernates is woken, and no place is launched |
-| no live place, and no elaboration started the origin's place | to a new place of the earlier place's kind |
+| a live place of the elaboration on this computer, with an agent that can still read them | to its agent, as one message with every note; one that hibernates is woken, and no place is launched |
+| the elaboration is open, and its place landed or waits in the merge queue with no agent left | to a new place in the same elaboration |
+| the elaboration is open, and its place was dropped | nowhere yet: they stay owed until the elaboration is launched again, and its agent gets them |
+| no elaboration started the origin's place, as with a chore, a fix or a change | nowhere: flume leaves them alone, launches nothing, and says so once in its log |
 | no live place, and the elaboration was closed before the send | to a new place in the same elaboration, which the send opens again |
 | the elaboration has a later launch whose place does not stand yet | to that place, as a message, once it stands here |
 

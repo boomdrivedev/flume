@@ -1405,6 +1405,15 @@ The claim store SHALL be one interface beside the nine of Part B, apart from the
 - **WHEN** the claim store scenario `the kinds of claims` runs
 - **THEN** the seam gives the kinds its harness's store keeps, each once
 
+### Requirement: The claim store says whether a person noted a version
+
+The claims seam SHALL say whether a person wrote a note on a version, sent or not, on a drive, or give the words of a read that could not run. A store that says nothing of notes SHALL count as one that holds a note on the version.
+
+#### Scenario: A version noted, and one that is not
+
+- **WHEN** the claim store scenario `whether a person noted a version` reads a version that waits with no note, one that ada noted, and then one where the store cannot be read
+- **THEN** the first has none, the second has one, and the third gives the words
+
 ### Requirement: The claim store reads the round on one version
 
 The claim store SHALL read the person's round on one version once, on a drive, waiting for nothing. It SHALL give the act that closed the version also while others of its origin wait. Where a newer draft took the version's place, it SHALL give the round on that draft.

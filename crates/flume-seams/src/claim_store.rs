@@ -80,6 +80,12 @@ pub trait ClaimStore: Send + Sync {
     /// (the-author-of-a-proposal-withdraws-it).
     fn withdraw(&self, version: &str, drive: &str, reason: &str) -> VersionWithdrawal;
 
+    /// Whether a person wrote a note on `version`, a `<name>@<version>` as a
+    /// round names it, on the drive `drive`, sent or not, or the words of a
+    /// read that could not run. A store that keeps no such notes to read says
+    /// that one did, so what a person may have written on is left alone.
+    fn noted(&self, version: &str, drive: &str) -> Result<bool, String>;
+
     /// Each send of the person's notes on the drive `drive` after the
     /// entry `after` of the store's log, the oldest first, with the
     /// store's last entry, read once with no wait. The store keeps no

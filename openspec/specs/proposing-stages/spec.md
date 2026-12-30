@@ -355,12 +355,17 @@ In a place of no open elaboration, a round that ends dropped, by a drop, a rejec
 
 ### Requirement: A drop takes back what nobody answered
 
-Once a place's end by a drop is written, whoever dropped it, flume SHALL withdraw through the claim store each version that waits on the place's origin and that an agent proposed (`a-waiting-proposal-is-a-card-on-the-rail`, `the-author-of-a-proposal-withdraws-it`). A version that was answered, and one that a person proposed, SHALL stay as it is.
+Once a place that its caller or a member dropped is over, flume SHALL withdraw each version that an agent proposed under the place's own id and that waits (`the-author-of-a-proposal-withdraws-it`). The reason SHALL be "The <kind> <name> was dropped.". A version that was answered, that a person proposed, or that carries an elaboration's id SHALL stay. The drop's answer SHALL begin with how many are taken back, as in "Its 2 rules that wait are taken back.".
 
 #### Scenario: A drop with versions that wait
 
 - **WHEN** a caller drops the place while `a@1` and `b@1` wait on its origin, with draft's agent at work, and in another run with draft waiting on its round
-- **THEN** each version is withdrawn once on the place's drive, and the place is removed
+- **THEN** each version is withdrawn once on the place's drive with the reason "The paper cache was dropped.", the drop's answer names both, and the place is removed
+
+#### Scenario: What an elaboration proposed
+
+- **WHEN** a caller drops the place of an open elaboration while `a@1` waits under the elaboration's id
+- **THEN** `a@1` waits still, and the place is removed
 
 #### Scenario: A version that a person proposed
 
@@ -372,9 +377,18 @@ Once a place's end by a drop is written, whoever dropped it, flume SHALL withdra
 - **WHEN** ada drops `a@1` while draft waits on its round
 - **THEN** the place is dropped and removed, and the fake claim store is asked no withdrawal
 
+### Requirement: A drop leaves what a person noted
+
+Where a person wrote a note on a version that waits, sent or not, a drop SHALL leave the version, since their words hang on it, and flume's log SHALL say so once. The place SHALL be removed all the same. While the claim store cannot say whether a version has a note, its withdrawal SHALL be owed.
+
+#### Scenario: Notes sent and not sent
+
+- **WHEN** a caller drops the place while `a@1` with a note that ada did not send, `b@1` with one that was sent, and `c@1` with none wait under its id
+- **THEN** `c@1` alone is withdrawn, and the place is removed
+
 ### Requirement: Any other end, and a newer try, keep the drafts
 
-A place that ends in any way but a drop or the close of its elaboration SHALL withdraw nothing. A dropped place whose launch goes on at a newer lease, or in a later try of its work, SHALL withdraw nothing, so the next agent goes on from its drafts.
+A place that ends in any way but a drop by its caller or a member, or the close of its elaboration, SHALL withdraw nothing. A dropped place whose launch goes on at a newer lease, or in a later try of its work, SHALL withdraw nothing, so the next agent goes on from its drafts.
 
 #### Scenario: A place that is done
 

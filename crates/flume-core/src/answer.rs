@@ -2998,6 +2998,10 @@ pub struct Tidied {
     /// it is over because it landed; none for any other act.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landed: Vec<PlaceLanded>,
+    /// Each place dropped on purpose, with what it proposed that waited and
+    /// was taken back of the claim store.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taken_back: Vec<TakenBack>,
 }
 
 impl Tidied {
@@ -3009,7 +3013,17 @@ impl Tidied {
         self.terminal.extend(other.terminal);
         self.worktree_claims_kept.extend(other.worktree_claims_kept);
         self.landed.extend(other.landed);
+        self.taken_back.extend(other.taken_back);
     }
+}
+
+/// The versions, each `<name>@<version>`, that waited on a person as their
+/// place was dropped and that flume withdrew
+/// (the-author-of-a-proposal-withdraws-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakenBack {
+    pub place: PlaceId,
+    pub versions: Vec<String>,
 }
 
 /// A place whose work landed as `commit` before its caller's drop.

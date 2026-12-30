@@ -360,10 +360,10 @@ fn the_boom_profile_withdraws_a_version_in_the_name_that_proposed_it() {
     let withdraw = || {
         stand_in
             .seam
-            .withdraw("a@1", "dev", "its place was dropped")
+            .withdraw("a@1", "dev", "The chore cache was dropped.")
     };
     let show = "--drive dev show --json -- a@1";
-    let asked = "--drive dev withdraw --reason=its place was dropped --provenance=place study--cache, session 7 --json -- a@1";
+    let asked = "--drive dev withdraw --reason=The chore cache was dropped. --provenance=place study--cache, session 7 --json -- a@1";
 
     stand_in.answer("show", "show-version.json", 0);
     stand_in.answer("withdraw", "withdrawn.json", 0);
@@ -399,6 +399,29 @@ fn the_boom_profile_withdraws_a_version_in_the_name_that_proposed_it() {
         matches!(withdraw(), VersionWithdrawal::CouldNot { reason } if reason.contains("no store at")),
         "a boom that cannot run"
     );
+}
+
+/// The claims-profile spec's "A version with a note".
+#[test]
+fn the_boom_profile_reads_whether_a_person_noted_a_version() {
+    let stand_in = StandIn::new("boom 0.51.0");
+    // `show-accepted.json` has no field of notes, as an answer that says
+    // nothing of them.
+    for (fixture, noted) in [
+        ("show-version.json", false),
+        ("show-noted.json", true),
+        ("show-accepted.json", true),
+    ] {
+        stand_in.answer("show", fixture, 0);
+        assert_eq!(stand_in.seam.noted("a@1", "dev"), Ok(noted), "{fixture}");
+    }
+    assert_eq!(
+        stand_in.args().last().map(String::as_str),
+        Some("--drive dev show --json -- a@1")
+    );
+    stand_in.answer("show", "wait-not-run.json", 3);
+    let why = stand_in.seam.noted("a@1", "dev").expect_err("no read");
+    assert!(why.contains("no store at"), "{why}");
 }
 
 /// The claims-profile spec's "Accepted", "Sent back with notes", "Dropped

@@ -49,7 +49,7 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// and `origin` is logged in order: `serves
 /// <repository> <drive>`, `round <origin> <drive>`, `round_on
 /// <version> <drive>`, `sends <drive>
-/// <after>`, `proposed_in <version> <drive>`, `withdraw <version> <drive>
+/// <after>`, `proposed_in <version> <drive>`, `noted <version> <drive>`, `withdraw <version> <drive>
 /// <reason>`, `intent <name> <drive>` and `kinds`. A version was proposed in the entry a test gives it, else past
 /// every entry. It withdraws a version that a scripted round waits on, and
 /// a round left with none ends withdrawn by its author; it withdraws
@@ -76,6 +76,7 @@ struct ClaimsState {
     files: BTreeMap<String, Vec<PathBuf>>,
     proposed: BTreeMap<String, u64>,
     persons: BTreeSet<String>,
+    noted: BTreeSet<String>,
     older: bool,
     origins: BTreeMap<String, String>,
 }
@@ -164,6 +165,11 @@ impl FakeClaimStore {
     /// A person proposed `version`, and no agent.
     pub fn propose_by_person(&self, version: &str) {
         lock(&self.state).persons.insert(version.into());
+    }
+
+    /// A person wrote a note on `version` and did not send it.
+    pub fn note_on(&self, version: &str) {
+        lock(&self.state).noted.insert(version.into());
     }
 
     /// Each read could not run with `reason` until a test lets it read
@@ -491,6 +497,18 @@ impl ClaimStore for FakeClaimStore {
             }
         }
         VersionWithdrawal::Withdrawn
+    }
+
+    fn noted(&self, version: &str, drive: &str) -> Result<bool, String> {
+        self.log.push(format!("noted {version} {drive}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let sends = state.sends.get(drive).map(|(sends, _)| sends.as_slice());
+        let mut sent = sends.into_iter().flatten().flat_map(|sent| &sent.notes);
+        let of = |note: &SentNote| format!("{}@{}", note.claim, note.version) == version;
+        Ok(state.noted.contains(version) || sent.any(of))
     }
 
     fn sends(&self, drive: &str, after: u64) -> SendsRead {

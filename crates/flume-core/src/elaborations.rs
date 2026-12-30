@@ -358,7 +358,7 @@ impl Engine {
         if left || self.bound(&held.place).is_err() {
             return false;
         }
-        let owed = self.drafts_owed(&held);
+        let owed = self.drafts_owed(&held, &mut crate::Tidied::default());
         self.keep_withdrawn(id, owed);
         true
     }

@@ -171,6 +171,9 @@ pub(crate) fn person_in(answer: &Answer, width: Option<usize>) -> String {
             tidy,
             key,
         } => {
+            // Who drops sees first what the drop takes back of the claim store.
+            let taken = tidy.iter().flat_map(|tidy| &tidy.taken_back);
+            lines.extend(taken.map(|taken| taken_back_words(taken.versions.len())));
             lines.push(format!("{} {place}", word(json!(act))));
             if let Some(key) = key {
                 lines.push(format!("  recorded as {key}, for its agent's address"));
@@ -3486,6 +3489,14 @@ fn configuration_lines(configuration: &HostConfiguration) -> Vec<String> {
             }
             lines
         }
+    }
+}
+
+/// What a drop took back of `count` versions that waited.
+fn taken_back_words(count: usize) -> String {
+    match count {
+        1 => "Its 1 rule that waits is taken back.".to_string(),
+        _ => format!("Its {count} rules that wait are taken back."),
     }
 }
 
@@ -8242,6 +8253,7 @@ mod tests {
                 place: PlaceId::new("/d/places/1/train--spring"),
                 commit: flume_seams::Revision::new("c5"),
             }],
+            taken_back: vec![],
             worktree_claims_kept: vec![flume_core::WorktreeClaimKept {
                 place: PlaceId::new("/d/places/1/fix--two"),
                 words: "no process serves /tmp/flume.sock".into(),
@@ -8257,6 +8269,32 @@ mod tests {
                 "removed /d/places/1/fix--two with its worktree's claim not released: no process serves /tmp/flume.sock",
             ]
         );
+    }
+
+    #[test]
+    fn who_drops_sees_first_what_the_drop_takes_back() {
+        for (versions, words) in [
+            (vec!["a@1"], "Its 1 rule that waits is taken back."),
+            (vec!["a@1", "b@1"], "Its 2 rules that wait are taken back."),
+        ] {
+            let place = PlaceId::new("/d/places/1/chore--one");
+            let dropped = Answer::Acted {
+                act: flume_core::Act::Drop,
+                place: place.clone(),
+                status: None,
+                tidy: Some(Tidied {
+                    removed: vec![place.clone()],
+                    taken_back: vec![flume_core::TakenBack {
+                        place: place.clone(),
+                        versions: versions.into_iter().map(String::from).collect(),
+                    }],
+                    ..Tidied::default()
+                }),
+                key: None,
+            };
+            let said = person(&dropped);
+            assert_eq!(said.lines().next(), Some(words), "{said}");
+        }
     }
 
     #[test]
@@ -8288,6 +8326,7 @@ mod tests {
             terminal: vec![],
             worktree_claims_kept: vec![],
             landed: vec![],
+            taken_back: vec![],
         };
         assert_eq!(
             tidy_lines(&tidy),

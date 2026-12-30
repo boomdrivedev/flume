@@ -86,6 +86,15 @@ The boom profile SHALL read a version by `boom show --json` on the drive, named 
 - **WHEN** the stand-in boom shows `a@1` accepted, and then proposed by ada
 - **THEN** the first is closed and the second a person's, and the stand-in recorded no `withdraw` for either
 
+### Requirement: Whether a person noted a version is boom show's answer
+
+The boom profile SHALL read whether a person wrote a note on a version, sent or not, from the `notes` of `boom show --json` on the drive. An answer with no such field SHALL count as one with a note, so the version is left alone. Any other exit or answer SHALL be a read that could not run, with boom's words.
+
+#### Scenario: A version with a note
+
+- **WHEN** the stand-in boom shows `a@1` with no note, then with one, then with no field of notes, and then exits 3 with a `boom-not-run/1` answer
+- **THEN** the first has no note, the next two count as noted, and the last could not run, with boom's words
+
 ### Requirement: A withdrawal that boom does not take is read again
 
 Where `boom withdraw` does not exit 0, the boom profile SHALL read the version once more. One closed by then SHALL be closed, and any other SHALL be a withdrawal that could not run, with boom's words.

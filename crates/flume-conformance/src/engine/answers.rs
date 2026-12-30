@@ -1381,6 +1381,10 @@ fn tidied() -> Tidied {
             place,
             words: "the merge queue ends no claim of /r/places/fix--one: no process serves /tmp/flume-501/host-0a1b2c3d4e.sock".into(),
         }],
+        taken_back: vec![TakenBack {
+            place: PlaceId::new("/r/places/fix--one"),
+            versions: vec!["a@1".into()],
+        }],
     }
 }
 

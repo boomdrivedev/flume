@@ -339,6 +339,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_drop_leaves_what_a_person_proposed,
         },
         Scenario {
+            name: "proposing stages: A drop leaves what a person noted: a@1 with a note that ada did not send, b@1 with one that they sent and c@1 with none wait on the place's own id, and the caller's drop withdraws c@1 alone, with the reason that names the work, and tells its caller so",
+            cites: &["52"],
+            run: a_drop_leaves_what_a_person_noted,
+        },
+        Scenario {
+            name: "proposing stages: A drop leaves what an elaboration proposed: a@1 waits under the id of the elaboration that the place runs, and the caller's drop withdraws nothing, and the place is removed",
+            cites: &["52"],
+            run: a_drop_leaves_what_an_elaboration_proposed,
+        },
+        Scenario {
             name: "proposing stages: A round that the person dropped withdraws nothing: ada drops a@1 while draft waits on its round, and the place is dropped and removed with no withdrawal asked",
             cites: &["52"],
             run: a_round_that_the_person_dropped_withdraws_nothing,
@@ -2789,7 +2799,7 @@ pub fn withdrawals(world: &World) -> Vec<String> {
 /// of the place `held`.
 fn withdrawal(held: &HeldState, version: &str) -> String {
     format!(
-        "withdraw {version} {} its place was dropped",
+        "withdraw {version} {} The paper cache was dropped.",
         held.place.drive
     )
 }
@@ -2800,6 +2810,59 @@ fn dropped_now(world: &World, id: &PlaceId) -> Outcome {
         Some(reason) => Err(format!("the drop was refused: {reason}")),
         None => Ok(()),
     }
+}
+
+/// The versions that the drop of `id` by its caller tells them it took back.
+fn taken_back(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
+    match world.engine().drop_place(id, true) {
+        flume_core::Answer::Acted {
+            tidy: Some(tidy), ..
+        } => Ok(tidy
+            .taken_back
+            .into_iter()
+            .flat_map(|taken| taken.versions)
+            .collect()),
+        other => Err(format!("the drop: {other:?}")),
+    }
+}
+
+fn a_drop_leaves_what_a_person_noted(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting(&world, false)?;
+    world.answers(&id, FakeClaimStore::waiting(&["a@1", "b@1", "c@1"]));
+    let held = world.held(&id).ok_or("no held state")?;
+    world.claim_store.note_on("a@1");
+    let sent = super::sent_notes::note_on(None, "b", 1, "say why");
+    let sent = super::sent_notes::send_of(3712, vec![sent]);
+    world
+        .claim_store
+        .give_sends(&held.place.drive, vec![sent], 3712);
+    ensure_eq!(
+        taken_back(&world, &id)?,
+        vec!["c@1"],
+        "what the drop took back"
+    );
+    ensure_eq!(
+        withdrawals(&world),
+        vec![withdrawal(&held, "c@1")],
+        "the withdrawals"
+    );
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
+}
+
+fn a_drop_leaves_what_an_elaboration_proposed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting_in(&world, paper(false), Some(ELABORATION))?;
+    world.answers(&id, FakeClaimStore::waiting(&["a@1"]));
+    ensure_eq!(
+        taken_back(&world, &id)?,
+        Vec::<String>::new(),
+        "what the drop took back"
+    );
+    ensure_eq!(withdrawals(&world), Vec::<String>::new(), "the withdrawals");
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    Ok(())
 }
 
 fn a_drop_takes_back_what_nobody_answered(_: &()) -> Outcome {
@@ -2815,7 +2878,11 @@ fn a_drop_takes_back_what_nobody_answered(_: &()) -> Outcome {
         }
         let held = world.held(&id).ok_or("no held state")?;
         ensure_eq!(withdrawals(&world), Vec::<String>::new(), "before the drop");
-        dropped_now(&world, &id)?;
+        ensure_eq!(
+            taken_back(&world, &id)?,
+            vec!["a@1", "b@1"],
+            "what the drop tells its caller"
+        );
         ensure_eq!(
             withdrawals(&world),
             vec![withdrawal(&held, "a@1"), withdrawal(&held, "b@1")],

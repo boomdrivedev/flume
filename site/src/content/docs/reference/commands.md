@@ -800,8 +800,12 @@ flume done <place> [--force]
 | `drop` | starts nothing more and tidies the place |
 | `done` | declares the work complete and tidies the place; refused for a kind that lands |
 
-`drop` also withdraws each claim that the place proposed and nobody
-answered yet, in the name that proposed it. Where Boom cannot be read,
+`drop` also withdraws each claim that the place proposed under its own id
+and that a person did nothing on yet, in the name that proposed it. It says
+so first: "Its 2 rules that wait are taken back." A claim that a person
+answered, or wrote a note on, sent or not, stays. So does one that an
+elaboration's place proposed, since the elaboration goes on. Where Boom
+cannot be read,
 the drop still stands: flume keeps the place, `flume status` says that
 the withdrawal is still owed and why, and each settle asks it again. A
 place that a newer try of its launch replaces keeps its drafts for the

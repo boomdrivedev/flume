@@ -211,6 +211,11 @@ pub fn scenarios<H: ClaimStoreHarness>() -> Vec<Scenario<H>> {
             cites: &["105", "106"],
             run: the_round_on_one_version::<H>,
         },
+        Scenario {
+            name: "claims: whether a person noted a version",
+            cites: &["105", "106"],
+            run: whether_a_person_noted_a_version::<H>,
+        },
     ]
 }
 
@@ -228,7 +233,7 @@ fn a_version_withdrawn_for_its_author<H: ClaimStoreHarness>(harness: &H) -> Outc
     let seam = harness.seam();
     let made = harness.waiting();
     let version = the_one_that_waits(&made)?;
-    let reason = "its place was dropped";
+    let reason = "The chore cache was dropped.";
     ensure_eq!(
         seam.withdraw(&version, &made.drive, reason),
         VersionWithdrawal::Withdrawn,
@@ -275,12 +280,34 @@ fn a_version_withdrawn_for_its_author<H: ClaimStoreHarness>(harness: &H) -> Outc
     }
 }
 
+fn whether_a_person_noted_a_version<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+    let seam = harness.seam();
+    let made = harness.waiting();
+    let version = the_one_that_waits(&made)?;
+    ensure_eq!(
+        seam.noted(&version, &made.drive),
+        Ok(false),
+        "a version with no note"
+    );
+    let sent = harness.sent();
+    let note = &sent.sent.notes[0];
+    ensure_eq!(
+        seam.noted(&format!("{}@{}", note.claim, note.version), &sent.drive),
+        Ok(true),
+        "a version that ada noted"
+    );
+    match seam.noted(&version, &harness.unreadable().1) {
+        Err(why) if !why.trim().is_empty() => Ok(()),
+        read => Err(format!("a read that cannot run gave {read:?}")),
+    }
+}
+
 fn a_version_that_is_no_agents_to_withdraw<H: ClaimStoreHarness>(harness: &H) -> Outcome {
     let seam = harness.seam();
     let made = harness.persons();
     let version = the_one_that_waits(&made)?;
     ensure_eq!(
-        seam.withdraw(&version, &made.drive, "its place was dropped"),
+        seam.withdraw(&version, &made.drive, "The chore cache was dropped."),
         VersionWithdrawal::APersons,
         "the withdrawal of ada's own version"
     );
@@ -291,7 +318,7 @@ fn a_version_that_is_no_agents_to_withdraw<H: ClaimStoreHarness>(harness: &H) ->
     };
     let version = acts[0].versions[0].clone();
     ensure_eq!(
-        seam.withdraw(&version, &made.drive, "its place was dropped"),
+        seam.withdraw(&version, &made.drive, "The chore cache was dropped."),
         VersionWithdrawal::Closed,
         "the withdrawal of an accepted version"
     );
