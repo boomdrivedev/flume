@@ -726,9 +726,7 @@ fn an_entry_moves_the_files_of_the_store_and_a_read_does_not() {
     harness.proposed("elb-moves");
     let proposed = stand();
     assert_ne!(proposed, before, "an entry changes them");
-    let read = harness
-        .seam()
-        .round("elb-moves", DRIVE);
+    let read = harness.seam().round("elb-moves", DRIVE);
     assert!(matches!(read, RoundRead::Waiting { .. }), "{read:?}");
     assert_eq!(stand(), proposed, "a read changes none");
 }

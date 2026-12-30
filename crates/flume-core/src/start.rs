@@ -26,9 +26,7 @@ use crate::prompt::{
 };
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
-use crate::start_record::{
-    record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE,
-};
+use crate::start_record::{record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE};
 use crate::{repository_id, Engine};
 use flume_seams::limits::List;
 use flume_seams::*;

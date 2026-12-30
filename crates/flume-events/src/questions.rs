@@ -345,7 +345,9 @@ impl QuestionSet {
                     bounds.unwrap_or_default()
                 ));
             }
-            Kind::Steps => notes.push("do each step, and say which are done or which did not work".into()),
+            Kind::Steps => {
+                notes.push("do each step, and say which are done or which did not work".into())
+            }
             Kind::Words | Kind::Unknown => {}
         }
         match part.takes.as_deref() {
@@ -396,7 +398,11 @@ impl QuestionSet {
                 faults.push(format!("the question `{key}` {fault}"));
             }
         }
-        let files = answers.0.values().map(|gave| gave.files.len()).sum::<usize>();
+        let files = answers
+            .0
+            .values()
+            .map(|gave| gave.files.len())
+            .sum::<usize>();
         if files > FILES {
             faults.push(format!("it has {files} files, and takes {FILES} at most"));
         }
@@ -721,7 +727,8 @@ fn mistaken(part: &Question, gave: &v10::Answer) -> Option<String> {
         return Some(format!("has the step `{failed}` both done and failed"));
     }
     let worded = gave.words.as_ref().is_some_and(|of| !of.trim().is_empty());
-    (!worded).then(|| format!("has the step `{failed}` failed, and no words that say what happened"))
+    (!worded)
+        .then(|| format!("has the step `{failed}` failed, and no words that say what happened"))
 }
 
 fn within(part: &Question, number: f64) -> bool {

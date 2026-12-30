@@ -4740,10 +4740,7 @@ fn the_fake_claim_store_scripts_rounds_in_turn() {
 
     // An origin it holds no round of waits on no version. It serves each
     // repository but one it is told to refuse, with the words given.
-    assert_eq!(
-        claims.round("elb-2", "local"),
-        FakeClaimStore::waiting(&[])
-    );
+    assert_eq!(claims.round("elb-2", "local"), FakeClaimStore::waiting(&[]));
     claims.refuse("/elsewhere", "no repository for this folder");
     assert_eq!(claims.serves("/r", "local"), Ok(()));
     assert_eq!(

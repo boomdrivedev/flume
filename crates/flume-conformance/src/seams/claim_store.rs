@@ -394,10 +394,7 @@ fn a_repository_is_served<H: ClaimStoreHarness>(harness: &H) -> Outcome {
 
 fn a_repository_is_refused<H: ClaimStoreHarness>(harness: &H) -> Outcome {
     let unserved = harness.unserved();
-    match harness
-        .seam()
-        .serves(&unserved.repository, &unserved.drive)
-    {
+    match harness.seam().serves(&unserved.repository, &unserved.drive) {
         Err(reason) => {
             ensure!(!reason.trim().is_empty(), "a refusal with no words");
             Ok(())

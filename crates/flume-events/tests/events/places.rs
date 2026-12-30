@@ -1409,19 +1409,32 @@ fn a_request_to_close_folds() {
         boom_entry: 10612,
     };
     assert_eq!(requests.len(), 1);
-    assert_eq!((requests[0].launch.as_str(), requests[0].close), ("lch-1", close));
+    assert_eq!(
+        (requests[0].launch.as_str(), requests[0].close),
+        ("lch-1", close)
+    );
     assert_eq!(requests[0].by.as_deref(), Some("mbr-ada"));
 
     let finish = |close: Value| {
-        of_ten("FinishRequested", json!({ "requested_by": "mbr-ada", "close": close }))
+        of_ten(
+            "FinishRequested",
+            json!({ "requested_by": "mbr-ada", "close": close }),
+        )
     };
     let launched = of_ten("PlaceLaunched", json!({ "elaboration": ELABORATION }));
     let mut places = Places::of([&launched, &finish(Value::Null)]);
     assert_eq!(the_place(&places).closed, None);
-    places.apply(&finish(json!({ "runs_later_stages": false, "boom_entry": 10612 })));
-    places.apply(&finish(json!({ "runs_later_stages": true, "boom_entry": 10700 })));
+    places.apply(&finish(
+        json!({ "runs_later_stages": false, "boom_entry": 10612 }),
+    ));
+    places.apply(&finish(
+        json!({ "runs_later_stages": true, "boom_entry": 10700 }),
+    ));
     let closed = the_place(&places).closed.expect("it is closed");
-    assert_eq!((closed.close, closed.by.as_deref()), (close, Some("mbr-ada")));
+    assert_eq!(
+        (closed.close, closed.by.as_deref()),
+        (close, Some("mbr-ada"))
+    );
 }
 
 /// drive-store-schema's "QuestionAskedBack ends a question with no answer".
@@ -1473,11 +1486,23 @@ fn a_move_of_version_10_folds_beside_version_1s() {
         &move_answered(EARLIER_MOVE, false, Some("it takes none")),
     ]);
     let place = the_place(&places);
-    let moves: Vec<_> = place.moves.iter().map(|of| (of.id.as_str(), of.r#move.as_str())).collect();
+    let moves: Vec<_> = place
+        .moves
+        .iter()
+        .map(|of| (of.id.as_str(), of.r#move.as_str()))
+        .collect();
     assert_eq!(moves, [(EARLIER_MOVE, "retry"), (MOVE, "ask")]);
-    let done: Vec<_> = place.moves.iter().flat_map(|of| &of.answer).map(|of| of.done).collect();
+    let done: Vec<_> = place
+        .moves
+        .iter()
+        .flat_map(|of| &of.answer)
+        .map(|of| of.done)
+        .collect();
     assert_eq!(done, [false, true]);
-    assert_eq!((&place.moves[0].picked, place.moves[0].said.len()), (&None, 0));
+    assert_eq!(
+        (&place.moves[0].picked, place.moves[0].said.len()),
+        (&None, 0)
+    );
     assert_eq!(json!(place.moves[1].picked), picked);
     assert_eq!(json!(place.moves[1].said), said);
     // The facts write the event back.
@@ -1502,7 +1527,10 @@ fn a_members_message_keeps_its_first_answer() {
     assert_eq!(held.len(), 2);
     assert_eq!(held[0].answer.as_ref().map(|of| of.done), Some(true));
     assert_eq!(held[1].answer, None);
-    assert_eq!((json!(held[0].said), json!(held[0].words)), (sent[0]["said"].clone(), sent[0]["words"].clone()));
+    assert_eq!(
+        (json!(held[0].said), json!(held[0].words)),
+        (sent[0]["said"].clone(), sent[0]["words"].clone())
+    );
     let signed = held[0].signed.as_ref().expect("its signature");
     assert_eq!(json!(signed.payload), sent[0]["envelope"]["payload"]);
     assert_eq!(signed.payload_type, "application/vnd.in-toto+json");
@@ -1519,7 +1547,12 @@ fn a_place_goes_on_under_the_newer_lease_that_it_took() {
     let taken = |launch: &str, number: i64| {
         flume_events::lease_taken_event(launch, number, PLACE, None, "2026-12-29T14:00:02Z")
     };
-    let places = Places::of([&launched, &taken("lch-1", 2), &taken("lch-1", 1), &taken("lch-2", 3)]);
+    let places = Places::of([
+        &launched,
+        &taken("lch-1", 2),
+        &taken("lch-1", 1),
+        &taken("lch-2", 3),
+    ]);
     assert_eq!(the_place(&places).lease.map(|of| of.number), Some(2));
 }
 

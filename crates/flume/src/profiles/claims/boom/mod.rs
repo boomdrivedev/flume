@@ -80,8 +80,8 @@
 use crate::version::Version;
 use flume_seams::doors;
 use flume_seams::{
-    ClaimStore, IntentRead, IntentWords, NotesSent, RoundAct, RoundEnd, RoundNote,
-    RoundRead, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
+    ClaimStore, IntentRead, IntentWords, NotesSent, RoundAct, RoundEnd, RoundNote, RoundRead,
+    SelectedWords, SendsRead, SentNote, VersionWithdrawal,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -288,8 +288,9 @@ impl Boom {
         });
         if let Some(version) = packaged {
             if let Some(named) = Version::parse(version.trim()) {
-                return (named < least)
-                    .then(|| format!("boom {version} takes no --correlation at boom wait; {needed}"));
+                return (named < least).then(|| {
+                    format!("boom {version} takes no --correlation at boom wait; {needed}")
+                });
             }
         }
         let found = match self.run(Some(dir), &["--version"]) {

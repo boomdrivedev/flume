@@ -1,7 +1,7 @@
 use crate::{lock, Log};
 use flume_seams::{
-    ClaimStore, IntentRead, IntentWords, NotesSent, RoundAct, RoundEnd, RoundNote,
-    RoundRead, Seconds, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
+    ClaimStore, IntentRead, IntentWords, NotesSent, RoundAct, RoundEnd, RoundNote, RoundRead,
+    Seconds, SelectedWords, SendsRead, SentNote, VersionWithdrawal,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;

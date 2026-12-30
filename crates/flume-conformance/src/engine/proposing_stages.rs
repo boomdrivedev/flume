@@ -1589,7 +1589,10 @@ fn a_round_that_waits_on_nothing(_: &()) -> Outcome {
     // The line tells what waits, and the inbox gives how to go on.
     ensure!(
         notices.len() == 1
-            && notices[0].contains(&format!("draft found no round of its own on {}", world.origin(&id)))
+            && notices[0].contains(&format!(
+                "draft found no round of its own on {}",
+                world.origin(&id)
+            ))
             && world.noticed(CALLER, "clear: flume retry paper--cache") == 1,
         "the notices of draft's end: {notices:?}"
     );
@@ -2267,10 +2270,7 @@ fn an_accept_before_the_newest_start(_: &()) -> Outcome {
     let accepted = world.host.now();
     world.host.advance(5);
     world.message(&id, "ops", "add the term too")?;
-    world.answers(
-        &id,
-        FakeClaimStore::accepted("ada", 12, accepted, &["a@1"]),
-    );
+    world.answers(&id, FakeClaimStore::accepted("ada", 12, accepted, &["a@1"]));
     let resumed = draft_resumed(1, 1);
     ensure_eq!(
         stage_of(&world, &id, "draft")?
@@ -2815,11 +2815,7 @@ fn status_of_a_waiting_round(_: &()) -> Outcome {
         "the place's line: {}",
         status.line.full
     );
-    ensure_eq!(
-        status.claims_origin,
-        status.store_id,
-        "the place's origin"
-    );
+    ensure_eq!(status.claims_origin, status.store_id, "the place's origin");
     Ok(())
 }
 

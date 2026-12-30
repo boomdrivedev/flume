@@ -558,7 +558,10 @@ fn an_answer_with_steps_and_files_reads_as_text() {
         )
     );
     let text = set.text();
-    assert!(text.contains("- Step 2: Check it. `dig mx example.com`"), "{text}");
+    assert!(
+        text.contains("- Step 2: Check it. `dig mx example.com`"),
+        "{text}"
+    );
     let of_mail = |of: Value| json!({ "mail": of });
     for (of, naming) in [
         (json!({ "steps": ["post"] }), "no step `post`"),
@@ -580,9 +583,19 @@ fn an_answer_with_steps_and_files_reads_as_text() {
     five["note"]["files"] = json!([file("a.png"), file("b.png"), file("c.png")]);
     untaken(&set, five, &["5 files"]);
     // Steps of a part that has none, and a part of steps with none.
-    untaken(&set, json!({ "mail": { "words": "Done." }, "note": { "steps": ["a"] } }), &["`note` takes no step"]);
-    refused(&[but(mail(), |part| part["steps"] = Value::Null)], &["/questions/0"]);
-    refused(&[json!({ "text": "Do it.", "answer": "steps" })], &["no `steps`"]);
+    untaken(
+        &set,
+        json!({ "mail": { "words": "Done." }, "note": { "steps": ["a"] } }),
+        &["`note` takes no step"],
+    );
+    refused(
+        &[but(mail(), |part| part["steps"] = Value::Null)],
+        &["/questions/0"],
+    );
+    refused(
+        &[json!({ "text": "Do it.", "answer": "steps" })],
+        &["no `steps`"],
+    );
 }
 
 /// question-moves' "A set asked again": what it replies to and the question
@@ -596,12 +609,17 @@ fn a_set_asked_again_replies_and_follows() {
     assert_eq!(set.follows(), Some("q-1"));
     let said: Vec<_> = set.replies().collect();
     assert_eq!(said, [("Does it cost a day?", "An hour at most.")]);
-    assert!(set.text().starts_with("You asked: Does it cost a day? An hour at most.\n"));
+    assert!(set
+        .text()
+        .starts_with("You asked: Does it cost a day? An hour at most.\n"));
     for alone in ["replies", "follows"] {
         let mut set = again.clone();
         set.as_object_mut().expect("a set").remove(alone);
         let why = read(set).expect_err("one stands alone");
-        assert!(why.contains("`replies` and `follows` stand together"), "{why}");
+        assert!(
+            why.contains("`replies` and `follows` stand together"),
+            "{why}"
+        );
     }
 }
 

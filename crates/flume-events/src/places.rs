@@ -1614,7 +1614,8 @@ impl Places {
                 answer: None,
             }),
             Event::V10MoveMade(made) => {
-                let answers = |of: &Option<_>| of.clone().map(|of| Answers::from(&v10::Answers(of)));
+                let answers =
+                    |of: &Option<_>| of.clone().map(|of| Answers::from(&v10::Answers(of)));
                 self.move_made(MoveFacts {
                     id: made.move_id.0.clone(),
                     place: made.place_id.0.clone(),
