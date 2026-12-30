@@ -2724,8 +2724,11 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     }
     for offer in &host.waiting_offers {
         lines.push(format!(
-            "  lease {} of the launch {} waits: {}",
-            offer.lease, offer.launch_id, offer.reason
+            "  lease {} of the launch {} waits, looked at again {}: {}",
+            offer.lease,
+            offer.launch_id,
+            flume_core::looks_again(),
+            offer.reason
         ));
     }
     // Each drive's notes, after the host's queue

@@ -107,12 +107,12 @@ pub use fixes::cause_words;
 pub use held::Step;
 pub use joined::{Clock, HeldStates, Joined, Read, Remembered, SharedState, Standing, Writes};
 pub use kinds_lock::{HeldKind, KindsHeld, KindsLock, LockOf};
-pub use launch::{Lack, Lacking, PARAMS_FILE};
+pub use launch::{Cause, Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
 pub use live_controls::ControlsDone;
 pub use merge_requests::{MergeAsk, MergesDone};
 pub use observe::{HostStarted, Look, Watches};
-pub use offers::{LeaseLapses, OffersDecided};
+pub use offers::{looks_again, LeaseLapses, OffersDecided, LOOKS_AGAIN};
 pub use own::shaped_as_credential;
 pub use parts::{Form, HostPart, PartsAsked, PlacePart, PlacesAsked, RepositoryAsked, StatusParts};
 pub use prompt::{
