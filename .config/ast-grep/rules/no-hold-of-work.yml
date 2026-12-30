@@ -29,6 +29,8 @@ ignores:
   - crates/flume-fakes/src/drive.rs
   - crates/flume-conformance/src/seams/drive.rs
   - crates/flume-conformance/src/engine/world.rs
+  # The case that an offer which asks for a hold is declined with those words.
+  - crates/flume-conformance/src/engine/launch_offers.rs
   # The test that each way to ask for a hold is refused.
   - crates/flume/tests/end_to_end/command_line.rs
   # The one read of an older record's key, by the name that it has there: what
