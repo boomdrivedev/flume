@@ -8365,6 +8365,7 @@ mod tests {
                     ..Tidied::default()
                 }),
                 key: None,
+                left: None,
             };
             let said = person(&dropped);
             assert_eq!(said.lines().next(), Some(words), "{said}");
