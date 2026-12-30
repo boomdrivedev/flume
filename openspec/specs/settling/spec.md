@@ -1585,7 +1585,7 @@ Between two rounds, `flume host` SHALL ask the merge queue about the repository 
 
 ### Requirement: flume host reads every part at its start and once a minute
 
-`flume host` SHALL read every part of its status once at its start, and again with the first round of its settles that begins a minute or more after the last such read began, the span its `--every` gives in place of the minute. A place, a repository or an end that no change named SHALL show by then, but for the branch and the tree of a place at rest, which the next ask reads (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+`flume host` SHALL read every part of its status once at its start, and again with the first round of its settles that begins a minute or more after the last such read began, the span its `--every` gives in place of the minute. A place, a repository or an end that no change named SHALL show by then, but not what git holds of a place whose work is over (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
 
 #### Scenario: A word that was missed
 
@@ -1597,33 +1597,33 @@ Between two rounds, `flume host` SHALL ask the merge queue about the repository 
 - **WHEN** the unit test `every_part_is_read_once_a_minute_whatever_the_rounds` has the resident hear ten changes within one minute
 - **THEN** every part is read once in that minute
 
-### Requirement: A round reads no git of a place at rest
+### Requirement: The part of a place whose work is over stands as read
 
-A place is at rest once its work is over, or its stage is delivered, finished, ended short or hibernating with no submission on its way, and none of its agents lives. The read at the start of `flume host` and each minute's round SHALL read such a place's held state and agents alone: no head of its branch, no tree and no change. The next ask that shows the place SHALL read them, once until the next round (`flume-host-answers-status-from-the-status-it-keeps`).
+A place's work is over here once it landed, had nothing left to do, was dropped or was declared done, with no agent, question or submission of it open. `flume host` SHALL read its part once then and once at its own start. After that, no round and no ask of every place SHALL read its git. A delivered, ended short or hibernating place is not over, and SHALL be read each minute (`flume-host-answers-status-from-the-status-it-keeps`).
 
-#### Scenario: Many finished places and nobody asks
+#### Scenario: 200 finished places
 
-- **WHEN** the unit test `a_round_reads_no_git_of_a_place_at_rest` has the start and two rounds read 30 delivered places and one dropped and kept
-- **THEN** git's history and the place seam are asked nothing
+- **WHEN** the unit test `a_place_whose_work_is_over_is_read_again_only_by_its_name` has the start, two rounds and two asks of every place read 200 landed places that are kept
+- **THEN** the start reads the head of each once, and the rounds and the asks ask git's history and the place seam nothing about them
 
-#### Scenario: A finished place asked for by name
+#### Scenario: A commit by hand in a delivered place
 
-- **WHEN** the same test asks the status of one of them twice, moves its branch by hand, runs a round and asks again
-- **THEN** the first ask reads its head once and the second nothing, the round reads nothing, and the last ask gives the new head
+- **WHEN** the unit test `a_commit_by_hand_in_a_delivered_place_shows_within_the_minute` commits in a delivered place with no word of it, and a round runs
+- **THEN** the status of every place gives the new head
 
-#### Scenario: Every place asked for
+### Requirement: What names a place whose work is over has it read again
 
-- **WHEN** the same test then asks the status of every place twice
-- **THEN** the first ask reads the head of each other place once, and the second reads nothing
+An ask of a client that names such a place SHALL read it anew, and what it read SHALL be kept. Each change that names the place SHALL have it read again too: a message, a commit of flume's store and a retry. A settle that committed nothing names it not. A subscription that looks again reads it only after such a change. What a hand moves in its branch or its tree tells `flume host` nothing, and SHALL show once something names the place.
 
-### Requirement: An event of a place at rest ends its rest
+#### Scenario: A commit by hand in a landed place
 
-A submission's end that sends the place back, a message or an answer that resumes its agent, a resume and a retry are each an event of the place. Each SHALL name the place, whose stage then runs, so the next read of its part reads its branch and its tree. A drop is one too, after which the place rests until it is tidied. A branch or a tree that a hand moves tells `flume host` nothing, and SHALL be read at the next ask that shows the place (`flume-host-answers-status-from-the-status-it-keeps`).
+- **WHEN** the unit test `a_place_whose_work_is_over_is_read_again_only_by_its_name` commits in a landed place by hand, asks the status of every place after a round, asks that of the place by its name, and asks that of every place again
+- **THEN** the first gives the old head, the second reads the new one, and the third gives the new one with no read
 
-#### Scenario: A submission sent back, and a retry
+#### Scenario: What names a landed place
 
-- **WHEN** the unit test `a_finished_place_that_is_sent_back_wakes_at_once` has the merge queue fail a delivered fix, settles it once, retries another place at rest, and runs a round
-- **THEN** each runs its stage's next start, and the round reads the head of each and of no third place, which stays at rest
+- **WHEN** the same test has a settle of a landed place end, and then has a change name one before an ask and another before a round
+- **THEN** nothing is read after the settle, and each change has the head of its own place read once
 
 ### Requirement: An answer holds each change before its ask and waits for no round
 

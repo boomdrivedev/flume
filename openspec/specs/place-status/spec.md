@@ -1017,6 +1017,20 @@ Where the merge queue does not answer within a status answer's bound, status SHA
 - **WHEN** the unit test `a_part_last_read_is_printed_with_its_age` prints a place whose `last_read` is 60 seconds old
 - **THEN** the lines say that the merge queue's part is as last read 60 seconds ago, with the words saying why
 
+### Requirement: Status says when a finished place was read
+
+Status SHALL give a place whose work is over, with no agent, question or submission of it open, `read_at`: when its facts were read, in seconds since 1970. A person SHALL read it as `as read at` with the time of day in the computer's zone, and the day where that is not today. Every other place SHALL have no `read_at` (`flume-host-answers-status-from-the-status-it-keeps`).
+
+#### Scenario: The time in the status
+
+- **WHEN** the unit test `a_place_whose_work_is_over_is_read_again_only_by_its_name` asks the status of every place, and that of a landed place by its name 600 seconds after flume host's start
+- **THEN** the first gives that place the time of the start and a delivered place none, and the second gives the time of the ask
+
+#### Scenario: The time printed for a person
+
+- **WHEN** the unit test `a_finished_places_status_says_when_it_was_read` prints a place read at ten past two in the afternoon, on that day and on the next
+- **THEN** the lines say `as read at 2:10 PM`, and on the next day the day too
+
 ### Requirement: Status shows the hold that a submission waits on
 
 Where the merge queue's record gives a hold that keeps the place's submission waiting, status SHALL give it with the submission, `branch_hold` with its check, file and since when in the JSON form, and one line naming the branch, the check and the file in the person's form. The place's state SHALL stay `submitted` (`a-key-the-tree-does-not-bear-out-holds-the-branch`).

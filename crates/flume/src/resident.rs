@@ -921,7 +921,7 @@ impl Watch {
                 (short, pause) = (None, AGAIN);
                 // One that another command's settle held did nothing.
                 if !matches!(settled, Ok(Ok(false))) {
-                    changes.tell([Named::Place(id.0.clone())]);
+                    changes.tell([Named::Settled(id.0.clone())]);
                 }
                 drop(turn);
                 match &settled {
@@ -1068,7 +1068,7 @@ impl Settles for Watch {
                 core.moved(None);
             } else {
                 let places = named.into_iter().filter_map(|named| match named {
-                    Named::Place(place) => Some(place),
+                    Named::Place(place) | Named::Settled(place) => Some(place),
                     _ => None,
                 });
                 core.moved(Some(&places.collect()));
@@ -8124,7 +8124,7 @@ mod tests {
             let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone())
                 .telling(changes.clone());
             pass(&watch).await;
-            let settled = |place: &flume_seams::PlaceId| Named::Place(place.0.clone());
+            let settled = |place: &flume_seams::PlaceId| Named::Settled(place.0.clone());
             let named = changes.since(0);
             assert!(
                 named.contains(&settled(&spring)) && named.contains(&settled(&summer)),

@@ -253,43 +253,25 @@ pub(crate) fn waits_on_a_wake(held: &HeldState, owing: &Owing) -> bool {
         })
 }
 
-/// Whether the place `held` rests: no agent of it can write to its tree or
-/// move its branch, nothing of it is on its way in the merge queue, and its
-/// stage is delivered or finished, or waits on a person's word with its agent
-/// gone. So is a place whose work is over, landed or dropped. What moves it is
-/// an event of it: a submission's end, a message, an answer, a resume, a retry
-/// or a drop. So a round over the host reads nothing of its branch and its
-/// tree, and an ask that shows the place does
-/// (flume-host-answers-status-from-the-status-it-keeps).
-pub(crate) fn at_rest(held: &HeldState) -> bool {
-    if held.live_start().is_some() {
-        return false;
-    }
-    match held.phase {
-        Phase::Over { .. } => return true,
-        Phase::Live => {}
-        Phase::Making { .. } | Phase::Gone { .. } | Phase::Tidied { .. } => return false,
-    }
+/// Whether the work of the place `held` is over and nothing of it is open: it
+/// landed, had nothing left to do, was dropped or was declared done, and no
+/// agent, question or submission of it stands. No commit in it can change what
+/// lands, so what status read of it is kept until something names the place
+/// (a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done,
+/// flume-host-answers-status-from-the-status-it-keeps). A place that is
+/// delivered, ended short or hibernating is not one of these.
+pub(crate) fn work_is_over(held: &HeldState) -> bool {
     let submission = &held.submission;
-    if submission_in_flight(held)
-        || !submission.earlier.is_empty()
-        || submission.due
-        || submission.submitting
-        || submission.cut_off
-    {
-        return false;
-    }
-    match (&held.chart, held.current) {
-        (Some(chart), _) => chart.over,
-        (None, Some(index)) => matches!(
-            held.stages[index].state,
-            StageState::Delivered
-                | StageState::Finished
-                | StageState::EndedShort
-                | StageState::Hibernating
-        ),
-        (None, None) => false,
-    }
+    matches!(
+        held.phase,
+        Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }
+    ) && held.live_start().is_none()
+        && held.waiting.is_none()
+        && !submission_in_flight(held)
+        && submission.earlier.is_empty()
+        && !submission.due
+        && !submission.submitting
+        && !submission.cut_off
 }
 
 /// Whether the agent of the place's current stage, ended short needing an
@@ -359,60 +341,42 @@ mod tests {
     use crate::telemetry::tests::World;
     use flume_seams::{AgentState, Exit, Host, Observation, Observed, Over, Reading};
 
-    /// What a place at rest is, by what its held state says of its agent, its
-    /// submission, its stage and its phase.
+    /// The requirement "The part of a place whose work is over is kept": which
+    /// places those are.
     #[test]
-    fn a_place_rests_once_its_agent_is_gone_and_nothing_of_it_is_on_its_way() {
+    fn a_places_work_is_over_once_it_ended_and_nothing_of_it_is_open() {
         let world = World::new();
         let id = world.launch("one");
         world.engine().settle(Some(&id));
         let begun = world.store.held(&id).expect("the place");
-        assert_eq!(begun.stages[0].state, StageState::Begun, "{begun:?}");
-        let with = |change: &dyn Fn(&mut HeldState)| {
-            let mut held = begun.clone();
-            change(&mut held);
-            held
-        };
-        let gone = |held: &mut HeldState, state: StageState| {
-            held.stages[0].state = state;
-            let start = held.stages[0].start.as_mut().expect("its start");
-            start.observed = Some(Observed {
-                observation: Observation::Exited { exit: Exit::Ended },
-                at: 1,
-            });
-        };
-        assert!(!at_rest(&begun), "its agent works");
-        let quiet = with(&|held| held.stages[0].state = StageState::Delivered);
-        assert!(!at_rest(&quiet), "its agent's exit is not heard");
+        let mut exited = begun.clone();
+        let start = exited.stages[0].start.as_mut().expect("its start");
+        start.observed = Some(Observed {
+            observation: Observation::Exited { exit: Exit::Ended },
+            at: 1,
+        });
         for state in [
             StageState::Delivered,
             StageState::Finished,
             StageState::EndedShort,
             StageState::Hibernating,
         ] {
-            assert!(at_rest(&with(&|held| gone(held, state))), "{state:?}");
+            let mut held = exited.clone();
+            held.stages[0].state = state;
+            assert!(!work_is_over(&held), "{state:?} can still change");
         }
-        for state in [StageState::WaitingForRoom, StageState::Repeating] {
-            assert!(!at_rest(&with(&|held| gone(held, state))), "{state:?}");
+        let ended = |held: &HeldState, over: Over| HeldState {
+            phase: Phase::Over { over, kept: None },
+            ..held.clone()
+        };
+        let commit = flume_seams::Revision::new("c1");
+        for over in [Over::Landed { commit }, Over::Done, Over::Dropped] {
+            assert!(work_is_over(&ended(&exited, over.clone())), "{over:?}");
+            assert!(!work_is_over(&ended(&begun, over)), "its agent lives");
         }
-        let due = with(&|held| {
-            gone(held, StageState::Delivered);
-            held.submission.due = true;
-        });
-        assert!(!at_rest(&due), "its submission is to be made");
-        let submitting = with(&|held| {
-            gone(held, StageState::Delivered);
-            held.submission.submitting = true;
-        });
-        assert!(!at_rest(&submitting), "its submission is being made");
-        let over = with(&|held| {
-            gone(held, StageState::Lost);
-            held.phase = Phase::Over {
-                over: Over::Dropped,
-                kept: None,
-            };
-        });
-        assert!(at_rest(&over), "its work is over");
+        let mut submitting = ended(&exited, Over::Dropped);
+        submitting.submission.submitting = true;
+        assert!(!work_is_over(&submitting), "a submission of it is open");
     }
 
     /// The settling spec's scenario "A never-begun start whose agent

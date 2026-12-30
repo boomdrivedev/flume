@@ -839,6 +839,12 @@ pub struct PlaceStatus {
     /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_read: Option<LastReadStatus>,
+    /// When the facts of a place whose work is over were read, in seconds
+    /// since 1970: they stand as read then until something names the place.
+    /// None for every other place, whose facts are read again within the
+    /// minute (flume-host-answers-status-from-the-status-it-keeps).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<Seconds>,
 }
 
 /// A base place's newest take of its base as status gives it: its number
