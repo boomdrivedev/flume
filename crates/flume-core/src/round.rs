@@ -65,6 +65,7 @@ use crate::machine::asks::runs::Resuming;
 use crate::notes::{on_the_words, one_line, quoted};
 use crate::open_sessions::agent_asks;
 use crate::proposed::ProposedBy;
+use crate::talk_round::open_claims;
 use crate::Engine;
 use flume_seams::*;
 
@@ -394,7 +395,10 @@ impl Engine {
             },
         };
         match read {
-            RoundRead::Waiting { .. } | RoundRead::Ended { .. } if unanswered => {
+            // A talk that did not answer stays open and idle, and status says it.
+            RoundRead::Waiting { .. } | RoundRead::Ended { .. }
+                if unanswered && !open_claims(&held, index) =>
+            {
                 self.no_answer_to_the_notes(id, &held, index)
             }
             RoundRead::Waiting { versions } if !versions.is_empty() => {
@@ -537,11 +541,10 @@ impl Engine {
             .unwrap_or(false)
     }
 
-    /// The agent of the stage at `index` of an open elaboration ended its turn
-    /// with no answer to the notes that it was sent: the stage ends short in
-    /// flume's words, as a stuck stage ends, with one notice that names the
-    /// command by which its session is given the same notes again. The
-    /// elaboration stays open
+    /// The agent of the stage of claims at `index`, which is no elaboration's
+    /// talk, ended its turn with no answer to the notes that it was sent: the
+    /// stage ends short in flume's words, as a stuck stage ends, with one notice
+    /// that names the command by which its session is given the same notes again
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     fn no_answer_to_the_notes(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         let Some(start) = held.stages[index].start.clone() else {

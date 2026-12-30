@@ -11,7 +11,7 @@ use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::runs::StageEnded;
 use crate::machine::decide::{Decides, Step};
 use crate::round::{idle_since, waits_on_round};
-use crate::talk_round::open_talk;
+use crate::talk_round::{open_talk, sleeping_claims};
 use crate::{Act, Answer, ElaborationStands, ElaborationStatus, Engine};
 use flume_seams::*;
 
@@ -466,33 +466,39 @@ impl Engine {
             waits_on_round(held, index) && idle_since(held, index).is_none()
         };
         let idles = |held: &HeldState, index| idle_since(held, index).is_some();
+        // While they wait at its address, the agent has yet to read them.
+        let unanswered = || match self.notes_owed(held) {
+            Some(_) => kept.unanswered.clone(),
+            None => vec![],
+        };
         if let Some(index) = first_at(held, on_round) {
             let round = held.stages[index].round.clone().unwrap_or_default();
             status.stands = ElaborationStands::Waits;
             status.since = Some(round.since);
             status.waiting = round.waiting;
+            status.unanswered = unanswered();
         } else if let Some(waiting) = waiting_now(held, None) {
             status.stands = ElaborationStands::Waits;
             status.since = waiting.on.since;
         } else if let Some(index) = first_at(held, idles) {
             status.stands = ElaborationStands::Idle;
             status.since = idle_since(held, index);
-        } else if let Some(index) = open_talk(held).filter(|at| held.declared(*at).talk()) {
+            status.unanswered = unanswered();
+        } else if let Some(index) = open_talk(held).or_else(|| sleeping_claims(held)) {
             let stage = &held.stages[index];
             let start = stage.start.as_ref()?;
             let asleep = start.hibernated.as_ref().map(|of| of.since);
             let quiet = asleep.or(start.first_quiet);
-            if waits || quiet.is_some() {
+            // One that delivers claims is read idle by a settle alone, which
+            // first takes what it proposed.
+            if waits && held.declared(index).talk() || quiet.is_some() {
                 status.stands = match kept.waits.is_empty() {
                     true => ElaborationStands::Idle,
                     false => ElaborationStands::Waits,
                 };
                 status.since = quiet.max(kept.answered_at);
+                status.unanswered = unanswered();
                 status.waiting = kept.waits;
-                // While they wait at its address, it has yet to read them.
-                if self.notes_owed(held).is_some() {
-                    status.unanswered = kept.unanswered;
-                }
             }
         }
         Some(status)

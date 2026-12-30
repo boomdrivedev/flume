@@ -1086,7 +1086,8 @@ impl Decides for TurnEnded {
             return Step::Keep(());
         };
         let declared = held.declared(index);
-        if !(declared.talk() && declared.hibernates) {
+        let talks = declared.talk() || crate::talk_round::open_claims(held, index);
+        if !(talks && declared.hibernates) {
             return Step::Keep(());
         }
         match held.stages[index].start.as_mut() {

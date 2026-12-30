@@ -72,8 +72,8 @@ struct TalkRead {
     withdrawn: Option<Withdrawn>,
 }
 
-/// A send back that an agent of an open elaboration was told of and is still
-/// to answer: by a new version, by a question, or by its own withdrawal of a
+/// A send back that the agent of an open elaboration, or of a stage of claims,
+/// was told of and is still to answer: by a new version, by a question, or by its own withdrawal of a
 /// version that was sent back. One answer is enough for all of its notes
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,9 +123,11 @@ pub(crate) struct RoundsKept {
     pub owed: Option<String>,
 }
 
-/// Whether the stage at `index` delivers claims in an open elaboration, so it
-/// goes on after each round as a talk does.
-fn open_claims(held: &HeldState, index: usize) -> bool {
+/// Whether the stage at `index` delivers claims in an open elaboration. It is
+/// that elaboration's talk: it goes on after each round, has no quiet limit and
+/// no stop check, and flume never ends it on its own
+/// (a-conversation-ends-only-on-its-callers-finish).
+pub(crate) fn open_claims(held: &HeldState, index: usize) -> bool {
     held.declared(index).proposes() && !ends_by_its_round(held)
 }
 
@@ -253,6 +255,16 @@ fn since_entry(stage: &StageHeld, entry: u64, at: Seconds) -> bool {
     })
 }
 
+/// The index of the stage of claims of `held` that is its open elaboration's
+/// talk and sleeps for its idling, or for the person's round.
+pub(crate) fn sleeping_claims(held: &HeldState) -> Option<usize> {
+    first_at(held, |held, index| {
+        held.phase == Phase::Live
+            && open_claims(held, index)
+            && held.stages[index].state == StageState::Hibernating
+    })
+}
+
 /// Whether the agent of the stage at `index` stopped with words of its own, a
 /// question or work that it found, at `since` or later.
 fn asked_since(held: &HeldState, index: usize, since: Seconds) -> bool {
@@ -377,7 +389,8 @@ impl Engine {
 
     /// Keeps that the agent of `held` owes an answer to the newest send back of
     /// `acts`, which `words` tell it of, by the message `key` or by a resume.
-    /// Only in an open elaboration, where nothing else ends the stage.
+    /// A talk owes one only in an open elaboration, a stage of claims in each
+    /// place.
     pub(crate) fn owe_an_answer(
         &self,
         held: &HeldState,
@@ -385,8 +398,10 @@ impl Engine {
         words: &str,
         key: Option<&str>,
     ) -> Result<(), String> {
-        let open = held.place.elaboration.is_some() && held.closed.is_none();
-        let Some(newest) = newest_send_back(acts).filter(|_| open) else {
+        let proposes = |held: &HeldState, index| held.declared(index).proposes();
+        let owes = held.closed.is_none()
+            && (held.place.elaboration.is_some() || first_at(held, proposes).is_some());
+        let Some(newest) = newest_send_back(acts).filter(|_| owes) else {
             return Ok(());
         };
         let sent_back = |act: &&RoundAct| act.act == newest.act;
@@ -514,7 +529,8 @@ impl Engine {
         index: usize,
         words: Option<&str>,
     ) -> Result<Option<String>, String> {
-        if !held.declared(index).talk() || open_talk(held) != Some(index) {
+        let goes_on = open_talk(held) == Some(index) || sleeping_claims(held) == Some(index);
+        if !goes_on {
             return Ok(None);
         }
         let stage = &held.stages[index];

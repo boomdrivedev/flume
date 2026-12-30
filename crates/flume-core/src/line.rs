@@ -403,7 +403,9 @@ pub(crate) fn state_words(
             "asking"
         } else if state == StageState::Stuck {
             "stuck"
-        } else if held.declared(index).talk() {
+        } else if held.declared(index).talk()
+            || start.first_quiet.is_some() && crate::talk_round::open_claims(held, index)
+        {
             "in conversation"
         } else if start.unread_since.is_some() {
             // The last settle could not read the agent, which is then not

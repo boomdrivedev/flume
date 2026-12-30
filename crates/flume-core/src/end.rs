@@ -38,6 +38,7 @@ use crate::open_sessions::last_answer;
 use crate::reading::{repeats_on, AgentReading, Facts};
 use crate::round::answers_messages;
 use crate::start::Starts;
+use crate::talk_round::open_claims;
 use crate::{Engine, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
 
@@ -177,6 +178,12 @@ impl Engine {
                 return false;
             }
             return self.wait_on_round(id, index, &start, true).unwrap_or(false);
+        }
+        // A stage of claims in an open elaboration is its talk, so it stands
+        // idle however long nothing comes of it
+        // (a-conversation-ends-only-on-its-callers-finish).
+        if open_claims(&held, index) {
+            return self.idle(id, &start, &reading);
         }
         if facts.delivered && reading.quiet() {
             let limit = declared.quiet_limit.unwrap_or(QUIET_LIMIT);
@@ -386,7 +393,8 @@ impl Engine {
         .unwrap_or(false)
     }
 
-    /// A running conversation whose kind hibernates it, read as `reading`
+    /// A running conversation whose kind hibernates it, or the talk of an open
+    /// elaboration that delivers claims, read as `reading`
     /// reads its agent: quiet, asking nothing, no own work running and no
     /// message being handed to it, its quiet kept in its start's
     /// `first_quiet` from flume's first reading of it so and cleared
@@ -425,6 +433,13 @@ impl Engine {
             }
             (true, Some(since)) => since,
         };
+        let declared = self.store.read(id).and_then(|read| {
+            let index = read.state.index_of(&start.identity)?;
+            Some(read.state.declared(index).hibernates)
+        });
+        if declared != Some(true) {
+            return false;
+        }
         let due = hibernate_after(start).is_some_and(|after| now.saturating_sub(since) >= after);
         due && self
             .hibernate_stage(id, HibernatedBy::Idle, false)

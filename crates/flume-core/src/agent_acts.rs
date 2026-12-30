@@ -359,7 +359,8 @@ impl Engine {
         }
         let place = &held.place;
         let declared = held.declared(index);
-        if declared.talk() || !held.stages[index].state.running() {
+        let talk = declared.talk() || crate::talk_round::open_claims(&held, index);
+        if talk || !held.stages[index].state.running() {
             return None;
         }
         let start = held.stages[index].start.as_ref()?;

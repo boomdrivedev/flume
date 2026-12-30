@@ -421,12 +421,12 @@ The stage SHALL take only a round whose newest act came after the stage's entry,
 #### Scenario: A resumed agent that proposes nothing
 
 - **WHEN** draft was sent back, and its resumed agent goes quiet having proposed nothing, the fake claim store answering the same send back again
-- **THEN** draft is not resumed a second time, and it ends short in flume's words naming the origin
+- **THEN** draft is not resumed a second time, and it ends short at once in flume's words that the agent stopped without an answer
 
 #### Scenario: A round of an earlier place of the same name
 
-- **WHEN** a place is launched after an earlier place of the same kind and name was tidied, whose round on the same origin ended accepted before the new place's stage began, and the new stage goes quiet having proposed nothing
-- **THEN** the new stage ends short naming the origin, and is not read delivered
+- **WHEN** a place of an elaboration is launched after an earlier place of it was tidied, whose round on the same origin ended accepted before the new place's stage began, and the new stage goes quiet having proposed nothing
+- **THEN** the new stage takes no round, is not read delivered, and stands idle
 
 #### Scenario: Two settles read one accept
 
@@ -576,31 +576,35 @@ Each act that accepted, rejected, dropped or withdrew a version of an open talk 
 
 ### Requirement: A stage that answered a message is idle
 
-In an open elaboration, a stage that took a round and whose agent then goes quiet with nothing new proposed SHALL stand idle, and SHALL NOT end short, unless its agent owes an answer to a send back.
+In an open elaboration, a stage that took a round and whose agent then goes quiet with nothing new proposed SHALL stand idle, and SHALL NOT end short.
 
 #### Scenario: A message that asked for no version
 
 - **WHEN** the scenario `proposing stages: a stage that answered a message is idle` accepts `a@1` of draft, of a place of `elb-1`, and a message resumes draft, which goes quiet with nothing new for longer than its quiet limit
 - **THEN** draft stands idle with its session kept, and nobody gets a notice
 
-#### Scenario: Nothing was ever proposed
+### Requirement: A stage of claims is the talk of its open elaboration
 
-- **WHEN** draft goes quiet and never proposed anything
-- **THEN** draft ends short in flume's words
+A stage that delivers claims in a place of an open elaboration SHALL be that elaboration's talk (`a-conversation-ends-only-on-its-callers-finish`). It SHALL have no quiet limit, no working limit and no stop check, also before it proposed anything. Once its agent is quiet with nothing that waits, it SHALL read as open and idle since then, and SHALL hibernate past its hibernate time where its kind hibernates it. The elaboration's close SHALL end it so, and no finish.
 
-### Requirement: A send back in an open elaboration is owed an answer
+#### Scenario: A quiet talk that delivers claims
 
-The agent that was given a send back SHALL owe it one answer: a new version, a question, or its own withdrawal of a version sent back. A message answered meanwhile SHALL NOT count. A stage of claims whose agent ends its turn with none SHALL end short with one notice, its words beginning "The agent stopped without an answer to your notes.", and the elaboration SHALL stay open. After an accept or a drop nothing is owed (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+- **WHEN** the talk of `research--cache`, of `elb-1`, delivers claims, proposed none, asks nothing and has been quiet for 31 minutes, and later past its hibernate time
+- **THEN** it runs still, reads as idle since it went quiet, is not sent back by the stop check and gives no notice, and later it sleeps, reads as idle, and wakes in its session at a message
+
+### Requirement: A send back is owed an answer
+
+The agent that was given a send back SHALL owe it one answer: a new version, a question, or its own withdrawal of a version sent back. A message answered meanwhile SHALL NOT count. In a place of no open elaboration, a stage of claims whose agent ends its turn with none SHALL end short with one notice, its words beginning "The agent stopped without an answer to your notes.". After an accept or a drop nothing is owed (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
 
 #### Scenario: No answer
 
-- **WHEN** ada sends back `a@1` of draft, flume host starts again, and draft answers a message and ends its turn with nothing proposed or asked
+- **WHEN** ada sends back `a@1` of draft, of a place of no elaboration, flume host starts again, and draft answers a message and ends its turn with nothing proposed or asked
 - **THEN** draft ends short with those words and one notice, and its place goes on
 
 #### Scenario: Each of the three answers
 
-- **WHEN** draft proposes `b@1`, in another run withdraws `a@1` itself, and in a third asks a question that is answered, and then ends its turn
-- **THEN** draft does not end short in flume's words
+- **WHEN** draft, of `elb-1`, proposes `b@1`, in another run withdraws `a@1` itself, and in a third asks a question that is answered, and then ends its turn
+- **THEN** draft does not end short, and status names nothing as not answered
 
 ### Requirement: A retry gives the notes that got no answer again
 
@@ -613,12 +617,17 @@ A retry of a stage that ended short with no answer to the notes SHALL go on with
 
 ### Requirement: A talk that did not answer a send back stays open
 
-A send back that a talk of an open elaboration did not answer SHALL end nothing. Once its agent is quiet, status and the place's line SHALL say that the notes are not answered, and a retry that is not forced SHALL send its agent the same notes once more, as a message, and end no agent.
+A send back that a talk of an open elaboration did not answer SHALL end nothing, also where the talk delivers claims. Once its agent is quiet, status and the place's line SHALL say that the notes are not answered, and a retry that is not forced SHALL send its agent the same notes once more, as a message, and end no agent.
 
 #### Scenario: Notes that a talk passed over
 
 - **WHEN** conclude, a talk of `elb-1`, reads ada's notes on `a@1` and goes quiet, and its caller then retries it
 - **THEN** it stays open and idle, status names `a@1` as not answered, one more message gives the same notes under conclude's first start, and status names it no more once `a@2` waits
+
+#### Scenario: Notes that a talk of claims passed over
+
+- **WHEN** draft, which delivers claims in `elb-1`, reads ada's notes on `a@1` and goes quiet, and its caller then retries it
+- **THEN** it stands idle with no end, status names `a@1` as not answered, its session wakes with the same notes, and status names it no more once `b@1` waits
 
 ### Requirement: A talk of an elaboration waits on the person once quiet
 

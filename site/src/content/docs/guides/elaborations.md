@@ -70,11 +70,14 @@ answers in Boom:
 - **They drop it.** The same, with the drop.
 
 A send back is owed an answer: a new version, a question, or the agent's own
-withdrawal of what was sent back. Where the agent of a talk goes quiet with
-none, the talk stays open and idle, and `flume status` says that the notes
-aren't answered. `flume retry` sends the agent the same notes once more. A
-stage of claims that is no talk ends short instead, and a retry goes on in its
-session with the notes.
+withdrawal of what was sent back. Where the agent goes quiet with none, the
+talk stays open and idle, and `flume status` says that the notes aren't
+answered. `flume retry` sends the agent the same notes once more. In a place
+that no elaboration started, a stage of claims ends short instead, and a retry
+goes on in its session with the notes.
+
+However long the talk is quiet, also before it proposed anything, it's idle:
+flume never reports it stuck, and ends it only at the close.
 
 [In an elaboration](/guides/kinds/#in-an-elaboration) has the whole table.
 
