@@ -10,7 +10,7 @@ use super::agent_settings::{drive_variables, opened};
 use super::standing_roles::{an_end_for_ops, declares, ops_id, ops_run};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, Retry, RoomWanted};
+use flume_core::{Act, Answer, Retry, RoomWanted, StageWait, WaitsOn};
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 use serde_json::json;
@@ -62,6 +62,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "stage context: a source that fails and comes back",
             cites: &["28"],
             run: a_source_that_fails_and_comes_back,
+        },
+        Scenario {
+            name: "stage context: a source that cannot be read waits on the caller, told once",
+            cites: &["28", "56"],
+            run: an_unread_source_waits_on_the_caller,
         },
         Scenario {
             name: "stage context: sources that cannot be read hold a stage that lists one",
@@ -288,7 +293,16 @@ fn unasked(source: &str, why: &str) -> RoomWanted {
     RoomWanted::Context {
         source: source.into(),
         why: why.into(),
+        set_in: (source == "boom").then(|| ".config/flume.toml".into()),
     }
+}
+
+/// What the caller of a place whose stage's source `boom` failed with `why`
+/// reads.
+fn told_unread(why: &str) -> String {
+    format!(
+        "the source boom of its context, set in .config/flume.toml, could not be read: {why}. flume asks it again by itself, and a retry asks it at once"
+    )
 }
 
 /// What status gives of each entry of the context that the place `id`'s
@@ -605,6 +619,7 @@ fn the_launch_over_the_repository_over_the_host(_: &()) -> Outcome {
             text: text.into(),
         },
         plugin: None,
+        set_in: Some("/host/config.toml".into()),
     };
     world
         .host
@@ -700,6 +715,78 @@ fn a_source_that_fails_and_comes_back(_: &()) -> Outcome {
     ensure!(
         prompt.contains("mind the tabs"),
         "the prompt lost the retry's words: {prompt}"
+    );
+    Ok(())
+}
+
+/// stage-context's "Whom the stage waits on".
+fn an_unread_source_waits_on_the_caller(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.host.set_recipient(Some("ops"));
+    world.place.fail_answer(COMMAND, NO_STORE);
+    let id = begins(&world, "plan", "one")?;
+    let since = world.host.now();
+    let status = world.status(&id)?;
+    ensure_eq!(status.waits_on, Some(WaitsOn::Caller), "whom it waits on");
+    let waiting = status.waiting_on.ok_or("the place waits on nobody")?;
+    ensure_eq!(
+        (waiting.act, waiting.stage.as_deref(), waiting.why),
+        (Act::Retry, Some("code"), Waits::Context),
+        "the move"
+    );
+    ensure_eq!(waiting.words, Some(told_unread(NO_STORE)), "its words");
+    ensure_eq!(
+        status.stages[0].waits,
+        Some(StageWait::Context {
+            words: told_unread(NO_STORE),
+            since: Some(since),
+        }),
+        "what the stage waits on"
+    );
+    let listed = world.engine().capacity().streams;
+    ensure!(
+        listed.iter().all(|stream| stream.waiting.is_empty()),
+        "the capacity lists it as short of room"
+    );
+    ensure!(
+        !status.line.full.contains("room"),
+        "its line says it waits for room: {}",
+        status.line.full
+    );
+    // It stands past a restart, whose memory holds nothing of the ask.
+    world.reads("ops");
+    world.restart();
+    world.host.set_recipient(Some("ops"));
+    ensure_eq!(
+        world.status(&id)?.waiting_on.map(|on| (on.why, on.words)),
+        Some((Waits::Context, Some(told_unread(NO_STORE)))),
+        "the move after a restart"
+    );
+    let again = world.status(&id)?.stages[0].waits.clone();
+    ensure!(
+        matches!(again, Some(StageWait::Context { .. })),
+        "what the stage waits on after a restart: {again:?}"
+    );
+    let stalls = || {
+        let notices = world.terminal.notices("ops").into_iter();
+        notices.filter(|text| text.contains(" stalled: ")).count()
+    };
+    for _ in 0..12 {
+        world.host.advance(60);
+        world.engine().settle(None);
+    }
+    ensure!(commands(&world) > 2, "the source was not asked again");
+    ensure!(world.status(&id)?.stalled, "it did not stall");
+    ensure_eq!(stalls(), 1, "the notices");
+    world.place.set_answer(COMMAND, RULES);
+    world.host.advance(60);
+    world.engine().settle(None);
+    prompt_of(&world, &id, &code("plan", "one", 1))?;
+    ensure_eq!(
+        world.status(&id)?.waiting_on,
+        None,
+        "once the source answers"
     );
     Ok(())
 }

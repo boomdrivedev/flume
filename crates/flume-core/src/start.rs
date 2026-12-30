@@ -1165,6 +1165,7 @@ impl Engine {
             (Err(why), _) if commanded && context.is_some() => Some(Err(ContextUnread {
                 source: crate::context::SOURCES.into(),
                 why: why.clone(),
+                set_in: None,
             })),
             (_, Ok((resolution, _, _))) if !commanded => {
                 ContextWanted::of(place, stage, &resolution.resolved, sources.clone())

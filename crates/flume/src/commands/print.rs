@@ -2555,6 +2555,7 @@ fn wait_words(waits: &StageWait) -> String {
     match waits {
         StageWait::Caller { .. } => "its caller's retry, as its kind says".into(),
         StageWait::Readiness { words, .. } => with("its readiness, on its caller's retry", words),
+        StageWait::Context { words, .. } => format!("its caller: {words}"),
         StageWait::Host { wants, .. } => wants.words(),
     }
 }
@@ -9612,6 +9613,7 @@ mod tests {
             RoomWanted::Context {
                 source: "boom".into(),
                 why: "it exited 2:\nno claim has the name a-rule".into(),
+                set_in: None,
             },
             RoomWanted::Paused {
                 stream: "work".into(),
@@ -9670,12 +9672,13 @@ mod tests {
             since: Some(5),
             wants: RoomWanted::Context {
                 source: "boom".into(),
-                why: "it exited 2:\n  no store for the drive\n".into(),
+                why: "/opt/bin/boom: it exited 2:\n  no store for the drive\n".into(),
+                set_in: Some(".config/flume.toml".into()),
             },
         });
         assert!(
             line.ends_with(
-                "waits: the text of its context that boom gives, which flume could not read: it exited 2: no store for the drive"
+                "waits: the text of its context that boom, set in .config/flume.toml, gives, which flume could not read: /opt/bin/boom: it exited 2: no store for the drive"
             ),
             "{line}"
         );

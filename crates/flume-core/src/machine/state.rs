@@ -2024,6 +2024,13 @@ impl PlaceState {
             resumed_by: carry.resumed_by.as_deref().and_then(word),
         });
         self.held.current = Some(index);
+        // A wait on the caller for the stage's context goes on past this.
+        let context = self
+            .waits
+            .iter()
+            .any(|wait| wait.caller && wait.stage.as_deref() == Some(&*of.stage.0))
+            .then(|| self.held.stages[index].room.as_ref()?.context.clone())
+            .flatten();
         let stage = &mut self.held.stages[index];
         stage.counts = of
             .deliverable_baseline
@@ -2035,6 +2042,7 @@ impl PlaceState {
         stage.room = Some(RoomWait {
             words: text_of(files, &of.instructions),
             carry,
+            context,
             ..RoomWait::default()
         });
         began
@@ -2104,6 +2112,7 @@ impl PlaceState {
             on: on.clone(),
         });
         if caller {
+            self.stand_unread(of, files);
             self.stand_waiting(of.stage.0.as_deref(), at(&of.at));
             self.read_waiting();
         }
@@ -2161,6 +2170,25 @@ impl PlaceState {
                 since,
             },
         })
+    }
+
+    /// A stage due to start that the place waits on its caller for, while
+    /// nothing else has it wait on them: a source of the stage's context was
+    /// not read, as the wait's words say
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    fn stand_unread(&mut self, of: &v10::WaitStarted, files: Files) {
+        if crate::status::waiting_on(&self.held, Some(0)).is_some() {
+            return;
+        }
+        let index = of.stage.0.as_deref().and_then(|name| self.stage_at(name));
+        let Some(stage) = index.map(|index| &mut self.held.stages[index]) else {
+            return;
+        };
+        if stage.state == StageState::WaitingForRoom {
+            if let Some(room) = &mut stage.room {
+                room.context = text_of(files, &of.reason);
+            }
+        }
     }
 
     /// A stage not reached that the place waits on its caller's word for
@@ -2245,6 +2273,10 @@ impl PlaceState {
                     submission.landing_refused = false;
                 }
                 self.held.waiting = None;
+                let rooms = self.held.stages.iter_mut();
+                for room in rooms.filter_map(|stage| stage.room.as_mut()) {
+                    room.context = None;
+                }
             }
             _ => {}
         }

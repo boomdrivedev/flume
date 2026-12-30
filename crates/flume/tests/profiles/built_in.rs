@@ -779,6 +779,7 @@ fn the_modules_files_read_whole() {
                 run: vec!["claims".into(), "print".into()]
             },
             plugin: Some("review".into()),
+            set_in: None,
         },
         "the host's source of context"
     );
@@ -1123,6 +1124,7 @@ fn this_repository_names_booms_plugin() {
             run: vec!["boom".into(), "rules".into()],
         },
         plugin: Some("boom".into()),
+        set_in: Some(".config/flume.toml".into()),
     };
     assert_eq!(
         Weir.read_context(&repository.name()),

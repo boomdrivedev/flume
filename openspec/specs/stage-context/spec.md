@@ -97,6 +97,20 @@ While a source that its list asks cannot be asked, no agent of the stage SHALL s
 - **WHEN** the engine scenario "stage context: a source that fails and comes back" launches a stage on a host bounded at one, the command failing with `no store for the drive`, and then launches a fix that asks no source
 - **THEN** the first waits with no agent and no account, status gives those words, and the fix's agent starts
 
+### Requirement: An unread source has the place wait on its caller
+
+While a source of its context cannot be read, the stage SHALL wait on the place's caller for a retry, `why` `context`, and on no room (`each-wait-names-whom-or-what-it-waits-on`). The wait's words SHALL name the source, the file that sets it, the program by its full path and its own last words, and say that flume asks again by itself. The caller SHALL get one notice of it, the wait's stall. The wait SHALL end once each source answers. The drive's store SHALL hold it with its words.
+
+#### Scenario: Whom the stage waits on
+
+- **WHEN** the engine scenario "stage context: a source that cannot be read waits on the caller, told once" has a stage's source fail, restarts flume host, and settles each minute for twelve minutes before the source answers
+- **THEN** status gives the place waiting on its caller for a retry of the stage for `context` with those words, before and after the restart, its line names no room, the caller gets one notice, and the wait is over once the agent starts
+
+#### Scenario: The program that failed
+
+- **WHEN** the test `a_command_of_the_repository_answers_in_its_place` runs a failing command by its name alone, and one that no folder of the `PATH` holds
+- **THEN** the first's words begin with the full path of the file that the name finds and hold its last words, and the second's say that no folder holds it
+
 #### Scenario: Sources that cannot be read
 
 - **WHEN** the engine scenario "stage context: sources that cannot be read hold a stage that lists one" retries a stage that lists an entry once the default branch's `[context.boom]` cannot be read, and launches a kind with an empty list

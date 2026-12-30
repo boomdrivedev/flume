@@ -448,7 +448,24 @@ impl HostConfig {
         if let Some(left_out) = &mut config.configuration.left_out {
             left_out.file = Some(local.display().to_string());
         }
+        config.context_set_in(managed, local);
         config.with_sources(managed)
+    }
+
+    /// Names with each source of context the file that sets it, `local`
+    /// where the local layer gives it and `managed` otherwise.
+    fn context_set_in(&mut self, managed: &Path, local: &Path) {
+        for (name, source) in &mut self.context {
+            let under = format!("context.{}.", quoted(name));
+            let is_local = |value: &ConfigValue| {
+                value.layer == ConfigLayer::Local && value.key.starts_with(&under)
+            };
+            let by = match self.configuration.values.iter().any(is_local) {
+                true => local,
+                false => managed,
+            };
+            source.set_in = Some(by.display().to_string());
+        }
     }
 
     /// This configuration with the sources in `sources/` beside the

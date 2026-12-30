@@ -197,13 +197,7 @@ fn program_of(call: &BoomCall<'_>) -> Option<PathBuf> {
         Some((_, value)) => value.clone().map(std::ffi::OsString::from)?,
         None => std::env::var_os("PATH")?,
     };
-    std::env::split_paths(&path)
-        .map(|folder| folder.join(call.program))
-        .find(|candidate| {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::metadata(candidate)
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        })
+    crate::host::process::found_on(&path, call.program)
 }
 
 /// boom run as a process of its program, its standard input closed, with

@@ -668,14 +668,26 @@ fn a_command_of_the_repository_answers_in_its_place() {
         Answered::Printed { text } => panic!("{words:?} answered {text:?}"),
     };
     let fails = "echo half a text\necho no claim has that name >&2\nexit 2";
-    let said = why(&profile, &[&stand_in(&scratch.root, "fails", fails)]);
+    let failing = stand_in(&scratch.root, "fails", fails);
+    let said = why(&profile, &[&failing]);
     assert!(said.contains("exited 2"), "{said}");
     assert!(said.contains("no claim has that name"), "{said}");
+    // One named by its name alone is said by the file that the name finds.
+    let folder = scratch.root.to_string_lossy().into_owned();
+    let named = BTreeMap::from([("PATH".to_string(), format!("{folder}:/usr/bin:/bin"))]);
+    match profile.answer(&place, &["fails".to_string()], INPUT, &named) {
+        Answered::Not { why } => assert!(why.starts_with(&format!("{failing}: ")), "{why}"),
+        Answered::Printed { text } => panic!("it answered {text:?}"),
+    }
     let bytes = stand_in(&scratch.root, "bytes", r"printf 'a\377b'");
     let said = why(&profile, &[&bytes]);
     assert!(said.contains("UTF-8"), "{said}");
     let said = why(&profile, &["a-program-that-no-folder-holds"]);
     assert!(said.contains("could not run"), "{said}");
+    assert!(
+        said.contains("no folder of the login environment's PATH"),
+        "{said}"
+    );
 
     let child = scratch.path("child");
     let id = || std::fs::read_to_string(&child).expect("the child's id");

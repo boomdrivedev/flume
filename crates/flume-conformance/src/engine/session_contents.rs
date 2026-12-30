@@ -463,6 +463,7 @@ fn a_source_of_the_hosts(_: &()) -> Outcome {
         ContextSource {
             gives: the_store(),
             plugin: Some("claims".into()),
+            set_in: Some("/host/config.toml".into()),
         },
     );
     let held = given(&world)?;

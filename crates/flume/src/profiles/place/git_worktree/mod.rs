@@ -357,6 +357,24 @@ impl GitWorktree {
             true => Path::new(location).join(program),
             false => PathBuf::from(program),
         };
+        // Its words name the file that the name finds, so whoever reads why it
+        // failed knows which program did.
+        let login = self.login.variables();
+        let path = login.iter().find(|(name, _)| name == "PATH");
+        let named = match (at.is_absolute(), env.get("PATH"), path) {
+            (true, ..) => Some(at.clone()),
+            (false, Some(path), _) | (false, None, Some((_, path))) => {
+                crate::host::process::found_on(path.as_ref(), &at)
+            }
+            (false, None, None) => None,
+        };
+        let nowhere = match named {
+            Some(_) => "",
+            None => {
+                ", since no folder of the login environment's PATH holds a program of that name"
+            }
+        };
+        let program = named.map_or(program.clone(), |file| file.display().to_string());
         let mut command = Command::new(at);
         command
             .args(arguments)
@@ -370,7 +388,7 @@ impl GitWorktree {
             )
             .envs(env);
         let ran = crate::host::process::run_bounded_whole(command, input, self.answer_bound)
-            .map_err(|error| format!("{program} could not run: {error}"))?;
+            .map_err(|error| format!("{program} could not run{nowhere}: {error}"))?;
         let why = match (ran.ended, ran.output) {
             (Bounded::Exited { success: true, .. }, Some(Ok(text))) => return Ok(text),
             (Bounded::Exited { success: true, .. }, Some(Err(why))) => why,

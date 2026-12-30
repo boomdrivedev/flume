@@ -30,6 +30,7 @@ use crate::joined::EveryPlace;
 use crate::joined::SharedState;
 use crate::live::waits_on_session;
 use crate::machine::asks::requests::SetPriority;
+use crate::machine::asks::runs::ContextReadAgain;
 use crate::spent::account_document;
 use crate::start::{Claim, Unclaimed};
 use crate::status::expired;
@@ -688,6 +689,9 @@ pub(crate) struct Waiting {
     /// Its wait on a source of its context, where the last ask of it
     /// failed.
     pub context: Option<ContextWait>,
+    /// Whether its place waits on its caller for that context, as its state
+    /// says after a restart too, so it waits on no room.
+    pub unread: bool,
     /// Whether its context is read now, for its start.
     pub reads_context: bool,
 }
@@ -735,10 +739,7 @@ impl Waiting {
     /// stream for its place's drive; then the room its queue reads it short of.
     fn room_wanted(&self, queue: &Queue) -> Option<RoomWanted> {
         if let Some(wait) = &self.context {
-            return Some(RoomWanted::Context {
-                source: wait.unread.source.clone(),
-                why: wait.unread.why.clone(),
-            });
+            return Some(wait.unread.wanted());
         }
         queue.paused(&self.stream, &self.drive).or_else(|| {
             queue.wants(
@@ -1419,6 +1420,7 @@ impl Engine {
                             order: room.order,
                             since: stage.since,
                             session: waits_on_session(&room),
+                            unread: room.context.is_some(),
                             live: room.live,
                             live_unread: room.live_unread,
                             words: room.words,
@@ -1487,6 +1489,16 @@ impl Engine {
                         continue;
                     };
                     let read = self.context_of(&of, &wanted);
+                    // Whom the stage waits on is written, and its caller is
+                    // told of it as of each wait on them.
+                    let unread = read.as_ref().err().map(ContextUnread::words);
+                    self.ask(
+                        &of.0,
+                        ContextReadAgain {
+                            index: of.1,
+                            unread,
+                        },
+                    );
                     // A stage whose context was not read keeps its wait, and
                     // this run reads it no second time.
                     if read.is_ok() {
@@ -1776,7 +1788,9 @@ impl Engine {
                 waiting: queue
                     .waiting
                     .iter()
-                    .filter(|waiting| &waiting.stream == name)
+                    // One whose context was not read waits on its caller, and
+                    // lacks no room.
+                    .filter(|waiting| &waiting.stream == name && !waiting.unread)
                     .map(|waiting| WaitingStage {
                         place: waiting.place.clone(),
                         store_id: waiting.store_id.clone(),
@@ -2053,6 +2067,7 @@ mod tests {
             },
             live_unread: None,
             session_refused: false,
+            unread: false,
             context: None,
             reads_context: false,
         }

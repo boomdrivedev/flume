@@ -336,20 +336,22 @@ question to its caller.
 
 A stage starts only with [what it lists](/guides/kinds/#what-a-stage-starts-with).
 While the command of a [source](/reference/configuration/#context) that it
-asks fails, the stage waits for room with no agent. It holds no room and
-no account, and other stages start past it. `flume status` gives the
-reason:
+asks fails, the stage waits with no agent. It holds no room and no
+account, and other stages start past it. The place waits on its caller,
+and `flume status` says which source failed, the file that sets it, the
+program that its name found and the program's last words:
 
 ```text
-waits: the text of its context that handbook gives, which flume could not read: no store for the drive
+waits on its caller to retry plan (context): the source handbook of its context, set in .config/flume.toml, could not be read: /opt/bin/handbook: it exited 2: no store for the drive. flume asks it again by itself, and a retry asks it at once
 ```
 
-The stage goes on by itself, and nobody has to retry it. flume runs the
+The caller gets one notice of it, once the wait stalls. Mend what the
+words name: the command on the repository's default branch, or what it
+needs on the host. The stage then goes on by itself. flume runs the
 command again a minute after it failed, once there is room for the
-stage, and starts the stage once the command answers. Mend what the
-reason names: the command on the repository's default branch, or what it
-needs on the host. A stage whose sources cannot be read at all, such as
-for a key that flume does not know in `[context]`, waits the same way.
+stage, or at once on a retry. A stage whose sources cannot be read at
+all, such as for a key that flume does not know in `[context]`, waits
+the same way.
 
 ## Stopping short
 

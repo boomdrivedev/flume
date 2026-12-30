@@ -235,6 +235,7 @@ impl FakeKinds {
         let source = ContextSource {
             gives,
             plugin: plugin.map(str::to_string),
+            set_in: Some(".config/flume.toml".into()),
         };
         let mut state = lock(&self.state);
         let read = state

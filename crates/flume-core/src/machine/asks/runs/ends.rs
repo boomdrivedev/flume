@@ -438,6 +438,33 @@ impl Decides for SessionReadAgain {
     }
 }
 
+/// The context of the stage at `index`, which waits to start, was asked
+/// again: why it is `unread`, none once each source answered. A source that
+/// fails as it did writes nothing
+/// (each-wait-names-whom-or-what-it-waits-on).
+#[derive(Clone, Debug)]
+pub(crate) struct ContextReadAgain {
+    pub index: usize,
+    pub unread: Option<String>,
+}
+
+impl Decides for ContextReadAgain {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        let live = held.phase == Phase::Live;
+        let stage = &mut held.stages[self.index];
+        let waits = live && stage.state == StageState::WaitingForRoom;
+        match stage.room.as_mut().filter(|_| waits) {
+            Some(room) if room.context != self.unread => {
+                room.context.clone_from(&self.unread);
+                Step::Write(())
+            }
+            _ => Step::Keep(()),
+        }
+    }
+}
+
 /// The command's run under `identity` began.
 #[derive(Clone, Debug)]
 pub(crate) struct RunBegun {

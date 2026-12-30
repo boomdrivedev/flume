@@ -1088,9 +1088,13 @@ fn sources_held(repository: &str) -> Result<BTreeMap<String, ContextSource>, Str
             .ok_or_else(|| format!("{in_tree} is not in the revision"))?;
         Ok((in_tree, text))
     };
-    root_of(&text)
+    let mut sources = root_of(&text)
         .and_then(|root| crate::context::sources_of(root.get("context"), &beside))
-        .map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))
+        .map_err(|reason| format!("{DECLARATION} at {revision}: {reason}"))?;
+    for source in sources.values_mut() {
+        source.set_in = Some(DECLARATION.to_string());
+    }
+    Ok(sources)
 }
 
 /// The folder of the declaration in a repository's tree, which each path

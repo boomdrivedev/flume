@@ -197,4 +197,4 @@ A stage waiting for room whose context has a source that could not be asked SHAL
 #### Scenario: The person's form
 
 - **WHEN** the unit test `an_unasked_source_in_the_persons_form` forms an entry whose command's words stand on two lines
-- **THEN** its line ends `waits: the text of its context that boom gives, which flume could not read: <words>`, the words on one line
+- **THEN** its line ends `waits: the text of its context that boom, set in .config/flume.toml, gives, which flume could not read: <words>`, the words on one line

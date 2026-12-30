@@ -1173,6 +1173,10 @@ pub struct ContextSource {
     /// with, and a stage that does not ask it starts without.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin: Option<String>,
+    /// The file that sets it: the repository's declaration by its path there,
+    /// or the host's file by its whole path; none where it is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_in: Option<String>,
 }
 
 /// What gives the text of a source.

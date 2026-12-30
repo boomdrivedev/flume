@@ -2019,6 +2019,9 @@ pub enum RoomWanted {
     Context {
         source: String,
         why: String,
+        /// The file that sets the source, none where flume knows of none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        set_in: Option<String>,
     },
     /// Its turn: its room and its account are free, and `ahead` stages of
     /// other places stand before it in the order stages start and can
@@ -2038,7 +2041,32 @@ pub(crate) fn and_list(items: &[String]) -> String {
     }
 }
 
+/// A command's words, which may stand on several lines, in one.
+fn in_one_line(words: &str) -> String {
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl RoomWanted {
+    /// Which source of a stage's context could not be read, by which program
+    /// and with what words, and what is done about it: what the place's
+    /// caller reads. None for any other reason.
+    pub fn unread(&self) -> Option<String> {
+        let RoomWanted::Context {
+            source,
+            why,
+            set_in,
+        } = self
+        else {
+            return None;
+        };
+        let set = set_in.as_ref().map(|file| format!(", set in {file},"));
+        Some(format!(
+            "the source {source} of its context{} could not be read: {}. flume asks it again by itself, and a retry asks it at once",
+            set.unwrap_or_default(),
+            in_one_line(why).trim_end_matches('.')
+        ))
+    }
+
     /// The reason as a person reads it: what holds the stage, then what
     /// of it holds it.
     pub fn words(&self) -> String {
@@ -2059,12 +2087,17 @@ impl RoomWanted {
                     )
                 ),
             },
-            RoomWanted::Context { source, why } => {
-                // A command's words may stand on several lines, and a reason
-                // is one.
-                let why: Vec<&str> = why.split_whitespace().collect();
-                let why = why.join(" ");
-                format!("the text of its context that {source} gives, which flume could not read: {why}")
+            RoomWanted::Context {
+                source,
+                why,
+                set_in,
+            } => {
+                let set = set_in.as_ref().map(|file| format!(", set in {file},"));
+                format!(
+                    "the text of its context that {source}{} gives, which flume could not read: {}",
+                    set.unwrap_or_default(),
+                    in_one_line(why)
+                )
             }
             RoomWanted::Paused {
                 stream,
@@ -2564,7 +2597,8 @@ pub struct StageStatus {
 /// The one reason that holds a stage that waits to start, tagged `on`: its
 /// caller, whose retry its kind has it wait for, with words that say so; its
 /// place's readiness, which failed and waits on its caller's retry, with
-/// the step that failed and its words, as `waiting_on` words it; or the
+/// the step that failed and its words, as `waiting_on` words it; its context,
+/// a source of which could not be read, with which source and why; or the
 /// host, with the reason its entry in the host's queue gives, the same as
 /// that entry; each with since when the stage waits
 /// (status-gives-each-fact-of-each-place-with-where-it-came-from,
@@ -2583,6 +2617,10 @@ pub enum StageWait {
         words: Option<String>,
         since: Option<Seconds>,
     },
+    Context {
+        words: String,
+        since: Option<Seconds>,
+    },
     Host {
         wants: RoomWanted,
         since: Option<Seconds>,
@@ -2595,6 +2633,7 @@ impl StageWait {
         match self {
             StageWait::Caller { since, .. }
             | StageWait::Readiness { since, .. }
+            | StageWait::Context { since, .. }
             | StageWait::Host { since, .. } => *since,
         }
     }

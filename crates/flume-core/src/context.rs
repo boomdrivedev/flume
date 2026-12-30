@@ -11,7 +11,7 @@
 //! (code-outside-a-profile-names-no-tool).
 
 use crate::settings::{with_drive, Resolved};
-use crate::{lock, Engine};
+use crate::{lock, Engine, RoomWanted};
 use flume_seams::{
     Answered, ContextEntry, ContextGives, ContextRead, ContextSource, Given, HeldState, Layer,
     Phase, PlaceId, PlaceRecord, PromptPart, Seconds, Settings, Stage, TextFrom,
@@ -162,6 +162,24 @@ impl StartContext {
 pub(crate) struct ContextUnread {
     pub source: String,
     pub why: String,
+    /// The file that sets it, none where flume knows of none.
+    pub set_in: Option<String>,
+}
+
+impl ContextUnread {
+    /// What the stage that asked it waits on, as the queue gives it.
+    pub(crate) fn wanted(&self) -> RoomWanted {
+        RoomWanted::Context {
+            source: self.source.clone(),
+            why: self.why.clone(),
+            set_in: self.set_in.clone(),
+        }
+    }
+
+    /// The words that the place's caller reads.
+    pub(crate) fn words(&self) -> String {
+        self.wanted().unread().unwrap_or_default()
+    }
 }
 
 /// What `entry` stands for.
@@ -572,12 +590,14 @@ impl Engine {
         let sources = wanted.sources.as_ref().map_err(|why| ContextUnread {
             source: SOURCES.into(),
             why: why.clone(),
+            set_in: None,
         })?;
         let mut read = StartContext::default();
         for (at, entry) in entries(&wanted.stage).iter().enumerate() {
             let unread = |why: String| ContextUnread {
                 source: entry.of().to_string(),
                 why,
+                set_in: (sources.get(entry.of())).and_then(|(_, source)| source.set_in.clone()),
             };
             let (layer, value) = match stands(entry, place, sources) {
                 Stands::Instructions => {
@@ -664,6 +684,7 @@ mod tests {
             unread: ContextUnread {
                 source: "boom".into(),
                 why: "no store".into(),
+                set_in: None,
             },
             at: 1000,
         };
@@ -698,6 +719,7 @@ mod tests {
                 run: vec!["style".into()],
             },
             plugin: None,
+            set_in: None,
         };
         let sources = Named::from([("style".to_string(), (Layer::Repository, style))]);
         let refused = |list: Option<&[ContextEntry]>, prompt: &str| {
@@ -734,7 +756,15 @@ mod tests {
                 run: vec!["print".into()],
             };
             let plugin = Some(plugin.to_string());
-            (layer, ContextSource { gives, plugin })
+            let set_in = None;
+            (
+                layer,
+                ContextSource {
+                    gives,
+                    plugin,
+                    set_in,
+                },
+            )
         };
         let sources = Named::from([
             ("one".to_string(), source(Layer::Host, "a")),

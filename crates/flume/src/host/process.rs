@@ -19,6 +19,18 @@ use std::process::{Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+/// The file that `program`, a name, finds on the folders of `path`: the first
+/// that may run, as a start by that name takes.
+pub fn found_on(path: &std::ffi::OsStr, program: &std::path::Path) -> Option<std::path::PathBuf> {
+    std::env::split_paths(path)
+        .map(|folder| folder.join(program))
+        .find(|candidate| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(candidate)
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+}
+
 /// What a program run under a bound answered: whether it exited
 /// succeeding, its exit code, none where a signal ended it, with its
 /// errors' words, or no exit within the bound.

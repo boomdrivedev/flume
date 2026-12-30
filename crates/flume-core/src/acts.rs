@@ -178,7 +178,7 @@ impl Engine {
             .map(|wanted| self.read_context(&wanted));
         let context = match context {
             Ok(Ok(context)) => context,
-            Ok(Err(ContextUnread { source, why })) => {
+            Ok(Err(ContextUnread { source, why, .. })) => {
                 return Answer::refused(format!(
                     "the stage {stage} starts with what {source} gives, which flume could not read: {why}"
                 ))

@@ -596,6 +596,7 @@ fn a_repositorys_file_of_context_is_read_at_its_default_branch() {
             text: GOALS.into(),
         },
         plugin: None,
+        set_in: Some(".config/flume.toml".into()),
     };
     assert_eq!(
         Weir.read_context(&repository.name()),
@@ -652,6 +653,7 @@ fn a_repositorys_context_is_read_at_its_default_branch_from_each_worktree() {
     let source = |gives| ContextSource {
         gives,
         plugin: None,
+        set_in: Some(".config/flume.toml".into()),
     };
     let goals = source(ContextGives::File {
         path: "GOALS.md".into(),
@@ -1620,6 +1622,7 @@ fn boom_rules() -> ContextRead {
             run: vec!["boom".into(), "rules".into()],
         },
         plugin: Some("boom".into()),
+        set_in: Some(".config/flume.toml".into()),
     };
     ContextRead::Read {
         sources: BTreeMap::from([("boom".into(), boom)]),
