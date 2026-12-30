@@ -1899,7 +1899,7 @@ The agent starts with:
 - its account's `env`, where it runs under an account;
 - each of its `drive_variables`, set to the id of its place's drive;
 - `BOOM_CORRELATION`, the id of the elaboration that its place runs, else
-  the place's own id;
+  the place's own id, unless the Boom that its repository binds takes none;
 - flume's own `FLUME_AGENT`, `FLUME_SECRET`, `FLUME_PLACE` and
   `FLUME_STAGE` ([the Claude Code plugin](/guides/claude-code/)).
 

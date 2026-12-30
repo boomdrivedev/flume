@@ -427,8 +427,10 @@ the profile names no origin for the place, or where the stage repeats.
 
 - **Its origin.** The launch names the place's origin once, and the
   place keeps it. With Boom it is `elaboration:<repository>/<place>`.
-  flume gives the origin after the stage's own text and before the way to
-  stop short, and says that it then waits on the person's round.
+  A Boom that takes a correlation id names each claim by the
+  `BOOM_CORRELATION` of the agent instead. After the stage's own text and
+  before the way to stop short, flume says which of the two names a claim,
+  and that it then waits on the person's round.
 - **Its wait.** Where the stage would end, its claims proposed and its
   agent quiet, or a conversation whose claims still wait at
   `flume finish`, flume hibernates its
@@ -447,12 +449,12 @@ the profile names no origin for the place, or where the stage repeats.
   `flume retry` starts it again.
 - **Send back** resumes the stage's own session with the person's
   notes, each with its claim, its paragraph and its words. The agent
-  answers each note with a new version under the same origin, and once
+  answers each note with a new version named the same way, and once
   it is quiet again the stage waits on the next round.
 - **Drop**, a reject that says neither, or a withdrawal by the author
   drops the place, `over/dropped`, with flume's words naming each act.
 - **No round of its own.** Where the store holds no version of the
-  origin, or only a round that ended before the stage began, the stage
+  place, or only a round that ended before the stage began, the stage
   ends short in flume's words naming the origin, and `flume retry`
   starts it again.
 

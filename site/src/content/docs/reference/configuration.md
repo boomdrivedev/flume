@@ -1127,7 +1127,8 @@ older than that, or none, is refused, naming the version found and the
 one needed. It names a place's origin `elaboration:<repository>/<place>`,
 the repository as Boom finds it for the repository's folder and the
 place's folder name, and reads the person's round on it with
-`boom wait --origin <origin> --timeout 0s` on the place's drive
+`boom wait --origin <origin> --timeout 0s` on the place's drive, and
+with `--correlation <id>` too where `boom wait --help` names that option
 ([a stage that proposes](/guides/kinds/#a-stage-that-proposes)). While a
 stage waits on a round, `flume host` watches the log of Boom's store of
 that drive, `boom/stores/boom_<drive>/eventlog.db` under
