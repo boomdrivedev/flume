@@ -1,7 +1,7 @@
 # sent-notes Specification
 
 ## Purpose
-How flume launches a kind again for the notes the person sent on what a place of that kind proposed: the origins it keeps on the host, its read of the sends at each watch, the place it launches for each noted origin, and its brief (`flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work`).
+How flume launches a kind again for the notes the person sent on what a place of that kind proposed: the origins it keeps on the host, its read of the sends at each watch, the place it launches for each noted origin, and its brief (`flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work`). In an elaboration, the notes go to the agent of its open place as one message, and a send after its close opens it again in a new place.
 
 ## Requirements
 

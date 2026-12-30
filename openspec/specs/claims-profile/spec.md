@@ -1,7 +1,7 @@
 # claims-profile Specification
 
 ## Purpose
-The claims seam's `boom` profile: how flume names a place's origin in Boom, reads the person's round on it with `boom wait`, and which boom it needs (`boom-wait-returns-when-the-persons-round-ends`, `a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+The claims seam's `boom` profile: how flume names a place's origin in Boom, reads the person's round on it with `boom wait`, and which boom it needs (`boom-wait-returns-when-the-persons-round-ends`, `a-stage-that-proposes-waits-on-the-persons-round-in-boom`). In an elaboration, the origin is the elaboration's id in each of its places, and the profile withdraws what still waits once it is closed.
 
 ## Requirements
 

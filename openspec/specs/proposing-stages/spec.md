@@ -1,7 +1,7 @@
 # proposing-stages Specification
 
 ## Purpose
-A stage whose kind says it proposes claims waits, where it would end, on the person's round on its place's origin, its agent asleep and its session kept. Accept ends the stage whose agent came to its end, send back resumes its own session with the notes, and drop drops its place (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`). A talk that goes on is told of each send back by a message, and no answer ends it (`a-stages-end-takes-the-policy-auto-or-manual`).
+A stage whose kind says it proposes claims waits, where it would end, on the person's round on its place's origin, its agent asleep and its session kept. Accept ends the stage whose agent came to its end, send back resumes its own session with the notes, and drop drops its place (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`). A talk that goes on is told of each send back by a message, and no answer ends it (`a-stages-end-takes-the-policy-auto-or-manual`). In an elaboration, a stage that delivers claims goes on so too: a send back resumes its session, an accept or a drop ends nothing, and the stage stands open until the elaboration is closed (`an-elaboration-stays-open-until-it-is-closed`).
 
 ## Requirements
 
