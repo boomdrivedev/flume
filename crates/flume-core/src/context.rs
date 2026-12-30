@@ -11,7 +11,7 @@
 //! (code-outside-a-profile-names-no-tool).
 
 use crate::settings::{with_drive, Resolved};
-use crate::{lock, Engine, RoomWanted};
+use crate::{lock, ContextSourceStatus, Engine, RoomWanted};
 use flume_seams::{
     Answered, ContextEntry, ContextGives, ContextRead, ContextSource, Given, HeldState, Layer,
     Phase, PlaceId, PlaceRecord, PromptPart, Seconds, Settings, Stage, TextFrom,
@@ -578,7 +578,56 @@ pub(crate) fn left_out_of(held: &HeldState, sources: &Sources) -> Vec<String> {
     }
 }
 
+/// The names of the sources that the stages of `held`'s place ask.
+fn asked_by<'a>(held: &'a HeldState, sources: &Named) -> BTreeSet<&'a str> {
+    let entries = listing(held).into_iter().flat_map(|(_, list)| list);
+    entries
+        .filter(|entry| matches!(stands(entry, &held.place, sources), Stands::Source(..)))
+        .map(ContextEntry::of)
+        .collect()
+}
+
 impl Engine {
+    /// Each source that the stages of `held`'s place ask of `sources`, as it
+    /// is set now; none where those could not be read, which
+    /// [`left_out_of`] says.
+    pub(crate) fn sources_asked(
+        &self,
+        held: &HeldState,
+        sources: &Sources,
+    ) -> Vec<ContextSourceStatus> {
+        let Ok(sources) = sources else {
+            return vec![];
+        };
+        let asked = asked_by(held, sources);
+        let mut each = self.sources_shown(sources);
+        each.retain(|source| asked.contains(source.name.as_str()));
+        each
+    }
+
+    /// Each of `sources` as it is set: by which file, and which program its
+    /// command's name finds now.
+    pub(crate) fn sources_shown(&self, sources: &Named) -> Vec<ContextSourceStatus> {
+        let hosts = self.host.context_sources();
+        let shown = |(name, (layer, source)): (&String, &(Layer, ContextSource))| {
+            let (run, file) = match &source.gives {
+                ContextGives::Command { run } => (run.clone(), None),
+                ContextGives::File { path, .. } => (vec![], Some(path.clone())),
+            };
+            let over = hosts.get(name).filter(|_| *layer == Layer::Repository);
+            ContextSourceStatus {
+                name: name.clone(),
+                program: run.first().and_then(|program| self.host.program(program)),
+                run,
+                file,
+                from: *layer,
+                set_in: source.set_in.clone(),
+                over: over.and_then(|host| host.set_in.clone()),
+            }
+        };
+        sources.iter().map(shown).collect()
+    }
+
     /// The sources of context that `repository` names at its default branch
     /// now, over those that its host names.
     pub(crate) fn sources_of(&self, repository: &str) -> Sources {

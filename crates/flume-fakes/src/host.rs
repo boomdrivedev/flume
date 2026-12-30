@@ -188,6 +188,8 @@ struct HostState {
     context: BTreeMap<String, ContextSource>,
     plugins: BTreeMap<String, String>,
     login: BTreeMap<String, String>,
+    /// The file that each program's name finds.
+    programs_found: BTreeMap<String, String>,
     /// What the sources declare of roles: each address's entry, each
     /// entry that declares nothing, and each roles file not read.
     roles: HostRoles,
@@ -346,6 +348,7 @@ impl Default for FakeHost {
                 context: BTreeMap::new(),
                 plugins: BTreeMap::new(),
                 login: BTreeMap::from([("HOME".to_string(), "/home/user".to_string())]),
+                programs_found: BTreeMap::new(),
                 roles: HostRoles::default(),
                 streams: BTreeMap::new(),
                 selectors: BTreeMap::new(),
@@ -597,6 +600,12 @@ impl FakeHost {
     /// `[agents]`.
     pub fn set_every_agent(&self, settings: Settings) {
         lock(&self.state).every_agent = settings;
+    }
+
+    /// The program `name` finds `file` in the login environment.
+    pub fn set_program(&self, name: &str, file: &str) {
+        let (name, file) = (name.into(), file.into());
+        lock(&self.state).programs_found.insert(name, file);
     }
 
     /// The source of context `name` that the host's configuration names.
@@ -1162,6 +1171,10 @@ impl Host for FakeHost {
 
     fn login(&self, name: &str) -> Option<String> {
         lock(&self.state).login.get(name).cloned()
+    }
+
+    fn program(&self, name: &str) -> Option<String> {
+        lock(&self.state).programs_found.get(name).cloned()
     }
 
     fn usage(&self, path: &str) -> Result<HostUsage, String> {

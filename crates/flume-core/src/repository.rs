@@ -59,6 +59,15 @@ pub struct RepositoryStatus {
     /// its default branch, and each its lock records from a host's
     /// source.
     pub kinds: Vec<KindLands>,
+    /// Each source of context that a stage there may ask, the repository's
+    /// own over the host's, with the file that sets it and the program that
+    /// its name finds
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<crate::ContextSourceStatus>,
+    /// Why the repository's sources could not be read, none where they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_unread: Option<String>,
     /// The copies of the repository that the merge queue it binds keeps,
     /// or the host's fetcher where it binds none, beside its binding, each
     /// with its age at the ask; none where it binds a merge queue flume
@@ -161,6 +170,7 @@ impl Engine {
             repository: repository.to_string(),
             merge_queue: self.merge_queue_bound(repository, &committed.binding),
             committed,
+            context: (self.sources_of(repository)).map(|sources| self.sources_shown(&sources)),
         }
     }
 
@@ -308,11 +318,17 @@ pub(crate) struct Committed {
     kinds: Vec<(String, Result<Kind, String>)>,
 }
 
+/// The sources of context that a repository and its host set, as they are read
+/// now, or why the repository's could not be. The host's file and its programs
+/// change with no commit, so each read of the part reads them.
+type ContextShown = Result<Vec<crate::ContextSourceStatus>, String>;
+
 /// A repository's part whose copies are still to read.
 pub(crate) struct HalfRead {
     pub repository: String,
     pub committed: Arc<Committed>,
     merge_queue: MergeQueueBound,
+    context: ContextShown,
 }
 
 impl HalfRead {
@@ -322,6 +338,7 @@ impl HalfRead {
             repository: self.repository,
             committed: self.committed,
             merge_queue: self.merge_queue,
+            context: self.context,
             copies,
             read_at,
         }
@@ -335,6 +352,7 @@ pub struct RepositoryPart {
     repository: String,
     pub(crate) committed: Arc<Committed>,
     merge_queue: MergeQueueBound,
+    context: ContextShown,
     copies: CopiesReading,
     pub(crate) read_at: Seconds,
 }
@@ -369,6 +387,8 @@ impl RepositoryPart {
             binding: committed.binding.clone(),
             merge_queue: self.merge_queue.clone(),
             kinds,
+            context: self.context.clone().unwrap_or_default(),
+            context_unread: self.context.as_ref().err().cloned(),
             copies: self.copies.copies.clone(),
             last_read: self.copies.last_read.clone(),
         }

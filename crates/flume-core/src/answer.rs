@@ -664,6 +664,12 @@ pub struct PlaceStatus {
     /// (a-launched-session-starts-with-what-its-stage-its-repository-and-its-work-name).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub context_left_out: Vec<String>,
+    /// Each source that the place's stages ask, by its name: the file that
+    /// sets it and the program that its name finds, so that a wrong one is
+    /// seen before a start fails of it
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_sources: Vec<ContextSourceStatus>,
     pub lands: bool,
     pub phase: Phase,
     /// Each readiness step's outcome and words.
@@ -2592,6 +2598,28 @@ pub struct StageStatus {
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<StageWait>,
+}
+
+/// A source of context as its repository, or its host, sets it: the file that
+/// sets it, by which layer, the command it runs with the file that its
+/// program's name finds in the login environment, or the text file it reads,
+/// and the file of the host's source of the same name that it stands over
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextSourceStatus {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run: Vec<String>,
+    /// None where the name finds no program, or the source runs none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    pub from: Layer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_in: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<String>,
 }
 
 /// The one reason that holds a stage that waits to start, tagged `on`: its

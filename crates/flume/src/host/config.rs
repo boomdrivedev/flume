@@ -6720,6 +6720,29 @@ label = "inception"
         }
     }
 
+    /// place-status's "The host's two files".
+    #[test]
+    fn a_hosts_source_names_the_file_that_sets_it() {
+        let scratch = Scratch::new("context-set-in");
+        let managed = scratch.write(
+            "config.toml",
+            "[context.claims]\nrun = [\"claims\"]\n[context.\"the style\"]\nrun = [\"style\"]\n",
+        );
+        let set_in = |config: &HostConfig, name: &str| config.context[name].set_in.clone();
+        let named = |path: &Path| Some(path.display().to_string());
+        let alone = HostConfig::read_layers(&managed, &managed.with_file_name("none")).unwrap();
+        assert_eq!(set_in(&alone, "claims"), named(&managed));
+        let local = scratch.write(
+            "config.local.toml",
+            "[context.\"the style\"]\nrun = [\"own\"]\n[context.mine]\nrun = [\"mine\"]\n",
+        );
+        let config = HostConfig::read_layers(&managed, &local).unwrap();
+        assert_eq!(config.configuration.local, LocalLayer::Taken);
+        assert_eq!(set_in(&config, "claims"), named(&managed));
+        assert_eq!(set_in(&config, "the style"), named(&local));
+        assert_eq!(set_in(&config, "mine"), named(&local));
+    }
+
     #[test]
     fn own_settings_set_locally_key_by_key() {
         // Each own setting and each file of every

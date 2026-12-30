@@ -930,7 +930,10 @@ impl Engine {
             goals: place.goals.as_ref().map(TextStatus::of),
             intent_brief: place.intent_brief.as_ref().map(TextStatus::of),
             rules: place.rules.clone(),
-            context_left_out: sources.map_or(vec![], |sources| left_out_of(held, &sources)),
+            context_left_out: (sources.as_ref())
+                .map_or(vec![], |sources| left_out_of(held, sources)),
+            context_sources: (sources.as_ref())
+                .map_or(vec![], |sources| self.sources_asked(held, sources)),
             params: place.params.clone(),
             lands: place.kind.lands,
             phase: held.phase.clone(),

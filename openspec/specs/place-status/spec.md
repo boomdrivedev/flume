@@ -1242,6 +1242,25 @@ For each entry of its stage's context, status SHALL give among a start's setting
 - **WHEN** the unit test `a_starts_context_line` forms an agent's settings with such an entry
 - **THEN** a line gives `context.2 = ` with those words and `(from repository)`
 
+### Requirement: Status gives where each source of context comes from
+
+For each source that a place's stages ask, status SHALL give its name, the file that sets it, the layer that does, and the command with the file that its program's name finds in the login environment, or that it finds none, or the text file it reads. For a repository that its ask names it SHALL give the same for every source of the repository and its host, and the host's file that a source stands over, or why they could not be read. It SHALL run no source's command.
+
+#### Scenario: Where each source comes from
+
+- **WHEN** the engine scenario "stage context: status gives each source's file and program" gives a source of the repository's over the host's of its name, and another of the host's whose program no name finds
+- **THEN** the place gives the one that its stage asks, with both files and the program's full path, the repository gives both, the second with no program, and once the repository's sources cannot be read it says why
+
+#### Scenario: The person's form of the sources
+
+- **WHEN** the unit test `a_repositorys_binding_its_merge_queue_and_its_kinds` forms a repository with three sources
+- **THEN** a line for each gives what runs or which file it reads, that a program was not found, and the file that sets it
+
+#### Scenario: The host's two files
+
+- **WHEN** the unit test `a_hosts_source_names_the_file_that_sets_it` reads a managed file, and then a local file over it that sets one source again and adds another
+- **THEN** each source names the file that sets it
+
 ### Requirement: Status names each entry of a context that nobody gives
 
 Status and a launch's answer SHALL name, for each stage of a place, each entry of its context that nobody gives, with why. The person's form SHALL give each on a line `starts without <stage>: <entry>, since <why>`.

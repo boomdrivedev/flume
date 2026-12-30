@@ -10,7 +10,7 @@ use super::agent_settings::{drive_variables, opened};
 use super::standing_roles::{an_end_for_ops, declares, ops_id, ops_run};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Act, Answer, Retry, RoomWanted, StageWait, WaitsOn};
+use flume_core::{Act, Answer, ContextSourceStatus, Retry, RoomWanted, StageWait, WaitsOn};
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 use serde_json::json;
@@ -72,6 +72,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "stage context: what could mend a source asks it at once",
             cites: &["28"],
             run: what_could_mend_a_source,
+        },
+        Scenario {
+            name: "stage context: status gives each source's file and program",
+            cites: &["28", "56"],
+            run: each_sources_file_and_program,
         },
         Scenario {
             name: "stage context: sources that cannot be read hold a stage that lists one",
@@ -1011,6 +1016,57 @@ fn an_entry_that_nobody_gives(_: &()) -> Outcome {
             format!("{ask}: left out, since its command printed nothing")
         )],
         "what status gives of it"
+    );
+    Ok(())
+}
+
+/// place-status's "Where each source comes from".
+fn each_sources_file_and_program(_: &()) -> Outcome {
+    let world = plan_and_fix();
+    let command = |run: &[&str], set_in: &str| ContextSource {
+        gives: ContextGives::Command {
+            run: run.iter().map(|word| word.to_string()).collect(),
+        },
+        plugin: None,
+        set_in: Some(set_in.into()),
+    };
+    let hosts = ["boom", "claims"].map(|name| (name, command(&[name], "/host/config.toml")));
+    for (name, source) in hosts {
+        world.host.set_context_source(name, source);
+    }
+    world.host.set_program("rules", "/opt/bin/rules");
+    let id = begins(&world, "plan", "one")?;
+    let boom = ContextSourceStatus {
+        name: "boom".into(),
+        run: vec!["rules".into(), COMMAND.into()],
+        program: Some("/opt/bin/rules".into()),
+        file: None,
+        from: Layer::Repository,
+        set_in: Some(".config/flume.toml".into()),
+        over: Some("/host/config.toml".into()),
+    };
+    ensure_eq!(
+        world.status(&id)?.context_sources,
+        vec![boom.clone()],
+        "the one source that the place's stages ask"
+    );
+    let claims = ContextSourceStatus {
+        name: "claims".into(),
+        run: vec!["claims".into()],
+        program: None,
+        file: None,
+        from: Layer::Host,
+        set_in: Some("/host/config.toml".into()),
+        over: None,
+    };
+    let read = world.engine().repository(REPOSITORY);
+    ensure_eq!(read.context, vec![boom, claims], "the repository's");
+    world.kinds.unreadable_context(REPOSITORY, "no table");
+    let read = world.engine().repository(REPOSITORY);
+    ensure_eq!(
+        (read.context, read.context_unread),
+        (vec![], Some("no table".to_string())),
+        "sources that cannot be read"
     );
     Ok(())
 }

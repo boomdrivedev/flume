@@ -389,8 +389,9 @@ fix--the-parser-reads-tabs · fix@1 · code · run 2 · waiting on an answer
 **`--binding`** gives, beside the places, the repository the command
 runs in, or the one `--repository` names, as it holds its default
 branch: the `[profiles]` table of its `.config/flume.toml`, the merge
-queue it binds and whether that queue lands the default branch, and each
-kind flume can run there, whether it lands and why a launch of it there
+queue it binds and whether that queue lands the default branch, each
+source of [context](/reference/configuration/#context) with the file
+that sets it and the program that its name finds, and each kind flume can run there, whether it lands and why a launch of it there
 would be refused. It reads the branch as the host's copy of `origin`
 last fetched it, else the repository's own, gives that copy's age, and
 fetches, writes and launches nothing. Where `origin` moved since, run
@@ -408,6 +409,7 @@ repository /src/app
     change: openspec
     merge_queue: none
   merge queue: not ready: .config/flume.toml at main (4f1c2a9) names no merge_queue in its [profiles]
+  context handbook: handbook print, running /opt/bin/handbook; set in .config/flume.toml
   kinds:
     flume/fix@1 lands; refused: the kind flume/fix@1 lands, and no merge queue lands it: …
 ```
