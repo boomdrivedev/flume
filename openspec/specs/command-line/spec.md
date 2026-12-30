@@ -675,12 +675,17 @@ flume host SHALL take a connection whose client closes after the hello as a reac
 
 ### Requirement: flume host says a panic in its core and goes on
 
-A panic in a call of flume host's core SHALL end that call alone. flume host SHALL say the panic's words where it says that call's refusal, and SHALL go on: its watch settles again, its lead runs again, and a client is answered a refusal (`a-residents-core-stays-synchronous-behind-a-tokio-edge`).
+A panic in a call of flume host's core SHALL end that call alone. flume host SHALL say the panic's words where it says that call's refusal, and SHALL go on: its watch settles again, its lead runs again, and a client is answered a refusal. One run of the lead SHALL say the same words once, whichever of its calls end with them (`a-residents-core-stays-synchronous-behind-a-tokio-edge`).
 
 #### Scenario: A settle that panics
 
 - **WHEN** the unit test `a_panic_in_the_core_is_said_and_the_watch_goes_on` runs flume host's watch over a core whose build panics, until its backstop's settle
 - **THEN** each settle is said not asked, naming the panic, and the watch ends only at its stop
+
+#### Scenario: A run of the lead that panics
+
+- **WHEN** the unit test `a_panic_in_the_lead_is_said_and_the_lead_goes_on` runs flume host's lead over a core whose build panics
+- **THEN** the run tries the moves, the live controls, the requests to merge, the requests to close and the members' messages, says the one panic once, and the lead still answers a read ask and ends only at its stop
 
 ### Requirement: flume host answers a read of one place
 

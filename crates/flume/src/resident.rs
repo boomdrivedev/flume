@@ -1535,8 +1535,9 @@ const LEADS: Duration = Duration::from_secs(flume_core::LOOKS_AGAIN);
 /// One run is in flight at a time. Every move heard while one runs makes
 /// one more run after it. A store that cannot be opened is said in one
 /// line while its words stand. It holds back no other store, and the next
-/// run opens it again. Each refusal of a run is one line of its own, and the
-/// next run tries again
+/// run opens it again. Each refusal of a run is one line of its own, words
+/// that several of its calls end with are said once, and the next run tries
+/// again
 /// (flume-host-does-a-members-move-once-while-its-question-takes-it,
 /// flume-host-does-each-live-control-and-each-host-answers-it,
 /// flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
@@ -1558,7 +1559,7 @@ pub async fn lead<K: Keeps>(
                 run_once(keeps, &mut unopened, &say).await;
                 each = Instant::now() + LEADS;
             }
-            Some(woke) => run_for(keeps, &woke, &say).await,
+            Some(woke) => run_for(keeps, &woke, &mut BTreeSet::new(), &say).await,
             None => {}
         }
         // The lead takes a waiting ask before a change. So changes that
@@ -1592,24 +1593,26 @@ pub async fn lead<K: Keeps>(
 /// One run of [`lead`] over every store. It opens the stores
 /// ([`open_once`]), does the members' moves with no answer, decides the
 /// offers, then does the live controls the host has not answered, and then the
-/// requests to merge. It says each failure in one
-/// line. An answer that a store refused is one such failure, and the next
-/// run answers it again.
+/// requests to merge. Each is tried whatever became of those before it. It
+/// says each failure in one line, and the same words once, since one cause
+/// can fail each of its calls. An answer that a store refused is one such
+/// failure, and the next run answers it again.
 async fn run_once<K: Keeps>(keeps: &K, unopened: &mut BTreeSet<String>, say: &Say) {
     open_once(keeps, unopened, say).await;
+    let mut said = BTreeSet::new();
     for woke in [
         Woke::Moves(None),
         Woke::Offers(None),
         Woke::Controls(None),
         Woke::Merges(None),
     ] {
-        run_for(keeps, &woke, say).await;
+        run_for(keeps, &woke, &mut said, say).await;
     }
 }
 
 /// One run of [`lead`] over what `woke` names alone. It says each refusal in
-/// one line.
-async fn run_for<K: Keeps>(keeps: &K, woke: &Woke, say: &Say) {
+/// one line, but none whose words `said` holds, and adds what it says there.
+async fn run_for<K: Keeps>(keeps: &K, woke: &Woke, said: &mut BTreeSet<String>, say: &Say) {
     let done = match woke {
         Woke::Every => return,
         Woke::Moves(of) => keeps.moves(of.as_deref()).await,
@@ -1618,7 +1621,10 @@ async fn run_for<K: Keeps>(keeps: &K, woke: &Woke, say: &Say) {
         Woke::Merges(of) => keeps.merges(of.as_deref()).await,
     };
     for why in done.err().unwrap_or_default() {
-        say(&format!("{why}; tried again within a minute"));
+        if !said.contains(&why) {
+            say(&format!("{why}; tried again within a minute"));
+            said.insert(why);
+        }
     }
 }
 
@@ -6579,7 +6585,7 @@ mod tests {
             loop {
                 let woke = futures::FutureExt::now_or_never(keeps.moved(&stop));
                 let woke = woke.expect("the control wakes the lead");
-                run_for(&keeps, &woke, &say).await;
+                run_for(&keeps, &woke, &mut BTreeSet::new(), &say).await;
                 if matches!(woke, Woke::Controls(_)) {
                     break;
                 }
@@ -6911,12 +6917,17 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_panic_in_the_lead_is_said_and_the_lead_goes_on() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let said: Arc<Mutex<Vec<String>>> = Arc::default();
         let saying = said.clone();
         let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.to_string()));
         let tasks = Tasks::new();
-        let build: Build =
-            Arc::new(|| -> Result<flume_core::Engine, String> { panic!("a core that panics") });
+        let built = Arc::new(AtomicUsize::new(0));
+        let building = built.clone();
+        let build: Build = Arc::new(move || -> Result<flume_core::Engine, String> {
+            building.fetch_add(1, Ordering::SeqCst);
+            panic!("a core that panics")
+        });
         let opened = Arc::new(Opened::default());
         opened.fill(flume_core::drive::LOCAL_DRIVE, Ok(Arc::new(Panics)));
         let keeps = DriveLead::new(build, no_folders(), tasks.clone(), opened);
@@ -6933,10 +6944,11 @@ mod tests {
                 })
                 .count()
         };
-        // The first run of the lead does the moves, the live controls and the
-        // requests to merge, each on a core that panics, and the lead says
-        // each panic. A read ask builds no core for a place, and gets the
-        // store's panic as a refusal.
+        // The first run of the lead does the moves, the live controls, the
+        // requests to merge, the requests to close and the members' messages,
+        // each on a core that panics, and the lead says the one panic once. A
+        // read ask builds no core for a place, and gets the store's panic as a
+        // refusal.
         for _ in 0..2 {
             let (answer, answered) = oneshot::channel();
             asks.send(LeadAsk::Read(answer)).unwrap();
@@ -6945,8 +6957,13 @@ mod tests {
                 .expect("the lead answers the read ask")
                 .unwrap_err();
             assert_eq!(refused, "the core panicked: a store that panics");
-            assert_eq!(kept(&said), 3, "{:?}", said.lock().unwrap());
+            assert_eq!(kept(&said), 1, "{:?}", said.lock().unwrap());
         }
+        // Each opening of the stores, one in the run and one at each read ask,
+        // builds a core too, to read which drives the held places name.
+        let (tried, opened) = (5, 3);
+        let built = built.load(Ordering::SeqCst);
+        assert_eq!(built, tried + opened, "the run tried each of its calls");
         tasks.token().cancel();
         leading
             .await
