@@ -1,0 +1,878 @@
+ plugin does, how to use it, and any setup it needs, in at least 40 words. A README at the repository root also counts for a plugin in a sub-folder.
+      plugin-claude:validate | 
+      plugin-claude:validate | ⚠ Found 1 plugin directory warning:
+      plugin-claude:validate | 
+      plugin-claude:validate |   ❯ .claude-plugin/plugin.json icon: No icon (ICON_MISSING). No icon found in the plugin. The validator looked for `icon` in plugin.json and for a file at .claude-plugin/icon.png or .svg, assets/icon.png or .svg, or a similar path.
+      plugin-claude:validate |     Fix: Add a square PNG to the plugin folder at .claude-plugin/icon.png, or set `icon` in plugin.json to the path of a square PNG or JPEG in the plugin: 512 to 2048 px on each side, under 2 MB. SVG and WebP are not accepted. That file may become the listing icon only once: the first time the plugin is saved or submitted in the developer portal. Adding or changing it later does not change the icon.
+      plugin-claude:validate | 
+      plugin-claude:validate | About these checks:
+      plugin-claude:validate | 
+      plugin-claude:validate |   ❯ hooks/hooks.json names a hooks module (a code file listed under `modules`). The plugin directory has rules of its own for such code, and these checks apply none of them, so passing here does not mean the directory accepts the plugin. The developer portal's own validation applies those rules.
+      plugin-claude:validate | 
+      plugin-claude:validate | These plugin directory checks do not change the result below. To fail on problems the directory refuses a submission for, run this command with --profile directory.
+      plugin-claude:validate | 
+      plugin-claude:validate | The directory also runs a safety scan and a policy review that this command does not.
+      plugin-claude:validate | 
+      plugin-claude:validate | Digest: sha256-OpOW18F/HZxD5UGbXK/Fcc1PlWbFAcwxjdOMyHGAjyw=
+      plugin-claude:validate | 
+      plugin-claude:validate | ✔ Validation passed
+        plugin-claude:format | traversed 30 files
+        plugin-claude:format | emitted 11 files for processing
+        plugin-claude:format | formatted 11 files (0 changed) in 1.246s
+▮▮▮▮ plugin-claude:validate (cached, 1ms, 762d4fed)
+▮▮▮▮ plugin-claude:format (cached, 9faa3d3c)
+▮▮▮▮ plugin-claude:typecheck (cached, 9489be31)
+[ WARN 2026-12-29 22:24:05.171] moon_actions::actions::install_dependencies  No internet connection, skipping dependency install  root="" toolchain_id="rust"
+                 events:lint | Blocking waiting for file lock on build directory
+                 events:lint |     Checking serde_core v1.0.229
+                 events:lint |     Checking smallvec v1.16.4
+                 events:lint |     Checking unicode-ident v1.0.27
+                 events:lint |     Checking semver v1.0.28
+                 events:lint |     Checking parking_lot_core v0.9.12
+                 events:lint |     Checking proc-macro2 v1.0.107
+                 events:lint |     Checking version-ranges v0.1.3
+                 events:lint |     Checking parking_lot v0.12.5
+                 events:lint |     Checking fancy-regex v0.20.2
+                 events:lint |     Checking quote v1.0.47
+                 events:lint |     Checking jsonschema-regex v0.61.2
+                 events:lint |     Checking syn v3.0.10
+                 events:lint |     Checking dyn-clone v1.0.20
+                 events:lint |     Checking getrandom v0.4.3
+                 events:lint |     Checking regress v0.12.0
+                 events:lint |     Checking log v0.4.35
+                 events:lint |     Checking codespace v0.1.1
+                 events:lint |     Checking heck v0.5.0
+                 events:lint |     Checking tempfile v3.27.0
+                 events:lint |     Checking tokio v1.54.1
+                 events:lint |     Checking prettyplease v0.3.0
+                 events:lint |     Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                 events:lint |     Checking weir-branch v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                 events:lint |     Checking serde v1.0.229
+                 events:lint |     Checking serde_json v1.0.154
+                 events:lint |     Checking toml_datetime v1.1.2+spec-1.1.0
+                 events:lint |     Checking serde_spanned v1.1.2
+                 events:lint |     Checking toml v1.1.8+spec-1.1.0
+                 events:lint |     Checking ahash v0.8.12
+                 events:lint |     Checking fluent-uri v0.4.1
+                 events:lint |     Checking email_address v0.2.9
+                 events:lint |     Checking jsonschema-value v0.60.2
+                 events:lint |     Checking jsonschema-value v0.61.2
+                 events:lint |     Checking schemars v0.8.22
+                 events:lint |     Checking referencing v0.60.2
+                 events:lint |     Checking referencing v0.61.2
+                 events:lint |     Checking weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                 events:lint |     Checking jsonschema v0.60.2
+                 events:lint |     Checking jsonschema v0.61.2
+                 events:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                 events:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                 events:lint |     Checking weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                 events:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                 events:lint |     Checking flume-events v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F273/crates/flume-events)
+                 events:lint |     Checking weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                 events:lint |     Checking typespace v0.1.4
+                 events:lint |     Checking typify-impl v0.10.2
+                 events:lint |     Checking typify v0.10.2
+                 events:lint |     Checking weir-schema v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                 events:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 30s
+▮▮▮▮ nix:lint (cached, 1ms, 30cad701)
+▮▮▮▮ nix:format (cached, cf9cd61e)
+       plugin-herdr:manifest | the manifest reads as herdr reads it
+▮▮▮▮ plugin-herdr:manifest (cached, 1ms, 4a83e48a)
+▮▮▮▮ plugin-herdr:lint (cached, ecb2063f)
+▮▮▮▮ core:lint (71581b19)
+▮▮▮▮ core:format (f2971cff)
+▮▮▮▮ events:lint (cached, 63ea70d2)
+▮▮▮▮ events:format (cached, 26e70e96)
+     events:schema-generated | schema-generated: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F273/crates/flume-events/src/generated is what weir writes from the pinned schema
+     events:schema-generated | schema-generated: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F273/crates/flume-events/src/generated-host is what weir writes from the pinned schema
+▮▮▮▮ events:schema-generated (cached, 971d6b88)
+▮▮▮▮ seams:lint (cached, 3e8b8b74)
+                  seams:lint | Blocking waiting for file lock on build directory
+                  seams:lint |     Checking flume-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F273/crates/flume-seams)
+                  seams:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 17.81s
+▮▮▮▮ root:format (4579e060)
+                   core:lint |    Compiling proc-macro2 v1.0.107
+                   core:lint |    Compiling quote v1.0.47
+                   core:lint |    Compiling unicode-ident v1.0.27
+                   core:lint |    Compiling version_check v0.9.5
+                   core:lint |    Compiling libc v0.2.191
+                   core:lint |     Checking typenum v1.20.1
+                   root:lint | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore = 0.0.0'
+                   root:lint |  ├ livestore v0.0.0
+                   root:lint |    ├── flume v0.0.0
+                   root:lint |    └── weir-resident v0.0.0
+                   root:lint |        ├── flume v0.0.0 (*)
+                   root:lint |        └── weir-ledger v0.0.0
+                   root:lint |            └── flume v0.0.0 (*)
+                   root:lint | 
+                   root:lint | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-core = 0.0.0'
+                   root:lint |  ├ livestore-core v0.0.0
+                   root:lint |    ├── flume v0.0.0
+                   root:lint |    ├── livestore v0.0.0
+                   root:lint |    │   ├── flume v0.0.0 (*)
+                   root:lint |    │   └── weir-resident v0.0.0
+                   root:lint |    │       ├── flume v0.0.0 (*)
+                   root:lint |    │       └── weir-ledger v0.0.0
+                   root:lint |    │           └── flume v0.0.0 (*)
+                   root:lint |    ├── livestore-schema v0.0.0
+                   root:lint |    │   ├── flume v0.0.0 (*)
+                   root:lint |    │   ├── flume-events v0.0.0
+                   root:lint |    │   │   ├── flume v0.0.0 (*)
+                   root:lint |    │   │   ├── flume-core v0.0.0
+                   root:lint |    │   │   │   ├── flume v0.0.0 (*)
+                   root:lint |    │   │   │   └── flume-conformance v0.0.0
+                   root:lint |    │   │   │       └── (dev) flume v0.0.0 (*)
+                   root:lint |    │   │   ├── flume-fakes v0.0.0
+                   root:lint |    │   │   │   ├── (dev) flume v0.0.0 (*)
+                   root:lint |    │   │   │   ├── flume-conformance v0.0.0 (*)
+                   root:lint |    │   │   │   └── (dev) flume-core v0.0.0 (*)
+                   root:lint |    │   │   └── flume-seams v0.0.0
+                   root:lint |    │   │       ├── flume v0.0.0 (*)
+                   root:lint |    │   │       ├── flume-conformance v0.0.0 (*)
+                   root:lint |    │   │       ├── flume-core v0.0.0 (*)
+                   root:lint |    │   │       └── flume-fakes v0.0.0 (*)
+                   root:lint |    │   ├── flume-host-socket v0.0.0
+                   root:lint |    │   │   └── flume v0.0.0 (*)
+                   root:lint |    │   ├── livestore v0.0.0 (*)
+                   root:lint |    │   ├── livestore-sqlite v0.0.0
+                   root:lint |    │   │   ├── flume v0.0.0 (*)
+                   root:lint |    │   │   ├── livestore v0.0.0 (*)
+                   root:lint |    │   │   ├── livestore-sync v0.0.0
+                   root:lint |    │   │   │   ├── livestore v0.0.0 (*)
+                   root:lint |    │   │   │   ├── livestore-sync-cf v0.0.0
+                   root:lint |    │   │   │   │   └── weir-resident v0.0.0 (*)
+                   root:lint |    │   │   │   └── weir-resident v0.0.0 (*)
+                   root:lint |    │   │   └── weir-resident v0.0.0 (*)
+                   root:lint |    │   ├── livestore-sync v0.0.0 (*)
+                   root:lint |    │   ├── weir-ledger v0.0.0 (*)
+                   root:lint |    │   └── weir-resident v0.0.0 (*)
+                   root:lint |    ├── livestore-sqlite v0.0.0 (*)
+                   root:lint |    ├── livestore-sync v0.0.0 (*)
+                   root:lint |    ├── livestore-sync-cf v0.0.0 (*)
+                   root:lint |    └── weir-resident v0.0.0 (*)
+                   root:lint | 
+                   root:lint | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-macros = 0.0.0'
+                   root:lint |  ├ livestore-macros v0.0.0
+                   root:lint |    └── livestore-schema v0.0.0
+                   root:lint |        ├── flume v0.0.0
+                   root:lint |        ├── flume-events v0.0.0
+                   root:lint |        │   ├── flume v0.0.0 (*)
+                   root:lint |        │   ├── flume-core v0.0.0
+                   root:lint |        │   │   ├── flume v0.0.0 (*)
+                   root:lint |        │   │   └── flume-conformance v0.0.0
+                   root:lint |        │   │       └── (dev) flume v0.0.0 (*)
+                   root:lint |        │   ├── flume-fakes v0.0.0
+                   root:lint |        │   │   ├── (dev) flume v0.0.0 (*)
+                   root:lint |        │   │   ├── flume-conformance v0.0.0 (*)
+                   root:lint |        │   │   └── (dev) flume-core v0.0.0 (*)
+                   root:lint |        │   └── flume-seams v0.0.0
+                   root:lint |        │       ├── flume v0.0.0 (*)
+                   root:lint |        │       ├── flume-conformance v0.0.0 (*)
+                   root:lint |        │       ├── flume-core v0.0.0 (*)
+                   root:lint |        │       └── flume-fakes v0.0.0 (*)
+                   root:lint |        ├── flume-host-socket v0.0.0
+                   root:lint |        │   └── flume v0.0.0 (*)
+                   root:lint |        ├── livestore v0.0.0
+                   root:lint |        │   ├── flume v0.0.0 (*)
+                   root:lint |        │   └── weir-resident v0.0.0
+                   root:lint |        │       ├── flume v0.0.0 (*)
+                   root:lint |        │       └── weir-ledger v0.0.0
+                   root:lint |        │           └── flume v0.0.0 (*)
+                   root:lint |        ├── livestore-sqlite v0.0.0
+                   root:lint |        │   ├── flume v0.0.0 (*)
+                   root:lint |        │   ├── livestore v0.0.0 (*)
+                   root:lint |        │   ├── livestore-sync v0.0.0
+                   root:lint |        │   │   ├── livestore v0.0.0 (*)
+                   root:lint |        │   │   ├── livestore-sync-cf v0.0.0
+                   root:lint |        │   │   │   └── weir-resident v0.0.0 (*)
+                   root:lint |        │   │   └── weir-resident v0.0.0 (*)
+                   root:lint |        │   └── weir-resident v0.0.0 (*)
+                   root:lint |        ├── livestore-sync v0.0.0 (*)
+                   root:lint |        ├── weir-ledger v0.0.0 (*)
+                   root:lint |        └── weir-resident v0.0.0 (*)
+                   root:lint | 
+                   root:lint | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-schema = 0.0.0'
+                   root:lint |  ├ livestore-schema v0.0.0
+                   root:lint |    ├── flume v0.0.0
+                   root:lint |    ├── flume-events v0.0.0
+                   root:lint |    │   ├── flume v0.0.0 (*)
+                   root:lint |    │   ├── flume-core v0.0.0
+                   root:lint |    │   │   ├── flume v0.0.0 (*)
+                   root:lint |    │   │   └── flume-conformance v0.0.0
+                   root:lint |    │   │       └── (dev) flume v0.0.0 (*)
+                   root:lint |    │   ├── flume-fakes v0.0.0
+                   root:lint |    │   │   ├── (dev) flume v0.0.0 (*)
+                   root:lint |    │   │   ├── flume-conformance v0.0.0 (*)
+                   root:lint |    │   │   └── (dev) flume-core v0.0.0 (*)
+                   root:lint |    │   └── flume-seams v0.0.0
+                   root:lint |    │       ├── flume v0.0.0 (*)
+                   root:lint |    │       ├── flume-conformance v0.0.0 (*)
+                   root:lint |    │       ├── flume-core v0.0.0 (*)
+                   root:lint |    │       └── flume-fakes v0.0.0 (*)
+                   root:lint |    ├── flume-host-socket v0.0.0
+                   root:lint |    │   └── flume v0.0.0 (*)
+                   root:lint |    ├── livestore v0.0.0
+                   root:lint |    │   ├── flume v0.0.0 (*)
+                   root:lint |    │   └── weir-resident v0.0.0
+                   root:lint |    │       ├── flume v0.0.0 (*)
+                   root:lint |    │       └── weir-ledger v0.0.0
+                   root:lint |    │           └── flume v0.0.0 (*)
+                   root:lint |    ├── livestore-sqlite v0.0.0
+                   root:lint |    │   ├── flume v0.0.0 (*)
+                   root:lint |    │   ├── livestore v0.0.0 (*)
+                   root:lint |    │   ├── livestore-sync v0.0.0
+                   root:lint |    │   │   ├── livestore v0.0.0 (*)
+                   root:lint |    │   │   ├── livestore-sync-cf v0.0.0
+                   root:lint |    │   │   │   └── weir-resident v0.0.0 (*)
+                   root:lint |    │   │   └── weir-resident v0.0.0 (*)
+                   root:lint |    │   └── weir-resident v0.0.0 (*)
+                   root:lint |    ├── livestore-sync v0.0.0 (*)
+                   root:lint |    ├── weir-ledger v0.0.0 (*)
+                   root:lint |    └── weir-resident v0.0.0 (*)
+                   root:lint | 
+                   root:lint | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sqlite = 0.0.0'
+                   root:lint |  ├ livestore-sqlite v0.0.0
+                   root:lint |    ├── flume v0.0.0
+                   root:lint |    ├── livestore v0.0.0
+                   root:lint |    │   ├── flume v0.0.0 (*)
+                   root:lint |    │   └── weir-resident v0.0.0
+                   root:lint |    │       ├── flume v0.0.0 (*)
+                   root:lint |    │       └── weir-ledger v0.0.0
+                   root:lint |    │           └── flume v0.0.0 (*)
+                   root:lint |    ├── livestore-sync v0.0.0
+                   root:lint |    │   ├── livestore v0.0.0 (*)
+                   root:lint |    │   ├── livestore-sync-cf v0.0.0
+                   root:lint |    │   │   └── weir-resident v0.0.0 (*)
+                   root:lint |    │   └── weir-resident v0.0.0 (*)
+                   root:lint |    └── weir-resident v0.0.0 (*)
+                   root:lint | 
+                   root:lint | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sync = 0.0.0'
+                   root:lint |  ├ livestore-sync v0.0.0
+                   root:lint |    ├── livestore v0.0.0
+                   root:lint |    │   ├── flume v0.0.0
+                   root:lint |    │   └── weir-resident v0.0.0
+                   root:lint |    │       ├── flume v0.0.0 (*)
+                   root:lint |    │       └── weir-ledger v0.0.0
+                   root:lint |    │           └── flume v0.0.0 (*)
+                   root:lint |    ├── livestore-sync-cf v0.0.0
+                   root:lint |    │   └── weir-resident v0.0.0 (*)
+                   root:lint |    └── weir-resident v0.0.0 (*)
+                   root:lint | 
+                   root:lint | warning[no-license-field]: license expression was not specified in manifest for crate 'livestore-sync-cf = 0.0.0'
+                   root:lint |  ├ livestore-sync-cf v0.0.0
+                   root:lint |    └── weir-resident v0.0.0
+                   root:lint |        ├── flume v0.0.0
+                   root:lint |        └── weir-ledger v0.0.0
+                   root:lint |            └── flume v0.0.0 (*)
+▮▮▮▮ core:format (678ms, f2971cff)
+                   root:lint | licenses ok
+▮▮▮▮ root:lint (cached, 164f8a99)
+            root:marketplace | Validating marketplace manifest: /private/tmp/sluice-501/65bbd268bb/e001851031/flume-validate.8bS9Nf/copy/.claude-plugin/marketplace.json
+            root:marketplace | 
+            root:marketplace | ✔ Validation passed
+▮▮▮▮ root:marketplace (cached, 1ms, 5d8ab0c6)
+                   core:lint |    Compiling generic-array v0.14.7
+▮▮▮▮ root:openspec (1393cc29)
+                   core:lint |     Checking zeroize v1.9.2
+                   core:lint |     Checking cfg-if v1.0.5
+               root:openspec | specs: 94, each valid under openspec validate --strict
+                   core:lint |     Checking subtle v2.6.1
+                   core:lint |     Checking const-oid v0.9.6
+                   core:lint |     Checking crypto-common v0.1.7
+                   core:lint |     Checking block-buffer v0.10.4
+                   core:lint |    Compiling serde_core v1.0.229
+                   core:lint |    Compiling autocfg v1.5.1
+                   core:lint |     Checking digest v0.10.7
+                   core:lint |    Compiling num-traits v0.2.19
+                   core:lint |    Compiling serde v1.0.229
+                   core:lint |    Compiling syn v2.0.119
+                   core:lint |    Compiling syn v3.0.10
+                   core:lint |     Checking memchr v2.8.3
+                   core:lint |     Checking rand_core v0.6.4
+                   core:lint |    Compiling serde_derive v1.0.229
+                   core:lint |     Checking once_cell v1.21.4
+                   core:lint |     Checking allocator-api2 v0.2.21
+                   core:lint |    Compiling zmij v1.0.23
+               root:openspec | changes: 1 open, each valid under openspec validate --strict and archiving to specs that pass it
+                   core:lint |     Checking foldhash v0.2.0
+                   core:lint |     Checking equivalent v1.0.3
+▮▮▮▮ root:openspec (1s 506ms, 1393cc29)
+▮▮▮▮ root:release (3d703493)
+                   core:lint |     Checking hashbrown v0.17.1
+                   core:lint |     Checking cpufeatures v0.2.17
+                   core:lint |    Compiling serde_json v1.0.154
+                   core:lint |    Compiling heck v0.5.0
+                   core:lint |     Checking sha2 v0.10.9
+                   core:lint |     Checking indexmap v2.14.2
+                   core:lint |     Checking num-integer v0.1.47
+                   core:lint |     Checking regex-syntax v0.8.11
+                   core:lint |    Compiling strsim v0.11.1
+                   core:lint |    Compiling fnv v1.0.7
+                   core:lint |     Checking itoa v1.0.18
+                   core:lint |    Compiling ident_case v1.0.1
+                   core:lint |     Checking ff v0.13.1
+                   core:lint |    Compiling darling_core v0.20.11
+                   core:lint |     Checking der v0.7.10
+                root:release | release: .config/timber.toml declares flume, of no output, whose paths hold each input of nix:build, the plugins and the marketplace, and site, of flume-site.tar.gz, whose paths hold each input of site:release, with flume's bump, timber.yml as its signer main and sluice.yml as its signer forge; .github/workflows holds sluice.yml, sluice-pr.yml and timber.yml alone, timber.yml one job of one step; and HEAD reaches v0.55.0
+                   core:lint |    Compiling semver v1.0.28
+                   core:lint |    Compiling getrandom v0.3.4
+▮▮▮▮ root:release (1s 2ms, 3d703493)
+▮▮▮▮ seams:format (cached, e86c26a4)
+▮▮▮▮ host-socket:format (cached, b9fe75b2)
+▮▮▮▮ fakes:format (cached, 9292a8d4)
+                  fakes:lint | Blocking waiting for file lock on build directory
+                  fakes:lint |     Checking flume-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F273/crates/flume-fakes)
+                  fakes:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 15s
+                   core:lint |    Compiling zerocopy v0.8.63
+            host-socket:lint | Blocking waiting for file lock on build directory
+            host-socket:lint |     Checking flume-host-socket v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F273/crates/flume-host-socket)
+            host-socket:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.44s
+                root:commits | [32;1mINFO [0m [1m[90mgit_cliff[39m[0m > Using configuration from: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/cliff.toml
+▮▮▮▮ fakes:lint (cached, 61f60ec4)
+host-socket:schema-generated | schema-generated: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fmain+2F273/crates/flume-host-socket/src/generated is what weir writes from the pinned schema
+▮▮▮▮ host-socket:schema-generated (cached, b7986710)
+▮▮▮▮ host-socket:lint (cached, 2229e7b1)
+▮▮▮▮ root:commits (a42716e3)
+                   core:lint |     Checking base16ct v0.2.0
+                   core:lint |     Checking sec1 v0.7.3
+                   core:lint |    Compiling rustc_version v0.4.1
+                   core:lint |    Compiling darling_macro v0.20.11
+                   core:lint |     Checking group v0.13.0
+                   core:lint |     Checking num-bigint v0.4.8
+                   core:lint |     Checking aho-corasick v1.1.5
+                   core:lint |     Checking signature v2.2.0
+                   core:lint |     Checking crypto-bigint v0.5.5
+                   core:lint |    Compiling ahash v0.8.12
+                   core:lint |    Compiling parking_lot_core v0.9.12
+                   core:lint |    Compiling ref-cast v1.0.27
+                   core:lint |     Checking elliptic-curve v0.13.8
+                   core:lint |    Compiling darling v0.20.11
+                   core:lint |     Checking regex-automata v0.4.18
+                   core:lint |     Checking num-rational v0.4.2
+                   core:lint |    Compiling curve25519-dalek v4.1.3
+                   core:lint |     Checking num-iter v0.1.46
+                   core:lint |     Checking num-complex v0.4.6
+                 root:format | traversed 3067 files
+                 root:format | emitted 836 files for processing
+                 root:format | formatted 836 files (0 changed) in 2.864s
+                   core:lint |    Compiling ref-cast-impl v1.0.27
+                   core:lint |     Checking hmac v0.12.1
+                   core:lint |     Checking hybrid-array v0.4.15
+                   core:lint |     Checking base64ct v1.8.3
+                   core:lint |     Checking smallvec v1.16.4
+                   core:lint |     Checking scopeguard v1.2.0
+                   core:lint |     Checking lock_api v0.4.14
+                   core:lint |     Checking pem-rfc7468 v0.7.0
+                   core:lint |     Checking rfc6979 v0.4.0
+                   core:lint |     Checking num v0.4.3
+                   core:lint |    Compiling derive_builder_core v0.20.2
+                   core:lint |     Checking inout v0.1.4
+                   core:lint |     Checking borrow-or-share v0.2.4
+                   core:lint |     Checking bit-vec v0.8.0
+                   core:lint |    Compiling jsonschema-value v0.60.2
+                   core:lint |    Compiling unicode-general-category v1.1.0
+                   core:lint |     Checking fluent-uri v0.4.1
+                   core:lint |     Checking bit-set v0.8.0
+                   core:lint |     Checking cipher v0.4.4
+▮▮▮▮ root:format (5s 146ms, 4579e060)
+                   core:lint |    Compiling derive_builder_macro v0.20.2
+▮▮▮▮ root:commits (1s 965ms, a42716e3)
+▮▮▮▮ root:fence (7b9ea3b5)
+                   core:lint |     Checking fraction v0.17.0
+▮▮▮▮ conformance:lint (551e6e4c)
+                  root:fence | Running 10 tests
+                  root:fence | 
+                  root:fence | ----------- Case Details -----------
+                  root:fence | PASS own-schema  ......
+                  root:fence | PASS no-hold-of-work  ...............
+                  root:fence | PASS git-remote-calls-rust  ..............
+                  root:fence | PASS git-remote-calls-bash  ........
+                  root:fence | PASS git-remote-calls-yaml  .....
+                  root:fence | PASS git-remote-calls-nix  ....
+                  root:fence | PASS git-remote-calls-typescript  ....
+                  root:fence | PASS git-remote-calls-tsx  ..
+                  root:fence | PASS git-remote-calls-javascript  ..
+                  root:fence | PASS git-remote-calls-python  .....
+                  root:fence | 
+                  root:fence | test result: ok. 10 passed; 0 failed;
+                   core:lint |     Checking ecdsa v0.16.9
+                   core:lint |     Checking ssh-encoding v0.2.0
+                   core:lint |     Checking parking_lot v0.12.5
+                  root:fence | error[no-hold-of-work]: work has no hold, and this names one
+                  root:fence |     ┌─ crates/flume-conformance/src/engine/launch_offers.rs:677:27
+                  root:fence |     │
+                  root:fence | 677 │             |offer| offer.hold_submission = true,
+                  root:fence |     │                           ^^^^^^^^^^^^^^^
+                  root:fence |     │
+                  root:fence |     = A stage waits by its kind's wait, and a submission on its merge queue, its
+                  root:fence |       policy or a question to the caller
+                  root:fence |       (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+                  root:fence |       added to this rule's ignores in .config/ast-grep/rules/no-hold-of-work.yml,
+                  root:fence |       saying why.
+                  root:fence | 
+                   core:lint |     Checking crypto-common v0.2.2
+                   core:lint |     Checking block-buffer v0.12.1
+                   core:lint |     Checking regex v1.13.1
+                   core:lint |     Checking primeorder v0.13.6
+                   core:lint |     Checking ed25519 v2.2.3
+                   core:lint |    Compiling strum_macros v0.27.2
+                  root:fence | Error: 1 error(s) found in code.
+                  root:fence | Help: Scan succeeded and found error level diagnostics in the codebase.
+                  root:fence | 
+                   core:lint |    Compiling strum_macros v0.28.0
+▮▮▮▮ root:fence (467ms, 7b9ea3b5)
+▮▮▮▮ conformance:format (416d5f05)
+                   core:lint |     Checking micromap v0.3.0
+                   core:lint |     Checking jiff-core v0.1.8
+                   core:lint |     Checking base64 v0.22.1
+                   core:lint |     Checking outref v0.5.2
+            conformance:lint |     Blocking waiting for file lock on build directory
+                   core:lint |     Checking winnow v1.0.4
+                   core:lint |     Checking const-oid v0.10.2
+                   core:lint |     Checking percent-encoding v2.3.2
+                   core:lint |     Checking num-cmp v0.1.0
+               nix:typecheck | nix: typecheck: every case holds
+                   core:lint |     Checking vsimd v0.8.0
+                   core:lint |     Checking bytecount v0.6.9
+▮▮▮▮ nix:typecheck (6s 490ms, 03170c37)
+                   core:lint |     Checking uuid-simd v0.8.0
+▮▮▮▮ flume:lint (0ab123b4)
+                   core:lint |     Checking referencing v0.60.2
+                   core:lint |     Checking digest v0.11.3
+▮▮▮▮ conformance:format (750ms, 416d5f05)
+                   core:lint |     Checking strum v0.27.2
+                   core:lint |     Checking toml_parser v1.1.5+spec-1.1.0
+                   core:lint |     Checking strum v0.28.0
+▮▮▮▮ flume:format (e17bc81e)
+                   core:lint |     Checking jiff v0.2.46
+                   core:lint |     Checking p256 v0.13.2
+                  flume:lint |     Blocking waiting for file lock on build directory
+                   core:lint |     Checking ed25519-dalek v2.2.0
+                   core:lint |     Checking derive_builder v0.20.2
+                   core:lint |     Checking ssh-cipher v0.2.0
+                   core:lint |     Checking fancy-regex v0.19.2
+                   core:lint |     Checking email_address v0.2.9
+                   core:lint |     Checking jsonschema-regex v0.60.2
+                   core:lint |     Checking serde_spanned v1.1.2
+                   core:lint |     Checking toml_datetime v1.1.2+spec-1.1.0
+                   core:lint |     Checking cpufeatures v0.3.1
+                   core:lint |     Checking time-core v0.1.9
+                   core:lint |     Checking num-conv v0.2.2
+                   core:lint |     Checking data-encoding v2.11.1
+                   core:lint |     Checking toml_writer v1.2.0+spec-1.1.0
+                   core:lint |     Checking powerfmt v0.2.1
+                   core:lint |     Checking deranged v0.5.9
+                   core:lint |     Checking jsonschema v0.60.2
+                   core:lint |     Checking toml v1.1.8+spec-1.1.0
+                   core:lint |     Checking sha2 v0.11.1
+                   core:lint |     Checking time v0.3.55
+                   core:lint |     Checking croner v4.0.3
+                   core:lint |     Checking ssh-key v0.6.7
+                   core:lint |    Compiling thiserror v2.0.21
+                   core:lint |     Checking sha1_smol v1.0.1
+▮▮▮▮ flume:format (1s 200ms, e17bc81e)
+                   core:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking uuid v1.29.3
+                   core:lint |     Checking weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |    Compiling thiserror-impl v2.0.21
+                   core:lint |     Checking weir-duration v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking rand_core v0.10.1
+                   core:lint |     Checking weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking tracing-core v0.1.36
+                   core:lint |    Compiling tracing-attributes v0.1.31
+                   core:lint |    Compiling getrandom v0.4.3
+                   core:lint |     Checking pin-project-lite v0.2.17
+                   core:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                   core:lint |    Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                   core:lint |     Checking tracing v0.1.44
+                   core:lint |     Checking weir-words v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |    Compiling rustix v1.1.6
+                   core:lint |     Checking weir-engine v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                   core:lint |     Checking errno v0.3.15
+                   core:lint |     Checking bitflags v2.13.2
+                   core:lint |     Checking chrono v0.4.45
+                   core:lint |     Checking fastrand v2.5.0
+                   core:lint |     Checking wait-timeout v0.2.1
+                   core:lint |     Checking weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking tempfile v3.27.0
+                   core:lint |     Checking bit-vec v0.10.2
+                   core:lint |     Checking flume-events v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-events)
+                   core:lint |     Checking quick-error v1.2.3
+                   core:lint |     Checking bit-set v0.11.1
+                   core:lint |     Checking rusty-fork v0.3.1
+                   core:lint |     Checking rand v0.10.4
+                   core:lint |     Checking weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking weir-kinds v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking rand_xorshift v0.5.0
+                   core:lint |     Checking chacha20 v0.10.2
+                   core:lint |     Checking weir-decide v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                   core:lint |     Checking unarray v0.1.4
+                   core:lint |     Checking core_detect v1.0.0
+                   core:lint |     Checking proptest v1.12.0
+                   core:lint |     Checking flume-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-seams)
+                   core:lint |     Checking flume-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-fakes)
+                   core:lint |     Checking flume-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-core)
+▮▮▮▮ core:lint (running for 30s)
+                   core:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 29.90s
+▮▮▮▮ core:lint (30s 51ms, 71581b19)
+            conformance:lint |    Compiling weir-pack v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+            conformance:lint |     Checking flume-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-conformance)
+▮▮▮▮ conformance:lint (running for 30s)
+▮▮▮▮ flume:lint (running for 30s)
+            conformance:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 37.73s
+▮▮▮▮ conformance:lint (37s 911ms, 551e6e4c)
+                  flume:lint |    Compiling libc v0.2.191
+                  flume:lint |     Checking smallvec v1.16.4
+                  flume:lint |    Compiling syn v3.0.10
+                  flume:lint |     Checking stable_deref_trait v1.2.1
+                  flume:lint |     Checking bstr v1.14.0
+                  flume:lint |     Checking tinyvec v1.13.3
+                  flume:lint |     Checking unicode-normalization v0.1.26
+                  flume:lint |     Checking gix-error v0.5.3
+                  flume:lint |    Compiling serde_derive v1.0.229
+                  flume:lint |    Compiling crossbeam-utils v0.8.23
+                  flume:lint |     Checking gix-trace v0.3.2
+                  flume:lint |     Checking gix-validate v0.13.2
+                  flume:lint |     Checking gix-path v0.14.2
+                  flume:lint |     Checking bytes v1.12.1
+                  flume:lint |     Checking lock_api v0.5.0
+                  flume:lint |     Checking same-file v1.0.6
+                  flume:lint |     Checking crossbeam-channel v0.5.17
+                  flume:lint |     Checking getrandom v0.4.3
+                  flume:lint |     Checking parking_lot_core v0.9.12
+                  flume:lint |     Checking errno v0.3.15
+                  flume:lint |     Checking parking_lot v0.12.5
+                  flume:lint |     Checking getrandom v0.2.17
+                  flume:lint |     Checking cpufeatures v0.2.17
+                  flume:lint |     Checking rustix v1.1.6
+                  flume:lint |     Checking prodash v31.0.1
+                  flume:lint |     Checking sha2 v0.10.9
+                  flume:lint |     Checking gix-utils v0.5.3
+                  flume:lint |     Checking parking_lot_core v0.10.0
+                  flume:lint |     Checking tempfile v3.27.0
+                  flume:lint |     Checking walkdir v2.5.1
+                  flume:lint |     Checking parking_lot v0.13.0
+                  flume:lint |     Checking rand_core v0.6.4
+                  flume:lint |    Compiling synstructure v0.14.0
+                  flume:lint |     Checking gix-parallel v0.50.2
+                  flume:lint |    Compiling getrandom v0.3.4
+                  flume:lint |     Checking byteorder v1.5.1
+                  flume:lint |    Compiling find-msvc-tools v0.1.16
+                  flume:lint |    Compiling shlex v2.0.1
+                  flume:lint |    Compiling heapless v0.8.0
+                  flume:lint |     Checking serde v1.0.229
+                  flume:lint |     Checking futures-core v0.3.34
+                  flume:lint |    Compiling cc v1.12.0
+                  flume:lint |     Checking hash32 v0.3.1
+                  flume:lint |     Checking gix-fs v0.24.1
+                  flume:lint |    Compiling faster-hex v0.10.1
+                  flume:lint |    Compiling zerofrom-derive v0.1.8
+                  flume:lint |    Compiling yoke-derive v0.8.4
+                  flume:lint |     Checking signal-hook-registry v1.4.8
+                  flume:lint |     Checking socket2 v0.6.5
+                  flume:lint |     Checking mio v1.2.5
+                  flume:lint |    Compiling tokio-macros v2.7.2
+                  flume:lint |    Compiling thiserror-impl v2.0.21
+                  flume:lint |     Checking futures-sink v0.3.34
+                  flume:lint |     Checking zerofrom v0.1.8
+                  flume:lint |     Checking sha1dc v0.1.5
+                  flume:lint |     Checking gix-hash v0.28.1
+                  flume:lint |     Checking yoke v0.8.4
+                  flume:lint |     Checking tokio v1.54.1
+                  flume:lint |     Checking gix-quote v0.10.2
+                  flume:lint |     Checking hashbrown v0.14.5
+                  flume:lint |     Checking futures-channel v0.3.34
+                  flume:lint |     Checking thiserror v2.0.21
+                  flume:lint |     Checking dashmap v6.2.1
+                  flume:lint |    Compiling zerovec-derive v0.11.7
+                  flume:lint |    Compiling futures-macro v0.3.34
+                  flume:lint |     Checking futures-task v0.3.34
+                  flume:lint |     Checking slab v0.4.12
+                  flume:lint |     Checking futures-io v0.3.34
+                  flume:lint |     Checking gix-tempfile v26.0.1
+                  flume:lint |     Checking futures-util v0.3.34
+                  flume:lint |     Checking signature v2.2.0
+                  flume:lint |     Checking zerovec v0.11.9
+                  flume:lint |    Compiling displaydoc v0.2.7
+                  flume:lint |     Checking der v0.7.10
+                  flume:lint |    Compiling curve25519-dalek v4.1.3
+                  flume:lint |     Checking gix-command v0.12.2
+                  flume:lint |     Checking ff v0.13.1
+                  flume:lint |     Checking cpufeatures v0.3.1
+                  flume:lint |     Checking gix-date v0.18.1
+                  flume:lint |     Checking base16ct v0.2.0
+                  flume:lint |     Checking gix-actor v0.44.1
+                  flume:lint |     Checking sec1 v0.7.3
+                  flume:lint |     Checking group v0.13.0
+                  flume:lint |     Checking hkdf v0.12.4
+                  flume:lint |     Checking gix-hashtable v0.18.1
+                  flume:lint |     Checking crypto-bigint v0.5.5
+                  flume:lint |    Compiling ref-cast-impl v1.0.27
+                  flume:lint |     Checking core-foundation-sys v0.8.7
+                  flume:lint |     Checking elliptic-curve v0.13.8
+                  flume:lint |     Checking gix-object v0.66.1
+                  flume:lint |     Checking ahash v0.8.12
+                  flume:lint |     Checking ref-cast v1.0.27
+                  flume:lint |     Checking tinystr v0.8.5
+                  flume:lint |     Checking ed25519 v2.2.3
+                  flume:lint |    Compiling ring v0.17.14
+                  flume:lint |     Checking memmap2 v0.9.12
+                  flume:lint |     Checking http v1.5.0
+                  flume:lint |     Checking writeable v0.6.4
+                  flume:lint |     Checking utf_types v1.0.0
+                  flume:lint |    Compiling either v1.19.0
+                  flume:lint |     Checking litemap v0.8.3
+                  flume:lint |     Checking fluent-uri v0.4.1
+                  flume:lint |     Checking utf8_iter v1.1.0
+                  flume:lint |     Checking icu_locale_core v2.4.0
+                  flume:lint |     Checking ed25519-dalek v2.2.0
+                  flume:lint |     Checking spki v0.7.3
+                  flume:lint |     Checking potential_utf v0.1.6
+                  flume:lint |     Checking zerotrie v0.2.5
+                  flume:lint |     Checking rustls-pki-types v1.16.0
+                  flume:lint |    Compiling icu_properties_data v2.4.0
+                  flume:lint |    Compiling icu_normalizer_data v2.4.0
+                  flume:lint |    Compiling httparse v1.10.1
+                  flume:lint |     Checking winnow v1.0.4
+                  flume:lint |     Checking referencing v0.60.2
+                  flume:lint |     Checking toml_parser v1.1.5+spec-1.1.0
+                  flume:lint |     Checking jsonschema-value v0.60.2
+                  flume:lint |     Checking icu_provider v2.4.0
+                  flume:lint |     Checking icu_collections v2.4.0
+                  flume:lint |     Checking ecdsa v0.16.9
+                  flume:lint |     Checking ssh-encoding v0.2.0
+                  flume:lint |     Checking primeorder v0.13.6
+                  flume:lint |     Checking email_address v0.2.9
+                  flume:lint |     Checking toml_datetime v1.1.2+spec-1.1.0
+                  flume:lint |     Checking toml_writer v1.2.0+spec-1.1.0
+                  flume:lint |     Checking untrusted v0.9.0
+                  flume:lint |    Compiling glob v0.3.4
+                  flume:lint |     Checking jsonschema v0.60.2
+                  flume:lint |     Checking p256 v0.13.2
+                  flume:lint |    Compiling clang-sys v1.9.1
+                  flume:lint |     Checking ssh-cipher v0.2.0
+                  flume:lint |     Checking sha2 v0.11.1
+                  flume:lint |    Compiling rustls v0.23.46
+                  flume:lint |     Checking toml v1.1.8+spec-1.1.0
+                  flume:lint |     Checking icu_properties v2.4.0
+                  flume:lint |     Checking icu_normalizer v2.4.0
+                  flume:lint |     Checking ssh-key v0.6.7
+                  flume:lint |     Checking rustls-webpki v0.103.17
+                  flume:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                  flume:lint |    Compiling cfg-if v1.0.5
+                  flume:lint |    Compiling memchr v2.8.3
+                  flume:lint |     Checking log v0.4.35
+                  flume:lint |    Compiling minimal-lexical v0.2.1
+                  flume:lint |    Compiling regex-syntax v0.8.11
+                  flume:lint |    Compiling nom v7.1.3
+                  flume:lint |     Checking idna_adapter v1.2.2
+                  flume:lint |    Compiling regex-automata v0.4.18
+                  flume:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                  flume:lint |     Checking uuid v1.29.3
+                  flume:lint |    Compiling libloading v0.8.9
+                  flume:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking http-body v1.1.0
+                  flume:lint |     Checking gix-lock v26.0.1
+                  flume:lint |     Checking gix-chunk v0.10.2
+                  flume:lint |    Compiling bindgen v0.72.1
+                  flume:lint |     Checking nonempty v0.12.0
+                  flume:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |    Compiling regex v1.13.1
+                  flume:lint |    Compiling cexpr v0.6.0
+                  flume:lint |     Checking idna v1.1.0
+                  flume:lint |    Compiling itertools v0.13.0
+                  flume:lint |     Checking gix-glob v0.29.1
+                  flume:lint |     Checking form_urlencoded v1.2.2
+                  flume:lint |     Checking base64 v0.23.1
+                  flume:lint |    Compiling rustc-hash v2.1.3
+                  flume:lint |     Checking tower-service v0.3.3
+                  flume:lint |    Compiling bitflags v2.13.2
+                  flume:lint |    Compiling rustversion v1.0.23
+                  flume:lint |    Compiling shlex v1.3.0
+                  flume:lint |     Checking try-lock v0.2.5
+                  flume:lint |     Checking unicode-bom v2.0.3
+                  flume:lint |     Checking want v0.3.2
+                  flume:lint |     Checking url v2.5.8
+                  flume:lint |     Checking futures-executor v0.3.34
+                  flume:lint |     Checking atomic-waker v1.1.2
+                  flume:lint |    Compiling cfg_aliases v0.2.2
+                  flume:lint |    Compiling pkg-config v0.3.34
+                  flume:lint |    Compiling vcpkg v0.2.15
+                  flume:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking hyper v1.12.0
+                  flume:lint |     Checking gix-commitgraph v0.41.0
+                  flume:lint |     Checking tokio-rustls v0.26.6
+                  flume:lint |     Checking security-framework-sys v2.17.0
+                  flume:lint |     Checking core-foundation v0.10.1
+                  flume:lint |     Checking sync_wrapper v1.0.2
+                  flume:lint |     Checking foldhash v0.1.5
+                  flume:lint |     Checking ipnet v2.12.2
+                  flume:lint |     Checking tower-layer v0.3.3
+                  flume:lint |     Checking hashbrown v0.15.5
+                  flume:lint |     Checking hyper-util v0.1.21
+                  flume:lint |     Checking tower v0.5.3
+                  flume:lint |     Checking weir-policy v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking security-framework v3.7.0
+                  flume:lint |     Checking gix-revwalk v0.37.0
+                  flume:lint |     Checking gix-attributes v0.37.1
+                  flume:lint |     Checking gix-sec v0.16.1
+                  flume:lint |    Compiling thiserror v1.0.69
+                  flume:lint |    Compiling filetime v0.2.30
+                  flume:lint |     Checking weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking rustls-platform-verifier v0.7.1
+                  flume:lint |     Checking tower-http v0.6.11
+                  flume:lint |     Checking hyper-rustls v0.27.10
+                  flume:lint |     Checking hashlink v0.10.0
+                  flume:lint |     Checking gix-ref v0.69.1
+                  flume:lint |     Checking http-body-util v0.1.5
+                  flume:lint |     Checking gix-config-value v0.21.2
+                  flume:lint |    Compiling thiserror-impl v1.0.69
+                  flume:lint |     Checking faster-hex v2.1.0
+                  flume:lint |     Checking fallible-iterator v0.3.0
+                  flume:lint |     Checking fallible-streaming-iterator v0.1.9
+                  flume:lint |     Checking gix-packetline v0.24.2
+                  flume:lint |     Checking rand v0.10.4
+                  flume:lint |     Checking reqwest v0.13.5
+                  flume:lint |     Checking gix-traverse v0.63.0
+                  flume:lint |    Compiling encoding_rs v0.8.44
+                  flume:lint |    Compiling libsqlite3-sys v0.35.0
+                  flume:lint |     Checking futures v0.3.34
+                  flume:lint |     Checking weir-engine v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking webpki-roots v1.0.12
+                  flume:lint |     Checking iana-time-zone v0.1.65
+                  flume:lint |     Checking gix-bitmap v0.6.2
+                  flume:lint |    Compiling memoffset v0.9.1
+                  flume:lint |     Checking base64 v0.21.7
+                  flume:lint |    Compiling anyhow v1.0.104
+                  flume:lint |    Compiling crossbeam-epoch v0.9.21
+                  flume:lint |     Checking gix-index v0.57.0
+                  flume:lint |     Checking chrono v0.4.45
+                  flume:lint |     Checking gix-pathspec v0.22.1
+                  flume:lint |     Checking weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |    Compiling nix v0.32.0
+                  flume:lint |    Compiling nix v0.31.4
+                  flume:lint |     Checking gix-ignore v0.24.1
+                  flume:lint |     Checking tokio-util v0.7.20
+                  flume:lint |     Checking sha1 v0.11.0
+                  flume:lint |     Checking rand_core v0.9.5
+                  flume:lint |     Checking ppv-lite86 v0.2.21
+                  flume:lint |    Compiling multiversion_no_op v1.0.0
+                  flume:lint |    Compiling crossbeam-deque v0.8.8
+                  flume:lint |     Checking ryu-js v1.0.4
+                  flume:lint |    Compiling crc32fast v1.5.6
+                  flume:lint |     Checking simdutf8 v0.1.5
+                  flume:lint |     Checking serde_json_canonicalizer v0.4.1
+                  flume:lint |     Checking rand_chacha v0.9.0
+                  flume:lint |     Checking rusqlite v0.37.0
+                  flume:lint |     Checking tungstenite v0.30.0
+                  flume:lint |     Checking gix-worktree v0.58.0
+                  flume:lint |     Checking tlog_tiles v0.2.0
+                  flume:lint |     Checking signed_note v0.2.0
+                  flume:lint |     Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                  flume:lint |     Checking webpki-roots v0.26.11
+                  flume:lint |     Checking flume-events v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-events)
+                  flume:lint |    Compiling itertools v0.15.0
+                  flume:lint |     Checking opentelemetry v0.33.1
+                  flume:lint |     Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                  flume:lint |     Checking gix-url v0.40.1
+                  flume:lint |     Checking hashbrown v0.16.1
+                  flume:lint |     Checking arrayvec v0.7.9
+                  flume:lint |     Checking zlib-rs v0.6.9
+                  flume:lint |     Checking utf8parse v0.2.2
+                  flume:lint |     Checking gix-zlib v0.3.0
+                  flume:lint |     Checking anstyle-parse v1.0.0
+                  flume:lint |     Checking uluru v3.1.0
+                  flume:lint |     Checking clru v0.6.3
+                  flume:lint |    Compiling prost-derive v0.14.6
+                  flume:lint |     Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking tokio-tungstenite v0.30.0
+                  flume:lint |     Checking gix-filter v0.36.1
+                  flume:lint |     Checking rand v0.9.5
+                  flume:lint |     Checking weir-kinds v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking gix-discover v0.57.1
+                  flume:lint |     Checking backon v1.7.0
+                  flume:lint |     Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking gix-imara-diff v0.3.4
+                  flume:lint |     Checking universal-hash v0.5.1
+                  flume:lint |     Checking colorchoice v1.0.5
+                  flume:lint |     Checking siphasher v1.0.4
+                  flume:lint |     Checking is_terminal_polyfill v1.70.2
+                  flume:lint |     Checking opaque-debug v0.3.1
+                  flume:lint |     Checking anstyle v1.0.14
+                  flume:lint |     Checking anstyle-query v1.1.5
+                  flume:lint |     Checking polyval v0.6.2
+                  flume:lint |     Checking phf_shared v0.12.1
+                  flume:lint |     Checking anstream v1.0.0
+                  flume:lint |     Checking gix-diff v0.69.0
+                  flume:lint |     Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking gix-dir v0.31.0
+                  flume:lint |     Checking gix-pack v0.76.0
+                  flume:lint |     Checking process-wrap v11.0.0
+                  flume:lint |     Checking opentelemetry_sdk v0.33.1
+                  flume:lint |     Checking prost v0.14.6
+                  flume:lint |     Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                  flume:lint |     Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+                  flume:lint |     Checking gix-transport v0.61.0
+                  flume:lint |     Checking gix-config v0.62.2
+                  flume:lint |     Checking arc-swap v1.9.5
+                  flume:lint |     Checking gix-shallow v0.15.1
+                  flume:lint |     Checking gix-refspec v0.47.1
+                  flume:lint |    Compiling async-trait v0.1.92
+                  flume:lint |    Compiling gix-macros v0.2.2
+                  flume:lint |     Checking objc2-core-foundation v0.3.2
+                  flume:lint |    Compiling notify v9.0.0
+                  flume:lint |     Checking clap_lex v1.1.1
+                  flume:lint |    Compiling chrono-tz v0.10.4
+                  flume:lint |    Compiling rlimit v0.11.0
+                  flume:lint |     Checking semver v1.0.28
+                  flume:lint |     Checking clap_builder v4.6.7
+                  flume:lint |     Checking objc2-core-services v0.3.2
+                  flume:lint |     Checking opentelemetry-http v0.33.1
+                  flume:lint |     Checking gix-protocol v0.67.0
+                  flume:lint |     Checking gix-submodule v0.36.1
+                  flume:lint |     Checking gix-odb v0.86.0
+                  flume:lint |     Checking opentelemetry-proto v0.33.1
+                  flume:lint |     Checking gix-status v0.36.0
+                  flume:lint |     Checking flume-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-seams)
+                  flume:lint |     Checking phf v0.12.1
+                  flume:lint |     Checking ghash v0.5.1
+                  flume:lint |     Checking gix-revision v0.51.0
+                  flume:lint |     Checking ctr v0.9.2
+                  flume:lint |     Checking aes v0.8.4
+                  flume:lint |    Compiling clap_derive v4.6.7
+                  flume:lint |     Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking aead v0.5.2
+                  flume:lint |     Checking notify-types v2.3.1
+                  flume:lint |     Checking httpdate v1.0.3
+                  flume:lint |    Compiling flume v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume)
+                  flume:lint |     Checking xxhash-rust v0.8.21
+                  flume:lint |     Checking clap v4.6.7
+                  flume:lint |     Checking opentelemetry-otlp v0.33.1
+                  flume:lint |     Checking aes-gcm v0.10.3
+                  flume:lint |     Checking gix v0.89.0
+                  flume:lint |     Checking flume-host-socket v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-host-socket)
+                  flume:lint |     Checking toml_edit v0.25.18+spec-1.1.0
+                  flume:lint |     Checking weir-ledger v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking sha1 v0.10.7
+                  flume:lint |     Checking wait-timeout v0.2.1
+                  flume:lint |     Checking rusty-fork v0.3.1
+                  flume:lint |     Checking weir-pack v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+                  flume:lint |     Checking ureq-proto v0.7.1
+                  flume:lint |     Checking utf8-zero v0.8.1
+                  flume:lint |     Checking proptest v1.12.0
+                  flume:lint |     Checking ureq v3.5.2
+                  flume:lint |     Checking command-fds v0.3.3
+▮▮▮▮ flume:lint (running for 60s)
+                  flume:lint |     Checking flume-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-core)
+                  flume:lint |     Checking flume-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-fakes)
+                  flume:lint |     Checking flume-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice/.places/sluice+2Ftry+2Fbolt+2Fflume-next+2F242/crates/flume-conformance)
+▮▮▮▮ flume:lint (running for 90s)
+                  flume:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 37s
+▮▮▮▮ flume:lint (1m 37s 427ms, 0ab123b4)
+
+Tasks: 31 completed (20 cached), 1 failed
+ Time: 1m 44s 47ms
+
