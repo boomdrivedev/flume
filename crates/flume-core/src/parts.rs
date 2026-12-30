@@ -26,6 +26,7 @@ use crate::deliveries::AgentRead;
 use crate::ends::is_tidied_at;
 use crate::joined::{EveryPlace, FoundState, PlaceFound, SharedState};
 use crate::observe::Seen;
+use crate::pending::at_rest;
 use crate::repository::RepositoryPart;
 use crate::status::{merge_queue_by, AgentFacts, CopiesReading, Elsewhere, OwnFacts};
 use crate::{side_by_side, Answer, Engine, HostStatus, PlaceStatus, UnreadPlace};
@@ -38,10 +39,10 @@ use std::time::Instant;
 pub struct PlacePart {
     found: PlaceFound,
     /// What was read where the place lives; none for a place that does not
-    /// read, and for one that a status of another place read the held state
-    /// alone of, or its agents alone.
+    /// read, for one that a status of another place read the held state
+    /// alone of, or its agents alone, and for one at rest that a round read.
     own: Option<OwnFacts>,
-    /// Its agents, where a status of another place read them alone.
+    /// Its agents, where a status of another place or a round read them alone.
     agents: Option<AgentFacts>,
     read_at: Seconds,
 }
@@ -103,7 +104,7 @@ pub struct StatusParts {
 impl StatusParts {
     /// The places, by their ids, that a status of `place`, or of every place
     /// for none, shows and whose facts are still to read: a status of another
-    /// place read their agents alone.
+    /// place, or a round over a place at rest, read their agents alone.
     pub fn due<'a>(&'a self, place: Option<&'a PlaceId>) -> impl Iterator<Item = &'a String> {
         let due = self
             .places
@@ -180,6 +181,10 @@ pub struct PartsAsked {
     pub repositories: BTreeMap<String, RepositoryAsked>,
     /// Whether the host's part is read, from every place's part.
     pub host: bool,
+    /// Whether nobody asked for this read, as at the minute's round: of each
+    /// place at rest it reads the held state and the agents alone, and the
+    /// next ask that shows that place reads the rest.
+    pub round: bool,
 }
 
 /// One form of ask of a status.
@@ -201,6 +206,8 @@ enum Facts<'a> {
     /// As `Of`, with the agents of each other place, which the host's part
     /// gives.
     Shown(&'a PlaceId),
+    /// Every place but each at rest, of which the agents alone are read.
+    Round,
 }
 
 impl Engine {
@@ -234,6 +241,7 @@ impl Engine {
                 .map(|repository| (repository.clone(), RepositoryAsked::Whole))
                 .collect(),
             host: true,
+            round: false,
         };
         let facts = place.map_or(Facts::Every, Facts::Of);
         let parts = self.read_found(StatusParts::default(), found, &facts, &asked);
@@ -264,7 +272,11 @@ impl Engine {
                 })
                 .collect(),
         };
-        let facts = asked.only.as_ref().map_or(Facts::Every, Facts::Shown);
+        let facts = match &asked.only {
+            Some(only) => Facts::Shown(only),
+            None if asked.round => Facts::Round,
+            None => Facts::Every,
+        };
         self.read_found(kept, found, &facts, asked)
     }
 
@@ -316,6 +328,7 @@ impl Engine {
                 .collect();
             let facts = match facts {
                 Facts::Shown(id) => Facts::Shown(id),
+                Facts::Round => Facts::Round,
                 Facts::Every | Facts::Of(_) => Facts::Every,
             };
             let (moved, _) = self.read_places(moved, &facts, &[], until);
@@ -345,10 +358,13 @@ impl Engine {
         let read: Vec<bool> = match facts {
             Facts::Every => held.iter().map(Option::is_some).collect(),
             Facts::Of(id) | Facts::Shown(id) => named(&held, id),
+            Facts::Round => (held.iter())
+                .map(|held| held.is_some_and(|held| !at_rest(held)))
+                .collect(),
         };
-        let shown = matches!(facts, Facts::Shown(_));
+        let agents_alone = matches!(facts, Facts::Shown(_) | Facts::Round);
         let others: Vec<_> = (held.iter().zip(&read))
-            .map(|(held, read)| held.filter(|_| shown && !read))
+            .map(|(held, read)| held.filter(|_| agents_alone && !read))
             .collect();
         let agents = side_by_side(&others, |held| held.map(|held| self.agent_facts(held)));
         let read_at = self.host.now();
@@ -553,6 +569,7 @@ mod tests {
             only: None,
             repositories: repositories.iter().map(whole).collect(),
             host: true,
+            round: false,
         };
         read(world, &StatusParts::default(), &asked)
     }

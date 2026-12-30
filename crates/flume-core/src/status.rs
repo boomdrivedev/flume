@@ -23,8 +23,9 @@
 //! changed: a commit, a settle, a message or a file in the place's own
 //! folder. flume host then reads that place again and the host's own part,
 //! and no other place but one whose agent the host's part shows started or
-//! ended. It reads every part at its start and once a minute, and puts each
-//! answer together from the parts
+//! ended. It reads every part at its start and once a minute, of a place at
+//! rest the held state and the agents alone, whose rest the next ask that
+//! shows it reads. It puts each answer together from the parts
 //! (flume-host-answers-status-from-the-status-it-keeps).
 
 use crate::base::{base_place, submission_open};

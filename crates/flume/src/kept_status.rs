@@ -16,8 +16,11 @@
 //! place reads it.
 //!
 //! flume host reads every part at its start, and again with the first pass of
-//! its watch that begins a minute or more after the last such read began. So
-//! a change that nobody told of shows within the minute
+//! its watch that begins a minute or more after the last such read began. Of
+//! a place at rest, whose work is delivered or over, such a read takes the
+//! held state and the agents alone, and the next ask that shows the place
+//! reads its branch and its tree. So a place that nobody asks for costs no
+//! read of git, and a change that nobody told of shows within the minute
 //! (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
 //! That read runs beside the asks' reads. No ask waits for it, and it takes
 //! the place of no part that was read after it began
@@ -370,6 +373,14 @@ struct Follows {
     asked: bool,
 }
 
+/// Who has the parts read.
+enum Reader {
+    /// The minute's round, or the read at the start: nobody asked.
+    Round,
+    /// An ask of the one place, or of every place for none.
+    Ask(Option<PlaceId>),
+}
+
 /// A subscription's names of repositories, let go of once dropped.
 pub struct Following<'a>(&'a Keeper, Vec<String>);
 
@@ -394,17 +405,20 @@ impl Kept {
 
     /// What a read of the parts that `moved` names reads, with each of
     /// `repositories` that has no part: every part where none was read yet.
-    /// The host's part is read with each. For an ask of the one place `only`,
-    /// each other place is read for the host's part alone.
+    /// The host's part is read with each. For an ask of one place, each other
+    /// place is read for the host's part alone. For a round, what an earlier
+    /// read left of a place stays left.
     fn asks(
         &self,
         moved: &BTreeSet<Named>,
         repositories: &BTreeSet<String>,
-        only: Option<PlaceId>,
+        reader: Reader,
     ) -> PartsAsked {
+        let round = matches!(reader, Reader::Round);
         if self.holds.is_none() || moved.contains(&Named::Everything) {
             return PartsAsked {
                 host: true,
+                round,
                 ..every(repositories)
             };
         }
@@ -425,13 +439,21 @@ impl Kept {
             };
             Some((repository.clone(), asked))
         });
-        // What an ask of another place left of a place is read with it.
-        asked.extend(self.parts.due(only.as_ref()).cloned());
+        // What an earlier read left of a place is read with the ask that
+        // shows it.
+        let only = match reader {
+            Reader::Round => None,
+            Reader::Ask(only) => {
+                asked.extend(self.parts.due(only.as_ref()).cloned());
+                only
+            }
+        };
         PartsAsked {
             places: PlacesAsked::These(asked),
             only,
             repositories: repositories.collect(),
             host: true,
+            round,
         }
     }
 
@@ -494,7 +516,7 @@ impl Kept {
     }
 }
 
-/// A read of every place, and of each of `repositories` whole.
+/// A round's read of every place, and of each of `repositories` whole.
 fn every(repositories: &BTreeSet<String>) -> PartsAsked {
     let repositories = repositories.iter().cloned();
     PartsAsked {
@@ -504,6 +526,7 @@ fn every(repositories: &BTreeSet<String>) -> PartsAsked {
             .map(|repository| (repository, RepositoryAsked::Whole))
             .collect(),
         host: false,
+        round: true,
     }
 }
 
@@ -588,7 +611,7 @@ impl Keeper {
         }
         if !self.serves(asked, arrived) {
             let only = asked.place.as_deref().map(PlaceId::new);
-            if let Err(words) = self.read(reads, only).await {
+            if let Err(words) = self.read(reads, Reader::Ask(only)).await {
                 return Answer::refused(words);
             }
         }
@@ -638,9 +661,8 @@ impl Keeper {
     }
 
     /// One read of the parts that the changes named since the last one, under
-    /// the turn that its caller holds: for an ask of the one place `only`, or
-    /// for one of every place.
-    async fn read<R: Reads>(&self, reads: &R, only: Option<PlaceId>) -> Result<(), String> {
+    /// the turn that its caller holds, for `reader`.
+    async fn read<R: Reads>(&self, reads: &R, reader: Reader) -> Result<(), String> {
         let named = held(&self.named).keys().cloned().collect();
         let began = self.changes.begin();
         let (parts, asked) = {
@@ -649,7 +671,7 @@ impl Keeper {
                 kept.whole = Some(Instant::now());
             }
             let moved = self.changes.since(kept.holds.unwrap_or_default());
-            (kept.parts.clone(), kept.asks(&moved, &named, only))
+            (kept.parts.clone(), kept.asks(&moved, &named, reader))
         };
         let parts = reads.read_parts(parts, asked.clone()).await?;
         held(&self.kept).take(parts, &asked, began);
@@ -691,7 +713,7 @@ impl Keeper {
         if held(&self.kept).holds.is_none() {
             self.stamped(reads).await;
             // An ask reads again and says why where this could not.
-            let _ = self.read(reads, None).await;
+            let _ = self.read(reads, Reader::Round).await;
         }
     }
 
@@ -720,7 +742,7 @@ impl Keeper {
             let _turn = self.turn.lock().await;
             let named = held(&self.named).keys().cloned().collect();
             held(&self.kept).take_every(parts, began, &named);
-            let _ = self.read(reads, None).await;
+            let _ = self.read(reads, Reader::Round).await;
         }
         self.rounds
             .send_modify(|rounds| *rounds = rounds.wrapping_add(1));
@@ -747,10 +769,12 @@ pub(crate) mod tests {
     use crate::commands::Build;
     use crate::resident::Opened;
     use crate::served::CoreReads;
-    use flume_conformance::engine::world::{launch, launched, World, REPOSITORY};
-    use flume_core::{CopiesStatus, PlaceStatus, RepositoryStatus};
+    use flume_conformance::engine::world::{kind, launch, launched, stage, World, REPOSITORY};
+    use flume_core::{CopiesStatus, PlaceStatus, RepositoryStatus, Retry};
+    use flume_fakes::Plan;
     use flume_seams::{
-        Binding, BindingHeld, CopiesRead, Exit, HeldFrom, Host as _, Launch, RemoteCopy, Revision,
+        Binding, BindingHeld, CopiesRead, Deliverable, Exit, HeldFrom, Holds, Host as _, Launch,
+        Phase, RemoteCopy, Revision, StageState,
     };
     use tokio::sync::Notify;
     use weir_resident::kit::{self, Setup};
@@ -1044,6 +1068,163 @@ pub(crate) mod tests {
             host.keeper.status(&*host.reads, &ask).await;
             host.status(&[]).await;
             assert_eq!(world.history.log.calls(), Vec::<String>::new());
+        });
+    }
+
+    /// The place `survey--<name>`, whose one stage delivered commits and waits
+    /// for its caller's word, its agent gone.
+    fn finished(world: &World, name: &str) -> PlaceId {
+        let id = launched(&world.engine.launch(&launch("survey", name, Some("x"))));
+        let id = id.expect("the launch").place;
+        world.settle(&id);
+        world.commit(&format!("survey/{name}"), &["found.md"]);
+        world.settle(&id);
+        let of = world.held(&id).expect("the place");
+        assert_eq!(of.stages[0].state, StageState::Delivered, "{of:?}");
+        let start = of.stages[0].start.as_ref().expect("its start");
+        assert!(start.exited(), "{start:?}");
+        id
+    }
+
+    /// A world with the kind of [`finished`], in which a scenario alone
+    /// settles.
+    fn surveyed() -> World {
+        let world = World::new();
+        let code = stage("code", Some(Deliverable::Commits), "Do {{name}}");
+        let survey = kind("survey", false, vec![code]);
+        world.kinds.set_kinds(REPOSITORY, vec![survey]);
+        world.keep_watch();
+        world
+    }
+
+    /// Each head that git's history was asked for since its log was cleared.
+    fn heads(world: &World) -> Vec<String> {
+        world.history.log.of("head")
+    }
+
+    fn head_of(branch: &str) -> String {
+        format!("head {REPOSITORY} {branch}")
+    }
+
+    /// The scenarios "Many finished places and nobody asks", "A finished
+    /// place asked for by name" and "Every place asked for".
+    #[test]
+    fn a_round_reads_no_git_of_a_place_at_rest() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = surveyed();
+            let names: Vec<String> = (0..30).map(|n| format!("s{n:02}")).collect();
+            let places: Vec<PlaceId> = names.iter().map(|name| finished(&world, name)).collect();
+            // One whose work is over, kept since its folder holds a file.
+            let kept = finished(&world, "kept");
+            let location = world.held(&kept).expect("the place").place.location;
+            let untracked = vec!["mine.txt".to_string()];
+            let holds = Holds {
+                untracked,
+                ..Holds::default()
+            };
+            world.place.set_holds(&location, holds);
+            world.engine().drop_place(&kept, true);
+            let phase = world.held(&kept).expect("it is kept").phase;
+            assert!(matches!(phase, Phase::Over { .. }), "{phase:?}");
+
+            let host = Host::over(world, kit.tasks());
+            let world = &host.world;
+            let clear = || {
+                world.history.log.clear();
+                world.place.log.clear();
+            };
+            let reads = || {
+                let mut calls = world.history.log.calls();
+                calls.extend(world.place.log.calls());
+                calls
+            };
+            let none = Vec::<String>::new();
+            clear();
+            host.keeper.first(&*host.reads).await;
+            host.keeper.round(&*host.reads).await;
+            host.keeper.round(&*host.reads).await;
+            assert_eq!(host.reads.of_every_part(), 3);
+            assert_eq!(reads(), none, "nobody asked");
+
+            let one = Asked {
+                place: Some(places[0].0.clone()),
+                ..Asked::default()
+            };
+            let shown = async || match host.keeper.status(&*host.reads, &one).await {
+                Answer::Status { mut places, .. } if places.len() == 1 => places.remove(0),
+                other => panic!("no status of the one: {other:?}"),
+            };
+            let first = shown().await;
+            assert_eq!(first.delivered, Some(true));
+            assert!(first.head.is_some());
+            assert_eq!(heads(world), [head_of("survey/s00")]);
+            clear();
+            assert_eq!(shown().await.head, first.head);
+            assert_eq!(reads(), none, "read already");
+
+            let moved = world.commit("survey/s00", &["late.md"]);
+            clear();
+            host.keeper.round(&*host.reads).await;
+            assert_eq!(reads(), none, "a branch moved by hand");
+            assert_eq!(shown().await.head, Some(moved));
+            assert_eq!(heads(world), [head_of("survey/s00")]);
+
+            clear();
+            assert_eq!(host.status(&[]).await.0.len(), 31);
+            let mut others: Vec<String> = names[1..].to_vec();
+            others.push("kept".into());
+            others.sort();
+            let others: Vec<String> = others
+                .iter()
+                .map(|name| head_of(&format!("survey/{name}")))
+                .collect();
+            let mut read = heads(world);
+            read.sort();
+            assert_eq!(read, others);
+            clear();
+            host.status(&[]).await;
+            assert_eq!(reads(), none, "each was read already");
+        });
+    }
+
+    /// The scenario "A submission sent back, and a retry".
+    #[test]
+    fn a_finished_place_that_is_sent_back_wakes_at_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = surveyed();
+            let retried = finished(&world, "retried");
+            finished(&world, "rests");
+            world.queue.plan_submits(vec![Plan::Hold]);
+            let fix = launched_in(&world, REPOSITORY, "one");
+            world.settle(&fix);
+            world.commit("fix/one", &["fix.rs"]);
+            world.settle(&fix);
+            assert_eq!(world.queue.log.count("submit"), 1, "the submission");
+            let host = Host::over(world, kit.tasks());
+            let world = &host.world;
+            host.keeper.first(&*host.reads).await;
+
+            let start = |place: &PlaceId| {
+                let held = world.held(place).expect("the place");
+                held.stages[0].start.as_ref().expect("its start").n
+            };
+            assert_eq!((start(&fix), start(&retried)), (1, 1));
+            let failed = Plan::Fail("check test-x failed".into());
+            world.queue.decide(REPOSITORY, "fix/one", failed);
+            world.settle(&fix);
+            assert_eq!(start(&fix), 2, "sent back at the one settle");
+            let again = Retry::Stage("code".into());
+            let engine = world.engine();
+            let answer = engine.retry(&retried, again, None, false);
+            assert_eq!(answer.refusal(), None);
+            world.settle(&retried);
+            assert_eq!(start(&retried), 2, "retried");
+
+            world.history.log.clear();
+            host.keeper.round(&*host.reads).await;
+            let mut read = heads(world);
+            read.sort();
+            assert_eq!(read, [head_of("fix/one"), head_of("survey/retried")]);
         });
     }
 

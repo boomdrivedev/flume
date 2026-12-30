@@ -253,6 +253,45 @@ pub(crate) fn waits_on_a_wake(held: &HeldState, owing: &Owing) -> bool {
         })
 }
 
+/// Whether the place `held` rests: no agent of it can write to its tree or
+/// move its branch, nothing of it is on its way in the merge queue, and its
+/// stage is delivered or finished, or waits on a person's word with its agent
+/// gone. So is a place whose work is over, landed or dropped. What moves it is
+/// an event of it: a submission's end, a message, an answer, a resume, a retry
+/// or a drop. So a round over the host reads nothing of its branch and its
+/// tree, and an ask that shows the place does
+/// (flume-host-answers-status-from-the-status-it-keeps).
+pub(crate) fn at_rest(held: &HeldState) -> bool {
+    if held.live_start().is_some() {
+        return false;
+    }
+    match held.phase {
+        Phase::Over { .. } => return true,
+        Phase::Live => {}
+        Phase::Making { .. } | Phase::Gone { .. } | Phase::Tidied { .. } => return false,
+    }
+    let submission = &held.submission;
+    if submission_in_flight(held)
+        || !submission.earlier.is_empty()
+        || submission.due
+        || submission.submitting
+        || submission.cut_off
+    {
+        return false;
+    }
+    match (&held.chart, held.current) {
+        (Some(chart), _) => chart.over,
+        (None, Some(index)) => matches!(
+            held.stages[index].state,
+            StageState::Delivered
+                | StageState::Finished
+                | StageState::EndedShort
+                | StageState::Hibernating
+        ),
+        (None, None) => false,
+    }
+}
+
 /// Whether the agent of the place's current stage, ended short needing an
 /// answer and kept open for it, has its letting go or its end still to
 /// record: none recorded, or recorded with no time it ended, as the
@@ -318,7 +357,63 @@ pub(crate) fn moved_by_its_merge_queue(held: &HeldState) -> bool {
 mod tests {
     use super::*;
     use crate::telemetry::tests::World;
-    use flume_seams::{AgentState, Exit, Host, Reading};
+    use flume_seams::{AgentState, Exit, Host, Observation, Observed, Over, Reading};
+
+    /// What a place at rest is, by what its held state says of its agent, its
+    /// submission, its stage and its phase.
+    #[test]
+    fn a_place_rests_once_its_agent_is_gone_and_nothing_of_it_is_on_its_way() {
+        let world = World::new();
+        let id = world.launch("one");
+        world.engine().settle(Some(&id));
+        let begun = world.store.held(&id).expect("the place");
+        assert_eq!(begun.stages[0].state, StageState::Begun, "{begun:?}");
+        let with = |change: &dyn Fn(&mut HeldState)| {
+            let mut held = begun.clone();
+            change(&mut held);
+            held
+        };
+        let gone = |held: &mut HeldState, state: StageState| {
+            held.stages[0].state = state;
+            let start = held.stages[0].start.as_mut().expect("its start");
+            start.observed = Some(Observed {
+                observation: Observation::Exited { exit: Exit::Ended },
+                at: 1,
+            });
+        };
+        assert!(!at_rest(&begun), "its agent works");
+        let quiet = with(&|held| held.stages[0].state = StageState::Delivered);
+        assert!(!at_rest(&quiet), "its agent's exit is not heard");
+        for state in [
+            StageState::Delivered,
+            StageState::Finished,
+            StageState::EndedShort,
+            StageState::Hibernating,
+        ] {
+            assert!(at_rest(&with(&|held| gone(held, state))), "{state:?}");
+        }
+        for state in [StageState::WaitingForRoom, StageState::Repeating] {
+            assert!(!at_rest(&with(&|held| gone(held, state))), "{state:?}");
+        }
+        let due = with(&|held| {
+            gone(held, StageState::Delivered);
+            held.submission.due = true;
+        });
+        assert!(!at_rest(&due), "its submission is to be made");
+        let submitting = with(&|held| {
+            gone(held, StageState::Delivered);
+            held.submission.submitting = true;
+        });
+        assert!(!at_rest(&submitting), "its submission is being made");
+        let over = with(&|held| {
+            gone(held, StageState::Lost);
+            held.phase = Phase::Over {
+                over: Over::Dropped,
+                kept: None,
+            };
+        });
+        assert!(at_rest(&over), "its work is over");
+    }
 
     /// The settling spec's scenario "A never-begun start whose agent
     /// still runs".
