@@ -15,7 +15,7 @@ use super::command_stages::{command_stage, params_of, the_move, update_of, UPDAT
 use super::kept_branches::record;
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
-use super::proposing_stages::paper;
+use super::proposing_stages::{paper, ELABORATION};
 use super::selected::{LAUNCH_OFFERED, PLACE_ENDED, PLACE_LAUNCHED, STAGE_STARTED};
 use super::settling::deliver_fix;
 use super::world::*;
@@ -95,6 +95,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch offers: an_agent_is_given_its_elaboration: the agent of a place whose offer names an elaboration is given that id in the variable of its claims' origin, and that of a place whose offer names none is given the place's own id, and each PlaceLaunched names what its offer named",
             cites: &["102"],
             run: an_agent_is_given_its_elaboration,
+        },
+        Scenario {
+            name: "launch offers: an_offer_of_version_10_names_its_elaboration: a place launched from the settled take of an offer of version 10 that names an elaboration keeps it in status and in its PlaceLaunched, and one of an offer whose elaboration is null keeps none",
+            cites: &["2", "102"],
+            run: an_offer_of_version_10_names_its_elaboration,
         },
         Scenario {
             name: "launch offers: an_offer_of_another_computer_is_left: an offer that names another computer is neither taken nor declined, also where this host has no clone for it, and one that names this host is taken",
@@ -1223,22 +1228,54 @@ fn an_offer_of_another_computer_is_left(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The elaboration that an offer names.
-const ELABORATION: &str = "5e0c3b1f9a2d47c8b6e1d0a4f7c92b35";
+/// The world where the host took and launched an offer of version 10 that
+/// names `elaboration`, with that place, begun.
+fn offered_for(elaboration: Option<&str>) -> Result<(World, PlaceId), String> {
+    let world = World::new();
+    world.keep_clone();
+    world.bind_claims();
+    world.bring_offer(&offer(&world, "launch-a", |offer| {
+        offer.elaboration = Some(elaboration.map(str::to_string));
+    }));
+    world.decide_offers()?;
+    world.decide_offers()?;
+    let id = World::id("fix", "store-drives");
+    world.settle(&id);
+    Ok((world, id))
+}
+
+/// The elaboration that each `PlaceLaunched` names.
+fn launched_for(world: &World) -> Vec<Option<String>> {
+    let launches = launches(world);
+    let named = launches.iter().map(Event::args);
+    named
+        .map(|args| args["elaboration"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// launch-offers' "An offer of an elaboration".
+fn an_offer_of_version_10_names_its_elaboration(_: &()) -> Outcome {
+    for elaboration in [Some(ELABORATION), None] {
+        let (world, id) = offered_for(elaboration)?;
+        let named = elaboration.map(str::to_string);
+        ensure_eq!(
+            world.status(&id)?.elaboration.map(|of| of.id),
+            named.clone(),
+            "the elaboration that status gives"
+        );
+        ensure_eq!(
+            launched_for(&world),
+            vec![named],
+            "the elaboration that PlaceLaunched names"
+        );
+    }
+    Ok(())
+}
 
 /// start-integrity's "An elaboration's agent, and another's".
 fn an_agent_is_given_its_elaboration(_: &()) -> Outcome {
     for elaboration in [Some(ELABORATION), None] {
-        let world = World::new();
-        world.keep_clone();
-        world.bind_claims();
-        world.bring_offer(&offer(&world, "launch-a", |offer| {
-            offer.elaboration = Some(elaboration.map(str::to_string));
-        }));
-        world.decide_offers()?;
-        world.decide_offers()?;
-        let id = World::id("fix", "store-drives");
-        world.settle(&id);
+        let (world, id) = offered_for(elaboration)?;
         let own = world.status(&id)?.store_id.ok_or("no store_id")?;
         let identity = World::identity("fix", "store-drives", "code", 1);
         let (command, _) = world.terminal.opened(&identity).ok_or("no agent opened")?;
@@ -1247,12 +1284,8 @@ fn an_agent_is_given_its_elaboration(_: &()) -> Outcome {
             Some(elaboration.map_or(own, str::to_string)),
             "the variable of its claims' origin"
         );
-        let named: Vec<Option<String>> = launches(&world)
-            .iter()
-            .map(|event| event.args()["elaboration"].as_str().map(str::to_string))
-            .collect();
         ensure_eq!(
-            named,
+            launched_for(&world),
             vec![elaboration.map(str::to_string)],
             "the elaboration that PlaceLaunched names"
         );

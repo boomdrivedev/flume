@@ -26,6 +26,7 @@ pub mod decisions;
 pub mod default_branch;
 pub mod deliveries;
 pub mod drive_store;
+pub mod elaborations;
 pub mod end_delivery;
 pub mod goings;
 pub mod held_state;

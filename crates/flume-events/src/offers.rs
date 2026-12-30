@@ -313,10 +313,12 @@ impl UnreadFacts {
     /// `why`.
     pub fn of(name: &str, args: &Value, why: &str) -> UnreadFacts {
         let text = |field: &str| args[field].as_str().map(str::to_string);
+        // Version 10 gives the launch and the lease's number names of its own.
+        let number = args["lease_number"].as_i64();
         UnreadFacts {
             name: name.to_string(),
-            launch: text("launch"),
-            lease: args["lease"].as_i64(),
+            launch: text("launch_id").or_else(|| text("launch")),
+            lease: number.or_else(|| args["lease"].as_i64()),
             expires_at: text("expires_at"),
             why: why.to_string(),
         }

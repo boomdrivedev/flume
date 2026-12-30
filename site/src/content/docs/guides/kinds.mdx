@@ -423,12 +423,17 @@ claims to the store the repository binds as `claims` in its `[profiles]`
 table ([`[profiles]`](/reference/configuration/#profiles)). Its prompt
 says which kinds of claims to propose. A launch of its kind is refused,
 with nothing made, where the repository binds no claims profile, where
-the profile names no origin for the place, or where the stage repeats.
+the store does not serve the repository, or where the stage repeats.
 
-- **Its origin.** The launch names the place's origin once, and the
-  place keeps it. With Boom it is `elaboration:<repository>/<place>`.
-  flume gives the origin after the stage's own text and before the way to
-  stop short, and says that it then waits on the person's round.
+- **Its origin.** Every claim that a place proposes carries one id, the
+  place's origin. It is the id of the
+  [elaboration](/reference/commands/#flume-launch) that the place runs. A
+  place launched for the notes on an earlier one keeps that one's origin,
+  and any other place has its own id in flume's store. Each agent of the
+  place gets the origin in its environment, with Boom as
+  `BOOM_CORRELATION`, so an agent names it on no claim. flume gives it
+  after the stage's own text and before the way to stop short too, and
+  says that it then waits on the person's round.
 - **Its wait.** Where the stage would end, its claims proposed and its
   agent quiet, or a conversation whose claims still wait at
   `flume finish`, flume hibernates its

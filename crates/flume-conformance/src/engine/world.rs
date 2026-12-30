@@ -267,7 +267,7 @@ impl World {
         launches
             .map(|event| event.args())
             .find(|args| {
-                let (kind, name) = (args["kind"].as_str(), args["name"].as_str());
+                let (kind, name) = (args["kind"].as_str(), args["place_name"].as_str());
                 kind.zip(name)
                     .is_some_and(|(kind, name)| World::id(kind, name) == *id)
             })

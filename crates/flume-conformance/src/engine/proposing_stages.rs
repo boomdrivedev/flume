@@ -45,7 +45,7 @@ pub fn cache_of(kind: &str, elaboration: Option<&str>) -> Launch {
 }
 
 /// [`studying`], its place of `elaboration` where one is given.
-fn studying_in(world: &World, elaboration: Option<&str>) -> Result<PlaceId, String> {
+pub fn studying_in(world: &World, elaboration: Option<&str>) -> Result<PlaceId, String> {
     world.bind_claims();
     declaring(world, vec![study()]);
     let id = World::id("study", "cache");
@@ -348,6 +348,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "proposing stages: The origin kept: a place launched for an elaboration keeps its id over a restart: status gives it, and its stage's prompt and each read of its round name it",
             cites: &["56"],
             run: the_origin_kept,
+        },
+        Scenario {
+            name: "proposing stages: A place of no elaboration: study--cache launched for none has its own id in flume's store as its origin, and a second one, launched once the first was dropped and tidied, has another",
+            cites: &["2"],
+            run: a_place_of_no_elaboration_has_its_own_origin,
         },
         Scenario {
             name: "proposing stages: An open talk is told of a send back: conclude, a talk at work, proposed a@1, and ada sends it back with two notes; the next settle records one message at conclude's address, which gives both notes word for word, each with a@1, and says that the talk goes on; conclude goes on in its session, and no later settle, nor one after flume host starts again, records another",
@@ -2849,6 +2854,22 @@ fn the_origin_kept(_: &()) -> Outcome {
         vec![format!("round {ELABORATION} local"); 3],
         "the reads of the round"
     );
+    Ok(())
+}
+
+fn a_place_of_no_elaboration_has_its_own_origin(_: &()) -> Outcome {
+    let world = World::new();
+    let id = studying(&world)?;
+    let origin_of = |world: &World| -> Result<String, String> {
+        let status = world.status(&id)?;
+        ensure_eq!(status.claims_origin, status.store_id, "the place's origin");
+        status.claims_origin.ok_or_else(|| "no origin".to_string())
+    };
+    let first = origin_of(&world)?;
+    dropped_now(&world, &id)?;
+    ensure_eq!(world.place.log.count("remove"), 1, "the removals");
+    launched(&world.engine().launch(&cache_of("study", None)))?;
+    ensure!(origin_of(&world)? != first, "one origin of two places: {first}");
     Ok(())
 }
 
