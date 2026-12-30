@@ -457,7 +457,7 @@ fn a_question_an_older_flume_asked(_: &()) -> Outcome {
     let id = fix_idled(&world, "one")?;
     let key = asking_key().to_string();
     let older = QuestionFacts {
-        moves: words(&["answer", "retry", "drop", "ask"]),
+        moves: words(&["answer", "retry", "drop"]),
         ..question(&world, &id, &key)?
     };
     let asked = stored(&world, &id)?.moves_changed_event(&older, "2026-11-30T09:30:00Z");

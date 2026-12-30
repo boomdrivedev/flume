@@ -97,7 +97,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stop_short_asked_and_answered,
         },
         Scenario {
-            name: "drive store: a stop-short needing an answer is asked once, in the commit of its run's end, taking answer, retry and drop, and a later settle asks it no more",
+            name: "drive store: a stop-short needing an answer is asked once, in the commit of its run's end, taking answer, retry, drop and ask, and a later settle asks it no more",
             cites: &["42", "56", "130"],
             run: a_question_asked,
         },
@@ -2461,7 +2461,7 @@ fn a_question_asked(_: &()) -> Outcome {
             .collect::<Vec<_>>(),
         vec![(
             asking_key().to_string(),
-            words(&["answer", "retry", "drop"])
+            words(&["answer", "retry", "drop", "ask"])
         )],
         "the question and the moves it takes"
     );
