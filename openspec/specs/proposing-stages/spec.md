@@ -327,12 +327,12 @@ A round that ends sent back SHALL resume the stage's own session as a message re
 
 ### Requirement: A send back's words give the person's own words, then the notes
 
-The words that a stage sent back resumes with SHALL be flume's, naming the send back and who made it. The person's own words, where the send back carries any, SHALL follow on lines of their own under "The person's words:", then each note with its claim, version, paragraph, words and selected words. They SHALL end by asking for new versions under the same origin that do what the person asks and answer each note there is.
+The words that a stage sent back resumes with SHALL be flume's, naming the send back and who made it. The person's own words, where the send back carries any, SHALL follow under "The person's words, quoted:", then each note with its claim, version, paragraph, words and selected words, quoted as sent-notes says. They SHALL end by asking for new versions under the same origin that do what the person asks and answer each note there is.
 
 #### Scenario: Words and no note sent back
 
 - **WHEN** draft waits, and ada sends back `a@1` with the words "say it in one page" and no note
-- **THEN** the words draft's session resumes with name the send back by ada, give "say it in one page" on a line of its own under "The person's words:", list no notes, and ask for new versions under the same origin that do what the person asks
+- **THEN** the words draft's session resumes with name the send back by ada, give "say it in one page" quoted on a line of its own under "The person's words, quoted:", list no notes, and ask for new versions under the same origin that do what the person asks
 
 #### Scenario: Words and a note sent back
 

@@ -141,18 +141,16 @@ pub(crate) fn owed_by(
 
 /// A note as the brief gives it: its claim and version, its paragraph,
 /// its selected words between the words before and after them, its
-/// person and its words.
+/// person and its words, [`quoted`].
 fn note_words(note: &SentNote) -> String {
-    let on = match &note.selected {
-        Some(selected) => format!(
-            ", on the words \"{}\" in \"{}{}{}\"",
-            selected.words, selected.before, selected.words, selected.after
-        ),
-        None => String::new(),
-    };
     format!(
-        "- {}@{}, paragraph {}{on}, by {}: {}",
-        note.claim, note.version, note.paragraph, note.person, note.words
+        "- {}@{}, paragraph {}{}, by {}, quoted:\n{}",
+        note.claim,
+        note.version,
+        note.paragraph,
+        on_the_words(note.selected.as_ref()),
+        note.person,
+        quoted(&note.words)
     )
 }
 
@@ -175,7 +173,7 @@ pub(crate) fn proposed_words(round: &RoundRead) -> Vec<String> {
                 let reason = act
                     .reason
                     .as_deref()
-                    .map(|reason| format!(" ({reason})"))
+                    .map(|reason| format!(" ({})", one_line(reason)))
                     .unwrap_or_default();
                 act.versions.iter().map(move |version| {
                     format!(
@@ -235,12 +233,43 @@ fn notes_message(by: &ProposedBy, owed: &NotesLaunch) -> String {
     )
 }
 
-/// The new words `said` as an agent reads them, each under the signal that
-/// holds it.
+/// Each character that a reader can take for the end of a line.
+const LINE_ENDS: [char; 7] = [
+    '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+/// The words `words` that came from outside, a note's or a signal's, as an
+/// agent reads them: each line of them, an empty one too, indented behind a
+/// `>`, so that none of them reads as flume's own voice.
+pub(crate) fn quoted(words: &str) -> String {
+    let words = words.replace("\r\n", "\n");
+    let lines = words.split(LINE_ENDS).map(|line| format!("  > {line}"));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// The words `words` from outside that stand within a line of flume's own, so
+/// that they begin no line.
+pub(crate) fn one_line(words: &str) -> String {
+    words.replace("\r\n", " ").replace(LINE_ENDS, " ")
+}
+
+/// Which words of its paragraph a note is on, between the words before and
+/// after them; nothing where it is on the whole paragraph.
+pub(crate) fn on_the_words(selected: Option<&SelectedWords>) -> String {
+    selected.map_or(String::new(), |selected| {
+        let words = one_line(&selected.words);
+        let (before, after) = (one_line(&selected.before), one_line(&selected.after));
+        format!(", on the words \"{words}\" in \"{before}{words}{after}\"")
+    })
+}
+
+/// The new words `said` as an agent reads them, each [`quoted`] under the
+/// signal that holds it.
 pub(crate) fn said_words(said: &[SaidFacts]) -> String {
-    let each = said
-        .iter()
-        .map(|said| format!("Signal {}:\n{}", said.signal, said.words));
+    let each = said.iter().map(|said| {
+        let signal = one_line(&said.signal);
+        format!("Signal {signal}, quoted:\n{}", quoted(&said.words))
+    });
     each.collect::<Vec<_>>().join("\n\n")
 }
 

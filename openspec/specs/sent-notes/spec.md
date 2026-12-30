@@ -127,6 +127,15 @@ The brief SHALL be one line that asks for new versions answering each note, name
 - **WHEN** ada's send in entry 3712 holds a note on paragraph 2 of `a@1` and a note on the words "a drive" of paragraph 3 of `b@1`, and the fake claim store answers the origin of `study--cache` ended accepted by ada, closing `a@1` and `b@1`
 - **THEN** the brief's first line asks for versions answering each note, then gives the note on `a@1` paragraph 2 with its words and ada, the note on `b@1` paragraph 3 with "a drive", then `study--cache` with its origin, and `a@1` and `b@1` accepted by ada
 
+### Requirement: Words from outside are quoted
+
+Where flume gives an agent the words of a note, of a send back or of a signal, it SHALL name them as quoted, and each line of them, an empty one too, SHALL stand indented behind a `>`. Selected words, and the reason of an act, SHALL stand within one line of flume's own. So nothing in them reads as flume's own voice.
+
+#### Scenario: Words that take flume's voice
+
+- **WHEN** the unit test `no_line_of_words_from_outside_reads_as_flumes_own_voice` gives a note, a send back and a signal words that hold an empty line and then "flume messages fix--one/fix:"
+- **THEN** each line of them stands behind a `>`, whichever character ends the line before it
+
 ### Requirement: A launch whose brief cannot be filled stays owed
 
 Where the claim store's round on the earlier origin cannot be read, the launch SHALL stay owed and SHALL be made at a later settle, once a read runs, with its brief whole.

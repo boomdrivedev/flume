@@ -62,6 +62,7 @@ use crate::chart::{first_at, is_at};
 use crate::machine::asks::charts::{NoRoundOfItsOwn, RoundAnswered, RoundFound, RoundNoted};
 use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::runs::Resuming;
+use crate::notes::{on_the_words, one_line, quoted};
 use crate::open_sessions::agent_asks;
 use crate::proposed::ProposedBy;
 use crate::Engine;
@@ -795,7 +796,8 @@ pub(crate) fn talk_sent_back_words(by: &ProposedBy, acts: &[RoundAct]) -> String
 }
 
 /// What the person did in a round that sent something back: each act, their
-/// own words and each note.
+/// own words and each note, each of the two quoted, so that nothing in them
+/// reads as flume's own voice.
 fn round_words(origin: &str, acts: &[RoundAct]) -> String {
     let mut words = format!("The person's round on {origin} ended: your proposal was sent back.\n");
     for act in acts {
@@ -810,15 +812,15 @@ fn round_words(origin: &str, acts: &[RoundAct]) -> String {
         .filter_map(|act| {
             let asked = persons_words(act)?;
             Some(if acts.len() > 1 {
-                format!("On {}:\n{asked}", act.versions.join(", "))
+                format!("On {}:\n{}", act.versions.join(", "), quoted(asked))
             } else {
-                asked.to_string()
+                quoted(asked)
             })
         })
         .collect();
     if !asked.is_empty() {
         words.push_str(&format!(
-            "\n\nThe person's words:\n\n{}",
+            "\n\nThe person's words, quoted:\n\n{}",
             asked.join("\n\n")
         ));
     }
@@ -826,16 +828,13 @@ fn round_words(origin: &str, acts: &[RoundAct]) -> String {
     if !notes.is_empty() {
         words.push_str("\n\nThe person's notes:\n");
         for note in notes {
-            let on = match &note.selected {
-                Some(selected) => format!(
-                    ", on the words \"{}\" in \"{}{}{}\"",
-                    selected.words, selected.before, selected.words, selected.after
-                ),
-                None => String::new(),
-            };
             words.push_str(&format!(
-                "\n- {}@{}, paragraph {}{on}: {}",
-                note.claim, note.version, note.paragraph, note.words
+                "\n- {}@{}, paragraph {}{}, quoted:\n{}",
+                note.claim,
+                note.version,
+                note.paragraph,
+                on_the_words(note.selected.as_ref()),
+                quoted(&note.words)
             ));
         }
     }
@@ -891,7 +890,7 @@ fn persons_words(act: &RoundAct) -> Option<&str> {
 fn act_words(act: &RoundAct) -> String {
     let mut words = act_closed(act);
     if let Some(reason) = &act.reason {
-        words.push_str(&format!(" ({reason})"));
+        words.push_str(&format!(" ({})", one_line(reason)));
     }
     words
 }

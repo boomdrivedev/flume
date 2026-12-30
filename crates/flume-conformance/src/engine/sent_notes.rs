@@ -1076,8 +1076,8 @@ fn a_send_on_what_a_place_for_notes_proposed(_: &()) -> Outcome {
 fn brief_of_two_notes(origin: &str) -> String {
     format!(
         "ada sent notes on what study--cache proposed under {origin}: propose new versions of the claims that answer each note, under this same correlation id.\n\n\
-         - a@1, paragraph 2, by ada: say why the cache is read once\n\
-         - b@1, paragraph 3, on the words \"a drive\" in \"each place names a drive when it is made\", by ada: say what a drive is\n\n\
+         - a@1, paragraph 2, by ada, quoted:\n  > say why the cache is read once\n\
+         - b@1, paragraph 3, on the words \"a drive\" in \"each place names a drive when it is made\", by ada, quoted:\n  > say what a drive is\n\n\
          What was said before under {origin}:\n\nstudy--cache was launched with:\nweigh it\n\n\
          study--cache proposed under {origin}, as the claim store's last round on it gives:\n\
          - a@1, accepted by ada in entry 12\n\
@@ -1841,7 +1841,7 @@ fn the_brief_holds_what_was_said(_: &()) -> Outcome {
     let brief = brief_of(&world, 3712)?;
     let mut last = 0;
     for part in [
-        "a@1, paragraph 2, by ada: say why",
+        "a@1, paragraph 2, by ada, quoted:\n  > say why",
         "how do we cache",
         "Which of the two?",
         "answered: the first",

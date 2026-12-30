@@ -1452,7 +1452,7 @@ fn two_notes_sent_back(_: &()) -> Outcome {
     let order = [
         at("sent back")?,
         at("by ada in entry 14")?,
-        at("a@1, paragraph 2: say why it is read once")?,
+        at("a@1, paragraph 2, quoted:\n  > say why it is read once")?,
         at("a@1, paragraph 3, on the words \"a drive\"")?,
         at("say what a drive is")?,
         at(&way)?,
@@ -3171,7 +3171,7 @@ fn an_open_talk_is_told_of_a_send_back(_: &()) -> Outcome {
     let told = world.carried(&key, &world.address(&id)?)?;
     for words in [
         "by ada in entry 14",
-        "a@1, paragraph 2: say why it is read once",
+        "a@1, paragraph 2, quoted:\n  > say why it is read once",
         "a@1, paragraph 3, on the words \"a drive\"",
         "say what a drive is",
         "This talk goes on.",
@@ -3231,7 +3231,7 @@ fn a_send_back_wakes_a_talk_that_is_asleep(_: &()) -> Outcome {
     };
     let prompt = world.prompt(&id, &resumed).ok_or("the resume's prompt")?;
     ensure!(
-        prompt.contains("a@1, paragraph 2: say why it is read once"),
+        prompt.contains("a@1, paragraph 2, quoted:\n  > say why it is read once"),
         "the resume's prompt gives not the note: {prompt}"
     );
     let conclude = stage_of(&world, &id, "conclude")?;
