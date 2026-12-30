@@ -1257,6 +1257,7 @@ impl PlaceState {
                 let submission = &mut self.held.submission;
                 submission.due = true;
                 submission.cut_off = false;
+                submission.unanswered = None;
                 submission.waiting = None;
                 submission.waiting_since = None;
                 submission.landing_refused = false;
@@ -1725,10 +1726,21 @@ impl PlaceState {
             // An act that ended with no answer leaves its submit due again,
             // and its take to be read in the merge queue's records.
             ("submit", _) => {
-                self.held.submission.submitting = false;
+                let submission = &mut self.held.submission;
+                submission.submitting = false;
                 if !done {
-                    self.held.submission.cut_off = true;
-                    self.held.submission.due = true;
+                    submission.cut_off = true;
+                    submission.due = true;
+                }
+                // One whose time ran out got no answer: the next waits a
+                // while.
+                if matches!(of.outcome, v10::ActResult::TimedOut) {
+                    let earlier = submission.unanswered.as_ref();
+                    submission.unanswered = Some(SubmitUnanswered {
+                        times: earlier.map_or(0, |earlier| earlier.times) + 1,
+                        at: at(&of.at),
+                        words: words.unwrap_or_default(),
+                    });
                 }
             }
             ("create_place", _) if done => self.made = Some(act.id),
@@ -2769,6 +2781,7 @@ impl PlaceState {
         submission.landing_refused = false;
         submission.due = false;
         submission.cut_off = false;
+        submission.unanswered = None;
         submission.unread = None;
         submission.request_read = of.queue_request_id.as_ref().map(|_| at(&of.at));
         at(&of.at)
@@ -2830,6 +2843,7 @@ impl PlaceState {
         submission.waiting_since = None;
         submission.landing_refused = false;
         submission.cut_off = false;
+        submission.unanswered = None;
         self.failure_kept(&of.cause.to_string());
         at(&of.at)
     }

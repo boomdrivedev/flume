@@ -759,6 +759,12 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
                 ours.before.clone(),
             );
             turn.act_ended(&act, v10::ActResult::Done, None);
+        } else if let Some(unanswered) = ours
+            .unanswered
+            .as_ref()
+            .filter(|_| ours.unanswered != turn.submission.unanswered)
+        {
+            turn.act_ended(&act, v10::ActResult::TimedOut, Some(&unanswered.words));
         } else {
             turn.act_ended(&act, v10::ActResult::Failed, None);
         }

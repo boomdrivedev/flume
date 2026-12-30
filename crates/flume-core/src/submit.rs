@@ -80,7 +80,7 @@
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::machine::asks::merges::{
     After, BackInQueue, BranchHoldRead, Claimed, EarlierEnd, EarlierEnded, InboxRead, InboxUnread,
-    LandingHeld, LeftTakeEnded, MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith,
+    LandingHeld, LeftTakeEnded, MadeBeforeTheEnd, NewerFollowed, NoAnswer, NothingHeld, OverWith,
     ReadAfterRefusal, RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn,
     UnheldEnded, VerdictGiven, WorkFound, WorkOver, GONE,
 };
@@ -96,6 +96,20 @@ use std::sync::{Arc, Mutex};
 /// in, from its submit or its last read, before it reads it again
 /// (a-host-fetches-only-for-an-act-even-under-load).
 pub(crate) const REQUEST_AGAIN: Seconds = 5 * 60;
+
+/// How long flume waits after each submit in a row that got no answer before
+/// it asks again, the first a minute. Once one submit more than there are
+/// waits got no answer, the place waits on its caller.
+const SUBMIT_AGAIN: [Seconds; 4] = [60, 5 * 60, 15 * 60, 30 * 60];
+
+/// When flume asks again for the submission that got no answer; none where
+/// none is so.
+pub(crate) fn submits_again_at(ours: &SubmissionHeld) -> Option<Seconds> {
+    let unanswered = ours.unanswered.as_ref()?;
+    let waited = usize::try_from(unanswered.times.saturating_sub(1)).unwrap_or(usize::MAX);
+    let wait = SUBMIT_AGAIN[waited.min(SUBMIT_AGAIN.len() - 1)];
+    Some(unanswered.at + wait)
+}
 
 /// The end of a landing place that holds no change against its base.
 struct NothingLeft {
@@ -902,6 +916,10 @@ impl Engine {
         let place = &held.place;
         let ending = crate::lock(&self.ending).contains(&place.id);
         if ours.due && !ending && held.live_start().is_none() {
+            // One that got no answer is asked again only after a while.
+            if submits_again_at(ours).is_some_and(|at| self.host.now() < at) {
+                return false;
+            }
             return self.submit(&place.id, false).is_ok();
         }
         if ours.request.is_some() && ours.id.is_none() && ours.verdict.is_none() {
@@ -1234,6 +1252,9 @@ impl Engine {
             Submitted::Refused { reason } => {
                 self.refused_at_submit(id, queue.as_ref(), &claimed, before, reason)
             }
+            Submitted::Unanswered { reason } => {
+                self.unanswered_at_submit(id, queue.as_ref(), &claimed, before, reason)
+            }
         }
     }
 
@@ -1357,6 +1378,53 @@ impl Engine {
         before: Option<String>,
         reason: String,
     ) -> Result<(), String> {
+        match self.held_by_records(id, queue, claimed) {
+            Some(written) => written,
+            None => self.submitted(id, None, None, claimed, before, Some(reason)),
+        }
+    }
+
+    /// A submit that got no answer, read against the base's records as a
+    /// refusal is. Where they hold nothing of it, the submission stays due
+    /// under its number, uncounted, and a settle asks again once its wait
+    /// is over, reading the records first. Once as many got no answer as
+    /// flume makes on its own, the place waits on its caller with the last
+    /// words, as after a refusal
+    /// (every-act-of-flume-is-safe-to-repeat,
+    /// an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+    fn unanswered_at_submit(
+        &self,
+        id: &PlaceId,
+        queue: &dyn MergeQueue,
+        claimed: &Claimed,
+        before: Option<String>,
+        reason: String,
+    ) -> Result<(), String> {
+        if let Some(written) = self.held_by_records(id, queue, claimed) {
+            return written;
+        }
+        let earlier = claimed.prior.unanswered.as_ref();
+        let times = earlier.map_or(0, |earlier| earlier.times) + 1;
+        if usize::try_from(times).is_ok_and(|times| times <= SUBMIT_AGAIN.len()) {
+            return self
+                .ask_or_why(id, NoAnswer { words: reason })
+                .map(drop)
+                .map_err(|why| self.unrecorded(id, why));
+        }
+        let words = format!("it gave no answer to {times} submits, the last one: {reason}");
+        self.submitted(id, None, None, claimed, before, Some(words))
+    }
+
+    /// What the base's records hold of a submit whose answer names no entry,
+    /// written: the place's work over where its branch landed, or its open
+    /// entry kept as its submission. None where they hold neither, or
+    /// cannot be read.
+    fn held_by_records(
+        &self,
+        id: &PlaceId,
+        queue: &dyn MergeQueue,
+        claimed: &Claimed,
+    ) -> Option<Result<(), String>> {
         let (place, prior) = (&claimed.place, &claimed.prior);
         let own = match on_base(
             &place.base,
@@ -1371,15 +1439,11 @@ impl Engine {
         };
         if let Some(commit) = own.as_ref().and_then(|own| landed_on(own, &place.base)) {
             let counted = OverWith::SubmitCounted(claimed.number);
-            return self
-                .over_or_why(id, Over::Landed { commit }, None, counted)
-                .map(drop)
-                .map_err(|why| self.unrecorded(id, why));
+            let written = self.over_or_why(id, Over::Landed { commit }, None, counted);
+            return Some(written.map(drop).map_err(|why| self.unrecorded(id, why)));
         }
-        match own.filter(|own| own.state.open()) {
-            Some(open) => self.stays_open(id, &open, claimed),
-            None => self.submitted(id, None, None, claimed, before, Some(reason)),
-        }
+        own.filter(|own| own.state.open())
+            .map(|open| self.stays_open(id, &open, claimed))
     }
 
     /// The entry `made`, which the merge queue made of a submit that flume
