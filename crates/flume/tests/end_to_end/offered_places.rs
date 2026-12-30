@@ -180,7 +180,7 @@ fn a_branch_of_other_work_is_told_by_the_stores() {
                 let [(lack, words)] = &declines[..] else {
                     panic!("not declined once: {declines:?}");
                 };
-                assert_eq!(lack, "repository");
+                assert_eq!(lack, "blocked");
                 assert!(words.contains(BRANCH) && words.contains(&head.0), "{words}");
             } else {
                 assert_eq!(looked.launched.len(), 1, "{looked:?} {declines:?}");
