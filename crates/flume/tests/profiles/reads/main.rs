@@ -441,8 +441,8 @@ fn main() {
         "main at origin as the copy holds it"
     );
     let refs = BTreeMap::from([
-        ("refs/heads/main".to_string(), world.start.clone()),
-        ("refs/remotes/origin/main".to_string(), remote("main")),
+        ("refs/heads/main".to_string(), Ok(world.start.clone())),
+        ("refs/remotes/origin/main".to_string(), Ok(remote("main"))),
     ]);
     assert_eq!(
         first.refs,

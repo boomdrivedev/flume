@@ -1978,7 +1978,7 @@ The held state SHALL hold an end `of` `outlives`, with its stage, its start's nu
 
 ### Requirement: Git's history gives the refs of many branches in one read
 
-Git's history SHALL give, for each branch asked, the repository's own ref and each remote's as the host's copy holds them, with their commits, from one read of the repository. A branch with no ref SHALL have none, and one with a ref that cannot be read SHALL be left out. The read SHALL call no remote and start no git process (`flumes-reads-start-no-git-process`).
+Git's history SHALL give, for each branch asked, the repository's own ref and each remote's as the host's copy holds them, with their commits, from one read of the repository. A branch with no ref SHALL have none, and a ref that cannot be read SHALL say why beside those that can. The read SHALL call no remote and start no git process (`flumes-reads-start-no-git-process`).
 
 #### Scenario: The refs of three branches
 
@@ -1987,8 +1987,8 @@ Git's history SHALL give, for each branch asked, the repository's own ref and ea
 
 #### Scenario: A torn ref
 
-- **WHEN** the unit test `the_refs_of_each_branch_from_one_read` asks a clone for a branch whose ref names no commit beside one that reads
-- **THEN** the one that reads is given, and the torn one is left out
+- **WHEN** the unit test `the_refs_of_each_branch_from_one_read` asks a clone for a branch whose own ref names no commit and whose ref of origin's reads, beside a branch that reads
+- **THEN** the torn ref says why it does not read, and each other ref is given with its commit
 
 ### Requirement: Git's history compares two revisions' files
 

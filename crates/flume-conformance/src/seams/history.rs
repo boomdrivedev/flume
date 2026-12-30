@@ -193,8 +193,8 @@ fn the_refs_of_each_branch<H: HistoryHarness>(harness: &H) -> Outcome {
     harness.cut(&repository, "work", &first);
     let ahead = harness.origin_ahead(&repository, &branch);
     harness.fetched(&repository);
-    let own = |branch: &str| (format!("refs/heads/{branch}"), first.clone());
-    let origins = (format!("refs/remotes/{ORIGIN}/{branch}"), ahead);
+    let own = |branch: &str| (format!("refs/heads/{branch}"), Ok(first.clone()));
+    let origins = (format!("refs/remotes/{ORIGIN}/{branch}"), Ok(ahead));
     let asked = [branch.as_str(), "work", "lacking"].map(str::to_string);
     ensure_eq!(
         harness

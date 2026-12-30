@@ -1031,6 +1031,29 @@ Status SHALL give a place whose work is over, with no agent, question or submiss
 - **WHEN** the unit test `a_finished_places_status_says_when_it_was_read` prints a place read at ten past two in the afternoon, on that day and on the next
 - **THEN** the lines say `as read at 2:10 PM`, and on the next day the day too
 
+### Requirement: Status says since when a place's merge queue cannot be reached
+
+While flume host cannot reach the merge queue, status SHALL give each place that
+waits on it, its `waits_on` `merge_queue`, a `merge_queue_unreached_since`: when
+the first try did not reach it. The person's form SHALL say so in a line. A place
+that waits on anything else SHALL have none, and a merge queue whose subscription
+alone ended SHALL count as reached (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: A submission whose merge queue is away
+
+- **WHEN** the engine scenario `a_merge_queue_that_cannot_be_reached` reads the status of a submitted fix and of one that waits on its caller, as the subscription ends, after three tries that reach nothing, and once the queue is reached again
+- **THEN** only the submitted fix gives it, only while the queue is away, and as the time of the first of the three tries
+
+#### Scenario: Told once
+
+- **WHEN** the unit test `a_settle_and_a_heard_change_name_their_places` has the merge queue go away, stay away and come back
+- **THEN** flume host tells a change of the host as it goes and as it is back, and none for a further try
+
+#### Scenario: The person's form of a queue that is away
+
+- **WHEN** the unit test `a_place_says_since_when_its_merge_queue_cannot_be_reached` prints a place with it and one without
+- **THEN** the first has a line that says it waits on the merge queue and since when that cannot be reached, and the second has none
+
 ### Requirement: Status shows the hold that a submission waits on
 
 Where the merge queue's record gives a hold that keeps the place's submission waiting, status SHALL give it with the submission, `branch_hold` with its check, file and since when in the JSON form, and one line naming the branch, the check and the file in the person's form. The place's state SHALL stay `submitted` (`a-key-the-tree-does-not-bear-out-holds-the-branch`).

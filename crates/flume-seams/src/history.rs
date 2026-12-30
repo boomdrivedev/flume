@@ -33,8 +33,9 @@ pub enum OriginBranch {
 }
 
 /// Each ref of one branch that the host's copy holds, the repository's own and
-/// each remote's, by its full name, with the commit that it names.
-pub type BranchRefs = BTreeMap<String, Revision>;
+/// each remote's, by its full name, with the commit that it names, or why that
+/// ref could not be read.
+pub type BranchRefs = BTreeMap<String, Result<Revision, String>>;
 
 /// What the core reads of git's history. Every answer is about the
 /// repository as it stands when asked.
@@ -58,9 +59,9 @@ pub trait History: Send + Sync {
 
     /// The refs of each of `branches`, by the branch, from one read of the
     /// repository, with no call to a remote and no worktree opened: a branch
-    /// that the copy holds no ref of has none, and one with a ref that could
-    /// not be read is left out. Or why the repository could not be read. What
-    /// flume host's look compares each minute
+    /// that the copy holds no ref of has none, and a ref that could not be read
+    /// says why beside those that could. Or why the repository could not be
+    /// read. What flume host's look compares each minute
     /// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
     fn refs_held(
         &self,

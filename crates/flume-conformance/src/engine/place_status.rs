@@ -481,6 +481,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: copies_that_could_not_be_read,
         },
         Scenario {
+            name: "status: a place that waits on a merge queue that cannot be reached says since when, and one that waits on its caller says nothing of it",
+            cites: &["56", "57", "203"],
+            run: a_merge_queue_that_cannot_be_reached,
+        },
+        Scenario {
             name: "status: a merge queue that does not answer leaves its part as last read, with its age",
             cites: &["56", "57", "58", "203"],
             run: a_silent_merge_queue,
@@ -618,6 +623,56 @@ fn copies_that_could_not_be_read(_: &()) -> Outcome {
         status.head,
         world.git.branch_head(REPOSITORY, "train/one"),
         "the head"
+    );
+    Ok(())
+}
+
+/// place-status' "A submission whose merge queue is away".
+fn a_merge_queue_that_cannot_be_reached(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let submitted = fix_begun(&world, "one")?;
+    deliver_fix(&world, &submitted);
+    world.settle(&submitted);
+    let asks = fix_begun(&world, "two")?;
+    world
+        .terminal
+        .kill(&World::identity("fix", "two", "code", 1));
+    world.settle(&asks);
+    let since = |id: &PlaceId| world.status(id).map(|of| of.merge_queue_unreached_since);
+    ensure_eq!(
+        world.status(&submitted)?.waits_on,
+        Some(flume_core::WaitsOn::MergeQueue),
+        "whom the submitted fix waits on"
+    );
+    ensure_eq!(
+        world.status(&asks)?.waits_on,
+        Some(flume_core::WaitsOn::Caller),
+        "whom the lost fix waits on"
+    );
+    ensure_eq!(since(&submitted)?, None, "while it is reached");
+    // Its subscription ended, and the queue still answers.
+    world.engine().hears_none(true);
+    ensure_eq!(since(&submitted)?, None, "with its subscription gone");
+    let away = world.host.now();
+    for _ in 0..3 {
+        world.engine().hears_none(false);
+        world.host.advance(60);
+    }
+    ensure_eq!(since(&submitted)?, Some(away), "since the first try");
+    ensure_eq!(since(&asks)?, None, "a place that waits on its caller");
+    ensure_eq!(
+        status_json(&world, &submitted)?["merge_queue_unreached_since"],
+        away,
+        "the JSON form"
+    );
+    world.engine().hears_none(true);
+    ensure_eq!(since(&submitted)?, None, "once it is reached again");
+    ensure!(
+        status_json(&world, &submitted)?
+            .get("merge_queue_unreached_since")
+            .is_none(),
+        "the JSON form leaves it out"
     );
     Ok(())
 }

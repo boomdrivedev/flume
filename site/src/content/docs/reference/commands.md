@@ -1147,13 +1147,16 @@ flume host [--every <bound>]
 flume's resident, which the host's service manager runs and keeps
 running, one on a host. What happens to one place settles that place at
 once and no other: a change in the merge queue the places on the branch
-that changed, and an agent's end the agent's place. A place that waits
+that changed, and an agent's end the agent's place. While flume host can't reach
+the merge queue, it tries again once a minute, and no place is settled for it.
+Once the queue is back, each place that waits on it is settled once. A place that waits
 for a time, as one whose agent works waits a minute, is settled as that
 time comes. A place whose settle still runs is passed over then. A stage
 that waits for room starts as room comes free. A place whose work is over
-and that is kept for files nobody committed is not settled: flume host
-reads its folder once a minute, and removes the place once nothing there
-keeps it, or as you ask for its `flume tidy`.
+and that is kept for files nobody committed is settled once a minute.
+That settle first reads the place's folder. While something there keeps
+the place, it ends at that read. Once nothing does, it goes on and
+removes the place. Your `flume tidy` settles it at once.
 
 Every `<bound>`, a minute by default, flume host looks over all places in
 its memory. A look finds what moved and nobody announced, and flume's log

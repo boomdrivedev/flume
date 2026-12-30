@@ -589,6 +589,18 @@ The profile SHALL take its process's halt. Once the halt is set, each ask of slu
 - **WHEN** the unit test `a_stop_ends_the_subscription_at_its_hello` holds a subscription to a stand-in that takes the connection and answers nothing, and stops it
 - **THEN** the hold ends within a second
 
+### Requirement: A merge queue that answers no hello counts as away
+
+The subscription SHALL count the merge queue as reached once it answers flume's
+hello, and as away where nothing takes the connection or no answer to the hello
+comes within its bound: one that hangs answers no ask of a settle either
+(`flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription`).
+
+#### Scenario: A merge queue that takes connections and says nothing
+
+- **WHEN** the unit test `a_hello_with_no_answer_counts_the_merge_queue_as_away` holds a subscription to a stand-in that takes the connection and answers nothing, and then to one that answers the hello
+- **THEN** the merge queue counts as away after the first, and as reached after the second
+
 ### Requirement: sluice's submit ask carries the priority
 
 The sluice profile SHALL name the priority it is given as `priority` in the `submit` ask of a place, of a base place by name and of a take, zero included, and SHALL change none (`a-submission-carries-its-places-priority`).
