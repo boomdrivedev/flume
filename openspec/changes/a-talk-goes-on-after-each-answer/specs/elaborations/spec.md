@@ -36,12 +36,12 @@ Each agent of a place that keeps an origin SHALL start and resume with the varia
 
 ### Requirement: flume host does each request to close
 
-flume host SHALL do each `ElaborationCloseRequested` of its drives' stores, as its store's wait brings it, for the place of the launch that it names. It SHALL record its own `FinishRequested` with the request as its cause. The first finish of a place SHALL count, and a request read again, or a second one for the launch, SHALL do nothing (`every-act-of-flume-is-safe-to-repeat`).
+flume host SHALL do each `ElaborationCloseRequested` of its drives' stores, as its store's wait brings it, for the place of the launch that it names. It SHALL record its own `FinishRequested` with the request as its cause and both facts of the close, whether the later stages run and the entry of Boom's log. The first close of a place SHALL count, and a request read again, or a second one for the launch, SHALL do nothing (`every-act-of-flume-is-safe-to-repeat`).
 
 #### Scenario: A member closes
 
-- **WHEN** the scenario `elaborations: a request to close is done once` writes a request for the launch of a place of `elb-1`, by the member `mbr-ada`, and a second one, and flume host then starts again
-- **THEN** the store holds one `FinishRequested` of the place, by `mbr-ada`, whose cause is the first request
+- **WHEN** the scenario `elaborations: a request to close is done once` writes a request for the launch of a place of `elb-1`, by the member `mbr-ada` at entry 9120, and a second one, and flume host then starts again
+- **THEN** the store holds one `FinishRequested` of the place, by `mbr-ada`, whose cause is the first request and whose close holds entry 9120
 
 #### Scenario: A computer that was off
 
@@ -76,18 +76,32 @@ A request SHALL close the place of the launch that it names alone. A place of a 
 - **WHEN** the scenario `elaborations: a late request` runs a place of `elb-1` under a second launch, and a request for the first launch comes
 - **THEN** the place goes on
 
-### Requirement: A finish of an elaboration's place is its close
+### Requirement: A finish alone closes no elaboration
 
-`flume finish` of a place of an elaboration SHALL close it as a request does, once its agent is quiet or when forced. `--by <name>` SHALL give who closed it, and `--skip-later-stages` that no later stage runs. The finish SHALL record both. On a place of no elaboration `--skip-later-stages` SHALL be refused, and a finish SHALL do what it did.
+`flume finish` of a place of an elaboration SHALL be refused and change nothing, forced too, and SHALL say to close the elaboration on its page or with Rollway's command (`rollway-keeps-each-elaborations-life-and-the-place-that-runs-it`, `a-conversation-ends-only-on-its-callers-finish`).
+
+#### Scenario: A bare finish
+
+- **WHEN** the scenario `elaborations: a finish alone closes nothing` finishes a place of `elb-1`, forced and not
+- **THEN** each is refused, naming the page and Rollway's command, and the store holds no `FinishRequested`
+
+### Requirement: A finish with the facts of the close closes
+
+With both facts of the close, `--later-stages <run|skip>` and `--boom-entry <number>`, `flume finish` SHALL close an elaboration's place as a request does, once its agent is quiet or when forced. `--by <name>` SHALL give who closed it. One of the two alone, or either on a place of no elaboration, SHALL be refused.
+
+#### Scenario: One fact alone
+
+- **WHEN** the scenario `elaborations: a finish with the facts of the close` finishes a place of `elb-1` with one of the two facts
+- **THEN** it is refused naming the other, and nothing changes
 
 #### Scenario: A drive with no cloud
 
-- **WHEN** the scenario `elaborations: a finish is a close` finishes a place of `elb-1` whose stage draft delivers claims and waits on its round, with `--by ada --skip-later-stages`
-- **THEN** draft reads finished by ada, what waits is withdrawn, and the place ends with no later stage
+- **WHEN** the same scenario finishes the place, whose stage draft delivers claims and waits on its round, by ada with later stages skipped and the entry 9120
+- **THEN** draft reads finished by ada, what waits is withdrawn, the finish holds both facts, and the place ends with no later stage
 
 #### Scenario: A place of no elaboration
 
-- **WHEN** a caller finishes a place of no elaboration with `--skip-later-stages`, and then without it while `a@1` waits
+- **WHEN** a caller finishes a place of no elaboration with both facts, and then with none while `a@1` waits
 - **THEN** the first is refused and changes nothing, and after the second the place waits on the round of `a@1`
 
 ### Requirement: A close ends the talk
@@ -134,7 +148,7 @@ A close SHALL withdraw each version that waits on the place's origin and that an
 
 ### Requirement: The stages after a closed talk run
 
-After a close each later stage SHALL run in its order, but one that talks or delivers claims, which SHALL read finished with no start. The place SHALL then end as its kind says, with its last stage.
+After a close each later stage SHALL run in its order, but one that talks or delivers claims, which SHALL read finished with no start and which status SHALL name as passed over. The place SHALL then end as its kind says, with its last stage.
 
 #### Scenario: A stage that writes a page
 
@@ -144,7 +158,7 @@ After a close each later stage SHALL run in its order, but one that talks or del
 #### Scenario: Closed before its talk
 
 - **WHEN** the same scenario closes `elb-1` while the first stage `gather` runs, before `conclude`
-- **THEN** gather reads finished, conclude reads finished with no start, and publish runs
+- **THEN** gather reads finished, conclude reads finished with no start and status names it as passed over, and publish runs
 
 ### Requirement: A close that runs no later stage ends the place at once
 
@@ -177,3 +191,27 @@ Status SHALL say of a place of an elaboration that its agent works, that it wait
 
 - **WHEN** the scenario `elaborations: status of an elaboration` has ada accept `a@1` while conclude sleeps, and then close `elb-1` while a later stage runs
 - **THEN** status gives the place idle since the accept with `a@1` accepted and not told, and then closed by ada
+
+### Requirement: A member's message reaches the agent
+
+flume host SHALL do each `MemberMessageSent` that has no answer, for the open place of its launch on this host. Where a key that stands for the member in the computer's copy of the account's ledger signed the message, it SHALL record the new words, each with its signal, and then the member's own, once, as one message at the agent's address, and answer `MemberMessageAnswered` done. The message SHALL answer no question (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+
+#### Scenario: Go on
+
+- **WHEN** the scenario `elaborations: a member's message` has ada send one signal's words and words of their own to a place of `elb-1` whose talk hibernates, and flume host reads it twice
+- **THEN** the talk's session resumes with one message that holds both, and the store holds one answer, done
+
+#### Scenario: A signature that does not hold
+
+- **WHEN** the unit test `a_members_message_is_checked_whole` changes in turn the drive, the launch, the message's id, a signal, the words and the member of a signed message
+- **THEN** the message as it was signed holds, and none of the others does
+
+#### Scenario: A place that ended
+
+- **WHEN** the same scenario sends a message to a place that was closed, and one whose signature does not hold
+- **THEN** each is answered not done with why, and no agent gets it
+
+#### Scenario: Keys that cannot be read
+
+- **WHEN** the computer's copy of the ledger cannot be read
+- **THEN** the message stays with no answer, the log says why once, and a later read does it

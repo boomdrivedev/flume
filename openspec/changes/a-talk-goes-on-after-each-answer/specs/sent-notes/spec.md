@@ -18,16 +18,16 @@ Where a live place of the origin stands on the host and was not closed, the note
 
 ### Requirement: A send opens a closed elaboration again
 
-A send made after the close of an elaboration SHALL launch its kind in a new place that names the same elaboration and keeps the same origin. Its launch id SHALL be the published `launch_id` of the elaboration and the send's entry, so that one send gives one launch. A send made before the close SHALL launch nothing, which flume's log SHALL say once.
+A send whose entry in the claim store's log is above that of an elaboration's close SHALL launch its kind in a new place that names the same elaboration and keeps the same origin. Its launch id SHALL be the published `launch_id` of the elaboration and the send's entry, so that one send gives one launch. Any other send SHALL launch nothing, which flume's log SHALL say once. No time SHALL decide it.
 
 #### Scenario: A note after the close
 
-- **WHEN** the scenario `sent notes: a send opens a closed elaboration again` closes `elb-1`, and ada then sends a note on its version in entry 3712
+- **WHEN** the scenario `sent notes: a send opens a closed elaboration again` closes `elb-1` at entry 3700, and ada then sends a note on its version in entry 3712
 - **THEN** one place is launched for `elb-1` under the launch id of entry 3712, and its claims carry `elb-1`
 
 #### Scenario: A note from before the close
 
-- **WHEN** the same scenario reads, after the close, a send that ada made before it
+- **WHEN** the same scenario reads, after that close, a send of ada's in entry 3698, whose time is after the close's
 - **THEN** nothing is launched, and the log says it once
 
 ### Requirement: One computer acts on a send

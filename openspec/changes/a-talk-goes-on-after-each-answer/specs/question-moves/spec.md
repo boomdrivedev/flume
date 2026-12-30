@@ -43,3 +43,35 @@ A set MAY hold `replies` and `follows`, both or neither. flume SHALL refuse to a
 
 - **WHEN** a set names in `follows` a question that was answered
 - **THEN** the ask is refused, naming `follows`
+
+### Requirement: flume does each move of version 10
+
+flume host SHALL do each `v10.MoveMade` with no answer as it does one of version 1, and answer it by `v1.MoveAnswered`. An `ask` SHALL ask back in the member's name, with what they had picked. A question SHALL take `ask` only where an agent asked it (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
+
+#### Scenario: Each move
+
+- **WHEN** the scenario `question moves: each move of version 10` makes an answer, a retry, a drop and an ask, each on a question that takes it, and reads them twice
+- **THEN** each is done once and answered done, and the ask leaves a `QuestionAskedBack` by the member with what was picked
+
+#### Scenario: No agent asked
+
+- **WHEN** a member asks back on a decision, on a wait, or on a stage that flume ended short in its own words
+- **THEN** the question's moves hold no `ask`, and the move is answered not done
+
+### Requirement: An answer holds steps and files
+
+An answer MAY give, for a part that is answered by steps, each step that is done and the one that failed with words, and for any part one to four files. flume SHALL refuse a step that the part does not have, one that stands twice, a failed step without words, and more than four files in one answer. The agent's text SHALL say of each step whether it is done, what failed with the words, and each file with its name, type and digest.
+
+#### Scenario: A step that failed
+
+- **WHEN** the test `an_answer_with_steps_and_files_reads_as_text` answers a part of three steps with the first done, the second failed with "It prints nothing." and one picture
+- **THEN** the text names the first as done, the second as failed with those words, the third as not done, and the picture by its name
+
+### Requirement: New words go along with a move
+
+The new words that a move carries SHALL reach the agent after the answer or the ask, each with its signal. A move that no agent would hear of, a retry, a drop or an answer to a decision, SHALL be answered not done where it carries any.
+
+#### Scenario: With an answer
+
+- **WHEN** the scenario `question moves: new words go along` answers a question with the words of one signal, and in another run drops the place with them
+- **THEN** the agent gets the answer and then the words with their signal, and the drop is answered not done and the place goes on
