@@ -97,6 +97,8 @@ pub(crate) struct PromptOf {
     readiness: Readiness,
     session: Option<ChartSession>,
     sent_back: Option<String>,
+    /// How many amendments the place keeps, which end the prompt.
+    amendments: usize,
     /// The stage's last start, which its next one is numbered after.
     last: Option<Identity>,
 }
@@ -110,6 +112,7 @@ impl PromptOf {
             readiness: held.readiness.clone(),
             session: stage.session.clone(),
             sent_back: stage.sent_back.clone(),
+            amendments: held.amendments.len(),
             last: stage.start.as_ref().map(|start| start.identity.clone()),
         }
     }
@@ -131,6 +134,8 @@ pub(crate) struct PromptRead {
     /// the part that nothing fills
     /// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
     pub filled: Result<(String, Option<String>), PromptPart>,
+    /// The amendments that the text ends with, by their ids.
+    pub amendments: Vec<String>,
     /// Whether the host's room, as read under its lock, has a stage due to
     /// start wait.
     pub waits: bool,
@@ -409,6 +414,13 @@ impl Decides for StageClaimed {
                 vec![],
             ),
         };
+        let carries = match &self.resumes {
+            Some(from) => crate::amendments::resumed(from, opening.conversation.as_ref()),
+            None => crate::amendments::carried(
+                held.stages[index].start.as_ref(),
+                opening.conversation.as_ref(),
+            ),
+        };
         let stage = &mut held.stages[index];
         // A resume goes on with its start, so its deliverable counts
         // from where that start's counted
@@ -468,6 +480,8 @@ impl Decides for StageClaimed {
             stream: Some(held.place.stream.name.clone()),
             own: opening.own.clone(),
             answered,
+            amendments: prompt.amendments.clone(),
+            carries,
             hibernated: None,
             resumes: resumed,
             handing: None,
@@ -647,6 +661,8 @@ impl Decides for RunClaimed {
             stream: Some(held.place.stream.name.clone()),
             own: None,
             answered: 0,
+            amendments: vec![],
+            carries: vec![],
             hibernated: None,
             resumes: vec![],
             handing: None,
@@ -1048,8 +1064,23 @@ impl Decides for PromptReceived {
                 *state = StageState::Begun;
             }
         });
+        prompted(held, &self.identity, now);
         begun_asking(held, &self.identity, now);
         step
+    }
+}
+
+/// Where the start under `identity` received its prompt, its agent has each
+/// amendment that the prompt held.
+fn prompted(held: &mut HeldState, identity: &Identity, now: Seconds) {
+    let start = held.index_of(identity).and_then(|index| {
+        let start = held.stages[index].start.as_ref()?;
+        start.prompt.received_at?;
+        Some((start.n, start.amendments.clone()))
+    });
+    if let Some((n, ids)) = start {
+        let run = (identity.stage.as_str(), n);
+        crate::amendments::received(held, run, &ids, AmendmentBy::Prompt, now);
     }
 }
 
@@ -1115,6 +1146,7 @@ impl Decides for BegunAfter {
             }
             None => stage.state = StageState::Started,
         }
+        prompted(held, &self.identity, now);
         begun_asking(held, &self.identity, now);
         Step::Write(true)
     }

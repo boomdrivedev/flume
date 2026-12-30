@@ -687,6 +687,13 @@ impl Engine {
         if index.is_none() && words.is_some() {
             return Answer::refused(no_reader(place));
         }
+        // Work with an amendment that no agent has is not submitted, asked
+        // or not: the refusal names the retry that gives it to one.
+        if index.is_none() && !crate::amendments::queued(&held) {
+            if let Some(why) = crate::amendments::refuses_submission(&held) {
+                return Answer::refused(why);
+            }
+        }
         // A session of a stage's entry that is over is never retried, before
         // anything of it is ended or answered: an agent of it would work
         // beside the stage's later entry or the stages after it, so the
@@ -735,6 +742,7 @@ impl Engine {
                     act: Act::Retry,
                     handed: false,
                     asks: false,
+                    amendments: vec![],
                 };
                 match self.claim_answer(place, key, answering, ANSWER_BOUND, &taking) {
                     Ok(claimed) => Some(claimed),
@@ -2217,6 +2225,9 @@ pub(crate) fn start_under<'a>(
 /// at, and the submission after the stages withdraws a landing that was
 /// refused. A statechart's run decides its own submission
 /// (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
+/// Once that run is over, the retry takes its session up again, so that an
+/// agent has each amendment, and moves no region: a kind that lands is
+/// submitted once the session delivers.
 pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String>) {
     let chart = held.chart.is_some();
     held.stages[index].untaken = untaken_after(&held.stages[index], words);
@@ -2234,6 +2245,16 @@ pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String
     };
     held.current = Some(index);
     if chart {
+        let name = held.stages[index].name.clone();
+        let over = held.chart.as_mut().filter(|chart| chart.over);
+        if let Some(chart) = over {
+            chart.again = Some(name);
+            let submission = &mut held.submission;
+            submission.due = held.place.kind.lands;
+            submission.cut_off = false;
+            submission.waiting = None;
+            submission.landing_refused = false;
+        }
         return;
     }
     for stage in held.stages.iter_mut().skip(index + 1) {
@@ -2423,6 +2444,8 @@ pub(crate) struct Taking<'a> {
     pub act: Act,
     pub handed: bool,
     pub asks: bool,
+    /// The amendments that an answer typed to the agent ends with.
+    pub amendments: Vec<String>,
 }
 
 impl Engine {
@@ -2476,6 +2499,7 @@ impl Engine {
             handed: taking.handed,
             sent: None,
             ask,
+            amendments: taking.amendments.clone(),
         };
         let on_branch = read.and_then(|read| self.on_branch_count(&read.state));
         let claimed = self

@@ -241,6 +241,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         moves: vec![],
         unsettled: vec![],
         uncarried: vec![],
+        amendments: vec![],
         terminals: vec![],
         waiting: None,
         stall_after: STALL_AFTER,

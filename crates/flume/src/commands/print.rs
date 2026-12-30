@@ -4,6 +4,7 @@
 //! A word of the answer's own, a state or a layer, is printed as the JSON
 //! spells it.
 
+use flume_core::amendments::AmendmentStatus;
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, CallerWait, ChartStatus,
     CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus, LastReadStatus, LaunchOrEnd,
@@ -14,15 +15,15 @@ use flume_core::{
     WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
-    AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
-    ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded,
-    Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
-    LabelHeld, Layer, LeftOut, LiveProcess, LocalFault, LocalLayer, Made, Memories, MemoriesWay,
-    MergeRequestFacts, Named, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom,
-    PriorityFrom, PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom, Seconds,
-    SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom,
-    StreamHeld, SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn, Waits, Why,
-    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    AccountFrom, Act, AgentState, Amendment, AmendmentBy, AnswerHeld, BaseFrom, BindingHeld,
+    CarryCause, ClosedBy, ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf,
+    EndedFacts, FixEnded, Forecast, Given, Held, HeldFrom, HostConfiguration, HostWatch, IntentKey,
+    Kept, KindFrom, LabelHeld, Layer, LeftOut, LiveProcess, LocalFault, LocalLayer, Made, Memories,
+    MemoriesWay, MergeRequestFacts, Named, NamedBy, NamedSession, Observation, Phase, PlaceRead,
+    PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Ran, Readiness, Reading, RecipientsFrom,
+    Seconds, SelectorMatch, Servers, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
+    StreamFrom, StreamHeld, SubmissionRead, TextFrom, UncarriedStart, UnsettledStart, WaitingOn,
+    Waits, Why, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -772,6 +773,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     for uncarried in &place.uncarried {
         lines.push(uncarried_line(uncarried));
     }
+    lines.extend(amendment_lines(place));
     if let Some(delivered) = place.delivered {
         lines.push(format!(
             "  the deliverable {}",
@@ -3143,6 +3145,45 @@ fn conversation_line(conversation: &Conversation) -> String {
 /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 const LEFT_IN_PANE: &str = "    brought back by the terminal in its start's pane after its stage was lost, and left there: flume sends it nothing, and only its caller's stop, drop or done ends it";
 
+/// The agents that have the amendment, or that none has it and what it waits
+/// for.
+pub(super) fn amendment_goes(held: &AmendmentStatus) -> String {
+    let agents = held.agents.iter().map(|agent| {
+        let by = match agent.by {
+            AmendmentBy::Message => "a message",
+            AmendmentBy::Prompt => "its prompt",
+        };
+        format!("{} {} by {by}", agent.stage, agent.run)
+    });
+    let agents: Vec<String> = agents.collect();
+    match (agents.is_empty(), &held.waits_for) {
+        (false, _) => format!("had by {}", agents.join(", ")),
+        (true, Some(waits)) => format!("no agent has it: {}", waits.words()),
+        (true, None) => "no agent has it".into(),
+    }
+}
+
+/// Each amendment of the place in the order kept: its id, the first line of
+/// the unit's new words, and the agents that have it or what it waits for
+/// (an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session).
+fn amendment_lines(place: &PlaceStatus) -> Vec<String> {
+    let line = |(of, held): (&Amendment, &AmendmentStatus)| {
+        let first = of.words.lines().find(|line| !line.trim().is_empty());
+        format!(
+            "  amendment {}: {}; {}",
+            of.id,
+            first.unwrap_or_default().trim(),
+            amendment_goes(held)
+        )
+    };
+    place
+        .amendments
+        .iter()
+        .zip(&place.amendments_held)
+        .map(line)
+        .collect()
+}
+
 /// A start that carried its stage's conversation and did not begin, with
 /// what happened, and its stage started afresh
 /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
@@ -3440,6 +3481,7 @@ fn tidy_lines(tidy: &Tidied) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_core::amendments::{AmendedAgent, AwaitedBy};
     use flume_core::EndStatus;
     use flume_core::{
         AccountStatus, AddressStatus, AgentSettings, AnswerStatus, ChartStageStatus, EffortStatus,
@@ -5402,6 +5444,75 @@ mod tests {
     }
 
     #[test]
+    fn the_amendments_of_a_place_are_printed() {
+        // Each amendment has one line: its id, the first line of its words,
+        // and the agents that have it, or that none has and what it waits for.
+        let amendment = |digit: &str, words: &str| Amendment {
+            id: digit.repeat(32),
+            follows: None,
+            made_by: None,
+            claims: vec![],
+            words: words.into(),
+            change: "Take the lock on the file.".into(),
+        };
+        let held = |digit: &str, agents, waits_for| AmendmentStatus {
+            amendment_id: digit.repeat(32),
+            kept_at: 100,
+            queued: false,
+            agents,
+            waits_for,
+        };
+        let agent = |stage: &str, run, by| AmendedAgent {
+            stage: stage.into(),
+            run,
+            by,
+            at: 110,
+        };
+        let place = PlaceStatus {
+            amendments: vec![
+                amendment("a", "Lock the file.\n\nAnd not its folder."),
+                amendment("b", "Lock no file."),
+                amendment("c", "Lock each file."),
+            ],
+            amendments_held: vec![
+                held(
+                    "a",
+                    vec![
+                        agent("code", 1, AmendmentBy::Message),
+                        agent("verify", 2, AmendmentBy::Prompt),
+                    ],
+                    None,
+                ),
+                held("b", vec![], Some(AwaitedBy::Confirm)),
+                held("c", vec![], None),
+            ],
+            ..a_place()
+        };
+        let lines = place_lines(&place);
+        let lines: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.starts_with("  amendment "))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                &format!(
+                    "  amendment {}: Lock the file.; had by code 1 by a message, verify 2 by its prompt",
+                    "a".repeat(32)
+                ),
+                &format!(
+                    "  amendment {}: Lock no file.; no agent has it: it waits for the running agent's confirm",
+                    "b".repeat(32)
+                ),
+                &format!(
+                    "  amendment {}: Lock each file.; no agent has it",
+                    "c".repeat(32)
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn recipients_with_where_they_came_from() {
         // Each place's recipients with where its launch took them, the
         // answerer with its source and the standing agent with its name
@@ -6995,6 +7106,8 @@ mod tests {
             moves: vec![],
             unsettled: vec![],
             uncarried: vec![],
+            amendments: vec![],
+            amendments_held: vec![],
             ends: vec![],
             role: None,
             clues: None,
@@ -8367,6 +8480,7 @@ mod tests {
         let taken = AnswerTake {
             stop_short: "stage/construct/1/ended-short".parse().unwrap(),
             take: flume_seams::AnswerClaim {
+                amendments: vec![],
                 by: Some("east/ops".into()),
                 key: Some("stage/construct/1/ended-short".parse().unwrap()),
                 at: 4000,

@@ -41,7 +41,8 @@ pub(crate) fn queue_has(held: &HeldState) -> bool {
 
 /// Whether a place waits on its caller because the merge queue holds
 /// nothing of its submission, as a settle read: live and submitted, with
-/// no verdict, its wait no held landing's, nothing due and no start live
+/// no verdict, its wait no held landing's, nothing due, no start live and no
+/// amendment owed an agent
 /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 pub(crate) fn waits_unheld(held: &HeldState) -> bool {
     let ours = &held.submission;
@@ -52,11 +53,12 @@ pub(crate) fn waits_unheld(held: &HeldState) -> bool {
         && !ours.submitting
         && !ours.due
         && held.live_start().is_none()
+        && crate::amendments::owed(held).is_none()
 }
 
 /// Whether a place waits on its caller after the merge queue refused its
 /// submission: live, its verdict the refusal and its wait standing,
-/// nothing due and no start live. A caller's retry of a stage ends the
+/// nothing due, no start live and no amendment owed an agent. A caller's retry of a stage ends the
 /// wait and keeps the verdict, so a place whose stages run again is not
 /// read so
 /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
@@ -67,6 +69,7 @@ pub(crate) fn waits_after_refusal(held: &HeldState) -> bool {
         && ours.waiting.is_some()
         && !ours.due
         && held.live_start().is_none()
+        && crate::amendments::owed(held).is_none()
 }
 
 /// Whether a place's submission is in flight: open, or refused while the

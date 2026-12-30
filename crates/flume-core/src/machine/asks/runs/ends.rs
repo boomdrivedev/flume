@@ -921,9 +921,10 @@ fn manual_at_the_end(held: &HeldState) -> bool {
 }
 
 /// Whether the work of `held` is over by itself now: it stands at its kind's
-/// end ([`at_its_end`]) and no agent of it runs.
+/// end ([`at_its_end`]), no agent of it runs, and an agent has each of its
+/// amendments.
 pub(crate) fn run_over(held: &HeldState) -> bool {
-    at_its_end(held) && held.live_start().is_none()
+    at_its_end(held) && held.live_start().is_none() && !crate::amendments::holds_the_end(held)
 }
 
 impl Decides for RunOver {

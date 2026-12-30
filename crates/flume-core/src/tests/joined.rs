@@ -39,7 +39,34 @@ fn states() -> Vec<HeldState> {
         over: Over::Dropped,
         kept: None,
     };
-    vec![held(), begun, dropped]
+    let mut amended = begun.clone();
+    let of = |digit: &str, follows: Option<String>, receipt| AmendmentHeld {
+        amendment: Amendment {
+            id: digit.repeat(32),
+            follows,
+            made_by: None,
+            claims: vec![AmendedClaim {
+                claim: "a-lock-is-one-files@5ae0c91b7d24".into(),
+                replaces: "a-lock-is-one-files@4f0d6b7c8a91".into(),
+            }],
+            words: format!("Lock the file {digit}."),
+            change: "Take the lock on the file.".into(),
+        },
+        kept_at: 1_000_000,
+        queued: false,
+        receipts: vec![receipt],
+    };
+    let by = |by| AmendmentReceipt {
+        stage: begun.stages[0].name.clone(),
+        start: 1,
+        by,
+        at: 1_000_000,
+    };
+    amended.amendments = vec![
+        of("a", None, by(AmendmentBy::Prompt)),
+        of("b", Some("a".repeat(32)), by(AmendmentBy::Message)),
+    ];
+    vec![held(), begun, dropped, amended]
 }
 
 /// The differences between two states, each fact by its path.
@@ -56,6 +83,7 @@ fn a_place_reads_back_from_its_events() {
         assert_eq!(written.phase, state.phase);
         assert_eq!(written.stages[0].state, state.stages[0].state);
         assert_eq!(written.place.brief, state.place.brief);
+        assert_eq!(written.amendments, state.amendments);
     }
 }
 

@@ -524,6 +524,7 @@ impl PlaceState {
             words: None,
             over: false,
             decisions: vec![],
+            again: None,
         });
         let held = HeldState {
             place: PlaceRecord {
@@ -620,6 +621,7 @@ impl PlaceState {
             moves: vec![],
             unsettled: vec![],
             uncarried: vec![],
+            amendments: vec![],
             terminals: vec![],
             forecast: None,
             fixes: vec![],
@@ -834,6 +836,36 @@ impl PlaceState {
                 };
                 at(&of.at)
             }
+            AmendmentKept(of) => {
+                let known = |held: &AmendmentHeld| held.amendment.id == of.amendment.id;
+                if !self.held.amendments.iter().any(known) {
+                    let queued = crate::amendments::queued(&self.held);
+                    self.held.amendments.push(AmendmentHeld {
+                        amendment: (&of.amendment).into(),
+                        kept_at: at(&of.at),
+                        queued,
+                        receipts: vec![],
+                    });
+                }
+                at(&of.at)
+            }
+            AmendmentReceived(of) => {
+                if let Some(run) = self.runs.get(&*of.run_id).copied() {
+                    let stage = self.held.stages[run.stage].name.clone();
+                    let by = match of.by {
+                        v10::AmendmentReceivedBy::Message => AmendmentBy::Message,
+                        v10::AmendmentReceivedBy::Prompt => AmendmentBy::Prompt,
+                    };
+                    crate::amendments::received(
+                        &mut self.held,
+                        (&stage, run.n),
+                        std::slice::from_ref(&*of.amendment_id),
+                        by,
+                        at(&of.at),
+                    );
+                }
+                at(&of.at)
+            }
             PlaceStreamChanged(of) => {
                 self.held.place.stream = StreamHeld {
                     name: of.stream.to_string(),
@@ -927,6 +959,7 @@ impl PlaceState {
                 }
                 if let Some(chart) = &mut self.held.chart {
                     chart.state = state;
+                    chart.again = None;
                     if conflict.is_some() && crate::chart::passed(&delivered, &chart.state) {
                         chart.words = None;
                     }
@@ -1630,6 +1663,9 @@ impl PlaceState {
                 let submission = &mut self.held.submission;
                 submission.id = submission.id.take().or(entry.own);
                 self.submission_replaced();
+                if let Some(chart) = &mut self.held.chart {
+                    chart.again = None;
+                }
                 let submission = &mut self.held.submission;
                 submission.submitting = true;
                 submission.due = false;
@@ -2234,7 +2270,17 @@ impl PlaceState {
             start: n,
             resume: 0,
         };
+        let conversation = of
+            .earlier_conversation
+            .as_ref()
+            .map(|carried| Conversation {
+                from: count(*carried.run_number),
+                cause: same(&carried.reason).unwrap_or_default(),
+                carried: *carried.conversation_carried,
+                why: text_of(files, &carried.carry_failure_reason),
+            });
         let stage = &mut self.held.stages[index];
+        let carries = crate::amendments::carried(stage.start.as_ref(), conversation.as_ref());
         put(stage, StageState::Starting, began);
         stage.starts = stage.starts.max(n);
         stage.refused_part = None;
@@ -2293,15 +2339,7 @@ impl PlaceState {
                 .collect(),
             opening: None,
             dialog: None,
-            conversation: of
-                .earlier_conversation
-                .as_ref()
-                .map(|carried| Conversation {
-                    from: count(*carried.run_number),
-                    cause: same(&carried.reason).unwrap_or_default(),
-                    carried: *carried.conversation_carried,
-                    why: text_of(files, &carried.carry_failure_reason),
-                }),
+            conversation,
             // An agent opened beside a pane opens in no session of its own.
             session: file.settings.beside.is_none().then(|| SessionHeld {
                 name: of.session_name.0.clone(),
@@ -2322,6 +2360,8 @@ impl PlaceState {
             stream: Some(of.stream.to_string()),
             own: file.own,
             answered: 0,
+            amendments: file.amendments,
+            carries,
             hibernated: None,
             resumes: vec![],
             handing: None,
@@ -2518,6 +2558,7 @@ impl PlaceState {
                 });
                 let head = file.head.clone().unwrap_or(start.last_head.clone());
                 let made = file.start.clone();
+                let carries = crate::amendments::resumed(start, file.conversation.as_ref());
                 *start = StartHeld {
                     started_at: began,
                     words: file.words.clone(),
@@ -2552,6 +2593,8 @@ impl PlaceState {
                     terminal: made.terminal,
                     stream: file.stream.clone(),
                     own: made.own,
+                    amendments: made.amendments,
+                    carries,
                     hibernated: None,
                     resumes,
                     handing: None,

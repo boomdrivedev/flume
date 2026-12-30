@@ -1505,6 +1505,7 @@ fn take_by_ops(
         .branch_head(REPOSITORY, "change/plan")
         .ok_or("change/plan stands not")?;
     Ok(AnswerClaim {
+        amendments: vec![],
         by: Some("east/ops".into()),
         key: Some(construct_key(0)),
         at,

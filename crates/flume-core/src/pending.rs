@@ -155,8 +155,8 @@ pub(crate) fn pending(
     }
     let submission = &held.submission;
     let in_queue = submission_in_flight(held) || !submission.earlier.is_empty();
-    if (in_queue && !hears) || submission.cut_off || (submission.due && held.live_start().is_none())
-    {
+    let due = submission.due && !crate::amendments::holds_the_end(held);
+    if (in_queue && !hears) || submission.cut_off || (due && held.live_start().is_none()) {
         return Some(Pending::Submission);
     }
     if base.is_some_and(|base| !hears || base_moved(held, base, now)) {

@@ -14,7 +14,8 @@ fn tenth(name: &str) -> Value {
     serde_json::from_str(file).expect("the file's JSON")
 }
 
-/// Version 10 holds the eight messages of a relay, the computer's under
+/// Version 10 holds the eight messages of a relay beside the three of an
+/// amendment, which `amendments` holds, the computer's under
 /// `boomdrive.host.report` and the cloud's under `boomdrive.account.write`,
 /// and each example passes the check and comes back from its type as the
 /// same JSON.
@@ -38,7 +39,12 @@ fn version_ten_holds_the_messages_of_a_relay() {
         ("Terminals", host, back::<v10::Terminals>),
     ];
     assert_eq!(v10::SCHEMA.number, 10);
-    let mut names: Vec<&str> = v10::SCHEMA.files.iter().map(|(name, _)| *name).collect();
+    let mut names: Vec<&str> = v10::SCHEMA
+        .files
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| !name.starts_with("Amendment"))
+        .collect();
     names.sort_unstable();
     assert_eq!(names, messages.map(|(name, _, _)| name));
     for (name, permission, back) in messages {

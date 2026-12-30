@@ -90,6 +90,9 @@ pub struct StartFile {
     /// The prompt as it was made for the start, before its first sending.
     pub prompt: String,
     pub carried: bool,
+    /// The amendments that the prompt holds, by their ids.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<String>,
 }
 
 /// `ActStarted.given_file` of a `submit` and of a `take_base`: the newest

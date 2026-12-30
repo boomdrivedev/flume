@@ -62,6 +62,8 @@ pub const NAMES: &[&str] = &[
     "v10.AgentDialogOpened",
     "v10.AgentOpened",
     "v10.AgentStarted",
+    "v10.AmendmentKept",
+    "v10.AmendmentReceived",
     "v10.AnswerReceived",
     "v10.BaseRevisionChanged",
     "v10.BranchHeadMoved",
@@ -219,6 +221,8 @@ pub enum Event {
     AgentDialogOpened(v10::AgentDialogOpened),
     AgentOpened(v10::AgentOpened),
     AgentStarted(v10::AgentStarted),
+    AmendmentKept(v10::AmendmentKept),
+    AmendmentReceived(v10::AmendmentReceived),
     AnswerReceived(v10::AnswerReceived),
     BaseRevisionChanged(v10::BaseRevisionChanged),
     BranchHeadMoved(v10::BranchHeadMoved),
@@ -516,6 +520,16 @@ impl ::std::convert::From<v10::AgentOpened> for Event {
 impl ::std::convert::From<v10::AgentStarted> for Event {
     fn from(event: v10::AgentStarted) -> Self {
         Event::AgentStarted(event)
+    }
+}
+impl ::std::convert::From<v10::AmendmentKept> for Event {
+    fn from(event: v10::AmendmentKept) -> Self {
+        Event::AmendmentKept(event)
+    }
+}
+impl ::std::convert::From<v10::AmendmentReceived> for Event {
+    fn from(event: v10::AmendmentReceived) -> Self {
+        Event::AmendmentReceived(event)
     }
 }
 impl ::std::convert::From<v10::AnswerReceived> for Event {
@@ -887,6 +901,8 @@ impl Event {
             Event::AgentDialogOpened(_) => "v10.AgentDialogOpened",
             Event::AgentOpened(_) => "v10.AgentOpened",
             Event::AgentStarted(_) => "v10.AgentStarted",
+            Event::AmendmentKept(_) => "v10.AmendmentKept",
+            Event::AmendmentReceived(_) => "v10.AmendmentReceived",
             Event::AnswerReceived(_) => "v10.AnswerReceived",
             Event::BaseRevisionChanged(_) => "v10.BaseRevisionChanged",
             Event::BranchHeadMoved(_) => "v10.BranchHeadMoved",
@@ -1002,6 +1018,8 @@ impl Event {
             Event::AgentDialogOpened(_) => 10,
             Event::AgentOpened(_) => 10,
             Event::AgentStarted(_) => 10,
+            Event::AmendmentKept(_) => 10,
+            Event::AmendmentReceived(_) => 10,
             Event::AnswerReceived(_) => 10,
             Event::BaseRevisionChanged(_) => 10,
             Event::BranchHeadMoved(_) => 10,
@@ -1118,6 +1136,8 @@ impl Event {
             Event::AgentDialogOpened(event) => ::serde_json::to_value(event),
             Event::AgentOpened(event) => ::serde_json::to_value(event),
             Event::AgentStarted(event) => ::serde_json::to_value(event),
+            Event::AmendmentKept(event) => ::serde_json::to_value(event),
+            Event::AmendmentReceived(event) => ::serde_json::to_value(event),
             Event::AnswerReceived(event) => ::serde_json::to_value(event),
             Event::BaseRevisionChanged(event) => ::serde_json::to_value(event),
             Event::BranchHeadMoved(event) => ::serde_json::to_value(event),
@@ -1474,6 +1494,16 @@ impl Event {
             "v10.AgentStarted" => {
                 ::serde_json::from_value(args)
                     .map(Event::AgentStarted)
+                    .map_err(|_| unread())
+            }
+            "v10.AmendmentKept" => {
+                ::serde_json::from_value(args)
+                    .map(Event::AmendmentKept)
+                    .map_err(|_| unread())
+            }
+            "v10.AmendmentReceived" => {
+                ::serde_json::from_value(args)
+                    .map(Event::AmendmentReceived)
                     .map_err(|_| unread())
             }
             "v10.AnswerReceived" => {
@@ -1950,6 +1980,12 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::AgentStarted(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::AmendmentKept(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::AmendmentReceived(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::AnswerReceived(event) => {

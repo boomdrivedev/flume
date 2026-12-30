@@ -1206,6 +1206,7 @@ impl Engine {
                 let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &state)
                     .map_err(|refusal| kind_lacks(unstarted(refusal)))?;
                 Some(ChartHeld {
+                    again: None,
                     state: ObjectHeld::of(&state),
                     template: atoms::TEMPLATES.to_string(),
                     answers: vec![],
@@ -1496,6 +1497,7 @@ impl Engine {
             moves: vec![],
             unsettled: vec![],
             uncarried: vec![],
+            amendments: vec![],
             terminals: vec![],
             waiting: None,
             stall_after: launch.stall_after.unwrap_or(STALL_AFTER),

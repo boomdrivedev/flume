@@ -1858,6 +1858,8 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::BranchHeadMoved, _>(|e, _| kept(&e))
         .materialize::<v10::AgentOpened, _>(|e, _| kept(&e))
         .materialize::<v10::AgentStarted, _>(|e, _| kept(&e))
+        .materialize::<v10::AmendmentKept, _>(|e, _| kept(&e))
+        .materialize::<v10::AmendmentReceived, _>(|e, _| kept(&e))
         .materialize::<v10::AnswerReceived, _>(|e, _| kept(&e))
         .materialize::<v10::BaseRevisionChanged, _>(|e, _| kept(&e))
         .materialize::<v10::CheckoutAdded, _>(|e, _| kept(&e))

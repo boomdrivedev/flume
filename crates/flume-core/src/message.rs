@@ -112,11 +112,13 @@ fn first_line(words: &str) -> String {
 }
 
 /// Each message of `owing` unconfirmed at the address of a place's agent,
-/// with that address, in the order they were recorded.
+/// with that address, in the order they were recorded. An amendment's is none
+/// of them: the store holds the amendment and who has it, and no one sent it.
 pub(crate) fn left_at_places(owing: &Owing) -> impl Iterator<Item = (&str, &EndDelivery)> {
     owing
         .in_order()
         .filter(|delivery| is_message_key(&delivery.key))
+        .filter(|delivery| crate::amendments::of_message(&delivery.key).is_none())
         .flat_map(|delivery| {
             delivery
                 .readers
@@ -402,6 +404,7 @@ impl Engine {
     /// confirmed when `owing`, read after the inbox's write, has the
     /// recipient's position at or past it.
     pub(crate) fn collected_message(
+        &self,
         delivery: EndDelivery,
         expired: bool,
         recipient: &str,
@@ -414,6 +417,7 @@ impl Engine {
                 .any(|confirmed| confirmed.recipient == recipient)
         });
         let (from, words) = sent(&delivery.message);
+        let words = self.whole_words(recipient, &delivery.key, words);
         CollectedMessage {
             drive: delivery.drive,
             key: delivery.key,
