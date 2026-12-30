@@ -2572,6 +2572,59 @@ impl StageWait {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElaborationStatus {
     pub id: String,
+    pub stands: ElaborationStands,
+    /// Since when it stands so, none while its agent works and where flume
+    /// does not know it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Seconds>,
+    /// The versions that wait on the person.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
+    /// Each answer that its agent was not told of yet, which its next words
+    /// begin with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untold: Vec<RoundAct>,
+    /// Why the last read of its rounds could not run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
+    /// Who closed it, none where nobody gave a name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_by: Option<String>,
+}
+
+impl ElaborationStatus {
+    /// How it stands, in words
+    /// (an-elaboration-stays-open-until-it-is-closed).
+    pub fn words(&self) -> String {
+        let since = |words: &str| match self.since {
+            Some(since) => format!("{words} since {}", rfc3339_of(since)),
+            None => words.to_string(),
+        };
+        match self.stands {
+            ElaborationStands::Works => "its agent works".into(),
+            ElaborationStands::Waits => "waits on the person".into(),
+            ElaborationStands::Idle => since("open and idle"),
+            ElaborationStands::Closed => match &self.closed_by {
+                Some(by) => format!("closed by {by}"),
+                None => "closed".into(),
+            },
+        }
+    }
+}
+
+/// How an elaboration stands in its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ElaborationStands {
+    /// An agent of it works.
+    Works,
+    /// It waits on the person: a version waits for their round, or a question
+    /// for their answer.
+    Waits,
+    /// It is open, and nothing of it works or waits.
+    Idle,
+    /// It was closed.
+    Closed,
 }
 
 /// The person's round a stage waits on, as status gives it.
@@ -2581,6 +2634,9 @@ pub struct RoundStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<String>,
     pub since: Seconds,
+    /// When the round was answered, where the stage stands idle since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Seconds>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<String>,
 }

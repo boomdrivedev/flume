@@ -4,7 +4,11 @@
 //! rounds on the place's origin, and a round that ended with a send back in it
 //! reaches the talk's agent as one message with the person's words and notes,
 //! which wakes a talk that hibernates. An accept or a drop changes the
-//! versions alone, so it tells and wakes nobody.
+//! versions alone, so it wakes nobody. It is kept in the same file until the
+//! next words for the agent, which begin with it: a message, a send back, a
+//! sent note or an answer. So it is with a stage of claims of an open
+//! elaboration, whose round an accept ends and nothing else
+//! (an-elaboration-stays-open-until-it-is-closed).
 //!
 //! The message waits at the agent's address as any other, so it answers no
 //! question that the agent asked
@@ -25,7 +29,7 @@
 
 use crate::chart::first_at;
 use crate::message::{message_key, FLUME};
-use crate::round::{stands_still, talk_sent_back_words, waits_on_round};
+use crate::round::{stands_still, talk_sent_back_words, untold_words, waits_on_round};
 use crate::Engine;
 use flume_seams::*;
 use serde::{Deserialize, Serialize};
@@ -43,6 +47,41 @@ struct TalkRead {
     /// The entry of the newest act of the last round that the stage took
     /// after a finish, none where it took none.
     taken: Option<u64>,
+    /// The entry of the newest act that was kept for the agent, or told to it.
+    heard: Option<u64>,
+    /// When the newest of those acts was read.
+    answered_at: Option<Seconds>,
+    /// Each act that the agent was not told of, the oldest first.
+    untold: Vec<RoundAct>,
+    /// The acts that words on their way to the agent begin with.
+    telling: Option<Telling>,
+    /// What the last words that began with such acts were, and how they began,
+    /// so that an answer that the agent reads late is known by them.
+    began: Option<(String, String)>,
+    /// Why the last read could not run, none once one ran.
+    unread: Option<String>,
+}
+
+/// Words on their way to a place's agent that begin with acts it was not told
+/// of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Telling {
+    /// What the words are: a message's key, or [`answer_words`].
+    of: String,
+    acts: Vec<RoundAct>,
+}
+
+/// What [`Telling::of`] names an answer to the question `key` by.
+pub(crate) fn answer_words(key: &EndKey) -> String {
+    format!("answer {key}")
+}
+
+/// What status gives of the rounds of a place that go on by this module.
+pub(crate) struct RoundsKept {
+    pub waits: Vec<String>,
+    pub answered_at: Option<Seconds>,
+    pub untold: Vec<RoundAct>,
+    pub unread: Option<String>,
 }
 
 /// The index of the talk of `held` that goes on and whose rounds a settle
@@ -157,6 +196,17 @@ fn rounds_ended(
     Ok(RoundsRead { ended, waits })
 }
 
+/// Whether an act in `entry`, made at `at`, came after the entry of `stage`.
+fn since_entry(stage: &StageHeld, entry: u64, at: Seconds) -> bool {
+    stage.start.as_ref().is_some_and(|start| {
+        let counted = start.counted();
+        match counted.boom {
+            Some(BoomEntry::Read { entry: began }) => entry > began,
+            _ => at >= counted.at,
+        }
+    })
+}
+
 /// The newest send back of `acts`, where it came after the entry of `stage`
 /// and after `taken`, the last round that the stage took: an earlier place of
 /// the same name has the same origin, and a round that the stage waited on
@@ -171,11 +221,7 @@ fn send_back<'a>(
         .iter()
         .filter(|act| act.act == sent_back)
         .max_by_key(|act| act.entry)?;
-    let entry = stage.start.as_ref()?.counted();
-    let since = match entry.boom {
-        Some(BoomEntry::Read { entry }) => newest.entry > entry,
-        _ => newest.at >= entry.at,
-    };
+    let since = since_entry(stage, newest.entry, newest.at);
     (since && taken.is_none_or(|taken| newest.entry > taken)).then_some(newest)
 }
 
@@ -194,13 +240,10 @@ impl Engine {
             return;
         };
         if let Err(why) = self.tell_talk(&held, index, origin) {
-            if self.reading.says_once(&format!("{origin} {why}")) {
-                self.log(&format!(
-                    "the person's round on {origin} was not read whole for the talk of {id}, and is read again: {why}"
-                ));
-            }
+            self.rounds_unread(&held, &why);
             return;
         }
+        self.rounds_read(&held);
         self.store.wakes().round_goes_on(id);
     }
 
@@ -208,14 +251,15 @@ impl Engine {
     /// done again.
     fn tell_talk(&self, held: &HeldState, index: usize, origin: &str) -> Result<(), String> {
         let drive = &held.place.drive;
-        let mut known = self.talk_read(&held.place.id);
+        let id = &held.place.id;
+        let mut known = self.talk_read(id);
         let round = held.stages[index].round.as_ref();
         let taken = round.and_then(|round| round.taken).max(known.taken);
         // Kept before anything is read, since the stage's next fresh start
         // holds no round.
         if taken != known.taken {
             known.taken = taken;
-            self.keep_talk_read(&held.place.id, &known)?;
+            self.change_talk_read(id, |read| read.taken = taken)?;
         }
         let bound = self.bound(&held.place)?;
         let last = self.round_of(held, &bound);
@@ -225,11 +269,11 @@ impl Engine {
         let read = rounds_ended(claims.as_ref(), drive, &known.waits, last)?;
         for acts in &read.ended {
             self.tell_send_back(held, index, origin, taken, acts)?;
+            self.keep_untold(held, index, acts)?;
         }
         // Kept only once each message is recorded, so none is lost between.
         if read.waits != known.waits {
-            known.waits = read.waits;
-            self.keep_talk_read(&held.place.id, &known)?;
+            self.change_talk_read(id, |known| known.waits = read.waits)?;
         }
         Ok(())
     }
@@ -242,11 +286,207 @@ impl Engine {
             .unwrap_or_default()
     }
 
-    /// Keeps `read` as [`Engine::talk_read`] gives it.
-    fn keep_talk_read(&self, id: &PlaceId, read: &TalkRead) -> Result<(), String> {
-        let path = format!("{}/{TALK_READ}", self.store.folder(id));
-        let text = serde_json::to_string(read).map_err(|why| why.to_string())?;
-        self.store.write_file(id, &path, &text)
+    /// Makes `change` of what [`Engine::talk_read`] gives, one change of a
+    /// place at a time, and writes it where it changed something.
+    fn change_talk_read<T>(
+        &self,
+        id: &PlaceId,
+        change: impl FnOnce(&mut TalkRead) -> T,
+    ) -> Result<T, String> {
+        let turn = PlaceId::new(format!("talk {id}"));
+        let _turn = self.host.settle_lock(&turn, true);
+        let was = self.talk_read(id);
+        let mut read = was.clone();
+        let told = change(&mut read);
+        if read != was {
+            let path = format!("{}/{TALK_READ}", self.store.folder(id));
+            let text = serde_json::to_string(&read).map_err(|why| why.to_string())?;
+            self.store.write_file(id, &path, &text)?;
+        }
+        Ok(told)
+    }
+
+    /// Keeps why the rounds of `held` could not be read, which flume's log
+    /// says once.
+    pub(crate) fn rounds_unread(&self, held: &HeldState, why: &str) {
+        let id = &held.place.id;
+        let origin = held.place.claims_origin.as_deref().unwrap_or_default();
+        if self.reading.says_once(&format!("{origin} {why}")) {
+            self.log(&format!(
+                "the person's round on {origin} was not read whole for the agent of {id}, and is read again: {why}"
+            ));
+        }
+        let kept = self.change_talk_read(id, |read| read.unread = Some(why.to_string()));
+        if let Err(why) = kept {
+            self.log(&why);
+        }
+    }
+
+    /// The rounds of `held` were read, so no words of a read stand.
+    pub(crate) fn rounds_read(&self, held: &HeldState) {
+        if let Err(why) = self.change_talk_read(&held.place.id, |read| read.unread = None) {
+            self.log(&why);
+        }
+    }
+
+    /// Keeps each of `acts`, those of a round that ended, that the agent of
+    /// the stage at `index` is still to hear of: each that accepted, rejected,
+    /// dropped or withdrew something since the stage's entry, once. The words
+    /// of a round that sent something back give each of its acts, so none of
+    /// them is kept.
+    pub(crate) fn keep_untold(
+        &self,
+        held: &HeldState,
+        index: usize,
+        acts: &[RoundAct],
+    ) -> Result<(), String> {
+        let stage = &held.stages[index];
+        let now = self.host.now();
+        let taken = stage.round.as_ref().and_then(|round| round.taken);
+        let told = acts.iter().any(|act| act.act == RoundEnd::SentBack.word());
+        self.change_talk_read(&held.place.id, |read| {
+            let newest = acts.iter().map(|act| act.entry).max();
+            let heard = read.heard.max(taken).max(read.taken);
+            if newest <= heard {
+                return;
+            }
+            let known = |act: &&RoundAct| {
+                let kind = ["accepted", "rejected", "dropped", "withdrawn"];
+                Some(act.entry) > heard
+                    && kind.contains(&act.act.as_str())
+                    && since_entry(stage, act.entry, act.at)
+            };
+            let new: Vec<RoundAct> = acts.iter().filter(known).cloned().collect();
+            read.heard = newest;
+            if new.is_empty() {
+                return;
+            }
+            read.answered_at = Some(now);
+            if !told {
+                read.untold.extend(new);
+            }
+        })
+    }
+
+    /// Sends the agent of the place `held` the words `words`, named by `of`, by
+    /// `send`, which takes them as they are to be sent: they begin with each
+    /// act that the agent was not told of. The acts are told once `send`
+    /// answers. Where it does not, they wait for the next words. A stop of
+    /// flume in between leaves them on their way, and [`Engine::went`]
+    /// reads whether they went.
+    pub(crate) fn telling<T>(
+        &self,
+        held: &HeldState,
+        of: &str,
+        words: &str,
+        send: impl FnOnce(&str) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let id = &held.place.id;
+        let Some(origin) = held.place.claims_origin.as_deref() else {
+            return send(words);
+        };
+        // A place that reads no round has no such file.
+        if self.talk_read(id) == TalkRead::default() {
+            return send(words);
+        }
+        let went = self.went(held)?;
+        let begin = self.change_talk_read(id, |read| {
+            match (read.telling.take(), went) {
+                (Some(telling), Some(false)) => {
+                    read.untold.splice(0..0, telling.acts).for_each(drop)
+                }
+                // One that still goes is not told twice.
+                (telling @ Some(_), None) => {
+                    read.telling = telling;
+                    return None;
+                }
+                _ => {}
+            }
+            let acts = std::mem::take(&mut read.untold);
+            if acts.is_empty() {
+                return None;
+            }
+            let begin = untold_words(origin, &acts);
+            let of = of.to_string();
+            read.began = Some((of.clone(), begin.clone()));
+            read.telling = Some(Telling { of, acts });
+            Some(begin)
+        })?;
+        let Some(begin) = begin else {
+            return send(words);
+        };
+        let sent = send(&format!("{begin}\n\n{words}"));
+        self.change_talk_read(id, |read| {
+            if read.telling.as_ref().is_none_or(|telling| telling.of != of) {
+                return;
+            }
+            let telling = read.telling.take().filter(|_| sent.is_err());
+            let acts = telling.map_or(vec![], |telling| telling.acts);
+            read.untold.splice(0..0, acts);
+        })?;
+        sent
+    }
+
+    /// Whether the words on their way to the agent of `held` went: true where
+    /// their message is recorded, or their question has its answer, and none
+    /// where the answer is still being taken.
+    fn went(&self, held: &HeldState) -> Result<Option<bool>, String> {
+        let Some(telling) = self.talk_read(&held.place.id).telling else {
+            return Ok(Some(true));
+        };
+        let answer = held
+            .ends
+            .iter()
+            .find(|end| answer_words(&end.of.end_key()) == telling.of);
+        if let Some(end) = answer {
+            return Ok(match (&end.answer, &end.claim) {
+                (Some(_), _) => Some(true),
+                (None, Some(_)) => None,
+                (None, None) => Some(false),
+            });
+        }
+        Ok(Some(self.read_store(HOST_STORE)?.holds(&telling.of)))
+    }
+
+    /// `line`, the answer to `key`, as it was sent: beginning with the acts
+    /// that its agent was told of with it.
+    pub(crate) fn as_sent(&self, id: &PlaceId, key: &EndKey, line: String) -> String {
+        match self.talk_read(id).began {
+            Some((of, begin)) if of == answer_words(key) => format!("{begin}\n\n{line}"),
+            _ => line,
+        }
+    }
+
+    /// What the place `held` keeps of its rounds, as status gives it.
+    pub(crate) fn rounds_kept(&self, held: &HeldState) -> RoundsKept {
+        let read = self.talk_read(&held.place.id);
+        let going = match self.went(held) {
+            Ok(Some(true)) => vec![],
+            _ => read.telling.map_or(vec![], |telling| telling.acts),
+        };
+        RoundsKept {
+            waits: read.waits,
+            answered_at: read.answered_at,
+            untold: going.into_iter().chain(read.untold).collect(),
+            unread: read.unread,
+        }
+    }
+
+    /// Records the message `words` from `from` for the agent of `held` at
+    /// `address`, under `key`, beginning with each act that the agent was not
+    /// told of.
+    pub(crate) fn record_for_agent(
+        &self,
+        held: &HeldState,
+        key: String,
+        address: &str,
+        from: Option<&str>,
+        words: &str,
+    ) -> Result<String, String> {
+        let of = key.clone();
+        self.telling(held, &of, words, |words| {
+            self.record_under(key, address, from, words)
+        })
     }
 
     /// Records the message of the round on `origin` that `acts` ended, at the
@@ -272,7 +512,7 @@ impl Engine {
             return Ok(());
         }
         let words = talk_sent_back_words(origin, acts);
-        self.record_under(key, &address, Some(FLUME), &words)?;
+        self.record_for_agent(held, key, &address, Some(FLUME), &words)?;
         Ok(())
     }
 }

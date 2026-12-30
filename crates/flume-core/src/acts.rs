@@ -1735,7 +1735,10 @@ impl Engine {
                 "{place} is a base place, which runs no agent to message; nothing was recorded"
             ));
         };
-        let key = match self.record_message(&address, answering.by.as_deref(), words) {
+        let recorded = self.new_message_key(&address).and_then(|key| {
+            self.record_for_agent(held, key, &address, answering.by.as_deref(), words)
+        });
+        let key = match recorded {
             Ok(key) => key,
             Err(why) => return Answer::refused(why),
         };

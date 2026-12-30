@@ -514,7 +514,14 @@ impl Engine {
         }
         let count = on_branch.as_ref().map(Vec::len);
         let waiting = waiting_now(held, count);
-        status.line = Engine::place_line(held, own.change.as_ref(), own.asking, count, None);
+        status.line = Engine::place_line(
+            held,
+            own.change.as_ref(),
+            own.asking,
+            count,
+            None,
+            status.elaboration.as_ref(),
+        );
         status.waits_on = waits_on(held, &status.line.state, count);
         status.stalled = waiting.as_ref().is_some_and(|waiting| waiting.stalled);
         status.waiting_on = waiting.map(|waiting| waiting.on);
@@ -895,10 +902,8 @@ impl Engine {
             messages: vec![],
             agent_address: Self::address_of(held),
             claims_origin: place.claims_origin.clone(),
-            elaboration: place
-                .elaboration
-                .clone()
-                .map(|id| crate::ElaborationStatus { id }),
+            elaboration: self
+                .elaboration_status(held, agent_state == Some(AgentState::Waiting) && !asking),
             launch_id: place.launch_id.clone(),
             kind: place.kind.name.clone(),
             version: place.kind.version,
@@ -1720,6 +1725,7 @@ fn round_status(held: &HeldState, index: usize) -> Option<crate::RoundStatus> {
         origin: held.place.claims_origin.clone().unwrap_or_default(),
         waiting: round.waiting.clone(),
         since: round.since,
+        ended: crate::round::idle_since(held, index),
         unread: round.unread.clone(),
     })
 }

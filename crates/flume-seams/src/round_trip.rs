@@ -724,6 +724,7 @@ pub(crate) fn held() -> HeldState {
         answered_controls: BTreeMap::new(),
         take: TakeHeld::default(),
         start_holds: vec![],
+        closed: None,
         asks: vec![],
     }
 }
@@ -2230,6 +2231,7 @@ fn a_proposing_stages_round_round_trips() {
         waiting: vec!["a@1".into(), "b@2".into()],
         unread: Some("the store cannot be opened".into()),
         taken: Some(12),
+        ended: Some(2100),
     });
     let start = stage.start.as_mut().expect("a start");
     start.hibernated = Some(HibernationHeld {
@@ -2252,7 +2254,8 @@ fn a_proposing_stages_round_round_trips() {
             "since": 2000,
             "waiting": ["a@1", "b@2"],
             "unread": "the store cannot be opened",
-            "taken": 12
+            "taken": 12,
+            "ended": 2100
         })
     );
     assert_eq!(HibernatedBy::Round.name(), "round");

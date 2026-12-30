@@ -124,11 +124,11 @@ impl Engine {
                 None => return Answer::refused(self.no_place(id)),
             },
         };
-        let handed = match self.hand(
-            id,
-            &kept.start,
-            &handed_words(&held, &question, words, &amendments),
-        ) {
+        let given = handed_words(&held, &question, words, &amendments);
+        let of = crate::talk_round::answer_words(&key);
+        let handed = match self.telling(&held, &of, &given, |words| {
+            self.hand(id, &kept.start, words)
+        }) {
             Ok(handed) => handed,
             Err(reason) => return Answer::refused(reason),
         };

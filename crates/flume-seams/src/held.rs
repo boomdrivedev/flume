@@ -149,6 +149,11 @@ pub struct HeldState {
     /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
     #[serde(default, skip_serializing_if = "TakeHeld::is_empty")]
     pub take: TakeHeld,
+    /// The close of the elaboration that the place runs, none while it is
+    /// open and for a place of no elaboration
+    /// (an-elaboration-stays-open-until-it-is-closed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<ClosedHeld>,
     /// Each start's hold over its processes, an agent's and a run's, in
     /// order, each kept until the host answers its end ended, so an end
     /// survives a restart and a start its stage's next start replaced. An
@@ -2658,13 +2663,28 @@ pub struct Untaken {
     pub words: Option<String>,
 }
 
+/// The close of the elaboration that a place runs, as the first finish of
+/// the place that closed it holds it: whether the later stages of the place
+/// run, the entry of the claim store's log that its close is, who closed it,
+/// none where nobody gave a name, and when
+/// (an-elaboration-stays-open-until-it-is-closed).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClosedHeld {
+    pub later_stages: bool,
+    pub boom_entry: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub at: Seconds,
+}
+
 /// The person's round a stage that proposes waits on: when the start that
 /// proposed began, the resume's start for a resumed session, or 0 where its
 /// agent was lost before it came to the stage's end; since when
 /// the stage waits; the versions the last read gave waiting; the words of
-/// the last read that could not run, none once a read runs; and the entry
+/// the last read that could not run, none once a read runs; the entry
 /// of the newest act of the last round the stage took, none before it
-/// took one, so a round's end is taken once
+/// took one, so a round's end is taken once; and when it took that one,
+/// none while it waits on the next
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 /// every-act-of-flume-is-safe-to-repeat).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2677,6 +2697,8 @@ pub struct RoundHeld {
     pub unread: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taken: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Seconds>,
 }
 
 /// The start a stage's deliverable counts from, the first of the stage's

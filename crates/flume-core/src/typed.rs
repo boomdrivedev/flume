@@ -307,6 +307,7 @@ impl Engine {
         let (take, sent_at) = notes.posted.iter().find_map(|take| {
             let sent = take.sent?;
             let line = handed_words(held, question, take.words.as_deref()?, &take.amendments);
+            let line = self.as_sent(id, &key, line);
             let took = agent.took(&folder, &start.identity, &line, sent);
             matches!(took, Received::Received { .. }).then_some((take, sent))
         })?;
@@ -366,7 +367,10 @@ impl Engine {
             let answer = answer.map(|answer| answer.words.as_str());
             let taking = end.claim.as_ref().and_then(|take| take.words.as_deref());
             for words in answer.into_iter().chain(taking) {
-                keys.extend(agent.prompt_key(&asked(question, words)));
+                let line = asked(question, words);
+                keys.extend(agent.prompt_key(&line));
+                let sent = self.as_sent(&held.place.id, &end.of.end_key(), line);
+                keys.extend(agent.prompt_key(&sent));
             }
         }
         keys

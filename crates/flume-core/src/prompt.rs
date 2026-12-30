@@ -615,6 +615,24 @@ mod tests {
         assert_eq!(listed_name("west/ops", "east"), "west/ops");
     }
 
+    /// proposing-stages' "The words of a stage that proposes".
+    #[test]
+    fn the_words_of_an_elaboration_say_that_it_goes_on() {
+        const ID: &str = "5e0c3b1f9a2d47c8b6e1d0a4f7c92b35";
+        for text in [proposing_text, talk_text] {
+            let goes_on = text(ID, true);
+            for words in [
+                &format!("until {ID} is closed"),
+                "no answer of the person's ends it",
+                "An accept or a drop wakes nobody; the next words that reach you begin with it.",
+            ] {
+                assert!(goes_on.contains(words), "{words:?} in {goes_on}");
+            }
+            let alone = text(ID, false);
+            assert!(!alone.contains("is closed"), "{alone}");
+        }
+    }
+
     #[test]
     fn the_list_names_each_role_with_its_words_or_is_none() {
         let agent = agent();

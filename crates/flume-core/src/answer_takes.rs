@@ -169,7 +169,10 @@ impl Engine {
         take: &AnswerClaim,
     ) -> bool {
         let now = self.host.now();
-        let handed = handed_start(held, key, take);
+        let mut handed = handed_start(held, key, take);
+        if let Some((.., words)) = &mut handed {
+            *words = self.as_sent(id, key, std::mem::take(words));
+        }
         let reached = match &handed {
             None => Reached::No,
             Some((_, start, words)) => match take.sent {

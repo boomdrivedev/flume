@@ -872,7 +872,7 @@ impl OverWith {
                 count_made(&mut held.submission, made);
                 true
             }
-            OverWith::RoundTaken { index, entry } => crate::round::take(held, *index, *entry),
+            OverWith::RoundTaken { index, entry } => crate::round::take(held, *index, *entry, now),
             OverWith::MoveTaken(made) => {
                 take_move(held, made.as_ref());
                 true

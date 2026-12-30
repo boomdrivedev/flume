@@ -642,7 +642,7 @@ impl Decides for StageEnded {
             return Step::Keep(false);
         };
         if let Some(entry) = self.round {
-            if !crate::round::take_at_the_end(held, index, entry) {
+            if !crate::round::take_at_the_end(held, index, entry, now) {
                 return Step::Keep(false);
             }
         }
@@ -1249,6 +1249,8 @@ impl Decides for RoundWaited {
                 taken,
                 ..RoundHeld::default()
             });
+        } else if let Some(round) = stage.round.as_mut() {
+            round.ended = None;
         }
         if !live {
             stage.state = StageState::Hibernating;

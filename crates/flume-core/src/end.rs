@@ -36,6 +36,7 @@ use crate::machine::asks::runs::{
 };
 use crate::open_sessions::last_answer;
 use crate::reading::{repeats_on, AgentReading, Facts};
+use crate::round::answers_messages;
 use crate::start::Starts;
 use crate::{Engine, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
@@ -103,13 +104,15 @@ impl Engine {
         let gone = reading.state == AgentState::Stopped || foreign;
         if gone && !declared.talk() {
             let mut facts = self.facts(&held, &bound, Some(index));
-            facts.delivered = facts.delivered && !self.lost_in_turn(&held, index, &start, gone);
+            let lost = self.lost_in_turn(&held, index, &start, gone);
+            facts.delivered = facts.delivered && !lost;
+            let answered = !lost && !foreign && answers_messages(&held, index);
             // What it delivered ends its stage, and the limit it stopped at
             // is still its account's.
             if facts.delivered && !foreign {
                 self.record_limit(id, &held, &start);
             }
-            if facts.delivered && declared.proposes() {
+            if (facts.delivered || answered) && declared.proposes() {
                 return self
                     .wait_on_round(id, index, &start, false)
                     .unwrap_or(false);
@@ -151,14 +154,18 @@ impl Engine {
             return declared.hibernates && self.idle(id, &start, &reading);
         }
         let mut facts = self.facts(&held, &bound, Some(index));
-        facts.delivered = facts.delivered && !self.lost_in_turn(&held, index, &start, false);
+        let lost = self.lost_in_turn(&held, index, &start, false);
+        facts.delivered = facts.delivered && !lost;
+        // One that only answered a message stands idle
+        // (an-elaboration-stays-open-until-it-is-closed).
+        let answered = !lost && answers_messages(&held, index);
         // A delivered stage that proposes waits on the person's round in
         // place of its end, its agent hibernated and its session kept; the
         // round's end ends it (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
         // which departs from
         // a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows
         // by that wait alone).
-        if facts.delivered && reading.quiet() && declared.proposes() {
+        if (facts.delivered || answered) && reading.quiet() && declared.proposes() {
             // The agent has yet to act on what waits at its address
             // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
             if self.waited_at(id) {

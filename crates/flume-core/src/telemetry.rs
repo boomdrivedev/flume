@@ -772,6 +772,7 @@ pub(crate) mod tests {
             answered_controls: BTreeMap::new(),
             take: flume_seams::TakeHeld::default(),
             start_holds: vec![],
+            closed: None,
             asks: vec![],
             contested: None,
         }

@@ -443,7 +443,8 @@ the store does not serve the repository, or where the stage repeats.
   store and reads the round as the store changes, or each minute where
   it cannot watch it. `flume status` gives the versions that wait.
 - **Accept** ends the stage as it would have ended, and the place goes
-  on as its kind says.
+  on as its kind says. In an [elaboration](#in-an-elaboration) it ends
+  nothing.
 - **An agent that was cut off**, lost before it ended its turn with its
   work proposed, can have proposed a part of it. An accept then holds,
   and resumes the stage's own session to propose what is left or to end
@@ -455,7 +456,8 @@ the store does not serve the repository, or where the stage repeats.
   answers each note with a new version under the same origin, and once
   it is quiet again the stage waits on the next round.
 - **Drop**, a reject that says neither, or a withdrawal by the author
-  drops the place, `over/dropped`, with flume's words naming each act.
+  drops the place, `over/dropped`, with flume's words naming each act. In
+  an elaboration it ends nothing.
 - **No round of its own.** Where the store holds no version of the
   origin, or only a round that ended before the stage began, the stage
   ends short in flume's words naming the origin, and `flume retry`
@@ -467,8 +469,31 @@ reaches any hibernating stage, and a drop drops its place.
 **While a conversation goes on**, no answer in the claim store ends it.
 A round that the person ends with a send back reaches its agent as one
 message, with each note, its claim, its version and its words, and wakes
-an agent that hibernates. An accept or a drop sends no message: the
-agent sees it when it looks in the store.
+an agent that hibernates. An accept or a drop sends no message: the next
+words that the agent gets, a message, a send back or the answer to its
+question, begin with it.
+
+#### In an elaboration
+
+An elaboration is one talk on one subject that goes on after each answer,
+until it is closed. A place that a launch names one for runs it, and no
+answer in the claim store ends that place:
+
+| The person's answer | In a place of no elaboration | In an elaboration |
+|---|---|---|
+| Send back | resumes the stage's session with the notes | the same |
+| Accept | ends the stage, and the place goes on | the stage stands idle, its session kept, and its agent hears of it with its next words |
+| Drop | drops the place | the same as an accept in an elaboration |
+
+A stage that delivers claims and answered a message with nothing new to
+propose stands idle too, and is never stuck. One that never proposed
+anything ends short, as in any place. The stages after it start once the
+elaboration is closed.
+
+`flume status` and the place's line say how the elaboration stands: its
+agent works, it waits on the person, with each version that waits, or it is
+open and idle, and since when. Status gives each answer that the agent was
+not told of yet.
 
 #### Notes sent from the book
 

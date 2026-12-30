@@ -197,6 +197,7 @@ impl Engine {
             key: answering.key.clone(),
             typed: None,
         };
+        let of = crate::talk_round::answer_words(&key);
         let recorded = HibernatedAnswer {
             key,
             answer,
@@ -204,13 +205,16 @@ impl Engine {
             ask,
             question: question.clone(),
         };
-        match self.resume_stage(
-            place,
-            index,
-            ResumedBy::Answer,
-            Some(asked(&question, words)),
-            Resuming::Answered(Box::new(recorded)),
-        ) {
+        let resumed = self.telling(&held, &of, &asked(&question, words), |words| {
+            self.resume_stage(
+                place,
+                index,
+                ResumedBy::Answer,
+                Some(words.to_string()),
+                Resuming::Answered(Box::new(recorded)),
+            )
+        });
+        match resumed {
             Ok(()) => self.acted(act, place),
             Err(reason) => Answer::refused(reason),
         }

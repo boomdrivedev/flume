@@ -1528,6 +1528,7 @@ impl Engine {
                 ..TakeHeld::default()
             },
             start_holds: vec![],
+            closed: None,
             asks: vec![],
         };
         // Each stage's agent resolved, and the stream's terminal asked

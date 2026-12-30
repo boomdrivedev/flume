@@ -573,6 +573,7 @@ fn waits_on_a_round(held: &mut HeldState) {
         waiting: vec![],
         unread: None,
         taken: None,
+        ended: None,
     });
 }
 

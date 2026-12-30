@@ -370,9 +370,34 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: rounds_one_after_another,
         },
         Scenario {
-            name: "proposing stages: An accept or a drop tells an open talk nothing: ada accepts, and in another run drops, what conclude proposed while it is asleep; no message is recorded, conclude hibernates still and its place goes on",
-            cites: &["24", "52"],
-            run: an_accept_or_a_drop_tells_an_open_talk_nothing,
+            name: "proposing stages: the next words tell of an answer: ada accepts, and in another run drops, what conclude proposed while it is asleep; nobody is woken, status gives the answer as not told, and the first of two messages, sent after flume host started again, begins with it and the second does not",
+            cites: &["32", "49"],
+            run: the_next_words_tell_of_an_answer,
+        },
+        Scenario {
+            name: "proposing stages: the next words tell of an answer: conclude stopped short with a question and ada accepts a@1; the answer to the question, handed to the agent kept open, begins with the accept, and a message after it does not",
+            cites: &["32", "49"],
+            run: an_answer_tells_of_an_accept,
+        },
+        Scenario {
+            name: "proposing stages: an answer leaves an elaboration open: draft, of a place of an elaboration, waits on its round, and ada accepts, and in another run drops, a@1; draft has no end and sleeps, review does not start and the place goes on, over a restart too; a message resumes draft's session beginning with that answer; draft proposes b@1 and goes quiet, ada sends it back, and the same session resumes with the notes",
+            cites: &["32"],
+            run: an_answer_leaves_an_elaboration_open,
+        },
+        Scenario {
+            name: "proposing stages: a stage that answered a message is idle: ada accepted a@1 of draft, of a place of an elaboration, and a message resumes draft, which goes quiet with nothing new for longer than its quiet limit, and draft stands idle with its session kept and nobody gets a notice; draft that never proposed anything ends short in flume's words",
+            cites: &["32"],
+            run: a_stage_that_answered_a_message_is_idle,
+        },
+        Scenario {
+            name: "proposing stages: Cut off, with nothing left: draft, of a place of an elaboration, was lost in its turn with a@1 proposed, and is resumed by ada's accept; it ends its turn with nothing new and stands idle",
+            cites: &["32"],
+            run: a_cut_off_agent_of_an_elaboration_stands_idle,
+        },
+        Scenario {
+            name: "proposing stages: a talk of an elaboration waits: conclude proposed a@1 and is quiet, and status and the place's line say that the place waits on the person, with a@1; a message reaches conclude under its first start; and once ada accepted a@1 the place is open and idle since then",
+            cites: &["32", "56"],
+            run: a_talk_of_an_elaboration_waits,
         },
         Scenario {
             name: "proposing stages: A send back answers no question of the talk: conclude stopped short with a question that nobody answered, and ada sends a@1 back; the message waits at conclude's address, and the question stands with its agent kept open",
@@ -2812,6 +2837,7 @@ fn status_of_a_waiting_round(_: &()) -> Outcome {
             origin: world.origin(&id),
             waiting: vec!["a@1".into()],
             since: at,
+            ended: None,
             unread: None,
         }),
         "the round status gives draft"
@@ -2869,7 +2895,10 @@ fn a_place_of_no_elaboration_has_its_own_origin(_: &()) -> Outcome {
     dropped_now(&world, &id)?;
     ensure_eq!(world.place.log.count("remove"), 1, "the removals");
     launched(&world.engine().launch(&cache_of("study", None)))?;
-    ensure!(origin_of(&world)? != first, "one origin of two places: {first}");
+    ensure!(
+        origin_of(&world)? != first,
+        "one origin of two places: {first}"
+    );
     Ok(())
 }
 
@@ -3153,11 +3182,34 @@ fn rounds_one_after_another(_: &()) -> Outcome {
     Ok(())
 }
 
-fn an_accept_or_a_drop_tells_an_open_talk_nothing(_: &()) -> Outcome {
-    let accepted = |at| FakeClaimStore::accepted("ada", 14, at, &["a@1"]);
-    let dropped = |at| FakeClaimStore::dropped("ada", 14, at, &["a@1"]);
-    let ends: [fn(Seconds) -> RoundRead; 2] = [accepted, dropped];
-    for end in ends {
+/// ada's accept of a@1 in entry 14.
+fn accepted(at: Seconds) -> RoundRead {
+    FakeClaimStore::accepted("ada", 14, at, &["a@1"])
+}
+
+/// ada's drop of a@1 in entry 14.
+fn dropped(at: Seconds) -> RoundRead {
+    FakeClaimStore::dropped("ada", 14, at, &["a@1"])
+}
+
+/// The words of the message `key`, as its reader gets them.
+fn words_of(world: &World, key: &str) -> Result<String, String> {
+    let owing = world.owing();
+    let delivery = owing.deliveries.get(key).ok_or("no such message")?;
+    Ok(delivery.message.clone())
+}
+
+/// The answers that status gives as not told, each its act and its versions.
+fn untold(world: &World, id: &PlaceId) -> Result<Vec<(String, Vec<String>)>, String> {
+    let of = world.status(id)?.elaboration.ok_or("no elaboration")?;
+    let told = of.untold.into_iter();
+    Ok(told.map(|act| (act.act, act.versions)).collect())
+}
+
+fn the_next_words_tell_of_an_answer(_: &()) -> Outcome {
+    let ends: [(&str, fn(Seconds) -> RoundRead); 2] =
+        [("accepted", accepted), ("dropped", dropped)];
+    for (act, end) in ends {
         let world = World::new();
         let id = asleep(&world)?;
         round_ends(&world, &id, end);
@@ -3168,9 +3220,231 @@ fn an_accept_or_a_drop_tells_an_open_talk_nothing(_: &()) -> Outcome {
                 world.held(&id).map(|held| held.phase),
             ),
             (vec![], Some(StageState::Hibernating), Some(Phase::Live)),
-            format!("the messages, conclude and its place after {:?}", end(0))
+            format!("the messages, conclude and its place once a@1 was {act}")
+        );
+        world.restarts_as_it_stood(&id)?;
+        world.settle(&id);
+        let first = world.message(&id, "ops", "go on")?;
+        let second = world.message(&id, "ops", "and on")?;
+        let begins = format!("- {act} by ada in entry 14: a@1");
+        let (first, second) = (words_of(&world, &first)?, words_of(&world, &second)?);
+        super::kept_words::in_order(&first, &["Since you last heard", &begins, "go on"])?;
+        ensure!(!second.contains("a@1"), "the second message: {second}");
+    }
+    Ok(())
+}
+
+fn an_answer_tells_of_an_accept(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking_in(&world, false, Some(ELABORATION))?;
+    let who = conclude_of(1);
+    super::open_sessions::stops_short(&world, &id, 1, &who, "which cache?", StopKind::NeedsAnswer)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    round_ends(&world, &id, accepted);
+    ensure_eq!(
+        untold(&world, &id)?,
+        vec![("accepted".to_string(), vec!["a@1".to_string()])],
+        "the answers not told while the question stands"
+    );
+    taken(&world.engine().message(&id, "the first"))?;
+    let sent = world.terminal.sent_to(&who);
+    let handed = sent.last().ok_or("nothing was handed to conclude")?;
+    super::kept_words::in_order(
+        handed,
+        &[
+            "accepted by ada in entry 14: a@1",
+            "which cache?",
+            "the first",
+        ],
+    )?;
+    ensure_eq!(
+        untold(&world, &id)?,
+        vec![],
+        "the answers not told after it"
+    );
+    let next = world.message(&id, "ops", "go on")?;
+    let next = words_of(&world, &next)?;
+    ensure!(!next.contains("a@1"), "the message after it: {next}");
+    Ok(())
+}
+
+/// The paper place `cache` of an elaboration, its sessions carried, whose
+/// draft waits on the round of a@1.
+fn drafted_for_an_elaboration(world: &World) -> Result<PlaceId, String> {
+    carrying(world);
+    let id = drafting_in(world, paper(false), Some(ELABORATION))?;
+    delivered_draft(world, &id, FakeClaimStore::waiting(&["a@1"]))?;
+    Ok(id)
+}
+
+/// draft stands idle, asleep with its session kept and no end, and review
+/// waits.
+fn stands_idle(world: &World, id: &PlaceId, resumes: usize) -> Outcome {
+    let draft = stage_of(world, id, "draft")?;
+    let start = draft.start.ok_or("draft holds no start")?;
+    ensure_eq!(
+        (
+            draft.state,
+            draft.end.is_none(),
+            start.resumes.len(),
+            world.stage_state(id, "review"),
+            world.held(id).map(|held| held.phase),
+        ),
+        (
+            StageState::Hibernating,
+            true,
+            resumes,
+            Some(StageState::NotReached),
+            Some(Phase::Live),
+        ),
+        "draft's state, whether it has no end, its resumes, review and the place"
+    );
+    let stands = world.status(id)?.elaboration.map(|of| of.stands);
+    ensure_eq!(
+        stands,
+        Some(flume_core::ElaborationStands::Idle),
+        "how the elaboration stands"
+    );
+    Ok(())
+}
+
+fn an_answer_leaves_an_elaboration_open(_: &()) -> Outcome {
+    for end in [accepted, dropped] {
+        let world = World::new();
+        let id = drafted_for_an_elaboration(&world)?;
+        round_ends(&world, &id, end);
+        stands_idle(&world, &id, 0)?;
+        world.restarts_as_it_stood(&id)?;
+        world.host.advance(60);
+        world.settle(&id);
+        stands_idle(&world, &id, 0)?;
+
+        world.terminal.comes_up(AgentState::Working);
+        world.message(&id, "ops", "say more of the cache")?;
+        let resumed = draft_resumed(1, 1);
+        let prompt = world.prompt(&id, &resumed).ok_or("the resume's prompt")?;
+        super::kept_words::in_order(
+            &prompt,
+            &["by ada in entry 14: a@1", "say more of the cache"],
+        )?;
+
+        world.confirm_every(&world.address(&id)?);
+        world.terminal.set_state(&resumed, AgentState::Waiting);
+        round_ends(&world, &id, |_| FakeClaimStore::waiting(&["b@1"]));
+        let waits = stage_of(&world, &id, "draft")?.round.ok_or("no round")?;
+        ensure_eq!(
+            (waits.waiting, waits.ended),
+            (vec!["b@1".to_string()], None),
+            "the round that draft waits on"
+        );
+        round_ends(&world, &id, |at| {
+            FakeClaimStore::sent_back("ada", 17, at, &["b@1"], two_notes())
+        });
+        let prompt = world
+            .prompt(&id, &draft_resumed(1, 2))
+            .ok_or("the second resume's prompt")?;
+        ensure!(
+            prompt.contains("say why it is read once") && !prompt.contains("in entry 14"),
+            "the second resume's prompt: {prompt}"
         );
     }
+    Ok(())
+}
+
+fn a_stage_that_answered_a_message_is_idle(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafted_for_an_elaboration(&world)?;
+    round_ends(&world, &id, accepted);
+    world.terminal.comes_up(AgentState::Working);
+    world.message(&id, "ops", "is that all?")?;
+    let resumed = draft_resumed(1, 1);
+    world.confirm_every(&world.address(&id)?);
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    for wait in [60, 24 * 60 * 60, 60] {
+        world.host.advance(wait);
+        world.settle(&id);
+        stands_idle(&world, &id, 1)?;
+    }
+    ensure_eq!(
+        world.held(&id).map(|held| held.ends.len()),
+        Some(0),
+        "the ends that a notice tells of"
+    );
+    world.restarts_as_it_stood(&id)?;
+
+    let world = World::new();
+    let id = drafting_in(&world, paper(false), Some(ELABORATION))?;
+    world.answers(&id, FakeClaimStore::waiting(&[]));
+    world.commit("paper/cache", &["draft.md"]);
+    stuck_having_proposed_nothing(&world, &id, 0)
+}
+
+fn a_cut_off_agent_of_an_elaboration_stands_idle(_: &()) -> Outcome {
+    let world = World::new();
+    carrying(&world);
+    let id = drafting_in(&world, paper(false), Some(ELABORATION))?;
+    world.answers(&id, FakeClaimStore::waiting(&["a@1"]));
+    world.agent.set_turn(&draft_of(1), TurnRead::UnderWay);
+    world.terminal.kill(&draft_of(1));
+    world.settle(&id);
+    world.terminal.works_once_sent();
+    accepted_now(&world, &id);
+    let resumed = draft_resumed(1, 1);
+    let prompt = world.prompt(&id, &resumed).ok_or("the resume's prompt")?;
+    ensure!(prompt.contains("You were cut off"), "the prompt: {prompt}");
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    stands_idle(&world, &id, 1)?;
+    ensure_eq!(untold(&world, &id)?, vec![], "the answers not told");
+    Ok(())
+}
+
+fn a_talk_of_an_elaboration_waits(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking_in(&world, true, Some(ELABORATION))?;
+    world
+        .terminal
+        .set_state(&conclude_of(1), AgentState::Waiting);
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    let status = world.status(&id)?;
+    let of = status.elaboration.ok_or("no elaboration")?;
+    ensure_eq!(
+        (of.stands, of.waiting),
+        (
+            flume_core::ElaborationStands::Waits,
+            vec!["a@1".to_string()]
+        ),
+        "how the elaboration stands, and what waits"
+    );
+    ensure!(
+        status.line.full.contains("waits on the person"),
+        "the place's line: {}",
+        status.line.full
+    );
+    world.message(&id, "ops", "go on")?;
+    ensure_eq!(
+        stage_of(&world, &id, "conclude")?
+            .start
+            .map(|start| start.identity),
+        Some(conclude_of(1)),
+        "conclude's start after a message"
+    );
+    world.confirm_every(&world.address(&id)?);
+    round_ends(&world, &id, accepted);
+    let at = world.host.now();
+    let status = world.status(&id)?;
+    let of = status.elaboration.ok_or("no elaboration")?;
+    ensure_eq!(
+        (of.stands, of.since, of.untold.len()),
+        (flume_core::ElaborationStands::Idle, Some(at), 1),
+        "how the elaboration stands, since when, and the answers not told"
+    );
+    ensure!(
+        status.line.full.contains("open and idle since"),
+        "the place's line: {}",
+        status.line.full
+    );
     Ok(())
 }
 

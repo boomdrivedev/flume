@@ -718,7 +718,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     // The elaboration that it runs
     // (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
     if let Some(of) = &place.elaboration {
-        lines.push(format!("  runs the elaboration {}", of.id));
+        lines.extend(elaboration_lines(of));
     }
     // The notes it was launched for, beside the stage its line names
     // (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
@@ -2530,6 +2530,30 @@ fn wait_words(waits: &StageWait) -> String {
     }
 }
 
+/// The elaboration that a place runs, in the person's form: its id and how it
+/// stands, the versions that wait on the person, each answer that its agent was
+/// not told of yet, and why its rounds could not be read
+/// (an-elaboration-stays-open-until-it-is-closed).
+fn elaboration_lines(of: &flume_core::ElaborationStatus) -> Vec<String> {
+    let mut line = format!("  runs the elaboration {}: {}", of.id, of.words());
+    if !of.waiting.is_empty() {
+        line.push_str(&format!(", with {} waiting", of.waiting.join(", ")));
+    }
+    let mut lines = vec![line];
+    for act in &of.untold {
+        let by = act.person.as_deref().unwrap_or("its author");
+        lines.push(format!(
+            "    not told yet: {} {} by {by}",
+            act.versions.join(", "),
+            act.act.replace('_', " "),
+        ));
+    }
+    if let Some(unread) = &of.unread {
+        lines.push(format!("    its rounds could not be read: {unread}"));
+    }
+    lines
+}
+
 /// The person's round a stage waits on, in the person's form: its origin
 /// and since when, the versions that wait, and the words of the last read
 /// that could not run
@@ -2543,10 +2567,16 @@ fn round_lines(stage: &StageStatus) -> Vec<String> {
         [one] => format!(": {one} waits"),
         many => format!(": {} wait", many.join(", ")),
     };
-    let mut lines = vec![format!(
-        "    waits on the person's round on {} since {}{waiting}",
-        round.origin, round.since
-    )];
+    let mut lines = vec![match round.ended {
+        Some(ended) => format!(
+            "    idle since {ended}, the round on {} answered",
+            round.origin
+        ),
+        None => format!(
+            "    waits on the person's round on {} since {}{waiting}",
+            round.origin, round.since
+        ),
+    }];
     if let Some(unread) = &round.unread {
         lines.push(format!("    the round's last read could not run: {unread}"));
     }

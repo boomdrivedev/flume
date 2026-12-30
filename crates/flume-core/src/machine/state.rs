@@ -665,6 +665,7 @@ impl PlaceState {
                 ..TakeHeld::default()
             },
             start_holds: vec![],
+            closed: None,
             asks: vec![],
         };
         PlaceState {
@@ -2030,6 +2031,7 @@ impl PlaceState {
                         waiting: vec![],
                         unread: None,
                         taken,
+                        ended: None,
                     });
                 }
             }
@@ -2198,6 +2200,7 @@ impl PlaceState {
                         Some(taken) => {
                             if let Some(round) = &mut stage.round {
                                 round.taken = u64::try_from(taken).ok();
+                                round.ended = Some(at(&of.at));
                             }
                         }
                         None => stage.round = None,

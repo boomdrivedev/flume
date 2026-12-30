@@ -60,6 +60,7 @@ fn a_rounds_claims_of_long_names_read_back() {
             waiting: claims.clone(),
             unread: None,
             taken: None,
+            ended: None,
         });
     });
     let round = read.stages[0].round.as_ref().expect("the round");

@@ -1613,7 +1613,8 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
             turn.wait_changed(&id, round.unread.as_deref(), claims);
         }
         // What the last round took ends no wait on this one.
-        if round.taken.is_some() && (again || round.taken != before) {
+        let ended = was.as_ref().and_then(|was| was.ended);
+        if round.ended.is_some() && (again || round.ended != ended || round.taken != before) {
             turn.wait_ended(&id, round.taken);
         }
     }

@@ -1383,13 +1383,13 @@ pub(crate) struct HibernatedAnswer {
 
 impl Resuming {
     /// Records it for the stage at `index`; false where it does not stand.
-    fn record(&self, held: &mut HeldState, index: usize) -> bool {
+    fn record(&self, held: &mut HeldState, index: usize, now: Seconds) -> bool {
         match self {
             Resuming::Any => true,
             Resuming::Hibernating => held.stages[index].state == StageState::Hibernating,
             Resuming::Answered(answered) => answered.record(held, index),
             Resuming::Round { entry } | Resuming::CutOff { entry, .. } => {
-                crate::round::take(held, index, *entry)
+                crate::round::take(held, index, *entry, now)
             }
         }
     }
@@ -1444,7 +1444,7 @@ pub(crate) struct ResumeWaits {
 impl Decides for ResumeWaits {
     type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
         let index = self.index;
         if held.phase != Phase::Live
             || !is_at(held, index)
@@ -1455,7 +1455,7 @@ impl Decides for ResumeWaits {
         {
             return Step::Keep(false);
         }
-        if !self.with.record(held, index) {
+        if !self.with.record(held, index, now) {
             return Step::Keep(false);
         }
         let stage = &mut held.stages[index];
