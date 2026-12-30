@@ -85,12 +85,17 @@ Where the store of claims gives a variable for the id of the place's claims, the
 
 ### Requirement: A stage that proposes is told its origin
 
-The prompt of a stage that proposes SHALL give, after its own text, what names its place's claims and the kinds of claims the stage proposes. It SHALL say that flume then waits on the person's round, and that a send back comes to the same session with the notes. In a place of an elaboration it SHALL say too that the talk goes on after each answer until the elaboration is closed. A stage that proposes nothing SHALL get none of these words.
+After its own text, the prompt of a stage that proposes SHALL give what names its place's claims. It SHALL tell a stage that delivers claims that flume then waits on the person's round, and that a send back comes to the same session with the notes, and a talk that a send back reaches it as a message while it goes on. In an elaboration it SHALL tell each that the elaboration goes on after each answer until it is closed. A stage that neither delivers claims nor talks SHALL get none of these words.
 
 #### Scenario: The words of a stage that proposes
 
-- **WHEN** a kind's stage `conclude` proposes `narrative` and `decision`, and its place runs the elaboration `elb-1`
-- **THEN** conclude's prompt holds its own text, then the id `elb-1`, the kinds `narrative` and `decision`, and words that flume waits on the person's round and that the talk goes on until `elb-1` is closed; and the prompt of the kind's stage `gather`, which proposes nothing, holds none of them
+- **WHEN** a kind's stage `conclude` delivers claims, and its place runs the elaboration `elb-1`
+- **THEN** conclude's prompt holds its own text, then the id `elb-1`, and words that flume waits on the person's round, that a send back comes to the same session, and that `elb-1` goes on until it is closed; and the prompt of the kind's stage `gather`, which delivers commits, holds none of them
+
+#### Scenario: The words of a talk
+
+- **WHEN** a kind's stage `conclude` is a talk, and its place runs the elaboration `elb-1`
+- **THEN** conclude's prompt holds its own text, then the id `elb-1`, and words that a send back reaches it as a message and that `elb-1` goes on until it is closed; and the prompt of the kind's stage `gather`, which delivers commits, holds none of them
 
 ### Requirement: An accept ends a stage only where its agent came to its end
 

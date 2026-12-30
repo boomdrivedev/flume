@@ -50,8 +50,13 @@ pub fn cache_of(kind: &str, elaboration: Option<&str>) -> Launch {
 
 /// [`studying`], its place of `elaboration` where one is given.
 pub fn studying_in(world: &World, elaboration: Option<&str>) -> Result<PlaceId, String> {
+    studying_of(world, study(), elaboration)
+}
+
+/// [`studying_in`], its study kind as `kind` declares it.
+fn studying_of(world: &World, kind: Kind, elaboration: Option<&str>) -> Result<PlaceId, String> {
     world.bind_claims();
-    declaring(world, vec![study()]);
+    declaring(world, vec![kind]);
     let id = World::id("study", "cache");
     launched(&world.engine.launch(&cache_of("study", elaboration)))?;
     world.settle(&id);
@@ -79,9 +84,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_repeating_stage_that_proposes,
         },
         Scenario {
-            name: "proposing stages: The words of a stage that proposes: conclude, a talk, is given its own text, then the elaboration that is its origin, how a send back reaches it, and that the talk goes on until that is closed, then the way to stop short; gather, which delivers commits, none of them",
+            name: "proposing stages: The words of a stage that proposes: conclude, delivering claims, is given its own text, then the elaboration that is its origin, that flume waits on the person's round, that a send back comes to its session, and that the elaboration goes on until it is closed, then the way to stop short; gather, which delivers commits, none of them",
             cites: &["28"],
             run: the_words_of_a_stage_that_proposes,
+        },
+        Scenario {
+            name: "proposing stages: The words of a talk: conclude, a talk, is given its own text, then the elaboration that is its origin, how a send back reaches it, and that the elaboration goes on until it is closed, then the way to stop short; gather, which delivers commits, none of them",
+            cites: &["28"],
+            run: the_words_of_a_talk,
         },
         Scenario {
             name: "proposing stages: each ask of a stage that proposes holds Boom's last log entry: draft, delivering claims, starts while the fake claim store's sends on the place's drive end at entry 40, and its count holds entry 40 from one read of the sends after entry 0; it stops short, the sends then ending at 44, and takes its answer in its session, and its start's last ask holds entry 44; a read that could not run leaves its words in draft's count; and gather, proposing nothing, starts and takes an answer reading no sends, its count and its last ask holding no entry",
@@ -546,8 +556,32 @@ fn a_repeating_stage_that_proposes(_: &()) -> Outcome {
 }
 
 fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
+    let mut kind = study();
+    kind.stages[1] = stage(
+        "conclude",
+        Some(Deliverable::Claims),
+        "Conclude {{name}}.\n\n{{#words}}{{words}}\n\n{{/words}}{{needs}}",
+    );
+    concludes_with(
+        kind,
+        &[
+            "flume waits on the person's round",
+            "brings the send back to this session",
+        ],
+    )
+}
+
+fn the_words_of_a_talk(_: &()) -> Outcome {
+    concludes_with(study(), &["reaches you as a message"])
+}
+
+/// In a place of `kind` that runs the elaboration, conclude's prompt holds
+/// its own text, the elaboration, `told`, that the elaboration goes on until
+/// it is closed and the way to stop short, in that order, and gather's
+/// prompt holds none of the words of a stage that proposes.
+fn concludes_with(kind: Kind, told: &[&str]) -> Outcome {
     let world = World::new();
-    let id = studying_in(&world, Some(ELABORATION))?;
+    let id = studying_of(&world, kind, Some(ELABORATION))?;
     let gather = World::identity("study", "cache", "gather", 1);
     let gathered = world.prompt(&id, &gather).ok_or("gather's prompt")?;
     world.commit("study/cache", &["gather.md"]);
@@ -555,21 +589,20 @@ fn the_words_of_a_stage_that_proposes(_: &()) -> Outcome {
     let conclude = World::identity("study", "cache", "conclude", 1);
     let concluded = world.prompt(&id, &conclude).ok_or("conclude's prompt")?;
     let way = flume_core::way_to_stop_short(world.agent.as_ref(), &conclude);
-    let at = |words: &str| {
-        concluded
-            .find(words)
-            .ok_or_else(|| format!("conclude's prompt holds not {words:?}: {concluded}"))
-    };
-    let order = [
-        at("Conclude cache.")?,
-        at(ELABORATION)?,
-        at("reaches you as a message")?,
-        at(&format!("until {ELABORATION} is closed"))?,
-        at(&way)?,
-    ];
+    let closed = format!("until {ELABORATION} is closed");
+    let order = ["Conclude cache.", ELABORATION]
+        .into_iter()
+        .chain(told.iter().copied())
+        .chain([closed.as_str(), way.as_str()])
+        .map(|words| {
+            concluded
+                .find(words)
+                .ok_or_else(|| format!("conclude's prompt holds not {words:?}: {concluded}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     ensure!(
         order.windows(2).all(|pair| pair[0] < pair[1]),
-        "conclude's prompt holds its own text, the origin, the wait and the way to stop short out of order: {concluded}"
+        "conclude's prompt holds its own text, the origin, what it is told and the way to stop short out of order: {concluded}"
     );
     for words in [ELABORATION, "you propose", "person's round"] {
         ensure!(
