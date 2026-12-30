@@ -21,11 +21,28 @@ use crate::reading::reads_change;
 use crate::status::{merge_queue_by, CopiesReading};
 use crate::Engine;
 use flume_seams::{
-    BindingHeld, HeldFrom, History, Kind, KindIdentity, KindsRead, LandsOn, Launch, LockRead,
-    OriginBranch, Revision, Seconds, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    BindingHeld, HeldFrom, History, Kind, KindIdentity, Kinds, KindsRead, LandsOn, Launch,
+    LockRead, OriginBranch, Revision, Seconds, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+/// The words for the kinds that `repository` declares at `revision` where
+/// they could not be read, for `reason`, naming the file that declares them
+/// where the kinds profile reads one
+/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+pub(crate) fn kinds_unread(
+    kinds: &dyn Kinds,
+    repository: &str,
+    revision: &Revision,
+    reason: &str,
+) -> String {
+    let file = kinds
+        .declaration_path()
+        .map(|path| format!(" in {path}"))
+        .unwrap_or_default();
+    format!("the kinds {repository} declares{file} at {revision} could not be read: {reason}")
+}
 
 /// One repository a caller named, as status reads it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,9 +263,7 @@ impl Engine {
                 .collect(),
             KindsRead::CouldNotRead { reason } => vec![(
                 format!("{REPO_SOURCE}/*"),
-                Err(format!(
-                    "the kinds {repository} declares at {revision} could not be read: {reason}"
-                )),
+                Err(kinds_unread(kinds.as_ref(), repository, revision, &reason)),
             )],
         }
     }
