@@ -241,6 +241,9 @@ impl Engine {
             return;
         };
         let forecast = queue.forecast(&place.repository, &place.branch, &place.base);
+        if matches!(forecast, Forecast::CouldNotRead { .. }) {
+            self.queue_unread(id);
+        }
         let now = self.host.now();
         let (found, contested) = match &forecast {
             Forecast::Conflict {
@@ -295,6 +298,9 @@ impl Engine {
         }
         if contested.is_some() {
             self.contested(id);
+            // Entries that left the queue already end that wait here, and the
+            // branch is then to be forecast without them.
+            self.settles_again(id);
         }
     }
 

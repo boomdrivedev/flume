@@ -81,6 +81,10 @@ pub(crate) enum Pending {
     /// (a-settle-reads-only-the-places-where-something-is-pending,
     /// every-step-of-a-start-reads-whether-its-agent-lives-first).
     Runs,
+    /// The processes of a start of it that ended did not all end, so its
+    /// settle asks the computer to end them again
+    /// (every-process-of-a-stages-agent-ends-with-the-agent).
+    Left,
     /// Its submission is in flight: made with no outcome held, refused
     /// while it waits on its caller, so the base's records may still
     /// decide it, or due with no hold on it and no live start; or a submit
@@ -153,6 +157,9 @@ pub(crate) fn pending(
     if held.ends.iter().any(|end| end.claim.is_some()) {
         return Some(Pending::Taken);
     }
+    if leaves_processes(held) {
+        return Some(Pending::Left);
+    }
     let submission = &held.submission;
     let in_queue = submission_in_flight(held) || !submission.earlier.is_empty();
     let due = submission.due && !crate::amendments::holds_the_end(held);
@@ -209,6 +216,15 @@ fn base_moved(held: &HeldState, base: &BaseRead, now: Seconds) -> bool {
         || (take.fix_waits && base.on_branch == 0)
         || held.contested.is_some()
         || wait_moved(held, base.on_branch, now)
+}
+
+/// Whether a start of the live place `held` that is over has a hold whose end
+/// is not recorded, as the settle's ends of holds test.
+fn leaves_processes(held: &HeldState) -> bool {
+    held.start_holds.iter().any(|hold| {
+        let mut live = held.live_starts();
+        hold.ended_at.is_none() && !live.any(|(_, start)| start.identity == hold.identity)
+    })
 }
 
 /// Whether any end of `held` waits to be handed on by a settle of its place.

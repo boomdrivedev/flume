@@ -267,9 +267,12 @@ impl Drop for Held {
     }
 }
 
-/// Connects to `socket` and says hello, then asks a subscription.
-async fn connect(socket: &Path) -> Result<Held, String> {
-    let stream = UnixStream::connect(socket).await.map_err(|error| {
+/// Connects to `socket` and says hello, then asks a subscription. It tells
+/// `heard` whether anything answers there, as each ask of a settle needs too.
+async fn connect(socket: &Path, heard: &Heard) -> Result<Held, String> {
+    let stream = UnixStream::connect(socket).await;
+    heard.reaches(stream.is_ok());
+    let stream = stream.map_err(|error| {
         format!(
             "sluice host answers on no socket at {} ({error})",
             socket.display()
@@ -319,14 +322,17 @@ impl Subscribes for Subscription {
         }
         let socket = match self.socket() {
             Ok(socket) => socket,
-            Err(words) => return words,
+            Err(words) => {
+                heard.reaches(false);
+                return words;
+            }
         };
         // The stop ends the hold wherever it waits: at the connect, the
         // hello and each line flume writes too
         // (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
         let connected = tokio::select! {
             _ = stop.cancelled() => return "stopped".into(),
-            connected = connect(&socket) => connected,
+            connected = connect(&socket, &heard) => connected,
         };
         let mut held = match connected {
             Ok(held) => held,
@@ -580,13 +586,10 @@ pub(crate) mod tests {
         let socket = dir.join("h.sock");
         let (follow, following) = watch::channel(BTreeSet::new());
         let stop = CancellationToken::new();
+        let heard = Arc::new(Heard::default());
         let holding = {
-            let (stop, socket) = (stop.clone(), socket.clone());
-            tokio::spawn(async move {
-                Subscription::at(socket)
-                    .hold(following, Arc::new(Heard::default()), stop)
-                    .await
-            })
+            let (stop, socket, heard) = (stop.clone(), socket.clone(), heard.clone());
+            tokio::spawn(async move { Subscription::at(socket).hold(following, heard, stop).await })
         };
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(!holding.is_finished(), "it asked with nothing to follow");
@@ -599,6 +602,7 @@ pub(crate) mod tests {
             words.contains("answers on no socket") && words.contains(&*socket.to_string_lossy()),
             "{words}"
         );
+        assert!(heard.is_away(), "nothing answers there");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

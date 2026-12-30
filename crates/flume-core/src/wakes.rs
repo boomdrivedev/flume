@@ -22,6 +22,14 @@
 //! whose branch or base stands elsewhere than when flume host last read it
 //! ([`Engine::moved_by_hand`]).
 //!
+//! A settle that could not finish leaves the place owed another
+//! ([`Engine::settles_again`], [`Engine::queue_unread`]): a store refused its
+//! write, its merge queue did not answer, or a newer take stands behind the one
+//! it acted on. The event that began it was served, and no other may come.
+//! While the merge queue cannot be reached at all, no place waits for a time on
+//! its account: flume host tries to reach it once a minute, and the first
+//! reading once it is back settles each such place ([`Engine::hears_none`]).
+//!
 //! What an agent says writes no event of its place, so a place whose agent's
 //! word was taken in is woken for it ([`Engine::word_taken`]).
 //!
@@ -146,6 +154,10 @@ struct Memory {
     unread: Option<BTreeSet<String>>,
     /// The repositories whose merge queue the standing subscription read.
     hears: BTreeSet<String>,
+    /// Whether the merge queue could not be reached at the last try.
+    away: bool,
+    /// When the merge queue was last reached again after it was away.
+    back: Option<Seconds>,
     /// Each store of claims that flume host hears, with how it last stood.
     claims: BTreeMap<ClaimsAt, String>,
     /// The places whose agent's word was taken in, and which no settle read
@@ -173,6 +185,10 @@ struct Entry {
     rung: Option<Seconds>,
     /// A place on its branch came, went or ended since its last settle.
     woken: bool,
+    /// Its last settle left something that no event tells of.
+    owed: bool,
+    /// Its merge queue did not answer its last settle.
+    unread: bool,
     round: Round,
     time: Time,
     /// Where the branch and the base of a base place stood when flume host last
@@ -283,6 +299,8 @@ impl Memory {
     fn hears_for(&self, held: &HeldState) -> Hears {
         Hears {
             queue: self.hears.contains(&held.place.repository),
+            away: self.away && !self.hears.contains(&held.place.repository),
+            back: self.back,
             claims: claims_at(held).is_some_and(|at| self.claims.contains_key(&at)),
         }
     }
@@ -311,6 +329,12 @@ impl Memory {
 struct Hears {
     /// Each change of its merge queue.
     queue: bool,
+    /// Its merge queue cannot be reached, so its first reading once it is back
+    /// is what can move the place.
+    away: bool,
+    /// When that merge queue was last reached again. Its first readings come
+    /// after that.
+    back: Option<Seconds>,
     /// Each entry of the store that its round waits in.
     claims: bool,
 }
@@ -357,6 +381,8 @@ impl Entry {
             settled: None,
             rung: None,
             woken: false,
+            owed: false,
+            unread: false,
             round: Round::Unread,
             time: Time::Unknown,
             stood: None,
@@ -373,7 +399,9 @@ impl Entry {
     /// When something is next pending on the place, as it stands at `now`. A
     /// place whose merge queue is heard (`hears`) waits for its change, and a
     /// place that waits on its caller for its stall. A round that goes on waits
-    /// for its store, where that is heard. What nothing tells of is
+    /// for its store, where that is heard. A place whose merge queue cannot be
+    /// reached waits for its first reading. What nothing tells of, and what the
+    /// last settle left owed, is
     /// read again [`AGAIN`] after its last settle began. A time that came and
     /// that a settle did not serve comes again as late, so no place is
     /// settled in a loop.
@@ -387,7 +415,13 @@ impl Entry {
         let held = &*self.held;
         let again = self.settled.map_or(0, |at| at + AGAIN);
         let unsettled = self.settled.is_none() && moved_by_its_merge_queue(held);
-        let asked = match pending(held, owing, now, base, hears.queue) {
+        // The first reading of a merge queue that is back comes within that
+        // minute, and settles each place that waits for it.
+        let back = hears.back.filter(|_| !hears.queue);
+        let queue_again = back.map_or(again, |at| again.max(at + AGAIN));
+        let owed = self.owed.then_some(again);
+        let unread = (self.unread && !hears.away).then_some(queue_again);
+        let asked = match pending(held, owing, now, base, hears.queue || hears.away) {
             _ if self.woken || unsettled => Some(0),
             None | Some(Pending::Time) => None,
             Some(Pending::Round) if self.round == Round::New => Some(0),
@@ -396,6 +430,9 @@ impl Entry {
             Some(Pending::Submission) if held.submission.cut_off => {
                 Some(submits_again_at(&held.submission).map_or(again, |at| at.max(again)))
             }
+            // What moves a base place is its merge queue's to say.
+            Some(Pending::Base) if hears.away => None,
+            Some(Pending::Base | Pending::Submission) => Some(queue_again),
             Some(_) => Some(again),
         };
         let submission = &held.submission;
@@ -419,7 +456,7 @@ impl Entry {
             .map(|delivery| delivery.expires_at)
             .filter(|at| *at > now)
             .min();
-        let times = [asked, request, stall, expires];
+        let times = [asked, owed, unread, request, stall, expires];
         let next = times.into_iter().flatten().min()?;
         Some(self.rung.map_or(next, |at| next.max(at + AGAIN)))
     }
@@ -537,7 +574,19 @@ impl Wakes {
             entry.settled = Some(now);
             entry.rung = None;
             entry.woken = false;
+            entry.owed = false;
+            entry.unread = false;
             entry.round = Round::Unread;
+            entry.time = Time::Unknown;
+        }
+    }
+
+    /// `leaves` marks on `place` what the settle that runs leaves undone.
+    fn left(&self, place: &PlaceId, leaves: impl FnOnce(&mut Entry)) {
+        let mut memory = self.lock();
+        let mut of_place = memory.places.values_mut();
+        if let Some(entry) = of_place.find(|entry| entry.held.place.id == *place) {
+            leaves(entry);
             entry.time = Time::Unknown;
         }
     }
@@ -658,7 +707,7 @@ impl Engine {
             .filter(|(_, moved)| **moved == Moved::Whole);
         let read: Vec<String> = whole.map(|(repository, _)| repository.clone()).collect();
         // First, so a place that comes meanwhile is woken, and not only read.
-        self.keep_refs(|_, held| changes.move_place(held));
+        self.keep_refs(|held| changes.move_place(held));
         let every = self.known().into_iter();
         let moved = every
             .filter(|held| changes.move_place(held))
@@ -671,27 +720,27 @@ impl Engine {
     /// The base places whose branch or base moved with no word of their merge
     /// queue, as by a hand, each to be settled now: those that stand elsewhere
     /// than when flume host last read them. It reads the refs of each
-    /// repository whose merge queue is heard once, as the host's copy holds
+    /// repository of a live base place once, as the host's copy holds
     /// them, opens no worktree and calls no remote. A place that no settle
-    /// read yet has its own ring, and one whose merge queue nobody hears is
-    /// settled each minute
+    /// read yet has its own ring. Refs that did not read move no place, and
+    /// are compared with what was read before once they read again
     /// (a-settle-reads-only-the-places-where-something-is-pending,
     /// residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
     pub(crate) fn moved_by_hand(&self) -> Vec<PlaceId> {
-        self.keep_refs(|hears, held| hears.contains(&held.place.repository))
+        self.keep_refs(|_| true)
     }
 
     /// Reads where the branches of the live base places stand that `of` holds
-    /// of, given the repositories that are heard, and keeps it. It gives the
+    /// of, and keeps it. It gives the
     /// places that stand elsewhere than was kept, or that nothing was kept of,
     /// but for those that no settle read yet. What could not be read is kept as
     /// it was, so the next look compares with it.
-    fn keep_refs(&self, of: impl Fn(&BTreeSet<String>, &HeldState) -> bool) -> Vec<PlaceId> {
+    fn keep_refs(&self, of: impl Fn(&HeldState) -> bool) -> Vec<PlaceId> {
         let mut asked: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         {
             let memory = self.store.wakes().lock();
             let held = memory.places.values().map(|entry| &entry.held);
-            for held in held.filter(|held| live_base(held) && of(&memory.hears, held)) {
+            for held in held.filter(|held| live_base(held) && of(held)) {
                 let place = &held.place;
                 let branches = asked.entry(place.repository.clone()).or_default();
                 branches.extend([place.branch.clone(), place.base.clone()]);
@@ -707,9 +756,8 @@ impl Engine {
             .collect();
         let mut moved = vec![];
         let mut memory = self.store.wakes().lock();
-        let Memory { places, hears, .. } = &mut *memory;
-        for entry in places.values_mut() {
-            if !live_base(&entry.held) || !of(hears, &entry.held) {
+        for entry in memory.places.values_mut() {
+            if !live_base(&entry.held) || !of(&entry.held) {
                 continue;
             }
             let Some(stands) = stands_at(&read, &entry.held.place) else {
@@ -729,10 +777,42 @@ impl Engine {
         wakes.hears(|hears| hears.retain(|repository| followed.contains(repository)));
     }
 
-    /// No merge queue is heard until a subscription reads it again: each
-    /// place that waits for one is settled each minute meanwhile.
-    pub fn hears_none(&self) {
-        self.store.wakes().hears(BTreeSet::clear);
+    /// No merge queue is heard until a subscription reads it again. Where the
+    /// merge queue was `reached`, it may answer all the same, so each place
+    /// that waits for one is settled each minute meanwhile, from a minute after
+    /// it was reached again. Where it was not, no settle could read it, so those
+    /// places wait for its first reading once it is back
+    /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription,
+    /// a-settle-reads-only-the-places-where-something-is-pending).
+    pub fn hears_none(&self, reached: bool) {
+        let now = self.host.now();
+        let wakes = self.store.wakes();
+        wakes.hears(BTreeSet::clear);
+        let mut memory = wakes.lock();
+        if memory.away == !reached {
+            return;
+        }
+        memory.away = !reached;
+        if reached {
+            memory.back = Some(now);
+        }
+        for entry in memory.places.values_mut() {
+            entry.time = Time::Unknown;
+        }
+    }
+
+    /// The settle of `place` that runs left something that no event tells of, so
+    /// the place is settled again a minute after that settle began
+    /// (a-settle-reads-only-the-places-where-something-is-pending).
+    pub(crate) fn settles_again(&self, place: &PlaceId) {
+        self.store.wakes().left(place, |entry| entry.owed = true);
+    }
+
+    /// The merge queue did not answer the settle of `place` that runs, so what
+    /// began that settle is not served, and the place is settled again a minute
+    /// after it, or once a merge queue that cannot be reached is back.
+    pub(crate) fn queue_unread(&self, place: &PlaceId) {
+        self.store.wakes().left(place, |entry| entry.unread = true);
     }
 
     /// The files that move with each store of claims that a place's round waits

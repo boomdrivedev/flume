@@ -630,6 +630,9 @@ impl Engine {
     ) -> Tidied {
         self.store.wakes().settles(id, self.host.now());
         let read = self.store.read(id);
+        if read.is_none() {
+            self.settles_again(id);
+        }
         let _pass = read
             .as_ref()
             .map(|read| self.history.pass([&read.state.place]));
