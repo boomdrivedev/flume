@@ -23,7 +23,7 @@ use super::launch_offers::{asked_and_answered, study_concluding, study_offered};
 use super::proposing_stages::{conclude_of, study, ELABORATION, LAUNCHED_BY};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_fakes::{FakeAgent, FakeClaimStore, QUEUE_REMOTE};
+use flume_fakes::{FakeAgent, FakeClaimStore, Plan, QUEUE_REMOTE};
 use flume_seams::host_store::Event as HostEvent;
 use flume_seams::*;
 
@@ -188,6 +188,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "sent notes: the brief holds what was said: a send opens elb-1 again, whose earlier place was launched with \"how do we cache\" and had one question answered, and the brief holds those words, the question and its answer, after the notes and before what was proposed",
             cites: &["203", "28"],
             run: the_brief_holds_what_was_said,
+        },
+        Scenario {
+            name: "sent notes: A place whose work waits in the merge queue: the last agent of a place of elb-1 delivered, and the merge queue holds its submission, so no agent of it reads a message; ada's send in entry 3712 launches one place in elb-1, whose brief holds the note, and the first place gets no message",
+            cites: &["203", "2"],
+            run: a_place_whose_work_waits_in_the_merge_queue,
+        },
+        Scenario {
+            name: "sent notes: A dropped place of an open elaboration: the place of elb-1 was dropped and nobody closed elb-1; ada's send in entry 3712 launches nothing and stays owed, which the log says once, and once elb-1 is launched again its agent gets the note as one message",
+            cites: &["225", "17"],
+            run: a_dropped_place_of_an_open_elaboration,
         },
     ]
 }
@@ -1750,6 +1760,61 @@ fn one_computer_acts_on_a_send(_: &()) -> Outcome {
         vec![],
         "the notes owed"
     );
+    Ok(())
+}
+
+fn a_place_whose_work_waits_in_the_merge_queue(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    let mut lands = study();
+    lands.lands = true;
+    lands.stages.truncate(1);
+    world.kinds.set_kinds(REPOSITORY, vec![lands]);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = elaborated(&world, "main")?;
+    world.settle(&id);
+    world.commit("study/cache", &["gather.md"]);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (held.phase, held.submission.submits),
+        (Phase::Live, 1),
+        "the place's phase and its submissions"
+    );
+    sent_on(&world, ELABORATION, 3712)?;
+    ensure_eq!(noted(&world, &id, 3712)?, None, "the first place's message");
+    let new = held_for_notes(&world, "cache-notes-3712")?;
+    ensure_eq!(
+        new.place.elaboration.as_deref(),
+        Some(ELABORATION),
+        "the new place's elaboration"
+    );
+    let brief = new.place.brief.unwrap_or_default();
+    ensure!(brief.contains("say why"), "the new place's brief: {brief}");
+    ensure_eq!(notes_of(&world, "local").launches, vec![], "the notes owed");
+    Ok(())
+}
+
+fn a_dropped_place_of_an_open_elaboration(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    let id = elaborated(&world, "main")?;
+    dropped_and_tidied(&world, &id)?;
+    sent_on(&world, ELABORATION, 3712)?;
+    watch_again(&world)?;
+    ensure_eq!(launched_for_notes(&world), vec![], "the places for notes");
+    let owed = notes_of(&world, "local").launches;
+    let owed: Vec<_> = owed.iter().map(|of| (of.entry, &of.refused)).collect();
+    ensure_eq!(owed, vec![(3712, &None)], "the notes owed");
+    let logged = world.host.logged.calls();
+    let said = logged.iter().filter(|line| line.contains("stay owed"));
+    ensure_eq!(said.count(), 1, "the lines of the log that say it");
+
+    let again = elaborated_by(&world, LATER, "main")?;
+    watch_again(&world)?;
+    let told = noted(&world, &again, 3712)?.ok_or("no message of the send")?;
+    ensure!(told.contains("say why"), "the message: {told}");
+    ensure_eq!(notes_of(&world, "local").launches, vec![], "the notes owed");
     Ok(())
 }
 

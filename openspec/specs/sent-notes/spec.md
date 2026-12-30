@@ -203,7 +203,7 @@ A note on a version that an older store names by an origin SHALL count under the
 
 ### Requirement: A send reaches a place that stands as a message
 
-Where a live place of the origin stands on the host and was not closed, the notes of a send SHALL be one message at the address of its agent, recorded once, and SHALL launch nothing. The message SHALL give the person and each note with its claim, version, paragraph, words and selected words, and ask for versions that answer each note.
+Where a live place of the origin stands on the host, was not closed and has an agent that can still read them, the notes of a send SHALL be one message at the address of its agent, recorded once, and SHALL launch nothing. The message SHALL give the person and each note with its claim, version, paragraph, words and selected words, and ask for versions that answer each note.
 
 #### Scenario: A note on an open elaboration
 
@@ -215,9 +215,23 @@ Where a live place of the origin stands on the host and was not closed, the note
 - **WHEN** the same scenario sends a note on what a live place of no elaboration proposed
 - **THEN** its agent gets the message, and no place is launched
 
+### Requirement: Notes that no agent can read launch their elaboration again
+
+Where the elaboration is open, and its newest place, made here, landed or has no agent left, as one whose work waits in the merge queue, a send SHALL launch its kind in a new place of the same elaboration. Where that place was dropped, the notes SHALL stay owed until the elaboration is launched again, whose agent then gets them, and flume's log SHALL say once what they wait for. No notes SHALL be let go meanwhile.
+
+#### Scenario: A place whose work waits in the merge queue
+
+- **WHEN** the last agent of a place of `elb-1` delivered, the merge queue holds its submission, and ada sends a note on its version in entry 3712
+- **THEN** one place is launched in `elb-1` with the note in its brief, and the first place gets no message
+
+#### Scenario: A dropped place of an open elaboration
+
+- **WHEN** the place of `elb-1` was dropped, nobody closed `elb-1`, ada sends a note in entry 3712, and `elb-1` is later launched again
+- **THEN** the note stays owed until then, and the new place's agent gets it as one message
+
 ### Requirement: A send opens a closed elaboration again
 
-A send whose entry in the claim store's log is above that of an elaboration's close SHALL launch its kind in a new place that names the same elaboration and keeps the same origin. Its launch id SHALL be the published `launch_id` of the elaboration and the send's entry, so that one send gives one launch. Any other send SHALL launch nothing, which flume's log SHALL say once. No time SHALL decide it.
+A send whose entry in the claim store's log is above that of an elaboration's close SHALL launch its kind in a new place that names the same elaboration and keeps the same origin. Its launch id SHALL be the published `launch_id` of the elaboration and the send's entry, so that one send gives one launch. A send from before the close SHALL launch nothing, which flume's log SHALL say once. No time SHALL decide it.
 
 #### Scenario: A note after the close
 

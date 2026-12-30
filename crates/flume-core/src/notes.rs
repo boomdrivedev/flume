@@ -12,7 +12,7 @@
 //! the origin of the version each is on, and each origin kept owes them once,
 //! written in one compare-and-set with the read's last entry as the position
 //! before anything is done with them. Where a live place of the origin stands
-//! here, its elaboration not closed, its agent gets them as one message. Else
+//! here, and an agent of it can still read them, it gets them as one message. Else
 //! the kind is launched again, as the earlier place's launch was, under the
 //! same id. An elaboration is opened again by a send above its close's entry
 //! alone, on the one computer that made its newest place. What is done is
@@ -20,6 +20,7 @@
 //! round cannot be read stay owed, and a launch refused otherwise is held
 //! with its words and never made again.
 
+use crate::elaborations::next_stage;
 use crate::joined::SharedState;
 use crate::launch::sha256;
 use crate::machine::words;
@@ -250,10 +251,30 @@ enum SentTo {
     /// A new place of the kind, in the elaboration that the origin is; none
     /// where the origin is that of a place that no elaboration started.
     NewPlace(Option<String>),
-    /// A place of a newer launch that does not stand yet.
-    Later,
+    /// Nowhere yet, with what they wait for: a place of a newer launch that
+    /// does not stand yet, or the next launch of an elaboration whose place
+    /// was dropped.
+    Later(String),
     /// Nobody here, with why where this computer is the one to say it.
     Nobody(Option<String>),
+}
+
+/// Whether an agent of the live place `held` can still read a message: its
+/// elaboration was not closed, and a stage of it runs or comes yet. One whose
+/// work waits in the merge queue has none left.
+fn reads_messages(held: &HeldState) -> bool {
+    let over = match &held.chart {
+        Some(chart) => chart.over,
+        None => held.current.is_some_and(|current| {
+            let state = held.stages[current].state;
+            matches!(state, StageState::Delivered | StageState::Finished)
+                && next_stage(held, current).is_none()
+        }),
+    };
+    matches!(held.phase, Phase::Making { .. } | Phase::Live)
+        && held.closed.is_none()
+        && Engine::address_of(held).is_some()
+        && (held.role.is_some() || !over)
 }
 
 impl Engine {
@@ -558,21 +579,21 @@ impl Engine {
     }
 
     /// Where the notes `owed` on `origin` go, on the drive `drive`. A live
-    /// place of the origin that stands here gets them, unless its elaboration
-    /// was closed. Of an elaboration, a later launch that is offered and whose
+    /// place of the origin that stands here gets them, where an agent of it can
+    /// still read them. Of an elaboration, a later launch that is offered and whose
     /// place does not stand yet gets them once it stands. Else only the
-    /// computer that made the elaboration's newest place acts, and only on a
-    /// send whose entry is above that of its close. No time is compared, since
+    /// computer that made the elaboration's newest place acts: it launches a new
+    /// place, where the elaboration was closed only for a send whose entry is
+    /// above that of the close. Where that newest place was dropped and nobody
+    /// closed the elaboration, they wait for its next launch. No time is compared, since
     /// two computers' clocks differ
     /// (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it). Or
     /// why a store cannot be read.
     fn sent_to(&self, drive: &str, origin: &str, owed: &NotesLaunch) -> Result<SentTo, String> {
         let live = self.known().into_iter().find(|held| {
-            matches!(held.phase, Phase::Making { .. } | Phase::Live)
-                && held.closed.is_none()
-                && held.place.drive == drive
+            held.place.drive == drive
                 && held.place.claims_origin.as_deref() == Some(origin)
-                && Self::address_of(held).is_some()
+                && reads_messages(held)
         });
         let store = self.drives.store(drive);
         let mut places = store.places()?;
@@ -581,7 +602,9 @@ impl Engine {
             return Ok(live.map_or(SentTo::NewPlace(None), SentTo::Place));
         }
         if self.later_launch(drive, origin, &places)? {
-            return Ok(SentTo::Later);
+            return Ok(SentTo::Later(
+                "the place of the elaboration's later launch".into(),
+            ));
         }
         if let Some(held) = live {
             return Ok(SentTo::Place(held));
@@ -607,6 +630,7 @@ impl Engine {
         if !records.iter().any(made_here) {
             return Ok(SentTo::Nobody(None));
         }
+        let stands_no_more = |ended: &EndedFacts| ["dropped", "refused"].contains(&&*ended.outcome);
         Ok(match &newest.closed {
             Some(closed)
                 if i64::try_from(owed.entry).is_ok_and(|of| of > closed.close.boom_entry) =>
@@ -617,9 +641,12 @@ impl Engine {
                 "the elaboration {origin} was closed at entry {}, and the send came before that",
                 closed.close.boom_entry
             ))),
-            None => SentTo::Nobody(Some(format!(
-                "no place of the elaboration {origin} stands, and nobody closed it"
-            ))),
+            None if newest.ended.as_ref().is_some_and(stands_no_more) => {
+                SentTo::Later(format!(
+                    "the next launch of the elaboration {origin}, whose place was dropped and which nobody closed"
+                ))
+            }
+            None => SentTo::NewPlace(Some(origin.to_string())),
         })
     }
 
@@ -719,11 +746,9 @@ impl Engine {
                 }
                 return;
             }
-            Ok(SentTo::Later) => {
+            Ok(SentTo::Later(what)) => {
                 if self.store.newly_waits(&sent) {
-                    self.log(&format!(
-                        "{sent} wait for the place of the elaboration's later launch"
-                    ));
+                    self.log(&format!("{sent} stay owed, and wait for {what}"));
                 }
                 return;
             }
