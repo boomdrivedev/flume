@@ -206,7 +206,7 @@ flume host SHALL decline an open offer it cannot take by committing `v10.LaunchD
 
 ### Requirement: A decline says its cause apart from its reason
 
-Where the host lacks nothing and something else stands in the way, a decline's words SHALL open with that cause. Its `reason` SHALL be `blocked` for a branch, a saved commit, a base, settings, a folder, a merge queue, a change of the name or an older place that stands; `kind` for the name, a hold, or a kind that is here and cannot run; and `stream` for one that is here and runs no agent. flume host's log SHALL name a thing as lacking only where the host lacks it (`a-wait-or-a-failure-shows-where-the-person-acted`).
+Where something other than a lack is in the way, a decline's words SHALL open with it. Its `reason` SHALL be `blocked` for a branch, a saved commit, a base, settings, a folder, a merge queue, a change of the name or an older place that stands; `kind` for the name, a hold, or a kind that is here and cannot run; and `stream` for one that is here and runs no agent. flume host's log SHALL name a thing as lacking only where the host lacks it (`a-wait-or-a-failure-shows-where-the-person-acted`).
 
 #### Scenario: Each cause of a decline
 
