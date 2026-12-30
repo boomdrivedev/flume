@@ -2255,6 +2255,10 @@ mod tests {
             for stage in &mut held.stages {
                 crate::telemetry::tests::delivered(stage);
             }
+            // And each of its processes with it.
+            for hold in &mut held.start_holds {
+                hold.ended_at = Some(1_000_000);
+            }
             Step::Write(())
         });
         let owing = engine.owing();
