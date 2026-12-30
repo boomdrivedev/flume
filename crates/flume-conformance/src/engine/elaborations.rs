@@ -81,6 +81,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_stages_after_a_close,
         },
         Scenario {
+            name: "elaborations: a retry of a stage that a close passed over: elb-1 closed in its talk conclude, whose later stage publish works, a retry of conclude with words, forced and not, is refused naming the close, publish's agent stays and the store holds nothing more, and the place ends with publish's end",
+            cites: &["49", "4"],
+            run: a_retry_of_a_stage_that_a_close_passed_over,
+        },
+        Scenario {
             name: "elaborations: a close that runs no later stage: a request with runs_later_stages false and nobody's name ends conclude's agent, withdraws a@1, starts no publish and ends the place dropped with words that say so, and it does so where flume host stops after the finish is written and starts again",
             cites: &["9"],
             run: a_close_that_runs_no_later_stage,
@@ -767,6 +772,28 @@ fn the_stages_after_a_close(_: &()) -> Outcome {
     );
     reads(&world, &id, "publish", StageState::Begun)?;
     world.restarts_as_it_stood(&id)
+}
+
+fn a_retry_of_a_stage_that_a_close_passed_over(_: &()) -> Outcome {
+    let world = World::new();
+    let id = concluding(&world)?;
+    closes(&world, &id, true, Some(ADA))?;
+    reads(&world, &id, "publish", StageState::Begun)?;
+    let closed = agents_closed(&world);
+    let events = world.drive.events().len();
+    for force in [false, true] {
+        let talk = flume_core::Retry::Stage("conclude".into());
+        let words = Some("say more".to_string());
+        let retried = world.engine().retry(&id, talk, words, force);
+        let why = retried.refusal().ok_or("the retry was taken")?;
+        ensure!(why.contains("starts no more"), "the refusal: {why}");
+    }
+    ensure_eq!(agents_closed(&world), closed, "the agents closed");
+    ensure_eq!(world.drive.events().len(), events, "the store's events");
+    reads(&world, &id, "publish", StageState::Begun)?;
+    published(&world, &id);
+    ensure_eq!(over_end(&world, &id)?.0, "done", "the place's end");
+    Ok(())
 }
 
 fn a_close_that_runs_no_later_stage(_: &()) -> Outcome {

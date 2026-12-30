@@ -793,6 +793,12 @@ impl Engine {
         if let Some(words) = index.and_then(|at| crate::chart::over(&held, at)) {
             return Answer::refused(words);
         }
+        // A stage that a close passed over starts no more, so its retry is
+        // refused while the agent of the later stage still works
+        // (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+        if let Some(words) = index.and_then(|at| self.closed_before(&held, at)) {
+            return Answer::refused(words);
+        }
         // A command stage's session: its run run again, a working one ended
         // first with no force; refused with words, since a command takes
         // no prompt (a-caller-stops-or-retries-a-command-with-no-force).

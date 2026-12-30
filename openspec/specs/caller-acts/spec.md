@@ -775,6 +775,15 @@ A retry with words SHALL be refused, saying why, before it ends or changes anyth
 - **WHEN** the engine scenario "retry: words beside a readiness that fails again are refused and kept" retries a change's construct with words while readiness fails, then with none once it passes
 - **THEN** the first is refused with the failed step and says that the words are kept, and the second's agent gets them
 
+### Requirement: A retry of a stage that starts no more is refused first
+
+A retry of a stage that the close of the place's elaboration passed over, or that a close came before, SHALL be refused, naming the close, before it ends an agent or writes anything, with force too. The agent of the later stage SHALL go on.
+
+#### Scenario: A talk that a close passed over
+
+- **WHEN** the scenario `elaborations: a retry of a stage that a close passed over` retries the closed talk `conclude` while `publish` works, with and without force
+- **THEN** each retry is refused naming the close, publish's agent stays, and the place ends with publish's end
+
 ### Requirement: Each command is asked whole of flume host
 
 Each command of flume SHALL send flume host its words, folder, environment and the files that it names, with an id that it makes, and SHALL print the output and take the exit that flume host answers. It SHALL act on nothing itself. Where no flume host answers, it SHALL be refused, naming the socket. `flume host`, the hooks, and `relay` and `open`, which are the person's screen and keys and write no event, alone SHALL run in their own process (`each-command-of-flume-asks-flume-host`).
