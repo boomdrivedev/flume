@@ -919,13 +919,6 @@ impl Engine {
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
             with_drive(&mut env, &resolution.resolved, account, place, stage_name)?;
             env.extend(claims_variables);
-            // No agent is asked for claims without the words that say what
-            // names them (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
-            if stage.proposes() {
-                self.proposed_by(&read.state).map_err(|why| {
-                    format!("what names the claims of the stage {stage_name} cannot be read: {why}")
-                })?;
-            }
             Ok((resolution, terminal, opens_in))
         });
         // The terminal the start records is asked whether it starts the
@@ -1016,6 +1009,18 @@ impl Engine {
             Some(Carry::Yes { session }) => Some(session),
             _ => None,
         };
+        // No fresh agent is asked for claims without the words that say what
+        // names them (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+        // One that goes on with its session was told them, so its start waits
+        // on no store.
+        let resolution = resolution.and_then(|resolved| {
+            if stage.proposes() && resume.is_none() {
+                self.proposed_by(&read.state).map_err(|why| {
+                    format!("what names the claims of the stage {stage_name} cannot be read: {why}")
+                })?;
+            }
+            Ok(resolved)
+        });
         // A stage whose agent was cut off goes on in that agent's session
         // alone, once the person accepted what it had proposed: a fresh agent
         // knows nothing of what is left. Where the session is not carried,

@@ -12,7 +12,7 @@ use crate::base::base_place;
 use crate::context::{ContextUnread, ContextWanted, StartContext};
 use crate::drive::{held_questions, Asked, HeldQuestion};
 use crate::ends::tidied_in;
-use crate::hibernate::{hibernated_waiting, hibernating, hibernation_claimed};
+use crate::hibernate::{hibernated_waiting, hibernating, hibernation_claimed, ResumeKept};
 use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::machine::asks::merges::OverWith;
@@ -864,6 +864,10 @@ impl Engine {
             .filter(|&index| held.declared(index).talk() && left_beside(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
+        // A stage whose start went on with a session and was refused: this
+        // retry goes on with that session, and with the words that it was to
+        // be given (a-resume-goes-on-with-the-hibernating-stages-own-session).
+        let refused_resume = index.and_then(|index| self.refused_resume(&held, index));
         // Each agent that runs in the place is ended first, as a stop ends
         // one: a simple kind's place's one agent, and each of a statechart
         // place's but the other sessions of the entry the retry runs, so
@@ -873,7 +877,7 @@ impl Engine {
         let entry = index.and_then(|at| entry_at(&held, at));
         let keeps = |held: &HeldState, at: usize| {
             if Some(at) == index {
-                return lost.is_some() || left.is_some();
+                return lost.is_some() || left.is_some() || refused_resume.is_some();
             }
             held.chart.is_some() && entry.is_some() && entry_at(held, at) == entry
         };
@@ -922,12 +926,50 @@ impl Engine {
         let given = words.is_some();
         let untaken = index.and_then(|index| untaken_after(&held.stages[index], words.clone()));
         let asked_words = untaken.as_ref().and_then(asked_of);
-        let room = lost.as_ref().or(left.as_ref()).map(|_| self.host.room());
-        let order = lost
-            .as_ref()
-            .or(left.as_ref())
-            .map(|_| self.queue().next_order());
+        let asked_words = match &refused_resume {
+            Some(ResumeKept {
+                words: Some(kept), ..
+            }) => Some(match &words {
+                Some(words) => format!("{kept}\n\n{words}"),
+                None => kept.clone(),
+            }),
+            _ => asked_words,
+        };
+        // Kept first, so that a start that is refused loses no session.
+        let goes_on = match (index, &refused_resume, &lost) {
+            (Some(at), Some(kept), _) => Some((at, kept.cause)),
+            (Some(at), None, Some(_)) => Some((at, CarryCause::Lost)),
+            _ => None,
+        };
+        let kept = match goes_on {
+            Some((at, cause)) => {
+                let words = refused_resume.as_ref().and(asked_words.as_deref());
+                self.keep_resume(place, at, cause, words)
+            }
+            None => self.forget_resume(place),
+        };
+        if let Err(why) = kept {
+            return refused(why);
+        }
+        let waits = refused_resume.is_some() || lost.is_some() || left.is_some();
+        let room = waits.then(|| self.host.room());
+        let order = waits.then(|| self.queue().next_order());
         let wait = match (lost, left, order) {
+            _ if refused_resume.is_some() => {
+                refused_resume.zip(order).map(|(kept, order)| RoomWait {
+                    order,
+                    words: asked_words.clone(),
+                    carry: Some(CarryFrom {
+                        start: kept.start,
+                        cause: kept.cause,
+                        carry: true,
+                        why: None,
+                        resumed_by: (kept.cause == CarryCause::Hibernated)
+                            .then_some(ResumedBy::Caller),
+                    }),
+                    ..RoomWait::default()
+                })
+            }
             // A lost conversation's start waits to carry its
             // conversation, as a spent agent's does.
             (Some(lost), _, Some(order)) => Some(RoomWait {

@@ -496,12 +496,17 @@ At the entry of a stage that proposes, and at each answer it takes, flume SHALL 
 
 ### Requirement: No stage proposes without the words that name its claims
 
-A stage that proposes SHALL NOT start while its store of claims cannot say what names them. Its start SHALL be refused with the store's words, until a retry (`a-prompt-is-filled-whole-and-never-sent-with-a-blank`).
+A stage that proposes SHALL NOT start afresh while its store of claims cannot say what names them. Its start SHALL be refused with the store's words, until a retry (`a-prompt-is-filled-whole-and-never-sent-with-a-blank`). A start that goes on with the stage's own session SHALL wait on no store of claims, since its agent was told them.
 
 #### Scenario: A store that cannot be asked
 
 - **WHEN** the engine scenario `a_store_that_cannot_be_asked_starts_no_proposal` launches the place while the fake claim store cannot be read, and settles it
 - **THEN** no agent opens, and draft is refused with the store's words
+
+#### Scenario: A message while the store is away
+
+- **WHEN** draft sleeps on the round of `a@1`, the claim store cannot be read, a message arrives, and flume host starts again
+- **THEN** the message resumes draft's own session, and nothing is refused
 
 ### Requirement: An answer leaves an open elaboration open
 

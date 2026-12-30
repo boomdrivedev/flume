@@ -45,6 +45,23 @@ use crate::open_sessions::waits_on_answer;
 use crate::start::{Start, StartReason};
 use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
+use serde::{Deserialize, Serialize};
+
+/// The file of a place's own folder that holds its [`ResumeKept`]
+/// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+const RESUME: &str = "resume.json";
+
+/// The last start of a place that was to go on with a session, kept so that a
+/// retry goes on with it where that start was refused.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ResumeKept {
+    /// The start whose session it goes on with.
+    pub start: Identity,
+    pub cause: CarryCause,
+    /// The words that it was to be given; none for one of a message alone,
+    /// which waits at its agent's address.
+    pub words: Option<String>,
+}
 
 /// What a hibernate of a place's current stage finds: the stage's index
 /// and its live start, or why it is refused.
@@ -243,6 +260,7 @@ impl Engine {
         // stage resumes only once its agent's exit is recorded
         // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
         self.record(place);
+        self.keep_resume(place, index, CarryCause::Hibernated, words.as_deref())?;
         let room = self.host.room();
         let order = self.queue().next_order();
         let woken = self.ask_or_why(
@@ -277,6 +295,57 @@ impl Engine {
             Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => Err(reason),
             Start::Unresolved(reason) => Err(reason),
             Start::NoPlace => Err(self.no_place(place)),
+        }
+    }
+
+    /// Keeps in the place's own folder that the stage at `index` goes on in the
+    /// session of its last start, for `cause` and with `words`, before that is
+    /// asked, so a start that is then refused loses neither.
+    pub(crate) fn keep_resume(
+        &self,
+        place: &PlaceId,
+        index: usize,
+        cause: CarryCause,
+        words: Option<&str>,
+    ) -> Result<(), String> {
+        let read = self.store.read(place);
+        let start = read.and_then(|read| read.state.stages.get(index)?.start.clone());
+        let Some(start) = start else {
+            return Ok(());
+        };
+        let kept = ResumeKept {
+            start: start.identity,
+            cause,
+            words: words.map(Into::into),
+        };
+        let text = serde_json::to_string(&kept).map_err(|why| why.to_string())?;
+        let path = format!("{}/{RESUME}", self.store.folder(place));
+        self.store.write_file(place, &path, &text)
+    }
+
+    /// The resume of the stage at `index` of `held` that was refused, whose
+    /// session its next retry goes on with; none for a stage that is not
+    /// refused, or whose last start was no resume's.
+    pub(crate) fn refused_resume(&self, held: &HeldState, index: usize) -> Option<ResumeKept> {
+        let stage = &held.stages[index];
+        let start = stage.start.as_ref()?;
+        if stage.state != StageState::Refused || !start.exited() {
+            return None;
+        }
+        let id = &held.place.id;
+        let path = format!("{}/{RESUME}", self.store.folder(id));
+        let text = self.store.read_file(id, &path)?;
+        let kept: ResumeKept = serde_json::from_str(&text).ok()?;
+        (kept.start == start.identity).then_some(kept)
+    }
+
+    /// Lets go of what [`Engine::keep_resume`] kept of the place: its stage
+    /// starts afresh.
+    pub(crate) fn forget_resume(&self, place: &PlaceId) -> Result<(), String> {
+        let path = format!("{}/{RESUME}", self.store.folder(place));
+        match self.store.read_file(place, &path) {
+            Some(text) if !text.is_empty() => self.store.write_file(place, &path, ""),
+            _ => Ok(()),
         }
     }
 

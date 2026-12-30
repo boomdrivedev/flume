@@ -439,6 +439,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_send_back_while_a_stage_of_claims_asks,
         },
         Scenario {
+            name: "proposing stages: A message while the store of claims is away: draft, of a place of an elaboration, sleeps on a@1, the claim store cannot be read, a message arrives and flume host starts again; the message resumes draft's session once, and nothing is refused",
+            cites: &["32", "49"],
+            run: a_message_while_the_store_is_away,
+        },
+        Scenario {
+            name: "proposing stages: A refused resume keeps its session: ada sends a@1 back and the terminal refuses the program, so draft is refused; flume host starts again, and a retry with words goes on with draft's session, its prompt ada's notes and then the retry's words",
+            cites: &["32", "49"],
+            run: a_refused_resume_keeps_its_session,
+        },
+        Scenario {
             name: "proposing stages: a talk of an elaboration waits: conclude proposed a@1 and is quiet, and status and the place's line say that the place waits on the person, with a@1; a message reaches conclude under its first start; and once ada accepted a@1 the place is open and idle since then",
             cites: &["32", "56"],
             run: a_talk_of_an_elaboration_waits,
@@ -3689,6 +3699,80 @@ fn a_send_back_while_a_stage_of_claims_asks(_: &()) -> Outcome {
         );
     }
     Ok(())
+}
+
+fn a_message_while_the_store_is_away(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafted_for_an_elaboration(&world)?;
+    let why = "the store cannot be opened";
+    world.claim_store.cannot_read(Some(why));
+    world.terminal.comes_up(AgentState::Working);
+    world.host.advance(60);
+    world.settle(&id);
+    world.message(&id, "ops", "say more of the cache")?;
+    world.restarts_as_it_stood(&id)?;
+    world.settle(&id);
+    let draft = stage_of(&world, &id, "draft")?;
+    let start = draft.start.ok_or("draft holds no start")?;
+    ensure_eq!(
+        (
+            start.identity,
+            start.start_record.session.as_deref(),
+            draft.refused_setting,
+            draft.state.running(),
+        ),
+        (draft_resumed(1, 1), Some("s-1"), None, true),
+        "draft's start, its session, why it is refused and whether it runs"
+    );
+    let prompt = world
+        .prompt(&id, &draft_resumed(1, 1))
+        .ok_or("the resume's prompt")?;
+    ensure!(
+        prompt.contains("say more of the cache"),
+        "the resume's prompt: {prompt}"
+    );
+    Ok(())
+}
+
+fn a_refused_resume_keeps_its_session(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafted_for_an_elaboration(&world)?;
+    world.terminal.comes_up(AgentState::Working);
+    world
+        .terminal
+        .refuse_kind("agent", "agent is not installed");
+    round_ends(&world, &id, noted);
+    ensure_eq!(
+        world.stage_state(&id, "draft"),
+        Some(StageState::Refused),
+        "draft while the terminal starts no agent"
+    );
+    world.restarts_as_it_stood(&id)?;
+    world.terminal.start_kind("agent");
+    let words = Some("the tool is here again".to_string());
+    taken(
+        &world
+            .engine()
+            .retry(&id, flume_core::Retry::Current, words, false),
+    )?;
+    let resumed = draft_resumed(1, 1);
+    let start = stage_of(&world, &id, "draft")?
+        .start
+        .ok_or("draft holds no start")?;
+    ensure_eq!(
+        (&start.identity, start.start_record.session.as_deref()),
+        (&resumed, Some("s-1")),
+        "draft's start once it was retried, and its session"
+    );
+    let prompt = world.prompt(&id, &resumed).ok_or("the retry's prompt")?;
+    super::kept_words::in_order(
+        &prompt,
+        &[
+            "say why it is read once",
+            "say what a drive is",
+            "the tool is here again",
+        ],
+    )
 }
 
 fn a_talk_of_an_elaboration_waits(_: &()) -> Outcome {
