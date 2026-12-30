@@ -4,7 +4,6 @@
 
 use super::carried_conversations::{by_hand, retry_talk, talk, talking};
 use super::decisions::until;
-use super::proposing_stages::ORIGIN;
 use super::role_waking::{configure, fix_for, planner_id, planner_run, runs, PLANNER};
 use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
@@ -2698,9 +2697,7 @@ fn a_question_with_claims(_: &()) -> Outcome {
         0,
         &World::identity("study", "cache", "gather", 1),
     )?;
-    world
-        .claim_store
-        .answer(ORIGIN, FakeClaimStore::waiting(&["n@1"]));
+    world.answers(&id, FakeClaimStore::waiting(&["n@1"]));
     finish_refused(&world, &id, &["gather", "n@1"])
 }
 

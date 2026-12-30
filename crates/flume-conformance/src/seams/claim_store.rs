@@ -1,4 +1,4 @@
-//! The claim store seam's scenarios: an origin named or refused, the person's
+//! The claim store seam's scenarios: a repository served or refused, the person's
 //! round on an origin read once with no wait, the person's sends after a
 //! position, a version withdrawn in the name that proposed it, an intent with
 //! the claims accepted under it, and the kinds of claims the store keeps
@@ -13,14 +13,11 @@ use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
 use std::collections::BTreeSet;
 
-/// The place whose origin a scenario names: the repository's folder, the
-/// drive, the place's folder name, and the origin the store should name
-/// for it.
+/// A repository that a scenario asks the store of: its folder and the
+/// drive.
 pub struct Served {
     pub repository: String,
     pub drive: String,
-    pub place: String,
-    pub origin: String,
 }
 
 /// A round a harness made on an origin, read on a drive: the versions that
@@ -59,11 +56,10 @@ pub trait ClaimStoreHarness {
 
     fn seam(&self) -> &Self::Seam;
 
-    /// A place of a repository the store serves, and its origin.
+    /// A repository the store serves.
     fn served(&self) -> Served;
 
-    /// A place of a repository the store serves none of; its `origin` is
-    /// unused.
+    /// A repository the store does not serve.
     fn unserved(&self) -> Served;
 
     /// One version proposed under an origin, which waits on the person.
@@ -120,14 +116,14 @@ pub trait ClaimStoreHarness {
 pub fn scenarios<H: ClaimStoreHarness>() -> Vec<Scenario<H>> {
     vec![
         Scenario {
-            name: "claims: an origin is named",
+            name: "claims: a repository is served",
             cites: &["105", "106"],
-            run: an_origin_is_named::<H>,
+            run: a_repository_is_served::<H>,
         },
         Scenario {
-            name: "claims: an origin is refused",
+            name: "claims: a repository is refused",
             cites: &["105", "106"],
-            run: an_origin_is_refused::<H>,
+            run: a_repository_is_refused::<H>,
         },
         Scenario {
             name: "claims: a round that waits",
@@ -380,28 +376,33 @@ fn a_read_of_an_intent_that_cannot_run<H: ClaimStoreHarness>(harness: &H) -> Out
     }
 }
 
-fn an_origin_is_named<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+fn a_repository_is_served<H: ClaimStoreHarness>(harness: &H) -> Outcome {
     let served = harness.served();
-    let named = harness
-        .seam()
-        .origin(&served.repository, &served.drive, &served.place);
-    ensure_eq!(named, OriginNamed::Named(served.origin), "the origin named");
+    let seam = harness.seam();
+    ensure_eq!(
+        seam.serves(&served.repository, &served.drive),
+        Ok(()),
+        "whether the repository is served"
+    );
+    let variables = seam.variables("elb-1");
+    ensure!(
+        variables.values().any(|value| value == "elb-1"),
+        "no variable of an agent holds its origin: {variables:?}"
+    );
     Ok(())
 }
 
-fn an_origin_is_refused<H: ClaimStoreHarness>(harness: &H) -> Outcome {
+fn a_repository_is_refused<H: ClaimStoreHarness>(harness: &H) -> Outcome {
     let unserved = harness.unserved();
     match harness
         .seam()
-        .origin(&unserved.repository, &unserved.drive, &unserved.place)
+        .serves(&unserved.repository, &unserved.drive)
     {
-        OriginNamed::Refused { reason } => {
+        Err(reason) => {
             ensure!(!reason.trim().is_empty(), "a refusal with no words");
             Ok(())
         }
-        named => Err(format!(
-            "a repository the store serves none of named {named:?}"
-        )),
+        Ok(()) => Err("a repository that the store does not know is served".into()),
     }
 }
 

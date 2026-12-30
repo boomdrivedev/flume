@@ -256,6 +256,31 @@ impl World {
         );
     }
 
+    /// The origin of what the place `id` proposes, as the newest launch at
+    /// its path keeps it in flume's store, whether or not it stands.
+    pub fn origin(&self, id: &PlaceId) -> String {
+        let events = self.drive.events();
+        let launches = events
+            .iter()
+            .rev()
+            .filter(|event| event.name() == "v10.PlaceLaunched");
+        launches
+            .map(|event| event.args())
+            .find(|args| {
+                let (kind, name) = (args["kind"].as_str(), args["name"].as_str());
+                kind.zip(name)
+                    .is_some_and(|(kind, name)| World::id(kind, name) == *id)
+            })
+            .and_then(|args| args["claims_origin"].as_str().map(str::to_string))
+            .unwrap_or_default()
+    }
+
+    /// The fake claim store answers `round` from now on the origin of the
+    /// place `id`.
+    pub fn answers(&self, id: &PlaceId, round: RoundRead) {
+        self.claim_store.answer(&self.origin(id), round);
+    }
+
     /// A new engine over the same fakes, as the next command builds one.
     pub fn engine(&self) -> Engine {
         let engine = Engine::new(

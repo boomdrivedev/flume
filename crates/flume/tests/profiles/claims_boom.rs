@@ -8,6 +8,7 @@
 use crate::common::*;
 use flume::profiles::claims::boom::Boom;
 use flume_seams::*;
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -45,11 +46,12 @@ impl StandIn {
             format!(
                 r#"#!/bin/sh
 printf '%s %s\n' "$(pwd -P)" "$*" >>'{log}'
+printf '%s\n' "${{BOOM_CORRELATION-none}}" >>'{log}.correlation'
 answers='{answers}'
 case "$*" in
   "--version") cat "$answers/version"; exit 0 ;;
   "--drive "*" query --json") name=query ;;
-  "--drive "*" wait --origin "*" --timeout 0s --json") name=wait ;;
+  "--drive "*" wait --correlation "*" --timeout 0s --json") name=wait ;;
   "--drive "*" wait --timeout 0s --json -- "*) name=wait ;;
   "--drive "*" sends --after "*" --json") name=sends ;;
   "--drive "*" withdraw --reason="*" --provenance="*" --json -- "*) name=withdraw ;;
@@ -101,10 +103,11 @@ exit 2
         self.repository.dir.canonicalize().expect("the repository")
     }
 
-    /// The origin the profile names for `place` on the drive `dev`.
-    fn origin(&self, place: &str) -> OriginNamed {
+    /// Whether the profile says that boom serves the repository on the drive
+    /// `dev`.
+    fn serves(&self) -> Result<(), String> {
         self.seam
-            .origin(&self.repository.dir.to_string_lossy(), "dev", place)
+            .serves(&self.repository.dir.to_string_lossy(), "dev")
     }
 
     /// Each call the stand-in was asked, in order, as `<folder> <args>`.
@@ -130,25 +133,13 @@ exit 2
     }
 }
 
-/// The reason of a refused origin.
-fn refused(named: OriginNamed) -> String {
-    match named {
-        OriginNamed::Refused { reason } => reason,
-        named => panic!("the origin was named: {named:?}"),
-    }
-}
-
-/// The claims-profile spec's "An origin named", "A repository Boom does
-/// not serve", "A name an elaboration cannot take", "An older boom" and
-/// "The kinds".
+/// The claims-profile spec's "Served, and not", "An older boom" and "The
+/// kinds".
 #[test]
-fn the_boom_profile_names_an_origin() {
-    let stand_in = StandIn::new("boom 0.38.0");
+fn the_boom_profile_says_whether_boom_serves_a_repository() {
+    let stand_in = StandIn::new("boom 0.53.0");
     stand_in.answer("query", "query-acme.json", 0);
-    assert_eq!(
-        stand_in.origin("study--cache"),
-        OriginNamed::Named("elaboration:acme/study--cache".into())
-    );
+    assert_eq!(stand_in.serves(), Ok(()));
     let dir = stand_in.dir();
     assert_eq!(
         stand_in.asked(),
@@ -161,29 +152,25 @@ fn the_boom_profile_names_an_origin() {
 
     stand_in.answer("query", "query-refused.json", 2);
     assert_eq!(
-        refused(stand_in.origin("study--cache")),
+        stand_in.serves().expect_err("a repository that boom refuses"),
         "boom query answers for a repository: name it with --repository, or register its remote with boom repo add",
         "boom's words"
     );
 
-    let reason = refused(stand_in.origin("study--cache_1"));
-    assert!(
-        reason.contains("study--cache_1")
-            && reason.contains("lowercase letters, digits and hyphens"),
-        "{reason}"
-    );
     assert_eq!(
-        stand_in.args().len(),
-        4,
-        "a name an elaboration cannot take runs no boom: {:?}",
-        stand_in.asked()
+        stand_in.asked()[2..],
+        [
+            format!("{} --version", dir.display()),
+            format!("{} --drive dev query --json", dir.display()),
+        ],
+        "the same two calls in the folder that boom refuses"
     );
 
     let older = StandIn::new("boom 0.29.3");
     older.answer("query", "query-acme.json", 0);
-    let reason = refused(older.origin("study--cache"));
+    let reason = older.serves().expect_err("an older boom");
     assert!(
-        reason.contains("0.29.3") && reason.contains("0.38.0"),
+        reason.contains("0.29.3") && reason.contains("0.53.0"),
         "{reason}"
     );
     assert_eq!(
@@ -196,13 +183,11 @@ fn the_boom_profile_names_an_origin() {
         "PATH",
         Some(&stand_in.folder.join("nowhere").to_string_lossy()),
     );
-    let reason = refused(none.origin(
-        &stand_in.repository.dir.to_string_lossy(),
-        "dev",
-        "study--cache",
-    ));
+    let reason = none
+        .serves(&stand_in.repository.dir.to_string_lossy(), "dev")
+        .expect_err("no boom");
     assert!(
-        reason.contains("boom") && reason.contains("0.38.0"),
+        reason.contains("boom") && reason.contains("0.53.0"),
         "{reason}"
     );
 
@@ -232,11 +217,8 @@ fn the_boom_profile_reads_booms_version_from_its_package() {
     );
     stand_in.answer("query", "query-acme.json", 0);
     let packaged = stand_in.folder.join("bin/boom.version");
-    fs::write(&packaged, "0.40.0\n").expect("boom's package's version");
-    assert_eq!(
-        stand_in.origin("study--cache"),
-        OriginNamed::Named("elaboration:acme/study--cache".into())
-    );
+    fs::write(&packaged, "0.54.0\n").expect("boom's package's version");
+    assert_eq!(stand_in.serves(), Ok(()));
     assert_eq!(
         stand_in.args(),
         vec!["--drive dev query --json"],
@@ -244,9 +226,9 @@ fn the_boom_profile_reads_booms_version_from_its_package() {
     );
 
     fs::remove_file(&packaged).expect("boom.version gone");
-    let reason = refused(stand_in.origin("study--cache"));
+    let reason = stand_in.serves().expect_err("a boom of no version");
     assert!(
-        reason.contains("boom names no version") && reason.contains("0.38.0"),
+        reason.contains("boom names no version") && reason.contains("0.53.0"),
         "{reason}"
     );
     assert_eq!(
@@ -256,17 +238,36 @@ fn the_boom_profile_reads_booms_version_from_its_package() {
     );
 }
 
+/// The claims-profile spec's "The variable"
+/// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+#[test]
+fn the_boom_profile_gives_the_variable_of_an_id() {
+    let mut stand_in = StandIn::new("boom 0.53.0");
+    let given = BTreeMap::from([("BOOM_CORRELATION".to_string(), "elb-1".to_string())]);
+    assert_eq!(stand_in.seam.variables("elb-1"), given);
+    stand_in.seam = stand_in
+        .seam
+        .with_env("BOOM_CORRELATION", Some("the-callers"));
+    read(&stand_in, "wait-waiting.json", 5);
+    let ran = fs::read_to_string(stand_in.log.with_extension("correlation"));
+    assert_eq!(
+        ran.ok().as_deref(),
+        Some("none\n"),
+        "boom ran with no variable"
+    );
+}
+
 /// The stand-in's `wait` answered with `fixture` exiting `code`, read
-/// once on `elaboration:acme/study--cache` on the drive `dev`.
+/// once on `elb-1` on the drive `dev`.
 fn read(stand_in: &StandIn, fixture: &str, code: i32) -> RoundRead {
     stand_in.answer("wait", fixture, code);
-    stand_in.seam.round("elaboration:acme/study--cache", "dev")
+    stand_in.seam.round("elb-1", "dev")
 }
 
 /// The claims-profile spec's "The entry of a version".
 #[test]
 fn the_boom_profile_reads_the_entry_that_proposed_a_version() {
-    let stand_in = StandIn::new("boom 0.38.0");
+    let stand_in = StandIn::new("boom 0.53.0");
     let why = stand_in
         .seam
         .proposed_in("a@1", "dev")
@@ -284,7 +285,7 @@ fn the_boom_profile_reads_the_entry_that_proposed_a_version() {
 /// answered, or a person's" and "A withdrawal that boom refuses".
 #[test]
 fn the_boom_profile_withdraws_a_version_in_the_name_that_proposed_it() {
-    let stand_in = StandIn::new("boom 0.51.0");
+    let stand_in = StandIn::new("boom 0.53.0");
     let withdraw = || {
         stand_in
             .seam
@@ -333,7 +334,7 @@ fn the_boom_profile_withdraws_a_version_in_the_name_that_proposed_it() {
 /// by a withdrawal", "Still waiting", "The round on one version" and "Boom could not run".
 #[test]
 fn the_boom_profile_reads_boom_waits_answer() {
-    let stand_in = StandIn::new("boom 0.38.0");
+    let stand_in = StandIn::new("boom 0.53.0");
 
     assert_eq!(
         read(&stand_in, "wait-accepted.json", 0),
@@ -352,8 +353,8 @@ fn the_boom_profile_reads_boom_waits_answer() {
     );
     assert_eq!(
         stand_in.args(),
-        vec!["--drive dev wait --origin elaboration:acme/study--cache --timeout 0s --json"],
-        "--origin, --timeout 0s, --json and --drive with the place's drive"
+        vec!["--drive dev wait --correlation elb-1 --timeout 0s --json"],
+        "--correlation, --timeout 0s, --json and --drive with the place's drive"
     );
 
     let RoundRead::Ended {
@@ -446,7 +447,7 @@ fn the_boom_profile_reads_boom_waits_answer() {
         "PATH",
         Some(&stand_in.folder.join("nowhere").to_string_lossy()),
     );
-    match none.round("elaboration:acme/study--cache", "dev") {
+    match none.round("elb-1", "dev") {
         RoundRead::CouldNotRead { reason } => assert!(reason.contains("boom"), "{reason}"),
         read => panic!("a read with no boom read {read:?}"),
     }
@@ -463,7 +464,7 @@ fn sends(stand_in: &StandIn, fixture: &str, code: i32, after: u64) -> SendsRead 
 /// position" and "Boom refuses the position".
 #[test]
 fn the_boom_profile_reads_boom_sends_answer() {
-    let stand_in = StandIn::new("boom 0.38.0");
+    let stand_in = StandIn::new("boom 0.53.0");
 
     assert_eq!(
         sends(&stand_in, "sends-two.json", 0, 3700),
@@ -482,7 +483,7 @@ fn the_boom_profile_reads_boom_sends_answer() {
                         words: "say why the cache is read once".into(),
                         person: "ada".into(),
                         selected: None,
-                        origin: Some("elaboration:acme/study--cache".into()),
+                        origin: Some("elb-1".into()),
                     },
                     SentNote {
                         name: "b-3-a-drive".into(),
@@ -553,7 +554,7 @@ fn the_boom_profile_reads_boom_sends_answer() {
 /// (an-agent-that-works-for-an-intent-starts-from-it-and-asks-for-it-again).
 #[test]
 fn the_boom_profile_reads_an_intent() {
-    let stand_in = StandIn::new("boom 0.51.0");
+    let stand_in = StandIn::new("boom 0.53.0");
     stand_in.answer("intents", "intents-two.json", 0);
     stand_in.answer("intent", "intent-shown.json", 0);
     assert_eq!(
@@ -584,7 +585,7 @@ fn the_boom_profile_reads_an_intent() {
     );
 
     // A boom of a release before intents knows no such command.
-    let older = StandIn::new("boom 0.38.0");
+    let older = StandIn::new("boom 0.53.0");
     let IntentRead::CouldNotRead { reason } = older.seam.intent("checkout-is-quick", "dev") else {
         panic!("an older boom read an intent");
     };

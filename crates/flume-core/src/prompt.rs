@@ -232,25 +232,46 @@ pub(crate) fn amendments_text(amendments: &[&AmendmentHeld]) -> Option<String> {
     Some(parts.join("\n\n"))
 }
 
-/// The words a stage that proposes is given after its own text and before
-/// the way to stop short: the origin each claim it proposes names, and
-/// that flume then waits on the person's round on that origin and brings
-/// a send back to this session with the person's notes
-/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-pub(crate) fn proposing_text(origin: &str) -> String {
+/// What the agent of an elaboration is told of its answers: that none ends
+/// the talk, and where it hears of an accept and of a drop
+/// (an-elaboration-stays-open-until-it-is-closed).
+fn elaboration_text(origin: &str) -> String {
     format!(
-        "This stage proposes claims under the origin {origin}: name that origin on each claim you propose. Once you have proposed them and are done, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version under the same origin."
+        " This is the elaboration {origin}: no answer of the person's ends it. It goes on in this session, after each accept, send back and drop, until {origin} is closed. An accept or a drop wakes nobody; the next words that reach you begin with it."
+    )
+}
+
+/// The words a stage that proposes is given after its own text and before
+/// the way to stop short: the origin that each claim it proposes carries, and
+/// that flume then waits on the person's round on that origin and brings
+/// a send back to this session with the person's notes; in an
+/// `elaboration`, that the talk goes on until that is closed
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+pub(crate) fn proposing_text(origin: &str, elaboration: bool) -> String {
+    let goes_on = match elaboration {
+        true => elaboration_text(origin),
+        false => String::new(),
+    };
+    format!(
+        "This stage proposes claims under the origin {origin}. The store of claims reads it from your environment, so each claim that you propose carries it and you name no other. Once you have proposed them and are done, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version.{goes_on}"
     )
 }
 
 /// The words a talk is given at the same place where its place keeps an
-/// origin: what a claim it proposes names, how it learns of the person's
+/// origin: what a claim it proposes carries, how it learns of the person's
 /// answers while it goes on, and that the talk, once its
-/// caller finishes it, waits on the person's round while one still waits
+/// caller finishes it, waits on the person's round while one still waits;
+/// in an `elaboration`, that it goes on until that is closed
 /// (a-stages-end-takes-the-policy-auto-or-manual).
-pub(crate) fn talk_text(origin: &str) -> String {
+pub(crate) fn talk_text(origin: &str, elaboration: bool) -> String {
+    let end = match elaboration {
+        true => elaboration_text(origin),
+        false => format!(
+            " An accept or a drop wakes nobody; the next words that reach you begin with it. Where one still waits once this talk is finished, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume then brings the send back to this session in the same way."
+        ),
+    };
     format!(
-        "A claim that you propose names the origin {origin}. While this talk goes on, a round that the person ends with a send back reaches you as a message with their notes, and you answer each note with a new version under the same origin; nothing tells you of an accept or a drop, which you read in the store of claims. Where one still waits once this talk is finished, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume then brings the send back to this session in the same way."
+        "Each claim that you propose carries the origin {origin}, which the store of claims reads from your environment, so you name no other. While this talk goes on, a round that the person ends with a send back reaches you as a message with their notes, and you answer each note with a new version.{end}"
     )
 }
 

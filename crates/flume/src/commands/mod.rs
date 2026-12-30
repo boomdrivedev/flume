@@ -824,6 +824,10 @@ struct LaunchArgs {
     /// where none is named.
     #[arg(long)]
     intent: Option<String>,
+    /// The elaboration the place runs, by its id in Rollway's store, for a
+    /// tool that starts elaborations; none where none is named.
+    #[arg(long, value_name = "ID")]
+    elaboration: Option<String>,
     /// The words of that intent, and its signals where you have them, which
     /// each agent starts with whose stage lists `intent` in its `context`; what the claims store that the
     /// repository binds holds for the intent's name where none are given.
@@ -2538,7 +2542,7 @@ fn launch_at(
         intent_brief,
         rules: args.rule.clone(),
         priority_from: flume_seams::PriorityFrom::Launch,
-        elaboration: None,
+        elaboration: args.elaboration.clone(),
         id: args.id.clone(),
     })
 }

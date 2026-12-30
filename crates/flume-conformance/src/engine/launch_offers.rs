@@ -15,7 +15,7 @@ use super::command_stages::{command_stage, params_of, the_move, update_of, UPDAT
 use super::kept_branches::record;
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
-use super::proposing_stages::{paper, PAPER};
+use super::proposing_stages::paper;
 use super::selected::{LAUNCH_OFFERED, PLACE_ENDED, PLACE_LAUNCHED, STAGE_STARTED};
 use super::settling::deliver_fix;
 use super::world::*;
@@ -92,7 +92,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_first_settled_take_launches_its_place,
         },
         Scenario {
-            name: "launch offers: an_agent_is_given_its_elaboration: the agent of a place whose offer names an elaboration is given that id as BOOM_CORRELATION, and that of a place whose offer names none is given the place's own id, and each PlaceLaunched names what its offer named",
+            name: "launch offers: an_agent_is_given_its_elaboration: the agent of a place whose offer names an elaboration is given that id in the variable of its claims' origin, and that of a place whose offer names none is given the place's own id, and each PlaceLaunched names what its offer named",
             cites: &["102"],
             run: an_agent_is_given_its_elaboration,
         },
@@ -1231,6 +1231,7 @@ fn an_agent_is_given_its_elaboration(_: &()) -> Outcome {
     for elaboration in [Some(ELABORATION), None] {
         let world = World::new();
         world.keep_clone();
+        world.bind_claims();
         world.bring_offer(&offer(&world, "launch-a", |offer| {
             offer.elaboration = Some(elaboration.map(str::to_string));
         }));
@@ -1242,9 +1243,9 @@ fn an_agent_is_given_its_elaboration(_: &()) -> Outcome {
         let identity = World::identity("fix", "store-drives", "code", 1);
         let (command, _) = world.terminal.opened(&identity).ok_or("no agent opened")?;
         ensure_eq!(
-            command.env.get(flume_core::CORRELATION_VARIABLE).cloned(),
+            command.env.get(flume_fakes::CLAIMS_VARIABLE).cloned(),
             Some(elaboration.map_or(own, str::to_string)),
-            "the agent's BOOM_CORRELATION"
+            "the variable of its claims' origin"
         );
         let named: Vec<Option<String>> = launches(&world)
             .iter()
@@ -2030,7 +2031,8 @@ fn a_newer_try_keeps_the_drafts(_: &()) -> Outcome {
         };
         let id = launched_from(&world, &offer)?;
         let round = FakeClaimStore::waiting(&["a@1"]);
-        world.claim_store.answer(PAPER, round.clone());
+        world.answers(&id, round.clone());
+        let origin = world.origin(&id);
         match launch == offer.launch {
             true => {
                 granted_again(&world, &offer);
@@ -2054,7 +2056,7 @@ fn a_newer_try_keeps_the_drafts(_: &()) -> Outcome {
             "{launch}: the withdrawals"
         );
         ensure_eq!(
-            world.claim_store.round(PAPER, &held.place.drive),
+            world.claim_store.round(&origin, &held.place.drive),
             round,
             "{launch}: what waits"
         );

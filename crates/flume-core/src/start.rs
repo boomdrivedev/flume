@@ -27,7 +27,7 @@ use crate::prompt::{
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
 use crate::start_record::{
-    record_path, start_record, CORRELATION_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,
+    record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE,
 };
 use crate::{repository_id, Engine};
 use flume_seams::limits::List;
@@ -517,7 +517,6 @@ impl Engine {
     ) -> Result<String, PromptPart> {
         let place = &held.place;
         let stage = held.declared(index);
-        let bound = self.bound(place).ok();
         let change = bound.as_ref().and_then(|bound| bound.change.clone());
         // The place's checks are its bound merge queue's, formed and never
         // run; a place with no branch, a standing role's, has none
@@ -535,8 +534,8 @@ impl Engine {
             .as_deref()
             .filter(|_| stage.proposes() || stage.talk())
             .map(|origin| match stage.proposes() {
-                true => crate::prompt::proposing_text(origin),
-                false => crate::prompt::talk_text(origin),
+                true => crate::prompt::proposing_text(origin, place.elaboration.is_some()),
+                false => crate::prompt::talk_text(origin, place.elaboration.is_some()),
             });
         // An agent that starts with the words of its intent is told how to read the
         // intent again
@@ -907,11 +906,18 @@ impl Engine {
             Choice::Chose { account, .. } => Some(account.name.as_str()),
             _ => None,
         };
+        // The claim store's variables of the place's origin stand over the
+        // account's, since any agent of the place can propose
+        // (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+        let bound = self.bound(place).ok();
+        let claims = bound.as_ref().and_then(|bound| bound.claims.as_ref());
+        let claims_variables = match (claims, &place.claims_origin) {
+            (Some(claims), Some(origin)) => claims.variables(origin),
+            _ => BTreeMap::new(),
+        };
         let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
             with_drive(&mut env, &resolution.resolved, account, place, stage_name)?;
-            if let Some(correlation) = correlation_of(&read.state) {
-                env.insert(CORRELATION_VARIABLE.to_string(), correlation);
-            }
+            env.extend(claims_variables);
             Ok((resolution, terminal, opens_in))
         });
         // The terminal the start records is asked whether it starts the
@@ -2128,15 +2134,6 @@ impl Engine {
         self.record_of(id, Some(identity));
         written.map(drop)
     }
-}
-
-/// The correlation id of what the agents of the place `held` propose: the
-/// elaboration that it runs, else the place's own id in flume's store. None
-/// for a place that names no trace, which the store does not hold
-/// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
-fn correlation_of(held: &HeldState) -> Option<String> {
-    let place = || crate::drive::store_id(held.trace.as_ref());
-    held.place.elaboration.clone().or_else(place)
 }
 
 /// The variables of a command's run that its start's record takes as

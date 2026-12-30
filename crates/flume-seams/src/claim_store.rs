@@ -1,5 +1,6 @@
-//! The claim store seam: the store of claims a stage proposes to. It
-//! names a place's origin, reads the person's round on an origin once,
+//! The claim store seam: the store of claims a stage proposes to. It says
+//! whether it serves a repository, gives the variables of an agent whose
+//! claims carry an origin, reads the person's round on an origin once,
 //! reads the person's sends of notes after a reader's position, withdraws
 //! a version for the agent that proposed it, reads an intent with the claims accepted
 //! under it, gives the kinds of claims its store keeps, and names the files
@@ -17,6 +18,7 @@
 
 use crate::Seconds;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// The store of claims a repository's stages propose to. Each call
@@ -30,12 +32,15 @@ pub trait ClaimStore: Send + Sync {
         None
     }
 
-    /// The origin each claim a stage of the place `place` proposes names,
-    /// for the repository at `repository` on the drive `drive`, or the
-    /// store's words where it cannot name one. `place` is the place's
-    /// folder name, `<kind>--<name>`
+    /// Whether the store serves the repository at `repository` on the drive
+    /// `drive`, or its words where it does not
     /// (a-places-drive-is-the-one-its-launch-names).
-    fn origin(&self, repository: &str, drive: &str, place: &str) -> OriginNamed;
+    fn serves(&self, repository: &str, drive: &str) -> Result<(), String>;
+
+    /// The variables of an agent whose claims carry the origin `origin`, by
+    /// which the store writes it on each version that the agent proposes
+    /// (a-version-carries-the-correlation-id-of-the-place-that-proposed-it).
+    fn variables(&self, origin: &str) -> BTreeMap<String, String>;
 
     /// The person's round on `origin`, read once on the drive `drive`,
     /// with no wait on its end
@@ -123,14 +128,6 @@ pub enum IntentRead {
 pub struct IntentWords {
     pub text: String,
     pub version: String,
-}
-
-/// origin: the origin a place's claims name, or why the store names none.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OriginNamed {
-    Named(String),
-    Refused { reason: String },
 }
 
 /// round: the person's round on an origin as one read found it. Waiting

@@ -3520,7 +3520,7 @@ mod tests {
         let kept = ["PATH", "HOME", "REXY", "FLUME_USER_SCRATCH"];
         let left_out = ["REX_BLOCK", "REX_SERVER"]
             .into_iter()
-            .chain(flume_core::OF_ONE_START);
+            .chain(of_one_start());
         let names = kept.into_iter().chain(left_out.clone());
         assert_eq!(
             rex_variables(names.map(std::ffi::OsString::from)),

@@ -49,8 +49,6 @@ pub struct Agent {
     /// The place's own address, which the agent's commands act as
     /// (`FLUME_RECIPIENT`).
     pub recipient: String,
-    /// The correlation id of what the agent proposes (`BOOM_CORRELATION`).
-    pub correlation: String,
     /// The file of the start's record (`FLUME_RECORD`).
     pub record_file: String,
     pub plugin: PathBuf,
@@ -212,7 +210,6 @@ impl Host {
             stage,
             branch,
             recipient: word("FLUME_RECIPIENT"),
-            correlation: word("BOOM_CORRELATION"),
             record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
@@ -348,7 +345,7 @@ impl Host {
 impl Agent {
     /// The environment Claude Code gives the agent's hooks, as the agent's
     /// command gives it: the four FLUME_* words, the plugin's root, its
-    /// `PATH`, `FLUME_RECORD`, `FLUME_RECIPIENT`, `BOOM_CORRELATION`, and
+    /// `PATH`, `FLUME_RECORD`, `FLUME_RECIPIENT`, and
     /// `FLUME_BRANCH` where the command names the place's branch.
     pub fn env(&self) -> Vec<(String, String)> {
         let mut env = vec![
@@ -363,7 +360,6 @@ impl Agent {
             ("PATH".into(), self.path.clone()),
             ("FLUME_RECORD".into(), self.record_file.clone()),
             ("FLUME_RECIPIENT".into(), self.recipient.clone()),
-            ("BOOM_CORRELATION".into(), self.correlation.clone()),
         ];
         if let Some(branch) = &self.branch {
             env.push(("FLUME_BRANCH".into(), branch.clone()));
@@ -1438,7 +1434,6 @@ fn a_credential_the_program_keeps_from_its_hooks() {
     assert_eq!(
         names,
         vec![
-            "BOOM_CORRELATION",
             "CLAUDE_CONFIG_DIR",
             "FLUME_AGENT",
             "FLUME_PLACE",

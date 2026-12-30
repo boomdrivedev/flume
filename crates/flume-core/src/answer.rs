@@ -574,10 +574,15 @@ pub struct PlaceStatus {
     pub messages: Vec<PendingMessage>,
     /// The origin each claim its stages that propose names, as its launch
     /// kept it, apart from the clone's git origin; none for a place whose
-    /// kind proposes nothing
+    /// repository binds no claims profile
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims_origin: Option<String>,
+    /// The elaboration that the place runs, and how it stands; none for a
+    /// place of no elaboration
+    /// (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elaboration: Option<ElaborationStatus>,
     /// The id that the caller gave the launch, or that of the offer it came
     /// from; none where the caller gave none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

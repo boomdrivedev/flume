@@ -35,6 +35,7 @@ The forms are published, and this tree pins their set. One part waits for a rele
 - `launch-offers`: an offer of version 10 names its elaboration, and an elaboration that moves.
 - `question-moves`: asking back, a set that is asked again, and each move of version 10.
 - `drive-store-schema`: the elaboration in `PlaceLaunched`, the request to close, `QuestionAskedBack`, and a member's message with its answer.
+- `start-integrity`: only an agent of a place that keeps an origin gets the variables of its claim store.
 - `seam-contracts` and `seam-fakes`: the claim store's seam names no origin, and gives the variables of an agent's environment.
 
 ## Impact
