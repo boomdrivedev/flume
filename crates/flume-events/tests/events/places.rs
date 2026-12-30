@@ -1788,7 +1788,7 @@ fn a_typed_answer_is_read_and_one_without_it_too() {
 fn an_agents_start_says_whether_its_session_has_an_inbox() {
     for inbox in [Some(true), Some(false), None] {
         let mut fields = json!({
-            "place_id": PLACE, "run_id": SECOND, "resume": 0,
+            "place_id": PLACE, "run_id": SECOND, "resume_number": 0,
             "cause": SECOND, "at": "2026-12-28T09:31:00Z"
         });
         if let Some(inbox) = inbox {

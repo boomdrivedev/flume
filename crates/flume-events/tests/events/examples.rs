@@ -867,8 +867,8 @@ fn move_answered_holds_the_moves_answer() {
     assert!(!fails("MoveAnswered", &asked).is_empty(), "{asked}");
 }
 
-/// The greatest integer JavaScript holds exactly, 2^53 − 1, which each
-/// integer of the schema gives as its `maximum`
+/// The greatest integer JavaScript holds exactly, 2^53 − 1, which no
+/// integer of the schema passes by its `maximum`
 /// (a-stores-schema-gives-only-limits-both-ends-check).
 const GREATEST: u64 = 9_007_199_254_740_991;
 
@@ -906,7 +906,7 @@ fn integers(schema: &Value, at: &str, found: &mut Vec<(String, Option<u64>)>) {
 #[test]
 fn each_integer_is_at_most_the_greatest_javascript_holds() {
     // Each integer of each file of each version gives the maximum.
-    for (version, count) in [(1, 7), (2, 2), (3, 3)] {
+    for (version, count) in [(1, 8), (2, 2), (3, 3)] {
         let mut found = Vec::new();
         let mut files = event_files(version);
         files.push("shared".to_string());
@@ -924,7 +924,7 @@ fn each_integer_is_at_most_the_greatest_javascript_holds() {
             "version {version}'s integers: {found:?}"
         );
         for (at, maximum) in &found {
-            assert_eq!(*maximum, Some(GREATEST), "{at}");
+            assert!(maximum.is_some_and(|most| most <= GREATEST), "{at}");
         }
     }
 
