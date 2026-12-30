@@ -1388,12 +1388,12 @@ The drive store seam SHALL give the events of version 4 that the host's copy of 
 
 ### Requirement: The claim store names an origin and reads a round
 
-The claim store SHALL be one interface beside the nine of Part B, apart from the claims of hand-overs in flight. It SHALL name a place's origin from its repository's folder, its drive and the place's name, or refuse with its words. It SHALL read the person's round on an origin once, on a drive, waiting for nothing. It SHALL give the kinds of claims its store keeps. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
+The claim store SHALL be one interface beside the nine of Part B, apart from the claims of hand-overs in flight. It SHALL say whether it serves a repository's folder on a drive, or refuse with its words, and SHALL read the person's round on an origin once, on a drive, waiting for nothing. It SHALL give the kinds of claims its store keeps. It SHALL name no tool (`code-outside-a-profile-names-no-tool`).
 
 #### Scenario: An origin named and refused
 
-- **WHEN** the claim store scenarios `an origin is named` and `an origin is refused` run
-- **THEN** the first names the place's origin, and the second gives the store's words and names no origin
+- **WHEN** the claim store scenarios `a repository is served` and `a repository is refused` run
+- **THEN** the first is served, and the second gives the store's words
 
 #### Scenario: A round read once
 
@@ -2360,3 +2360,12 @@ The agent seam's command SHALL take the start's standing prompt apart from its s
 
 - **WHEN** the agent seam's scenario `the command carries the standing prompt whole` gives a profile that builds the part a standing prompt of many lines, beside settings with other instructions, and then none
 - **THEN** the first command carries the standing prompt as given and not the settings' instructions, and the second carries neither
+
+### Requirement: The claim store says what names the versions of an id
+
+The claim store SHALL give the variables of an agent whose claims carry an id, and none where it takes no such id. It SHALL make the origin that names a version of that id in a store that takes none: none where it does not serve the repository, or words where it could not be asked. A round SHALL be read by both (`a-version-names-the-intents-it-serves-beside-its-correlation-id`).
+
+#### Scenario: The variable and the origin of an id
+
+- **WHEN** the claim store scenarios `a repository is served` and `a repository is refused` ask for both, of `elb-1`
+- **THEN** each variable holds `elb-1`, the origin that the served repository gives ends with it, and the refused one gives no origin
