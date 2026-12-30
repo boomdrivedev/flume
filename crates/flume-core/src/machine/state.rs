@@ -2608,6 +2608,9 @@ impl PlaceState {
             named.or_insert(of.from);
         }
         if let Some(stage) = self.running(&of.run_id) {
+            // The resume of a refused stage is that stage's start made.
+            stage.refused_part = None;
+            stage.refused_setting = None;
             stage.end = None;
             stage.room = None;
             if let Some(start) = &mut stage.start {
