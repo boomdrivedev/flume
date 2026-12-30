@@ -29,7 +29,7 @@
 //! declines no offer of the launch.
 
 use crate::acts::landed_as;
-use crate::joined::SharedState;
+use crate::joined::{Passing, SharedState};
 use crate::launch::{Again, Cause, Lack, Lacking, Resolving, Unmade};
 use crate::machine::words::{clean, of_host, Known};
 use crate::{lock, Act, Answer, Engine, RoomWanted};
@@ -42,6 +42,11 @@ use std::sync::Mutex;
 /// It is the lead's own wait, so what stood in an offer's way is seen gone
 /// within it, with no new offer.
 pub const LOOKS_AGAIN: Seconds = 60;
+
+/// How long a failure that passes, such as a merge queue that cannot be read,
+/// stands in the way of an offer before the offer is declined for it. A
+/// shorter one is over before anybody could act on it.
+pub(crate) const STANDS_AFTER: Seconds = 10 * 60;
 
 /// When an offer that waits is looked at again, in the words that end a
 /// decline and that the log and status give.
@@ -226,6 +231,43 @@ fn ran_before(
     again
 }
 
+/// One look at the offers of a drive's store, as the host that decides them.
+struct Look<'a> {
+    drive: &'a dyn DriveStore,
+    host: &'a str,
+    now: Seconds,
+    /// The failures that pass which the look before found.
+    was: Vec<Passing>,
+    /// Those that this one found.
+    passing: Vec<Passing>,
+}
+
+impl Look<'_> {
+    /// Whether `lacking`, which stands in the way of `offer`, is to be told
+    /// now: at once, or once it stood for [`STANDS_AFTER`] where it passes.
+    fn stands(&mut self, offer: &OfferFacts, lacking: &Lacking) -> bool {
+        if !lacking.passes {
+            return true;
+        }
+        let key = (offer.launch.clone(), lacking.cause);
+        let before = self.was.iter().find(|(of, _)| *of == key);
+        let since = before.map_or(self.now, |(_, since)| *since);
+        self.passing.push((key, since));
+        self.now - since >= STANDS_AFTER
+    }
+
+    /// Keeps what stood in the way of `offer`, whose lease ran out and which
+    /// planning can offer at its next one, for as long as it would have to
+    /// stand anew.
+    fn lapses(&mut self, offer: &OfferFacts) {
+        let expiry = offer.expires_at(offer.lease).and_then(rfc3339_read);
+        if expiry.is_some_and(|at| self.now - at < STANDS_AFTER) {
+            let of = self.was.iter().filter(|((of, _), _)| *of == offer.launch);
+            self.passing.extend(of.cloned());
+        }
+    }
+}
+
 impl Engine {
     /// Decides each open offer of flume's store of the drive `of`, as the
     /// host `host`, which the `host.toml` that the drive's store syncs
@@ -244,6 +286,8 @@ impl Engine {
     /// when the offer is looked at again; a store that does not speak version
     /// 10 is given no decline
     /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+    /// A failure that passes, and an older place that still stands, are
+    /// declined once they stood for [`STANDS_AFTER`].
     /// It launches a place from each settled take of the host's that is
     /// the first of its launch's newest lease, while the lease is live and
     /// the store launches no place for it; each decision reads the store
@@ -316,6 +360,13 @@ impl Engine {
             })?,
             false => vec![],
         };
+        let mut look = Look {
+            drive: drive.as_ref(),
+            host,
+            now,
+            was: self.store.passing(of),
+            passing: vec![],
+        };
         for (at, (offer, before)) in offers.iter().zip(&tries).enumerate() {
             if let Some(landed) = landing_of(offer, before, &places) {
                 self.drop_landed(of, offer, before, &landed, &places, &mut decided);
@@ -337,9 +388,7 @@ impl Engine {
                 continue;
             }
             let moved = |place: &PlaceFacts| moves_on(&offers, at, place, &places, now);
-            if !self.drop_replaced(of, offer, before, &places, moved, &mut decided) {
-                continue;
-            }
+            let stands = self.drop_replaced(of, offer, before, &places, moved, &mut decided);
             if unread.iter().any(|of| of.holds_back(offer)) {
                 continue;
             }
@@ -350,19 +399,30 @@ impl Engine {
             let again = ran_before(offer, before, &places, host);
             let live = offer.expires_at(number).is_some_and(|at| after(at, now));
             let first = offer.newest().and_then(NumberFacts::first_take);
+            // An offer that names another computer is that one's alone: this
+            // one neither takes nor declines it.
+            let named = offer.offer.host.as_deref();
+            let others = named.is_some_and(|named| named != host);
+            if !live && first.is_none() {
+                look.lapses(offer);
+            }
+            if let Some(why) = stands {
+                if live && first.is_none() && !others {
+                    let lacking = Lacking {
+                        passes: true,
+                        ..Cause::Earlier.of(why)
+                    };
+                    self.decline(&mut look, offer, &lacking, &mut decided);
+                }
+                continue;
+            }
             if let Some(take) = first {
                 if live && take.host.as_deref() == Some(host) {
                     self.launch_taken(of, offer, &take.place, again, &mut decided)?;
                 }
                 continue;
             }
-            if !live {
-                continue;
-            }
-            // An offer that names another computer is that one's alone: this
-            // one neither takes nor declines it.
-            let named = offer.offer.host.as_deref();
-            if named.is_some_and(|named| named != host) {
+            if !live || others {
                 continue;
             }
             let resolved = match self.offer_resolves(of, offer, again) {
@@ -400,54 +460,15 @@ impl Engine {
                     }
                 }
                 Err(lacking) => {
-                    let again = offer.newest().is_some_and(|newest| {
-                        newest
-                            .declines_by(host)
-                            .any(|before| lacking.was_told_by(before))
-                    });
-                    if again || lacking.passes || !drive.speaks(DECLINES) {
+                    if !self.decline(&mut look, offer, &lacking, &mut decided) {
                         decided
                             .left
                             .push((offer.launch.clone(), number, lacking.said()));
-                        continue;
-                    }
-                    let words = format!(
-                        "{}. This computer looks again {}, and takes the launch with no new offer once nothing is in the way and its lease still stands",
-                        lacking.said(),
-                        looks_again()
-                    );
-                    let decline = launch_declined_event(
-                        &offer.launch,
-                        number,
-                        host,
-                        lacking.lack.word(),
-                        &of_host(&words, self.host.login("HOME")),
-                        &rfc3339_of(now),
-                    );
-                    match drive.commit(&[decline]) {
-                        Ok(0) => {}
-                        Ok(_) => {
-                            self.log(&format!(
-                                "declined lease {number} of the launch {}, {}: {words}",
-                                offer.launch,
-                                match lacking.cause {
-                                    Some(_) => "which it cannot start now".to_string(),
-                                    None => format!("lacking its {}", lacking.lack.word()),
-                                }
-                            ));
-                            decided
-                                .declined
-                                .push((offer.launch.clone(), number, lacking.lack));
-                        }
-                        Err(why) => decided.left.push((
-                            offer.launch.clone(),
-                            number,
-                            format!("flume's store {} refused the decline: {why}", drive.id()),
-                        )),
                     }
                 }
             }
         }
+        self.store.keep_passing(of, look.passing);
         for (launch, lease, words) in self.store.newly_left(of, &decided.left) {
             self.log(&format!(
                 "lease {lease} of the launch {launch} is left for a later look, {}: {words}",
@@ -455,6 +476,65 @@ impl Engine {
             ));
         }
         Ok(decided)
+    }
+
+    /// Declines `offer`, which `lacking` stands in the way of, where the store
+    /// speaks version 10, no decline of the lease by this host names the same
+    /// thing, and it stands long enough ([`Look::stands`]). False where it
+    /// does not, and the offer is left as it is
+    /// (a-host-declines-an-offer-once-for-each-lack-it-names).
+    fn decline(
+        &self,
+        look: &mut Look,
+        offer: &OfferFacts,
+        lacking: &Lacking,
+        decided: &mut OffersDecided,
+    ) -> bool {
+        let (drive, number) = (look.drive, offer.lease);
+        let stands = look.stands(offer, lacking);
+        let told = offer.newest().is_some_and(|newest| {
+            newest
+                .declines_by(look.host)
+                .any(|before| lacking.was_told_by(before))
+        });
+        if told || !stands || !drive.speaks(DECLINES) {
+            return false;
+        }
+        let words = format!(
+            "{}. This computer looks again {}, and takes the launch with no new offer once nothing is in the way and its lease still stands",
+            lacking.said(),
+            looks_again()
+        );
+        let decline = launch_declined_event(
+            &offer.launch,
+            number,
+            look.host,
+            lacking.lack.word(),
+            &of_host(&words, self.host.login("HOME")),
+            &rfc3339_of(look.now),
+        );
+        match drive.commit(&[decline]) {
+            Ok(0) => {}
+            Ok(_) => {
+                self.log(&format!(
+                    "declined lease {number} of the launch {}, {}: {words}",
+                    offer.launch,
+                    match lacking.cause {
+                        Some(_) => "which it cannot start now".to_string(),
+                        None => format!("lacking its {}", lacking.lack.word()),
+                    }
+                ));
+                decided
+                    .declined
+                    .push((offer.launch.clone(), number, lacking.lack));
+            }
+            Err(why) => decided.left.push((
+                offer.launch.clone(),
+                number,
+                format!("flume's store {} refused the decline: {why}", drive.id()),
+            )),
+        }
+        true
     }
 
     /// Drops each place of this host's in the drive `of` that `places`, the
@@ -466,7 +546,7 @@ impl Engine {
     /// the place tidied
     /// (a-host-has-no-runner, a-launch-granted-again-starts-from-its-base).
     /// A place that this computer does not register is another host's, and
-    /// is left. False while one cannot be read or dropped here, or stands
+    /// is left. Why, while one cannot be read or dropped here, or stands
     /// untidied, one with an end too, as where it holds files that are not
     /// committed. The offer then waits for a decision that finds it gone, so
     /// no new place is refused where the old one stands, and it says why.
@@ -478,8 +558,8 @@ impl Engine {
         places: &[PlaceFacts],
         moved: impl Fn(&PlaceFacts) -> bool,
         decided: &mut OffersDecided,
-    ) -> bool {
-        let mut clear = true;
+    ) -> Option<String> {
+        let mut stands = None;
         for place in places {
             let words = if replaces(offer, before, place) {
                 format!(
@@ -499,11 +579,12 @@ impl Engine {
                 Err(why) => Some(why),
             };
             if let Some(why) = waits {
-                decided.left.push((offer.launch.clone(), offer.lease, why));
-                clear = false;
+                let left = (offer.launch.clone(), offer.lease, why.clone());
+                decided.left.push(left);
+                stands.get_or_insert(why);
             }
         }
-        clear
+        stands
     }
 
     /// Whether the place of `offer`'s launch, which runs an elaboration and
@@ -1068,9 +1149,9 @@ impl Engine {
     /// on unread, and no recipient
     /// (a-launch-carries-parameters-that-flume-never-reads,
     /// flume-host-finds-an-offers-repository-under-the-clone-root-its-configuration-names).
-    /// No clone there, or no base the clone gives, is the lack
-    /// `repository`. So is a saved commit that the offer names, since flume
-    /// fetches none yet: the launch goes on from it on another host, and is
+    /// No clone there is the lack `repository`. No base that the clone gives
+    /// is `blocked`, and so is a saved commit that the offer names, since
+    /// flume fetches none yet: the launch goes on from it on another host, and is
     /// never begun anew here in silence
     /// (a-launch-granted-again-starts-from-its-base). A decision, `resolving` [`Resolving::Offered`], reads
     /// an offer naming no base at the branch [`Engine::decided_branch`]

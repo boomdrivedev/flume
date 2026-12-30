@@ -93,6 +93,11 @@ pub struct Read {
 /// A take that a look at the offers left: its launch, its lease's number and
 /// why.
 type LeftTake = (String, i64, String);
+/// A failure that passes, which stood in the way of an offer at a look: the
+/// offer's launch and the cause, with when the first of the looks that found it
+/// one after the other was. It names no lease, since a failure stands on while
+/// planning offers the launch at its next one.
+pub(crate) type Passing = ((String, Option<crate::Cause>), Seconds);
 
 /// A place that does not read, by its path, or by its id where that does not
 /// read either, and why.
@@ -207,6 +212,8 @@ pub struct HeldStates {
     unmade: Mutex<BTreeSet<String>>,
     /// The takes that the last look at each drive's offers left, and why.
     takes_left: Mutex<BTreeMap<String, Vec<LeftTake>>>,
+    /// The failures that pass which the last look at each drive's offers found.
+    passing: Mutex<BTreeMap<String, Vec<Passing>>>,
     /// What flume launches by itself and waited to, as its log said it.
     waits_told: Mutex<BTreeSet<String>>,
     /// The secrets of the starts of every place.
@@ -798,6 +805,22 @@ impl Joined {
             .filter(|of| !was.contains(&said(of)))
             .cloned()
             .collect()
+    }
+
+    /// The failures that pass which the last look at the offers of the drive
+    /// `drive` found, with since when each stands.
+    pub(crate) fn passing(&self, drive: &str) -> Vec<Passing> {
+        let passing = self.kept.passing.lock();
+        let passing = passing.unwrap_or_else(PoisonError::into_inner);
+        passing.get(drive).cloned().unwrap_or_default()
+    }
+
+    /// Keeps `found`, the failures that pass which a look at the offers of the
+    /// drive `drive` found, in the place of the look's before it.
+    pub(crate) fn keep_passing(&self, drive: &str, found: Vec<Passing>) {
+        let passing = self.kept.passing.lock();
+        let mut passing = passing.unwrap_or_else(PoisonError::into_inner);
+        passing.insert(drive.to_string(), found);
     }
 
     /// Whether nobody was told yet that `what`, which flume launches by
