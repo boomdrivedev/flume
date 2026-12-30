@@ -324,10 +324,14 @@ Where an account's `host.toml` does not begin with the attach's line, `flume hos
 - **WHEN** the test `follows_that_do_not_read_are_left_unread` has an account's socket, on a host whose `[host] sources` names `atlas`, read `v7.DriveFollows` naming `atlas` with a follow whose id is `FOLLOW-1`, then `v6.DriveFollows` naming `atlas`, then `v7.DriveFollows` naming `atlas` with one follow that reads
 - **THEN** two lines name the account and the check of the first two frames, the socket stays open, and the fake inbox logs one ask, naming the third frame's follow
 
+### Requirement: flume host passes over a drive's phases
+
+`flume host` SHALL pass over a `v8.DrivePhases` with no line, since the cloud sends it at each connection and `flume host` has no use for it. The socket SHALL stay open.
+
 #### Scenario: Drives with stores that do not read, and a drive's phases
 
 - **WHEN** an account's `host.toml` gives `atlas` stores, and its socket reads `v8.Drives` naming `atlas` with a store `No Store`, then `v8.DrivePhases` naming `atlas` three times, then `v8.Drives` naming `atlas` with `flume` and `timber`
-- **THEN** one line names the account and the check of the first frame, one line those of the three `v8.DrivePhases`, the socket stays open, and the file gives `atlas` `flume` and `timber`
+- **THEN** one line names the account and the check of the first frame, no line names `v8.DrivePhases`, the socket stays open, and the file gives `atlas` `flume` and `timber`
 
 ### Requirement: flume host takes the versions the cloud names in v4.Spoken as those it speaks
 

@@ -1563,9 +1563,10 @@ flume host leaves unread each frame of the cloud's that it does not
 take: one that is not text holding one JSON object with exactly `id`,
 `name` and `args`, one that names a message other than `v2.Drives`,
 `v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows`, `v8.Drives`,
-`v10.RelayAsked`, `v10.RelayKeys`, `v10.RelayLeft` or `v10.Amendment`, as `v6.DriveFollows`, which the cloud sends no more, and
-`v8.DrivePhases`, or one whose `args` its schema refuses. It says one line for each, naming the account and
-the check it failed, and the socket stays open.
+`v10.RelayAsked`, `v10.RelayKeys`, `v10.RelayLeft` or `v10.Amendment`, as `v6.DriveFollows`, which the cloud sends no more,
+or one whose `args` its schema refuses. It says one line for each, naming the account and
+the check it failed, and the socket stays open. It passes over a
+`v8.DrivePhases`, which it has no use for, with no line.
 
 flume host sends a WebSocket ping on each socket every 30 seconds, and
 no message of its own to keep it. A socket that gives no frame within

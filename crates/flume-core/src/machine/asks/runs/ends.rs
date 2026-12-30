@@ -858,13 +858,49 @@ pub(crate) struct RunOver {
 /// The words of the end of a place that is over by itself at its kind's end.
 pub(crate) const RUN_OVER: &str = "its run reached its kind's end, and its kind lands nothing";
 
+/// How the words of the end of such a place begin where a command's run that
+/// failed took it there: the failure's own words follow, and no word before
+/// them says that the run is done.
+pub(crate) const RUN_FAILED: &str = "its run failed: ";
+
+/// The words of the end of `held` at its kind's end: the failure of the run
+/// that a top region of its statechart ran last, where one failed and its
+/// kind took `failed` to its end, else [`RUN_OVER`].
+fn words_at_the_end(held: &HeldState) -> String {
+    let failed = last_sessions(held)
+        .into_iter()
+        .map(|index| &held.stages[index])
+        .find(|stage| stage.state == StageState::Failed);
+    let Some(stage) = failed else {
+        return RUN_OVER.into();
+    };
+    let words = stage.end.as_ref().and_then(|end| end.words.as_deref());
+    let line = words
+        .and_then(|words| words.lines().find(|line| !line.trim().is_empty()))
+        .map_or_else(
+            || format!("{} failed", stage.name),
+            |line| line.trim().into(),
+        );
+    format!("{RUN_FAILED}{line}")
+}
+
+/// Whether `held` is over at its kind's end by a run that failed, as the
+/// words of its end say.
+pub(crate) fn over_failed(held: &HeldState) -> bool {
+    held.ends.iter().any(|end| {
+        matches!(&end.of, EndOf::Over { over: Over::Done, words: Some(words), .. }
+            if words.starts_with(RUN_FAILED))
+    })
+}
+
 /// Makes the work of `held` over by itself, at `now`, with `head`, that of
 /// the branch that flume keeps of it.
 pub(crate) fn end_run(held: &mut HeldState, head: Option<Revision>, now: Seconds) {
+    let words = words_at_the_end(held);
     held.ends.push(EndHeld {
         of: EndOf::Over {
             over: Over::Done,
-            words: Some(RUN_OVER.into()),
+            words: Some(words),
             head,
         },
         read_at: now,
@@ -911,6 +947,14 @@ pub(super) fn owes_word(held: &HeldState, index: usize) -> bool {
 /// Whether the stage that a top region of the statechart of `held` ran last
 /// still owes its caller's word.
 fn manual_at_the_end(held: &HeldState) -> bool {
+    last_sessions(held)
+        .into_iter()
+        .any(|index| owes_word(held, index))
+}
+
+/// The session that each top region of the statechart of `held` ran last, by
+/// its index among the stages; none for a simple kind.
+fn last_sessions(held: &HeldState) -> Vec<usize> {
     let mut last: BTreeMap<&str, usize> = BTreeMap::new();
     for (index, stage) in held.stages.iter().enumerate() {
         if let Some(session) = &stage.session {
@@ -918,7 +962,7 @@ fn manual_at_the_end(held: &HeldState) -> bool {
             last.insert(region, index);
         }
     }
-    last.values().any(|index| owes_word(held, *index))
+    last.into_values().collect()
 }
 
 /// Whether the work of `held` is over by itself now: it stands at its kind's

@@ -87,6 +87,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_command_that_makes_no_commit,
         },
         Scenario {
+            name: "lands nothing: a command stage that fails, whose kind takes the failure to its final state, ends its place, and the last line that its recipient, its status and its line give names the failure and never says done",
+            cites: &["114", "224"],
+            run: a_failure_that_ends_the_kind,
+        },
+        Scenario {
             name: "lands nothing: a place of either format dropped once its stage delivered, before a settle read it, ends dropped and never done",
             cites: &["52", "114"],
             run: a_drop_at_its_end,
@@ -294,6 +299,40 @@ fn a_command_that_makes_no_commit(_: &()) -> Outcome {
         flume_core::what_ended(&ended.end.of),
         "main.move#1/1 exited with 0, went to passed".to_string(),
         "the move's end"
+    );
+    Ok(())
+}
+
+/// The transitions that take a move's failure to the final state.
+const FAILED: &str = r#"  { when = { final = "passed" }, to = "passed" },
+  { when = { final = "failed" }, to = "passed" },
+"#;
+
+fn a_failure_that_ends_the_kind(_: &()) -> Outcome {
+    let world = World::new();
+    let id = moved(&world, moving(FAILED), 2)?;
+    ensure!(world.held(&id).is_none(), "{id} stands");
+    end_keyed(&world, &id, "stage/main.move#1/1/1/failed")?;
+    let over = end_keyed(&world, &id, "over/done")?;
+    let last = flume_core::what_ended(&over.end.of);
+    ensure!(
+        last.starts_with("its run failed: `main.move#1/1` exited with 2; its output is at "),
+        "the words of {id}'s end: {last}"
+    );
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.ends.last().map(|end| end.key.to_string()),
+        Some("over/done".to_string()),
+        "the last end that status gives"
+    );
+    ensure_eq!(status.line.state.as_str(), "failed", "the line's state");
+    ensure_eq!(
+        collected(&world.engine().inbox("ops", None, true))?,
+        vec![
+            "update--a main.move#1/1 failed".to_string(),
+            format!("update--a {last}"),
+        ],
+        "what ops collected"
     );
     Ok(())
 }

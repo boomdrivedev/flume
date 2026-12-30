@@ -74,8 +74,9 @@
 //! says one line naming the account and the drive
 //! (a-drive-follows-releases-by-one-choice-and-one-yes,
 //! a-drives-follows-are-one-source-of-its-settings). A `v6.DriveFollows`,
-//! which the cloud sends no more, and a `v8.DrivePhases`, which flume host
-//! has no use for, are left unread as any other frame. Any other frame is
+//! which the cloud sends no more, is left unread as any other frame. A
+//! `v8.DrivePhases`, which the cloud sends at each connection and flume host
+//! has no use for, is passed over with nothing said. Any other frame is
 //! left unread and said in one line, a message that flume host does not take
 //! once on a connection, and the socket stays open. Once the cloud has sent a `v2.Drives` on a connection, and only then, the connection sends
 //! each drive that the account's `host.toml` names the repositories a
@@ -626,6 +627,9 @@ pub enum Told {
     RelayLeft(String),
     /// `v10.Amendment`: an amendment of a place's unit, whole.
     Amendment(Box<amendments::Sent>),
+    /// `v8.DrivePhases`, which the cloud sends at each connection and flume
+    /// host has no use for: passed over, with nothing said.
+    PassedOver,
     /// A message that flume host does not take, with the words that name it.
     NotTaken(String),
 }
@@ -657,6 +661,9 @@ pub fn told_of(text: &str) -> Result<Told, String> {
     let name = object["name"]
         .as_str()
         .ok_or_else(|| "its name is no string".to_string())?;
+    if name == v8::DrivePhases::NAME {
+        return Ok(Told::PassedOver);
+    }
     let taken = [
         v2::Drives::NAME,
         v3::DriveRepositories::NAME,
@@ -1652,7 +1659,8 @@ impl Talk<'_> {
     /// `v4.Spoken` kept by the connection alone, writing no file; a
     /// `v7.DriveFollows` handed to the keeper of the drives' follows,
     /// writing no file; a relay's ask, keys and end given to `desk`; an
-    /// amendment given to `taker`, once the cloud named version 10; any
+    /// amendment given to `taker`, once the cloud named version 10; a
+    /// `v8.DrivePhases` passed over with nothing said; any
     /// other frame left unread and said in one line, a message that flume
     /// host does not take once on a connection.
     async fn take(
@@ -1688,6 +1696,7 @@ impl Talk<'_> {
                 let words = amendments::unanswered(self.attached, &sent, why);
                 (self.say)(&line(self.clock, &words));
             }
+            Ok(Told::PassedOver) => {}
             // A cloud sends some of these again for each drive, so each
             // name is said once for the connection.
             Ok(Told::NotTaken(why)) => self.once(reported, &self.left_unread(&why)),
