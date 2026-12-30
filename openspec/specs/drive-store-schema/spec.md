@@ -417,22 +417,22 @@ Version 10 of flume's store's schema SHALL hold each event that the design lists
 - **WHEN** the test `a_launch_with_an_id_and_no_lease_has_no_lease` folds a `v10.PlaceLaunched` with a `launch_id` and no `lease_number`, and one with both
 - **THEN** the first place has its launch's id and no lease, and the second the lease of that launch at that number
 
-### Requirement: A question of version 10 lists no way to ask back yet
+### Requirement: A question of version 10 lists asking back where an agent asked it
 
-The `allowed_moves` of a `QuestionAsked` that flume writes SHALL NOT hold `ask`, though the form has it, since flume does no `v10.MoveMade` yet.
+The `allowed_moves` of a `QuestionAsked` that flume writes SHALL hold `ask` where an agent asked the question, and on no other question (`a-question-has-one-form-in-each-store-and-on-each-page`).
 
 #### Scenario: The moves of a question
 
-- **WHEN** the test `every_event_that_flume_can_write_goes_through_its_store` writes each form of flume's events that a place can give
-- **THEN** no question's `allowed_moves` holds `ask`
+- **WHEN** the scenario `drive store: a stop-short needing an answer is asked once` has an agent stop short needing an answer
+- **THEN** the `allowed_moves` of its question hold `answer`, `retry`, `drop` and `ask`
 
-### Requirement: What flume does nothing of yet
+### Requirement: Events that name no place change no place's facts
 
-flume SHALL take `ElaborationCloseRequested`, `MemberMessageSent`, `MemberMessageAnswered`, `QuestionAskedBack` and `MoveMade` of version 10 into its store, and SHALL write none and do nothing of them. It does a member's move from its `v1.MoveMade`.
+flume SHALL take `ElaborationCloseRequested`, `MemberMessageSent` and `MemberMessageAnswered` of version 10 into its store. None of them names a place, and the fold of the places SHALL NOT change by them.
 
 #### Scenario: A member's events beside a place
 
-- **WHEN** the test `a_members_events_of_version_10_change_no_place` folds a place's launch and its question, and then each example of the five
+- **WHEN** the test `a_members_events_of_version_10_change_no_place` folds a place's launch and its question, and then each example of the three
 - **THEN** the places before and after them are equal
 
 ### Requirement: Version 10 holds a question's set and its answers
