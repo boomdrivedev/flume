@@ -80,6 +80,7 @@ model {
     command -[calls]-> resident 'asks'
     command -[calls]-> attachments 'writes'
     command -[calls]-> boomdrive.cloud 'attaches the computer to'
+    command -[calls]-> boomdrive.weir 'builds in'
     resident -[calls]-> events 'reads and writes'
     resident -[calls]-> places 'makes and tidies'
     resident -[calls]-> attachments 'signs with'
@@ -91,11 +92,12 @@ model {
     resident -[calls]-> boomdrive.cloud 'syncs, takes launches from'
     resident -[calls]-> boomdrive.millpond 'records followed releases in'
     resident -[calls]-> boomdrive.sluice 'submits to'
+    resident -[calls]-> boomdrive.weir 'builds in'
     claude-plugin -[calls]-> command 'runs'
     herdr-plugin -[calls]-> command 'runs'
     nix-module -[calls]-> command 'installs'
     nix-module -[calls]-> resident 'starts'
-    site -[calls]-> boomdrive.site-theme 'takes its look from'
+    site -[calls]-> boomdrive.site-theme 'builds in'
     site -[calls]-> cloudflare 'is served by'
   }
   // From what has no code.
