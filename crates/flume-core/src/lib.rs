@@ -71,6 +71,7 @@ mod repository;
 mod requests;
 mod room;
 mod round;
+mod said;
 mod settings;
 mod settle;
 mod spent;

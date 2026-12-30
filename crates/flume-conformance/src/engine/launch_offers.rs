@@ -1283,7 +1283,7 @@ fn an_offer_of_version_10_names_its_elaboration(_: &()) -> Outcome {
 }
 
 /// The offer of `study--cache` of the elaboration `elaboration`.
-fn study_offered(world: &World, launch: &str, elaboration: Option<&str>) -> Offer {
+pub(crate) fn study_offered(world: &World, launch: &str, elaboration: Option<&str>) -> Offer {
     world.keep_clone();
     world.bind_claims();
     let mut kind = study();
@@ -1297,7 +1297,7 @@ fn study_offered(world: &World, launch: &str, elaboration: Option<&str>) -> Offe
 }
 
 /// The place of [`study_offered`], its talk `conclude` begun.
-fn study_concluding(world: &World, offer: &Offer) -> Result<PlaceId, String> {
+pub(crate) fn study_concluding(world: &World, offer: &Offer) -> Result<PlaceId, String> {
     world.agent.set_session(&conclude_of(1), "s-1");
     let carried = Carry::Yes {
         session: "s-1".into(),
@@ -1363,15 +1363,43 @@ fn an_elaboration_goes_on_under_a_newer_lease(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The agent of the place's talk `conclude` asks `question`, and its caller
+/// answers it with `answer`.
+pub(crate) fn asked_and_answered(
+    world: &World,
+    id: &PlaceId,
+    question: &str,
+    answer: &str,
+) -> Outcome {
+    let start = super::proposing_stages::stage_of(world, id, "conclude")?;
+    let start = start.start.ok_or("conclude has no start")?;
+    let (identity, kind) = (start.identity.to_string(), StopKind::NeedsAnswer);
+    let asked = world
+        .engine
+        .needs(&identity, &start.secret.0, question, kind);
+    ensure!(asked.refusal().is_none(), "the stop-short: {asked:?}");
+    world.settle(id);
+    let answered = world.engine().retry(
+        id,
+        flume_core::Retry::Stage("conclude".into()),
+        Some(answer.into()),
+        false,
+    );
+    ensure!(answered.refusal().is_none(), "the answer: {answered:?}");
+    world.settle(id);
+    Ok(())
+}
+
 /// launch-offers' "Another computer".
 fn an_elaboration_goes_on_on_another_computer(_: &()) -> Outcome {
     let two = "hst-22222222222222222222222222222222";
     let world = World::new();
     let first = study_offered(&world, "launch-a", Some(ELABORATION));
     let id = study_concluding(&world, &first)?;
+    asked_and_answered(&world, &id, "Which of the two?", "the first")?;
     let waits = FakeClaimStore::waiting(&["a@1"]);
-    world.answers(&id, waits.clone());
-    let (origin, drive) = (world.origin(&id), OFFERED_DRIVE);
+    let (origin, drive) = (ELABORATION, OFFERED_DRIVE);
+    world.claim_store.answer(origin, waits.clone());
     let mut second = study_offered(&world, "launch-b", Some(ELABORATION));
     second.host = Some(two.into());
     world.bring_offer(&second);
@@ -1382,12 +1410,13 @@ fn an_elaboration_goes_on_on_another_computer(_: &()) -> Outcome {
         "this host took the other's launch"
     );
     ensure_eq!(world.claim_store.log.count("withdraw"), 0, "withdrawn");
-    ensure_eq!(world.claim_store.round(&origin, drive), waits, "what waits");
+    ensure_eq!(world.claim_store.round(origin, drive), waits, "what waits");
 
     // Each fake host draws the same ids, so this one draws some first.
     let other = World::new();
     other.begun("notes", Some(Deliverable::Commits), "one")?;
     study_offered(&other, "launch-b", Some(ELABORATION));
+    other.claim_store.answer(origin, waits.clone());
     let store = other.offers_drive();
     store.commit_as_another_host(&world.offers_drive().events());
     let mut left = vec![];
@@ -1404,6 +1433,15 @@ fn an_elaboration_goes_on_on_another_computer(_: &()) -> Outcome {
         Some(ELABORATION),
         "its elaboration"
     );
+    let brief = held.place.brief.ok_or("the place has no brief")?;
+    for part in [
+        first.brief.as_str(),
+        "Which of the two?",
+        "answered: the first",
+        "a@1",
+    ] {
+        ensure!(brief.contains(part), "the brief lacks {part:?}: {brief}");
+    }
     Ok(())
 }
 

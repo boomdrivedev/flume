@@ -599,6 +599,41 @@ impl Engine {
         Ok((0..offers.len()).any(|at| moves_on(&offers, at, own, &places, now)))
     }
 
+    /// Whether the drive `of` offers a launch of the elaboration `elaboration`
+    /// later than its places, of `places`, the store's, and that launch's
+    /// place does not stand yet. A launch that a request closed gives none. Or
+    /// why the store cannot be read.
+    pub(crate) fn later_launch(
+        &self,
+        of: &str,
+        elaboration: &str,
+        places: &[PlaceFacts],
+    ) -> Result<bool, String> {
+        if of == LOCAL_DRIVE {
+            return Ok(false);
+        }
+        let drive = self.drives.store(of);
+        let (offers, closes) = (drive.offers()?, drive.close_requests()?);
+        let now = self.host.now();
+        let own: Vec<&PlaceFacts> = places
+            .iter()
+            .filter(|place| place.launch.elaboration.as_deref() == Some(elaboration))
+            .collect();
+        Ok((0..offers.len()).any(|at| {
+            let launch = &offers[at].launch;
+            let of_launch = |place: &&PlaceFacts| {
+                let lease = place.lease.as_ref().map(|lease| &lease.launch);
+                lease.or(place.launch.launch_id.as_ref()) == Some(launch)
+            };
+            elaboration_of(&offers[at]) == Some(elaboration)
+                && !closes.iter().any(|close| close.launch == *launch)
+                && !own.iter().any(of_launch)
+                && own
+                    .iter()
+                    .all(|place| moves_on(&offers, at, place, places, now))
+        }))
+    }
+
     /// Drops `place`, whose lease was replaced, where it stands here with its
     /// work not over, for `words`. Or why it was not dropped, as where its
     /// submission landed first: its work is merged, and the next decision

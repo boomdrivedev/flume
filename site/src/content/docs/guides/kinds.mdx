@@ -501,11 +501,26 @@ The person can also write notes on what is accepted, as they read the
 book, and send them in one act. A launch that names an origin keeps it
 on its host, with what launching its kind again needs, after its place
 is tidied. The drive's notes keep no stream for it: a place's stream is
-the host's to give each launch, never one place's to hand on. Each watch of `flume host` reads the sends after its own
-position, once for each drive whose places proposed, and for each
-origin a send's notes are on that this host keeps, it launches the
-earlier place's kind again in a new place. A note on a version that no
-place of this host proposed launches nothing here.
+the host's to give each launch, never one place's to hand on. Each
+watch of `flume host` reads the sends after its own position, once for
+each drive whose places proposed. The notes that a send holds on one
+origin go to one agent:
+
+| What stands | Where the notes go |
+|---|---|
+| a live place of the origin on this computer, its elaboration open or none | to its agent, as one message with every note; one that hibernates is woken, and no place is launched |
+| no live place, and no elaboration started the origin's place | to a new place of the earlier place's kind |
+| no live place, and the elaboration was closed before the send | to a new place in the same elaboration, which the send opens again |
+| the elaboration has a later launch whose place does not stand yet | to that place, as a message, once it stands here |
+
+Whether a send came after the close is read from the entries of the
+claim store's log, never from a time. A send from before it launches
+nothing, and flume's log says so once. Where two computers ran one
+elaboration, the one that made its newest place acts, and the other does
+nothing. A note on a version that no place of this host proposed launches
+nothing here.
+
+A new place for notes has:
 
 - **Its name.** The earlier place's name joined to `notes-<entry>`, the
   send's entry: `study--cache` noted in entry 3712 gives
@@ -525,9 +540,11 @@ place of this host proposed launches nothing here.
   launch, on a host whose selector of `match = { kind = "study" }`
   gives `talks`, has its notes answered in `talks`.
 - **Its brief.** One line asks for new versions that answer each note,
-  proposed under the new place's own origin. Then each note, with its
+  proposed under the same origin. Then each note, with its
   claim and version, its paragraph, its person, its words and the words
-  it selected. Then the earlier place and its origin, with each version
+  it selected. Then what was said before: the words that each earlier
+  place of the origin was launched with, and each question that one asked,
+  with its answer. Then the earlier place and its origin, with each version
   of the store's last round on that origin and the act that closed it.
   Where that round cannot be read, the launch waits for the next watch,
   so no brief goes out with a blank.
@@ -537,6 +554,10 @@ place of this host proposed launches nothing here.
   position of its read, the words of a read that could not run, each
   launch owed, and each refused one with its words. The notes stay in
   the store, and the kind can be launched by hand with them.
+
+A launch that opens an elaboration again, or goes on with it on another
+computer, gets what was said before in its brief too, after its own words,
+with what the claim store's last round gives.
 
 A place launched for notes keeps what it answers, and its line in
 `flume status` says it was launched for the notes sent in its entry on

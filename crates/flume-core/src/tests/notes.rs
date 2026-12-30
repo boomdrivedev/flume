@@ -88,3 +88,38 @@ fn a_launch_for_notes_stays_owed_while_a_store_cannot_be_read() {
     world.engine().launch_notes(LOCAL_DRIVE, ENTRY, ORIGIN);
     assert_eq!((owed(&world), launches(&world)), (vec![], 1));
 }
+
+/// Each published example of an elaboration's start, by a yes, by an intent and
+/// by a send, holds the id of its launch, all in one drive.
+#[test]
+fn an_elaborations_launch_id_is_the_published_one() {
+    let pinned = std::env::var_os("FLUME_PUBLISHED_SCHEMAS")
+        .expect("FLUME_PUBLISHED_SCHEMAS names the pinned schemas: run this in the devenv shell");
+    let file =
+        std::path::Path::new(&pinned).join("stores/rollway/v1/ElaborationStarted.schema.json");
+    let text = std::fs::read_to_string(&file).expect("the published schema");
+    let schema: serde_json::Value = serde_json::from_str(&text).expect("the schema's JSON");
+    let drive = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    let starts = schema["examples"].as_array().expect("the examples");
+    let mut acts = vec![];
+    for start in starts {
+        let cause = &start["cause"];
+        let act = cause["type"].as_str().expect("the cause's type");
+        let of = match act {
+            "yes" => cause["act"].as_str().expect("a yes").to_string(),
+            "intent" => cause["intent"].as_str().expect("an intent").to_string(),
+            _ => cause["entry"].as_u64().expect("an entry").to_string(),
+        };
+        let elaboration = start["elaboration"].as_str().expect("an elaboration");
+        assert_eq!(
+            elaborations_launch_id(drive, elaboration, &format!("{act}:{of}")),
+            start["launch"].as_str().expect("a launch"),
+            "{act}"
+        );
+        acts.push(act);
+    }
+    assert!(
+        acts.contains(&"send"),
+        "no example starts by a send: {acts:?}"
+    );
+}

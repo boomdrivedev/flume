@@ -1165,6 +1165,18 @@ impl Engine {
             let earlier = || notes_of.map(|of| of.origin.clone());
             launch.elaboration.clone().or_else(earlier)
         });
+        // A launch for notes brings what was said before in its brief, and a
+        // decision reads no claim store. What a later look can read refuses
+        // nothing for good.
+        let brief = match &launch.elaboration {
+            Some(elaboration) if notes_of.is_none() && !resolving.decides() => self
+                .brief_going_on(launch, elaboration, &drive, claims.as_deref())
+                .map_err(|words| Lacking {
+                    passes: true,
+                    ..kind_lacks(words)
+                })?,
+            _ => launch.brief.clone(),
+        };
         let prompts = kind
             .stages
             .iter()
@@ -1438,7 +1450,7 @@ impl Engine {
                 base_from: Some(base_from),
                 location: location.clone(),
                 binding,
-                brief: launch.brief.clone(),
+                brief,
                 mark: launch.mark.clone(),
                 settings,
                 every_stage,

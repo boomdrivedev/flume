@@ -5,9 +5,12 @@
 //! is tidied, and each watch keeps the origin of each place held before.
 //! Each watch reads the sends of each drive that keeps an origin once,
 //! after its position, a drive that cannot be read holding back no other,
-//! and owes one launch for each noted origin kept. Each owed launch is
-//! made once, as its earlier place's, named after its stem and the send's
-//! entry, its brief the notes and what the earlier place proposed; one
+//! and owes one launch for each noted origin kept. A live place of the
+//! origin gets the notes as one message. Else each owed launch is made
+//! once, as its earlier place's, in the same elaboration, named after its
+//! stem and the send's entry, its brief the notes, what was said and what
+//! the earlier place proposed. Of an elaboration only a send after its close
+//! launches, on the one computer that made its newest place. One
 //! whose round cannot be read stays owed, and one refused is held with its
 //! words. Status gives each drive's notes and a place launched for notes.
 //! The statement's clause list holds no clause of this decision's own, so
@@ -16,21 +19,22 @@
 //! and 75 for a repeat and two settles, 4 for a refusal, 56 for status.
 
 use super::account_pools::stream_on;
-use super::proposing_stages::study;
+use super::launch_offers::{asked_and_answered, study_concluding, study_offered};
+use super::proposing_stages::{conclude_of, study, ELABORATION, LAUNCHED_BY};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_fakes::{FakeClaimStore, QUEUE_REMOTE};
+use flume_fakes::{FakeAgent, FakeClaimStore, QUEUE_REMOTE};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "sent notes: An origin kept after the tidy: study--cache launched in acme on main in the stream east at priority 3 with the recipient ops, the fake claim store naming its origin elaboration:acme/study--cache, and the place later dropped and tidied, the drive's notes hold the origin with the claims profile, the repository's folder, the place, study, cache, main, 3 and ops, and no stream",
+            name: "sent notes: An origin kept after the tidy: study--cache launched in acme on main in the stream east at priority 3 with the recipient ops, for the elaboration elb-1, and the place later dropped and tidied, the drive's notes hold elb-1 with the claims profile, the repository's folder, the place, study, cache, main, 3 and ops, and no stream",
             cites: &["2"],
             run: an_origin_kept_after_the_tidy,
         },
         Scenario {
-            name: "sent notes: A later place of the same origin: a second study--cache launched after the first was tidied, on the base trial, the fake claim store naming the same origin, and the drive's notes hold the origin once, with the second place and trial",
+            name: "sent notes: A later place of the same origin: a second study--cache launched after the first was tidied, on the base trial, for the same elaboration, and the drive's notes hold the origin once, with the second place and trial",
             cites: &["2"],
             run: a_later_place_of_the_same_origin,
         },
@@ -40,12 +44,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_kind_that_delivers_no_claims,
         },
         Scenario {
-            name: "sent notes: A place launched before: a held place study--cache names the origin elaboration:acme/study--cache, its drive's notes hold no entry for it, and a caller keeping watch settles twice, and after the first settle the drive's notes hold the origin with that place, and the second settle writes no entry",
+            name: "sent notes: A place launched before: a held place study--cache names its origin, its drive's notes hold no entry for it, and a caller keeping watch settles twice, and after the first settle the drive's notes hold the origin with that place, and the second settle writes no entry",
             cites: &["225"],
             run: a_place_launched_before,
         },
         Scenario {
-            name: "sent notes: One read at each watch: the drive local's notes keep elaboration:acme/study--cache through the fake claim store, and a caller keeping watch settles twice, and the fake claim store records two reads of the sends on local, the first after 0",
+            name: "sent notes: One read at each watch: the drive local's notes keep the origin of study--cache through the fake claim store, and a caller keeping watch settles twice, and the fake claim store records two reads of the sends on local, the first after 0",
             cites: &["225"],
             run: one_read_at_each_watch,
         },
@@ -65,7 +69,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: one_drive_cannot_be_read,
         },
         Scenario {
-            name: "sent notes: Notes on two origins and on none: ada's send in entry 3712 holds two notes on elaboration:acme/study--cache, one on elaboration:acme/study--wire, one on elaboration:beta/plan--x, which the notes do not keep, and one on a version of no origin, and the read gives 3720 as the last entry, and one place is launched for study--cache with its two notes, one for study--wire with its note, nothing for the others, and the position is 3720",
+            name: "sent notes: Notes on two origins and on none: study--cache and study--wire were tidied, and ada's send in entry 3712 holds two notes on the origin of the first, one on the origin of the second, one on an origin which the notes do not keep, and one on a version of no origin, and the read gives 3720 as the last entry, and one place is launched for study--cache with its two notes, one for study--wire with its note, nothing for the others, and the position is 3720",
             cites: &["203"],
             run: notes_on_two_origins_and_on_none,
         },
@@ -75,12 +79,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_send_flume_launches_nothing_for,
         },
         Scenario {
-            name: "sent notes: Two sends: one read gives ada's sends in entries 3712 and 3800, each noting elaboration:acme/study--cache, and two places are launched, one for each send",
+            name: "sent notes: Two sends: one read gives ada's sends in entries 3712 and 3800, each noting the origin of study--cache, which was tidied, and one place is launched for the first send, and its agent gets the notes of the second as a message",
             cites: &["203"],
             run: two_sends,
         },
         Scenario {
-            name: "sent notes: The place launched for a send: ada's send in entry 3712 notes a version of elaboration:acme/study--cache, which ran in east by its launch and is kept with main, priority 3 and the recipient ops, the host's selector for study giving talks, and the repository's study is now at version 2, and a place of study@2 is launched in acme on main in talks, from host-kind, and not in east, at priority 3 with the recipient ops and no holds, and status gives it the earlier place study--cache, its origin and entry 3712",
+            name: "sent notes: The place launched for a send: ada's send in entry 3712 notes a version of the origin of study--cache, which was tidied and ran in east by its launch and is kept with main, priority 3 and the recipient ops, the host's selector for study giving talks, and the repository's study is now at version 2, and a place of study@2 is launched in acme on main in talks, from host-kind, and not in east, at priority 3 with the recipient ops and no holds, and status gives it the earlier place study--cache, its origin and entry 3712",
             cites: &["143", "203"],
             run: the_place_launched_for_a_send,
         },
@@ -90,7 +94,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_kind_its_launch_carried,
         },
         Scenario {
-            name: "sent notes: The new place proposes under its own origin: the new place's kind proposes, and the fake claim store names its origin elaboration:acme/study--cache-notes-3712, and its stage's prompt names that origin, and the drive's notes keep it beside elaboration:acme/study--cache",
+            name: "sent notes: The new place proposes under its own origin: the new place's kind proposes, and the earlier place kept the origin elb-1, or its own id where no elaboration started it, and its stage's prompt names that same origin, and the drive's notes keep it once, with the new place",
             cites: &["203"],
             run: the_new_place_proposes_under_its_own_origin,
         },
@@ -105,17 +109,17 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_send_on_what_a_place_for_notes_proposed,
         },
         Scenario {
-            name: "sent notes: The brief of two notes: ada's send in entry 3712 holds a note on paragraph 2 of a@1 and a note on the words \"a drive\" of paragraph 3 of b@1, and the fake claim store answers elaboration:acme/study--cache ended accepted by ada, closing a@1 and b@1, and the brief's first line asks for versions answering each note, then gives the note on a@1 paragraph 2 with its words and ada, the note on b@1 paragraph 3 with \"a drive\", then study--cache with its origin, and a@1 and b@1 accepted by ada",
+            name: "sent notes: The brief of two notes: ada's send in entry 3712 holds a note on paragraph 2 of a@1 and a note on the words \"a drive\" of paragraph 3 of b@1, and the fake claim store answers the origin of study--cache ended accepted by ada, closing a@1 and b@1, and the brief's first line asks for versions answering each note, then gives the note on a@1 paragraph 2 with its words and ada, the note on b@1 paragraph 3 with \"a drive\", then study--cache with its origin, and a@1 and b@1 accepted by ada",
             cites: &["203", "28"],
             run: the_brief_of_two_notes,
         },
         Scenario {
-            name: "sent notes: The round cannot be read: a launch is owed for entry 3712, the fake claim store cannot read elaboration:acme/study--cache at one settle, and reads it ended accepted at the next, and the first settle launches nothing and the launch stays owed, and the second launches study--cache-notes-3712 with its brief whole",
+            name: "sent notes: The round cannot be read: a launch is owed for entry 3712, the fake claim store cannot read the round of its origin at one settle, and reads it ended accepted at the next, and the first settle launches nothing and the launch stays owed, and the second launches study--cache-notes-3712 with its brief whole",
             cites: &["203", "28"],
             run: the_round_cannot_be_read,
         },
         Scenario {
-            name: "sent notes: Two settles at once: two settles at once read ada's send in entry 3712, noting elaboration:acme/study--cache, and one place study--cache-notes-3712 is launched, and the drive's notes owe nothing",
+            name: "sent notes: Two settles at once: two settles at once read ada's send in entry 3712, noting the origin of study--cache, and one place study--cache-notes-3712 is launched, and the drive's notes owe nothing",
             cites: &["17", "75"],
             run: two_settles_at_once,
         },
@@ -145,15 +149,46 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: status_of_a_drives_notes,
         },
         Scenario {
-            name: "sent notes: Status of a place launched for notes: study--cache-notes-3712 runs, and status gives it launched for 2 notes sent in entry 3712 on what study--cache proposed under elaboration:acme/study--cache",
+            name: "sent notes: Status of a place launched for notes: study--cache-notes-3712 runs, and status gives it launched for 2 notes sent in entry 3712 on what study--cache proposed under its origin",
             cites: &["56"],
             run: status_of_a_place_launched_for_notes,
+        },
+        Scenario {
+            name: "sent notes: a send reaches an open elaboration: ada sends, in entry 3712, two notes on versions of elb-1, whose talk conclude hibernates on this host, and two settles run, and conclude's own session resumes with one message that gives both notes, and no place is launched, and a note on what a live place of no elaboration proposed reaches its agent as a message, and no place is launched",
+            cites: &["203"],
+            run: a_send_reaches_an_open_elaboration,
+        },
+        Scenario {
+            name: "sent notes: a send opens a closed elaboration again: elb-1 is closed at entry 3700, and ada then sends a note on its version in entry 3712, and one place is launched for elb-1 under the launch id of entry 3712, and its claims carry elb-1, and a send of ada's in entry 3698, read after that close, whose time is after the close's, launches nothing, and the log says it once",
+            cites: &["203"],
+            run: a_send_opens_a_closed_elaboration_again,
+        },
+        Scenario {
+            name: "sent notes: one computer acts on a send: two hosts keep elb-1, whose newest place the second one made, and both read ada's send, and the second alone launches, and where a yes opened elb-1 again and its launch is offered, a send read before its place stands launches nothing, and the place's agent gets the notes as one message once it is launched here",
+            cites: &["17", "203"],
+            run: one_computer_acts_on_a_send,
+        },
+        Scenario {
+            name: "sent notes: the brief holds what was said: a send opens elb-1 again, whose earlier place was launched with \"how do we cache\" and had one question answered, and the brief holds those words, the question and its answer, after the notes and before what was proposed",
+            cites: &["203", "28"],
+            run: the_brief_holds_what_was_said,
         },
     ]
 }
 
-/// The origin the fake claim store names for the place `study--cache`.
-pub const ORIGIN: &str = "elaboration:acme/study--cache";
+/// An origin that a drive's notes keep, of a place that the store does not
+/// hold.
+const KEPT: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+
+/// The id of a later launch of the elaboration.
+const LATER: &str = "fedcba9876543210fedcba9876543210";
+
+/// The published id of the launch that a send in entry 3712 gives `elb-1` on
+/// the drive `local`.
+const LAUNCHED_BY_3712: &str = "lch-affc02852940196de30c59a3ef980de7";
+
+/// An origin that no drive's notes keep.
+const NOT_KEPT: &str = "11112222333344445555666677778888";
 
 /// The world's repository binding the fake claim store and declaring
 /// `study`, its conclude proposing narrative and decision, and the host
@@ -180,6 +215,30 @@ fn study_launch(name: &str, base: &str) -> Launch {
 fn launched_study(world: &World, name: &str, base: &str) -> Result<PlaceId, String> {
     launched(&world.engine.launch(&study_launch(name, base)))?;
     Ok(World::id("study", name))
+}
+
+/// `study--<name>` launched on `main` as [`study_launch`] gives it, then
+/// dropped and tidied; its origin, which is its own id.
+fn tidied_study(world: &World, name: &str) -> Result<String, String> {
+    let id = launched_study(world, name, "main")?;
+    let origin = world.origin(&id);
+    dropped_and_tidied(world, &id)?;
+    Ok(origin)
+}
+
+/// `study--cache` launched on `base` for the elaboration `elb-1`.
+fn elaborated(world: &World, base: &str) -> Result<PlaceId, String> {
+    elaborated_by(world, LAUNCHED_BY, base)
+}
+
+/// [`elaborated`], by the launch `launch`.
+fn elaborated_by(world: &World, launch: &str, base: &str) -> Result<PlaceId, String> {
+    launched(&world.engine.launch(&Launch {
+        id: Some(launch.into()),
+        elaboration: Some(ELABORATION.into()),
+        ..study_launch("cache", base)
+    }))?;
+    Ok(World::id("study", "cache"))
 }
 
 /// The notes of the drive `drive` as the host holds them, none read as
@@ -209,18 +268,18 @@ fn dropped_and_tidied(world: &World, id: &PlaceId) -> Outcome {
     Ok(())
 }
 
-/// The origin `ORIGIN` as the drive `local`'s notes keep it, with what
+/// The origin `origin` as the drive `local`'s notes keep it, with what
 /// launching its kind again needs: the place `id` on `base`, of `study` at
 /// priority 3 with the recipient `ops`, and no stream, though the place
 /// ran in `east` by its launch.
-fn kept_as(world: &World, id: &PlaceId, name: &str, base: &str) -> Outcome {
+fn kept_as(world: &World, id: &PlaceId, origin: &str, base: &str) -> Outcome {
     let notes = notes_of(world, "local");
     ensure_eq!(
         notes.origins.keys().collect::<Vec<_>>(),
-        vec![ORIGIN],
+        vec![origin],
         "the origins kept"
     );
-    let kept = &notes.origins[ORIGIN];
+    let kept = &notes.origins[origin];
     ensure_eq!(
         *kept,
         OriginKept {
@@ -231,8 +290,8 @@ fn kept_as(world: &World, id: &PlaceId, name: &str, base: &str) -> Outcome {
             source: REPO_SOURCE.into(),
             kind: "study".into(),
             declaration: None,
-            name: name.into(),
-            stem: name.into(),
+            name: "cache".into(),
+            stem: "cache".into(),
             base: base.into(),
             priority: 3,
             recipients: vec!["ops".into()],
@@ -244,9 +303,9 @@ fn kept_as(world: &World, id: &PlaceId, name: &str, base: &str) -> Outcome {
     let written = serde_json::to_value(HostDocument::Notes(notes.clone()))
         .map_err(|error| error.to_string())?;
     ensure!(
-        written["origins"][ORIGIN].get("stream").is_none(),
+        written["origins"][origin].get("stream").is_none(),
         "the origin kept holds a stream: {}",
-        written["origins"][ORIGIN]
+        written["origins"][origin]
     );
     Ok(())
 }
@@ -254,30 +313,30 @@ fn kept_as(world: &World, id: &PlaceId, name: &str, base: &str) -> Outcome {
 fn an_origin_kept_after_the_tidy(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    let id = launched_study(&world, "cache", "main")?;
+    let id = elaborated(&world, "main")?;
     ensure_eq!(
         world.held(&id).and_then(|held| held.place.claims_origin),
-        Some(ORIGIN.to_string()),
+        Some(ELABORATION.to_string()),
         "the place's origin"
     );
     dropped_and_tidied(&world, &id)?;
-    kept_as(&world, &id, "cache", "main")
+    kept_as(&world, &id, ELABORATION, "main")
 }
 
 fn a_later_place_of_the_same_origin(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    let first = launched_study(&world, "cache", "main")?;
+    let first = elaborated(&world, "main")?;
     dropped_and_tidied(&world, &first)?;
     world.commit("trial", &["trial.md"]);
     world.host.advance(60);
-    let second = launched_study(&world, "cache", "trial")?;
+    let second = elaborated_by(&world, LATER, "trial")?;
     ensure_eq!(
         world.held(&second).map(|held| held.place.base),
         Some("trial".to_string()),
         "the second place's base"
     );
-    kept_as(&world, &second, "cache", "trial")
+    kept_as(&world, &second, ELABORATION, "trial")
 }
 
 fn a_kind_that_delivers_no_claims(_: &()) -> Outcome {
@@ -328,6 +387,7 @@ fn a_place_launched_before(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
     let id = held.place.id.clone();
+    let origin = held.place.claims_origin.clone().ok_or("no origin")?;
     world.store.put(&id, held);
     ensure_eq!(
         notes_of(&world, "local"),
@@ -336,7 +396,7 @@ fn a_place_launched_before(_: &()) -> Outcome {
     );
     world.host.advance(60);
     watch(&world)?;
-    kept_as(&world, &id, "cache", "main")?;
+    kept_as(&world, &id, &origin, "main")?;
     let first = notes_of(&world, "local").origins;
     world.host.advance(60);
     watch(&world)?;
@@ -368,11 +428,11 @@ pub fn send_of(entry: u64, notes: Vec<SentNote>) -> NotesSent {
     FakeClaimStore::sent("ada", entry, entry, notes)
 }
 
-/// The fake claim store answers `ORIGIN`'s round ended accepted by ada in
-/// entry 12, closing `a@1` and `b@1`.
-pub fn accepted(world: &World) {
+/// The fake claim store answers the round of `origin` ended accepted by ada
+/// in entry 12, closing `a@1` and `b@1`.
+pub fn accepted(world: &World, origin: &str) {
     world.claim_store.answer(
-        ORIGIN,
+        origin,
         FakeClaimStore::accepted("ada", 12, world.host.now(), &["a@1", "b@1"]),
     );
 }
@@ -450,7 +510,7 @@ fn a_drive_that_keeps_no_origin(_: &()) -> Outcome {
 fn a_drive_the_host_no_longer_serves(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    keep_on(&world, "drv-b", "elaboration:acme/study--wire", "wire");
+    keep_on(&world, "drv-b", KEPT, "wire");
     world.host.advance(60);
     watch(&world)?;
     ensure_eq!(
@@ -470,8 +530,8 @@ fn one_drive_cannot_be_read(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
     world.host.set_attached_drives(&["drv-a"]);
-    launched_study(&world, "cache", "main")?;
-    keep_on(&world, "drv-a", "elaboration:acme/study--wire", "wire");
+    let origin = tidied_study(&world, "cache")?;
+    keep_on(&world, "drv-a", KEPT, "wire");
     let position = |world: &World| {
         notes_of(world, "drv-a")
             .reads
@@ -486,11 +546,11 @@ fn one_drive_cannot_be_read(_: &()) -> Outcome {
         "local",
         vec![send_of(
             3712,
-            vec![note_on(Some(ORIGIN), "a", 2, "say why")],
+            vec![note_on(Some(&origin), "a", 2, "say why")],
         )],
         3720,
     );
-    accepted(&world);
+    accepted(&world, &origin);
     world.host.advance(60);
     watch(&world)?;
     ensure_eq!(position(&world), before, "drv-a's position");
@@ -544,26 +604,25 @@ fn launched_for_notes(world: &World) -> Vec<(PlaceId, u64, u64)> {
 fn notes_on_two_origins_and_on_none(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
-    launched_study(&world, "wire", "main")?;
-    let wire = "elaboration:acme/study--wire";
+    let origin = tidied_study(&world, "cache")?;
+    let wire = tidied_study(&world, "wire")?;
     world.claim_store.give_sends(
         "local",
         vec![send_of(
             3712,
             vec![
-                note_on(Some(ORIGIN), "a", 2, "say why"),
-                note_on(Some(wire), "c", 1, "name the wire"),
-                note_on(Some(ORIGIN), "b", 3, "say what a drive is"),
-                note_on(Some("elaboration:beta/plan--x"), "x", 1, "elsewhere"),
+                note_on(Some(&origin), "a", 2, "say why"),
+                note_on(Some(&wire), "c", 1, "name the wire"),
+                note_on(Some(&origin), "b", 3, "say what a drive is"),
+                note_on(Some(NOT_KEPT), "x", 1, "elsewhere"),
                 note_on(None, "d", 4, "of no origin"),
             ],
         )],
         3720,
     );
-    accepted(&world);
+    accepted(&world, &origin);
     world.claim_store.answer(
-        wire,
+        &wire,
         FakeClaimStore::accepted("ada", 13, world.host.now(), &["c@1"]),
     );
     world.host.advance(60);
@@ -585,21 +644,16 @@ fn notes_on_two_origins_and_on_none(_: &()) -> Outcome {
 fn a_send_flume_launches_nothing_for(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
+    let origin = tidied_study(&world, "cache")?;
     world.claim_store.give_sends(
         "local",
         vec![send_of(
             3712,
-            vec![note_on(
-                Some("elaboration:beta/plan--x"),
-                "x",
-                1,
-                "elsewhere",
-            )],
+            vec![note_on(Some(NOT_KEPT), "x", 1, "elsewhere")],
         )],
         3720,
     );
-    accepted(&world);
+    accepted(&world, &origin);
     world.host.advance(60);
     watch(&world)?;
     ensure_eq!(
@@ -619,26 +673,27 @@ fn a_send_flume_launches_nothing_for(_: &()) -> Outcome {
 fn two_sends(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
+    let origin = tidied_study(&world, "cache")?;
     world.claim_store.give_sends(
         "local",
         vec![
-            send_of(3712, vec![note_on(Some(ORIGIN), "a", 2, "say why")]),
-            send_of(3800, vec![note_on(Some(ORIGIN), "b", 3, "say more")]),
+            send_of(3712, vec![note_on(Some(&origin), "a", 2, "say why")]),
+            send_of(3800, vec![note_on(Some(&origin), "b", 3, "say more")]),
         ],
         3800,
     );
-    accepted(&world);
+    accepted(&world, &origin);
     world.host.advance(60);
     watch(&world)?;
     ensure_eq!(
         launched_for_notes(&world),
-        vec![
-            (World::id("study", "cache-notes-3712"), 3712, 1),
-            (World::id("study", "cache-notes-3800"), 3800, 1),
-        ],
+        vec![(World::id("study", "cache-notes-3712"), 3712, 1)],
         "the places launched for notes"
     );
+    let place = World::id("study", "cache-notes-3712");
+    let told = noted(&world, &place, 3800)?.ok_or("no message of the second send")?;
+    ensure!(told.contains("b@1, paragraph 3"), "the message: {told}");
+    ensure_eq!(notes_of(&world, "local").launches, vec![], "the notes owed");
     Ok(())
 }
 
@@ -682,6 +737,7 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
     stream_on(&world, "talks", None, 0);
     world.host.name_stream(None, Some("study"), Some("talks"));
     let earlier = launched_study(&world, "cache", "main")?;
+    let origin = world.origin(&earlier);
     ensure_eq!(
         world.held(&earlier).map(|held| held.place.stream),
         Some(StreamHeld {
@@ -695,7 +751,8 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
     let mut again = study();
     again.version = 2;
     world.kinds.set_kinds(REPOSITORY, vec![again]);
-    sent_on(&world, ORIGIN, 3712)?;
+    dropped_and_tidied(&world, &earlier)?;
+    sent_on(&world, &origin, 3712)?;
     let held = held_for_notes(&world, "cache-notes-3712")?;
     let place = &held.place;
     ensure_eq!(
@@ -737,7 +794,7 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
         place.notes_of,
         Some(NotesOf {
             place: earlier,
-            origin: ORIGIN.into(),
+            origin: origin.clone(),
             entry: 3712,
             notes: 1,
             stem: "cache".into(),
@@ -747,7 +804,7 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
     let status = world.status(&place.id)?;
     ensure_eq!(
         status.notes_of.map(|of| (of.place, of.origin, of.entry)),
-        Some((World::id("study", "cache"), ORIGIN.to_string(), 3712)),
+        Some((World::id("study", "cache"), origin, 3712)),
         "the earlier place, its origin and the entry status gives"
     );
     Ok(())
@@ -762,14 +819,17 @@ fn a_kind_its_launch_carried(_: &()) -> Outcome {
         declaration: Some("study.toml".into()),
         ..study_launch("cache", "main")
     }))?;
+    let earlier = World::id("study", "cache");
+    let origin = world.origin(&earlier);
     let notes = notes_of(&world, "local");
     ensure_eq!(
-        notes.origins[ORIGIN].declaration.as_deref(),
+        notes.origins[&origin].declaration.as_deref(),
         Some("study.toml"),
         "the declaration kept"
     );
+    dropped_and_tidied(&world, &earlier)?;
     world.kinds.log.clear();
-    sent_on(&world, ORIGIN, 3712)?;
+    sent_on(&world, &origin, 3712)?;
     let held = held_for_notes(&world, "cache-notes-3712")?;
     let from = held
         .place
@@ -793,56 +853,66 @@ fn a_kind_its_launch_carried(_: &()) -> Outcome {
 }
 
 fn the_new_place_proposes_under_its_own_origin(_: &()) -> Outcome {
-    let world = World::new();
-    studying(&world);
-    launched_study(&world, "cache", "main")?;
-    sent_on(&world, ORIGIN, 3712)?;
-    let own = "elaboration:acme/study--cache-notes-3712";
-    let id = World::id("study", "cache-notes-3712");
-    ensure_eq!(
-        world.held(&id).and_then(|held| held.place.claims_origin),
-        Some(own.to_string()),
-        "the new place's origin"
-    );
-    world.claim_store.answer(own, FakeClaimStore::waiting(&[]));
-    world.commit("study/cache-notes-3712", &["gather.md"]);
-    world.host.advance(60);
-    world.settle(&id);
-    let conclude = World::identity("study", "cache-notes-3712", "conclude", 1);
-    let prompt = world.prompt(&id, &conclude).ok_or_else(|| {
-        format!(
-            "conclude did not start: {:?}",
-            world.stage_state(&id, "conclude")
-        )
-    })?;
-    ensure!(
-        prompt.contains(own),
-        "conclude's prompt names not its own origin: {prompt}"
-    );
-    let notes = notes_of(&world, "local");
-    ensure_eq!(
-        notes.origins.keys().map(String::as_str).collect::<Vec<_>>(),
-        vec![ORIGIN, own],
-        "the origins kept"
-    );
+    for elaboration in [true, false] {
+        let world = World::new();
+        studying(&world);
+        let own = match elaboration {
+            true => {
+                closed_at(&world, 3700)?;
+                ELABORATION.to_string()
+            }
+            false => tidied_study(&world, "cache")?,
+        };
+        sent_on(&world, &own, 3712)?;
+        let id = World::id("study", "cache-notes-3712");
+        ensure_eq!(
+            world.held(&id).and_then(|held| held.place.claims_origin),
+            Some(own.clone()),
+            "the new place's origin"
+        );
+        world.claim_store.answer(&own, FakeClaimStore::waiting(&[]));
+        world.commit("study/cache-notes-3712", &["gather.md"]);
+        world.host.advance(60);
+        world.settle(&id);
+        let conclude = World::identity("study", "cache-notes-3712", "conclude", 1);
+        let prompt = world.prompt(&id, &conclude).ok_or_else(|| {
+            format!(
+                "conclude did not start: {:?}",
+                world.stage_state(&id, "conclude")
+            )
+        })?;
+        ensure!(
+            prompt.contains(&own),
+            "conclude's prompt names not its own origin: {prompt}"
+        );
+        let notes = notes_of(&world, "local");
+        let kept: Vec<_> = notes.origins.iter().collect();
+        ensure_eq!(kept.len(), 1, "the origins kept");
+        ensure_eq!(
+            (kept[0].0, &kept[0].1.place),
+            (&own, &id),
+            "the origin kept"
+        );
+    }
     Ok(())
 }
 
 fn a_first_send(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
-    sent_on(&world, ORIGIN, 3712)?;
+    let origin = tidied_study(&world, "cache")?;
+    sent_on(&world, &origin, 3712)?;
     held_for_notes(&world, "cache-notes-3712").map(|_| ())
 }
 
 fn a_send_on_what_a_place_for_notes_proposed(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
-    sent_on(&world, ORIGIN, 3712)?;
+    let origin = tidied_study(&world, "cache")?;
+    sent_on(&world, &origin, 3712)?;
     held_for_notes(&world, "cache-notes-3712")?;
-    sent_on(&world, "elaboration:acme/study--cache-notes-3712", 3800)?;
+    dropped_and_tidied(&world, &World::id("study", "cache-notes-3712"))?;
+    sent_on(&world, &origin, 3800)?;
     let held = held_for_notes(&world, "cache-notes-3800")?;
     ensure_eq!(
         held.place.notes_of.map(|of| (of.place, of.entry, of.stem)),
@@ -865,22 +935,23 @@ fn a_send_on_what_a_place_for_notes_proposed(_: &()) -> Outcome {
 /// The brief of the place launched for ada's two notes in entry 3712 on
 /// what `study--cache` proposed, the round on its origin ended accepted
 /// by ada in entry 12.
-fn brief_of_two_notes() -> String {
+fn brief_of_two_notes(origin: &str) -> String {
     format!(
-        "ada sent notes on what study--cache proposed under {ORIGIN}: propose new versions of the claims that answer each note, under this place's own origin.\n\n\
+        "ada sent notes on what study--cache proposed under {origin}: propose new versions of the claims that answer each note, under this same origin.\n\n\
          - a@1, paragraph 2, by ada: say why the cache is read once\n\
          - b@1, paragraph 3, on the words \"a drive\" in \"each place names a drive when it is made\", by ada: say what a drive is\n\n\
-         study--cache proposed under {ORIGIN}, as the claim store's last round on it gives:\n\
+         What was said before under {origin}:\n\nstudy--cache was launched with:\nweigh it\n\n\
+         study--cache proposed under {origin}, as the claim store's last round on it gives:\n\
          - a@1, accepted by ada in entry 12\n\
          - b@1, accepted by ada in entry 12"
     )
 }
 
 /// ada's send in entry 3712 of a note on paragraph 2 of `a@1` and one on
-/// the words "a drive" of paragraph 3 of `b@1`, both of `ORIGIN`, given on
+/// the words "a drive" of paragraph 3 of `b@1`, both of `origin`, given on
 /// `local` with the last entry 3720.
-fn two_notes(world: &World) {
-    let mut drive = note_on(Some(ORIGIN), "b", 3, "say what a drive is");
+fn two_notes(world: &World, origin: &str) {
+    let mut drive = note_on(Some(origin), "b", 3, "say what a drive is");
     drive.selected = Some(SelectedWords {
         words: "a drive".into(),
         before: "each place names ".into(),
@@ -891,7 +962,7 @@ fn two_notes(world: &World) {
         vec![send_of(
             3712,
             vec![
-                note_on(Some(ORIGIN), "a", 2, "say why the cache is read once"),
+                note_on(Some(origin), "a", 2, "say why the cache is read once"),
                 drive,
             ],
         )],
@@ -902,15 +973,15 @@ fn two_notes(world: &World) {
 fn the_brief_of_two_notes(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
-    two_notes(&world);
-    accepted(&world);
+    let origin = tidied_study(&world, "cache")?;
+    two_notes(&world, &origin);
+    accepted(&world, &origin);
     world.host.advance(60);
     watch(&world)?;
     let held = held_for_notes(&world, "cache-notes-3712")?;
     ensure_eq!(
         held.place.brief,
-        Some(brief_of_two_notes()),
+        Some(brief_of_two_notes(&origin)),
         "the new place's brief"
     );
     Ok(())
@@ -925,9 +996,9 @@ fn the_merge_queue_away(_: &()) -> Outcome {
         ..study()
     };
     world.kinds.set_kinds(REPOSITORY, vec![lands]);
-    launched_study(&world, "cache", "main")?;
-    two_notes(&world);
-    accepted(&world);
+    let origin = tidied_study(&world, "cache")?;
+    two_notes(&world, &origin);
+    accepted(&world, &origin);
     world.queue.unreadable("the merge queue is away");
     for _ in 0..3 {
         world.host.advance(60);
@@ -969,9 +1040,9 @@ fn the_merge_queue_away(_: &()) -> Outcome {
 fn the_round_cannot_be_read(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
-    two_notes(&world);
-    accepted(&world);
+    let origin = tidied_study(&world, "cache")?;
+    two_notes(&world, &origin);
+    accepted(&world, &origin);
     world
         .claim_store
         .cannot_read(Some("the store cannot be opened"));
@@ -998,7 +1069,7 @@ fn the_round_cannot_be_read(_: &()) -> Outcome {
     let held = held_for_notes(&world, "cache-notes-3712")?;
     ensure_eq!(
         held.place.brief,
-        Some(brief_of_two_notes()),
+        Some(brief_of_two_notes(&origin)),
         "the new place's brief"
     );
     ensure_eq!(
@@ -1010,15 +1081,15 @@ fn the_round_cannot_be_read(_: &()) -> Outcome {
 }
 
 /// The launch owed for ada's send in entry 3712 of one note on paragraph
-/// 2 of `a@1`, a version of `ORIGIN`.
-fn owed_3712() -> NotesLaunch {
+/// 2 of `a@1`, a version of `origin`.
+fn owed_3712(origin: &str) -> NotesLaunch {
     NotesLaunch {
         entry: 3712,
         person: "ada".into(),
         at: 3712,
-        origin: ORIGIN.into(),
+        origin: origin.into(),
         name: "cache-notes-3712".into(),
-        notes: vec![note_on(Some(ORIGIN), "a", 2, "say why")],
+        notes: vec![note_on(Some(origin), "a", 2, "say why")],
         refused: None,
     }
 }
@@ -1046,16 +1117,16 @@ fn owing(world: &World, owed: NotesLaunch, position: u64) {
 fn two_settles_at_once(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
+    let origin = tidied_study(&world, "cache")?;
     world.claim_store.give_sends(
         "local",
         vec![send_of(
             3712,
-            vec![note_on(Some(ORIGIN), "a", 2, "say why")],
+            vec![note_on(Some(&origin), "a", 2, "say why")],
         )],
         3720,
     );
-    accepted(&world);
+    accepted(&world, &origin);
     world.host.advance(60);
     world.claim_store.log.clear();
     // The other settle runs whole between this one's read of the sends and
@@ -1092,17 +1163,17 @@ fn two_settles_at_once(_: &()) -> Outcome {
 fn a_settle_that_died_after_its_write(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
+    let origin = tidied_study(&world, "cache")?;
     world.claim_store.give_sends(
         "local",
         vec![send_of(
             3712,
-            vec![note_on(Some(ORIGIN), "a", 2, "say why")],
+            vec![note_on(Some(&origin), "a", 2, "say why")],
         )],
         3720,
     );
-    accepted(&world);
-    owing(&world, owed_3712(), 3720);
+    accepted(&world, &origin);
+    owing(&world, owed_3712(&origin), 3720);
     world.claim_store.log.clear();
     world.host.advance(60);
     watch(&world)?;
@@ -1127,8 +1198,8 @@ fn a_settle_that_died_after_its_write(_: &()) -> Outcome {
 fn a_launch_made_before_its_owed_entry_was_cleared(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
-    sent_on(&world, ORIGIN, 3712)?;
+    let origin = tidied_study(&world, "cache")?;
+    sent_on(&world, &origin, 3712)?;
     let id = World::id("study", "cache-notes-3712");
     dropped_and_tidied(&world, &id)?;
     if let Some(version) = world.store.versioned(&id).map(|read| read.version) {
@@ -1141,7 +1212,7 @@ fn a_launch_made_before_its_owed_entry_was_cleared(_: &()) -> Outcome {
             .any(|facts| facts.launch.name == "cache-notes-3712" && facts.launch.base == "main")),
         "the fake drive store holds no place launched as cache-notes-3712"
     );
-    owing(&world, owed_3712(), 3712);
+    owing(&world, owed_3712(&origin), 3712);
     let made = world.place.log.count("make");
     world.host.advance(60);
     watch(&world)?;
@@ -1158,9 +1229,9 @@ fn a_launch_made_before_its_owed_entry_was_cleared(_: &()) -> Outcome {
 fn a_base_that_no_longer_stands(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    keep_on(&world, "local", ORIGIN, "cache");
+    keep_on(&world, "local", KEPT, "cache");
     let mut notes = notes_of(&world, "local");
-    if let Some(kept) = notes.origins.get_mut(ORIGIN) {
+    if let Some(kept) = notes.origins.get_mut(KEPT) {
         kept.base = "train/spring".into();
     }
     world.store.put_host(
@@ -1171,13 +1242,10 @@ fn a_base_that_no_longer_stands(_: &()) -> Outcome {
     );
     world.claim_store.give_sends(
         "local",
-        vec![send_of(
-            3712,
-            vec![note_on(Some(ORIGIN), "a", 2, "say why")],
-        )],
+        vec![send_of(3712, vec![note_on(Some(KEPT), "a", 2, "say why")])],
         3720,
     );
-    accepted(&world);
+    accepted(&world, KEPT);
     world.host.advance(60);
     watch(&world)?;
     ensure_eq!(
@@ -1243,7 +1311,7 @@ fn host_status(world: &World) -> Result<flume_core::HostStatus, String> {
 fn status_of_a_drives_notes(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
+    let origin = tidied_study(&world, "cache")?;
     world.keep_watch();
     let refused = "the base train/spring stands neither at origin nor on this host";
     owing(
@@ -1251,14 +1319,14 @@ fn status_of_a_drives_notes(_: &()) -> Outcome {
         NotesLaunch {
             entry: 3800,
             name: "cache-notes-3800".into(),
-            ..owed_3712()
+            ..owed_3712(&origin)
         },
         3720,
     );
     let mut notes = notes_of(&world, "local");
     notes.launches.push(NotesLaunch {
         refused: Some(refused.into()),
-        ..owed_3712()
+        ..owed_3712(&origin)
     });
     world.store.put_host(
         &HostKey::Notes {
@@ -1287,7 +1355,7 @@ fn status_of_a_drives_notes(_: &()) -> Outcome {
         vec![
             flume_core::NotesLaunchStatus {
                 place: earlier.clone(),
-                origin: ORIGIN.into(),
+                origin: origin.clone(),
                 entry: 3800,
                 name: "study--cache-notes-3800".into(),
                 notes: 1,
@@ -1295,7 +1363,7 @@ fn status_of_a_drives_notes(_: &()) -> Outcome {
             },
             flume_core::NotesLaunchStatus {
                 place: earlier,
-                origin: ORIGIN.into(),
+                origin: origin.clone(),
                 entry: 3712,
                 name: "study--cache-notes-3712".into(),
                 notes: 1,
@@ -1310,9 +1378,9 @@ fn status_of_a_drives_notes(_: &()) -> Outcome {
 fn status_of_a_place_launched_for_notes(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
-    launched_study(&world, "cache", "main")?;
-    two_notes(&world);
-    accepted(&world);
+    let origin = tidied_study(&world, "cache")?;
+    two_notes(&world, &origin);
+    accepted(&world, &origin);
     world.host.advance(60);
     watch(&world)?;
     let id = World::id("study", "cache-notes-3712");
@@ -1321,7 +1389,7 @@ fn status_of_a_place_launched_for_notes(_: &()) -> Outcome {
         status.notes_of,
         Some(NotesOf {
             place: World::id("study", "cache"),
-            origin: ORIGIN.into(),
+            origin: origin.clone(),
             entry: 3712,
             notes: 2,
             stem: "cache".into(),
@@ -1339,5 +1407,265 @@ fn status_of_a_place_launched_for_notes(_: &()) -> Outcome {
         "the place's full line gives not its notes: {}",
         status.line.full
     );
+    Ok(())
+}
+
+/// The words of the message at the place's agent's address that gives the
+/// notes of the send in `entry`; none where none is recorded.
+fn noted(world: &World, id: &PlaceId, entry: u64) -> Result<Option<String>, String> {
+    let key = format!("message/{}/notes-{entry}", world.address(id)?);
+    let owing = world.owing();
+    Ok(owing.deliveries.get(&key).map(|of| of.message.clone()))
+}
+
+/// The elaboration of the place `id` closed at `entry` of the claim store's
+/// log, no later stage to run, and the place tidied.
+fn closes_at(world: &World, id: &PlaceId, entry: i64) -> Outcome {
+    let by = Some("ada".to_string());
+    let engine = world.engine();
+    let closed = engine.finish_closing(id, true, Some(false), Some(entry), by);
+    ensure!(closed.refusal().is_none(), "the close: {closed:?}");
+    world.settle(id);
+    let live = world.held(id).filter(|held| held.phase == Phase::Live);
+    ensure!(live.is_none(), "the place stands after its close");
+    Ok(())
+}
+
+/// `study--cache` launched for `elb-1`, which was closed at `entry`.
+fn closed_at(world: &World, entry: i64) -> Outcome {
+    let id = elaborated(world, "main")?;
+    closes_at(world, &id, entry)
+}
+
+/// The launch and the elaboration of each place that the drive's store holds.
+fn launches(places: &[PlaceFacts]) -> Vec<(Option<String>, Option<String>)> {
+    let of = places.iter().map(|place| &place.launch);
+    of.map(|launch| (launch.launch_id.clone(), launch.elaboration.clone()))
+        .collect()
+}
+
+/// The host reads and does the sends once more, a minute later.
+fn watch_again(world: &World) -> Outcome {
+    world.host.advance(60);
+    watch(world)
+}
+
+fn a_send_reaches_an_open_elaboration(_: &()) -> Outcome {
+    for elaboration in [Some(ELABORATION), None] {
+        let world = World::new();
+        studying(&world);
+        let mut kind = study();
+        kind.stages[1].hibernates = true;
+        world.kinds.set_kinds(REPOSITORY, vec![kind]);
+        world.agent.set_session(&conclude_of(1), "s-1");
+        let carried = Carry::Yes {
+            session: "s-1".into(),
+        };
+        world.agent.carry_to(FakeAgent::LOGIN, carried);
+        let id = match elaboration {
+            Some(_) => elaborated(&world, "main")?,
+            None => launched_study(&world, "cache", "main")?,
+        };
+        let origin = world.origin(&id);
+        world.commit("study/cache", &["gather.md"]);
+        world.settle(&id);
+        world
+            .claim_store
+            .answer(&origin, FakeClaimStore::waiting(&["a@1", "b@1"]));
+        world.settle(&id);
+        let asleep = world.engine().hibernate(&id, false);
+        ensure!(asleep.refusal().is_none(), "the hibernate: {asleep:?}");
+        let places = world.drive.places()?.len();
+        two_notes(&world, &origin);
+        for _ in 0..2 {
+            watch_again(&world)?;
+        }
+        let told = noted(&world, &id, 3712)?.ok_or("no message of the send")?;
+        for words in [
+            "say why the cache is read once",
+            "say what a drive is",
+            "a drive",
+        ] {
+            ensure!(told.contains(words), "the message lacks {words:?}: {told}");
+        }
+        let resumed = Identity {
+            resume: 1,
+            ..conclude_of(1)
+        };
+        ensure!(
+            world.terminal.opened(&resumed).is_some(),
+            "conclude's session was not resumed: {:?}",
+            world.stage_state(&id, "conclude")
+        );
+        ensure_eq!(world.drive.places()?.len(), places, "the places launched");
+        ensure_eq!(notes_of(&world, "local").launches, vec![], "the notes owed");
+    }
+    Ok(())
+}
+
+fn a_send_opens_a_closed_elaboration_again(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    closed_at(&world, 3700)?;
+    accepted(&world, ELABORATION);
+    // Its time is after the close's, and its entry is not.
+    let mut early = send_of(3698, vec![note_on(Some(ELABORATION), "a", 2, "say why")]);
+    early.at = world.host.now() + 30;
+    world.claim_store.give_sends("local", vec![early], 3699);
+    for _ in 0..2 {
+        watch_again(&world)?;
+    }
+    ensure_eq!(
+        launched_for_notes(&world),
+        vec![],
+        "launched for entry 3698"
+    );
+    let logged = world.host.logged.calls();
+    let said = logged.iter().filter(|line| line.contains("3698"));
+    ensure_eq!(said.count(), 1, "the lines of the log that name entry 3698");
+
+    sent_on(&world, ELABORATION, 3712)?;
+    watch_again(&world)?;
+    let id = World::id("study", "cache-notes-3712");
+    ensure_eq!(
+        launched_for_notes(&world),
+        vec![(id.clone(), 3712, 1)],
+        "launched for entry 3712"
+    );
+    ensure_eq!(
+        world.origin(&id),
+        ELABORATION.to_string(),
+        "its claims' origin"
+    );
+    let launched = launches(&world.drive.places()?);
+    let of = launched
+        .iter()
+        .filter(|(_, elaboration)| elaboration.as_deref() == Some(ELABORATION))
+        .count();
+    ensure_eq!(of, 2, "the places of the elaboration");
+    let published: Option<&str> = launched
+        .iter()
+        .filter_map(|(launch, _)| launch.as_deref())
+        .find(|launch| *launch != LAUNCHED_BY);
+    // The SHA-256 of `elaboration:local:<elb-1>:send:3712`.
+    ensure_eq!(published, Some(LAUNCHED_BY_3712), "the launch's id");
+    Ok(())
+}
+
+fn one_computer_acts_on_a_send(_: &()) -> Outcome {
+    let one = World::new();
+    studying(&one);
+    closed_at(&one, 3600)?;
+    // Each fake host draws the same ids, so the second draws some first.
+    let two = World::new();
+    two.begun("notes", Some(Deliverable::Commits), "one")?;
+    studying(&two);
+    two.drive.commit_as_another_host(&one.drive.events());
+    let before = two.drive.events().len();
+    let second = elaborated_by(&two, LATER, "main")?;
+    closes_at(&two, &second, 3700)?;
+    one.drive
+        .commit_as_another_host(&two.drive.events()[before..]);
+    for world in [&one, &two] {
+        ensure!(
+            notes_of(world, "local").origins.contains_key(ELABORATION),
+            "a host does not keep the elaboration"
+        );
+        sent_on(world, ELABORATION, 3712)?;
+        watch_again(world)?;
+        ensure_eq!(notes_of(world, "local").launches, vec![], "the notes owed");
+    }
+    ensure_eq!(launched_for_notes(&one), vec![], "launched by the first");
+    ensure_eq!(launched_for_notes(&two).len(), 1, "launched by the second");
+
+    let world = World::new();
+    let first = study_offered(&world, "launch-a", Some(ELABORATION));
+    let id = study_concluding(&world, &first)?;
+    closes_at(&world, &id, 3700)?;
+    let mut second = study_offered(&world, "launch-b", Some(ELABORATION));
+    second.name = "again".into();
+    world.bring_offer(&second);
+    accepted(&world, ELABORATION);
+    let sent = send_of(3712, vec![note_on(Some(ELABORATION), "a", 2, "say why")]);
+    world
+        .claim_store
+        .give_sends(OFFERED_DRIVE, vec![sent], 3712);
+    watch_again(&world)?;
+    ensure_eq!(
+        world.offers_drive().places()?.len(),
+        1,
+        "the places launched"
+    );
+    ensure_eq!(
+        notes_of(&world, OFFERED_DRIVE).launches.len(),
+        1,
+        "the notes owed before the place stands"
+    );
+    for _ in 0..2 {
+        world.decide_offers()?;
+        world.offers_drive().settle();
+    }
+    watch_again(&world)?;
+    let launched = launches(&world.offers_drive().places()?);
+    ensure_eq!(
+        launched.len(),
+        2,
+        format!("the places launched: {launched:?}")
+    );
+    ensure!(
+        noted(&world, &World::id("study", "again"), 3712)?
+            .is_some_and(|told| told.contains("say why")),
+        "the place of the later launch got no message"
+    );
+    ensure_eq!(
+        notes_of(&world, OFFERED_DRIVE).launches,
+        vec![],
+        "the notes owed"
+    );
+    Ok(())
+}
+
+fn the_brief_holds_what_was_said(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    launched(&world.engine.launch(&Launch {
+        id: Some(LAUNCHED_BY.into()),
+        elaboration: Some(ELABORATION.into()),
+        brief: Some("how do we cache".into()),
+        ..study_launch("cache", "main")
+    }))?;
+    let id = World::id("study", "cache");
+    world.settle(&id);
+    world.commit("study/cache", &["gather.md"]);
+    world.settle(&id);
+    asked_and_answered(&world, &id, "Which of the two?", "the first")?;
+    closes_at(&world, &id, 3700)?;
+    let brief_of = |world: &World, entry: u64| -> Result<String, String> {
+        sent_on(world, ELABORATION, entry)?;
+        let held = held_for_notes(world, &format!("cache-notes-{entry}"))?;
+        held.place.brief.ok_or_else(|| "no brief".into())
+    };
+    let brief = brief_of(&world, 3712)?;
+    let mut last = 0;
+    for part in [
+        "a@1, paragraph 2, by ada: say why",
+        "how do we cache",
+        "Which of the two?",
+        "answered: the first",
+        "a@1, accepted by ada in entry 12",
+    ] {
+        let at = brief[last..].find(part);
+        last += at.ok_or_else(|| format!("the brief lacks {part:?} there: {brief}"))?;
+    }
+    // What was said comes once, however often the elaboration is opened again.
+    closes_at(&world, &World::id("study", "cache-notes-3712"), 3750)?;
+    let brief = brief_of(&world, 3800)?;
+    for part in ["how do we cache", "Which of the two?"] {
+        ensure_eq!(
+            brief.matches(part).count(),
+            1,
+            format!("{part:?} in {brief}")
+        );
+    }
     Ok(())
 }
