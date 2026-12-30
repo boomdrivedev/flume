@@ -658,7 +658,7 @@ A retry of a stage that ended short with no answer to the notes SHALL go on with
 
 ### Requirement: A retry of a crashed talk goes on in its session
 
-A retry of an open elaboration's talk that was lost, also one that delivers claims, SHALL go on in its session, as a lost conversation's does: after its agent's crash, a restart of its computer, a refused start, or the end of its agent while it asked, as its account was spent. Its prompt SHALL give what the person did in the round that the agent has not heard of, the notes that got no answer, and the retry's words last, each once (`a-lost-stage-waits-for-its-caller`).
+A retry of an open elaboration's talk that was lost, also one that delivers claims, SHALL go on in its session, as a lost conversation's does: after its agent's crash, a restart of its computer, a refused start, or the end of its agent while it asked, as its account was spent. Its prompt SHALL give what the person did in the round that the agent has not heard of, the notes that got no answer, and the retry's words last, each once. An act SHALL count as told once a start is made (`a-lost-stage-waits-for-its-caller`).
 
 #### Scenario: A talk of claims lost in its turn
 
@@ -674,6 +674,11 @@ A retry of an open elaboration's talk that was lost, also one that delivers clai
 
 - **WHEN** the terminal refuses the program at that retry, flume host starts again, and draft is retried with no words
 - **THEN** the same session goes on, with the notes and the first retry's words
+
+#### Scenario: What a refused retry was to tell
+
+- **WHEN** draft was lost, ada drops `a@1`, the terminal refuses the program at its retry with words, and draft is retried once more with words of its own
+- **THEN** status names the drop as not told until a start is made, and that start's prompt gives the drop, the first retry's words and then its own, each once
 
 #### Scenario: An agent brought back in its pane
 

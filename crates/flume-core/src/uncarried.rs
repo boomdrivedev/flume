@@ -216,9 +216,13 @@ impl Engine {
         let earlier = left.or_else(unread);
         let known = [resumes, earlier.as_deref()];
         let new = |told: &String| !known.iter().flatten().any(|known| known.contains(told));
-        let round = (!untold.is_empty())
-            .then(|| crate::round::untold_words(&self.round_named(held), untold));
-        let round = round.filter(new);
+        let mut acts = untold.to_vec();
+        acts.retain(|act| {
+            let mut known = known.iter().flatten();
+            !known.any(|known| crate::round::told_in(known, act))
+        });
+        let round =
+            (!acts.is_empty()).then(|| crate::round::untold_words(&self.round_named(held), &acts));
         let notes = self.notes_owed(held).filter(new);
         let parts: Vec<String> = [earlier, round, notes, words]
             .into_iter()

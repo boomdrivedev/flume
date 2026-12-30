@@ -63,6 +63,9 @@ struct TalkRead {
     answered_at: Option<Seconds>,
     /// Each act that the agent was not told of, the oldest first.
     untold: Vec<RoundAct>,
+    /// The acts that a retry gave a start of the stage, which are told once
+    /// that start is made.
+    given: Option<Given>,
     /// The acts that words on their way to the agent begin with.
     telling: Option<Telling>,
     /// What the last words that began with such acts were, and how they began,
@@ -107,6 +110,15 @@ struct Withdrawn {
     owed: Option<String>,
 }
 
+/// Acts that a retry's words give the next start of a stage. A start that is
+/// refused tells its agent nothing, so they are untold until one is made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Given {
+    /// The stage's last start as the retry came.
+    after: Identity,
+    acts: Vec<RoundAct>,
+}
+
 /// Words on their way to a place's agent that begin with acts it was not told
 /// of.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +126,18 @@ struct Telling {
     /// What the words are: a message's key, or [`answer_words`].
     of: String,
     acts: Vec<RoundAct>,
+}
+
+impl TalkRead {
+    /// The acts that a retry gave a start of `held` that was not made since.
+    fn unmade(&self, held: &HeldState) -> Vec<RoundAct> {
+        let last = |of: &&Given| {
+            let mut starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
+            starts.any(|start| start.identity == of.after)
+        };
+        let given = self.given.as_ref().filter(last);
+        given.map_or(vec![], |given| given.acts.clone())
+    }
 }
 
 /// What [`Telling::of`] names an answer to the question `key` by.
@@ -826,9 +850,27 @@ impl Engine {
         })
     }
 
-    /// Each act that the agent of `held` is still to hear of, the oldest first.
+    /// Each act that the agent of `held` is still to hear of, the oldest first:
+    /// those that a retry gave a start which was not made among them.
     pub(crate) fn untold(&self, held: &HeldState) -> Vec<RoundAct> {
-        self.talk_read(&held.place.id).untold
+        let read = self.talk_read(&held.place.id);
+        read.unmade(held).into_iter().chain(read.untold).collect()
+    }
+
+    /// Keeps that a retry gives `acts` to the next start of the stage that
+    /// `after` was the last start of. They are told once that start is made.
+    pub(crate) fn given_to_a_start(&self, id: &PlaceId, after: &Identity, acts: &[RoundAct]) {
+        let given = |act: &RoundAct| acts.iter().any(|other| other.entry == act.entry);
+        let kept = self.change_talk_read(id, |read| {
+            read.untold.retain(|act| !given(act));
+            read.given = Some(Given {
+                after: after.clone(),
+                acts: acts.to_vec(),
+            });
+        });
+        if let Err(why) = kept {
+            self.log(&why);
+        }
     }
 
     /// The words of a resume told the agent of `id` of `acts`, so none of them
@@ -934,6 +976,7 @@ impl Engine {
     /// What the place `held` keeps of its rounds, as status gives it.
     pub(crate) fn rounds_kept(&self, held: &HeldState) -> RoundsKept {
         let read = self.talk_read(&held.place.id);
+        let unmade = read.unmade(held);
         let going = match self.went(held) {
             Ok(Some(true)) => vec![],
             _ => read.telling.map_or(vec![], |telling| telling.acts),
@@ -941,7 +984,7 @@ impl Engine {
         RoundsKept {
             waits: read.waits,
             answered_at: read.answered_at,
-            untold: going.into_iter().chain(read.untold).collect(),
+            untold: going.into_iter().chain(unmade).chain(read.untold).collect(),
             unanswered: read.owed.map_or(vec![], |owed| owed.versions),
             unread: read.unread,
             owed: read.withdrawn.and_then(|withdrawn| withdrawn.owed),

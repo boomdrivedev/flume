@@ -932,6 +932,11 @@ pub(crate) fn untold_words(origin: &str, acts: &[RoundAct]) -> String {
     words
 }
 
+/// Whether `words` hold `act` as [`untold_words`] gives it.
+pub(crate) fn told_in(words: &str, act: &RoundAct) -> bool {
+    words.contains(&format!("- {}", act_words(act)))
+}
+
 /// One act of a round in flume's words without its reason: what it did, by
 /// whom, in which entry, and the versions it closed.
 fn act_closed(act: &RoundAct) -> String {

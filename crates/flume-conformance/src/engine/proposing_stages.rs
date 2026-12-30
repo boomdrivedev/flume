@@ -519,6 +519,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_refused_retry_of_a_crashed_talk,
         },
         Scenario {
+            name: "proposing stages: A refused retry tells the agent nothing: draft, of an open elaboration, was lost, ada drops a@1, and the terminal refuses the program at its retry with words; status names the drop as not told, and the next retry with words of its own gives the drop, the first retry's words and its own, each once",
+            cites: &["45", "49"],
+            run: a_refused_retry_tells_nothing,
+        },
+        Scenario {
             name: "proposing stages: A crashed talk whose session is gone: draft, which delivers claims, and conclude, which delivers nothing, each of an open elaboration, were lost and their session cannot be carried; a retry is refused saying so and starts no agent, the stage ends short in flume's words, a restart and later settles start none, and one more retry starts a new agent with what the first was to give",
             cites: &["45", "49"],
             run: a_crashed_talk_whose_session_is_gone,
@@ -4527,6 +4532,41 @@ fn a_refused_retry_of_a_crashed_talk(_: &()) -> Outcome {
             "the power is back",
         ],
     )
+}
+
+fn a_refused_retry_tells_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let id = drafting_again(&world)?;
+    lost_in_its_turn(&world, &id, "draft", &draft_resumed(1, 1))?;
+    round_ends(&world, &id, dropped);
+    world
+        .terminal
+        .refuse_kind("agent", "agent is not installed");
+    refused(&retried(&world, &id, Some("take the other way")))?;
+    world.restarts_as_it_stood(&id)?;
+    ensure_eq!(
+        untold(&world, &id)?,
+        vec![("dropped".to_string(), vec!["a@1".to_string()])],
+        "the answers not told while no start was made"
+    );
+    world.terminal.start_kind("agent");
+    taken(&retried(&world, &id, Some("the tool is here again")))?;
+    let prompt = goes_on(&world, &id, "draft", &draft_of(2))?;
+    let given = [
+        "- dropped by ada in entry 14: a@1",
+        "take the other way",
+        "the tool is here again",
+    ];
+    super::kept_words::in_order(&prompt, &given)?;
+    for words in given {
+        ensure_eq!(
+            prompt.matches(words).count(),
+            1,
+            format!("how often the prompt gives {words:?}")
+        );
+    }
+    ensure_eq!(untold(&world, &id)?, vec![], "the answers not told");
+    Ok(())
 }
 
 /// `stage` ended short in flume's words that its session does not go on, and

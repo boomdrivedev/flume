@@ -986,10 +986,7 @@ impl Engine {
             _ => None,
         };
         let kept = match goes_on {
-            Some((at, cause)) => {
-                let words = refused_resume.as_ref().and(asked_words.as_deref());
-                self.keep_resume(place, at, cause, words)
-            }
+            Some((at, cause)) => self.keep_resume(place, at, cause, asked_words.as_deref()),
             None => self.forget_resume(place),
         };
         if let Err(why) = kept {
@@ -1056,8 +1053,11 @@ impl Engine {
             Ok(taken) => taken == Some(true),
             Err(why) => return refused(why),
         };
-        if !untold.is_empty() {
-            self.told_in_a_resume(place, &untold);
+        // An act is told once its start is made, since one that is refused
+        // reaches no agent, and the next retry can come with words of its own.
+        let last = index.and_then(|index| held.stages[index].start.as_ref());
+        if let Some(last) = last.filter(|_| !untold.is_empty()) {
+            self.given_to_a_start(place, &last.identity, &untold);
         }
         let Some(index) = index else {
             return match self.submit_asked(place, held.submission.submits) {
