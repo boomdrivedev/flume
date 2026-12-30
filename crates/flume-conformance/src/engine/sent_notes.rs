@@ -85,6 +85,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_note_on_a_version_of_a_correlation_id,
         },
         Scenario {
+            name: "sent notes: A dropped place that is kept beside the place for its notes: study--cache is dropped and kept since its folder cannot be read, ada's send launches its kind again under the same id, whose agent proposes c@1, and no settle or tidy of the dropped place asks the claims store a withdrawal, while the new place lives and once it is over",
+            cites: &["203"],
+            run: a_dropped_place_that_is_kept_beside_its_notes_place,
+        },
+        Scenario {
             name: "sent notes: A note on a version of an older store: ada's send in entry 3712 holds a note on a version of the origin that the id of study--cache makes, and one place is launched for it, which keeps that id and is told the origin",
             cites: &["203"],
             run: a_note_on_an_origin_that_an_id_makes,
@@ -747,6 +752,60 @@ fn a_note_on_a_version_of_a_correlation_id(_: &()) -> Outcome {
         Some(own),
         "the origin that the new place answers"
     );
+    Ok(())
+}
+
+fn a_dropped_place_that_is_kept_beside_its_notes_place(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    let id = launched_study(&world, "cache", "main")?;
+    let own = world.status(&id)?.store_id.ok_or("no store_id")?;
+    world.place.unreadable(&id.0, "the folder cannot be read");
+    if let Some(reason) = world.engine().drop_place(&id, true).refusal() {
+        return Err(format!("the drop was refused: {reason}"));
+    }
+    ensure!(
+        matches!(
+            world.held(&id).map(|held| held.phase),
+            Some(Phase::Over { kept: Some(_), .. })
+        ),
+        "the dropped place is not kept"
+    );
+    world.claim_store.give_sends(
+        "local",
+        vec![send_of(3712, vec![note_on(Some(&own), "a", 2, "say why")])],
+        3720,
+    );
+    let read = FakeClaimStore::accepted("ada", 12, world.host.now(), &["a@1"]);
+    world.claim_store.answer(&own, read);
+    world.host.advance(60);
+    watch(&world)?;
+    let new = World::id("study", "cache-notes-3712");
+    ensure_eq!(
+        launched_for_notes(&world),
+        vec![(new.clone(), 3712, 1)],
+        "the places launched for notes"
+    );
+
+    // The new place's agent proposes under the same id, and what it proposed
+    // still waits once that place is over.
+    world
+        .claim_store
+        .answer(&own, FakeClaimStore::waiting(&["c@1"]));
+    for lives in [true, false] {
+        if !lives {
+            dropped_and_tidied(&world, &new)?;
+        }
+        world.host.advance(120);
+        world.settle(&id);
+        world.engine().tidy(Some(&id));
+        ensure!(world.held(&id).is_some(), "the dropped place is gone");
+        ensure_eq!(
+            super::proposing_stages::withdrawals(&world),
+            Vec::<String>::new(),
+            format!("the withdrawals while the new place lives: {lives}")
+        );
+    }
     Ok(())
 }
 

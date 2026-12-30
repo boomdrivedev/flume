@@ -411,12 +411,17 @@ Where a person wrote a note on a version that waits, sent or not, a drop SHALL l
 
 ### Requirement: Any other end, and a newer try, keep the drafts
 
-A place that ends in any way but a drop by its caller or a member, or the close of its elaboration, SHALL withdraw nothing. A dropped place whose launch goes on at a newer lease, or in a later try of its work, SHALL withdraw nothing, so the next agent goes on from its drafts.
+A place that ends in any way but a drop by its caller or a member, or the close of its elaboration, SHALL withdraw nothing. A dropped place whose launch goes on at a newer lease, or in a later try of its work, or whose kind was launched again for the notes on its versions, SHALL withdraw nothing, so the next agent goes on from its drafts.
 
 #### Scenario: A place that is done
 
 - **WHEN** `a@1` waits, and the caller says that the place is done
 - **THEN** the place is removed, and the fake claim store is asked no withdrawal
+
+#### Scenario: A dropped place kept beside the place for its notes
+
+- **WHEN** a dropped place is kept since its folder can't be read, a note on its version launches its kind again, and the new place's agent proposes `c@1` under the same id
+- **THEN** no settle and no tidy of the dropped place withdraws `c@1`, also once the new place is over
 
 #### Scenario: A newer try goes on from the drafts
 

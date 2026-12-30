@@ -10,7 +10,8 @@
 //! ([`Engine::drafts_of`]). What waits there waits on with the elaboration. A
 //! place that another launch of the same work took
 //! over takes nothing back either, since the work goes on
-//! (a-lease-replaced-drops-its-old-place).
+//! (a-lease-replaced-drops-its-old-place), and so does one whose kind was
+//! launched again for the person's notes, under the same id.
 //!
 //! The close of a place's elaboration withdraws each version of it that waits
 //! once the agent of its talk ended, and holds back no later stage
@@ -104,7 +105,8 @@ impl Engine {
         // An elaboration that was closed has no next agent.
         if !closed {
             let goes_on = match self.launch_goes_on(place) {
-                Ok(false) => self.elaboration_goes_on(place),
+                Ok(false) if drafts => self.elaboration_goes_on(place),
+                Ok(false) => self.notes_go_on(held),
                 read => read,
             };
             match goes_on {
@@ -174,6 +176,41 @@ impl Engine {
                 && matches!(held.phase, Phase::Making { .. } | Phase::Live)
         });
         Ok(stands || self.elaboration_moves_on(place)?)
+    }
+
+    /// Whether the kind of the dropped place `held` was launched again for the
+    /// notes sent on what it proposed. The new place proposes under the same
+    /// id, so nothing under it is the dropped one's to take back, also once the
+    /// new one is over and its proposals wait
+    /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work). Or
+    /// why the drive's store cannot be read. The store is read last, since only
+    /// it holds a place whose document is gone.
+    fn notes_go_on(&self, held: &HeldState) -> Result<bool, String> {
+        let place = &held.place;
+        let Some(own) = correlation_of(held) else {
+            return Ok(false);
+        };
+        let answers = |of: &HeldState| {
+            let notes = of.place.notes_of.as_ref();
+            of.place.drive == place.drive && notes.is_some_and(|of| of.origin == own)
+        };
+        if self.known().iter().any(|of| answers(of)) {
+            return Ok(true);
+        }
+        let store = self.drives.store(&place.drive);
+        for facts in store.places()? {
+            if facts.id == own || facts.launch.repository != place.address {
+                continue;
+            }
+            let launched_for = |event: &Event| {
+                matches!(event, Event::V10PlaceLaunched(of)
+                    if of.claims_origin.0.as_deref() == Some(own.as_str()))
+            };
+            if store.events_of(&facts.id)?.iter().any(launched_for) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Says once in flume's log that `version`, which the dropped `place`
