@@ -18,30 +18,30 @@ Where a live place of the origin stands on the host and was not closed, the note
 
 ### Requirement: A send opens a closed elaboration again
 
-A send after the close of an elaboration SHALL launch its kind in a new place that names the same elaboration and keeps the same origin. Its launch id SHALL be the published `launch_id` of the elaboration and the send's entry, so that one send gives one launch. A send that the log holds at or before the close SHALL launch nothing, which flume's log SHALL say once.
+A send made after the close of an elaboration SHALL launch its kind in a new place that names the same elaboration and keeps the same origin. Its launch id SHALL be the published `launch_id` of the elaboration and the send's entry, so that one send gives one launch. A send made before the close SHALL launch nothing, which flume's log SHALL say once.
 
 #### Scenario: A note after the close
 
-- **WHEN** the scenario `sent notes: a send opens a closed elaboration again` closes `elb-1` with the newest entry 3700, and ada sends a note on its version in entry 3712
+- **WHEN** the scenario `sent notes: a send opens a closed elaboration again` closes `elb-1`, and ada then sends a note on its version in entry 3712
 - **THEN** one place is launched for `elb-1` under the launch id of entry 3712, and its claims carry `elb-1`
 
 #### Scenario: A note from before the close
 
-- **WHEN** the same scenario reads ada's send of entry 3690 after the close
+- **WHEN** the same scenario reads, after the close, a send that ada made before it
 - **THEN** nothing is launched, and the log says it once
 
 ### Requirement: One computer acts on a send
 
-Of an elaboration, a host SHALL act on a send only where a live place of it stands there, or where the last close names a launch that the host keeps. Where the elaboration was opened again and its new place does not stand yet, the notes SHALL stay owed and reach that place on this host. Where it is open on another host, this one SHALL do nothing with them.
+Of an elaboration, a host SHALL act on a send only where a live place of it stands there, or where the host made the elaboration's newest place in the drive's store. Where a newer launch of the elaboration is offered and its place does not stand yet, the notes SHALL stay owed and reach that place on this host. Where it is open on another host, this one SHALL do nothing with them.
 
 #### Scenario: Two hosts that ran it
 
-- **WHEN** the scenario `sent notes: one computer acts on a send` has two hosts keep `elb-1`, the last close naming the second one's launch, and both read ada's send
+- **WHEN** the scenario `sent notes: one computer acts on a send` has two hosts keep `elb-1`, whose newest place the second one made, and both read ada's send
 - **THEN** the second alone launches
 
 #### Scenario: Opened again by a yes
 
-- **WHEN** a yes opened `elb-1` again, ada's send is read before its place stands, and the place is then launched here
+- **WHEN** a yes opened `elb-1` again and its launch is offered, ada's send is read before its place stands, and the place is then launched here
 - **THEN** the send launches nothing, and the place's agent gets the notes as one message
 
 ### Requirement: The brief of a place that opens an elaboration again holds what was said

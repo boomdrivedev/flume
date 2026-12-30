@@ -1,16 +1,5 @@
 # Spec Delta
 
-## ADDED Requirements
-
-### Requirement: The fake elaborations script a life
-
-The fake elaborations SHALL hold the events that a test gives them for a drive, each with its number, and answer each read with those after its position. They SHALL refuse with words while told, call back a follow at each event given, and record each read with its drive and position. They SHALL pass the elaborations scenarios.
-
-#### Scenario: The fake passes the scenarios
-
-- **WHEN** the elaborations scenarios run against the fake
-- **THEN** each passes, and its log holds each read with its position
-
 ## MODIFIED Requirements
 
 ### Requirement: The fake claim store scripts origins and rounds

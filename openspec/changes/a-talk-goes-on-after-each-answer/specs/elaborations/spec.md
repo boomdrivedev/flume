@@ -2,7 +2,7 @@
 
 ## Purpose
 
-An elaboration is one talk on one subject, which goes on after each answer until it is closed. This says how a place keeps the elaboration that it runs and the one id of its claims, how flume reads an elaboration's life, and what a close does (`an-elaboration-stays-open-until-it-is-closed`).
+An elaboration is one talk on one subject, which goes on after each answer until it is closed. This says how a place keeps the elaboration that it runs and the one id of its claims, how a close reaches it, and what a close does (`an-elaboration-stays-open-until-it-is-closed`).
 
 ## ADDED Requirements
 
@@ -34,65 +34,65 @@ Each agent of a place that keeps an origin SHALL start and resume with the varia
 - **WHEN** a place's repository binds no claims profile
 - **THEN** its agents get no such variable
 
-### Requirement: An elaboration's life is read with the round
+### Requirement: flume host does each request to close
 
-Each settle of a place that names an elaboration SHALL read, through the elaborations' seam of the host, what the store holds of the drive's elaborations after the last event that it read, and from the first event once flume host starts again. A close that was done already SHALL do nothing more. A read that could not run SHALL change nothing, and status SHALL give its words until a read runs.
+flume host SHALL do each `ElaborationCloseRequested` of its drives' stores, as its store's wait brings it, for the place of the launch that it names. It SHALL record its own `FinishRequested` with the request as its cause. The first finish of a place SHALL count, and a request read again, or a second one for the launch, SHALL do nothing (`every-act-of-flume-is-safe-to-repeat`).
 
-#### Scenario: Read on from the position
+#### Scenario: A member closes
 
-- **WHEN** the scenario `elaborations: a life is read on from its position` settles a place of `elb-1` two times, the fake holding events up to 40 at the first and up to 42 at the second
-- **THEN** the second read asks after 40, and a third after 42
+- **WHEN** the scenario `elaborations: a request to close is done once` writes a request for the launch of a place of `elb-1`, by the member `mbr-ada`, and a second one, and flume host then starts again
+- **THEN** the store holds one `FinishRequested` of the place, by `mbr-ada`, whose cause is the first request
 
-#### Scenario: A close read again
+#### Scenario: A computer that was off
 
-- **WHEN** the same scenario closes `elb-1`, settles, starts flume host again and settles once more
-- **THEN** the read begins at the first event, and the place's events hold one finish
+- **WHEN** the request enters the store while flume host does not run, and it then starts
+- **THEN** the place is closed
 
-#### Scenario: A read that could not run
+#### Scenario: A place of another host
 
-- **WHEN** the same scenario has the fake refuse one read with "nobody answers", and then answer with a close
-- **THEN** the first settle changes nothing and status gives those words, and the next does the close
+- **WHEN** the request names a launch whose place another host holds
+- **THEN** this host records nothing
 
-### Requirement: A host that binds no elaborations says so
+### Requirement: A closed launch is not launched
 
-On a host that binds no profile for elaborations, a place of an elaboration SHALL run, and status SHALL say that the host hears no close and that `flume finish` ends the talk.
+flume host SHALL neither take nor launch a launch that a request to close names. A place whose making had begun SHALL be closed once it stands, and no agent of it SHALL start.
 
-#### Scenario: No profile
+#### Scenario: Closed before its place
 
-- **WHEN** the scenario `elaborations: a host that hears no close` runs a place of `elb-1` on a host with no such profile, and its caller then finishes the talk
-- **THEN** status says so while the talk goes on, and the finish ends the talk as any finish does
+- **WHEN** the scenario `elaborations: a closed launch is not launched` closes a launch after its offer, and in another run after its take
+- **THEN** no place is launched in either
 
-### Requirement: A close wakes the places of its drive
+#### Scenario: Closed while its place is made
 
-flume host SHALL follow the elaborations of each drive on which a live place names one, and SHALL settle those places as news comes. It SHALL settle each of them once a minute too, for news that was lost (`news-from-outside-wakes-a-tool-and-decides-nothing`).
+- **WHEN** the request comes while the place's worktree is made
+- **THEN** no agent starts, and the place ends as after any close
 
-#### Scenario: News of a close
+### Requirement: A late request closes no newer place
 
-- **WHEN** the unit test `news_of_an_elaboration_settles_its_drives_places` has the follow of one drive call back, with a place of an elaboration on it and one on another drive
-- **THEN** the first place is settled at once, and the second is not
+A request SHALL close the place of the launch that it names alone. A place of a later launch of the same elaboration SHALL go on.
 
-#### Scenario: News that was lost
+#### Scenario: Opened again
 
-- **WHEN** the same test lets a minute pass with no news
-- **THEN** each place of an elaboration is settled once
-
-### Requirement: A close counts for the place that it closed
-
-A close SHALL count for a place where it names the place's launch as the one that ran last. A close that names no launch SHALL count for a place of the elaboration that was launched before it. Any other close SHALL change nothing of the place. A yes that opens the elaboration again SHALL undo no close of a place.
-
-#### Scenario: A close from before
-
-- **WHEN** the scenario `elaborations: which close counts` launches a place of `elb-1`, whose last close names an earlier launch
+- **WHEN** the scenario `elaborations: a late request` runs a place of `elb-1` under a second launch, and a request for the first launch comes
 - **THEN** the place goes on
 
-#### Scenario: Opened again before the settle
+### Requirement: A finish of an elaboration's place is its close
 
-- **WHEN** the same scenario closes `elb-1` with the place's launch, and a new yes opens it before the place settles
-- **THEN** the place is closed
+`flume finish` of a place of an elaboration SHALL close it as a request does, once its agent is quiet or when forced. `--by <name>` SHALL give who closed it, and `--skip-later-stages` that no later stage runs. The finish SHALL record both. On a place of no elaboration `--skip-later-stages` SHALL be refused, and a finish SHALL do what it did.
+
+#### Scenario: A drive with no cloud
+
+- **WHEN** the scenario `elaborations: a finish is a close` finishes a place of `elb-1` whose stage draft delivers claims and waits on its round, with `--by ada --skip-later-stages`
+- **THEN** draft reads finished by ada, what waits is withdrawn, and the place ends with no later stage
+
+#### Scenario: A place of no elaboration
+
+- **WHEN** a caller finishes a place of no elaboration with `--skip-later-stages`, and then without it while `a@1` waits
+- **THEN** the first is refused and changes nothing, and after the second the place waits on the round of `a@1`
 
 ### Requirement: A close ends the talk
 
-A close SHALL end the running stage as its caller's forced finish does: its agent is ended whatever it does, and the stage ends finished, one that delivers claims too. The finish SHALL be recorded once, by whoever closed the elaboration. A stage that hibernates or was lost SHALL end with no agent to end (`a-conversation-ends-only-on-its-callers-finish`).
+A request to close SHALL end the running stage at once: its agent is ended whatever it does, and the stage ends finished, one that delivers claims too. The finish SHALL be recorded once, forced, with who closed the elaboration. A stage that hibernates or was lost SHALL end with no agent to end (`a-conversation-ends-only-on-its-callers-finish`).
 
 #### Scenario: A close while the agent works
 
@@ -146,24 +146,19 @@ After a close each later stage SHALL run in its order, but one that talks or del
 - **WHEN** the same scenario closes `elb-1` while the first stage `gather` runs, before `conclude`
 - **THEN** gather reads finished, conclude reads finished with no start, and publish runs
 
-### Requirement: A close from a canceled intent ends the place at once
+### Requirement: A close that runs no later stage ends the place at once
 
-Where the end of the intents closed an elaboration, and the intent that ended last was canceled or rejected, no later stage SHALL run and the place SHALL end dropped, naming the intent. Where that intent was done, the later stages SHALL run. The claim store's log up to the entry that the close names SHALL decide. Until it can be read the place SHALL wait, its agent ended, status giving the words.
+Where the close says that the later stages do not run, as after an intent that was canceled or rejected, none SHALL start, and the place SHALL end dropped once its agent ended. flume SHALL decide by its own `FinishRequested`, and SHALL ask no other tool why.
 
-#### Scenario: Canceled
+#### Scenario: A canceled intent
 
-- **WHEN** the scenario `elaborations: a canceled intent` closes `elb-1` by its intents, its one intent canceled
-- **THEN** the agent is ended, what waits is withdrawn, publish never starts, and the place ends dropped, naming the intent
+- **WHEN** the scenario `elaborations: a close that runs no later stage` closes `elb-1` with `runs_later_stages` false and `requested_by` null
+- **THEN** the agent is ended, what waits is withdrawn, publish never starts, and the place ends dropped with words that say so
 
-#### Scenario: Done, and opened again since
+#### Scenario: After a restart
 
-- **WHEN** the same scenario has the intent done at the entry of the close, and in progress again after it
-- **THEN** publish runs
-
-#### Scenario: The log cannot be read
-
-- **WHEN** the claim store cannot read the intent at one settle and can at the next
-- **THEN** the place waits with the words in status, and then ends
+- **WHEN** flume host stops after the finish is written, and starts again
+- **THEN** publish does not start, and the place ends dropped
 
 ### Requirement: A close keeps work that nobody committed
 

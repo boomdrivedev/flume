@@ -11,15 +11,6 @@ The boom profile SHALL give `BOOM_CORRELATION` with the id as the one variable o
 - **WHEN** the test `the_boom_profile_gives_the_variable_of_an_id` asks for the variables of `elb-1`, and then reads a round with the variable set in flume's own environment
 - **THEN** the profile gives `BOOM_CORRELATION=elb-1` alone, and the stand-in ran without it
 
-### Requirement: An intent's end is the newest act that ended it
-
-The boom profile SHALL give each act that ended or reopened an intent, done, canceled, rejected or reopened, with its entry in Boom's log, from the `boom intent show --json` that it reads.
-
-#### Scenario: Done and then reopened
-
-- **WHEN** the test `the_boom_profile_reads_an_intents_ends` has the stand-in show an intent done in entry 90 and reopened in entry 95, and another canceled in entry 91
-- **THEN** the read gives both acts of the first with their entries, and the cancel of the second
-
 ### Requirement: A repository that Boom does not serve
 
 The boom profile SHALL say whether Boom serves the repository's folder, as `boom query` finds it there on the place's drive, and SHALL refuse with boom's words where it does not.
@@ -91,7 +82,7 @@ The boom profile SHALL need the first boom whose `boom wait` takes `--correlatio
 
 ### Requirement: The profile is held to the pinned boom by the claim store scenarios
 
-The tree SHALL pin a boom that takes `--correlation`, and the tools layer SHALL hold the boom profile to the claim store's scenarios against it, over a scratch store of a scratch drive: a repository served, a round that waits and rounds that end in each way, a version withdrawn, the notes that a person sent, read after a position, and an intent read with its claims and the acts that ended it.
+The tree SHALL pin a boom that takes `--correlation`, and the tools layer SHALL hold the boom profile to the claim store's scenarios against it, over a scratch store of a scratch drive: a repository served, a round that waits and rounds that end in each way, a version withdrawn, the notes that a person sent, read after a position, and an intent read with its claims.
 
 #### Scenario: The claim store scenarios against boom
 
