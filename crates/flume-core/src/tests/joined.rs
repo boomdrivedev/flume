@@ -16,9 +16,9 @@ fn stores() -> (Stores, Arc<FakeDriveStores>) {
     )
 }
 
-/// The place before its stage's first start, with that start begun, and with
-/// its work dropped.
-fn states() -> Vec<HeldState> {
+/// The place before its stage's first start, with that start begun, with its
+/// work dropped, and with that start begun and two amendments kept.
+fn states() -> [HeldState; 4] {
     let mut begun = held();
     begun.stages[0].state = StageState::Begun;
     begun.stages[0].starts = 1;
@@ -66,7 +66,14 @@ fn states() -> Vec<HeldState> {
         of("a", None, by(AmendmentBy::Prompt)),
         of("b", Some("a".repeat(32)), by(AmendmentBy::Message)),
     ];
-    vec![held(), begun, dropped, amended]
+    [held(), begun, dropped, amended]
+}
+
+/// A place whose first stage's agent has begun, without an amendment and with
+/// two.
+fn at_work() -> [HeldState; 2] {
+    let [_, begun, _, amended] = states();
+    [begun, amended]
 }
 
 /// The differences between two states, each fact by its path.
@@ -136,8 +143,12 @@ fn a_change_to_a_state_read_leaves_the_kept_one_as_it_was() {
 fn an_agent_left_in_its_pane_reads_back_after_flume_host_starts_again() {
     // A conversation's end holds, of the agent that was let go, that flume
     // left what the terminal brought back in its pane.
+    at_work().into_iter().for_each(left_in_its_pane_reads_back);
+}
+
+fn left_in_its_pane_reads_back(mut held: HeldState) {
     let (stores, _) = stores();
-    let [_, mut held, _] = <[HeldState; 3]>::try_from(states()).expect("three states");
+    let amendments = held.amendments.clone();
     let id = held.place.id.clone();
     stores.put(&id, held.clone());
     held.stages[0].state = StageState::EndedShort;
@@ -160,6 +171,7 @@ fn an_agent_left_in_its_pane_reads_back_after_flume_host_starts_again() {
     });
     stores.restart();
     let held = stores.held(&id).expect("the place");
+    assert_eq!(held.amendments, amendments);
     let end = held.stages[0].end.as_ref().expect("its end");
     assert!(end.closed.is_some_and(|closed| closed.left_in_pane));
     assert!(!end.left_in_pane, "the stage's own end left none");
@@ -229,8 +241,14 @@ fn a_read_replaces_no_state_kept_meanwhile() {
 
 #[test]
 fn a_hibernated_session_that_its_caller_stopped_reads_back_stopped() {
+    at_work()
+        .into_iter()
+        .for_each(stopped_while_hibernated_reads_back);
+}
+
+fn stopped_while_hibernated_reads_back(mut held: HeldState) {
     let (stores, _) = stores();
-    let [_, mut held, _] = <[HeldState; 3]>::try_from(states()).expect("three states");
+    let amendments = held.amendments.clone();
     let id = held.place.id.clone();
     stores.put(&id, held.clone());
     held.stages[0].state = StageState::EndedShort;
@@ -265,6 +283,7 @@ fn a_hibernated_session_that_its_caller_stopped_reads_back_stopped() {
     });
     stores.restart();
     let held = stores.held(&id).expect("the place");
+    assert_eq!(held.amendments, amendments);
     let stage = &held.stages[0];
     let end = stage.end.as_ref().expect("its end");
     assert_eq!(end.closed, Some(closed(ClosedBy::Stopped)));

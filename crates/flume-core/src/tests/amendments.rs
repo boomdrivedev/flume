@@ -133,6 +133,10 @@ fn an_amendment_with_a_secret_or_a_path_is_refused_and_nothing_is_written() {
         }],
         ..amendment('a', None)
     };
+    let of_no_claim = Amendment {
+        claims: vec![],
+        ..amendment('a', None)
+    };
     let was = world.drive.events().len();
     for (given, reason, value) in [
         (words(TOKEN), NotKept::SecretInWords, TOKEN),
@@ -143,6 +147,7 @@ fn an_amendment_with_a_secret_or_a_path_is_refused_and_nothing_is_written() {
         (change(&secret), NotKept::SecretInChange, &secret),
         (change(path), NotKept::PathInChange, path),
         (claimed, NotKept::Other, path),
+        (of_no_claim, NotKept::Other, "Lock the file"),
         (amendment('b', Some('c')), NotKept::Follows, "Lock the file"),
     ] {
         let told = engine.amend(&id, &given).expect("an answer");
