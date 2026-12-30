@@ -3041,18 +3041,28 @@ fn a_drop_takes_back_a_talks_drafts(_: &()) -> Outcome {
 
 fn an_earlier_place_with_unread_ends_holds_no_drafts(_: &()) -> Outcome {
     let world = World::new();
-    let first = drafting_in(&world, paper(false), Some(ELABORATION))?;
+    world.bind_claims();
+    declaring(&world, vec![paper(false)]);
+    // Its ends go to a reader whom no pane holds, so nobody reads them.
+    let owed = Launch {
+        recipients: vec!["ops".into()],
+        ..cache_of("paper", Some(ELABORATION))
+    };
+    launched(&world.engine.launch(&owed))?;
+    let first = World::id("paper", "cache");
+    world.settle(&first);
     lost_in_its_turn(&world, &first, "draft", &draft_of(1))?;
     dropped_now(&world, &first)?;
     world.settle(&first);
-    let phase = world.held(&first).map(|held| held.phase);
-    ensure!(
-        matches!(phase, Some(Phase::Tidied { .. })),
-        "the first place, whose end nobody read: {phase:?}"
+    ensure_eq!(
+        super::end_delivery::kept_pending_for(&world)?,
+        vec!["ops"],
+        "whom the first place's document waits on"
     );
 
     let again = Launch {
         name: "again".into(),
+        id: Some("fedcba9876543210fedcba9876543210".into()),
         ..cache_of("paper", Some(ELABORATION))
     };
     launched(&world.engine.launch(&again))?;
@@ -3063,6 +3073,11 @@ fn an_earlier_place_with_unread_ends_holds_no_drafts(_: &()) -> Outcome {
         Some(StageState::Begun),
         "draft of the second place"
     );
+    // Still at work, so what it proposed is a draft, on no round yet.
+    let start = stage_of(&world, &id, "draft")?.start.ok_or("no start")?;
+    world
+        .terminal
+        .set_state(&start.identity, AgentState::Working);
     world.answers(&id, FakeClaimStore::waiting(&["b@1"]));
     ensure_eq!(taken_back(&world, &id)?, vec!["b@1"], "what the drop took");
     Ok(())
@@ -4969,7 +4984,6 @@ fn a_commands_retry_of_a_talk_that_sleeps(_: &()) -> Outcome {
                 Some(StageState::WaitingForRoom),
                 "draft while the host has no room"
             );
-            world.host.set_bound(None);
         }
         let left = match retried(&world, &id, None) {
             Answer::Acted { left, .. } => left,
@@ -4984,6 +4998,9 @@ fn a_commands_retry_of_a_talk_that_sleeps(_: &()) -> Outcome {
             }),
             "the session that the answer says was left"
         );
+        // The start waits for the room that the resume waited for.
+        world.host.set_bound(None);
+        world.settle(&id);
         let start = stage_of(&world, &id, "draft")?.start.ok_or("no start")?;
         ensure_eq!(
             (&start.identity, start.start_record.session.as_deref()),
