@@ -55,15 +55,15 @@ pub struct WatchBegun {
     pub at_once: usize,
 }
 
-/// What flume host did for a place that woke, in the place's own task.
+/// How far a settle of a place in its own task went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Woken {
-    /// It settled the place.
-    Settled,
-    /// It read the folder of a place that is over and kept for what lies
-    /// there, and settled nothing, since something still keeps it. `changed`
-    /// where what keeps it is not what was held.
-    Kept { changed: bool },
+pub enum Settled {
+    /// It took each step that the place allowed.
+    Whole,
+    /// It ended at its first step, the read of the folder of a place that is
+    /// over and kept for what lies there, since something still keeps it.
+    /// `changed` where what keeps it is not what was held.
+    AtFirstStep { changed: bool },
 }
 
 /// An engine's hold on one place's settle, which lets go of the host's
@@ -238,16 +238,19 @@ impl Engine {
     /// over (flume-host-decides-each-places-events-in-turn).
     /// The room that it frees wakes the seats' own queue, which starts what
     /// waits, so it looks over no other place for that.
-    /// A place that is over and kept for what lies in its folder costs one
-    /// read of that folder, and is settled only where the read shows nothing
-    /// left to keep it ([`Engine::still_kept`]).
-    pub fn settle_beside(&self, id: &PlaceId) -> Option<Woken> {
+    /// The first step for a place that is over and kept for what lies in its
+    /// folder is one read of that folder. Where something still keeps the
+    /// place, the settle ends there and reads nothing else; where nothing does,
+    /// it goes on to the tidy ([`Engine::still_kept`]).
+    pub fn settle_beside(&self, id: &PlaceId) -> Option<Settled> {
         let settling = self.settling(id, false)?;
+        // Before the first read, so what moves the place meanwhile wakes it.
+        self.store.wakes().settles(id, self.host.now());
         if let Some(changed) = self.still_kept(id) {
-            return Some(Woken::Kept { changed });
+            return Some(Settled::AtFirstStep { changed });
         }
         self.settle_held(id, Some(settling), Tells::Everyone);
-        Some(Woken::Settled)
+        Some(Settled::Whole)
     }
 
     /// Ends the watch's settle `begun` once each place it read pending is

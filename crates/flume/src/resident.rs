@@ -121,7 +121,7 @@
 use crate::commands::{Build, BuildOver};
 use crate::host::files;
 use crate::kept_status::{Changes, Named};
-use flume_core::{ClaimsAt, QueueChanges, Woken};
+use flume_core::{ClaimsAt, QueueChanges, Settled};
 use flume_seams::{
     AgentEnd, CommittedDeliveries, DriveStore, DriveStores, Ends, Halted, HostRecords,
     NoHostRecords, PlaceId, Seconds, HOST_STORE,
@@ -880,8 +880,8 @@ impl Watch {
     /// settle that ran says so once it ends, naming the place, so a reader
     /// of flume host's lines knows the place's steps are taken. A settle
     /// that found no file free gives its turn back, and is tried again after
-    /// a wait. A place that is over and kept for what lies in its folder is
-    /// read there in the same turn and not settled, and says nothing.
+    /// a wait. One that ended at its first step, since its folder still keeps
+    /// the place, says nothing.
     fn begin(&self, id: PlaceId, began: Began, stepped: flume_core::Stepped) {
         let (settlings, build, tasks, say) = (
             self.settlings.clone(),
@@ -922,15 +922,15 @@ impl Watch {
                     }
                 }
                 (short, pause) = (None, AGAIN);
-                // One that another command's settle held did nothing, and a
-                // place that its folder still keeps as it did is as it was.
-                let same = Woken::Kept { changed: false };
+                // One that another command's settle held did nothing, and one
+                // that ended at its first step can leave the place as it was.
+                let same = Settled::AtFirstStep { changed: false };
                 if !matches!(&settled, Ok(Ok(did)) if did.is_none_or(|did| did == same)) {
                     changes.tell([Named::Place(id.0.clone())]);
                 }
                 drop(turn);
                 match &settled {
-                    Ok(Ok(Some(Woken::Settled))) => {
+                    Ok(Ok(Some(Settled::Whole))) => {
                         say(&format!("settled {id} in its own task"));
                     }
                     Ok(Ok(_)) => {}
@@ -8443,7 +8443,7 @@ mod tests {
     /// The settling spec's scenarios "Five minutes of a kept place" and "A
     /// kept place whose tidy is asked".
     #[test]
-    fn a_kept_place_costs_one_read_of_its_folder_a_minute_and_no_settle() {
+    fn a_kept_places_settle_each_minute_ends_at_its_first_step() {
         use flume_conformance::engine::world::REPOSITORY;
         use flume_seams::{Holds, Kept, Phase};
         let (world, spring, _) = two_trains(true);
@@ -8483,6 +8483,7 @@ mod tests {
                 let of_it = format!("read {location}");
                 read.iter().filter(|line| **line == of_it).count()
             };
+            // Each settle that went past its first step says so.
             let settles = |id| settled(&lines, id);
             world.place.log.clear();
             let before = (settles(&works), settles(&spring));
@@ -8515,10 +8516,10 @@ mod tests {
             let tidied = world.engine().tidy(Some(asked));
             assert!(tidied.refusal().is_none(), "{tidied:?}");
             assert!(!world.place.exists(other), "at once, as its tidy is asked");
-            assert!(world.place.exists(folder), "until its minute's read");
+            assert!(world.place.exists(folder), "until its minute's settle");
             world.host.advance(60);
             pass(&watch).await;
-            assert_eq!(settles(emptied), 1, "its folder is empty");
+            assert_eq!(settles(emptied), 1, "it goes on to the tidy");
             assert!(!world.place.exists(folder), "gone within the minute");
         });
     }

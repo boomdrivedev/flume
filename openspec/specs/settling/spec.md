@@ -498,18 +498,19 @@ at work and for work that is over
 - **WHEN** the unit test `a_minute_with_no_event_settles_no_place_with_no_agent_at_work` holds two base places, a place whose entry is in the merge queue, one that waits on its caller and one whose agent works, their merge queue heard, and three minutes pass with no event
 - **THEN** each minute settles the place whose agent works and no other, and reads the events of no other
 
-### Requirement: A place that its folder keeps costs one read a minute
+### Requirement: The settle of a place that its folder keeps ends at its first step
 
 While a place is over and kept for what lies in its folder, flume host SHALL
-read that folder once a minute, SHALL record what keeps it where that changed,
-and SHALL NOT settle the place. It SHALL settle it where the read shows nothing
-left to keep it. A tidy that somebody asks for SHALL settle it at once
+settle it once a minute, and that settle's first step SHALL be one read of the
+folder. Where something still keeps the place, the settle SHALL record what
+does, if that changed, and end there. Where nothing does, it SHALL go on to the
+tidy. A tidy that somebody asks for SHALL settle the place at once
 (a-settle-reads-only-the-places-where-something-is-pending).
 
 #### Scenario: Five minutes of a kept place
 
-- **WHEN** the unit test `a_kept_place_costs_one_read_of_its_folder_a_minute_and_no_settle` holds two places kept for a file nobody committed, five minutes pass while other places settle, then the file is another one, and then the folder is empty
-- **THEN** each folder is read five times and neither place settles, the place's state names the other file with no settle, and the place is gone within the minute after its folder is empty
+- **WHEN** the unit test `a_kept_places_settle_each_minute_ends_at_its_first_step` holds two places kept for a file nobody committed, five minutes pass while other places settle, then the file is another one, and then the folder is empty
+- **THEN** each folder is read five times and no settle of either place goes past its first step, the place's state names the other file by such a settle too, and the place is gone within the minute after its folder is empty
 
 #### Scenario: A kept place whose tidy is asked
 

@@ -30,9 +30,10 @@
 //! The end of a dropped place whose launch the drive offers at a newer lease
 //! removes no branch, of whatever kind the place is: the newer lease goes on
 //! from it (a-launch-granted-again-starts-from-its-base).
-//! While a place is kept for what lies in its folder, flume host reads that
-//! folder once a minute and settles nothing of the place, until the read shows
-//! nothing left to keep it (a-settle-reads-only-the-places-where-something-is-pending).
+//! While a place is kept for what lies in its folder, flume host settles it once
+//! a minute, and that settle ends at its first step, the read of that folder,
+//! until the read shows nothing left to keep the place
+//! (a-settle-reads-only-the-places-where-something-is-pending).
 //! Nothing is removed while the merge queue cannot be read. Every hold
 //! of its starts ends before anything of it is removed, and an end that
 //! leaves a process keeps it, named with the host's words
@@ -130,11 +131,12 @@ impl Engine {
         Answer::Tidied { tidy }
     }
 
-    /// Reads the folder of the place `id` where it is over and kept for what
-    /// lies there, and nothing else of it is left to do: whether what keeps it
-    /// changed, which is recorded, while something keeps it. None for any other
-    /// place, and where the read shows nothing left to keep it, so the place is
-    /// to be settled. A folder that cannot be read keeps the place, named so,
+    /// The first step of flume host's settle of the place `id`: it reads the
+    /// place's folder where the place is over and kept for what lies there, and
+    /// nothing else of it is left to do. Gives whether what keeps it changed,
+    /// which is recorded, while something keeps it, and the settle ends there.
+    /// None for any other place, and where the read shows nothing left to keep
+    /// it, so the settle goes on. A folder that cannot be read keeps the place, named so,
     /// and its next settle tries again
     /// (a-settle-reads-only-the-places-where-something-is-pending,
     /// flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
@@ -155,7 +157,6 @@ impl Engine {
         }
         let place = &held.place;
         let seam = self.bound(place).ok()?.place;
-        self.store.wakes().settles(id, self.host.now());
         let why = if place.standing_role() {
             self.checkouts_hold(place, seam.as_ref())?
         } else {
