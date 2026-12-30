@@ -121,7 +121,7 @@
 use crate::commands::{Build, BuildOver};
 use crate::host::files;
 use crate::kept_status::{Changes, Named};
-use flume_core::{ClaimsAt, QueueChanges};
+use flume_core::{ClaimsAt, QueueChanges, Woken};
 use flume_seams::{
     AgentEnd, CommittedDeliveries, DriveStore, DriveStores, Ends, Halted, HostRecords,
     NoHostRecords, PlaceId, Seconds, HOST_STORE,
@@ -880,7 +880,8 @@ impl Watch {
     /// settle that ran says so once it ends, naming the place, so a reader
     /// of flume host's lines knows the place's steps are taken. A settle
     /// that found no file free gives its turn back, and is tried again after
-    /// a wait.
+    /// a wait. A place that is over and kept for what lies in its folder is
+    /// read there in the same turn and not settled, and says nothing.
     fn begin(&self, id: PlaceId, began: Began, stepped: flume_core::Stepped) {
         let (settlings, build, tasks, say) = (
             self.settlings.clone(),
@@ -905,7 +906,7 @@ impl Watch {
                 let (place, build, given) = (id.clone(), build.clone(), stepped.clone());
                 let settled = core(&tasks, move || {
                     let core = build()?.with_stepped(given);
-                    Ok::<_, String>(core.settle_beside(&place).is_some())
+                    Ok::<_, String>(core.settle_beside(&place))
                 })
                 .await;
                 if let Err(words) | Ok(Err(words)) = &settled {
@@ -921,19 +922,23 @@ impl Watch {
                     }
                 }
                 (short, pause) = (None, AGAIN);
-                // One that another command's settle held did nothing.
-                if !matches!(settled, Ok(Ok(false))) {
+                // One that another command's settle held did nothing, and a
+                // place that its folder still keeps as it did is as it was.
+                let same = Woken::Kept { changed: false };
+                if !matches!(&settled, Ok(Ok(did)) if did.is_none_or(|did| did == same)) {
                     changes.tell([Named::Place(id.0.clone())]);
                 }
                 drop(turn);
                 match &settled {
-                    Ok(Ok(true)) => say(&format!("settled {id} in its own task")),
-                    Ok(Ok(false)) => {}
+                    Ok(Ok(Some(Woken::Settled))) => {
+                        say(&format!("settled {id} in its own task"));
+                    }
+                    Ok(Ok(_)) => {}
                     Err(words) | Ok(Err(words)) => {
                         say(&format!("the settle of {id} was not asked: {words}"));
                     }
                 }
-                if !matches!(settled, Ok(Ok(true))) {
+                if !matches!(settled, Ok(Ok(Some(_)))) {
                     owed.lock()
                         .unwrap_or_else(|held| held.into_inner())
                         .insert(id.clone());
@@ -8432,6 +8437,89 @@ mod tests {
                 vec![format!("refs_held {REPOSITORY}")],
                 "one read of the repository"
             );
+        });
+    }
+
+    /// The settling spec's scenarios "Five minutes of a kept place" and "A
+    /// kept place whose tidy is asked".
+    #[test]
+    fn a_kept_place_costs_one_read_of_its_folder_a_minute_and_no_settle() {
+        use flume_conformance::engine::world::REPOSITORY;
+        use flume_seams::{Holds, Kept, Phase};
+        let (world, spring, _) = two_trains(true);
+        let holds = |file: &str| Holds {
+            untracked: vec![file.into()],
+            ..Holds::default()
+        };
+        let kept = ["emptied", "asked"].map(|name| {
+            let id = works_on(&world, REPOSITORY, "spring", name);
+            let location = world.held(&id).expect("the work").place.location;
+            world.place.set_holds(&location, holds("scratch.txt"));
+            let dropped = world.engine().drop_place(&id, true);
+            assert!(dropped.refusal().is_none(), "{dropped:?}");
+            world.settle(&id);
+            (id, location)
+        });
+        let of = world.clone();
+        let keeps = move |id: &flume_seams::PlaceId, file: &str| {
+            let phase = of.held(id).expect("the kept place").phase;
+            assert!(
+                matches!(&phase, Phase::Over { kept: Some(Kept::Holds { holds }), .. }
+                    if holds.untracked == [file]),
+                "{phase:?}"
+            );
+        };
+        for (id, _) in &kept {
+            keeps(id, "scratch.txt");
+        }
+        let works = works_on(&world, REPOSITORY, "spring", "works");
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch).await;
+            hears_first(&watch, &[REPOSITORY, OTHER]).await;
+            let reads = |location: &str| {
+                let read = world.place.log.of("read");
+                let of_it = format!("read {location}");
+                read.iter().filter(|line| **line == of_it).count()
+            };
+            let settles = |id| settled(&lines, id);
+            world.place.log.clear();
+            let before = (settles(&works), settles(&spring));
+            for minute in 1..=5 {
+                // The host looks, and other places settle, within the minute.
+                for _ in 0..3 {
+                    world.host.advance(20);
+                    hears(&watch, REPOSITORY, "train/spring").await;
+                    settles_end(&watch).await;
+                    pass(&watch).await;
+                }
+                for (id, location) in &kept {
+                    assert_eq!(reads(location), minute, "{id} in minute {minute}");
+                    assert_eq!(settles(id), 0, "{id} in minute {minute}");
+                }
+            }
+            assert!(settles(&works) >= before.0 + 5, "the place at work");
+            assert!(settles(&spring) >= before.1 + 15, "the base place");
+
+            // What keeps it is another file now, and its state names that one.
+            let [(emptied, folder), (asked, other)] = &kept;
+            world.place.set_holds(folder, holds("notes.txt"));
+            world.host.advance(60);
+            pass(&watch).await;
+            keeps(emptied, "notes.txt");
+            assert_eq!(settles(emptied), 0, "it holds a file still");
+
+            world.place.set_holds(folder, Holds::default());
+            world.place.set_holds(other, Holds::default());
+            let tidied = world.engine().tidy(Some(asked));
+            assert!(tidied.refusal().is_none(), "{tidied:?}");
+            assert!(!world.place.exists(other), "at once, as its tidy is asked");
+            assert!(world.place.exists(folder), "until its minute's read");
+            world.host.advance(60);
+            pass(&watch).await;
+            assert_eq!(settles(emptied), 1, "its folder is empty");
+            assert!(!world.place.exists(folder), "gone within the minute");
         });
     }
 

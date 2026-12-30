@@ -490,13 +490,31 @@ A place can hold a stall of a move that it waits on no more, as one does that an
 
 The clock SHALL ring for a place a minute after its last settle began while
 something is pending on it that nothing tells flume host of, as for an agent
-at work and for work that is over and kept
+at work and for work that is over
 (a-settle-reads-only-the-places-where-something-is-pending).
 
 #### Scenario: A minute with no event
 
 - **WHEN** the unit test `a_minute_with_no_event_settles_no_place_with_no_agent_at_work` holds two base places, a place whose entry is in the merge queue, one that waits on its caller and one whose agent works, their merge queue heard, and three minutes pass with no event
 - **THEN** each minute settles the place whose agent works and no other, and reads the events of no other
+
+### Requirement: A place that its folder keeps costs one read a minute
+
+While a place is over and kept for what lies in its folder, flume host SHALL
+read that folder once a minute, SHALL record what keeps it where that changed,
+and SHALL NOT settle the place. It SHALL settle it where the read shows nothing
+left to keep it. A tidy that somebody asks for SHALL settle it at once
+(a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: Five minutes of a kept place
+
+- **WHEN** the unit test `a_kept_place_costs_one_read_of_its_folder_a_minute_and_no_settle` holds two places kept for a file nobody committed, five minutes pass while other places settle, then the file is another one, and then the folder is empty
+- **THEN** each folder is read five times and neither place settles, the place's state names the other file with no settle, and the place is gone within the minute after its folder is empty
+
+#### Scenario: A kept place whose tidy is asked
+
+- **WHEN** the same test empties the folder of the second place and asks for its tidy
+- **THEN** that place is gone at once
 
 ### Requirement: A word that an agent left settles its place at once
 
