@@ -516,6 +516,8 @@ impl Engine {
         let waiting = waiting_now(held, count);
         status.line = Engine::place_line(held, own.change.as_ref(), own.asking, count, None);
         status.waits_on = waits_on(held, &status.line.state, count);
+        let on_queue = status.waits_on == Some(crate::WaitsOn::MergeQueue);
+        status.merge_queue_unreached_since = on_queue.then(|| self.merge_queue_away()).flatten();
         status.stalled = waiting.as_ref().is_some_and(|waiting| waiting.stalled);
         status.waiting_on = waiting.map(|waiting| waiting.on);
         status.on_branch = on_branch;
@@ -941,6 +943,7 @@ impl Engine {
             stalled: false,
             answer_take: crate::answer_takes::answer_take(held),
             waits_on_session: session_wait(held),
+            merge_queue_unreached_since: None,
             priority: held.priority,
             priority_from: held.priority_from.clone(),
             stream: place.stream.clone(),

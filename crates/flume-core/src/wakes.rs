@@ -167,8 +167,9 @@ struct Memory {
     unread: Option<BTreeSet<String>>,
     /// The repositories whose merge queue the standing subscription read.
     hears: BTreeSet<String>,
-    /// Whether the merge queue could not be reached at the last try.
-    away: bool,
+    /// Since when the merge queue cannot be reached: the first try that did not
+    /// reach it, with none since that did.
+    away: Option<Seconds>,
     /// When the merge queue of each repository was last heard before its
     /// subscription ended, or was reached again after it was away.
     back: BTreeMap<String, Seconds>,
@@ -358,7 +359,7 @@ impl Memory {
     fn hears_for(&self, held: &HeldState) -> Hears {
         Hears {
             queue: self.hears.contains(&held.place.repository),
-            away: self.away && !self.hears.contains(&held.place.repository),
+            away: self.away.is_some() && !self.hears.contains(&held.place.repository),
             back: self.back.get(&held.place.repository).copied(),
             claims: claims_at(held).is_some_and(|at| self.claims.contains_key(&at)),
         }
@@ -902,11 +903,15 @@ impl Engine {
     /// places wait for its first reading once it is back
     /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription,
     /// a-settle-reads-only-the-places-where-something-is-pending).
-    pub fn hears_none(&self, reached: bool) {
+    ///
+    /// True where the merge queue went away or is reached again, which the status
+    /// of each place that waits for it says.
+    pub fn hears_none(&self, reached: bool) -> bool {
         let now = self.host.now();
         let mut memory = self.store.wakes().lock();
         let heard = std::mem::take(&mut memory.hears);
-        let was_away = std::mem::replace(&mut memory.away, !reached);
+        let was_away = memory.away.is_some();
+        memory.away = (!reached).then(|| memory.away.unwrap_or(now));
         let Memory { places, back, .. } = &mut *memory;
         for entry in places.values_mut() {
             let repository = &entry.held.place.repository;
@@ -918,6 +923,12 @@ impl Engine {
                 entry.time = Time::Unknown;
             }
         }
+        was_away == reached
+    }
+
+    /// Since when the merge queue cannot be reached; none where it is.
+    pub(crate) fn merge_queue_away(&self) -> Option<Seconds> {
+        self.store.wakes().lock().away
     }
 
     /// The settle of `place` that runs left something that no event tells of, so

@@ -1085,11 +1085,14 @@ impl Settles for Watch {
     async fn hears_none(&self, reached: bool) {
         let build = self.build.clone();
         let hears_none = move || build().map(|core| core.hears_none(reached));
-        let said = core(&self.tasks, hears_none).await;
-        if let Err(words) | Ok(Err(words)) = said {
-            (self.say)(&format!(
+        match core(&self.tasks, hears_none).await {
+            // The status of each place that waits for it says so. It is made
+            // from memory, so no place is read again.
+            Ok(Ok(true)) => self.changes.tell([Named::Host]),
+            Ok(Ok(false)) => {}
+            Err(words) | Ok(Err(words)) => (self.say)(&format!(
                 "the end of the merge queue's subscription was not taken in: {words}"
-            ));
+            )),
         }
     }
 
@@ -8201,6 +8204,18 @@ mod tests {
                 .filter_map(|id| parts.places[id].place())
                 .collect();
             assert_eq!(moved, vec![&spring]);
+
+            // A merge queue that goes away, and one that is back, name the host
+            // once each, and a further try that reaches nothing names nothing.
+            let changes = Changes::default();
+            let watch = watch.telling(changes.clone());
+            for (reached, tells) in [(true, false), (false, true), (false, false), (true, true)] {
+                let before = changes.mark();
+                watch.hears_none(reached).await;
+                let expected = tells.then_some(Named::Host);
+                let named = changes.since(before);
+                assert_eq!(named, expected.into_iter().collect(), "reached {reached}");
+            }
 
             // A pass names the host, and no place of its own.
             let changes = Changes::default();

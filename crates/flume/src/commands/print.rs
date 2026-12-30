@@ -827,6 +827,11 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if let Some(wait) = &place.waits_on_session {
         lines.push(session_wait_line(wait));
     }
+    if let Some(since) = place.merge_queue_unreached_since {
+        lines.push(format!(
+            "  waits on the merge queue, which cannot be reached since {since}"
+        ));
+    }
     if let Some(role) = &place.role {
         lines.push(format!("  the run of {role}"));
     }
@@ -7115,6 +7120,7 @@ mod tests {
             stalled: false,
             answer_take: None,
             waits_on_session: None,
+            merge_queue_unreached_since: None,
             priority: 0,
             priority_from: PriorityHeld::default(),
             stream: StreamHeld {
@@ -7430,6 +7436,21 @@ mod tests {
         assert!(place_lines(&unread).contains(
             &"  talk waits for its conversation to end: flume cannot read whether a process runs it: the host's processes cannot be listed".to_string()
         ));
+    }
+
+    #[test]
+    fn a_place_says_since_when_its_merge_queue_cannot_be_reached() {
+        let says = |lines: Vec<String>| {
+            let mut lines = lines.into_iter();
+            lines.find(|line| line.contains("cannot be reached"))
+        };
+        let away = PlaceStatus {
+            merge_queue_unreached_since: Some(54_000),
+            ..a_place()
+        };
+        let line = "  waits on the merge queue, which cannot be reached since 54000";
+        assert_eq!(says(place_lines(&away)).as_deref(), Some(line));
+        assert_eq!(says(place_lines(&a_place())), None);
     }
 
     #[test]

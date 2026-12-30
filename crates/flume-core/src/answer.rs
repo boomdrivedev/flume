@@ -695,6 +695,12 @@ pub struct PlaceStatus {
     /// and since when it waits; none where no stage waits so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_on_session: Option<SessionWait>,
+    /// Since when flume host cannot reach the merge queue, for a place that
+    /// waits on it; none where the place waits on anything else or on nobody,
+    /// and while the merge queue is reached
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_queue_unreached_since: Option<Seconds>,
     /// The place's priority, its caller's.
     #[serde(default)]
     pub priority: i64,
