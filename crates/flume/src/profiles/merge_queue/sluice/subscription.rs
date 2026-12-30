@@ -268,11 +268,12 @@ impl Drop for Held {
 }
 
 /// Connects to `socket` and says hello, then asks a subscription. It tells
-/// `heard` whether anything answers there, as each ask of a settle needs too.
+/// `heard` whether anything answers there, as each ask of a settle needs too:
+/// one that takes the connection and says nothing within [`HELLO_WAIT`] answers
+/// no ask either.
 async fn connect(socket: &Path, heard: &Heard) -> Result<Held, String> {
-    let stream = UnixStream::connect(socket).await;
-    heard.reaches(stream.is_ok());
-    let stream = stream.map_err(|error| {
+    let stream = UnixStream::connect(socket).await.map_err(|error| {
+        heard.reaches(false);
         format!(
             "sluice host answers on no socket at {} ({error})",
             socket.display()
@@ -286,8 +287,9 @@ async fn connect(socket: &Path, heard: &Heard) -> Result<Held, String> {
         read: BTreeMap::new(),
     };
     held.send(&crate::version::hello()).await?;
-    let named = tokio::time::timeout(HELLO_WAIT, held.lines.next_line())
-        .await
+    let named = tokio::time::timeout(HELLO_WAIT, held.lines.next_line()).await;
+    heard.reaches(named.is_ok());
+    let named = named
         .map_err(|_| {
             format!(
                 "sluice host gave no answer to flume's hello within {} seconds",
@@ -603,6 +605,43 @@ pub(crate) mod tests {
             "{words}"
         );
         assert!(heard.is_away(), "nothing answers there");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// merge-queue-profile's "A merge queue that takes connections and says
+    /// nothing": it counts as away, and as reached again once it answers.
+    #[tokio::test(start_paused = true)]
+    async fn a_hello_with_no_answer_counts_the_merge_queue_as_away() {
+        let dir = scratch("hung");
+        let socket = dir.join("h.sock");
+        // Each connection waits at it, and nobody takes one.
+        let hung = UnixListener::bind(&socket).expect("the stand-in's socket");
+        let (_follow, following) = watch::channel(BTreeSet::from(["/repository".to_string()]));
+        let heard = Arc::new(Heard::default());
+        let words = Subscription::at(socket.clone())
+            .hold(following.clone(), heard.clone(), CancellationToken::new())
+            .await;
+        assert!(words.contains("gave no answer to flume's hello"), "{words}");
+        assert!(heard.is_away(), "it answers no ask");
+        drop(hung);
+        std::fs::remove_file(&socket).expect("its socket's file");
+
+        tokio::time::resume();
+        let (send, mut received, server) = stand_in(&socket).await;
+        let holding = {
+            let heard = heard.clone();
+            tokio::spawn(async move {
+                Subscription::at(socket)
+                    .hold(following, heard, CancellationToken::new())
+                    .await
+            })
+        };
+        assert_eq!(next(&mut received).await, crate::version::hello());
+        assert_eq!(next(&mut received).await, json!({"ask": "subscribe"}));
+        assert!(!heard.is_away(), "it answered the hello");
+        drop(send);
+        let _ = server.await;
+        let _ = holding.await;
         let _ = std::fs::remove_dir_all(&dir);
     }
 

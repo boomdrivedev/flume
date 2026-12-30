@@ -613,6 +613,11 @@ pub async fn run<S: Settles, Q: Subscribes>(
                 }
                 _ = at(gathered) => {
                     gathered = None;
+                    // First, so the first readings of a merge queue that is
+                    // reached again are not taken for heard before it was.
+                    if let Some(reached) = heard.ended() {
+                        settles.hears_none(reached).await;
+                    }
                     let moves = heard.take();
                     if !moves.is_empty() {
                         if let Err(words) = settles.heard(&moves).await {
@@ -8890,20 +8895,37 @@ mod tests {
             let stall =
                 |end: &flume_seams::EndHeld| matches!(end.of, flume_seams::EndOf::Stall { .. });
             assert!(ends.iter().any(stall), "{ends:?}");
-            // Once the subscription ended nobody hears its merge queue.
+            // Once the subscription ended nobody hears its merge queue, and the
+            // first reading of the next one has that long to come.
             watch.hears_none(true).await;
-            for _ in 0..2 {
-                world.host.advance(60);
+            for seconds in [75, 60] {
+                world.host.advance(seconds);
                 pass(&watch).await;
             }
             assert_eq!(counts(), [5, 7], "each minute");
         });
     }
 
+    /// The resident's own loop over `watch` and `queue`, which looks and holds
+    /// its subscription again each `every`, in a task of its own.
+    fn resides(
+        watch: Arc<Watch>,
+        queue: &Driven,
+        every: Duration,
+        tasks: &Tasks,
+    ) -> tokio::task::JoinHandle<()> {
+        let (tasks, queue) = (tasks.clone(), queue.clone());
+        tokio::spawn(async move {
+            let ends = begin(&*watch, &quiet()).await;
+            let told = Changes::default();
+            run(&*watch, queue, every, told, ends, &tasks, quiet()).await
+        })
+    }
+
     /// The first reading of a subscription, held again after one that broke
-    /// among them, settles each base place once, over the resident's own loop;
-    /// and each repository whose base places all have work on them is
-    /// followed.
+    /// among them, settles each base place once, over the resident's own loop,
+    /// though each rested for longer than a minute as it broke; and each
+    /// repository whose base places all have work on them is followed.
     #[test]
     fn a_subscription_held_again_settles_each_base_place_once() {
         use flume_conformance::engine::world::REPOSITORY;
@@ -8912,19 +8934,15 @@ mod tests {
             let (say, lines) = kept_lines();
             let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
             let queue = Driven::default();
-            let running = {
-                let (tasks, queue) = (tasks.clone(), queue.clone());
-                tokio::spawn(async move {
-                    let ends = begin(&watch, &quiet()).await;
-                    let (second, told) = (Duration::from_secs(1), Changes::default());
-                    run(&watch, queue, second, told, ends, &tasks, quiet()).await
-                })
-            };
+            let running = resides(Arc::new(watch), &queue, Duration::from_secs(1), &tasks);
             let settles = || (settled(&lines, &spring), settled(&lines, &summer));
             let follows = || queue.follows.lock().unwrap().last().cloned();
             let both = Some(BTreeSet::from([REPOSITORY.to_string(), OTHER.to_string()]));
             assert!(until(|| follows() == both).await, "{:?}", follows());
             assert!(until(|| settles() == (2, 2)).await, "{:?}", settles());
+            world.host.advance(120);
+            sleep(Duration::from_millis(1500)).await;
+            assert_eq!(settles(), (2, 2), "two minutes heard");
             queue.end.notify_one();
             assert!(until(|| settles() == (3, 3)).await, "{:?}", settles());
             assert_eq!(*queue.holds.lock().unwrap(), 2, "held again");
@@ -9334,12 +9352,17 @@ mod tests {
             let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
             settled_down(&world, &watch).await;
             let counts = || [&spring, &held, &summer].map(|id| settled(&lines, id));
+            // Each rests for longer than a minute, but the one with a take.
+            minutes_pass(&world, &watch, 2, |_| ()).await;
+            let before = counts();
             world.queue.unreadable("nothing answers");
             // The subscription ended, and the next try reaches nothing.
             watch.hears_none(true).await;
+            pass(&watch).await;
+            assert_eq!(counts(), before, "as the subscription ends");
             minutes_pass(&world, &watch, 1, |_| ()).await;
+            assert_eq!(counts(), before, "until the next try");
             watch.hears_none(false).await;
-            let before = counts();
             minutes_pass(&world, &watch, 5, |minute| {
                 assert_eq!(counts(), before, "minute {minute}");
             })
@@ -9362,6 +9385,111 @@ mod tests {
         });
     }
 
+    /// The settling spec's scenario "Only the subscription is gone": the merge
+    /// queue answers each ask, and each subscription held again ends before its
+    /// first reading.
+    #[test]
+    fn a_merge_queue_that_answers_and_is_not_heard_settles_its_places_each_minute() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, summer) = two_trains(false);
+        let held = a_held_landing(&world, "main", "held");
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            settled_down(&world, &watch).await;
+            let counts = || [&spring, &held, &summer].map(|id| settled(&lines, id));
+            minutes_pass(&world, &watch, 2, |_| ()).await;
+            let before = counts();
+            for minute in 0..5 {
+                watch.hears_none(true).await;
+                minutes_pass(&world, &watch, 1, |_| ()).await;
+                let settles = before.map(|before| before + minute);
+                assert_eq!(counts(), settles, "after minute {}", minute + 1);
+            }
+            hears_first(&watch, &[REPOSITORY, OTHER]).await;
+            let heard = before.map(|before| before + 5);
+            assert_eq!(counts(), heard, "it is heard again");
+            minutes_pass(&world, &watch, 2, |_| ()).await;
+            assert_eq!(counts(), heard, "and none settles for it");
+        });
+    }
+
+    /// The settling spec's scenario "A time that comes while it is away": a
+    /// place whose landing its merge queue holds stalls at its time.
+    #[test]
+    fn a_time_that_comes_settles_a_place_whose_merge_queue_is_away() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, _, _) = two_trains(false);
+        let held = a_held_landing(&world, "main", "held");
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch).await;
+            hears_first(&watch, &[REPOSITORY, OTHER]).await;
+            world.queue.unreadable("nothing answers");
+            watch.hears_none(true).await;
+            watch.hears_none(false).await;
+            let before = settled(&lines, &held);
+            minutes_pass(&world, &watch, 7, |minute| {
+                // It waits on its caller, and stalls after five minutes.
+                let stalled = usize::from(minute >= 5);
+                assert_eq!(settled(&lines, &held), before + stalled, "minute {minute}");
+            })
+            .await;
+            let ends = world.held(&held).expect("mend--held").ends;
+            let stall =
+                |end: &flume_seams::EndHeld| matches!(end.of, flume_seams::EndOf::Stall { .. });
+            assert!(ends.iter().any(stall), "{ends:?}");
+        });
+    }
+
+    /// The settling spec's scenario "A forecast that is always refused".
+    #[test]
+    fn a_forecast_that_is_always_refused_is_asked_later_each_time() {
+        use flume_conformance::engine::world::REPOSITORY;
+        use flume_seams::Forecast;
+        let (world, spring, summer) = two_trains(false);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            settled_down(&world, &watch).await;
+            let refused = Forecast::CouldNotRead {
+                reason: "no branch train/spring to forecast".into(),
+            };
+            let answers = |answer| {
+                world
+                    .queue
+                    .answer_forecast(REPOSITORY, "train/spring", answer);
+            };
+            answers(refused);
+            hears(&watch, REPOSITORY, "main").await;
+            settles_end(&watch).await;
+            let counts = || [&spring, &summer].map(|id| settled(&lines, id));
+            let before = counts();
+            // After one minute, two more and four more.
+            minutes_pass(&world, &watch, 10, |minute| {
+                let asked = [1, 3, 7].iter().filter(|at| **at <= minute).count();
+                let settles = [before[0] + asked, before[1]];
+                assert_eq!(counts(), settles, "minute {minute}");
+            })
+            .await;
+            // A move of the branch by a hand settles it at the next look.
+            let head = world.commit("train/spring", &["by-hand.rs"]);
+            let onto = world.git.branch_head(REPOSITORY, "main").expect("main");
+            answers(Forecast::Conflict {
+                head,
+                onto,
+                files: vec!["README.md".into()],
+                with: vec![],
+                words: "would conflict: README.md".into(),
+                entries: vec![],
+            });
+            minutes_pass(&world, &watch, 1, |_| ()).await;
+            let fixes = world.held(&spring).expect("train--spring").fixes;
+            assert_eq!(fixes.len(), 1, "the fix of its conflict: {fixes:?}");
+        });
+    }
+
     /// [`a_merge_queue_that_cannot_be_reached_wakes_no_place`] over the
     /// resident's own loop, which tries to reach the merge queue at each bound.
     #[test]
@@ -9371,16 +9499,12 @@ mod tests {
             let (say, lines) = kept_lines();
             let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
             let queue = Driven::default();
-            let running = {
-                let (tasks, queue) = (tasks.clone(), queue.clone());
-                tokio::spawn(async move {
-                    let ends = begin(&watch, &quiet()).await;
-                    let (second, told) = (Duration::from_secs(1), Changes::default());
-                    run(&watch, queue, second, told, ends, &tasks, quiet()).await
-                })
-            };
+            let running = resides(Arc::new(watch), &queue, Duration::from_secs(1), &tasks);
             let settles = || (settled(&lines, &spring), settled(&lines, &summer));
             assert!(until(|| settles() == (2, 2)).await, "{:?}", settles());
+            world.host.advance(120);
+            sleep(Duration::from_millis(1500)).await;
+            assert_eq!(settles(), (2, 2), "two minutes heard");
             *queue.away.lock().unwrap() = true;
             queue.end.notify_one();
             let tries = || *queue.holds.lock().unwrap();
@@ -9421,6 +9545,50 @@ mod tests {
             world.git.head_unread(REPOSITORY, "main", false);
             minutes_pass(&world, &watch, 2, |_| ()).await;
             assert_eq!(counts(), [before[0] + 1, before[1]], "once, as it reads");
+        });
+    }
+
+    /// The settling spec's scenario "One ref that does not read".
+    #[test]
+    fn one_ref_that_does_not_read_hides_no_move_of_the_others_and_is_said_once() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, summer) = two_trains(false);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            settled_down(&world, &watch).await;
+            let counts = || [&spring, &summer].map(|id| settled(&lines, id));
+            let said = |what: &str| {
+                let logged = world.host.logged.calls().into_iter();
+                let words = format!("could not read {what},");
+                logged.filter(|line| line.contains(&words)).count()
+            };
+            let origins = format!("refs/remotes/origin/main of {REPOSITORY}");
+            let whole = format!("the refs of {REPOSITORY}");
+            let before = counts();
+            world.git.origin_unread(REPOSITORY, "main", true);
+            minutes_pass(&world, &watch, 3, |minute| {
+                assert_eq!(counts(), before, "minute {minute}");
+                assert_eq!(said(&origins), 1, "minute {minute}");
+            })
+            .await;
+            world.commit("main", &["by-hand.rs"]);
+            minutes_pass(&world, &watch, 1, |_| ()).await;
+            let moved = [before[0] + 1, before[1]];
+            assert_eq!(counts(), moved, "main itself reads, and moved");
+
+            // It reads again, and then does not: that is said anew.
+            for unread in [false, true] {
+                world.git.origin_unread(REPOSITORY, "main", unread);
+                minutes_pass(&world, &watch, 1, |_| ()).await;
+            }
+            assert_eq!(said(&origins), 2);
+            world.git.refs_unread(REPOSITORY, true);
+            minutes_pass(&world, &watch, 3, |minute| {
+                assert_eq!((said(&whole), said(&origins)), (1, 2), "minute {minute}");
+            })
+            .await;
+            assert_eq!(counts(), moved, "what does not read settles no place");
         });
     }
 
@@ -9467,20 +9635,35 @@ mod tests {
         holds.iter().any(|hold| hold.ended_at.is_none())
     }
 
-    /// Five minutes pass over `world` in which nothing happens to `id`: it is
-    /// settled at most once a minute, and `each` tells of it after each
-    /// minute, given that minute and the settles of it since the first. Where
-    /// `leaves`, each end of its processes leaves one.
+    /// Waits until the resident looked over `world` as its clock stands, and
+    /// each settle that `watch` began for that ended.
+    async fn looked_over(world: &flume_conformance::engine::world::World, watch: &Watch) {
+        use flume_seams::Host as _;
+        let now = world.host.now();
+        let looked = || watched(world).and_then(|watched| watched.ended) >= Some(now);
+        assert!(until(looked).await, "no look over the host ended");
+        // The resident works the times out again, and its clock rings.
+        sleep(RECKONS * 4).await;
+        settles_end(watch).await;
+    }
+
+    /// Five minutes pass over `world` in which nothing happens to `id`, in the
+    /// resident's own loop, whose subscription stands: it is settled at most
+    /// `most` times a minute, and `each` tells of it after each minute, given
+    /// that minute and the settles of it since the first. Where `leaves`, each
+    /// end of its processes leaves one.
     fn rests(
         world: &Arc<flume_conformance::engine::world::World>,
         id: &flume_seams::PlaceId,
         leaves: bool,
+        most: usize,
         each: impl Fn(usize, usize) + Send + 'static,
     ) {
         let (world, id) = (world.clone(), id.clone());
         on_host(|tasks| async move {
             let (say, lines) = kept_lines();
             let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            let watch = Arc::new(watch);
             let ready = || {
                 if leaves {
                     leaves_one(&world);
@@ -9488,20 +9671,29 @@ mod tests {
             };
             ready();
             settled_down(&world, &watch).await;
+            ready();
+            let queue = Driven::default();
+            let running = resides(watch.clone(), &queue, Duration::from_millis(200), &tasks);
+            // The first readings of what it follows come, and are served.
+            sleep(GATHER * 2).await;
+            looked_over(&world, &watch).await;
             world.place.log.clear();
             let before = settled(&lines, &id);
             for minute in 1..=5 {
                 for _ in 0..3 {
                     ready();
                     world.host.advance(20);
-                    pass(&watch).await;
-                    let next = tokio::time::timeout(WITHIN, watch.next(&BTreeSet::new())).await;
-                    next.expect("it ends").expect("what the places wait for");
+                    looked_over(&world, &watch).await;
                 }
                 let settles = settled(&lines, &id) - before;
-                assert!(settles <= minute, "{settles} settles in minute {minute}");
+                assert!(
+                    settles <= minute * most,
+                    "{settles} settles in minute {minute}"
+                );
                 each(minute, settles);
             }
+            tasks.token().cancel();
+            running.await.unwrap();
         });
     }
 
@@ -9521,31 +9713,38 @@ mod tests {
         assert!(dropped.refusal().is_none(), "{dropped:?}");
         world.settle(&kept);
         let of = world.clone();
-        rests(&world, &kept, false, move |minute, settles| {
-            assert_eq!(settles, 0, "whole settles in minute {minute}");
+        rests(&world, &kept, false, 0, move |minute, _| {
             let read = of.place.log.of("read");
             let line = format!("read {folder}");
             let reads = read.iter().filter(|read| **read == line).count();
             assert!(reads <= minute, "{reads} reads in minute {minute}");
+            assert!(minute < 5 || reads > 0, "nobody reads its folder");
         });
     }
 
     /// The settling spec's scenario "A delivered place at rest".
     #[test]
-    fn a_delivered_place_at_rest_is_settled_at_most_once_a_minute() {
+    fn a_delivered_place_at_rest_is_not_settled() {
+        use flume_conformance::engine::world::World;
         let world = world_at_rest();
         let id = one_works(&world, "study");
         delivers(&world, "study", "one", "found.md");
         world.settle(&id);
+        // An agent that stays open holds room, so its place is no such one.
+        world
+            .terminal
+            .kill(&World::identity("study", "one", "one", 1));
         world.settle(&id);
         assert!(at(&world, &id, "one", flume_seams::StageState::Delivered));
-        rests(&world, &id, false, |_, _| ());
+        let start = world.held(&id).expect("study--one").stages[0].start.clone();
+        assert!(start.expect("its start").exited(), "its agent ended");
+        rests(&world, &id, false, 0, |_, _| ());
     }
 
     /// The settling spec's scenario "A lost place at rest", with processes
-    /// that its agent left and with none.
+    /// that its agent left, asked to end each minute, and with none.
     #[test]
-    fn a_lost_place_at_rest_is_settled_at_most_once_a_minute() {
+    fn a_lost_place_at_rest_is_settled_only_for_what_its_agent_left() {
         use flume_conformance::engine::world::World;
         for leaves in [false, true] {
             let world = world_at_rest();
@@ -9558,7 +9757,7 @@ mod tests {
             world.settle(&id);
             assert!(at(&world, &id, "code", flume_seams::StageState::Lost));
             assert_eq!(has_left(&world, &id), leaves);
-            rests(&world, &id, leaves, |_, _| ());
+            rests(&world, &id, leaves, usize::from(leaves), |_, _| ());
         }
     }
 
@@ -9572,7 +9771,7 @@ mod tests {
         let taken = world.engine().take_base(&id);
         assert!(taken.refusal().is_none(), "{taken:?}");
         let of = (world.clone(), id.clone());
-        rests(&world, &id, false, move |minute, _| {
+        rests(&world, &id, false, 1, move |minute, _| {
             let take = of.0.held(&of.1).expect("train--spring").take;
             assert!(take.open(), "{take:?} in minute {minute}");
         });
@@ -9601,16 +9800,16 @@ mod tests {
         assert!(at(&world, &id, "code", StageState::NotReached));
         assert!(has_left(&world, &id), "its first start left a process");
         let of = (world.clone(), id.clone());
-        rests(&world, &id, true, move |minute, _| {
+        rests(&world, &id, true, 1, move |minute, _| {
             let stands = at(&of.0, &of.1, "code", StageState::NotReached);
             assert!(stands, "in minute {minute}");
         });
     }
 
     /// The settling spec's scenario "A place that ended short at rest", with
-    /// processes that its agent left and with none.
+    /// processes that its agent left, asked to end each minute, and with none.
     #[test]
-    fn a_place_that_ended_short_is_settled_at_most_once_a_minute() {
+    fn a_place_that_ended_short_is_settled_only_for_what_its_agent_left() {
         use flume_seams::{StageState, StopKind};
         for leaves in [false, true] {
             let world = world_at_rest();
@@ -9630,7 +9829,7 @@ mod tests {
             world.terminal.kill(&start.identity);
             world.settle(&id);
             assert!(at(&world, &id, "code", StageState::EndedShort));
-            rests(&world, &id, leaves, |_, _| ());
+            rests(&world, &id, leaves, usize::from(leaves), |_, _| ());
         }
     }
 }

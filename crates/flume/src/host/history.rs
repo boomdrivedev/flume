@@ -68,9 +68,9 @@ impl History for GitHistory {
         branches: &BTreeSet<String>,
     ) -> Result<BTreeMap<String, BranchRefs>, String> {
         let read = Reader::at(repository).refs_of(branches)?;
-        let revisions = |refs: BTreeMap<String, String>| {
+        let revisions = |refs: BTreeMap<String, Result<String, String>>| {
             let refs = refs.into_iter();
-            refs.map(|(name, commit)| (name, Revision::new(commit)))
+            refs.map(|(name, commit)| (name, commit.map(Revision::new)))
                 .collect()
         };
         Ok(read

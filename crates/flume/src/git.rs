@@ -759,30 +759,29 @@ impl Reader {
     }
 
     /// The refs of each of `branches`, the repository's own and each remote's,
-    /// by the branch and then by the ref's name, each with its commit, the
-    /// repository opened once for all of them. A branch with a ref that cannot
-    /// be read is left out.
+    /// by the branch and then by the ref's name, each with its commit or why it
+    /// cannot be read, the repository opened once for all of them.
     pub fn refs_of(
         &self,
         branches: &BTreeSet<String>,
-    ) -> Result<BTreeMap<String, BTreeMap<String, String>>, String> {
+    ) -> Result<BTreeMap<String, RefsRead>, String> {
         let repo = self.open()?;
         let remotes = remotes(&repo);
-        let refs = |branch: &String| -> Result<BTreeMap<String, String>, String> {
+        let refs = |branch: &String| -> RefsRead {
             let of_remotes = remotes
                 .iter()
                 .map(|remote| format!("refs/remotes/{remote}/{branch}"));
-            let mut refs = BTreeMap::new();
-            for name in std::iter::once(format!("refs/heads/{branch}")).chain(of_remotes) {
-                if let Some(commit) = reference_of(&repo, &name)? {
-                    refs.insert(name, commit);
-                }
-            }
-            Ok(refs)
+            std::iter::once(format!("refs/heads/{branch}"))
+                .chain(of_remotes)
+                .filter_map(|name| {
+                    let read = reference_of(&repo, &name).transpose()?;
+                    Some((name, read))
+                })
+                .collect()
         };
         Ok(branches
             .iter()
-            .filter_map(|branch| Some((branch.clone(), refs(branch).ok()?)))
+            .map(|branch| (branch.clone(), refs(branch)))
             .collect())
     }
 
@@ -1094,6 +1093,10 @@ pub fn valid_branch(name: &str) -> bool {
         && name != "HEAD"
         && gix::refs::FullName::try_from(format!("refs/heads/{name}")).is_ok()
 }
+
+/// The refs of one branch by their names, each with its commit or why it cannot
+/// be read.
+type RefsRead = BTreeMap<String, Result<String, String>>;
 
 /// The commit the ref `name` names in `repo`, as [`Reader::reference`] gives
 /// it.
@@ -1940,7 +1943,8 @@ pub(crate) mod tests {
     }
 
     /// One read of a clone gives its own ref and origin's of each branch asked,
-    /// none of a branch that it lacks, and leaves out one that cannot be read.
+    /// none of a branch that it lacks, and says why one cannot be read beside
+    /// the other refs of its branch.
     #[test]
     fn the_refs_of_each_branch_from_one_read() {
         let scratch = Scratch::new("refs-of");
@@ -1950,14 +1954,23 @@ pub(crate) mod tests {
         git(at, &["commit", "--quiet", "--allow-empty", "-m", "by hand"]);
         let own = git(at, &["rev-parse", "HEAD"]);
         std::fs::write(at.join(".git/refs/heads/torn"), "no commit").expect("a torn ref");
+        let of_origin = at.join(".git/refs/remotes/origin");
+        std::fs::create_dir_all(&of_origin).expect("origin's refs");
+        std::fs::write(of_origin.join("torn"), format!("{tip}\n")).expect("origin's ref");
         let asked = [branch.as_str(), "lacking", "torn"].map(str::to_string);
         let read = Reader::at(&clone).refs_of(&BTreeSet::from(asked));
+        let mut read = read.expect("the clone reads");
         let refs = BTreeMap::from([
-            (format!("refs/heads/{branch}"), own),
-            (format!("refs/remotes/origin/{branch}"), tip),
+            (format!("refs/heads/{branch}"), Ok(own)),
+            (format!("refs/remotes/origin/{branch}"), Ok(tip.clone())),
         ]);
-        let expected = BTreeMap::from([(branch, refs), ("lacking".into(), BTreeMap::new())]);
-        assert_eq!(read, Ok(expected));
+        assert_eq!(read.remove(&branch), Some(refs));
+        assert_eq!(read.remove("lacking"), Some(BTreeMap::new()));
+        let mut torn = read.remove("torn").expect("the branch with a torn ref");
+        assert_eq!(torn.remove("refs/remotes/origin/torn"), Some(Ok(tip)));
+        let why = torn.remove("refs/heads/torn").expect("the torn ref");
+        let why = why.expect_err("it names no commit");
+        assert!(why.contains("refs/heads/torn"), "{why}");
     }
 
     /// main-checkouts' acts: each write a keep makes, through the child

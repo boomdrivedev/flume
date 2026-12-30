@@ -213,7 +213,9 @@ impl Engine {
     /// in the write that holds it; one in conflict with entries queued
     /// ahead holds the wait on them in that write, launching nothing, and
     /// the wait is read at once after. A forecast that could not be read fails
-    /// nothing and is not held, and the next settle asks again; a settle of another place
+    /// nothing and is not held, and the next settle asks again, which comes
+    /// later after each refusal in the same words
+    /// ([`Engine::forecast_refused`]); a settle of another place
     /// never asks it; and a fix written live whose place does not stand is
     /// launched in its stead
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
@@ -235,14 +237,16 @@ impl Engine {
             || held.take.open()
             || held.contested.is_some()
         {
+            self.forecast_reads(id);
             return;
         }
         let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) else {
             return;
         };
         let forecast = queue.forecast(&place.repository, &place.branch, &place.base);
-        if matches!(forecast, Forecast::CouldNotRead { .. }) {
-            self.queue_unread(id);
+        match &forecast {
+            Forecast::CouldNotRead { reason } => self.forecast_refused(id, reason),
+            _ => self.forecast_reads(id),
         }
         let now = self.host.now();
         let (found, contested) = match &forecast {

@@ -560,7 +560,20 @@ each minute. A base place SHALL settle at once where a place on its branch came,
 #### Scenario: Each base place once after a break
 
 - **WHEN** the unit test `a_subscription_held_again_settles_each_base_place_once` ends the subscription of flume host over two repositories whose base places have work on them
-- **THEN** both repositories are followed, and once it is held again each base place is settled once
+- **THEN** both repositories are followed, and once it is held again each base place is settled once, though each had rested for two minutes as it ended
+
+### Requirement: The end of a subscription settles no place by itself
+
+Once a subscription that heard a merge queue ended, or the queue is reached again
+after it was away, each place that waits for the queue SHALL be left 75 seconds
+for the next first reading, and SHALL then be settled each minute until one
+comes. A further end with no reading between SHALL NOT put that off
+(a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: Only the subscription is gone
+
+- **WHEN** the unit test `a_merge_queue_that_answers_and_is_not_heard_settles_its_places_each_minute` ends the subscription over a queue that answers, and each one held again ends before its first reading
+- **THEN** no place that waits for the queue settles in the first minute, each settles once in every minute after, and none for it once it is heard again
 
 ### Requirement: A merge queue that cannot be reached wakes no place
 
@@ -584,7 +597,12 @@ flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
 #### Scenario: Tried again by the resident
 
 - **WHEN** the unit test `a_merge_queue_that_is_back_settles_each_base_place_once` runs the resident over a merge queue that it can't reach at several tries
-- **THEN** no try settles a base place, and each settles once as the queue is back
+- **THEN** neither the subscription's end nor a try settles a base place that rested for two minutes, and each settles once as the queue is back
+
+#### Scenario: A time that comes while it is away
+
+- **WHEN** the unit test `a_time_that_comes_settles_a_place_whose_merge_queue_is_away` has a held landing stall while the queue is away
+- **THEN** its place settles once, at its time, and holds the stall
 
 ### Requirement: What a settle left undone is settled again
 
@@ -620,10 +638,30 @@ every-process-of-a-stages-agent-ends-with-the-agent).
 - **WHEN** the unit test `the_processes_that_a_start_left_are_asked_to_end_each_minute` ends an agent whose processes do not all end
 - **THEN** they are asked to end again once a minute until none is left
 
+### Requirement: A forecast refused again is asked later each time
+
+Where the merge queue refuses a base place's forecast, the place SHALL be settled
+again a minute after that settle began, and after twice as long each time that
+the same words come again, at most an hour. A forecast that reads, or a branch
+with work on it, SHALL begin the count anew. A move of its branch or base SHALL
+settle the place as ever
+(a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: A forecast that is always refused
+
+- **WHEN** the unit test `a_forecast_that_is_always_refused_is_asked_later_each_time` refuses a base place's forecast in the same words for ten minutes, and then a hand moves its branch
+- **THEN** the place settles after one minute, two more and four more, and the look settles it as the branch moves
+
+#### Scenario: The longest wait
+
+- **WHEN** the unit test `a_refused_forecast_waits_longer_each_time_and_an_hour_at_most` reads the wait after each of many refusals
+- **THEN** each is twice the one before, and none is longer than an hour
+
 ### Requirement: A place at rest costs at most one short read a minute
 
 A settle that left a place as it was SHALL NOT make the place due again. Until a
-sign of it comes, the place SHALL be settled at most once a minute
+sign of it comes, the place SHALL be settled at most once a minute, and one that
+waits only on its caller and has no process left SHALL NOT be settled
 (a-settle-reads-only-the-places-where-something-is-pending).
 
 #### Scenario: A kept place at rest
@@ -633,13 +671,13 @@ sign of it comes, the place SHALL be settled at most once a minute
 
 #### Scenario: A delivered place at rest
 
-- **WHEN** the unit test `a_delivered_place_at_rest_is_settled_at_most_once_a_minute` leaves alone for five minutes a place that delivered and waits on its caller
-- **THEN** it settles at most once a minute
+- **WHEN** the unit test `a_delivered_place_at_rest_is_not_settled` leaves alone for five minutes, in the resident's loop, a place that delivered, whose agent ended and which waits on its caller
+- **THEN** it does not settle
 
 #### Scenario: A lost place at rest
 
-- **WHEN** the unit test `a_lost_place_at_rest_is_settled_at_most_once_a_minute` leaves alone for five minutes a lost place, once with processes left and once with none
-- **THEN** it settles at most once a minute
+- **WHEN** the unit test `a_lost_place_at_rest_is_settled_only_for_what_its_agent_left` leaves alone for five minutes a lost place, once with processes left and once with none
+- **THEN** it settles at most once a minute with processes left, and not at all with none
 
 #### Scenario: A take under way at rest
 
@@ -653,8 +691,8 @@ sign of it comes, the place SHALL be settled at most once a minute
 
 #### Scenario: A place that ended short at rest
 
-- **WHEN** the unit test `a_place_that_ended_short_is_settled_at_most_once_a_minute` leaves alone for five minutes a place that ended short, once with processes left and once with none
-- **THEN** it settles at most once a minute
+- **WHEN** the unit test `a_place_that_ended_short_is_settled_only_for_what_its_agent_left` leaves alone for five minutes a place that ended short, once with processes left and once with none
+- **THEN** it settles at most once a minute with processes left, and not at all with none
 
 ### Requirement: A look settles a base place whose branch a hand moved
 
@@ -688,6 +726,19 @@ read, and no other for it. The read SHALL open no worktree and call no remote
 
 - **WHEN** the unit test `a_restart_loses_no_base_moved_by_hand_and_no_held_landing` moves a base by hand and lets a held landing land while flume host does not run
 - **THEN** its first look and ring settle the base place and the held landing's place once each
+
+### Requirement: A ref that does not read is said once and hides no other
+
+Where a ref of a base place's branch or base, or its repository, does not read,
+the look SHALL compare each other ref all the same, and SHALL say in flume's log
+what did not read, once until it reads again. It SHALL settle no place for what
+did not read, and SHALL compare it with what was read before once it reads
+(residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+
+#### Scenario: One ref that does not read
+
+- **WHEN** the unit test `one_ref_that_does_not_read_hides_no_move_of_the_others_and_is_said_once` has origin's ref of a base not read for some minutes, moves the base itself by hand, and then has the whole repository not read
+- **THEN** the base place settles once for the move, each thing that does not read is said once until it reads again, and none settles a place
 
 ### Requirement: The seats of the host have a queue of their own
 

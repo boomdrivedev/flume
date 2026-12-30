@@ -20,12 +20,15 @@
 //! that a hand moved gives none, so flume host's look reads the branches of
 //! those places each minute, once for each repository, and wakes each place
 //! whose branch or base stands elsewhere than when flume host last read it
-//! ([`Engine::moved_by_hand`]).
+//! ([`Engine::moved_by_hand`]). A ref or a repository that does not read is said
+//! once, and the refs that do read are compared all the same.
 //!
 //! A settle that could not finish leaves the place owed another
 //! ([`Engine::settles_again`], [`Engine::queue_unread`]): a store refused its
 //! write, its merge queue did not answer, or a newer take stands behind the one
 //! it acted on. The event that began it was served, and no other may come.
+//! A forecast that is refused in the same words again and again is asked later
+//! each time ([`Engine::forecast_refused`]).
 //! While the merge queue cannot be reached at all, no place waits for a time on
 //! its account: flume host tries to reach it once a minute, and the first
 //! reading once it is back settles each such place ([`Engine::hears_none`]).
@@ -46,7 +49,8 @@ use crate::pending::{moved_by_its_merge_queue, pending, BaseRead, Pending};
 use crate::submit::{submits_again_at, REQUEST_AGAIN};
 use crate::Engine;
 use flume_seams::{
-    BranchRefs, HeldState, History, Owing, Phase, PlaceId, PlaceRecord, Seconds, StageState,
+    BranchRefs, HeldState, History, Owing, Phase, PlaceId, PlaceRecord, Revision, Seconds,
+    StageState,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -55,6 +59,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 /// How long after a settle of a place began the place is settled again, while
 /// something is pending on it that no event tells of.
 const AGAIN: Seconds = 60;
+
+/// How long after a merge queue was last heard, or was reached again, the places
+/// that wait for it are settled with no reading of it. The subscription is held
+/// again after a minute, and its hello waits 10 seconds at most, so the first
+/// reading, or the word that the merge queue is away, comes before.
+const READS_AGAIN: Seconds = AGAIN + 15;
+
+/// The longest that a place waits for its next forecast after one refused.
+const REFUSED: Seconds = 60 * AGAIN;
 
 /// The shortest sleep of the computer that the log names. Two clocks read in
 /// whole seconds differ by a second or two with no sleep.
@@ -156,8 +169,9 @@ struct Memory {
     hears: BTreeSet<String>,
     /// Whether the merge queue could not be reached at the last try.
     away: bool,
-    /// When the merge queue was last reached again after it was away.
-    back: Option<Seconds>,
+    /// When the merge queue of each repository was last heard before its
+    /// subscription ended, or was reached again after it was away.
+    back: BTreeMap<String, Seconds>,
     /// Each store of claims that flume host hears, with how it last stood.
     claims: BTreeMap<ClaimsAt, String>,
     /// The places whose agent's word was taken in, and which no settle read
@@ -173,6 +187,9 @@ struct Memory {
     /// Whether what the host does for its messages is due: a place ended, or
     /// the minute passed.
     messages: bool,
+    /// What the last read of the base places' refs could not read, each said
+    /// once.
+    refs_unread: BTreeSet<UnreadRef>,
     /// The deliveries as they were last read.
     read: Option<Arc<Read>>,
 }
@@ -189,6 +206,8 @@ struct Entry {
     owed: bool,
     /// Its merge queue did not answer its last settle.
     unread: bool,
+    /// The refusal of its last forecast, while each is refused.
+    refusal: Option<Refusal>,
     round: Round,
     time: Time,
     /// Where the branch and the base of a base place stood when flume host last
@@ -196,18 +215,58 @@ struct Entry {
     stood: Option<Stood>,
 }
 
+/// Forecasts of one base place that its merge queue refused one after another in
+/// the same words.
+struct Refusal {
+    words: String,
+    times: u32,
+    /// Whether the last settle that began asked and was refused.
+    last: bool,
+}
+
+impl Refusal {
+    /// How long after the settle that read the last one the next is asked:
+    /// [`AGAIN`], and twice as long after each more, at most [`REFUSED`].
+    fn wait(&self) -> Seconds {
+        let doubled = 1 << self.times.saturating_sub(1).min(6);
+        REFUSED.min(AGAIN * doubled)
+    }
+}
+
 /// The refs of a base place's branch, and those of its base.
-type Stood = (BranchRefs, BranchRefs);
+type Stood = (Refs, Refs);
+
+/// The refs of one branch, each with the commit that it was last read at.
+type Refs = BTreeMap<String, Revision>;
+
+/// A ref that did not read: its repository, its branch and its name, the last
+/// two empty where the repository did not read.
+type UnreadRef = (String, String, String);
 
 /// The refs that one read of each repository gave, by the repository and the
 /// branch.
 type RefsRead = BTreeMap<String, BTreeMap<String, BranchRefs>>;
 
-/// Where the branch and the base of `place` stand, as `read` gives them; none
-/// where either was not read.
-fn stands_at(read: &RefsRead, place: &PlaceRecord) -> Option<Stood> {
+/// Where the branch and the base of `place` stand, as `read` gives them, each
+/// ref that did not read as it stood in `was`; none where the repository was not
+/// read.
+fn stands_at(read: &RefsRead, place: &PlaceRecord, was: Option<&Stood>) -> Option<Stood> {
     let of = read.get(&place.repository)?;
-    Some((of.get(&place.branch)?.clone(), of.get(&place.base)?.clone()))
+    let (branch, base) = (of.get(&place.branch)?, of.get(&place.base)?);
+    let (of_branch, of_base) = (was.map(|was| &was.0), was.map(|was| &was.1));
+    Some((refs_over(branch, of_branch), refs_over(base, of_base)))
+}
+
+/// The refs `read`, each that did not read as `was` holds it.
+fn refs_over(read: &BranchRefs, was: Option<&Refs>) -> Refs {
+    let over = read.iter().filter_map(|(name, commit)| {
+        let commit = match commit {
+            Ok(commit) => commit,
+            Err(_) => was?.get(name)?,
+        };
+        Some((name.clone(), commit.clone()))
+    });
+    over.collect()
 }
 
 /// What is known of the person's round that a place's stage waits on.
@@ -300,7 +359,7 @@ impl Memory {
         Hears {
             queue: self.hears.contains(&held.place.repository),
             away: self.away && !self.hears.contains(&held.place.repository),
-            back: self.back,
+            back: self.back.get(&held.place.repository).copied(),
             claims: claims_at(held).is_some_and(|at| self.claims.contains_key(&at)),
         }
     }
@@ -332,8 +391,8 @@ struct Hears {
     /// Its merge queue cannot be reached, so its first reading once it is back
     /// is what can move the place.
     away: bool,
-    /// When that merge queue was last reached again. Its first readings come
-    /// after that.
+    /// When that merge queue was last heard, or reached again after it was away.
+    /// Its next first reading comes after that.
     back: Option<Seconds>,
     /// Each entry of the store that its round waits in.
     claims: bool,
@@ -383,6 +442,7 @@ impl Entry {
             woken: false,
             owed: false,
             unread: false,
+            refusal: None,
             round: Round::Unread,
             time: Time::Unknown,
             stood: None,
@@ -415,12 +475,17 @@ impl Entry {
         let held = &*self.held;
         let again = self.settled.map_or(0, |at| at + AGAIN);
         let unsettled = self.settled.is_none() && moved_by_its_merge_queue(held);
-        // The first reading of a merge queue that is back comes within that
-        // minute, and settles each place that waits for it.
+        // The first reading of a merge queue that is held again comes within
+        // that time, and settles each place that waits for it.
         let back = hears.back.filter(|_| !hears.queue);
-        let queue_again = back.map_or(again, |at| again.max(at + AGAIN));
+        let queue_again = back.map_or(again, |at| again.max(at + READS_AGAIN));
         let owed = self.owed.then_some(again);
         let unread = (self.unread && !hears.away).then_some(queue_again);
+        let refusal = self.refusal.as_ref();
+        let refused = refusal
+            .filter(|refusal| refusal.last && !hears.away)
+            .map(|refusal| self.settled.map_or(0, |at| at + refusal.wait()))
+            .map(|at| at.max(queue_again));
         let asked = match pending(held, owing, now, base, hears.queue || hears.away) {
             _ if self.woken || unsettled => Some(0),
             None | Some(Pending::Time) => None,
@@ -456,7 +521,7 @@ impl Entry {
             .map(|delivery| delivery.expires_at)
             .filter(|at| *at > now)
             .min();
-        let times = [asked, owed, unread, request, stall, expires];
+        let times = [asked, owed, unread, refused, request, stall, expires];
         let next = times.into_iter().flatten().min()?;
         Some(self.rung.map_or(next, |at| next.max(at + AGAIN)))
     }
@@ -576,6 +641,9 @@ impl Wakes {
             entry.woken = false;
             entry.owed = false;
             entry.unread = false;
+            if let Some(refusal) = &mut entry.refusal {
+                refusal.last = false;
+            }
             entry.round = Round::Unread;
             entry.time = Time::Unknown;
         }
@@ -722,8 +790,9 @@ impl Engine {
     /// than when flume host last read them. It reads the refs of each
     /// repository of a live base place once, as the host's copy holds
     /// them, opens no worktree and calls no remote. A place that no settle
-    /// read yet has its own ring. Refs that did not read move no place, and
-    /// are compared with what was read before once they read again
+    /// read yet has its own ring. A ref that did not read moves no place, is
+    /// said once, and is compared with what was read before once it reads
+    /// again; the other refs of its branch are compared meanwhile
     /// (a-settle-reads-only-the-places-where-something-is-pending,
     /// residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
     pub(crate) fn moved_by_hand(&self) -> Vec<PlaceId> {
@@ -747,20 +816,21 @@ impl Engine {
             }
         }
         // Out of the lock, as git is read.
-        let read: RefsRead = asked
-            .into_iter()
-            .filter_map(|(repository, branches)| {
-                let refs = self.history.refs_held(&repository, &branches).ok()?;
-                Some((repository, refs))
-            })
-            .collect();
+        let mut read = RefsRead::new();
+        for (repository, branches) in asked {
+            let refs = self.history.refs_held(&repository, &branches);
+            self.say_unread_refs(&repository, &refs);
+            if let Ok(refs) = refs {
+                read.insert(repository, refs);
+            }
+        }
         let mut moved = vec![];
         let mut memory = self.store.wakes().lock();
         for entry in memory.places.values_mut() {
             if !live_base(&entry.held) || !of(&entry.held) {
                 continue;
             }
-            let Some(stands) = stands_at(&read, &entry.held.place) else {
+            let Some(stands) = stands_at(&read, &entry.held.place, entry.stood.as_ref()) else {
                 continue;
             };
             if entry.stood.as_ref() != Some(&stands) && entry.settled.is_some() {
@@ -771,6 +841,51 @@ impl Engine {
         moved
     }
 
+    /// Says each ref of `refs`, one read of `repository`, that did not read, or
+    /// that the repository did not, once until it reads again: a move of it by a
+    /// hand is not seen meanwhile.
+    fn say_unread_refs(
+        &self,
+        repository: &str,
+        refs: &Result<BTreeMap<String, BranchRefs>, String>,
+    ) {
+        let key = |branch: &str, name: &str| -> UnreadRef {
+            (repository.into(), branch.into(), name.into())
+        };
+        let unread: BTreeMap<UnreadRef, &String> = match refs {
+            Err(why) => BTreeMap::from([(key("", ""), why)]),
+            Ok(refs) => refs
+                .iter()
+                .flat_map(|(branch, refs)| {
+                    refs.iter().map(move |(name, read)| (branch, name, read))
+                })
+                .filter_map(|(branch, name, read)| Some((key(branch, name), read.as_ref().err()?)))
+                .collect(),
+        };
+        let mut memory = self.store.wakes().lock();
+        // What this read did not ask, or could not, stands as it was said.
+        memory.refs_unread.retain(|said| {
+            let asked = refs.as_ref().is_ok_and(|refs| {
+                said.0 == repository && (said.1.is_empty() || refs.contains_key(&said.1))
+            });
+            !asked || unread.contains_key(said)
+        });
+        let new: Vec<(UnreadRef, &String)> = unread
+            .into_iter()
+            .filter(|(of, _)| memory.refs_unread.insert(of.clone()))
+            .collect();
+        drop(memory);
+        for ((repository, _, name), why) in new {
+            let what = match name.as_str() {
+                "" => format!("the refs of {repository}"),
+                name => format!("{name} of {repository}"),
+            };
+            self.log(&format!(
+                "the look over the branches of the base places could not read {what}, and sees no move of it by a hand until it reads again: {why}"
+            ));
+        }
+    }
+
     /// The merge queue of each repository not in `followed` is heard no more.
     pub(crate) fn hears_of(&self, followed: &BTreeSet<String>) {
         let wakes = self.store.wakes();
@@ -779,25 +894,29 @@ impl Engine {
 
     /// No merge queue is heard until a subscription reads it again. Where the
     /// merge queue was `reached`, it may answer all the same, so each place
-    /// that waits for one is settled each minute meanwhile, from a minute after
-    /// it was reached again. Where it was not, no settle could read it, so those
+    /// that waits for one is settled each minute meanwhile, from
+    /// [`READS_AGAIN`] after it was last heard or was reached again: the first
+    /// reading of a subscription held again comes before, and settles them. A
+    /// further end with no reading between puts that off no more. Where the
+    /// merge queue was not reached, no settle could read it, so those
     /// places wait for its first reading once it is back
     /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription,
     /// a-settle-reads-only-the-places-where-something-is-pending).
     pub fn hears_none(&self, reached: bool) {
         let now = self.host.now();
-        let wakes = self.store.wakes();
-        wakes.hears(BTreeSet::clear);
-        let mut memory = wakes.lock();
-        if memory.away == !reached {
-            return;
-        }
-        memory.away = !reached;
-        if reached {
-            memory.back = Some(now);
-        }
-        for entry in memory.places.values_mut() {
-            entry.time = Time::Unknown;
+        let mut memory = self.store.wakes().lock();
+        let heard = std::mem::take(&mut memory.hears);
+        let was_away = std::mem::replace(&mut memory.away, !reached);
+        let Memory { places, back, .. } = &mut *memory;
+        for entry in places.values_mut() {
+            let repository = &entry.held.place.repository;
+            let ended = heard.contains(repository);
+            if ended || (was_away && reached) {
+                back.insert(repository.clone(), now);
+            }
+            if ended || was_away == reached {
+                entry.time = Time::Unknown;
+            }
         }
     }
 
@@ -813,6 +932,27 @@ impl Engine {
     /// after it, or once a merge queue that cannot be reached is back.
     pub(crate) fn queue_unread(&self, place: &PlaceId) {
         self.store.wakes().left(place, |entry| entry.unread = true);
+    }
+
+    /// The merge queue refused the forecast that the settle of `place` that runs
+    /// asked, in `words`. It is asked again a minute after that settle, and
+    /// after twice as long each time the same words come again, at most an hour:
+    /// what lifts such a refusal, a branch that is there again among it, moves
+    /// a branch, which the merge queue tells or a look finds.
+    pub(crate) fn forecast_refused(&self, place: &PlaceId, words: &str) {
+        self.store.wakes().left(place, |entry| {
+            let same = entry.refusal.take().filter(|was| was.words == words);
+            entry.refusal = Some(Refusal {
+                words: words.to_string(),
+                times: same.map_or(1, |was| was.times.saturating_add(1)),
+                last: true,
+            });
+        });
+    }
+
+    /// No forecast of `place` is refused now, so the next refusal is its first.
+    pub(crate) fn forecast_reads(&self, place: &PlaceId) {
+        self.store.wakes().left(place, |entry| entry.refusal = None);
     }
 
     /// The files that move with each store of claims that a place's round waits
@@ -1050,6 +1190,19 @@ mod tests {
         changes.whole("/one");
         changes.branch("/one", "main");
         assert!(changes.holds("/one", "bolt/b"), "the whole stands");
+    }
+
+    /// A forecast refused in the same words waits twice as long each time, and
+    /// an hour at most.
+    #[test]
+    fn a_refused_forecast_waits_longer_each_time_and_an_hour_at_most() {
+        let waits = |times| {
+            let words = "no branch train/one to forecast".into();
+            let last = true;
+            Refusal { words, times, last }.wait() / 60
+        };
+        let each = [1, 2, 3, 4, 5, 6, 7, 8, u32::MAX].map(waits);
+        assert_eq!(each, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
     }
 
     /// Counts, over a computer's own places, what each event wakes. It reads
