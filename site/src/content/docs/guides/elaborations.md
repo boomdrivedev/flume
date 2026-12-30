@@ -69,6 +69,13 @@ answers in Boom:
   words that it gets.
 - **They drop it.** The same, with the drop.
 
+A send back is owed an answer: a new version, a question, or the agent's own
+withdrawal of what was sent back. Where the agent of a talk goes quiet with
+none, the talk stays open and idle, and `flume status` says that the notes
+aren't answered. `flume retry` sends the agent the same notes once more. A
+stage of claims that is no talk ends short instead, and a retry goes on in its
+session with the notes.
+
 [In an elaboration](/guides/kinds/#in-an-elaboration) has the whole table.
 
 ## The talk goes on

@@ -864,10 +864,27 @@ impl Engine {
             .filter(|&index| held.declared(index).talk() && left_beside(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
+        // A quiet talk that did not answer the notes of a send back is sent
+        // them once more, and nothing of it is ended
+        // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+        if let Some(index) = index.filter(|_| !force) {
+            match self.tell_again(&held, index, words.as_deref()) {
+                Ok(Some(key)) => {
+                    self.message_told(&held, &key);
+                    return self.acted(Act::Retry, place);
+                }
+                Ok(None) => {}
+                Err(why) => return Answer::refused(why),
+            }
+        }
         // A stage whose start went on with a session and was refused: this
         // retry goes on with that session, and with the words that it was to
         // be given (a-resume-goes-on-with-the-hibernating-stages-own-session).
-        let refused_resume = index.and_then(|index| self.refused_resume(&held, index));
+        // So does one whose agent stopped with no answer to the person's notes.
+        let refused_resume = index.and_then(|index| {
+            let refused = self.refused_resume(&held, index);
+            refused.or_else(|| self.unanswered_resume(&held, index))
+        });
         // Each agent that runs in the place is ended first, as a stop ends
         // one: a simple kind's place's one agent, and each of a statechart
         // place's but the other sessions of the entry the retry runs, so
@@ -922,6 +939,19 @@ impl Engine {
         let words = match (&answering.key, words) {
             (Some(key), Some(words)) => Some(given_words(&held, key, answering.act(), &words)),
             (_, words) => words,
+        };
+        // Any other session that is started again is given the notes that no
+        // agent answered yet.
+        let runs = |index: &usize| {
+            let declared = held.declared(*index);
+            declared.talk() || declared.proposes()
+        };
+        let words = match index.filter(runs).filter(|_| refused_resume.is_none()) {
+            Some(_) => match self.notes_owed(&held) {
+                Some(notes) => Some(crate::start::then_words(notes, words.as_deref())),
+                None => words,
+            },
+            None => words,
         };
         let given = words.is_some();
         let untaken = index.and_then(|index| untaken_after(&held.stages[index], words.clone()));

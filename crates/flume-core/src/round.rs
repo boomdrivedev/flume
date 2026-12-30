@@ -165,6 +165,17 @@ pub(crate) fn cut_off(end: &StageEnd) -> bool {
     end.no_round_on.is_some() && end.words.as_ref().is_some_and(said)
 }
 
+/// How the words of a stage begin whose agent ended its turn with no answer to
+/// the person's notes.
+const NO_ANSWER: &str = "The agent stopped without an answer to your notes.";
+
+/// Whether `end` is that of a stage that flume ended short since its agent gave
+/// no answer to the person's notes.
+pub(crate) fn gave_no_answer(end: &StageEnd) -> bool {
+    let said = |words: &String| words.starts_with(NO_ANSWER);
+    end.no_round_on.is_some() && end.words.as_ref().is_some_and(said)
+}
+
 /// What the agent of `stage` had proposed before it was cut off, where the
 /// stage waits for room to go on in that agent's session alone; none for any
 /// other.
@@ -358,6 +369,7 @@ impl Engine {
         if !waits_on_round(&held, index) {
             return false;
         }
+        let mut unanswered = false;
         let read = match self.bound(&held.place) {
             Err(reason) => RoundRead::CouldNotRead { reason },
             Ok(bound) => match self.round_of(&held, &bound) {
@@ -365,14 +377,25 @@ impl Engine {
                 // A round that ended while a newer version waits is told first.
                 read => {
                     let claims = bound.claims.as_deref();
-                    match self.tell_earlier_rounds(&held, index, claims, &read) {
-                        Ok(()) => read,
+                    let told = self.tell_earlier_rounds(&held, index, claims, &read);
+                    let owes = told.and_then(|()| match claims {
+                        Some(claims) => self.stopped_unanswered(&held, index, claims, &read),
+                        None => Ok(false),
+                    });
+                    match owes {
+                        Ok(owes) => {
+                            unanswered = owes;
+                            read
+                        }
                         Err(reason) => RoundRead::CouldNotRead { reason },
                     }
                 }
             },
         };
         match read {
+            RoundRead::Waiting { .. } | RoundRead::Ended { .. } if unanswered => {
+                self.no_answer_to_the_notes(id, &held, index)
+            }
             RoundRead::Waiting { versions } if !versions.is_empty() => {
                 self.ask(
                     id,
@@ -513,6 +536,31 @@ impl Engine {
             .unwrap_or(false)
     }
 
+    /// The agent of the stage at `index` of an open elaboration ended its turn
+    /// with no answer to the notes that it was sent: the stage ends short in
+    /// flume's words, as a stuck stage ends, with one notice that names the
+    /// command by which its session is given the same notes again. The
+    /// elaboration stays open
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    fn no_answer_to_the_notes(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+        let Some(start) = held.stages[index].start.clone() else {
+            return false;
+        };
+        let stage = &held.stages[index].name;
+        let words = format!(
+            "{NO_ANSWER} To give its session the same notes again, run `{}`.",
+            crate::ends::clear_command(held, stage)
+        );
+        let end = StageEnd {
+            words: Some(words),
+            needs: Some(StopKind::NeedsAnswer),
+            no_round_on: held.place.claims_origin.clone(),
+            ..self.read_out(held, &start, false)
+        };
+        self.ask(id, NoRoundOfItsOwn { index, end })
+            .unwrap_or(false)
+    }
+
     /// The round on the stage at `index` ended accepted, its newest act in
     /// `entry`: the stage ends as it would have ended without proposing,
     /// delivered at the head it reads, or a conversation finished at its
@@ -639,6 +687,10 @@ impl Engine {
             }
         };
         let words = sent_back_words(&by, acts);
+        if let Err(why) = self.owe_an_answer(held, acts, &words, None) {
+            self.log(&format!("the round of {id} is taken later: {why}"));
+            return false;
+        }
         let taken = Resuming::Round { entry };
         let resumed = self.telling(held, &format!("round {entry}"), &words, |words| {
             let words = Some(words.to_string());

@@ -2584,6 +2584,10 @@ pub struct ElaborationStatus {
     /// begin with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untold: Vec<RoundAct>,
+    /// The versions that were sent back with notes that its agent, quiet now,
+    /// did not answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unanswered: Vec<String>,
     /// Why the last read of its rounds could not run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<String>,
@@ -2610,6 +2614,9 @@ impl ElaborationStatus {
         match self.stands {
             ElaborationStands::Works => "its agent works".into(),
             ElaborationStands::Waits => "waits on the person".into(),
+            ElaborationStands::Idle if !self.unanswered.is_empty() => {
+                format!("{}, your notes aren't answered", since("open and idle"))
+            }
             ElaborationStands::Idle => since("open and idle"),
             ElaborationStands::Closed => match &self.closed_by {
                 Some(by) => format!("closed by {by}"),

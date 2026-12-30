@@ -339,6 +339,23 @@ impl Engine {
         (kept.start == start.identity).then_some(kept)
     }
 
+    /// The session that a retry of the stage at `index` of `held` goes on with,
+    /// where flume ended it short since its agent gave no answer to the
+    /// person's notes: the words are those notes again.
+    pub(crate) fn unanswered_resume(&self, held: &HeldState, index: usize) -> Option<ResumeKept> {
+        let stage = &held.stages[index];
+        let start = stage.start.as_ref().filter(|start| start.exited())?;
+        let ended = stage.end.as_ref().is_some_and(crate::round::gave_no_answer);
+        if stage.state != StageState::EndedShort || !ended {
+            return None;
+        }
+        Some(ResumeKept {
+            start: start.identity.clone(),
+            cause: CarryCause::Hibernated,
+            words: self.notes_owed(held),
+        })
+    }
+
     /// Lets go of what [`Engine::keep_resume`] kept of the place: its stage
     /// starts afresh.
     pub(crate) fn forget_resume(&self, place: &PlaceId) -> Result<(), String> {

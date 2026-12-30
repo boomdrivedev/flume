@@ -106,7 +106,9 @@ impl Engine {
             let mut facts = self.facts(&held, &bound, Some(index));
             let lost = self.lost_in_turn(&held, index, &start, gone);
             facts.delivered = facts.delivered && !lost;
-            let answered = !lost && !foreign && answers_messages(&held, index);
+            let answers =
+                || answers_messages(&held, index) || declared.proposes() && self.answer_owed(&held);
+            let answered = !lost && !foreign && answers();
             // What it delivered ends its stage, and the limit it stopped at
             // is still its account's.
             if facts.delivered && !foreign {
@@ -158,7 +160,10 @@ impl Engine {
         facts.delivered = facts.delivered && !lost;
         // One that only answered a message stands idle
         // (an-elaboration-stays-open-until-it-is-closed).
-        let answered = !lost && answers_messages(&held, index);
+        // One that was sent notes back is read the same way, and is asked there
+        // for its answer.
+        let answers = || answers_messages(&held, index) || self.answer_owed(&held);
+        let answered = !lost && answers();
         // A delivered stage that proposes waits on the person's round in
         // place of its end, its agent hibernated and its session kept; the
         // round's end ends it (a-stage-that-proposes-waits-on-the-persons-round-in-boom,

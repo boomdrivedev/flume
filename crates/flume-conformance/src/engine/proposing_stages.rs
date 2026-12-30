@@ -439,6 +439,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_send_back_while_a_stage_of_claims_asks,
         },
         Scenario {
+            name: "proposing stages: A send back that got no answer: ada sends a@1 back, flume host starts again, a message arrives meanwhile, and draft, of a place of an elaboration, answers the message and ends its turn; draft ends short in flume's words with one notice, the place goes on, and a retry gives its session the same notes",
+            cites: &["32"],
+            run: a_send_back_that_got_no_answer,
+        },
+        Scenario {
+            name: "proposing stages: What answers a send back: after ada's send back of a@1, draft, in one run each, proposes b@1, withdraws a@1 itself, and asks a question that is then answered; no run ends draft short in flume's words",
+            cites: &["32"],
+            run: what_answers_a_send_back,
+        },
+        Scenario {
+            name: "proposing stages: A talk that did not answer a send back: conclude, a talk of an elaboration, reads ada's notes and goes quiet; it stays open and idle, status says that the notes are not answered, a retry sends it the same notes once more under its first start, and once a@2 waits status says it no more",
+            cites: &["32", "213"],
+            run: a_talk_that_did_not_answer,
+        },
+        Scenario {
             name: "proposing stages: A message while the store of claims is away: draft, of a place of an elaboration, sleeps on a@1, the claim store cannot be read, a message arrives and flume host starts again; the message resumes draft's session once, and nothing is refused",
             cites: &["32", "49"],
             run: a_message_while_the_store_is_away,
@@ -3698,6 +3713,163 @@ fn a_send_back_while_a_stage_of_claims_asks(_: &()) -> Outcome {
             "draft's state, whether its agent ended, and its question"
         );
     }
+    Ok(())
+}
+
+/// The paper place `cache` of an elaboration whose draft waited on a@1, which
+/// ada sent back with two notes, and whose session works on them.
+fn sent_back_in_an_elaboration(world: &World) -> Result<PlaceId, String> {
+    let id = drafted_for_an_elaboration(world)?;
+    world.terminal.comes_up(AgentState::Working);
+    round_ends(world, &id, noted);
+    ensure_eq!(
+        stage_of(world, &id, "draft")?.start.map(|of| of.identity),
+        Some(draft_resumed(1, 1)),
+        "draft's start once a@1 was sent back"
+    );
+    Ok(id)
+}
+
+/// draft's agent of `resume` ends its turn, and the place settles.
+fn ends_its_turn(world: &World, id: &PlaceId, resume: u32) {
+    let who = draft_resumed(1, resume);
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(id);
+    world.settle(id);
+}
+
+/// How flume's words begin where an agent gave the notes no answer.
+const NO_ANSWER: &str = "The agent stopped without an answer to your notes.";
+
+fn a_send_back_that_got_no_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let id = sent_back_in_an_elaboration(&world)?;
+    world.restarts_as_it_stood(&id)?;
+    world.message(&id, "ops", "is it raining?")?;
+    world.confirm_every(&world.address(&id)?);
+    ends_its_turn(&world, &id, 1);
+    let draft = stage_of(&world, &id, "draft")?;
+    let words = draft.end.and_then(|end| end.words).unwrap_or_default();
+    ensure!(words.starts_with(NO_ANSWER), "draft's end: {words}");
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (draft.state, held.phase, held.ends.len()),
+        (StageState::EndedShort, Phase::Live, 1),
+        "draft's state, its place and the ends that a notice tells of"
+    );
+    world.restarts_as_it_stood(&id)?;
+    world.settle(&id);
+
+    taken(
+        &world
+            .engine()
+            .retry(&id, flume_core::Retry::Current, None, false),
+    )?;
+    let again = draft_resumed(1, 2);
+    let start = stage_of(&world, &id, "draft")?
+        .start
+        .ok_or("draft holds no start")?;
+    ensure_eq!(
+        (&start.identity, start.start_record.session.as_deref()),
+        (&again, Some("s-1")),
+        "draft's start once it was retried, and its session"
+    );
+    let prompt = world.prompt(&id, &again).ok_or("the retry's prompt")?;
+    super::kept_words::in_order(&prompt, &["say why it is read once", "say what a drive is"])
+}
+
+fn what_answers_a_send_back(_: &()) -> Outcome {
+    let quiet_with_no_end = |world: &World, id: &PlaceId, by: &str| -> Outcome {
+        let draft = stage_of(world, id, "draft")?;
+        ensure_eq!(
+            (draft.state, draft.end.and_then(|end| end.words)),
+            (StageState::Hibernating, None),
+            format!("draft's state and end after {by}")
+        );
+        Ok(())
+    };
+
+    let world = World::new();
+    let id = sent_back_in_an_elaboration(&world)?;
+    world.claim_store.propose_in("b@1", 16);
+    world.answers(&id, FakeClaimStore::waiting(&["b@1"]));
+    ends_its_turn(&world, &id, 1);
+    quiet_with_no_end(&world, &id, "a new version")?;
+
+    let world = World::new();
+    let id = sent_back_in_an_elaboration(&world)?;
+    let now = world.host.now();
+    let round = FakeClaimStore::withdrawn(16, now, &["a@1"], "it says nothing new");
+    world.claim_store.answer_on("a@1", round);
+    ends_its_turn(&world, &id, 1);
+    quiet_with_no_end(&world, &id, "its own withdrawal")?;
+
+    let world = World::new();
+    let id = sent_back_in_an_elaboration(&world)?;
+    let who = draft_resumed(1, 1);
+    let question = "Which drive do the notes mean?";
+    super::open_sessions::stops_short(&world, &id, 0, &who, question, StopKind::NeedsAnswer)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    let asked = stage_of(&world, &id, "draft")?.end.and_then(|of| of.words);
+    ensure_eq!(asked, Some(question.to_string()), "draft's question");
+    taken(&world.engine().message(&id, "the first"))?;
+    ends_its_turn(&world, &id, 1);
+    quiet_with_no_end(&world, &id, "a question that was answered")
+}
+
+fn a_talk_that_did_not_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let id = talking_in(&world, false, Some(ELABORATION))?;
+    let who = conclude_of(1);
+    let unanswered = || -> Result<Vec<String>, String> {
+        let of = world.status(&id)?.elaboration.ok_or("no elaboration")?;
+        Ok(of.unanswered)
+    };
+    world.terminal.set_state(&who, AgentState::Working);
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@1"]));
+    round_ends(&world, &id, noted);
+    world.confirm_every(&world.address(&id)?);
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        (unanswered()?, world.stage_state(&id, "conclude")),
+        (vec!["a@1".to_string()], Some(StageState::Begun)),
+        "the versions whose notes conclude did not answer, and conclude"
+    );
+    let line = world.status(&id)?.line.full;
+    ensure!(
+        line.contains("your notes aren't answered"),
+        "the line: {line}"
+    );
+
+    taken(
+        &world
+            .engine()
+            .retry(&id, flume_core::Retry::Current, None, false),
+    )?;
+    let keys = messages_at(&world, &id)?;
+    ensure_eq!(keys.len(), 2, "the messages once it was retried: {keys:?}");
+    for key in &keys {
+        super::kept_words::in_order(
+            &words_of(&world, key)?,
+            &["say why it is read once", "say what a drive is"],
+        )?;
+    }
+    ensure_eq!(
+        stage_of(&world, &id, "conclude")?
+            .start
+            .map(|of| (of.identity.clone(), of.exited())),
+        Some((who, false)),
+        "conclude's start, and whether its agent ended"
+    );
+    world.confirm_every(&world.address(&id)?);
+    world.claim_store.propose_in("a@2", 16);
+    round_ends(&world, &id, |_| FakeClaimStore::waiting(&["a@2"]));
+    ensure_eq!(unanswered()?, Vec::<String>::new(), "once a@2 waits");
     Ok(())
 }
 

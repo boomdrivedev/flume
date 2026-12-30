@@ -562,7 +562,7 @@ Each act that accepted, rejected, dropped or withdrew a version of an open talk 
 
 ### Requirement: A stage that answered a message is idle
 
-In an open elaboration, a stage that took a round and whose agent then goes quiet with nothing new proposed SHALL stand idle, and SHALL NOT end short.
+In an open elaboration, a stage that took a round and whose agent then goes quiet with nothing new proposed SHALL stand idle, and SHALL NOT end short, unless its agent owes an answer to a send back.
 
 #### Scenario: A message that asked for no version
 
@@ -573,6 +573,38 @@ In an open elaboration, a stage that took a round and whose agent then goes quie
 
 - **WHEN** draft goes quiet and never proposed anything
 - **THEN** draft ends short in flume's words
+
+### Requirement: A send back in an open elaboration is owed an answer
+
+The agent that was given a send back SHALL owe it one answer: a new version, a question, or its own withdrawal of a version sent back. A message answered meanwhile SHALL NOT count. A stage of claims whose agent ends its turn with none SHALL end short with one notice, its words beginning "The agent stopped without an answer to your notes.", and the elaboration SHALL stay open. After an accept or a drop nothing is owed (`a-stage-that-proposes-waits-on-the-persons-round-in-boom`).
+
+#### Scenario: No answer
+
+- **WHEN** ada sends back `a@1` of draft, flume host starts again, and draft answers a message and ends its turn with nothing proposed or asked
+- **THEN** draft ends short with those words and one notice, and its place goes on
+
+#### Scenario: Each of the three answers
+
+- **WHEN** draft proposes `b@1`, in another run withdraws `a@1` itself, and in a third asks a question that is answered, and then ends its turn
+- **THEN** draft does not end short in flume's words
+
+### Requirement: A retry gives the notes that got no answer again
+
+A retry of a stage that ended short with no answer to the notes SHALL go on with its own session, its prompt the same notes and then the retry's words. Each other session of claims that a retry starts while an answer is owed SHALL be given the notes too.
+
+#### Scenario: Try again
+
+- **WHEN** draft ended short with no answer to ada's notes, and its caller retries it with no words
+- **THEN** draft's own session resumes, and its prompt gives both notes
+
+### Requirement: A talk that did not answer a send back stays open
+
+A send back that a talk of an open elaboration did not answer SHALL end nothing. Once its agent is quiet, status and the place's line SHALL say that the notes are not answered, and a retry that is not forced SHALL send its agent the same notes once more, as a message, and end no agent.
+
+#### Scenario: Notes that a talk passed over
+
+- **WHEN** conclude, a talk of `elb-1`, reads ada's notes on `a@1` and goes quiet, and its caller then retries it
+- **THEN** it stays open and idle, status names `a@1` as not answered, one more message gives the same notes under conclude's first start, and status names it no more once `a@2` waits
 
 ### Requirement: A talk of an elaboration waits on the person once quiet
 

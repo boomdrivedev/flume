@@ -435,6 +435,7 @@ impl Engine {
             since: None,
             waiting: vec![],
             untold: kept.untold,
+            unanswered: vec![],
             unread: kept.unread,
             closed_by: None,
             passed_over: vec![],
@@ -488,6 +489,10 @@ impl Engine {
                 };
                 status.since = quiet.max(kept.answered_at);
                 status.waiting = kept.waits;
+                // While they wait at its address, it has yet to read them.
+                if self.notes_owed(held).is_some() {
+                    status.unanswered = kept.unanswered;
+                }
             }
         }
         Some(status)

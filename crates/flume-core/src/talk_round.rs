@@ -63,11 +63,31 @@ struct TalkRead {
     /// What the last words that began with such acts were, and how they began,
     /// so that an answer that the agent reads late is known by them.
     began: Option<(String, String)>,
+    /// The last send back that the agent is still to answer.
+    owed: Option<AnswerOwed>,
     /// Why the last read could not run, none once one ran.
     unread: Option<String>,
     /// What came of the withdrawals of the close of its elaboration, none
     /// before they were asked.
     withdrawn: Option<Withdrawn>,
+}
+
+/// A send back that an agent of an open elaboration was told of and is still
+/// to answer: by a new version, by a question, or by its own withdrawal of a
+/// version that was sent back. One answer is enough for all of its notes
+/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct AnswerOwed {
+    /// The entry of the send back.
+    entry: u64,
+    /// When the agent was told of it.
+    at: Seconds,
+    /// The versions that were sent back.
+    versions: Vec<String>,
+    /// The words that told of it, which a retry gives again.
+    words: String,
+    /// The key of the message that told of it, none where a resume did.
+    key: Option<String>,
 }
 
 /// What came of the withdrawals of a close: the words of what the claim store
@@ -96,6 +116,8 @@ pub(crate) struct RoundsKept {
     pub waits: Vec<String>,
     pub answered_at: Option<Seconds>,
     pub untold: Vec<RoundAct>,
+    /// The versions of the last send back that the agent is still to answer.
+    pub unanswered: Vec<String>,
     pub unread: Option<String>,
     /// What the close of the elaboration still owes the claim store.
     pub owed: Option<String>,
@@ -231,6 +253,24 @@ fn since_entry(stage: &StageHeld, entry: u64, at: Seconds) -> bool {
     })
 }
 
+/// Whether the agent of the stage at `index` stopped with words of its own, a
+/// question or work that it found, at `since` or later.
+fn asked_since(held: &HeldState, index: usize, since: Seconds) -> bool {
+    let name = &held.stages[index].name;
+    held.ends.iter().any(|end| {
+        let EndOf::Stage {
+            stage,
+            state: StageState::EndedShort,
+            end: of,
+            ..
+        } = &end.of
+        else {
+            return false;
+        };
+        stage == name && end.read_at >= since && of.needs.is_some() && !of.is_flumes_own()
+    })
+}
+
 /// The newest act of `acts` that sent something back.
 fn newest_send_back(acts: &[RoundAct]) -> Option<&RoundAct> {
     let sent_back = RoundEnd::SentBack.word();
@@ -319,7 +359,7 @@ impl Engine {
             return Err("its repository binds no claims profile".into());
         };
         let waited = waited_on(held, index, &known);
-        let read = rounds_ended(claims.as_ref(), drive, &waited, last)?;
+        let read = rounds_ended(claims.as_ref(), drive, &waited, last.clone())?;
         for acts in &read.ended {
             self.tell_send_back(held, index, taken, acts)?;
             self.keep_untold(held, index, acts)?;
@@ -328,7 +368,177 @@ impl Engine {
         if read.waits != known.waits {
             self.change_talk_read(id, |known| known.waits = read.waits)?;
         }
+        // The end of a stage of claims reads it anew ([`Engine::owes_an_answer`]).
+        if held.declared(index).talk() {
+            self.owes_an_answer(held, index, claims.as_ref(), &last)?;
+        }
         Ok(())
+    }
+
+    /// Keeps that the agent of `held` owes an answer to the newest send back of
+    /// `acts`, which `words` tell it of, by the message `key` or by a resume.
+    /// Only in an open elaboration, where nothing else ends the stage.
+    pub(crate) fn owe_an_answer(
+        &self,
+        held: &HeldState,
+        acts: &[RoundAct],
+        words: &str,
+        key: Option<&str>,
+    ) -> Result<(), String> {
+        let open = held.place.elaboration.is_some() && held.closed.is_none();
+        let Some(newest) = newest_send_back(acts).filter(|_| open) else {
+            return Ok(());
+        };
+        let sent_back = |act: &&RoundAct| act.act == newest.act;
+        let versions = acts.iter().filter(sent_back);
+        let owed = AnswerOwed {
+            entry: newest.entry,
+            at: self.host.now(),
+            versions: versions.flat_map(|act| act.versions.clone()).collect(),
+            words: words.to_string(),
+            key: key.map(Into::into),
+        };
+        self.change_talk_read(&held.place.id, |read| read.owed = Some(owed))
+    }
+
+    /// Whether the agent of the stage at `index` was told of a send back that
+    /// it answered by nothing, where `last` is the read of its origin. An
+    /// answer that is found is kept, so nothing is owed from then on.
+    pub(crate) fn owes_an_answer(
+        &self,
+        held: &HeldState,
+        index: usize,
+        claims: &dyn ClaimStore,
+        last: &RoundRead,
+    ) -> Result<bool, String> {
+        let id = &held.place.id;
+        let Some(owed) = self.talk_read(id).owed else {
+            return Ok(false);
+        };
+        let answered = asked_since(held, index, owed.at)
+            || match last {
+                RoundRead::CouldNotRead { reason } => return Err(reason.clone()),
+                RoundRead::Waiting { versions } => {
+                    let mut newer = false;
+                    for version in versions {
+                        newer |= claims.proposed_in(version, &held.place.drive)? > owed.entry;
+                    }
+                    newer
+                }
+                RoundRead::Ended { acts, .. } => acts.iter().any(|act| act.entry > owed.entry),
+            }
+            || self.withdrew(held, claims, &owed)?;
+        if answered {
+            self.change_talk_read(id, |read| read.owed = None)?;
+        }
+        Ok(!answered)
+    }
+
+    /// Whether the agent itself withdrew a version of the send back `owed`
+    /// since.
+    fn withdrew(
+        &self,
+        held: &HeldState,
+        claims: &dyn ClaimStore,
+        owed: &AnswerOwed,
+    ) -> Result<bool, String> {
+        for version in &owed.versions {
+            match claims.round_on(version, &held.place.drive) {
+                RoundRead::CouldNotRead { reason } => return Err(reason),
+                RoundRead::Waiting { .. } => {}
+                RoundRead::Ended { acts, .. } => {
+                    let its_own = |act: &RoundAct| act.act == "withdrawn" && act.person.is_none();
+                    if acts
+                        .iter()
+                        .any(|act| its_own(act) && act.entry > owed.entry)
+                    {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether the agent of the stage at `index` ended its turn with an answer
+    /// still owed, by the read `last` of its origin: it was told of the send
+    /// back, and no message waits at its address.
+    pub(crate) fn stopped_unanswered(
+        &self,
+        held: &HeldState,
+        index: usize,
+        claims: &dyn ClaimStore,
+        last: &RoundRead,
+    ) -> Result<bool, String> {
+        let read = self.talk_read(&held.place.id);
+        let round = held.stages[index].round.as_ref();
+        let heard = read.heard.max(round.and_then(|round| round.taken));
+        let told = read.owed.is_some_and(|owed| Some(owed.entry) <= heard);
+        Ok(
+            told && self.owes_an_answer(held, index, claims, last)?
+                && self.waits_at(held).is_none(),
+        )
+    }
+
+    /// Whether an agent of the place `held` still owes an answer to a send
+    /// back.
+    pub(crate) fn answer_owed(&self, held: &HeldState) -> bool {
+        held.closed.is_none() && self.talk_read(&held.place.id).owed.is_some()
+    }
+
+    /// The words of the send back that the agent of `held` still owes an
+    /// answer to, for a session that is started again; none where they wait at
+    /// its address still, since each start is given those.
+    pub(crate) fn notes_owed(&self, held: &HeldState) -> Option<String> {
+        let read = self.talk_read(&held.place.id);
+        let owed = read.owed.filter(|_| held.closed.is_none())?;
+        let waits = owed.key.as_ref().is_some_and(|key| {
+            let address = Self::address_of(held);
+            let owing = self.owing();
+            let of = |address: &String| {
+                let waiting = crate::deliveries::unconfirmed(&owing, address);
+                waiting.iter().any(|delivery| delivery.key == *key)
+            };
+            address.as_ref().is_some_and(of)
+        });
+        (!waits).then_some(owed.words)
+    }
+
+    /// Sends the agent of the open talk at `index`, which is quiet, the notes
+    /// that it did not answer once more, with `words` after them: the message's
+    /// key. None where nothing is owed or its agent works, and for any other
+    /// stage.
+    pub(crate) fn tell_again(
+        &self,
+        held: &HeldState,
+        index: usize,
+        words: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        if !held.declared(index).talk() || open_talk(held) != Some(index) {
+            return Ok(None);
+        }
+        let stage = &held.stages[index];
+        let quiet = stage.state == StageState::Hibernating
+            || stage.start.as_ref().is_some_and(|start| {
+                stage.state.running()
+                    && !start.exited()
+                    && self.read_agent(&held.place.id, start).quiet()
+            });
+        let (Some(address), Some(notes)) = (
+            Self::address_of(held),
+            self.notes_owed(held).filter(|_| quiet),
+        ) else {
+            return Ok(None);
+        };
+        let told = crate::start::then_words(notes, words);
+        let key = self.new_message_key(&address)?;
+        let key = self.record_for_agent(held, key, &address, Some(FLUME), &told)?;
+        self.change_talk_read(&held.place.id, |read| {
+            if let Some(owed) = &mut read.owed {
+                owed.key = Some(key.clone());
+            }
+        })?;
+        Ok(Some(key))
     }
 
     /// Tells the agent of the stage of claims at `index` of an open
@@ -577,6 +787,7 @@ impl Engine {
             waits: read.waits,
             answered_at: read.answered_at,
             untold: going.into_iter().chain(read.untold).collect(),
+            unanswered: read.owed.map_or(vec![], |owed| owed.versions),
             unread: read.unread,
             owed: read.withdrawn.and_then(|withdrawn| withdrawn.owed),
         }
@@ -622,6 +833,8 @@ impl Engine {
         }
         let by = self.proposed_by(held)?;
         let words = talk_sent_back_words(&by, acts);
+        // Kept first, so that a stop between the two forgets no answer owed.
+        self.owe_an_answer(held, acts, &words, Some(&key))?;
         self.record_for_agent(held, key, &address, Some(FLUME), &words)?;
         Ok(())
     }
