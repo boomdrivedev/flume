@@ -1,0 +1,125 @@
+// Inside Flume. A box names the paths of its code. An arrow goes from what needs
+// something to what it needs.
+// No box: herdr and the other terminals it opens agents in, until the shared part
+// has a box for them. Nor the computer's settings, which a person or the Nix module
+// writes, and the telemetry's collector, since neither is flume's own. Nor its
+// cache, which it can read again, its tests' stand-ins, its design models, and the
+// site's packages in Nix, which only development shells take.
+model {
+  extend boomdrive.flume {
+    command = container 'flume' {
+      description 'What people and agents type'
+      metadata {
+        paths ['crates/flume/src/main.rs', 'crates/flume/src/commands/**']
+      }
+    }
+    resident = container 'flume host' {
+      description 'Starts agents, moves work on'
+      metadata {
+        paths [
+          'crates/flume-core/**',
+          'crates/flume-host-socket/**',
+          'crates/flume-seams/**',
+          'crates/flume/src/resident.rs',
+          'crates/flume/src/served.rs',
+          'crates/flume/src/kept_status.rs',
+          'crates/flume/src/host/follows.rs',
+          'crates/flume/src/host/relays/**',
+          'crates/flume/src/host/repositories.rs',
+          'crates/flume/src/host/socket.rs',
+          'crates/flume/src/profiles/agent/**',
+          'crates/flume/src/profiles/change/**',
+          'crates/flume/src/profiles/claims/**',
+          'crates/flume/src/profiles/fetcher/**',
+          'crates/flume/src/profiles/inbox/**',
+          'crates/flume/src/profiles/kinds/**',
+          'crates/flume/src/profiles/merge_queue/**',
+          'crates/flume/src/profiles/terminal/**'
+        ]
+      }
+    }
+    events = store 'Its stores' {
+      description 'What happened, by drive and here'
+      metadata {
+        paths ['crates/flume-events/**', 'crates/flume/src/profiles/drive/**']
+      }
+    }
+    places = store 'Places and checkouts' {
+      description 'A git worktree for each, and what its agents report'
+      metadata {
+        paths [
+          'crates/flume/src/host/checkouts/**',
+          'crates/flume/src/messages.rs',
+          'crates/flume/src/profiles/place/**',
+          'crates/flume/src/profiles/store/**'
+        ]
+      }
+    }
+    attachments = store 'Attachments' {
+      description 'Each cloud account, and its key'
+      metadata {
+        paths ['crates/flume/src/host/attach.rs']
+      }
+    }
+    claude-plugin = component 'Claude Code plugin' {
+      description 'Tells flume what an agent does'
+      metadata {
+        paths ['plugins/claude/**']
+      }
+    }
+    herdr-plugin = component 'herdr plugin' {
+      description 'Shows the places in a popup'
+      metadata {
+        paths ['plugins/herdr/**']
+      }
+    }
+    nix-module = component 'Nix module' {
+      description 'Installs flume, keeps it running'
+      metadata {
+        paths ['flake.nix', 'nix/modules/**', 'nix/packages/**']
+      }
+    }
+    site = container 'flume.boomdrive.dev' {
+      description 'Explains how it works'
+      metadata {
+        paths ['site/**']
+      }
+    }
+    command -[calls]-> resident 'asks'
+    command -[calls]-> places 'leaves what agents report in'
+    command -[calls]-> attachments 'writes'
+    command -[calls]-> boomdrive.cloud 'attaches the computer to'
+    command -[calls]-> boomdrive.weir 'builds in'
+    resident -[calls]-> events 'reads and writes'
+    resident -[calls]-> places 'makes and tidies'
+    resident -[calls]-> attachments 'signs with, keeps the drives in'
+    resident -[calls]-> claude-plugin 'loads into each agent'
+    resident -[calls]-> claude 'starts'
+    resident -[calls]-> github 'fetches from, where no Sluice runs'
+    resident -[calls]-> openspec 'asks about a change'
+    resident -[calls]-> boomdrive.boom 'waits for decisions in'
+    resident -[calls]-> boomdrive.cloud 'syncs, takes launches from'
+    resident -[calls]-> boomdrive.millpond 'records followed releases in'
+    resident -[calls]-> boomdrive.sluice 'submits to, fetches through'
+    resident -[calls]-> boomdrive.weir 'builds in'
+    claude-plugin -[calls]-> command 'runs'
+    herdr-plugin -[calls]-> command 'runs'
+    nix-module -[calls]-> command 'installs'
+    nix-module -[calls]-> resident 'starts'
+    site -[calls]-> boomdrive.site-theme 'builds in'
+    site -[calls]-> cloudflare 'is served by'
+  }
+  // From what has no code.
+  you -[calls]-> boomdrive.flume.command 'runs'
+  you -[calls]-> boomdrive.flume.herdr-plugin 'opens'
+  you -[calls]-> boomdrive.flume.site 'reads'
+  claude -[calls]-> boomdrive.flume.command 'runs'
+}
+
+views {
+  view flume of boomdrive.flume {
+    title 'Inside Flume'
+    include *, -> boomdrive.flume ->
+    autoLayout LeftRight 90 50
+  }
+}
